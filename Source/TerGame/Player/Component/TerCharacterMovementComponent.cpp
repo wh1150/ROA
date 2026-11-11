@@ -351,10 +351,20 @@ void UTerCharacterMovementComponent::UpdateSmoothedMovementReferenceYaw(float De
 		: MovementReferenceYaw;
 }
 
-void UTerCharacterMovementComponent::ApplySpatialTransitionYaw(float DeltaYaw)
+void UTerCharacterMovementComponent::ApplySpatialTransition(const FTransform& Transform)
 {
+	const float DeltaYaw = Transform.Rotator().Yaw;
 	MovementReferenceYaw = FRotator::NormalizeAxis(MovementReferenceYaw + DeltaYaw);
 	SmoothedMovementReferenceYaw = FRotator::NormalizeAxis(SmoothedMovementReferenceYaw + DeltaYaw);
+
+	DashDirection = Transform.TransformVectorNoScale(DashDirection);
+	InteractionApproachInput = Transform.TransformVectorNoScale(InteractionApproachInput);
+	JumpAttackForwardDirection = Transform.TransformVectorNoScale(JumpAttackForwardDirection);
+	JumpAttackLandingSlideDirection = Transform.TransformVectorNoScale(JumpAttackLandingSlideDirection);
+	JumpAttackStartLocation = Transform.TransformPosition(JumpAttackStartLocation);
+	// Spatial transitions contain only yaw and translation, so world height shifts by translation Z.
+	JumpAttackRiseStartZ += Transform.GetTranslation().Z;
+	Acceleration = Transform.TransformVectorNoScale(Acceleration);
 }
 
 void UTerCharacterMovementComponent::UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld)

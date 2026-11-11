@@ -6,7 +6,7 @@
 
 | 패턴 BP | 표현 | 주요 설정 |
 |---|---|---|
-| `BP_TerAreaTransitionPresenter` | HoloCage, 홀로 방과 3D 격자 | 기본 WorldWave MI의 `Grid3DBrightness` |
+| `BP_TerAreaTransitionPresenter` | HoloCage, 홀로 방과 3D 격자 | WorldWave MI의 `Grid3DBrightness`, `bMapFloorTiles` |
 | `BP_TerAreaTransition_PhysicalTiles` | 흰 물리 타일 방과 바깥 바닥 | `bMapFloorTiles`, Physical WorldWave MI |
 | `BP_TerAreaTransition_OpenSpace` | 벽 없는 바닥·공중 블록·수평선 | `bUseCeilingBlocks`, Open 계열 MI |
 
@@ -16,7 +16,9 @@
 
 ## 진행 순서와 조정
 
-움직이는 오브젝트 디더 소멸 → 플레이어에서 맵 타일 확산 → 벽 격리 → 벽 개방 → 맵 공개 → 보류된 스폰의 디더 등장 순서다. 공중에서 시작하면 아래 지면을 trace해 방 높이를 정한다.
+오브젝트 디더 소멸 → 플레이어에서 맵 타일 확산·안개 증가 → 벽/천장 격리 → 바닥 지형 디더 → 맵 공백·3D 격자 → 벽 개방·플레이어 복원 → 맵 공개·안개 해제 → 종료 파동 → 보류된 스폰의 디더 등장 순서다. 방 패턴의 전체 시간은 자동 계산되며 `CoverDuration`·`RevealDuration`은 방 없는 패턴에서만 쓴다.
+
+걷는 중 walkable `CurrentFloor`의 충돌 높이가 발 높이(캡슐 중심 − 반 높이)와 5cm 이내일 때만 그 높이와 충돌 액터를 쓴다. 순간 이동 직후처럼 정보가 오래됐거나 공중에서 시작하면 캡슐 채널·응답을 사용하는 아래 방향 trace로 다시 찾는다. 겹침 전용 볼륨은 무시하고 실제로 Block하는 면을 사용한다. 지면을 못 찾으면 발 높이를 쓰며 `FloorLift`를 더한다.
 
 | 설정 | 역할 |
 |---|---|
@@ -27,26 +29,56 @@
 | `WallDelay` / `CeilDelay` | 맵 전선 도착 이후 벽/천장 등장까지의 간격 |
 | `RevealWallDelay` / `RevealFloorDelay` | 공개 때 벽/바닥 진행 간격 |
 | `MapVoidFadeTime` / `MapTileInTime` | 격리 공백으로 전환/공개 타일 복귀 시간 |
+| `GroundDissolveTime` | 맵 바닥 타일 패턴에서 공백 전환 직전 바닥 디더 시간. 기본 0.5초 |
 | `bMapFloorTiles` | 바닥을 실제 방 ISM 타일로 확장. 반경 셀 수는 2~32로 제한 |
+| `TerrainDissolveRadius` | 큰 정적 지형의 디더 반경(cm, 가장 가까운 가장자리). 0이면 안개가 켜진 MI의 `VoidFogEnd` 사용 |
+| `bEndPulse`, `EndPulseSpeed`, `EndPulseRadius`, `EndPulseDelay` | 공개 뒤 종료 파동 사용·속도(칸/초)·반경(cm)·시작 지연(초). 음수 지연은 공개 시작 이후로 제한 |
 
-오브젝트 디더는 `UTerTransitionDitherComponent`가 대상과 부착 액터의 메시 슬롯을 임시 MID로 교체한다. 종료/취소 때 자신이 적용한 MID가 남은 슬롯을 원래 재질로 복원한다. 지면 액터는 숨김·디더에서 제외한다. 숨긴 액터의 충돌과 적 AI는 유지된다.
+## 오브젝트와 바닥 지형
 
-PhysicalTiles의 확장 바닥은 평면이다. 굴곡진 지형에서는 타일이 뜨거나 높은 지면이 관통할 수 있다. `MI_TerTransitionTile`의 `FloorFogStart`·`FloorFogDistance`·`FloorFogColor`로 먼 바닥을 공백에 섞고 `FloorGlow`·`FloorGlowStart`로 먼 타일 밝기를 조정한다.
+일반 오브젝트는 `UTerTransitionDitherComponent`가 대상과 부착 액터의 메시 슬롯을 임시 MID로 교체한다. 종료/취소 때 자신이 적용한 MID가 남은 슬롯을 원래 재질로 복원한다. 플레이어·플레이어 부착 액터·연출 자신은 수집에서 제외한다. 바닥 액터·movement base·Landscape도 일반 오브젝트 파면에서는 제외하며, 맵 바닥 타일이 켜져 있을 때만 아래의 별도 처리를 받는다.
+
+일반 수집에서 방 범위(±(`RoomHalf + 3.5`)칸)에 겹친 액터는 크기와 무관하게 디더 후보가 된다. 그 외 맵 반경 원 안에서는 Pawn을 먼저 디더 대상으로 고른다. 나머지는 `TerTransitionTerrain` 태그가 있으면 지형으로 남기고, 그다음 움직이는 액터·`TerTransitionObject` 태그 액터를 디더 대상으로 고른다. 정적 액터는 가장 긴 변이 `DissolveMaxObjectSize` 이하면 디더하고, 큰 지형도 가장 가까운 가장자리가 `TerrainDissolveRadius` 안에 있고 윗면이 방 바닥보다 150cm 넘게 높으면 디더한다. 나머지는 PP 타일로 처리한다. 일반 디더 후보에는 맵 웨이브 제외 스텐실을 붙인다.
+
+`GetMapFloorCells() > 0`인 패턴(현재 HoloCage·PhysicalTiles·OpenSpace)은 다음 바닥 규칙을 쓴다.
+
+- 시작 때 찾은 바닥 액터와 movement base는 일반 `ObjectWaveSpeed` 파면 대신 덮기 끝에 디더한다. 완료 시점은 덮기 시작 + `EffectiveCoverDuration − MapVoidFadeTime`, 시작은 그보다 `GroundDissolveTime` 앞이다. 시간이 짧으면 덮기 시작부터 진행한다.
+- 파면 속도는 방 범위의 모서리와 높이·디더 폭을 포함해 공백 전환 전에 통과하도록 계산한다. 넓은 지형의 나머지는 그 시점에 디더를 강제 완료하고 액터 단위로 숨긴다. Landscape는 메시 교체 없이 디더 시작 시점에 정적으로 숨긴다.
+- 바닥에는 제외 스텐실을 쓰지 않는다. 덮기 동안 PP 타일 모양을 유지하고, 디더로 버린 픽셀 뒤로 실제 방 바닥 타일이 보인다.
+- 끝난 바닥은 `HiddenActors`에서 `bDissolve=false`로 기록한다. 격리 진입·0.5초 재탐색도 바닥·movement base·Landscape를 정적으로 숨긴다. 공간 이동 뒤 도착지에서도 같은 규칙이다.
+- 공개 시작에 바닥 타이머와 진행 중인 바닥 디더를 취소하고 원래 재질을 복구한다. 이미 숨겼다면 `RestoreHiddenStatic`으로 바로 보인다. 바닥은 등장 디더를 쓰지 않고 PP 맵 파동으로 공개한다. 조기 공개도 같은 경로다.
+- 중단·리셋·EndPlay는 `CleanupAll`에서 타이머 취소 → 디더 취소·원래 재질 복구 → 숨김 복원을 수행한다. 숨길 때는 `SetActorHiddenInGame`만 사용해 충돌을 유지한다. 숨긴 적의 AI도 계속 동작한다.
+
+맵 바닥 타일이 없는 패턴은 기존 바닥·Landscape 제외 동작을 유지한다. 확장 바닥은 평면이며 지형 전체의 모양을 따라가지는 않는다. `MI_TerTransitionTile`의 `FloorFogStart`·`FloorFogDistance`·`FloorFogColor`로 먼 바닥을 공백에 섞고 `FloorGlow`·`FloorGlowStart`로 먼 타일 밝기를 조정한다.
+
+## 거리 안개와 종료 파동
+
+WorldWave MI의 `VoidFogStrength`가 0이면 안개를 끈다. `VoidFogStart`·`VoidFogEnd`는 플레이어 기준 수평 거리(cm), `VoidFogInTime`은 덮기 때 안개가 차오르는 시간이다. 공개 때는 맵 파동을 따라 걷힌다. `VoidFogMatchVoid=1`은 방향별 공백·하늘색을 따르고, 0은 `VoidFogColor`를 쓴다. OpenSpace는 `VoidFogEnd`를 블록 반복 경계(기록상 2200cm) 안으로 두고 PIE에서 경계를 확인한다.
+
+종료 파동은 맵 공개 전선 도착 후 `EndPulseDelay`를 더한 시점에 한 번 실행한다. 모양은 MI의 `EndPulseStrength`·`EndPulseColor`·`EndPulseWidth`·`EndPulseEdge`, 시간·속도·반경은 BP에서 조정한다. 완료 보고는 파동과 플레이어 복원이 끝날 때까지 기다린다. C++이 쓰는 MI 값(`EndPulseStart`·`EndPulseSpeed`·`EndPulseRadius` 등)은 BP 값으로 조절한다.
 
 ## 3D 격자와 OpenSpace
 
-3D 격자는 WorldWave PP 안의 해석적 선이다. `Grid3DBrightness=0`이면 격자 계산을 건너뛴다. 색·두께·간격·범위는 `Grid3DColor`·`Grid3DWidth`·`Grid3DSpacing`·`Grid3DSpacingZ`·`Grid3DRange`, 밀도는 `Grid3DCount`·`Grid3DLevels`로 조정한다. `Grid3DFadeIn`·`Grid3DFadeOut`은 덮기 끝/공개 시작의 페이드 시간이다. 큰 `Grid3DRipple`에서는 한 선이 갈라져 보일 수 있어 PIE로 조정한다.
+3D 격자는 WorldWave PP 안의 해석적 선이다. `Grid3DBrightness=0`이면 격자 계산을 건너뛴다. 색·두께·간격·범위는 `Grid3DColor`·`Grid3DWidth`·`Grid3DSpacing`·`Grid3DSpacingZ`·`Grid3DRange`, 밀도는 `Grid3DCount`·`Grid3DLevels`로 조정한다. `Grid3DFadeIn`·`Grid3DFadeOut`은 덮기 끝/공개 시작의 페이드 시간이다. `Grid3DAlphaVar`·`Grid3DWidthVar`와 `Grid3DVarScale`·`Grid3DVarSpeed`는 선의 불규칙한 농도·굵기·흐름, `Grid3DSparkle*`는 반짝임이다. 큰 `Grid3DRipple`에서는 한 선이 갈라져 보일 수 있어 PIE로 조정한다.
 
 OpenSpace는 벽·천장을 끄고 `CeilingBlocks` ISM을 쓴다. 개수·간격·높이·크기는 `CeilingBlockGridN`·`CeilingBlockCell`·`CeilingBlockHeight`·`CeilingBlockSizeRange`·`CeilingBlockThicknessRange`, 배치는 `CeilingBlockSeed`로 조정한다. `MI_TerTransitionBlock`의 `WaveAmp`·`WaveSpeed` 등은 부유 움직임, Open WorldWave MI의 `VoidGradient`·`SkyHorizonColor`·`SkyZenithColor` 등은 공백 배경을 정한다.
 
+## 플레이어 복원
+
+홀로 교체는 덮기 시작 후 `PlayerSwapDelay`에 실행한다. 공개 시작에 홀로 MID의 `SolidStart`를 기록하고 `PlayerSolidTime` 동안 단색 실루엣으로 돌아온 뒤 원래 재질을 복구한다. `PlayerRestoreMaterial`이 있으면 그 위에 임시 오버레이를 씌워 `PlayerRestoreTime` 동안 발부터 디더로 걷는다. 없으면 원래 재질로 바로 돌아온다. 홀로 재질이 없는 패턴은 이 복원을 생략한다.
+
+`MI_TerPlayerRestoreOverlay`의 `HoloColor`·`SolidBrightness`를 홀로 플레이어 MI와 맞춰 이음새를 줄인다. `SolidStart`·`SolidTime`과 `DitherOrigin`·`DitherFrontStart`·`DitherFrontSpeed`·`DitherBand`는 실행 중 C++이 설정한다. 중단·EndPlay는 원래 슬롯과 오버레이를 복원한다.
+
 ## 검증 상태와 남은 확인
 
-2026-11-11 Codex 인계 확인: 현재 C++의 반경 밖 모서리 이동 오브젝트 제외 조건과 바닥/블록 시간 계산을 확인했다. 지정 Editor 빌드 1회 성공(`Target is up to date`, 재컴파일 0건). Claude가 남긴 최종 테스트 로그는 19/19 Success와 종료 코드 0이다. Codex는 테스트·에디터 에셋 검사·PIE를 재실행하지 않았다. Claude 기록의 BP 15개 컴파일·에셋 67/67 검증은 별도 에디터 재검증 결과가 아니다.
+2026-11-11 R5-fix4: 바닥 높이 유효성·바닥 전용 디더/숨김/조기 공개 정리 경로를 C++에서 확인했다. WorldWave Custom 노드의 캐시 메타데이터(도구 보고 `is_stale=false`)에서 공백 전환·스텐실·안개·격자·종료 파동 계산을 읽었다. 에셋은 수정하지 않았고 실제 화면·테스트·PIE는 미검증이다. 빌드 결과와 리뷰 경로는 shared design handoff의 최신 `Codex → Claude` 항목을 따른다.
 
 사용자는 PIE에서 다음을 확인한다.
 
 - 세 패턴의 덮기·격리·공개·중단과, 종료 뒤 화면 효과/조명/재질 복원.
 - PhysicalTiles 바닥 이음새·먼 타일 밝기·지형 관통, 공중 시작과 움직이는 발판 위 시작.
+- 세 패턴에서 `GroundDissolveTime`(기본 0.5초)을 조절하며, 경사 지형의 솟은 부분이 공백 전환 전에 방 바닥 타일로 녹아 사라지는지 확인한다. 넓은 바닥·Landscape의 액터 단위 숨김/복귀가 끊겨 보이는지도 확인한다.
+- 바닥 디더 시작 전·진행 중 조기 공개와 중단 후 원래 재질·가시성 복귀, 디더 컴포넌트 잔류 없음, 충돌 유지와 플레이어 Z 연속성.
 - HoloCage 격자의 플레이어 관통·벽 깜박임·유휴 상태 잔상, OpenSpace 블록과 수평선.
 - 실제 레벨 스포너의 보류/해제와 등장 디더, 맵 반경 밖 모서리 오브젝트의 갑작스러운 등장 여부.
 

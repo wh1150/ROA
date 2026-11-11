@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Engine/Texture.h"
@@ -82,6 +83,7 @@ namespace TerAreaTransitionEffectPresenterPrivate
 	constexpr float RescanInterval = 0.5f;
 	/** Below the capsule bottom: how far down an airborne start looks for the ground. */
 	constexpr double GroundTraceDepth = 2000.0;
+	constexpr double CurrentFloorFeetTolerance = 5.0;
 	constexpr double DebugMoveZ = 92.0;
 	/** Diagonal factor for the wave arrival at the room corner. */
 	constexpr double Diagonal = 1.415;
@@ -309,6 +311,7 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 			// Terrain flips to tiles with the wave and is hidden once isolated; moving objects dissolve out as the front passes them.
 			MarkPlayerStencil();
 			CollectDissolveActors();
+			ScheduleGroundDither();
 			// Enemies spawn after the map has formed, dithering in (released at reveal end).
 			UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
 			if (Reset && !bHeldSpawns)
@@ -353,6 +356,9 @@ void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid Request
 	Timers.ClearTimer(DebugLoadTimer);
 	Timers.ClearTimer(SwapTimer);
 	Timers.ClearTimer(RescanTimer);
+	Timers.ClearTimer(GroundDitherTimer);
+	Timers.ClearTimer(GroundHiddenTimer);
+	CancelGroundDithers();
 	if (UsesMapWave())
 	{
 		// Terrain comes back as tiles that the cell front flips to the real surface; moving objects wait for the front (TickMapWave).
@@ -507,6 +513,8 @@ void ATerAreaTransitionEffectPresenter::CleanupAll()
 	ClearGhost();
 	RestorePlayer();
 	CancelDithers();
+	GroundDithers.Reset();
+	GroundDissolveActors.Reset();
 	RestorePlayerStencil();
 	RestoreHidden();
 	ReleaseSpawnHold(false);
@@ -534,6 +542,8 @@ void ATerAreaTransitionEffectPresenter::ClearTimers()
 		Timers.ClearTimer(RescanTimer);
 		Timers.ClearTimer(DebugLoadTimer);
 		Timers.ClearTimer(PlayerRestoreTimer);
+		Timers.ClearTimer(GroundDitherTimer);
+		Timers.ClearTimer(GroundHiddenTimer);
 	}
 }
 
@@ -619,25 +629,37 @@ void ATerAreaTransitionEffectPresenter::AlignToPawn()
 	const double HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.0;
 	double FloorZ = PawnLocation.Z - HalfHeight;
 
-	// Airborne start (jump/fall): put the room on the ground below, not at the feet in mid-air.
-	// Ignore only the player and self: the floor the player stands on (movement base, last ground) must be hit.
 	GroundActor.Reset();
-	TArray<AActor*> Ignored;
-	Pawn->GetAttachedActors(Ignored, true, true);
-	Ignored.Add(Pawn);
-	Ignored.Add(this);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerTransitionGround), false);
-	Params.AddIgnoredActors(Ignored);
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FHitResult Hit;
-	const FVector TraceEnd = PawnLocation - FVector(0.0, 0.0, HalfHeight + TerAreaTransitionEffectPresenterPrivate::GroundTraceDepth);
-	if (GetWorld()->LineTraceSingleByObjectType(Hit, PawnLocation, TraceEnd, Objects, Params))
+	const ACharacter* Character = Cast<ACharacter>(Pawn);
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	const bool bCurrentFloorAtFeet = Movement && Movement->IsMovingOnGround()
+		&& Movement->CurrentFloor.IsWalkableFloor()
+		&& FMath::Abs(Movement->CurrentFloor.HitResult.ImpactPoint.Z - FloorZ)
+			<= TerAreaTransitionEffectPresenterPrivate::CurrentFloorFeetTolerance;
+	if (bCurrentFloorAtFeet)
 	{
-		FloorZ = Hit.ImpactPoint.Z;
-		// The ground the room stands on is never dithered or hidden.
-		GroundActor = Hit.GetActor();
+		FloorZ = Movement->CurrentFloor.HitResult.ImpactPoint.Z;
+		GroundActor = Movement->CurrentFloor.HitResult.GetActor();
+	}
+	else if (Capsule)
+	{
+		// Airborne starts and stale walking floors use only surfaces that mutually block the capsule.
+		TArray<AActor*> Ignored;
+		Pawn->GetAttachedActors(Ignored, true, true);
+		Ignored.Add(Pawn);
+		Ignored.Add(this);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(TerTransitionGround), false);
+		Params.AddIgnoredActors(Ignored);
+		Params.bIgnoreTouches = true;
+		const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
+		FHitResult Hit;
+		const FVector TraceEnd = PawnLocation - FVector(0.0, 0.0, HalfHeight + TerAreaTransitionEffectPresenterPrivate::GroundTraceDepth);
+		if (GetWorld()->LineTraceSingleByChannel(
+			Hit, PawnLocation, TraceEnd, Capsule->GetCollisionObjectType(), Params, Responses))
+		{
+			FloorZ = Hit.ImpactPoint.Z;
+			GroundActor = Hit.GetActor();
+		}
 	}
 	RoomRoot->SetRelativeLocation(FVector(0.0, 0.0, FloorZ + FloorLift - PawnLocation.Z), false, nullptr, ETeleportType::TeleportPhysics);
 }
@@ -899,28 +921,33 @@ void ATerAreaTransitionEffectPresenter::RestoreLights()
 
 void ATerAreaTransitionEffectPresenter::HideRoomActors()
 {
+	const bool bWide = GetMapFloorCells() > 0;
 	TArray<AActor*> Ignored;
-	GetIgnoredActors(Ignored);
+	GetIgnoredActors(Ignored, !bWide);
 	if (Ignored.Num() <= 1)
 	{
 		return;
 	}
 
 	// Map floor: the real tiles reach MapRadius, and anything left standing there (painted void by the PP) would cut a silhouette into them.
-	const bool bWide = GetMapFloorCells() > 0;
 	const double Extent = bWide ? static_cast<double>(MapRadius) : (RoomLimits.RoomHalf + 3.5) * CellSize;
 	const FVector Center = RoomRoot->GetComponentLocation() + FVector(0.0, 0.0, 300.0);
 	TArray<AActor*> Found;
 	UKismetSystemLibrary::BoxOverlapActors(this, Center, FVector(Extent, Extent, bWide ? 1000.0 : 400.0), HideObjectTypes, nullptr, Ignored, Found);
 	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
 	const bool bMapWave = UsesMapWave();
+	const APawn* Player = GetPlayerPawn();
+	const AActor* MovementBase = Player ? APawn::GetMovementBaseActor(Player) : nullptr;
 	for (AActor* Actor : Found)
 	{
-		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (LandscapeClass && Actor->IsA(LandscapeClass)))
+		const bool bLandscape = Actor && LandscapeClass && Actor->IsA(LandscapeClass);
+		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (!bWide && bLandscape))
 		{
 			continue;
 		}
-		const bool bDissolve = bMapWave && IsMovingObject(Actor);
+		const bool bGround = bWide && (bLandscape || Actor == GroundActor.Get()
+			|| Actor == MovementBase || GroundDissolveActors.Contains(Actor));
+		const bool bDissolve = bMapWave && !bGround && IsMovingObject(Actor);
 		// Wide box: moving objects only inside the circle. The reveal front stops at MapRadius, so corner actors would pop back at cleanup.
 		if (bWide && bDissolve && FVector::Dist2D(Actor->GetActorLocation(), Center) >= Extent)
 		{
@@ -941,21 +968,34 @@ void ATerAreaTransitionEffectPresenter::HideRoomActors()
 		{
 			continue;
 		}
-		if (bMapWave)
+		const bool bGround = bWide && (Pawn == GroundActor.Get()
+			|| Pawn == MovementBase || GroundDissolveActors.Contains(Pawn));
+		const bool bDissolve = bMapWave && !bGround;
+		if (bDissolve)
 		{
 			MarkActorStencil(Pawn, MapExcludeStencil);
 		}
-		HideActor(Pawn, bMapWave);
+		HideActor(Pawn, bDissolve);
 	}
 }
 
-void ATerAreaTransitionEffectPresenter::GetIgnoredActors(TArray<AActor*>& OutIgnored) const
+void ATerAreaTransitionEffectPresenter::GetIgnoredActors(TArray<AActor*>& OutIgnored, bool bIgnoreGround) const
 {
 	OutIgnored.Reset();
 	OutIgnored.Add(const_cast<ThisClass*>(this));
-	if (AActor* Ground = GroundActor.Get())
+	if (bIgnoreGround)
 	{
-		OutIgnored.Add(Ground);
+		if (AActor* Ground = GroundActor.Get())
+		{
+			OutIgnored.Add(Ground);
+		}
+		for (const TWeakObjectPtr<AActor>& Entry : GroundDissolveActors)
+		{
+			if (AActor* Ground = Entry.Get())
+			{
+				OutIgnored.AddUnique(Ground);
+			}
+		}
 	}
 	APawn* Pawn = GetPlayerPawn();
 	if (!Pawn)
@@ -965,9 +1005,12 @@ void ATerAreaTransitionEffectPresenter::GetIgnoredActors(TArray<AActor*>& OutIgn
 	TArray<AActor*> Attached;
 	Pawn->GetAttachedActors(Attached, true, true);
 	OutIgnored.Append(Attached);
-	if (AActor* Base = APawn::GetMovementBaseActor(Pawn))
+	if (bIgnoreGround)
 	{
-		OutIgnored.Add(Base);
+		if (AActor* Base = APawn::GetMovementBaseActor(Pawn))
+		{
+			OutIgnored.Add(Base);
+		}
 	}
 	OutIgnored.Add(Pawn);
 }
@@ -1180,39 +1223,160 @@ void ATerAreaTransitionEffectPresenter::TickMapWave(double Now)
 	}
 }
 
+void ATerAreaTransitionEffectPresenter::ScheduleGroundDither()
+{
+	if (GetMapFloorCells() <= 0)
+	{
+		return;
+	}
+
+	TArray<AActor*> Ignored;
+	GetIgnoredActors(Ignored, false);
+	auto AddGround = [this, &Ignored](AActor* Actor)
+	{
+		if (IsValid(Actor) && !Actor->IsHidden() && !Ignored.Contains(Actor))
+		{
+			GroundDissolveActors.AddUnique(Actor);
+		}
+	};
+	AddGround(GroundActor.Get());
+	if (const APawn* Pawn = GetPlayerPawn())
+	{
+		AddGround(APawn::GetMovementBaseActor(Pawn));
+	}
+
+	TArray<AActor*> Found;
+	const FVector Center = RoomRoot->GetComponentLocation() + FVector(0.0, 0.0, 300.0);
+	UKismetSystemLibrary::BoxOverlapActors(this, Center, FVector(MapRadius, MapRadius, 1000.0),
+		HideObjectTypes, nullptr, Ignored, Found);
+	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
+	for (AActor* Actor : Found)
+	{
+		if (Actor && LandscapeClass && Actor->IsA(LandscapeClass))
+		{
+			AddGround(Actor);
+		}
+	}
+
+	const double Available = FMath::Max(static_cast<double>(EffectiveCoverDuration - MapVoidFadeTime), 0.0);
+	const double Duration = FMath::Min(FMath::Max(static_cast<double>(GroundDissolveTime), 0.01), Available);
+	GroundDitherEndTime = CoverStartTime + Available;
+	GroundDitherStartTime = GroundDitherEndTime - Duration;
+	const double Delay = GroundDitherStartTime - GetWorld()->GetTimeSeconds();
+	if (Delay > 0.0)
+	{
+		GetWorldTimerManager().SetTimer(GroundDitherTimer, this, &ThisClass::HandleGroundDitherTimer, Delay);
+	}
+	else
+	{
+		HandleGroundDitherTimer();
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::HandleGroundDitherTimer()
+{
+	if (State != ETerAreaTransitionEffectState::Covering || GetMapFloorCells() <= 0)
+	{
+		return;
+	}
+
+	for (const TWeakObjectPtr<AActor>& Entry : GroundDissolveActors)
+	{
+		if (AActor* Actor = Entry.Get(); Actor && !Actor->IsHidden())
+		{
+			// Ground keeps the map PP stencil path; only its material is replaced.
+			BeginObjectDither(Actor, false);
+		}
+	}
+
+	const double Remaining = GroundDitherEndTime - GetWorld()->GetTimeSeconds();
+	if (Remaining > 0.0)
+	{
+		GetWorldTimerManager().SetTimer(GroundHiddenTimer, this, &ThisClass::HandleGroundHiddenTimer, Remaining);
+	}
+	else
+	{
+		HandleGroundHiddenTimer();
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::HandleGroundHiddenTimer()
+{
+	if (State != ETerAreaTransitionEffectState::Covering)
+	{
+		return;
+	}
+
+	// Huge terrain bounds extend beyond the room. Finish at the void deadline rather than waiting for the whole actor.
+	const TArray<TWeakObjectPtr<UTerTransitionDitherComponent>> Dithers = GroundDithers;
+	for (const TWeakObjectPtr<UTerTransitionDitherComponent>& Entry : Dithers)
+	{
+		if (UTerTransitionDitherComponent* Dither = Entry.Get())
+		{
+			Dither->FinishNow();
+		}
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::CancelGroundDithers()
+{
+	for (const TWeakObjectPtr<UTerTransitionDitherComponent>& Entry : GroundDithers)
+	{
+		if (UTerTransitionDitherComponent* Dither = Entry.Get())
+		{
+			Dither->Cancel();
+		}
+	}
+	GroundDithers.Reset();
+}
+
 void ATerAreaTransitionEffectPresenter::BeginObjectDither(AActor* Actor, bool bAppear)
 {
-	if (!ObjectDissolveMaterial)
+	const bool bGround = !bAppear && GroundDissolveActors.Contains(Actor);
+	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
+	if (!ObjectDissolveMaterial || (bGround && LandscapeClass && Actor->IsA(LandscapeClass)))
 	{
-		// No dither material: disappear immediately / just show.
+		// Missing material or Landscape: hide statically at the scheduled ground time / just show.
 		if (!bAppear)
 		{
-			HideActor(Actor, true);
+			HideActor(Actor, !bGround);
 		}
 		return;
 	}
 	const FVector Origin = RoomRoot->GetComponentLocation();
-	const double Start = bAppear ? RevealStartTime + RevealWallDelay + RevealFloorDelay : CoverStartTime;
-	const float Speed = (bAppear ? FMath::Max(MapWaveSpeed, 0.1f) : FMath::Max(ObjectWaveSpeed, 0.1f)) * CellSize;
+	double Start = bAppear ? RevealStartTime + RevealWallDelay + RevealFloorDelay : CoverStartTime;
+	float Speed = (bAppear ? FMath::Max(MapWaveSpeed, 0.1f) : FMath::Max(ObjectWaveSpeed, 0.1f)) * CellSize;
+	if (bGround)
+	{
+		Start = GroundDitherStartTime;
+		const double RoomExtent = (RoomLimits.RoomHalf + 3.5) * CellSize;
+		// Cover the room square and its overlap-query height, including the full dither band, by the void deadline.
+		const double Reach = FVector(RoomExtent, RoomExtent, 1300.0).Size() + FMath::Max(ObjectDissolveBand, 1.0f);
+		Speed = static_cast<float>(Reach / FMath::Max(GroundDitherEndTime - Start, 0.01));
+	}
 	UTerTransitionDitherComponent* Dither = UTerTransitionDitherComponent::Begin(Actor, ObjectDissolveMaterial, Origin, Start, Speed,
 		ObjectDissolveBand, bAppear);
 	if (!Dither)
 	{
 		if (!bAppear)
 		{
-			HideActor(Actor, true);
+			HideActor(Actor, !bGround);
 		}
 		return;
 	}
 	Dither->OnFinished.AddUObject(this, &ThisClass::HandleDitherFinished);
 	ActiveDithers.Add(Dither);
+	if (bGround)
+	{
+		GroundDithers.Add(Dither);
+	}
 }
 
 void ATerAreaTransitionEffectPresenter::HandleDitherFinished(AActor* Actor, bool bAppear)
 {
 	if (!bAppear && IsValid(Actor) && !Actor->IsHidden())
 	{
-		HideActor(Actor, true);
+		HideActor(Actor, !GroundDissolveActors.Contains(Actor));
 	}
 }
 

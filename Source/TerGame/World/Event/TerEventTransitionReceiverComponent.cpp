@@ -2,6 +2,7 @@
 
 #include "Camera/TerCameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/CapsuleComponent.h"
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Engine/AssetManager.h"
@@ -370,7 +371,10 @@ bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role,
 		return false;
 	}
 	const FGuid Id = ActiveRequest.RequestId;
-	const FTransform Target(Targets[0]->GetActorRotation(), Targets[0]->GetActorLocation(), Pawn->GetActorScale3D());
+	const UCapsuleComponent* Capsule = Pawn->FindComponentByClass<UCapsuleComponent>();
+	FVector TargetLocation = Targets[0]->GetActorLocation();
+	TargetLocation.Z += Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.0;
+	const FTransform Target(Targets[0]->GetActorRotation(), TargetLocation, Pawn->GetActorScale3D());
 	if (Target.ContainsNaN())
 	{
 		Error = FText::FromString(TEXT("MovePlayer destination transform is invalid."));
@@ -465,7 +469,7 @@ bool UTerEventTransitionReceiverComponent::ApplyPlayerSpatialTransition(
 	}
 	if (UTerCharacterMovementComponent* CharacterMovement = Cast<UTerCharacterMovementComponent>(Movement))
 	{
-		CharacterMovement->ApplySpatialTransitionYaw(Transform.Rotator().Yaw);
+		CharacterMovement->ApplySpatialTransition(Transform);
 	}
 	Controller->SetControlRotation(ControlRotation);
 	if (Camera)

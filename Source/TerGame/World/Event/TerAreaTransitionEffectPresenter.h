@@ -424,6 +424,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
 	float MapVoidFadeTime = 0.3f;
 
+	/** Map-floor patterns: ground dithers over these seconds immediately before the map fades to void. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
+	float GroundDissolveTime = 0.5f;
+
 	/** Reveal: the void turns into the tiled map over these seconds before the front dissolves it. Keep it under RevealWallDelay + RevealFloorDelay. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
 	float MapTileInTime = 0.3f;
@@ -517,9 +521,13 @@ private:
 	void RestoreHidden();
 	void RestoreHiddenStatic();
 	void CollectDissolveActors();
+	void ScheduleGroundDither();
+	void HandleGroundDitherTimer();
+	void HandleGroundHiddenTimer();
+	void CancelGroundDithers();
 	void TickMapWave(double Now);
 	void MarkActorStencil(AActor* Actor, int32 Value);
-	void GetIgnoredActors(TArray<AActor*>& OutIgnored) const;
+	void GetIgnoredActors(TArray<AActor*>& OutIgnored, bool bIgnoreGround = true) const;
 	double MapFrontRadius(double Now) const;
 	static bool IsMovingObject(const AActor* Actor);
 	void BeginObjectDither(AActor* Actor, bool bAppear);
@@ -571,6 +579,10 @@ private:
 	FTimerHandle RescanTimer;
 	FTimerHandle DebugLoadTimer;
 	FTimerHandle PlayerRestoreTimer;
+	FTimerHandle GroundDitherTimer;
+	FTimerHandle GroundHiddenTimer;
+	double GroundDitherStartTime = 0.0;
+	double GroundDitherEndTime = 0.0;
 
 	TArray<FTerAreaTransitionHiddenActor> HiddenActors;
 
@@ -582,8 +594,10 @@ private:
 	/** This presenter owns the world's enemy spawn hold (taken at map-wave cover, released at reveal end / cleanup). */
 	bool bHeldSpawns = false;
 
-	/** Ground found below the player at cover start; never dithered or hidden. */
+	/** Ground found below the player at cover start; map-floor patterns hide it late in cover. */
 	TWeakObjectPtr<AActor> GroundActor;
+	TArray<TWeakObjectPtr<AActor>> GroundDissolveActors;
+	TArray<TWeakObjectPtr<UTerTransitionDitherComponent>> GroundDithers;
 
 	UPROPERTY(Transient)
 	TArray<FTerAreaTransitionSavedSlot> SavedSlots;

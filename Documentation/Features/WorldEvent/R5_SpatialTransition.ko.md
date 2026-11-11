@@ -17,7 +17,7 @@
 3. Sublevel 모드는 퍼시스턴트에 등록된 Blueprint streaming 레벨을 사용한다. ShowLevels/HideLevels를 지정하고 초기 로드·표시 상태를 저작한다. 훈련 공간은 원래 맵과 겹치지 않는 위치에 둔다.
 4. WP 모드는 Runtime Data Layer의 ShowDataLayers/HideDataLayers, **StreamingLocation(전환 목적지)**, **RestorationLocation(복구할 원래 영역)**, 두 영역을 덮을 StreamingRadius를 지정한다. 복구 영역의 필요한 기본 Data Layer는 초기 활성 상태로 저작한다.
 5. 기존 패턴을 쓰면 `BP_TerAreaTransitionPresenter` 또는 패턴 자식을 PresenterClass에 지정한다. 새 연출을 직접 만들면 `TerAreaTransitionPresenter` 기반 BP에서 아래 단계 이벤트를 구현한다. PresenterClass는 soft class 참조다.
-6. 이동 목표 역할은 하나의 유효한 액터에 바인딩한다. 항상 유지되는 TargetPoint를 사용하면 목적지 스트리밍 전에도 연결하기 쉽다. `TransitionArea`에서는 **연출 기준점이 옮겨 갈 자리**이며, 목적지 바닥 위 캡슐 중심 높이에 둔다. 기준점은 연출 생성 때 Pawn의 캡슐 중심이다. **목표는 yaw만 회전(pitch·roll 0)**하도록 저작한다. 이동 시점 Pawn의 기준점 대비 상대 위치·높이를 유지하므로 점프 정점이나 당시 발 위치에 맞춰 목표를 옮기지 않는다. 기존 TargetPoint가 바닥/발 높이라면 캡슐 중심 높이로 재배치한다.
+6. 이동 목표 역할은 하나의 유효한 액터에 바인딩한다. 항상 유지되는 TargetPoint를 사용하면 목적지 스트리밍 전에도 연결하기 쉽다. `TransitionArea`에서는 **연출 기준점이 옮겨 갈 지면 위치**이며, TargetPoint를 지면에 붙여 둔다. 두 이동 Action 모두 목표 Z에 플레이어 캡슐 반 높이를 한 번 더해 목표 캡슐 중심을 계산한다. 기준점은 연출 생성 때 Pawn의 캡슐 중심이다. **목표는 yaw만 회전(pitch·roll 0)**하도록 저작한다. 이동 시점 Pawn의 기준점 대비 상대 위치·높이를 유지하므로 점프 정점이나 당시 발 위치에 맞춰 목표를 옮기지 않는다. 기존 TargetPoint가 캡슐 중심 높이라면 지면 높이로 내린다.
 7. Dialogue에서 `PlayCinematic(Wait+AllowSkip) → TransitionArea(Wait) → 다음 동작`을 저작한다. 앞 PlayCinematic의 **LoadingTargets**에 같은 전환 정의를 지정하면 공간을 미리 로드한다. TransitionArea의 Definition과 선택 MoveTargetRole을 지정한다.
 8. 실제 순서를 기다려야 하는 노드의 Action timeout은 시네마틱 길이/로드/단계 보고/카메라 복귀를 합친 시간보다 충분히 길게 둔다. Runner timeout에는 비동기 준비도 포함된다.
 
@@ -43,9 +43,11 @@ HideLevels는 기본적으로 숨김+resident 유지다. `bUnloadHiddenTargets`�
 | `Abort(RequestId)` | 즉시 중단. 공개 완료 보고를 기다리지 않음 |
 | `EndPlay` | MPC 중립화, 오버레이 해제, 시작한 화면 효과/타임라인 정리. 외부 파괴에서도 반드시 실행 |
 
-Cover의 늦은 콜백이 현재 Reveal ID를 조회해 반환하면 안 된다. 호출 당시 ID를 보존한다. 연출 액터는 목표 위치 − 연출 생성 기준점만큼 평행 이동하며 회전·레벨은 바꾸지 않는다. Cancel은 Abort를 보낸 같은 경로에서 액터를 Destroy한다.
+Cover의 늦은 콜백이 현재 Reveal ID를 조회해 반환하면 안 된다. 호출 당시 ID를 보존한다. 연출 액터는 (목표 위치 + 캡슐 반 높이) − 연출 생성 기준점만큼 평행 이동하며 회전·레벨은 바꾸지 않는다. Cancel은 Abort를 보낸 같은 경로에서 액터를 Destroy한다.
 
-`TransitionArea`는 기준점 → 목표의 위치·yaw 변환을 이동 직전 Pawn에 적용한다. 목표 위치 + R(Δyaw) × (현재 Pawn 위치 − 기준점 위치)가 새 위치이며, 높이 차이·속도 크기·걷기/공중 이동 상태를 유지한다. Pawn yaw·컨트롤 yaw·속도·이동 입력 기준 yaw를 함께 회전하고 컨트롤 pitch는 유지한다. 카메라의 시점·모드별 월드 좌표 보간값·PCM 캐시를 같은 변환으로 옮기며, 블렌드 가중치·충돌 거리·줌 상태를 초기화하지 않는다. 이동 프레임의 모션 블러/TAA 이력을 끊는 camera cut 플래그는 유지한다. 월드에 고정된 Focus anchor나 이전 공간의 외부 대상은 이동시키지 않으므로 이후 해당 카메라 요청의 재평가 결과는 별도 확인한다.
+`TransitionArea`는 캡슐 중심 기준점 A → 목표 캡슐 중심 T′(목표 지면 위치 + 캡슐 반 높이)의 위치·yaw 변환을 이동 직전 Pawn에 적용한다. T′ + R(Δyaw) × (현재 Pawn 위치 − 기준점 위치)가 새 위치이며, 높이 차이·속도 크기·걷기/공중 이동 상태를 유지한다. 기준점 Z가 a, 목표 지면 Z가 g, 반 높이가 h일 때 현재 Z가 a + dz이면 결과 Z는 g + h + dz다. 대시·점프 공격·상호작용 접근 방향과 점프 공격 시작 위치·상승 기준 높이도 같은 변환을 받는다. Pawn yaw·컨트롤 yaw·속도·가속도·이동 입력 기준 yaw를 함께 회전하고 컨트롤 pitch는 유지한다. 카메라의 시점·모드별 월드 좌표 보간값·PCM 캐시를 같은 변환으로 옮기며, 블렌드 가중치·충돌 거리·줌 상태를 초기화하지 않는다. 이동 프레임의 모션 블러/TAA 이력을 끊는 camera cut 플래그는 유지한다. 월드에 고정된 Focus anchor나 이전 공간의 외부 대상은 이동시키지 않으므로 이후 해당 카메라 요청의 재평가 결과는 별도 확인한다.
+
+EffectPresenter의 방 바닥은 걷는 중에는 이동 컴포넌트의 walkable CurrentFloor 높이(없으면 발 높이)를 사용한다. 공중에서는 캡슐과 서로 Block하는 충돌만 아래로 선 검사하며, 최종 방 바닥에 FloorLift를 더한다. 겹침 전용 볼륨은 바닥으로 쓰지 않는다.
 
 저작 팁: 방 타일 격자는 월드 축 기준이므로 목표 yaw와 시작 yaw 차이가 90°의 배수가 아니면 이동 순간 격자 각도가 바뀌어 보인다.
 
@@ -69,7 +71,7 @@ flowchart LR
 - Cover~교체~Reveal 동안 이동·공격·대시·락온 입력을 전환 Receiver가 차단하지 않는다. 방 안 제자리 이동은 기존 EffectPresenter가 담당한다. 전환 전용 PC 차단 API는 제거했으며 리스폰·로딩·시네마틱·복구 실패 차단은 유지된다.
 - `TransitionArea`가 실제 이동하기 직전에 기존 락온을 해제한다. 이전 공간의 대상과 카메라 요청을 함께 정리하며, 기술 실패 롤백 때 자동 재락온하지 않는다. 이동 목표가 없는 전환과 단독 `MovePlayer`에는 이 정책을 적용하지 않는다.
 - **이동 직후~교체 확정 전 취소 시 플레이어 위치는 되돌리지 않음(리스폰이 정함).** `BeginRollback`의 기술 실패 복원과 달리 Cancel은 위치 복원을 하지 않는다. 사망·리셋이 아닌 수동 취소를 저작할 때도 이 차이를 고려한다.
-- **단독 MovePlayer Action**은 목표 위치/회전으로 TeleportPhysics 이동, 컨트롤 목표 yaw/기존 pitch/roll 0, 속도 정지와 카메라 보간 초기화를 수행한다(D83 유지). 별도 스트리밍 대기는 하지 않으므로 필요한 공간을 앞 Action에서 준비한다.
+- **단독 MovePlayer Action**은 목표 지면 위치 + 캡슐 반 높이(Z = g + h)/목표 회전으로 TeleportPhysics 이동, 컨트롤 목표 yaw/기존 pitch/roll 0, 속도 정지와 카메라 보간 초기화를 수행한다(D83 유지). 별도 스트리밍 대기는 하지 않으므로 필요한 공간을 앞 Action에서 준비한다.
 - 사망·월드 리셋에 따른 Cancel과 월드 종료는 완료 ACK 없이 Action을 정리한다. 리셋은 이전 요청을 폐기하고 저작 기본 상태를 복구하며 늦은 엔진 로드가 표시 목표를 되살리지 못한다.
 - 호스트가 사망/리셋으로 취소한 경우와 달리, 실행 중인 플레이어 Pawn/Controller가 Destroyed·RemovedFromWorld로 사라지면 연출을 중단·정리한 뒤 Action을 실패로 완료한다. 월드 종료 등 다른 EndPlay는 완료 없이 정리한다.
 - 요청 실패·취소 후 정리 폴링은 마지막 요청 수명 변화(`Wake`: 시작/commit 요청·실패·취소·준비/commit 완료)부터 최대 60초다. 그 안에는 기본 목표를 계속 적용하고, 상한에 닿으면 경고 후 폴링만 멈춘다. 다음 요청/리셋이 다시 시작하며, 정리 상한만으로 복구 실패 래치를 켜지 않는다. 리셋 복구 제한 시간 초과만 `HasRestorationFailed()`를 설정한다.
