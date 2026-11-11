@@ -48,6 +48,8 @@ public class TerGame : ModuleRules
 				"MovieScene",
 				"CinematicCamera",
 				"Text3D",
+				"AnimGraphRuntime",
+				"AnimationCore",
 			}
 		);
 

@@ -364,6 +364,16 @@ void UBossAttackAbility::UpdateChaseWarp(float DeltaSeconds)
 	Boss->MotionWarping->AddOrUpdateWarpTargetFromLocation(ChaseWarpTargetName, FVector(Goal.X, Goal.Y, BossLocation.Z));
 }
 
+void UBossAttackAbility::ResetWindupApproach()
+{
+	bWindupApproachFinished = false;
+	WindupApproachTravelled = 0.0f;
+	if (const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		LastWindupApproachLocation = Boss->GetActorLocation();
+	}
+}
+
 void UBossAttackAbility::StopWindupApproach()
 {
 	bWindupApproachFinished = true;
@@ -546,7 +556,8 @@ void UBossAttackAbility::StartAttackMontage()
 
 void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
-	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery && Hit.GetActor())
+	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery && Hit.GetActor()
+		&& ShouldProcessAttackTraceHit(Hit, HitId))
 	{
 		// Capture before BP runs; BP may end the trace and clear the active tag.
 		const ABossBaseCharacter* TraceOwner = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());

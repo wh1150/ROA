@@ -112,6 +112,19 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	bool bFocusTargetDuringCombat = false;
 
+	// 서 있을 때 타겟이 정면에서 이 각도(deg) 밖으로 벗어나야 몸을 돌리기 시작한다. 0이면 항상 바라본다.
+	// 포커스 회전과 Observe 회전에 적용하고, 이동 중이나 공격 정렬 회전에는 적용하지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Turn", meta=(ClampMin="0", ClampMax="180"))
+	float IdleTurnStartAngle = 0.0f;
+
+	// 돌기 시작한 뒤 이 각도 안으로 들어오면 멈춘다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Turn", meta=(ClampMin="0", ClampMax="180"))
+	float IdleTurnStopAngle = 5.0f;
+
+	virtual void UpdateControlRotation(float DeltaTime, bool bUpdatePawn = true) override;
+	// 서 있는 보스가 지금 몸을 타겟 쪽으로 돌려야 하는지. 시작/정지 각도 사이에서는 이전 상태를 유지한다.
+	bool ShouldTurnBodyToTarget();
+
 	void TurnTowardsTarget(float DeltaSeconds);
 
 	// 새 패턴은 완료/실패 후에 고른다. 준비 중에는 같은 예약을 유지한다.
@@ -137,6 +150,7 @@ private:
 	void UpdateCombatContext();
 	bool bCombatActive = false;
 	bool bPendingTurnDone = false;
+	bool bIdleTurning = false;
 	double NextDecisionAt = 0.0;
 	double RetryDecisionAt = 0.0;
 	double PendingSince = 0.0;
