@@ -1,0 +1,167 @@
+#pragma once
+
+#include "Engine/DataAsset.h"
+#include "TerBodyPartDefinition.generated.h"
+
+class UAnimInstance;
+class USkeletalMesh;
+
+// 꼬리 균형 보정(시각 전용). 단위: 가속은 100 cm/s^2당 도, 회전은 (도/초)당 도, 기울기는 도당 도.
+USTRUCT(BlueprintType)
+struct FTerTailBalanceSettings
+{
+	GENERATED_BODY()
+
+	// 앞으로 가속하면 꼬리 끝을 든다(+), 옆 가속은 반대쪽으로 민다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float AccelWeight = 1.5f;
+
+	// 우회전하면 꼬리 끝을 왼쪽으로, 좌회전하면 오른쪽으로.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float TurnWeight = 0.06f;
+
+	// 몸이 앞으로 기운 변화량(느린 기준값을 뺀 값)만큼 꼬리 끝을 든다. 1.0이면 정지 애니메이션의 뒤로 젖힘(-12°)이
+	// 앞부분을 17°까지 흔들어 정착이 늦었다(PIE 2026-11-11).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float LeanWeight = 0.6f;
+
+	// 0이면 진행 방향 기준 절대 목표, 1이면 골반을 그대로 따라감. 두 방향을 보간한다(더하지 않음).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail", meta=(ClampMin="0", ClampMax="1"))
+	float BaseFollowPelvis = 0.3f;
+
+	// 달릴수록 꼬리를 든다: SpeedLiftDeg * clamp(수평 속도 / 450, 0, 1). 0이면 끔(설계 6장 "속도 비례로 약간 들기").
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float SpeedLiftDeg = 0.f;
+
+	// 공중에서 드는 각도, 착지 순간 내리는 각도(음수).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float AirPitch = 15.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float LandPitch = -12.f;
+
+	// 신호 필터 시정수(초).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float AccelFilterTime = 0.08f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float LeanBaselineTime = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float OutputFilterTime = 0.1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float AirBlendTime = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float LandDecayTime = 0.4f;
+};
+
+// 꼬리 앞부분(kinematic) 방향 한계. 골반을 따라간 방향 기준의 타원 원뿔: (p/Pmax)^2 + (y/MaxSide)^2 <= 1,
+// Pmax는 위로 들 때 MaxUp, 아래(다리 쪽)로 내릴 때 MaxDown. Blender가 레스트 포즈에서 몸 충돌체에 닿기 직전 각도를 잰다.
+USTRUCT(BlueprintType)
+struct FTerTailLimits
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float MaxUpDeg = 30.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float MaxDownDeg = 15.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float MaxSideDeg = 30.f;
+};
+
+// 꼬리 Physics Asset 저작 값. 런타임이 아니라 에디터 스크립트(EllieRigLoop.py)가 PA를 만들 때 읽는다.
+USTRUCT(BlueprintType)
+struct FTerTailPhysicsSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float DriveStiffnessRoot = 200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float DriveStiffnessTip = 60.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float DriveDamping = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float SwingLimitDeg = 30.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float TwistLimitDeg = 5.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float LinearDrag = 0.5f;
+
+	// RigidBody 노드의 중력 배율(1 = 월드 중력). 1보다 작으면 노드의 Override World Gravity로 (0,0,-980*배율)을 쓴다.
+	// 꼬리의 "근육 긴장": 체인이 자기 무게로 축 처지지 않게 한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float GravityScale = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	float FixedTimeStep = 1.f / 120.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	int32 PositionIterations = 16;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	int32 VelocityIterations = 4;
+};
+
+/**
+ * 캐릭터에 따로 붙이는 시각 파츠(꼬리 등) 하나. UTerBodyPartComponent가 슬롯별로 메시 컴포넌트를 만들어 몸 메시에 붙인다.
+ * 메시는 몸과 같은 스켈레톤(SK_Ellie)을 쓰고, 애님 블루프린트가 몸 포즈를 복사한 뒤 자기 본만 움직인다.
+ */
+UCLASS(BlueprintType)
+class TERGAME_API UTerBodyPartDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
+	FName Slot = TEXT("Tail");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
+	TSoftObjectPtr<USkeletalMesh> Mesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
+	TSoftClassPtr<UAnimInstance> AnimClass;
+
+	// 붙일 몸 메시 컴포넌트 이름. 비우면 PresentationMesh 태그 메시(없으면 캐릭터 메시).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
+	FName AttachComponentName;
+
+	// 체인 본 접두사(예: tailA_), 부모 본, 앞부분 kinematic 본 수. 변형마다 고정한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	FString ChainPrefix = TEXT("tailA_");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	FName ParentBone = TEXT("pelvis");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	int32 ChainLength = 8;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	int32 KinematicCount = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	FTerTailBalanceSettings Balance;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	FTerTailLimits Limits;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	FTerTailPhysicsSettings Physics;
+
+	// 애님 그래프 노드 LOD 임계값(노드는 현재 LOD <= 임계값일 때 실행). 에디터 스크립트가 ABP 노드에 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	int32 ControlRigLODThreshold = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
+	int32 RigidBodyLODThreshold = 0;
+};

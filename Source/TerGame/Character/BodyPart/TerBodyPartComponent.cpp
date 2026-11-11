@@ -1,0 +1,275 @@
+#include "Character/BodyPart/TerBodyPartComponent.h"
+
+#include "Animation/AnimInstance.h"
+#include "Character/BodyPart/TerBodyPartDefinition.h"
+#include "Character/BodyPart/TerTailAnimInstance.h"
+#include "Character/TerPresentationMesh.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StreamableManager.h"
+#include "GameFramework/Actor.h"
+#include "Net/UnrealNetwork.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogTerBodyPart, Log, All);
+
+UTerBodyPartComponent::UTerBodyPartComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+	SetIsReplicatedByDefault(true);
+}
+
+void UTerBodyPartComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(UTerBodyPartComponent, Parts);
+}
+
+void UTerBodyPartComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	bStarted = true;
+	if (GetOwner() && GetOwner()->HasAuthority() && Parts.IsEmpty())
+	{
+		Parts = DefaultParts;
+	}
+	ApplyParts();
+}
+
+void UTerBodyPartComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	TArray<FName> Slots;
+	Spawned.GetKeys(Slots);
+	for (const FName Slot : Slots)
+	{
+		Unequip(Slot);
+	}
+	for (TPair<FName, TSharedPtr<FStreamableHandle>>& It : Pending)
+	{
+		if (It.Value.IsValid())
+		{
+			It.Value->CancelHandle();
+		}
+	}
+	Pending.Reset();
+	PendingDefinitions.Reset();
+	bStarted = false;
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerBodyPartComponent::SetPart(const FName Slot, const TSoftObjectPtr<UTerBodyPartDefinition> Definition)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	FTerBodyPartSlot* Existing = Parts.FindByPredicate([Slot](const FTerBodyPartSlot& P) { return P.Slot == Slot; });
+	if (Existing)
+	{
+		Existing->Definition = Definition;
+	}
+	else
+	{
+		Parts.Add({Slot, Definition});
+	}
+	ApplyParts();
+}
+
+void UTerBodyPartComponent::ClearPart(const FName Slot)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	Parts.RemoveAll([Slot](const FTerBodyPartSlot& P) { return P.Slot == Slot; });
+	ApplyParts();
+}
+
+USkeletalMeshComponent* UTerBodyPartComponent::GetPartComponent(const FName Slot) const
+{
+	const TObjectPtr<USkeletalMeshComponent>* Found = Spawned.Find(Slot);
+	return Found ? Found->Get() : nullptr;
+}
+
+void UTerBodyPartComponent::OnRep_Parts()
+{
+	ApplyParts();
+}
+
+bool UTerBodyPartComponent::IsDesired(const FTerBodyPartSlot& Part) const
+{
+	return Parts.Contains(Part);
+}
+
+void UTerBodyPartComponent::ApplyParts()
+{
+	if (!bStarted)
+	{
+		return;  // BeginPlay applies whatever replicated before it
+	}
+	// 1) slots that are gone or changed
+	TArray<FName> Slots;
+	Spawned.GetKeys(Slots);
+	for (const FName Slot : Slots)
+	{
+		const TSoftObjectPtr<UTerBodyPartDefinition>* Def = SpawnedDefinitions.Find(Slot);
+		if (!Def || !IsDesired({Slot, *Def}))
+		{
+			Unequip(Slot);
+		}
+	}
+	TArray<FName> PendingSlots;
+	Pending.GetKeys(PendingSlots);
+	for (const FName Slot : PendingSlots)
+	{
+		if (!Parts.ContainsByPredicate([Slot](const FTerBodyPartSlot& P) { return P.Slot == Slot; }))
+		{
+			if (Pending[Slot].IsValid())
+			{
+				Pending[Slot]->CancelHandle();
+			}
+			Pending.Remove(Slot);
+			PendingDefinitions.Remove(Slot);
+		}
+	}
+	// 2) slots to equip; a dedicated server keeps the array only
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	for (const FTerBodyPartSlot& Part : Parts)
+	{
+		const TSoftObjectPtr<UTerBodyPartDefinition>* Loading = PendingDefinitions.Find(Part.Slot);
+		const bool bAlreadyLoading = Loading && *Loading == Part.Definition && Pending.Contains(Part.Slot);
+		if (!Spawned.Contains(Part.Slot) && !Part.Definition.IsNull() && !bAlreadyLoading)
+		{
+			RequestEquip(Part);
+		}
+	}
+}
+
+void UTerBodyPartComponent::RequestEquip(const FTerBodyPartSlot& Part)
+{
+	if (TSharedPtr<FStreamableHandle>* Existing = Pending.Find(Part.Slot))
+	{
+		if (Existing->IsValid())
+		{
+			(*Existing)->CancelHandle();
+		}
+	}
+	PendingDefinitions.Add(Part.Slot, Part.Definition);
+	FStreamableManager& Streamable = UAssetManager::GetStreamableManager();
+	TWeakObjectPtr<UTerBodyPartComponent> WeakThis(this);
+	// definition first, then its mesh and anim class; equip only if the slot still wants this definition
+	Pending.Add(Part.Slot, Streamable.RequestAsyncLoad(Part.Definition.ToSoftObjectPath(),
+		FStreamableDelegate::CreateLambda([WeakThis, Part]()
+		{
+			UTerBodyPartComponent* This = WeakThis.Get();
+			const UTerBodyPartDefinition* Def = Part.Definition.Get();
+			if (!This || !Def || !This->IsDesired(Part))
+			{
+				return;
+			}
+			TArray<FSoftObjectPath> Assets;
+			// keep the definition in this handle too: the first handle is released below, and a GC before the
+			// second stage completes would otherwise unload it (Equip would then see a null definition)
+			Assets.Add(Part.Definition.ToSoftObjectPath());
+			Assets.Add(Def->Mesh.ToSoftObjectPath());
+			Assets.Add(Def->AnimClass.ToSoftObjectPath());
+			This->Pending.Add(Part.Slot, UAssetManager::GetStreamableManager().RequestAsyncLoad(Assets,
+				FStreamableDelegate::CreateLambda([WeakThis, Part]()
+				{
+					if (UTerBodyPartComponent* Inner = WeakThis.Get())
+					{
+						Inner->Pending.Remove(Part.Slot);
+						if (Inner->IsDesired(Part) && !Inner->Spawned.Contains(Part.Slot))
+						{
+							Inner->Equip(Part);
+						}
+					}
+				})));
+		})));
+}
+
+USkeletalMeshComponent* UTerBodyPartComponent::FindBodyMesh(const UTerBodyPartDefinition* Definition) const
+{
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return nullptr;
+	}
+	if (Definition && !Definition->AttachComponentName.IsNone())
+	{
+		TArray<USkeletalMeshComponent*> Meshes;
+		Owner->GetComponents(Meshes);
+		for (USkeletalMeshComponent* Mesh : Meshes)
+		{
+			if (Mesh->GetFName() == Definition->AttachComponentName)
+			{
+				return Mesh;
+			}
+		}
+	}
+	return TerPresentationMesh::Find(Owner);
+}
+
+void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
+{
+	const UTerBodyPartDefinition* Def = Part.Definition.Get();
+	AActor* Owner = GetOwner();
+	USkeletalMeshComponent* Body = FindBodyMesh(Def);
+	USkeletalMesh* Mesh = Def ? Def->Mesh.Get() : nullptr;
+	UClass* AnimClass = Def ? Def->AnimClass.Get() : nullptr;
+	if (!Owner || !Body || !Mesh)
+	{
+		UE_LOG(LogTerBodyPart, Warning, TEXT("BodyPart %s: cannot equip %s (body %s, mesh %s)"), *Part.Slot.ToString(),
+			*Part.Definition.ToString(), Body ? *Body->GetName() : TEXT("none"), Mesh ? *Mesh->GetName() : TEXT("none"));
+		return;
+	}
+	const FName Name = MakeUniqueObjectName(Owner, USkeletalMeshComponent::StaticClass(),
+		*FString::Printf(TEXT("BodyPart_%s"), *Part.Slot.ToString()));
+	USkeletalMeshComponent* Comp = NewObject<USkeletalMeshComponent>(Owner, Name, RF_Transient);
+	Comp->SetupAttachment(Body);
+	Comp->SetRelativeTransform(FTransform::Identity);
+	Comp->SetSkeletalMeshAsset(Mesh);
+	if (AnimClass)
+	{
+		Comp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		Comp->SetAnimInstanceClass(AnimClass);
+	}
+	Comp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Comp->SetGenerateOverlapEvents(false);
+	Comp->SetSimulatePhysics(false);
+	Comp->SetCanEverAffectNavigation(false);
+	Comp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
+	Comp->bSyncAttachParentLOD = true;
+	Comp->AddTickPrerequisiteComponent(Body);  // same-frame body pose: no one-frame lag
+	Comp->RegisterComponent();
+	Owner->AddInstanceComponent(Comp);
+	if (UTerTailAnimInstance* Tail = Cast<UTerTailAnimInstance>(Comp->GetAnimInstance()))
+	{
+		Tail->InitFromDefinition(Def, Body);
+	}
+	Spawned.Add(Part.Slot, Comp);
+	SpawnedDefinitions.Add(Part.Slot, Part.Definition);
+	Pending.Remove(Part.Slot);
+	PendingDefinitions.Remove(Part.Slot);
+	UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: equipped %s on %s"), *Part.Slot.ToString(), *Mesh->GetName(), *Body->GetName());
+}
+
+void UTerBodyPartComponent::Unequip(const FName Slot)
+{
+	TObjectPtr<USkeletalMeshComponent> Comp;
+	if (Spawned.RemoveAndCopyValue(Slot, Comp) && Comp)
+	{
+		if (AActor* Owner = GetOwner())
+		{
+			Owner->RemoveInstanceComponent(Comp);
+		}
+		Comp->DestroyComponent();
+		UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: unequipped"), *Slot.ToString());
+	}
+	SpawnedDefinitions.Remove(Slot);
+}
