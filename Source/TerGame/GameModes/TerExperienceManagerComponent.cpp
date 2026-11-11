@@ -945,6 +945,13 @@ void UTerExperienceManagerComponent::BeginNiagaraWarmup()
 			AddLoadedSystems(ActionSet->NiagaraWarmupSystems);
 		}
 	}
+	for (const UGameFeatureAction* Action : ActivatedActions)
+	{
+		if (const UTerExperienceActionAsync* AsyncAction = Cast<UTerExperienceActionAsync>(Action))
+		{
+			AsyncAction->CollectNiagaraWarmupSystems(SystemsToWarmup);
+		}
+	}
 	const int32 NumListedSystems = SystemsToWarmup.Num();
 	CollectAnimationNiagaraSystems(SystemsToWarmup);
 
@@ -1137,14 +1144,23 @@ void UTerExperienceManagerComponent::BeginRenderWarmup()
 			Camera->InitializeScreenEffectLibraries();
 		}
 	}
+	TArray<TObjectPtr<UStaticMeshComponent>> ScanWarmupComponents;
 	for (TObjectIterator<UTerScanComponent> It; It; ++It)
 	{
 		if (It->IsTemplate() || It->GetWorld() == GetWorld())
 		{
-			It->CollectRenderWarmup(GetOwner(), EffectWarmupComponents, EffectWarmupMaterials);
+			It->CollectRenderWarmup(GetOwner(), ScanWarmupComponents, EffectWarmupMaterials);
 		}
 	}
-	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Effect render warmup collected %d materials and %d scan mesh combinations."),
+	EffectWarmupComponents.Append(ScanWarmupComponents);
+	for (const UGameFeatureAction* Action : ActivatedActions)
+	{
+		if (const UTerExperienceActionAsync* AsyncAction = Cast<UTerExperienceActionAsync>(Action))
+		{
+			AsyncAction->CollectRenderWarmup(GetOwner(), EffectWarmupComponents, EffectWarmupMaterials);
+		}
+	}
+	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Effect render warmup collected %d materials and %d mesh combinations."),
 		EffectWarmupMaterials.Num(), EffectWarmupComponents.Num());
 }
 
@@ -1164,7 +1180,7 @@ bool UTerExperienceManagerComponent::PollRenderWarmup()
 				EffectWarmupEvents.Append(Material->PrecachePSOs(&FLocalVertexFactory::StaticType, FPSOPrecacheParams()));
 			}
 		}
-		for (UStaticMeshComponent* Component : EffectWarmupComponents)
+		for (UPrimitiveComponent* Component : EffectWarmupComponents)
 		{
 			Component->PrecachePSOs();
 		}
@@ -1179,7 +1195,7 @@ bool UTerExperienceManagerComponent::PollRenderWarmup()
 
 void UTerExperienceManagerComponent::ReleaseRenderWarmup()
 {
-	for (UStaticMeshComponent* Component : EffectWarmupComponents)
+	for (UPrimitiveComponent* Component : EffectWarmupComponents)
 	{
 		if (IsValid(Component)) Component->DestroyComponent();
 	}

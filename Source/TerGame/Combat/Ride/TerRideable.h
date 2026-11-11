@@ -9,6 +9,7 @@ class UAnimMontage;
 class UCurveFloat;
 class USceneComponent;
 class UTerCameraMode;
+class UTerGameplayAbility_RideDrone;
 
 /** 탑승이 끝난 이유. */
 UENUM()
@@ -63,6 +64,9 @@ public:
 	/** 탑승자를 붙일 컴포넌트·소켓·상대 변환. */
 	virtual USceneComponent* GetRideAnchor(FName& OutSocket, FTransform& OutRelative) const = 0;
 
+	/** 탑승 세션에 사용할 BP 어빌리티 클래스. */
+	virtual TSubclassOf<UTerGameplayAbility_RideDrone> GetRideAbilityClass() const { return nullptr; }
+
 	/** 올라탈 때 탑승자가 재생할 몽타주(없으면 포물선 이동만). */
 	virtual UAnimMontage* GetRideMountMontage() const { return nullptr; }
 
@@ -80,6 +84,9 @@ public:
 
 	/** 탑승물이 지금 실제로 바라보는 방향(월드). 흔들림·회전 지연이 반영된 값이라, 탑승자의 카메라가 이를 따라 본다. */
 	virtual FRotator GetRideLookRotation() const = 0;
+
+	/** 마지막으로 화면에 표시한 조준 레이저의 월드 끝점. */
+	virtual bool TryGetRideAimPoint(FVector& OutPoint) const = 0;
 
 	/** 지금 던질 수 있는 상태인가(검이 꽂혀 조종 가능한 상태). */
 	virtual bool CanBeThrown() const = 0;

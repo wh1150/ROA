@@ -30,7 +30,6 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace TerStrafeDronePrivate
 {
@@ -130,8 +129,6 @@ ATerStrafeDrone::ATerStrafeDrone()
 	StrafeWarning->SetAutoActivate(false);
 	StrafeWarning->SetAbsolute(false, false, true);
 	StrafeWarning->SetRelativeScale3D(FVector(5.0));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> WarningFX(TEXT("/Game/Ter/Enemy/Drone/FX/NS_DroneStrafeWarning"));
-	StrafeWarningFX = WarningFX.Object;
 
 	LedLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("LedLight"));
 	LedLight->SetupAttachment(LedMesh);
@@ -152,28 +149,6 @@ ATerStrafeDrone::ATerStrafeDrone()
 		// 비균일 액터 스케일과 무관하게 월드 거리로 원뿔 크기를 정한다.
 		Visual->SetAbsolute(false, false, true);
 	}
-	// 클래스 초기화 때 한 번 참조를 확보한다. 전투 중에는 로딩·컴포넌트 생성이 없다.
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Game/Ter/Enemy/Drone/FX/SM_DroneAimCone"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> DotMesh(TEXT("/Engine/BasicShapes/Sphere"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ConeMaterial(TEXT("/Game/Ter/Enemy/Drone/FX/M_DroneAimCone"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DotMaterial(TEXT("/Game/Ter/Enemy/Drone/FX/MI_DroneAimDot"));
-	// 탑승 중 명중 연출의 기본값: 금속 탄착과 스파크(프로젝트 에셋). BP에서 바꿀 수 있다.
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitImpact(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Metal/NS_Impact_Metal_Low"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitSpark(TEXT("/Game/Realistic_Starter_VFX_Pack_Niagara/Niagara/Sparks/NS_Sparks_02"));
-	RideHitImpactFX = HitImpact.Object;
-	RideHitSparkFX = HitSpark.Object;
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> BulletTrail(TEXT("/Game/GunFX/NiagaraSystem/BulletTrails/NS_BulletTrail"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ShellEjection(TEXT("/Game/GunFX/NiagaraSystem/Ejections/SingleBurst/NS_Ejection_SMG_SingleBurst"));
-	BulletTrailFX = BulletTrail.Object;
-	ShellEjectionFX = ShellEjection.Object;
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SwordPlant(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Metal/NS_Impact_Metal_High"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SwordSpark(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Metal/NS_Impact_Metal_Med"));
-	SwordPlantFX = SwordPlant.Object;
-	SwordSparkFX = SwordSpark.Object;
-	AimCone->SetStaticMesh(ConeMesh.Object);
-	AimCone->SetMaterial(0, ConeMaterial.Object);
-	AimDot->SetStaticMesh(DotMesh.Object);
-	AimDot->SetMaterial(0, DotMaterial.Object);
 
 	AimScan = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("AimScan"));
 	AimScan->SetupAttachment(SceneRoot);
@@ -184,11 +159,7 @@ ATerStrafeDrone::ATerStrafeDrone()
 	AimScan->SetCanEverAffectNavigation(false);
 	AimScan->SetCastShadow(false);
 	AimScan->SetVisibility(false);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ScanRayMesh(TEXT("/Game/Ter/Enemy/Drone/FX/SM_DroneAimScanRay"));
-	AimScan->SetStaticMesh(ScanRayMesh.Object);
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CorpseMaterial(TEXT("/Game/Ter/Material/MI_DigitalDissolve_Glitch"));
-	CorpseDissolveMaterial = CorpseMaterial.Object;
-	CorpseDissolve.InitializeMaterials();
+
 }
 
 UAbilitySystemComponent* ATerStrafeDrone::GetAbilitySystemComponent() const
@@ -573,6 +544,26 @@ void ATerStrafeDrone::TickLaunch(const float DeltaSeconds)
 	if (Velocity.Z < -120.0) SetState(ETerStrafeDroneState::Holding);
 }
 
+FVector ATerStrafeDrone::ConstrainFormationStep(const FVector& Start, const FVector& End) const
+{
+	if (AvoidRadius <= 0.0f) return End;
+	const FVector FromCenter = Start - AvoidCenter;
+	const double Radius = AvoidRadius;
+	if (FromCenter.SizeSquared() < FMath::Square(Radius))
+	{
+		return AvoidCenter + FromCenter.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * (Radius + 1.0);
+	}
+	const FVector Step = End - Start;
+	const double LengthSquared = Step.SizeSquared();
+	if (LengthSquared < UE_SMALL_NUMBER) return End;
+	const double B = FVector::DotProduct(FromCenter, Step);
+	const double Discriminant = B * B - LengthSquared * (FromCenter.SizeSquared() - Radius * Radius);
+	if (Discriminant <= 0.0) return End;
+	const double HitTime = (-B - FMath::Sqrt(Discriminant)) / LengthSquared;
+	// 끝점뿐 아니라 한 프레임의 전체 이동 선분을 검사해 관성·긴 프레임에도 구체를 관통하지 않는다.
+	return HitTime >= 0.0 && HitTime <= 1.0 ? Start + Step * FMath::Max(0.0, HitTime - 0.001) : End;
+}
+
 void ATerStrafeDrone::TickHold(const float DeltaSeconds)
 {
 	// 대형 위치 주변을 느리게 떠다닌다(드론마다 위상이 다르다).
@@ -582,14 +573,37 @@ void ATerStrafeDrone::TickHold(const float DeltaSeconds)
 		FMath::Sin(Time * 0.71 + FloatPhase.Y) * FloatAmplitude.Y,
 		FMath::Sin(Time * 0.97 + FloatPhase.Z) * FloatAmplitude.Z);
 	const FVector Location = GetActorLocation();
-	const FVector ToGoal = HoldPoint + Float - Location;
+	FVector Goal = HoldPoint + Float;
+	const double RouteRadius = AvoidRadius + 20.0;
+	if (AvoidRadius > 0.0f && FVector::DistSquared(Goal, AvoidCenter) < FMath::Square(RouteRadius))
+	{
+		Goal = AvoidCenter + (Goal - AvoidCenter).GetSafeNormal(UE_SMALL_NUMBER,
+			(Location - AvoidCenter).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector)) * RouteRadius;
+	}
+	const FVector ToGoal = Goal - Location;
 	// Do not copy the player's velocity immediately: each drone builds up tracking at its own rate.
 	const float Step = FMath::Max(DeltaSeconds, 0.0f);
 	SmoothedHoldVelocity = FMath::Lerp(SmoothedHoldVelocity, HoldVelocity, 1.0f - FMath::Exp(-2.0f * HoldResponseScale * Step));
 	FVector Desired = (SmoothedHoldVelocity + ToGoal * HoldResponsiveness * HoldResponseScale).GetClampedToMaxSize(HoldMaxSpeed);
-	Desired = AvoidSphere(Location, Desired, ToGoal.Size2D());
+	if (AvoidRadius > 0.0f && FMath::PointDistToSegmentSquared(AvoidCenter, Location, Goal) < FMath::Square(RouteRadius))
+	{
+		const FVector Radial = (Location - AvoidCenter).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+		FVector Tangent = FVector::VectorPlaneProject(ToGoal, Radial).GetSafeNormal();
+		if (Tangent.IsNearlyZero()) Tangent = FVector::VectorPlaneProject(FVector::UpVector, Radial).GetSafeNormal();
+		if (Tangent.IsNearlyZero()) Tangent = FVector::VectorPlaneProject(FVector::RightVector, Radial).GetSafeNormal();
+		const double Sine = FMath::Clamp(RouteRadius / FMath::Max(1.0, FVector::Dist(Location, AvoidCenter)), 0.0, 1.0);
+		const FVector Around = Tangent * Sine - Radial * FMath::Sqrt(FMath::Max(0.0, 1.0 - Sine * Sine));
+		Desired = Around * Desired.Size();
+	}
 	Velocity = FMath::Lerp(Velocity, Desired, 1.0f - FMath::Exp(-2.5f * HoldResponseScale * Step));
-	SetActorLocation(Location + Velocity * DeltaSeconds);
+	const FVector Proposed = Location + Velocity * DeltaSeconds;
+	const FVector SafeLocation = ConstrainFormationStep(Location, Proposed);
+	if (!SafeLocation.Equals(Proposed, 0.001))
+	{
+		const FVector Normal = (SafeLocation - AvoidCenter).GetSafeNormal();
+		if (FVector::DotProduct(Velocity, Normal) < 0.0) Velocity = FVector::VectorPlaneProject(Velocity, Normal);
+	}
+	SetActorLocation(SafeLocation);
 	FaceFocus(DeltaSeconds, 3.0f);
 }
 
@@ -841,6 +855,10 @@ void ATerStrafeDrone::BuildStrafePath()
 	PathSpeed = 0.0;
 	PathStartZ = Start.Z;
 	GroundZ = TargetPoint.Z;
+	StrafeTrackingOrigin = StrafeTargetLocation;
+	StrafeTrackingYaw = 0.0;
+	StrafeTrackingDisplacement = FVector::ZeroVector;
+	bStrafeTrackingFinished = false;
 	PathBottomZ = GroundZ + StrafeBottomHeight;
 
 	StrafeDir = FVector(Dir.X, Dir.Y, 0.0);
@@ -877,6 +895,42 @@ double ATerStrafeDrone::GetPathHeight(const double Distance) const
 	return PathBottomZ + StrafeExitRise * (0.5 - 0.5 * FMath::Cos(UE_PI * Beta));
 }
 
+double ATerStrafeDrone::UpdateStrafeTracking(const float DeltaSeconds)
+{
+	const FVector A = GetPathPoint(PathTravel - 60.0), B = GetPathPoint(PathTravel), C = GetPathPoint(PathTravel + 60.0);
+	const FVector2D H1 = FVector2D(B - A).GetSafeNormal(), H2 = FVector2D(C - B).GetSafeNormal();
+	const double NominalTurnRate = FMath::Atan2(TerStrafeDronePrivate::Cross2D(H1, H2), FVector2D::DotProduct(H1, H2)) * PathSpeed / 120.0;
+	const AActor* Target = StrafeTarget.Get();
+	if (!Target || !bAimLocked || bStrafeTrackingFinished || DeltaSeconds <= 0.0f || PathSpeed <= UE_SMALL_NUMBER
+		|| StrafeTrackingTurnRate <= 0.0f || StrafeTrackingMaxAngle <= 0.0f) return NominalTurnRate;
+	// 드론 본체가 아니라, 경로를 앞서 훑는 탄착점의 도달 시각을 기준으로 한다.
+	const double RemainingDistance = PathTargetDistance - (PathTravel + AimLead);
+	if (RemainingDistance <= 0.0)
+	{
+		bStrafeTrackingFinished = true;
+		return NominalTurnRate;
+	}
+	const double TimeToImpact = RemainingDistance / PathSpeed;
+	if (TimeToImpact >= StrafeTrackingStartLeadTime) return NominalTurnRate;
+	const double Ramp = StrafeTrackingRampDuration > UE_SMALL_NUMBER
+		? FMath::Clamp((StrafeTrackingStartLeadTime - TimeToImpact) / StrafeTrackingRampDuration, 0.0, 1.0) : 1.0;
+	const double Strength = Ramp * Ramp * (3.0 - 2.0 * Ramp);
+	const FVector Forward = (GetPathPoint(PathTravel + StrafeMinAimLead) - GetPathPoint(PathTravel)).GetSafeNormal2D();
+	const FVector Side(-Forward.Y, Forward.X, 0.0);
+	const double LateralError = FVector::DotProduct(Target->GetActorLocation() - StrafeTrackingOrigin - StrafeTrackingDisplacement, Side);
+	const double Desired = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(LateralError,
+		FMath::Max(static_cast<double>(StrafeMinAimLead), PathTargetDistance - PathTravel))),
+		-StrafeTrackingMaxAngle * Strength, StrafeTrackingMaxAngle * Strength);
+	const double NextYaw = FMath::FInterpConstantTo(StrafeTrackingYaw, Desired, DeltaSeconds, StrafeTrackingTurnRate * Strength);
+	const double NominalTurn = FMath::RadiansToDegrees(NominalTurnRate) * DeltaSeconds;
+	// 원래 선회를 최소 25% 남기고 최대 두 배까지만 굽힌다. 강도를 올려도 직선 추격·역선회가 되지 않는다.
+	const double Correction = NominalTurn > 0.0
+		? FMath::Clamp(NextYaw - StrafeTrackingYaw, -NominalTurn * 0.75, NominalTurn)
+		: FMath::Clamp(NextYaw - StrafeTrackingYaw, NominalTurn, -NominalTurn * 0.75);
+	StrafeTrackingYaw += Correction;
+	return NominalTurnRate + FMath::DegreesToRadians(Correction) / DeltaSeconds;
+}
+
 void ATerStrafeDrone::TickStrafe(const float DeltaSeconds)
 {
 	// 예고: 빨간 LED를 켠 채 제자리에서 멈춰 대상을 노려본다.
@@ -896,8 +950,21 @@ void ATerStrafeDrone::TickStrafe(const float DeltaSeconds)
 	// 예비 동작 동안은 앞으로 고꾸라지며 천천히 미끄러지기 시작하고, 이후 경로를 따라 가속한다.
 	PathSpeed = FMath::FInterpTo(PathSpeed, bWindUp ? StrafeSpeed * 0.12 : (double)StrafeSpeed, DeltaSeconds, bWindUp ? 4.0f : 2.5f * SpeedScale);
 	const FVector Old = GetActorLocation();
+	const FVector OldPathPoint = GetPathPoint(PathTravel);
+	const double OldTrackingYaw = StrafeTrackingYaw;
 	PathTravel += PathSpeed * DeltaSeconds;
-	FVector Location = GetPathPoint(PathTravel);
+	const bool bShouldFire = StateTime >= SpinUpTime && !bWindUp;
+	if (!bAimLocked)
+	{
+		AimLead = FMath::Max<double>(StrafeMinAimLead, PathTargetDistance - PathTravel - StrafeWalkBefore);
+		bAimLocked = bShouldFire;
+	}
+	const double TurnRate = UpdateStrafeTracking(DeltaSeconds);
+	const FVector PathPoint = GetPathPoint(PathTravel);
+	const FVector PathStep = PathPoint - OldPathPoint;
+	// 원래 곡선의 매 이동 방향에 작은 각도만 더한다. 횡이동이나 경로 재생성 없이 선회 곡률만 조금 달라진다.
+	StrafeTrackingDisplacement += PathStep.RotateAngleAxis((OldTrackingYaw + StrafeTrackingYaw) * 0.5, FVector::UpVector) - PathStep;
+	FVector Location = PathPoint + StrafeTrackingDisplacement;
 	Location.Z = GetPathHeight(PathTravel);
 	if (DeltaSeconds > 0.0f) Velocity = (Location - Old) / DeltaSeconds;
 	SetActorLocation(Location);
@@ -905,13 +972,7 @@ void ATerStrafeDrone::TickStrafe(const float DeltaSeconds)
 	// 고정 총구라 기체 전체가 바닥의 조준점을 내려다본다. 조준점은 경로를 따라 AimLead만큼 앞서며
 	// 대상 StrafeWalkBefore 앞에서 시작해 대상을 쓸고 지나간다. 사격을 시작하면 앞선 거리를 고정한다.
 	// 사격은 총열 예열(빨간 LED부터 SpinUpTime)과 앞으로 고꾸라지는 예비 동작이 모두 끝난 뒤 시작한다.
-	const bool bShouldFire = StateTime >= SpinUpTime && !bWindUp;
-	if (!bAimLocked)
-	{
-		AimLead = FMath::Max<double>(StrafeMinAimLead, PathTargetDistance - PathTravel - StrafeWalkBefore);
-		bAimLocked = bShouldFire;
-	}
-	FVector AimPoint = GetPathPoint(PathTravel + AimLead);
+	FVector AimPoint = Location + (GetPathPoint(PathTravel + AimLead) - PathPoint).RotateAngleAxis(StrafeTrackingYaw, FVector::UpVector);
 	AimPoint.Z = GroundZ;
 	const FVector ToAim = AimPoint - Location;
 	if (bWindUp)
@@ -922,9 +983,6 @@ void ATerStrafeDrone::TickStrafe(const float DeltaSeconds)
 	{
 		const double Pitch = -FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Location.Z - GroundZ, FMath::Max(1.0, ToAim.Size2D()))), 5.0, (double)StrafeMaxNoseDownPitch);
 		// 곡선을 도는 만큼 안쪽으로 기울인다.
-		const FVector A = GetPathPoint(PathTravel - 60.0), B = GetPathPoint(PathTravel), C = GetPathPoint(PathTravel + 60.0);
-		const FVector2D H1 = FVector2D(B - A).GetSafeNormal(), H2 = FVector2D(C - B).GetSafeNormal();
-		const double TurnRate = FMath::Atan2(TerStrafeDronePrivate::Cross2D(H1, H2), FVector2D::DotProduct(H1, H2)) * PathSpeed / 120.0;
 		const double Bank = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(PathSpeed * TurnRate / 980.0)), -35.0, 35.0);
 		SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(Pitch, ToAim.Rotation().Yaw, Bank), DeltaSeconds, 6.0f));
 	}
@@ -973,7 +1031,17 @@ void ATerStrafeDrone::TickRecover(const float DeltaSeconds)
 	const double DesiredClimb = FMath::Clamp(ToHold.Z * 1.5 * SpeedScale, -150.0, MaxClimb);
 	const double Climb = FMath::FInterpTo(Velocity.Z, DesiredClimb, DeltaSeconds, 2.5f * SpeedScale);
 	Velocity = Heading * HorizontalSpeed + FVector(0.0, 0.0, Climb);
-	SetActorLocation(Location + Velocity * DeltaSeconds);
+	const FVector Proposed = Location + Velocity * DeltaSeconds;
+	const FVector SafeLocation = ConstrainFormationStep(Location, Proposed);
+	SetActorLocation(SafeLocation);
+	if (!SafeLocation.Equals(Proposed, 0.001))
+	{
+		// 복귀 선회의 관성으로 본체를 가로지르려 하면 대형 이동의 3D 우회 경로가 이어받는다.
+		SetState(ETerStrafeDroneState::Holding);
+		StrafeTarget.Reset();
+		OnStrafeFinished.Broadcast(this);
+		return;
+	}
 
 	// 상승각만큼 기수를 들고, 선회 구심력만큼 안쪽으로 기울인다.
 	const double Pitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Climb, FMath::Max(HorizontalSpeed, 1.0))), -30.0, 30.0);
@@ -1199,6 +1267,7 @@ bool ATerStrafeDrone::BeginRide(AActor* Rider)
 	if (RideHeading.IsNearlyZero()) RideHeading = GetActorForwardVector().GetSafeNormal2D();
 	RideHorizontalSpeed = Velocity.Size2D();
 	bRideAimValid = false;
+	bRideLaserValid = false;
 	bFiring = false;
 	BarrelTarget = 0.0f;
 	StrafeTarget.Reset();
@@ -1642,29 +1711,42 @@ void ATerStrafeDrone::UpdateRideLaser()
 
 	// 조준 연출의 렌즈에서 미니건이 향한 방향으로 가는 선(빨간 레이저). 가는 선이라 끝까지 선명하다.
 	const FVector Origin = CachedDroneMesh->GetSocketTransform(BodyBone).TransformPosition(AimLensOffset);
-	const FVector Direction = CachedMinigunMesh->GetSocketTransform(MuzzleSocket).GetUnitAxis(EAxis::X);
-	FVector End = Origin + Direction * ShotRange;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneRideLaser), false, this);
-	Params.AddIgnoredActor(RideRider.Get());
-	FHitResult Hit;
-	bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Params);
-	if (bHit) End = Hit.ImpactPoint;
-	// 구체·드론은 Visibility를 막지 않으므로, 탄이 맞을 표면에서 레이저를 끊는다.
-	AActor* Victim = nullptr;
-	FHitResult VictimHit;
-	FVector VictimPoint, VictimNormal;
-	if (FindRideShotVictim(Origin, End, Direction, Victim, VictimHit, VictimPoint, VictimNormal))
+	// 차기를 시작하면 클릭 당시 보였던 끝점을 유지한다. 기체가 흔들려도 목표를 다시 찾지 않는다.
+	if (!bThrowWindup || !bRideLaserValid)
 	{
-		End = VictimPoint;
-		bHit = true;
+		const FVector Direction = CachedMinigunMesh->GetSocketTransform(MuzzleSocket).GetUnitAxis(EAxis::X);
+		FVector End = Origin + Direction * ShotRange;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneRideLaser), false, this);
+		Params.AddIgnoredActor(RideRider.Get());
+		FHitResult Hit;
+		bRideLaserHit = GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Params);
+		if (bRideLaserHit) End = Hit.ImpactPoint;
+		// 구체·드론은 Visibility를 막지 않으므로, 탄이 맞을 표면에서 레이저를 끊는다.
+		AActor* Victim = nullptr;
+		FHitResult VictimHit;
+		FVector VictimPoint, VictimNormal;
+		if (FindRideShotVictim(Origin, End, Direction, Victim, VictimHit, VictimPoint, VictimNormal))
+		{
+			End = VictimPoint;
+			bRideLaserHit = true;
+		}
+		RideLaserPoint = End;
+		bRideLaserValid = true;
 	}
-	const FVector ToEnd = End - Origin;
+	const FVector ToEnd = RideLaserPoint - Origin;
 	AimCone->SetWorldLocationAndRotation(Origin, ToEnd.Rotation());
 	AimCone->SetWorldScale3D(FVector(ToEnd.Size() / 100.0, 2.0 / 50.0, 2.0 / 50.0));
 	AimCone->SetVisibility(true);
-	AimDot->SetWorldLocation(End);
+	AimDot->SetWorldLocation(RideLaserPoint);
 	AimDot->SetWorldScale3D(FVector(0.04));
-	AimDot->SetVisibility(bHit);
+	AimDot->SetVisibility(bRideLaserHit);
+}
+
+bool ATerStrafeDrone::TryGetRideAimPoint(FVector& OutPoint) const
+{
+	if (!bRideLaserValid) return false;
+	OutPoint = RideLaserPoint;
+	return true;
 }
 
 bool ATerStrafeDrone::FindRideShotVictim(const FVector& Start, const FVector& End, const FVector& Dir, AActor*& OutVictim,
@@ -1738,6 +1820,12 @@ FRotator ATerStrafeDrone::GetRideLookRotation() const
 		return CachedMinigunMesh->GetSocketTransform(MuzzleSocket).GetUnitAxis(EAxis::X).Rotation();
 	}
 	return GetActorRotation();
+}
+
+FVector ATerStrafeDrone::GetAttackOrigin() const
+{
+	return CachedMinigunMesh && CachedMinigunMesh->DoesSocketExist(TerStrafeDronePrivate::MuzzleSocket)
+		? CachedMinigunMesh->GetSocketLocation(TerStrafeDronePrivate::MuzzleSocket) : GetActorLocation();
 }
 
 void ATerStrafeDrone::FireRideShot()

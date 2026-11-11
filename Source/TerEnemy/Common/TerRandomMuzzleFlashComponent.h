@@ -32,6 +32,7 @@ protected:
 	FName ParentSocket = TEXT("Muzzle");
 
 private:
+	friend class UTerGameFeatureAction_PreloadDroneAssets;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> FlashComponents;
 

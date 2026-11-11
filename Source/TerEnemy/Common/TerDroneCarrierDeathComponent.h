@@ -13,6 +13,20 @@ class UNiagaraSystem;
 class UTerArmorVFXEffects;
 class UStaticMesh;
 class UStaticMeshComponent;
+class USplineMeshComponent;
+
+USTRUCT()
+struct FTerDroneDebrisArc
+{
+	GENERATED_BODY()
+	UPROPERTY(Transient) TObjectPtr<USplineMeshComponent> Mesh;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Material;
+	TWeakObjectPtr<UStaticMeshComponent> Source;
+	TWeakObjectPtr<UStaticMeshComponent> Target;
+	FVector SourceLocal = FVector::ZeroVector;
+	FVector TargetLocal = FVector::ZeroVector;
+	float EndTime = 0.0f;
+};
 
 UENUM()
 enum class ETerDroneCarrierDeathPhase : uint8
@@ -161,6 +175,20 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|FX")
 	float DebrisFXScale = 0.6f;
 
+	/** LightningFast 빔의 렌더링 에셋. 시체 조각 표면 사이를 연결한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Lightning")
+	TObjectPtr<UStaticMesh> DebrisLightningMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Lightning")
+	TObjectPtr<UMaterialInterface> DebrisLightningMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Lightning", meta=(ClampMin="0", Units="cm"))
+	float DebrisLightningMaxDistance = 800.0f;
+
+	/** LightningFast의 MeshWidthScale. 셰이더가 그리는 전기 폭을 제어하며 기존 빔에도 변경값을 반영한다. 0이면 끈다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Death|Lightning", meta=(ClampMin="0"))
+	float DebrisLightningWidth = 35.0f * (2.0f / 3.0f);
+
 	/** 껍데기 조각이 바깥으로 튀는 속도(±20% 무작위). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="cm/s"))
 	float ChunkEjectSpeed = 1100.0f;
@@ -201,9 +229,21 @@ protected:
 	float CutFaceMinHeat = 0.12f;
 
 private:
+	friend class UTerGameFeatureAction_PreloadDroneAssets;
+	friend class FTerDroneDebrisLightningTest;
+	void InitializeDebrisLightning();
+	void SpawnDebrisLightning(UStaticMeshComponent* DetachedPiece = nullptr);
+	void UpdateDebrisLightning();
+	void ClearDebrisLightning();
+	UPROPERTY(Transient)
+	TArray<FTerDroneDebrisArc> DebrisArcs;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> LightningPieces;
+	int32 NextLightningPiece = 0;
+	float NextLightningTime = 0.0f;
+	float AppliedLightningWidth = -1.0f;
 	void BeginCorpseDissolve();
 	FTimerHandle CorpseDissolveTimer;
-	UPROPERTY(Transient)
+	UPROPERTY(EditAnywhere, Category="Death|Dissolve")
 	FTerDroneCorpseDissolve CorpseDissolve;
 	friend class FTerDroneCarrierArmorTest;
 	friend class FTerDroneCarrierWeakPointTest;

@@ -87,6 +87,7 @@ public:
 	virtual void EndRide(ETerRideEndReason Reason) override;
 	virtual FTerRideEndedDelegate& GetOnRideEnded() override { return OnRideEnded; }
 	virtual USceneComponent* GetRideAnchor(FName& OutSocket, FTransform& OutRelative) const override;
+	virtual TSubclassOf<UTerGameplayAbility_RideDrone> GetRideAbilityClass() const override { return RideAbilityClass; }
 	virtual UAnimMontage* GetRideMountMontage() const override { return RideMountMontage; }
 	virtual UAnimMontage* GetRideThrowMontage() const override { return RideThrowMontage; }
 	virtual TSubclassOf<UTerCameraMode> GetRideCameraMode() const override { return RideCameraMode; }
@@ -95,6 +96,7 @@ public:
 	virtual void SetRideAim(const FRotator& AimRotation) override { RideAim = AimRotation; bRideAimValid = true; }
 	/** 미니건이 지금 실제로 향한 방향. 탑승자의 카메라가 이 방향을 따라 본다. */
 	virtual FRotator GetRideLookRotation() const override;
+	virtual bool TryGetRideAimPoint(FVector& OutPoint) const override;
 	/** 동력을 잃어 조종 가능한 상태(Ridden)일 때만 던질 수 있다. */
 	virtual bool CanBeThrown() const override { return bRideActive && !bEndingRide && State == ETerStrafeDroneState::Ridden; }
 	virtual bool ThrowFromRide(const FVector& Direction) override;
@@ -145,6 +147,7 @@ public:
 
 	ETerStrafeDroneState GetState() const { return State; }
 	bool IsAvailableForStrafe() const { return State == ETerStrafeDroneState::Holding; }
+	FVector GetAttackOrigin() const;
 	bool IsAlive() const { return State == ETerStrafeDroneState::Launching || State == ETerStrafeDroneState::Holding
 		|| State == ETerStrafeDroneState::Strafing || State == ETerStrafeDroneState::Recovering || IsAimedAttacking(); }
 	bool IsInactive() const { return State == ETerStrafeDroneState::Inactive; }
@@ -312,6 +315,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Strafe", meta=(Units="deg", ClampMin="0", ClampMax="80"))
 	float StrafeCurveAngle = 35.0f;
 
+	/** 현재 경로 속도로 탄착이 최초 목표 지점에 도달하기 몇 초 전부터 유도할지. 진입·예비 동작에는 적용하지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Strafe|Tracking", meta=(Units="s", ClampMin="0"))
+	float StrafeTrackingStartLeadTime = 0.4f;
+
+	/** 보정 시작 뒤 최대 강도까지 부드럽게 높이는 시간. 0이면 바로 최대 강도. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Strafe|Tracking", meta=(Units="s", ClampMin="0"))
+	float StrafeTrackingRampDuration = 0.2f;
+
+	/** 원래 곡선 비행에 더할 수 있는 최대 기수 각도. 경로를 옆으로 평행 이동시키지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Strafe|Tracking", meta=(Units="deg", ClampMin="0", ClampMax="60"))
+	float StrafeTrackingMaxAngle = 18.0f;
+
+	/** 최대 보정 속도. 원래 선회가 직선으로 펴지거나 반전되지 않도록 곡률 제한도 함께 적용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Strafe|Tracking", meta=(Units="deg/s", ClampMin="0"))
+	float StrafeTrackingTurnRate = 60.0f;
+
 	/** 대상을 지나 이만큼 더 나아가며 다시 고도를 올린다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Strafe", meta=(Units="cm"))
 	float StrafeOvershoot = 500.0f;
@@ -382,6 +401,10 @@ protected:
 	/** 상호작용 프롬프트 문구. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
 	FText RidePromptText = NSLOCTEXT("TerEnemy", "StrafeDroneRide", "Ride");
+
+	/** 플레이어에게 일회성으로 부여할 탑승 어빌리티. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Drone|Ride")
+	TSubclassOf<UTerGameplayAbility_RideDrone> RideAbilityClass;
 
 	/** 올라탈 때 탑승자가 재생할 몽타주. 비워 두면 포물선 이동만 한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
@@ -638,15 +661,19 @@ protected:
 	FName MinigunMeshName = TEXT("MinigunMesh");
 
 private:
+	friend class UTerGameFeatureAction_PreloadDroneAssets;
+	friend class FTerDroneCarrierAvoidanceTest;
+	FVector ConstrainFormationStep(const FVector& Start, const FVector& End) const;
 	friend class FTerDroneCorpseDissolveTest;
 	friend class FTerDroneSquadTest;
 	double WreckStartTime = 0.0;
-	UPROPERTY(Transient)
+	UPROPERTY(EditAnywhere, Category="Drone|Death")
 	FTerDroneCorpseDissolve CorpseDissolve;
 	void SetState(ETerStrafeDroneState NewState);
 	void TickLaunch(float DeltaSeconds);
 	void TickHold(float DeltaSeconds);
 	void TickStrafe(float DeltaSeconds);
+	double UpdateStrafeTracking(float DeltaSeconds);
 	void TickAimedAttack(float DeltaSeconds);
 	void UpdateAimVisual(float Alpha);
 	void InitializeAimScan();
@@ -738,9 +765,9 @@ private:
 	// 탑승
 	FTerRideEndedDelegate OnRideEnded;
 	TWeakObjectPtr<AActor> RideRider;
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|FX", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UNiagaraSystem> SwordPlantFX;
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|FX", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UNiagaraSystem> SwordSparkFX;
 	FTimerHandle SwordSparkTimer;
 	FName SwordImpactBone;
@@ -764,6 +791,10 @@ private:
 	float RideDriftSign = 1.0f;
 	/** 탑승자가 마우스로 움직이는 목표 조준. 어빌리티가 매 틱 갱신한다. 기체는 여기서 흔들리며 벗어난다. */
 	FRotator RideAim = FRotator::ZeroRotator;
+	friend class FTerDroneThrowAimTest;
+	FVector RideLaserPoint = FVector::ZeroVector;
+	bool bRideLaserValid = false;
+	bool bRideLaserHit = false;
 	bool bRideAimValid = false;
 	/** 목표 조준에서 벗어난 흔들림(도: X=좌우, Y=상하)과 그 속도. */
 	FVector2D RideSwayOffset = FVector2D::ZeroVector;
@@ -823,6 +854,11 @@ private:
 	TArray<FVector2D> PathPoints;
 	TArray<double> PathDistances;
 	FVector2D PathEndDir = FVector2D(1.0, 0.0);
+	friend class FTerDroneStrafeTrackingTest;
+	FVector StrafeTrackingOrigin = FVector::ZeroVector;
+	double StrafeTrackingYaw = 0.0;
+	FVector StrafeTrackingDisplacement = FVector::ZeroVector;
+	bool bStrafeTrackingFinished = false;
 	double PathTargetDistance = 0.0;
 	double PathTravel = 0.0;
 	double PathSpeed = 0.0;

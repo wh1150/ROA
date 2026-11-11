@@ -68,10 +68,16 @@ bool UTerGameplayAbility_RideDrone::Start(ATerCharacter* Character, AActor* Targ
 		return false;
 	}
 
+	const TSubclassOf<UTerGameplayAbility_RideDrone> AbilityClass = Rideable->GetRideAbilityClass();
+	if (!AbilityClass)
+	{
+		return false;
+	}
+
 	FGameplayEventData Request;
 	Request.Instigator = Character;
 	Request.Target = Target;
-	FGameplayAbilitySpec Spec(StaticClass(), 1, INDEX_NONE, Character);
+	FGameplayAbilitySpec Spec(AbilityClass, 1, INDEX_NONE, Character);
 	return ASC->GiveAbilityAndActivateOnce(Spec, &Request).IsValid();
 }
 
@@ -541,6 +547,11 @@ FVector UTerGameplayAbility_RideDrone::ComputeAimPoint() const
 {
 	const ATerCharacter* Character = RideCharacter.Get();
 	const AActor* Target = RideTarget.Get();
+	FVector LaserPoint;
+	if (const ITerRideable* Rideable = Cast<ITerRideable>(Target); Rideable && Rideable->TryGetRideAimPoint(LaserPoint))
+	{
+		return LaserPoint;
+	}
 	const AController* Controller = RideController.Get();
 	UWorld* World = RideWorld.Get();
 	if (!Character || !Target || !Controller || !World)
@@ -563,16 +574,9 @@ FVector UTerGameplayAbility_RideDrone::DirectionToAimPoint(const FVector& AimPoi
 {
 	const AActor* Target = RideTarget.Get();
 	const FVector ToAim = Target ? AimPoint - Target->GetActorLocation() : FVector::ZeroVector;
-	if (ToAim.SizeSquared() > FMath::Square(300.0))
+	if (!ToAim.IsNearlyZero())
 	{
 		return ToAim.GetSafeNormal();
-	}
-	FVector ViewLocation;
-	FRotator ViewRotation;
-	if (const AController* Controller = RideController.Get())
-	{
-		Controller->GetPlayerViewPoint(ViewLocation, ViewRotation);
-		return ViewRotation.Vector();
 	}
 	return Target ? Target->GetActorForwardVector() : FVector::ForwardVector;
 }

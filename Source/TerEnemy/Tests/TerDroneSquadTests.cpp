@@ -2,6 +2,7 @@
 
 #include "Common/TerDroneSquadComponent.h"
 #include "Character/TerStrafeDrone.h"
+#include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -37,7 +38,12 @@ bool FTerDroneSquadTest::RunTest(const FString& Parameters)
 	UTerDroneSquadComponent* Squad = NewObject<UTerDroneSquadComponent>(Carrier);
 	Carrier->AddInstanceComponent(Squad);
 	Squad->RegisterComponent();
-	Squad->DroneClass = ATerStrafeDrone::StaticClass();
+	Squad->DroneClass = LoadClass<ATerStrafeDrone>(nullptr, TEXT("/Game/Ter/Enemy/Drone/Blueprint/BP_Drone02.BP_Drone02_C"));
+	if (!TestNotNull(TEXT("Squad uses Blueprint-authored drone assets"), Squad->DroneClass.Get())) return false;
+	const TSubclassOf<UTerGameplayAbility_RideDrone> RideAbility = Squad->DroneClass->GetDefaultObject<ATerStrafeDrone>()->GetRideAbilityClass();
+	if (!TestNotNull(TEXT("Drone Blueprint references its ride ability"), RideAbility.Get())) return false;
+	TestTrue(TEXT("Ride ability is authored as a Blueprint"), RideAbility->HasAnyClassFlags(CLASS_CompiledFromBlueprint));
+	TestEqual(TEXT("Ride ability preserves per-actor instancing"), RideAbility->GetDefaultObject<UTerGameplayAbility_RideDrone>()->GetInstancingPolicy(), EGameplayAbilityInstancingPolicy::InstancedPerActor);
 	Squad->TotalDrones = -1;
 	Squad->InitialAttackDelay = 0.0f;
 	Squad->StartSquad(Target);
