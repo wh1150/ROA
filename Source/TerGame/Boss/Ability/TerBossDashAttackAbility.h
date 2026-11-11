@@ -23,6 +23,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Dash", meta=(ClampMin="0"))
 	float SlideDuration = 0.625f;
 
+	// 돌진 시작부터 Ability가 끝날 때까지 플레이어 폰과 서로 막지 않는다(뚫고 지나감). 공격 판정은 그대로 맞는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Dash")
+	bool bPassThroughPlayers = false;
+
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
@@ -38,6 +42,7 @@ private:
 	UFUNCTION()
 	void StartSlide();
 	void StopDashMovement(bool bStopVelocity = true);
+	void SetPassThroughPlayers(bool bEnable);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> DashMovementTask;
@@ -47,4 +52,5 @@ private:
 
 	FVector DashDirection = FVector::ZeroVector;
 	bool bSliding = false;
+	TArray<TWeakObjectPtr<APawn>> PassThroughPawns;
 };

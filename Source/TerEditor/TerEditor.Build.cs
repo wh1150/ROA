@@ -54,7 +54,9 @@ public class TerEditor : ModuleRules
 			"MovieSceneTracks",
 			"LevelSequence",
 			"UMG",
-			"UMGEditor"
+			"UMGEditor",
+			"AnimGraph",
+			"AnimGraphRuntime"
 		});
 	}
 }

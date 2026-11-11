@@ -28,6 +28,8 @@
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/TargetPoint.h"
+#include "VFX/TerAfterimagePreset.h"
+#include "VFX/TerPlayerAfterimageComponent.h"
 #endif
 
 UTerPlayerDebugComponent::UTerPlayerDebugComponent()
@@ -67,6 +69,15 @@ void UTerPlayerDebugComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Source->Destroy();
 	}
 	ActionStateListener.Unregister();
+#if !UE_BUILD_SHIPPING
+	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
+	{
+		if (UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent())
+		{
+			Afterimages->UpdateBackgroundWindow(this, nullptr);
+		}
+	}
+#endif
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -303,6 +314,25 @@ void UTerPlayerDebugComponent::OnActionStateChanged(FGameplayTag Channel, const 
 #endif
 }
 
+void UTerPlayerDebugComponent::UpdateAfterimageDebug()
+{
+#if !UE_BUILD_SHIPPING
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	UTerPlayerAfterimageComponent* Afterimages = Character ? Character->GetAfterimageComponent() : nullptr;
+	if (!Afterimages)
+	{
+		return;
+	}
+	if (!bAfterimageAlwaysOn)
+	{
+		Afterimages->UpdateBackgroundWindow(this, nullptr);
+		return;
+	}
+	const FTerAfterimageSettings Settings = AfterimagePreset ? AfterimagePreset->Settings : Afterimages->GetDefaultSettings();
+	Afterimages->UpdateBackgroundWindow(this, &Settings);
+#endif
+}
+
 void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	FActorComponentTickFunction* ThisTickFunction)
 {
@@ -319,6 +349,7 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		Trace->DebugSettings.bShowTrace = bShowAttackTrace;
 	}
+	UpdateAfterimageDebug();
 	if (DebugMode != ETerPlayerDebugMode::RootMotion && bRootMotionDebugRunning)
 	{
 		GetWorld()->GetTimerManager().ClearTimer(RootMotionDebugTimer);

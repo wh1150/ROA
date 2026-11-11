@@ -62,6 +62,7 @@ void ABossAIController::EndCombat()
 	StateTreeComponent->StopLogic(TEXT("Boss combat ended"));
 	StopMovement();
 	ClearFocus(EAIFocusPriority::Gameplay);
+	bIdleTurning = false;
 	TargetActor = nullptr;
 	DistanceToTarget = 0.0f;
 	AngleToTarget = 0.0f;
@@ -94,6 +95,26 @@ void ABossAIController::UpdateCombatContext()
 		if (RearTargetSince < 0.0) { RearTargetSince = GetWorld()->GetTimeSeconds(); }
 	}
 	else { RearTargetSince = -1.0; }
+}
+
+bool ABossAIController::ShouldTurnBodyToTarget()
+{
+	if (IdleTurnStartAngle <= 0.0f) { return true; }
+	const float Angle = FMath::Abs(AngleToTarget);
+	if (Angle >= IdleTurnStartAngle) { bIdleTurning = true; }
+	else if (Angle <= IdleTurnStopAngle) { bIdleTurning = false; }
+	return bIdleTurning;
+}
+
+void ABossAIController::UpdateControlRotation(float DeltaTime, bool bUpdatePawn)
+{
+	Super::UpdateControlRotation(DeltaTime, bUpdatePawn);
+	// 서 있을 때 시작 각도 안이면 포커스가 몸을 돌리지 않게 컨트롤 회전을 몸 방향에 맞춘다.
+	const APawn* Boss = GetPawn();
+	if (bCombatActive && Boss && Boss->GetVelocity().SizeSquared2D() < FMath::Square(10.0f) && !ShouldTurnBodyToTarget())
+	{
+		SetControlRotation(Boss->GetActorRotation());
+	}
 }
 
 void ABossAIController::Tick(float DeltaSeconds)
