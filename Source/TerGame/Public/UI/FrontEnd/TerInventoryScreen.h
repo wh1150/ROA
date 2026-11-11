@@ -8,6 +8,19 @@
 class UTerInventoryPlayerWidget;
 class UTerCameraModifier_InventoryEntry;
 class UMaterialInterface;
+class ULocalPlayer;
+class IInputProcessor;
+
+namespace TerInventoryScreenPrivate
+{
+    class FMenuInputProcessor;
+}
+
+namespace TerInventoryNavigation
+{
+    extern const FName PreviousMapping;
+    extern const FName NextMapping;
+}
 
 // --- 공통 인벤토리 화면의 메뉴 입력·닫기 동작. 몸체 표시는 플레이어 패널이 담당한다.
 UCLASS(Abstract, Blueprintable)
@@ -36,11 +49,11 @@ public:
     void RequestInventoryBack();
     virtual void RequestInventoryBack_Implementation();
 
-    // --- 카메라 월드 위치에서 구형으로 퍼지는 탈색·십자 그리드 MI. 비우면 기존 즉시 진입을 사용한다.
+    // --- 진입 순간 캐릭터 위치에서 퍼지는 배경 효과 MI. 비우면 즉시 진입한다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Material")
     TObjectPtr<UMaterialInterface> EntryBackgroundMaterial;
 
-    // --- 카메라의 진입 순간 월드 위치에서 설정 반경까지 탈색이 퍼지는 시간(초).
+    // --- 진입 순간 캐릭터 위치에서 설정 반경까지 탈색이 퍼지는 시간(초).
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Timing", meta=(ClampMin="0"))
     float DesaturationDuration = 0.45f;
 
@@ -58,7 +71,7 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Timing", meta=(ClampMin="0"))
     float ContentRevealDelay = 0.0f;
 
-    // --- 진입 카메라의 월드 위치를 중심으로 확산할 최종 반경(cm). 밖의 월드는 효과를 받지 않는다.
+    // --- 진입 순간 캐릭터 위치를 중심으로 한 그리드 확산의 최종 반경(cm).
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Wave",
         meta=(ClampMin="1", Units="cm"))
     float EntryWaveRadiusWorld = 10000.0f;
@@ -84,11 +97,20 @@ protected:
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry,
         const FKeyEvent& Event) override;
 private:
+    friend class TerInventoryScreenPrivate::FMenuInputProcessor;
+
+    // --- 입력과 진입 연출 수명 -----------------------------
+    void RegisterMenuInput();
+    void UnregisterMenuInput();
+    bool HandleModuleNavigationKey(const ULocalPlayer& LocalPlayer, const FKeyEvent& Event);
     bool BeginInventoryEntry();
     void FinishInventoryEntry();
     void ReleaseInventoryEntry();
     void StartPlayerPresentation();
     void ReleaseInventoryCamera();
+    // --- 화면이 소유한 입력·카메라 상태 -----------------------------
+    TSharedPtr<IInputProcessor> MenuInputProcessor;
+    bool bModuleNavigationReady = false;
     TWeakObjectPtr<UTerCameraComponent> InventoryCamera;
     FTerCameraRequestHandle InventoryCameraRequest;
     TWeakObjectPtr<UTerCameraModifier_InventoryEntry> EntryModifier;

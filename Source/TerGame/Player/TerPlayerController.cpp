@@ -233,6 +233,15 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 	if (IsLocalController() && Params.Event == IE_Pressed)
 	{
+		// --- UI 밖으로 포커스가 이동해도 같은 인벤토리 뒤로 가기 경로를 사용한다.
+		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right)
+		{
+			if (UTerInventoryScreen* InventoryScreen = ActiveInventoryScreen.Get())
+			{
+				InventoryScreen->RequestInventoryBack();
+				return true;
+			}
+		}
 		// Esc/Start opens the pause menu. Once open, Esc/B step back inside the menu widgets and Start closes everything.
 		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right)
 		{

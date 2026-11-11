@@ -68,6 +68,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
 	void SetInputAction(UInputAction* Action);
 
+	// --- 활성 IMC와 별개로 사용자 프로필에 등록된 메뉴 입력을 표시한다.
+	void SetPlayerMappingName(FName InMappingName);
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint")
 	ETerUIKeyHint Hint = ETerUIKeyHint::Back;
 
@@ -100,6 +103,7 @@ private:
 	static FSoftObjectPath ResolveActionIcon(const FKey& Key, const FString& GamepadName);
 	UFUNCTION()
 	void HandleMappingsRebuilt();
+	FName PlayerMappingName;
 	FSoftObjectPath RequestedIcon;
 	TSharedPtr<FStreamableHandle> IconLoadHandle;
 };
