@@ -139,6 +139,11 @@ struct TERGAME_API FTerAnimNode_ProceduralGait : public FAnimNode_SkeletalContro
 	float ReturnHomeTime = 0.15f;
 
 	// 한 프레임에 컴포넌트가 이만큼(cm) 넘게 움직이면 순간이동으로 보고 발을 기본 위치로 되돌린다.
+	// 입력 애니메이션 커브(0~0.8): 모든 다리의 기본 발 위치를 몸 중심 쪽으로 이 비율만큼 당긴다.
+	// 다리를 모은 채로도 걸을 수 있다(주저앉기 추적형). 커브가 없으면 0.
+	UPROPERTY(EditAnywhere, Category="Settings")
+	FName GatherCurve = TEXT("LegGather");
+
 	UPROPERTY(EditAnywhere, Category="Settings", meta=(ClampMin="0"))
 	float TeleportDistance = 500.0f;
 
