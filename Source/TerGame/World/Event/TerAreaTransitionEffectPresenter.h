@@ -170,9 +170,28 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
 	TObjectPtr<UMaterialInterface> UnderPlaneMaterial;
 
-	/** Replaces every player mesh slot while isolated. Swapped at cover start + PlayerSwapDelay (whiteout peak), restored at reveal start. */
+	/**
+	 * Replaces every player mesh slot while isolated (one MID). Swapped at cover start + PlayerSwapDelay (whiteout peak).
+	 * At reveal start its SolidStart/SolidTime turn it solid, then the original slots come back under PlayerRestoreMaterial.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
 	TObjectPtr<UMaterialInterface> HoloPlayerMaterial;
+
+	/**
+	 * Translucent overlay put on the player's meshes when the holo material is removed at reveal: it starts as the solid holo
+	 * silhouette and dithers away bottom-up, showing the original materials underneath. Expects DitherOrigin/DitherFrontStart/
+	 * DitherFrontSpeed/DitherBand. None = the original materials come back at once.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
+	TObjectPtr<UMaterialInterface> PlayerRestoreMaterial;
+
+	/** Reveal start: seconds for the holo player to turn from the sparse dither back into a solid silhouette (HoloPlayerMaterial SolidStart/SolidTime). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern", meta=(ClampMin="0.0"))
+	float PlayerSolidTime = 0.25f;
+
+	/** Seconds for the restore overlay to dither away after the solid silhouette. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern", meta=(ClampMin="0.05"))
+	float PlayerRestoreTime = 0.5f;
 
 	/** Applied to CeilingBlocks at BeginPlay (bUseCeilingBlocks). Reads per-instance data [i, j, random, N, block cell, room cell]. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
@@ -354,6 +373,30 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave")
 	TObjectPtr<UMaterialInterface> ObjectDissolveMaterial;
 
+	/**
+	 * Static actors within MapRadius whose largest bounds dimension is at most this (cm) count as objects and dither like moving ones;
+	 * larger ones are terrain and flip to map tiles. Actor tag TerTransitionObject forces object, TerTransitionTerrain forces terrain.
+	 * Anything overlapping the room dithers regardless.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.0"))
+	float DissolveMaxObjectSize = 800.0f;
+
+	/** A bright wave runs out from the player once the map has been revealed (the reveal waits for it). Look: PP MI EndPulse*. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave")
+	bool bEndPulse = true;
+
+	/** Cells per second. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.1"))
+	float EndPulseSpeed = 25.0f;
+
+	/** How far the pulse runs (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="100.0"))
+	float EndPulseRadius = 3000.0f;
+
+	/** Seconds after the reveal front has crossed MapRadius; negative starts earlier (never before reveal start). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave")
+	float EndPulseDelay = 0.0f;
+
 	/** Cells per second of the object dissolve front. Faster than MapWaveSpeed: objects vanish just before the tiles reach them. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.1"))
 	float ObjectWaveSpeed = 20.0f;
@@ -481,6 +524,15 @@ private:
 	void ClearGhost();
 	void SwapPlayer();
 	void RestorePlayer();
+	void HandlePlayerSolidTimer();
+	void HandlePlayerRestoreTimer();
+	void ClearPlayerRestoreOverlays();
+	/** Bottom of the player capsule (restore dither origin). */
+	FVector GetPlayerFeet() const;
+	bool IsDissolveObject(const AActor* Actor) const;
+	/** Seconds from reveal start to the end pulse; negative when there is none. */
+	double GetEndPulseStart() const;
+	float GetPlayerRestoreDuration() const;
 	bool UsesMapWave() const;
 	void SetupMapWave();
 	void WriteMapWaveParams() const;
@@ -509,6 +561,7 @@ private:
 	FTimerHandle SwapTimer;
 	FTimerHandle RescanTimer;
 	FTimerHandle DebugLoadTimer;
+	FTimerHandle PlayerRestoreTimer;
 
 	TArray<FTerAreaTransitionHiddenActor> HiddenActors;
 
@@ -527,6 +580,17 @@ private:
 	TArray<FTerAreaTransitionSavedSlot> SavedSlots;
 
 	bool bPlayerSwapped = false;
+
+	/** One instance of HoloPlayerMaterial for every swapped slot (the reveal drives its SolidStart). */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PlayerHoloMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PlayerRestoreMID;
+
+	/** Overlay materials the restore overlay replaced (Index unused). */
+	UPROPERTY(Transient)
+	TArray<FTerAreaTransitionSavedSlot> SavedOverlays;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PatternMID;

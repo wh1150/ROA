@@ -54,6 +54,24 @@ namespace TerAreaTransitionEffectPresenterPrivate
 	const FName VoidFadeTimeName(TEXT("VoidFadeTime"));
 	const FName TileInTimeName(TEXT("TileInTime"));
 	const FName TileSizeName(TEXT("TileSize"));
+	const FName EndPulseStartName(TEXT("EndPulseStart"));
+	const FName EndPulseSpeedName(TEXT("EndPulseSpeed"));
+	const FName EndPulseRadiusName(TEXT("EndPulseRadius"));
+
+	// Holo player MID / restore overlay MID parameters.
+	const FName SolidStartName(TEXT("SolidStart"));
+	const FName SolidTimeName(TEXT("SolidTime"));
+	const FName DitherOriginName(TEXT("DitherOrigin"));
+	const FName DitherFrontStartName(TEXT("DitherFrontStart"));
+	const FName DitherFrontSpeedName(TEXT("DitherFrontSpeed"));
+	const FName DitherBandName(TEXT("DitherBand"));
+
+	/** Actor tags that override the object / terrain size rule of the map wave. */
+	const FName ObjectTag(TEXT("TerTransitionObject"));
+	const FName TerrainTag(TEXT("TerTransitionTerrain"));
+
+	/** Restore overlay dither band (cm). */
+	constexpr float PlayerRestoreBand = 60.0f;
 
 	constexpr float RescanInterval = 0.5f;
 	/** Below the capsule bottom: how far down an airborne start looks for the ground. */
@@ -229,6 +247,11 @@ void ATerAreaTransitionEffectPresenter::Tick(float DeltaSeconds)
 	{
 		TickMapWave(Now);
 	}
+	if (PlayerRestoreMID)
+	{
+		// The restore dither front stays on the player while it runs during the reveal.
+		PlayerRestoreMID->SetVectorParameterValue(TerAreaTransitionEffectPresenterPrivate::DitherOriginName, FLinearColor(GetPlayerFeet()));
+	}
 }
 
 void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestId, FGuid PhaseId)
@@ -241,6 +264,7 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 	CoverRequestId = RequestId;
 	CoverPhaseId = PhaseId;
 	ClearTimers();
+	ClearPlayerRestoreOverlays();
 	RestorePlayer();
 	RestorePlayerStencil();
 	RestoreHidden();
@@ -257,7 +281,7 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 	else
 	{
 		EffectiveCoverDuration = FMath::Max(CoverDuration, 0.05f);
-		EffectiveRevealDuration = FMath::Max(RevealDuration, 0.05f);
+		EffectiveRevealDuration = FMath::Max3(RevealDuration, 0.05f, GetPlayerRestoreDuration());
 	}
 	SetMPCScalar(TerAreaTransitionEffectPresenterPrivate::CoverStartTimeName, static_cast<float>(Now));
 	SetMPCScalar(TerAreaTransitionEffectPresenterPrivate::RevealStartTimeName, -1.0f);
@@ -323,7 +347,6 @@ void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid Request
 	Timers.ClearTimer(DebugLoadTimer);
 	Timers.ClearTimer(SwapTimer);
 	Timers.ClearTimer(RescanTimer);
-	RestorePlayer();
 	if (UsesMapWave())
 	{
 		// Terrain comes back as tiles that the cell front flips to the real surface; moving objects wait for the front (TickMapWave).
@@ -333,6 +356,17 @@ void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid Request
 	RevealStartTime = GetWorld()->GetTimeSeconds();
 	SetMPCScalar(TerAreaTransitionEffectPresenterPrivate::RevealStartTimeName, static_cast<float>(RevealStartTime));
 	State = ETerAreaTransitionEffectState::Revealing;
+	if (bPlayerSwapped && PlayerHoloMID && PlayerSolidTime > 0.0f)
+	{
+		// The holo player turns back into a solid silhouette first (its cover fade runs backwards), then dithers to its own materials.
+		PlayerHoloMID->SetScalarParameterValue(TerAreaTransitionEffectPresenterPrivate::SolidStartName, static_cast<float>(RevealStartTime));
+		PlayerHoloMID->SetScalarParameterValue(TerAreaTransitionEffectPresenterPrivate::SolidTimeName, PlayerSolidTime);
+		Timers.SetTimer(PlayerRestoreTimer, this, &ThisClass::HandlePlayerSolidTimer, PlayerSolidTime);
+	}
+	else
+	{
+		HandlePlayerSolidTimer();
+	}
 	Timers.SetTimer(RevealTimer, this, &ThisClass::HandleRevealTimer, EffectiveRevealDuration);
 	OnRevealBegin();
 }
@@ -463,6 +497,7 @@ void ATerAreaTransitionEffectPresenter::HandleDebugLoaded()
 void ATerAreaTransitionEffectPresenter::CleanupAll()
 {
 	ClearTimers();
+	ClearPlayerRestoreOverlays();
 	ClearGhost();
 	RestorePlayer();
 	CancelDithers();
@@ -492,6 +527,7 @@ void ATerAreaTransitionEffectPresenter::ClearTimers()
 		Timers.ClearTimer(SwapTimer);
 		Timers.ClearTimer(RescanTimer);
 		Timers.ClearTimer(DebugLoadTimer);
+		Timers.ClearTimer(PlayerRestoreTimer);
 	}
 }
 
@@ -544,6 +580,13 @@ void ATerAreaTransitionEffectPresenter::ComputeRoomConfig()
 		Cover += MapVoidFadeTime;
 		Reveal = FMath::Max(Reveal, RevealWallDelay + RevealFloorDelay + MapFrontTime);
 	}
+	const double PulseStart = GetEndPulseStart();
+	if (PulseStart >= 0.0)
+	{
+		Reveal = FMath::Max(Reveal, PulseStart + EndPulseRadius / (FMath::Max(static_cast<double>(EndPulseSpeed), 0.1) * CellSize) + 0.1);
+	}
+	// The holo player turns solid and dithers back to its own materials before the reveal reports.
+	Reveal = FMath::Max(Reveal, static_cast<double>(GetPlayerRestoreDuration()));
 	EffectiveCoverDuration = static_cast<float>(Cover + 0.05);
 	EffectiveRevealDuration = static_cast<float>(Reveal + 0.05);
 
@@ -969,7 +1012,7 @@ void ATerAreaTransitionEffectPresenter::CollectDissolveActors()
 	for (AActor* Actor : Found)
 	{
 		// Circle, not the overlap box: the reveal front only reaches MapRadius, so corner actors would pop back at cleanup.
-		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (LandscapeClass && Actor->IsA(LandscapeClass)) || !IsMovingObject(Actor)
+		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (LandscapeClass && Actor->IsA(LandscapeClass)) || !IsDissolveObject(Actor)
 			|| PendingDissolve.Contains(Actor) || FVector::Dist2D(Actor->GetActorLocation(), Origin) >= MapRadius
 			|| Actor->FindComponentByClass<UTerTransitionDitherComponent>())
 		{
@@ -979,6 +1022,33 @@ void ATerAreaTransitionEffectPresenter::CollectDissolveActors()
 		MarkActorStencil(Actor, MapExcludeStencil);
 		PendingDissolve.Add(Actor);
 	}
+}
+
+bool ATerAreaTransitionEffectPresenter::IsDissolveObject(const AActor* Actor) const
+{
+	using namespace TerAreaTransitionEffectPresenterPrivate;
+
+	if (!Actor)
+	{
+		return false;
+	}
+	if (Actor->IsA<APawn>())
+	{
+		return true;
+	}
+	if (Actor->ActorHasTag(TerrainTag))
+	{
+		return false;
+	}
+	if (IsMovingObject(Actor) || Actor->ActorHasTag(ObjectTag))
+	{
+		return true;
+	}
+	// Static: small things are objects; floors, walls and buildings are terrain (they flip to map tiles).
+	FVector Center;
+	FVector Extent;
+	Actor->GetActorBounds(false, Center, Extent);
+	return 2.0 * Extent.GetMax() <= DissolveMaxObjectSize;
 }
 
 double ATerAreaTransitionEffectPresenter::MapFrontRadius(double Now) const
@@ -1258,6 +1328,9 @@ void ATerAreaTransitionEffectPresenter::SwapPlayer()
 			Meshes.Append(ActorMeshes);
 		}
 	}
+	// One instance for every slot: the reveal drives its SolidStart.
+	PlayerHoloMID = UMaterialInstanceDynamic::Create(HoloPlayerMaterial, this);
+	UMaterialInterface* Holo = PlayerHoloMID ? static_cast<UMaterialInterface*>(PlayerHoloMID) : HoloPlayerMaterial.Get();
 	for (UMeshComponent* Mesh : Meshes)
 	{
 		for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
@@ -1266,7 +1339,7 @@ void ATerAreaTransitionEffectPresenter::SwapPlayer()
 			Saved.Component = Mesh;
 			Saved.Index = Slot;
 			Saved.Material = Mesh->GetMaterial(Slot);
-			Mesh->SetMaterial(Slot, HoloPlayerMaterial);
+			Mesh->SetMaterial(Slot, Holo);
 		}
 	}
 	bPlayerSwapped = true;
@@ -1282,7 +1355,85 @@ void ATerAreaTransitionEffectPresenter::RestorePlayer()
 		}
 	}
 	SavedSlots.Reset();
+	PlayerHoloMID = nullptr;
 	bPlayerSwapped = false;
+}
+
+void ATerAreaTransitionEffectPresenter::HandlePlayerSolidTimer()
+{
+	using namespace TerAreaTransitionEffectPresenterPrivate;
+
+	const bool bWasSwapped = bPlayerSwapped;
+	TArray<TWeakObjectPtr<UMeshComponent>> Meshes;
+	for (const FTerAreaTransitionSavedSlot& Saved : SavedSlots)
+	{
+		Meshes.AddUnique(Saved.Component);
+	}
+	RestorePlayer();
+	if (!bWasSwapped || !PlayerRestoreMaterial || State != ETerAreaTransitionEffectState::Revealing)
+	{
+		return;
+	}
+	PlayerRestoreMID = UMaterialInstanceDynamic::Create(PlayerRestoreMaterial, this);
+	if (!PlayerRestoreMID)
+	{
+		return;
+	}
+	// The overlay starts as the solid holo silhouette and dithers away bottom-up over PlayerRestoreTime.
+	const APawn* Pawn = GetPlayerPawn();
+	const UCapsuleComponent* Capsule = Pawn ? Pawn->FindComponentByClass<UCapsuleComponent>() : nullptr;
+	const double HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.0;
+	// Front metric of the dither shader: length(xy, z * 0.6); reach the head and the arms, plus the band.
+	const float Reach = static_cast<float>(HalfHeight * 2.0 * 0.6 + 50.0) + PlayerRestoreBand;
+	// Tick keeps the origin on the feet: there is no treadmill while revealing, the player may run.
+	PlayerRestoreMID->SetVectorParameterValue(DitherOriginName, FLinearColor(GetPlayerFeet()));
+	PlayerRestoreMID->SetScalarParameterValue(DitherFrontStartName, static_cast<float>(GetWorld()->GetTimeSeconds()));
+	PlayerRestoreMID->SetScalarParameterValue(DitherFrontSpeedName, Reach / FMath::Max(PlayerRestoreTime, 0.05f));
+	PlayerRestoreMID->SetScalarParameterValue(DitherBandName, PlayerRestoreBand);
+	// The ghost outline belongs to the isolation and uses the same overlay slot.
+	ClearGhost();
+	for (const TWeakObjectPtr<UMeshComponent>& Weak : Meshes)
+	{
+		if (UMeshComponent* Mesh = Weak.Get())
+		{
+			FTerAreaTransitionSavedSlot& Saved = SavedOverlays.AddDefaulted_GetRef();
+			Saved.Component = Mesh;
+			Saved.Material = Mesh->GetOverlayMaterial();
+			Mesh->SetOverlayMaterial(PlayerRestoreMID);
+		}
+	}
+	GetWorldTimerManager().SetTimer(PlayerRestoreTimer, this, &ThisClass::HandlePlayerRestoreTimer, FMath::Max(PlayerRestoreTime, 0.05f));
+}
+
+FVector ATerAreaTransitionEffectPresenter::GetPlayerFeet() const
+{
+	const APawn* Pawn = GetPlayerPawn();
+	if (!Pawn)
+	{
+		return GetActorLocation();
+	}
+	const UCapsuleComponent* Capsule = Pawn->FindComponentByClass<UCapsuleComponent>();
+	return Pawn->GetActorLocation() - FVector(0.0, 0.0, Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.0);
+}
+
+void ATerAreaTransitionEffectPresenter::HandlePlayerRestoreTimer()
+{
+	ClearPlayerRestoreOverlays();
+}
+
+void ATerAreaTransitionEffectPresenter::ClearPlayerRestoreOverlays()
+{
+	for (const FTerAreaTransitionSavedSlot& Saved : SavedOverlays)
+	{
+		// Only where the overlay is still ours: another system may have replaced it meanwhile.
+		UMeshComponent* Mesh = Saved.Component.Get();
+		if (Mesh && Mesh->GetOverlayMaterial() == PlayerRestoreMID)
+		{
+			Mesh->SetOverlayMaterial(Saved.Material);
+		}
+	}
+	SavedOverlays.Reset();
+	PlayerRestoreMID = nullptr;
 }
 
 void ATerAreaTransitionEffectPresenter::SetMPCScalar(FName Name, float Value) const
@@ -1314,6 +1465,25 @@ void ATerAreaTransitionEffectPresenter::SetMPCVector(FName Name, const FLinearCo
 bool ATerAreaTransitionEffectPresenter::UsesMapWave() const
 {
 	return bUseRoom && bUseMapWave && PatternMID != nullptr;
+}
+
+double ATerAreaTransitionEffectPresenter::GetEndPulseStart() const
+{
+	if (!bEndPulse || !UsesMapWave())
+	{
+		return -1.0;
+	}
+	const double MapFrontTime = (MapRadius + CellSize) / (FMath::Max(static_cast<double>(MapWaveSpeed), 0.1) * CellSize);
+	return FMath::Max(RevealWallDelay + RevealFloorDelay + MapFrontTime + EndPulseDelay, 0.0);
+}
+
+float ATerAreaTransitionEffectPresenter::GetPlayerRestoreDuration() const
+{
+	if (!HoloPlayerMaterial)
+	{
+		return 0.0f;
+	}
+	return PlayerSolidTime + (PlayerRestoreMaterial ? PlayerRestoreTime : 0.0f);
 }
 
 int32 ATerAreaTransitionEffectPresenter::GetMapFloorCells() const
@@ -1359,6 +1529,9 @@ void ATerAreaTransitionEffectPresenter::WriteMapWaveParams() const
 	PatternMID->SetScalarParameterValue(MapRevealDelayName, RevealWallDelay + RevealFloorDelay);
 	// Map cells share the room floor grid (same size, origin at RoomRoot) so floor tiles and map tiles read as one surface.
 	PatternMID->SetScalarParameterValue(TileSizeName, CellSize);
+	PatternMID->SetScalarParameterValue(EndPulseStartName, static_cast<float>(GetEndPulseStart()));
+	PatternMID->SetScalarParameterValue(EndPulseSpeedName, FMath::Max(EndPulseSpeed, 0.1f) * CellSize);
+	PatternMID->SetScalarParameterValue(EndPulseRadiusName, EndPulseRadius);
 	PatternMID->SetScalarParameterValue(VoidFadeTimeName, MapVoidFadeTime);
 	PatternMID->SetScalarParameterValue(TileInTimeName, MapTileInTime);
 }
