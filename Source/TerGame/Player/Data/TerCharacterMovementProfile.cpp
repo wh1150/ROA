@@ -1,7 +1,9 @@
 #include "Player/Data/TerCharacterMovementProfile.h"
 
 #include "Curves/CurveFloat.h"
+#include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
+#include "VFX/TerAfterimagePreset.h"
 
 const FTerDirectionalSpeeds UTerCharacterMovementProfile::WalkAnimSpeeds(200.0f, 180.0f, 150.0f);
 const FTerDirectionalSpeeds UTerCharacterMovementProfile::RunAnimSpeeds(500.0f, 350.0f, 300.0f);
@@ -67,4 +69,19 @@ void UTerCharacterMovementProfile::RefreshAnimSpeedMatchPreview()
 	AddRow(TEXT("Walk Side"), WalkSpeeds.SideSpeed, WalkAnimSpeeds.SideSpeed);
 	AddRow(TEXT("Walk Backward"), WalkSpeeds.BackwardSpeed, WalkAnimSpeeds.BackwardSpeed);
 	AddRow(TEXT("Crouch Forward"), CrouchSpeeds.ForwardSpeed, CrouchAnimSpeeds.ForwardSpeed);
+}
+
+FTerAfterimageSettings UTerCharacterMovementProfile::GetDashAfterimageSettings() const
+{
+	if (DashAfterimagePreset)
+	{
+		return DashAfterimagePreset->Settings;
+	}
+	FTerAfterimageSettings Settings;
+	Settings.Type = DashAfterimageType;
+	Settings.SpawnInterval = DashAfterimageSpawnInterval;
+	Settings.Lifetime = DashAfterimageLifetime;
+	Settings.DissolveNiagara = DashAfterimageDissolveNiagara;
+	Settings.DissolveStartTime = DashAfterimageDissolveStartTime;
+	return Settings;
 }

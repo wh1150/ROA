@@ -24,6 +24,9 @@
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "Player/Component/TerLockOnTarget.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
+#include "VFX/TerPlayerAfterimageComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -571,6 +574,17 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			bDodgeSucceeded = true;
 			DisableJustDodgeDetector();
 			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+			if (Character)
+			{
+				UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent();
+				const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+				if (Afterimages && Movement)
+				{
+					const UTerCharacterMovementProfile* Profile = Movement->GetLocomotionData();
+					Afterimages->PlayAfterimagesWithSettings(Profile->JustDodgeAfterimageDuration, true,
+						Profile->GetDashAfterimageSettings());
+				}
+			}
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
 				Sound->PlayAtLocation(TerSoundTags::Player_JustDodge, Character->GetActorLocation(), GetOwner());
@@ -975,21 +989,22 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	
 	const FName HitId = CombatHitData.GetHitId();
 	const bool bChargeHit = HitId == TEXT("ChargeLoop") || HitId == TEXT("ChargeRepeat");
+	const bool bDroneHit = HitId == TEXT("DroneMinigun") || HitId == TEXT("DroneAimedBurst");
 	const bool bDamageApplied = Resolution.HealthDamage > 0.f || Resolution.RegenerativeArmorDamage > 0.f;
 	const bool bUnguardedHit = Resolution.DefenseResult == ETerDamageDefenseResult::None && bDamageApplied;
-	if (!bChargeHit || !bUnguardedHit || IsDead()) return;
+	if ((!bChargeHit && !bDroneHit) || !bUnguardedHit || Resolution.bKilled || IsDead()) return;
 	
 	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
 	const ACharacter* Attacker = SourceASC ? Cast<ACharacter>(SourceASC->GetAvatarActor()) : nullptr;
 	const UCharacterMovementComponent* AttackerMovement = Attacker ? Attacker->GetCharacterMovement() : nullptr;
-	if (!AttackerMovement) return;
+	if (bChargeHit && !AttackerMovement) return;
 	
 	const FVector AttackDirection = CombatHitData.GetAttackDirection();
-	const float PushSpeed = AttackerMovement->MaxWalkSpeed / 2.f;
-	const float PushDuration = 0.1f;
+	const float PushSpeed = bDroneHit ? 900.0f : AttackerMovement->MaxWalkSpeed / 2.f;
+	const float PushDuration = bDroneHit ? 0.25f : 0.1f;
 
 	const FGameplayTag ReactionStage = CombatHitData.GetReactionStage();
-	BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
+	if (bChargeHit) BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
 
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const FVector Direction = AttackDirection.GetSafeNormal2D();

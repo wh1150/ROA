@@ -95,10 +95,11 @@ public:
 	/** Updates the camera-relative yaw, optionally holding the previous basis until movement input is released. */
 	void UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld);
 	void SetFixedCameraMovementFacing(bool bEnabled) { bFixedCameraMovementFacing = bEnabled; }
+	void SetDroneKickRecoveryActive(bool bActive) { bDroneKickRecoveryActive = bActive; }
 
-	/** AnimBP hook: bypass Offset Root Bone while a fixed camera requires visible facing to follow movement. */
+	/** Bypass Offset Root Bone while facing is controlled by a fixed camera or the drone kick animation. */
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
-	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing; }
+	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing || bDroneKickRecoveryActive; }
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintInputHeld() const;
 	bool CanStartJumpAttack() const;
@@ -345,6 +346,7 @@ private:
 	bool bMovementReferenceYawInitialized = false;
 	bool bHoldingMovementReferenceYaw = false;
 	bool bFixedCameraMovementFacing = false;
+	bool bDroneKickRecoveryActive = false;
 	float MovementReferenceYaw = 0.0f;
 	/** 이동 입력에 쓰는 카메라 기준 Yaw입니다. MovementReferenceYaw를 프로필의 MovementReferenceYawRate로 따라갑니다. */
 	float SmoothedMovementReferenceYaw = 0.0f;

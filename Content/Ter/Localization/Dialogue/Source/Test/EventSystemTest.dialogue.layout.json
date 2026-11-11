@@ -1,0 +1,31 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Test.EventSystemTest",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 1328,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -160,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G3AF4F49544A88B06F7A8F7B251514E9F",
+			"x": 464,
+			"y": -64
+		},
+		{
+			"nodeId": "Node.G3AF71B5943D8A6B5CBD02EBB7394AC22",
+			"x": 864,
+			"y": -64
+		},
+		{
+			"nodeId": "Node.G853496CC44153550F3D68C82D056F53A",
+			"x": 64,
+			"y": -64
+		}
+	]
+}

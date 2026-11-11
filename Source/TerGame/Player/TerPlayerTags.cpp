@@ -4,6 +4,9 @@ namespace TerPlayerTags
 {
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Background, "Ter.UI.Extension.HUD.Background");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Respawn, "Ter.Player.Input.Respawn");
+	UE_DEFINE_GAMEPLAY_TAG(Input_CinematicSkip, "Ter.Player.Input.CinematicSkip");
+	UE_DEFINE_GAMEPLAY_TAG(Message_CinematicSkip_Changed, "Ter.Player.Message.CinematicSkip.Changed");
+	UE_DEFINE_GAMEPLAY_TAG(Message_CinematicSkip_Request, "Ter.Player.Message.CinematicSkip.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Katana, "Ter.Player.Input.Katana");
 	UE_DEFINE_GAMEPLAY_TAG(Input_GreatSword, "Ter.Player.Input.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Input_LockOn, "Ter.Player.Input.LockOn");
@@ -71,4 +74,6 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Portal, "Ter.Player.State.Action.Portal");
 	UE_DEFINE_GAMEPLAY_TAG(Message_LeaveGame_StateChanged, "Ter.Player.Message.LeaveGame.StateChanged");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Rest, "Ter.Player.State.Action.Rest");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_Ride, "Ter.Player.State.Action.Ride");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Ride_ThrowRelease, "Ter.Player.Event.Ride.ThrowRelease");
 }

@@ -80,6 +80,14 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 				FText::FromName(Node.NodeId)));
 		}
 		NodesById.Add(Node.NodeId, &Node);
+		if (Node.bContinueImmediately
+			&& (SchemaVersion < 11 || Node.Type != ETerDialogueNodeType::Line
+				|| Node.AdvancePolicy != ETerDialogueAdvancePolicy::Timed
+				|| ExecutionMode != ETerDialogueExecutionMode::CinematicOnly))
+		{
+			return SetValidationError(OutError, LOCTEXT("ImmediateLinePolicy",
+				"Continue Immediately requires a CinematicOnly Timed Line and schema version 11."));
+		}
 		if ((Node.Type == ETerDialogueNodeType::Fork || Node.Type == ETerDialogueNodeType::Parallel || Node.Type == ETerDialogueNodeType::Join || Node.Type == ETerDialogueNodeType::Merge) && SchemaVersion < 9)
 		{ return SetValidationError(OutError, LOCTEXT("ParallelSchema", "Fork/Parallel/Join/Merge require schema version 9.")); }
 		if (Node.Type == ETerDialogueNodeType::SetUIVisibility && SchemaVersion < 8)

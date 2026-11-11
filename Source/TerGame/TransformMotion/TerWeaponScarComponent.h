@@ -90,7 +90,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar|Decal", meta=(ClampMin="0.1", Units="cm"))
 	float MonsterDecalProjectionDepth = 96.0f;
 
-	// Only automatic attack scars filter static receivers; two mesh dimensions must reach this size.
+	// Only direction-corrected scars filter static receivers; two mesh dimensions must reach this size.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar|Attack Surface", meta=(ClampMin="1.0", Units="cm"))
 	float MinWallDimension = 100.0f;
 
@@ -170,7 +170,8 @@ private:
 		FHitResult& Hit) const;
 	void FinishContact();
 	void ResetAttackScarDirection();
-	bool IsAttackScarActive() const { return ActiveScarHandle != INDEX_NONE && ActiveScarHandle == AttackScarHandle; }
+	// Attack scars always use direction correction; Weapon Scar notifies opt in with bDirectionCorrection.
+	bool IsDirectionalScarActive() const { return ActiveScarHandle != INDEX_NONE && bDirectionalScar; }
 	bool AppendContact(const FHitResult& Hit, double PointTime);
 	bool AppendAttackContact(const FHitResult& Hit, double PointTime);
 	void AddStripPoint(const FTerWeaponScarPoint& Point);
@@ -226,6 +227,7 @@ private:
 	int32 ActiveScarHandle = INDEX_NONE;
 	int32 AttackScarHandle = INDEX_NONE;
 	bool bHasBladeSample = false;
+	bool bDirectionalScar = false;
 	bool bHasContact = false;
 	int32 CurrentStrip = INDEX_NONE;
 };

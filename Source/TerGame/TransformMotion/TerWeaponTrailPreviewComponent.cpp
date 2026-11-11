@@ -9,6 +9,17 @@
 #include "Engine/World.h"
 #include "TransformMotion/TerPresentationActor.h"
 #include "TransformMotion/TerWeaponTrailComponent.h"
+
+namespace
+{
+	// A destroyed actor stays reachable through weak pointers until GC, with its components already gone.
+	ATerPresentationActor* GetUsableWeapon(const FTerWeaponTrailPreviewRequest& Request)
+	{
+		ATerPresentationActor* Weapon = Request.Weapon.Get();
+		return IsValid(Weapon) && !Weapon->IsActorBeingDestroyed() && Weapon->GetRootComponent() ? Weapon : nullptr;
+	}
+}
+
 void UTerWeaponTrailPreviewComponent::BeginPreview(USkeletalMeshComponent* Mesh,
 	const FAnimNotifyEventReference& EventReference, TSubclassOf<ATerPresentationActor> WeaponClass,
 	FName AttachSocket, UNiagaraSystem* OverrideSystem)
@@ -19,6 +30,8 @@ void UTerWeaponTrailPreviewComponent::BeginPreview(USkeletalMeshComponent* Mesh,
 	{
 		return;
 	}
+	// Requests whose notify never ended (scrub, montage switch) can outlive their weapon.
+	Requests.RemoveAll([](const FTerWeaponTrailPreviewRequest& Request) { return !GetUsableWeapon(Request); });
 	const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
 	const int32 MontageInstanceId = Context ? Context->MontageInstanceID : INDEX_NONE;
 	if (Requests.ContainsByPredicate([&](const FTerWeaponTrailPreviewRequest& Request)
@@ -34,7 +47,7 @@ void UTerWeaponTrailPreviewComponent::BeginPreview(USkeletalMeshComponent* Mesh,
 	ATerPresentationActor* Weapon = nullptr;
 	for (const FTerWeaponTrailPreviewRequest& Request : Requests)
 	{
-		ATerPresentationActor* Existing = Request.Weapon.Get();
+		ATerPresentationActor* Existing = GetUsableWeapon(Request);
 		if (Existing && Existing->GetClass() == WeaponClass.Get() && Request.AnimationMesh.Get() == Mesh &&
 			Existing->GetRootComponent()->GetAttachSocketName() == AttachSocket)
 		{
@@ -90,7 +103,7 @@ void UTerWeaponTrailPreviewComponent::UpdatePreview(USkeletalMeshComponent* Mesh
 	TArray<ATerPresentationActor*, TInlineAllocator<4>> Updated;
 	for (const FTerWeaponTrailPreviewRequest& Request : Requests)
 	{
-		ATerPresentationActor* Weapon = Request.Weapon.Get();
+		ATerPresentationActor* Weapon = GetUsableWeapon(Request);
 		if (Weapon && Request.AnimationMesh.Get() == Mesh && !Updated.Contains(Weapon))
 		{
 			Updated.Add(Weapon);
@@ -118,7 +131,7 @@ void UTerWeaponTrailPreviewComponent::EndPreview(USkeletalMeshComponent* Mesh,
 		{
 			continue;
 		}
-		ATerPresentationActor* Weapon = Request.Weapon.Get();
+		ATerPresentationActor* Weapon = GetUsableWeapon(Request);
 		Requests.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 		if (Weapon)
 		{

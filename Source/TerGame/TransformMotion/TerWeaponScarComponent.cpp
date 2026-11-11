@@ -142,6 +142,8 @@ int32 UTerWeaponScarComponent::BeginScar(UMaterialInterface* Material)
 	}
 	EndScar(ActiveScarHandle);
 	ResetAttackScarDirection();
+	// Callers opt in after the handle exists; public BeginScar streams stay uncorrected.
+	bDirectionalScar = false;
 	ActiveScarMaterial = SelectedMaterial;
 	ActiveLifetime = FMath::Max(Lifetime, 0.1f);
 	float MaterialPeriod = 0.0f;
@@ -189,6 +191,7 @@ void UTerWeaponScarComponent::EndScar(int32 Handle)
 	ActiveScarMaterial = nullptr;
 	bHasBladeSample = false;
 	FinishContact();
+	bDirectionalScar = false;
 	ResetAttackScarDirection();
 }
 
@@ -263,6 +266,7 @@ void UTerWeaponScarComponent::SampleNotifyScar()
 		// Do not take over a stream explicitly started through the public API.
 		if (ActiveScarHandle != INDEX_NONE) return;
 		NotifyScarHandle = BeginScar(Source->ScarMaterial);
+		bDirectionalScar = NotifyScarHandle != INDEX_NONE && Source->bDirectionCorrection;
 	}
 	WeaponMesh->UpdateComponentToWorld();
 	const FVector Tip = WeaponMesh->GetSocketTransform(Source->TipSocket, RTS_World).TransformPosition(Source->TipOffset);
@@ -345,6 +349,7 @@ void UTerWeaponScarComponent::HandleAttackStarted(const FVector&, const FVector&
 		return;
 	}
 	AttackScarHandle = BeginScar(Trace ? Trace->GetScarMaterial() : nullptr);
+	bDirectionalScar = AttackScarHandle != INDEX_NONE;
 }
 
 void UTerWeaponScarComponent::HandleAttackEnded()
@@ -398,7 +403,7 @@ void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const F
 		FHitResult Hit;
 		float OcclusionTime = 1.0f;
 		bool bHit;
-		if (IsAttackScarActive())
+		if (IsDirectionalScarActive())
 		{
 			bHit = FindAttackWallContact(Start, End, Params, Hit, OcclusionTime);
 		}
@@ -421,7 +426,7 @@ void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const F
 		{
 			if (AppendContact(Hit, bStarting ? Time : FMath::Lerp(PreviousSampleTime, Time, Alpha)))
 			{
-				if (IsAttackScarActive())
+				if (IsDirectionalScarActive())
 				{
 					// Keep the brush effect on the filtered line, including bone-attached scars.
 					const FTransform Transform = CurrentBoneName.IsNone() ? FTransform::Identity :
@@ -436,7 +441,7 @@ void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const F
 				Sparks->Deactivate();
 			}
 		}
-		else if (!IsAttackScarActive())
+		else if (!IsDirectionalScarActive())
 		{
 			FinishContact();
 		}
@@ -616,7 +621,7 @@ bool UTerWeaponScarComponent::ProjectContact(UPrimitiveComponent* Surface, const
 
 bool UTerWeaponScarComponent::AppendContact(const FHitResult& Hit, const double PointTime)
 {
-	if (IsAttackScarActive())
+	if (IsDirectionalScarActive())
 	{
 		return AppendAttackContact(Hit, PointTime);
 	}
@@ -917,7 +922,7 @@ int32 UTerWeaponScarComponent::AcquireStrip(const FVector& Position, const doubl
 	TerWeaponScarPrivate::ReleaseReceiverMask(Strip);
 	Strip.bActive = true;
 	Strip.bDirty = true;
-	Strip.bDirectionalAttack = IsAttackScarActive();
+	Strip.bDirectionalAttack = IsDirectionalScarActive();
 	Strip.Points.Reset();
 	Strip.Surface = CurrentSurface;
 	Strip.BoneName = CurrentBoneName;
