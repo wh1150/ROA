@@ -31,11 +31,18 @@ public:
 
 	FTerScreenEffectHandle PlayHitScreenEffect(APawn* InTarget, AActor* InInstigator, FGameplayTag AttackStage,
 		bool bRegenerativeArmor = false);
+	FTerScreenEffectHandle PlayAttackScreenEffect(APawn* InAttacker, FGameplayTag AttackStage,
+		const FVector* FocusLocation = nullptr, const FVector* ImpactPoint = nullptr);
 	FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
 	void PlayScreenEffectInRadius(FGameplayTag EntryTag, const FVector& Location,
 		float InnerRadius, float OuterRadius, AActor* InInstigator);
 	void StopScreenEffect(FTerScreenEffectHandle Handle);
 	void DrawScreenEffectDebug(UCanvas* Canvas) const;
+
+	/** Called after Experience preload. The index remains fixed until reset/World teardown. */
+	void InitializeScreenEffectLibraries();
+	void ResetScreenEffectLibraries();
+	const FTerScreenEffectEntry* FindScreenEffectEntry(FGameplayTag Tag, UTerScreenEffectLibrary** OutLibrary = nullptr) const;
 
 	UFUNCTION(Exec)
 	void ScreenEffectPlay(FString Tag, float Duration = 0.0f);
@@ -50,6 +57,16 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_ScreenEffect> ScreenEffectModifier;
+
+	UPROPERTY(Transient)
+	FTerScreenEffectLibrarySet ScreenEffectLibraries;
+
+	bool bScreenEffectLibrariesInitialized = false;
+	bool bScreenEffectLibrariesValid = false;
+	FString ScreenEffectLibraryErrorSummary;
+	TArray<FString> ScreenEffectLibraryErrorLines;
+	void StoreScreenEffectLibraryErrors(const TArray<FText>& Errors);
+	bool EnsureScreenEffectLibraries();
 
 	FTerScreenEffectHandle PlayScreenEffectRequest(const FTerScreenEffectRequest& Request, float RadiusAttenuation);
 	void PruneCinematicEffectBlockers();

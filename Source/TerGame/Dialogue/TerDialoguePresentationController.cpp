@@ -53,7 +53,11 @@ bool UTerDialoguePresentationController::BindRunner(UTerDialogueRunner* InRunner
 	Runner->OnLineReady.AddDynamic(this, &ThisClass::HandleLine);
 	Runner->OnChoicesReady.AddDynamic(this, &ThisClass::HandleChoices);
 	Runner->OnPresentationInvalidated.AddDynamic(this, &ThisClass::HandleInvalidated);
-	if (Runner->GetState() == ETerDialogueRunnerState::WaitingForContinue) { HandleLine(Runner->GetCurrentLine()); }
+	if (Runner->GetCurrentLine().PresentationId.IsValid()
+		&& Runner->GetCurrentPresentationId() == Runner->GetCurrentLine().PresentationId)
+	{
+		HandleLine(Runner->GetCurrentLine());
+	}
 	else if (Runner->GetState() == ETerDialogueRunnerState::WaitingForChoice) { HandleChoices(Runner->GetCurrentChoices()); }
 	else { NotifyChanged(); }
 	return true;

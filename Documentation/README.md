@@ -8,6 +8,7 @@
 - [공격 데이터·실행 상태 구조](Features/Combat/Attack/AttackStructRefactor.ko.md)
 - [콤보·차지 사용 안내](Features/Combat/Attack/Combo_And_Charge_Guide.ko.md)
 - [가드](Features/Combat/Guard/Guard.ko.md)
+- [피격 모션 경직 조기 해제 (EndHitReaction)](Features/Combat/HitReaction/HitReaction.ko.md)
 - [버스트 슬롯 강화 모듈](Features/Combat/BurstUpgradeModule/BurstSlotUpgradeModule.ko.md)
 - [협공 시스템](Features/Combat/CooperativeAttack/CooperativeAttack.ko.md)
 - [협공 애니메이션 제작](Features/Combat/CooperativeAttack/CooperativeAttackAnimation.ko.md)
@@ -16,6 +17,7 @@
 
 ## 애니메이션
 
+- [플레이어 애니메이션 제작 가이드](Features/Animation/PlayerAnimationGuide.ko.md)
 - [리타깃 에디터 설정](Features/Animation/Retargeting/Retargeting_Editor_Guide.md)
 - [IK Retargeter 기능](Features/Animation/Retargeting/IK_Retargeter_Features.md)
 - [양손검 리타깃 문제 해결 기록](Features/Animation/Retargeting/Sword_Retargeting_Notes_Draft.md)
@@ -28,7 +30,11 @@
 
 ## 이펙트·카메라
 
+- [공격·피격 VFX 프로필 관리](Features/VFX/HitProfiles.ko.md)
+- [공격 VFX DA·스크래치 설정](Features/Combat/Attack/HitVFXProfiles.ko.md)
+- [Ribbon 무기 트레일 제작·점검 가이드](Features/VFX/WeaponTrail/RibbonVFXGuide.ko.md)
 - [검흔 시스템](Features/VFX/WeaponScar/WeaponScar.md)
+- [플레이어 잔상 시스템 사용 안내](Features/VFX/Afterimage/Afterimage.ko.md)
 - [몬스터 검흔 머티리얼 테스트](Features/VFX/WeaponScar/MonsterScarDecal.md)
 - [화면 연출 파이프라인 (ScreenEffect)](Features/Camera/ScreenEffect/ScreenEffectPipeline.ko.md)
 - [화면 디스토션 Notify](Features/Camera/CameraDistortionNotify.ko.md) (R7 이후 사용 중지, 화면 연출 파이프라인의 `Player.Attack.Emphasis` 엔트리로 대체)

@@ -29,8 +29,25 @@ namespace TerPlayerController_RespawnPrivate
 		{
 		}
 
-		virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override { return !(GIsEditor && Event.GetKey() == EKeys::Escape) && IsBlocked(); }
-		virtual bool HandleKeyUpEvent(FSlateApplication&, const FKeyEvent& Event) override { return !(GIsEditor && Event.GetKey() == EKeys::Escape) && IsBlocked(); }
+		virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override
+		{
+			if ((GIsEditor && Event.GetKey() == EKeys::Escape) || !IsBlocked())
+			{
+				return false;
+			}
+			Controller->HandleCinematicKey(Event.GetKey(), Event.IsRepeat() ? IE_Repeat : IE_Pressed);
+			return true;
+		}
+
+		virtual bool HandleKeyUpEvent(FSlateApplication&, const FKeyEvent& Event) override
+		{
+			if ((GIsEditor && Event.GetKey() == EKeys::Escape) || !IsBlocked())
+			{
+				return false;
+			}
+			Controller->HandleCinematicKey(Event.GetKey(), IE_Released);
+			return true;
+		}
 
 		virtual bool HandleAnalogInputEvent(FSlateApplication&, const FAnalogInputEvent&) override
 		{
@@ -41,14 +58,32 @@ namespace TerPlayerController_RespawnPrivate
 
 		virtual bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event) override
 		{
-			return IsPointerBlocked(Event);
+			if (!IsPointerBlocked(Event))
+			{
+				return false;
+			}
+			Controller->HandleCinematicKey(Event.GetEffectingButton(), IE_Pressed);
+			return true;
 		}
 
-		virtual bool HandleMouseButtonUpEvent(FSlateApplication&, const FPointerEvent& Event) override { return IsPointerBlocked(Event); }
+		virtual bool HandleMouseButtonUpEvent(FSlateApplication&, const FPointerEvent& Event) override
+		{
+			if (!IsPointerBlocked(Event))
+			{
+				return false;
+			}
+			Controller->HandleCinematicKey(Event.GetEffectingButton(), IE_Released);
+			return true;
+		}
 
 		virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication&, const FPointerEvent& Event) override
 		{
-			return IsPointerBlocked(Event);
+			if (!IsPointerBlocked(Event))
+			{
+				return false;
+			}
+			Controller->HandleCinematicKey(Event.GetEffectingButton(), IE_Pressed);
+			return true;
 		}
 
 		virtual bool
@@ -119,6 +154,11 @@ void ATerPlayerController::SetTransitionInputBlocked(bool bBlocked)
 
 void ATerPlayerController::UpdateTransitionInputBlocker()
 {
+	if (bLoadingInputBlocked || bTransitionInputBlocked || IsScreenFadeActive() || ScreenFadeAlpha > 0.0f)
+	{
+		ResetCinematicHold();
+	}
+
 	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
 	{
 		Mode->UpdateRespawnInput();

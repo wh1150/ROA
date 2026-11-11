@@ -14,7 +14,7 @@ class TERGAME_API UTerDialogueScriptDataAsset : public UPrimaryDataAsset
 
 public:
 	static constexpr int32 MinimumSupportedSchemaVersion = 4;
-	static constexpr int32 SupportedSchemaVersion = 10;
+	static constexpr int32 SupportedSchemaVersion = 11;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dialogue")
 	int32 SchemaVersion = SupportedSchemaVersion;

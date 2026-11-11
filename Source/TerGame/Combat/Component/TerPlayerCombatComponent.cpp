@@ -23,6 +23,10 @@
 #include "TimerManager.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerUIMessages.h"
+#include "Player/Component/TerLockOnTarget.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
+#include "VFX/TerPlayerAfterimageComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -31,6 +35,44 @@
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+
+namespace TerPlayerCombatComponentPrivate
+{
+	const FName ScreenEffectFocusSocket(TEXT("ScreenEffectFocus"));
+
+	bool TryGetScreenEffectBodyCenter(const FHitResult& Hit, FVector& OutLocation)
+	{
+		const AActor* HitActor = Hit.GetActor();
+		if (!IsValid(HitActor))
+		{
+			return false;
+		}
+		if (const ITerLockOnTarget* LockOnTarget = Cast<ITerLockOnTarget>(HitActor))
+		{
+			OutLocation = LockOnTarget->GetDefaultLockOnPivotLocation();
+			return !OutLocation.ContainsNaN();
+		}
+
+		const ACharacter* Victim = Cast<ACharacter>(HitActor);
+		if (!IsValid(Victim))
+		{
+			return false;
+		}
+		const USkeletalMeshComponent* Mesh = Victim->GetMesh();
+		if (IsValid(Mesh) && Mesh->DoesSocketExist(ScreenEffectFocusSocket))
+		{
+			OutLocation = Mesh->GetSocketLocation(ScreenEffectFocusSocket);
+			return !OutLocation.ContainsNaN();
+		}
+		const UCapsuleComponent* Capsule = Victim->GetCapsuleComponent();
+		if (!IsValid(Capsule))
+		{
+			return false;
+		}
+		OutLocation = Capsule->GetComponentLocation();
+		return !OutLocation.ContainsNaN();
+	}
+}
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
@@ -441,6 +483,79 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
 }
 
+void UTerPlayerCombatComponent::HandleAttackResolved(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution)
+{
+	if (Resolution.DefenseResult == ETerDamageDefenseResult::Dodged)
+	{
+		return;
+	}
+
+	APawn* Attacker = Cast<APawn>(GetOwner());
+	const APlayerController* Controller = Attacker ? Cast<APlayerController>(Attacker->GetController()) : nullptr;
+	ATerPlayerCameraManager* Camera = Controller ? Cast<ATerPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+	if (!Controller || !Controller->IsLocalController() || !Camera)
+	{
+		return;
+	}
+
+	// Entry selection: an authored override replaces the primary tier; result entries are additive.
+	const FGameplayTag AttackStage = CombatHitData.GetReactionStage();
+	const FGameplayTag ResultEntries[] =
+	{
+		Resolution.bKilled && Resolution.HealthDamage > 0.0f
+			? TerCameraTags::ScreenEffect_Player_Attack_Kill.GetTag() : FGameplayTag(),
+		Resolution.bPoiseBroken
+			? TerCameraTags::ScreenEffect_Player_Attack_PoiseBreak.GetTag() : FGameplayTag(),
+		Resolution.bArmorDepleted
+			? TerCameraTags::ScreenEffect_Player_Attack_ArmorBreak.GetTag() : FGameplayTag()
+	};
+
+	// Request construction: all attack presentation targets the attacking pawn's local camera.
+	const FHitResult* Hit = EffectContext.GetHitResult();
+	const FVector* ImpactPoint = Hit ? &Hit->ImpactPoint : nullptr;
+	FVector BodyCenter = FVector::ZeroVector;
+	const bool bHasBodyCenter = Hit && TerPlayerCombatComponentPrivate::TryGetScreenEffectBodyCenter(*Hit, BodyCenter);
+	const FVector* FocusLocation = bHasBodyCenter ? &BodyCenter : nullptr;
+	FTerScreenEffectRequest Request;
+	Request.Target = Attacker;
+	Request.Instigator = Attacker;
+	Request.bHasFocus = FocusLocation != nullptr;
+	if (FocusLocation)
+	{
+		Request.FocusLocation = *FocusLocation;
+	}
+	Request.bHasImpactPoint = ImpactPoint != nullptr;
+	if (ImpactPoint)
+	{
+		Request.ImpactPoint = *ImpactPoint;
+	}
+
+	if (!Resolution.bArmorOnly)
+	{
+		if (CombatHitData.HitScreenEffectOverride.IsValid())
+		{
+			Request.EntryTag = CombatHitData.HitScreenEffectOverride;
+			Camera->PlayScreenEffect(Request);
+		}
+		else
+		{
+			Camera->PlayAttackScreenEffect(Attacker, AttackStage, FocusLocation, ImpactPoint);
+		}
+	}
+
+	for (const FGameplayTag Entry : ResultEntries)
+	{
+		if (Entry.IsValid())
+		{
+			Request.EntryTag = Entry;
+			Camera->PlayScreenEffect(Request);
+		}
+	}
+}
+
 void UTerPlayerCombatComponent::HandleDamageResolved(
 	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,
@@ -459,6 +574,17 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			bDodgeSucceeded = true;
 			DisableJustDodgeDetector();
 			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+			if (Character)
+			{
+				UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent();
+				const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+				if (Afterimages && Movement)
+				{
+					const UTerCharacterMovementProfile* Profile = Movement->GetLocomotionData();
+					Afterimages->PlayAfterimagesWithSettings(Profile->JustDodgeAfterimageDuration, true,
+						Profile->GetDashAfterimageSettings());
+				}
+			}
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
 				Sound->PlayAtLocation(TerSoundTags::Player_JustDodge, Character->GetActorLocation(), GetOwner());
@@ -482,7 +608,9 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 						*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
 				}
 			}
-			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just, DodgeSlowMotionRewardDuration);
+			// Request-length effects follow the whole slow motion (initial + reward).
+			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just,
+				DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration);
 		}
 		return;
 	}
@@ -861,21 +989,22 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	
 	const FName HitId = CombatHitData.GetHitId();
 	const bool bChargeHit = HitId == TEXT("ChargeLoop") || HitId == TEXT("ChargeRepeat");
+	const bool bDroneHit = HitId == TEXT("DroneMinigun") || HitId == TEXT("DroneAimedBurst");
 	const bool bDamageApplied = Resolution.HealthDamage > 0.f || Resolution.RegenerativeArmorDamage > 0.f;
 	const bool bUnguardedHit = Resolution.DefenseResult == ETerDamageDefenseResult::None && bDamageApplied;
-	if (!bChargeHit || !bUnguardedHit || IsDead()) return;
+	if ((!bChargeHit && !bDroneHit) || !bUnguardedHit || Resolution.bKilled || IsDead()) return;
 	
 	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
 	const ACharacter* Attacker = SourceASC ? Cast<ACharacter>(SourceASC->GetAvatarActor()) : nullptr;
 	const UCharacterMovementComponent* AttackerMovement = Attacker ? Attacker->GetCharacterMovement() : nullptr;
-	if (!AttackerMovement) return;
+	if (bChargeHit && !AttackerMovement) return;
 	
 	const FVector AttackDirection = CombatHitData.GetAttackDirection();
-	const float PushSpeed = AttackerMovement->MaxWalkSpeed / 2.f;
-	const float PushDuration = 0.1f;
+	const float PushSpeed = bDroneHit ? 900.0f : AttackerMovement->MaxWalkSpeed / 2.f;
+	const float PushDuration = bDroneHit ? 0.25f : 0.1f;
 
 	const FGameplayTag ReactionStage = CombatHitData.GetReactionStage();
-	BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
+	if (bChargeHit) BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
 
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const FVector Direction = AttackDirection.GetSafeNormal2D();

@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schemaVersion", "dialogueId", "entryNodeId", "nodes"],
   "properties": {
-    "schemaVersion": { "const": 10 },
+    "schemaVersion": { "const": 11 },
     "executionMode": { "enum": ["Dialogue", "CinematicOnly"], "default": "Dialogue" },
     "dialogueId": { "type": "string", "minLength": 1 },
     "entryNodeId": { "type": "string", "minLength": 1 },
@@ -169,6 +169,7 @@
             "voiceAsset": { "type": "string", "minLength": 1 },
             "minimumDisplaySeconds": { "type": "number", "minimum": 0 },
             "advancePolicy": { "enum": ["Manual", "Timed"] },
+            "continueImmediately": { "type": "boolean", "default": false },
             "next": { "type": "string" }
           }
         },

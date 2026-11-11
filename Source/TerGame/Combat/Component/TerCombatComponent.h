@@ -72,6 +72,11 @@ public:
 
 	void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	virtual void UninitializeFromAbilitySystem();
+	/** Receives the result of this avatar's outgoing attack. Base combat has no presentation. */
+	virtual void HandleAttackResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution);
 	virtual void HandleDamageResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
@@ -207,6 +212,8 @@ protected:
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr, 
 		bool bRestartSameReaction = false);
+	
+	virtual void AppendReactionPreservedAbilityTags(const FTerCombatReactionResult& Result, FGameplayTagContainer& PreservedAbilities) const;
 
 	/** Shared by state-specific receivers, including Walker armed/unarmed maps in R4b. */
 	UAnimMontage* ResolveStageReactionMontage(

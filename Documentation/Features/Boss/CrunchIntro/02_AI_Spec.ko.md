@@ -1,5 +1,7 @@
 # Crunch 인트로 설계
 
+> R4(2026-11-09)에서 `UTerCinematicEffectsComponent`와 이벤트 호스트·시퀀스 저작으로 대체됨. 현재 안내는 `Documentation/Features/WorldEvent/README.md`의 "크런치 연출 이전" 절을 따른다. 아래 본문은 이전 구조의 기록이다.
+
 - AI의 StartCombat 진입에서 Crunch의 TryStartCombatIntro를 먼저 호출한다. 로컬 플레이어에 대해 대상이 보류된 동안에는 StateTree와 전투 시작 처리를 실행하지 않는다. 기존 HUD 전투 시작 메시지는 실제 전투가 시작될 때 발행한다.
 - 컴포넌트는 별도의 인트로 요청 메시지로 CinematicOnly 다이얼로그를 요청하고, 보스 인스턴스당 한 번만 실행한다. 동일 컴포넌트가 Action Receiver로 등록하며 SessionId와 RequestId로 비동기 자원 로드, 완료, 취소를 연결한다.
 - 시퀀스와 몽타주를 함께 시작한다. Sequencer Fade 트랙으로 마지막 컷을 덮는다. Playback Range 완료 후 검정 상태에서 시퀀스와 포스트 프로세스를 정리하고 플레이어 시점에서 페이드 인한다. IntroDesaturation 바인딩은 보스 스텐실 MID를 가진 런타임 볼륨으로 교체한다. 이후 다이얼로그가 완료되면 보류한 전투를 재개한다.

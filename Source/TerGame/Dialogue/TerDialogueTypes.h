@@ -257,6 +257,10 @@ struct TERGAME_API FTerDialogueNodeData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Presentation")
 	ETerDialogueAdvancePolicy AdvancePolicy = ETerDialogueAdvancePolicy::Manual;
 
+	/** CinematicOnly Timed Lines may continue the graph while this line remains active. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Presentation")
+	bool bContinueImmediately = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Branch")
 	TArray<FTerDialogueBranchCase> BranchCases;
 
@@ -274,7 +278,7 @@ struct TERGAME_API FTerDialogueNodeData
 	FName ActionId;
 
 	/** When set, dispatch through GameplayMessageRouter instead of the legacy handler. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action", meta=(Categories="Ter.Dialogue"))
 	FGameplayTag ActionTag;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")

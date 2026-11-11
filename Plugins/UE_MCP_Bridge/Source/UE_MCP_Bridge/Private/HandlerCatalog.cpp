@@ -1,6 +1,7 @@
 #include "HandlerCatalog.h"
 #include "HandlerRegistry.h"
 #include "Handlers/Editor/EditorHandlers.h"
+#include "Handlers/Checkpoint/CheckpointHandlers.h"
 #include "Handlers/Asset/AssetHandlers.h"
 #include "Handlers/Asset/AssetHandlers_Geometry.h"
 #include "Handlers/Asset/AssetHandlers_MeshBoolean.h"
@@ -36,8 +37,10 @@
 #include "Handlers/Datasmith/DatasmithHandlers.h"
 #include "Handlers/MetaHuman/MetaHumanHandlers.h"
 #include "Handlers/Lock/LockHandlers.h"
+#include "Handlers/Batch/BatchHandlers.h"
 #include "Handlers/Diff/DiffHandlers.h"
 #include "Handlers/SourceControl/SourceControlHandlers.h"
+#include "Handlers/PIE/PIEHandlers.h"
 
 void MCPHandlerCatalog::RegisterAllHandlers(FMCPHandlerRegistry& Registry)
 {
@@ -80,5 +83,8 @@ void MCPHandlerCatalog::RegisterAllHandlers(FMCPHandlerRegistry& Registry)
 	FMetaHumanHandlers::RegisterHandlers(Registry);
 	FLockHandlers::RegisterHandlers(Registry);
 	FDiffHandlers::RegisterHandlers(Registry);
+	FCheckpointHandlers::RegisterHandlers(Registry);
 	FSourceControlHandlers::RegisterHandlers(Registry);
+	FPIEHandlers::RegisterHandlers(Registry);
+	FBatchHandlers::RegisterHandlers(Registry);
 }

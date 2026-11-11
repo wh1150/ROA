@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Test.SimpleBossTrigger",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 512,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -128,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G908C94FC46788361CC673F9D85FFE5F4",
+			"x": 96,
+			"y": 32
+		}
+	]
+}

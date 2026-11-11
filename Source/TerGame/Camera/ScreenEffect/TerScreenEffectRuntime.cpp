@@ -4,15 +4,68 @@
 
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
+#include "Camera/TerCameraSettings.h"
 #include "Camera/CameraShakeBase.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "SceneView.h"
 #include <limits>
 
 namespace TerScreenEffectRuntimePrivate
 {
+	struct FEntryPath
+	{
+		FGameplayTag Tag;
+		const FEntryPath* Parent = nullptr;
+	};
+
+	// Mirrors Expand's enable/reference rules without constructing states, MIDs or a path array.
+	bool CheckEnabledOutput(const ATerPlayerCameraManager* Camera, FGameplayTag Tag,
+		const FEntryPath* Parent, bool& bHasOutput)
+	{
+		const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(Tag) : nullptr;
+		if (!Entry)
+		{
+			return false;
+		}
+		if (!Entry->bEnabled)
+		{
+			return true;
+		}
+		for (const FEntryPath* Ancestor = Parent; Ancestor; Ancestor = Ancestor->Parent)
+		{
+			if (Ancestor->Tag == Tag)
+			{
+				return false;
+			}
+		}
+		const FEntryPath Path
+		{
+			Tag, Parent
+		};
+		for (const UTerScreenEffectElement* Element : Entry->Elements)
+		{
+			if (!IsValid(Element) || !Element->bEnabled)
+			{
+				continue;
+			}
+			if (const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element))
+			{
+				if (!CheckEnabledOutput(Camera, Reference->EntryTag, &Path, bHasOutput))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				bHasOutput = true;
+			}
+		}
+		return true;
+	}
+
 	bool ShouldIgnoreWeakerRequest(const FTerScreenEffectPlayback& Playback, float RadiusAttenuation,
 		bool bStopRequested)
 	{
@@ -61,11 +114,19 @@ UTerCameraModifier_ScreenEffect::UTerCameraModifier_ScreenEffect()
 	DisableModifier(true);
 }
 
-bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback, FGameplayTag Tag,
-	int32 Parent, TArray<FGameplayTag>& Path)
+bool UTerCameraModifier_ScreenEffect::Expand(const ATerPlayerCameraManager* Camera,
+	FTerScreenEffectPlayback& Playback, FGameplayTag Tag, int32 Parent, TArray<FGameplayTag>& Path)
 {
-	const FTerScreenEffectEntry* Entry = Playback.Library->Entries.Find(Tag);
-	if (!Entry || Path.Contains(Tag))
+	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(Tag) : nullptr;
+	if (!Entry)
+	{
+		return false;
+	}
+	if (!Entry->bEnabled)
+	{
+		return true;
+	}
+	if (Path.Contains(Tag))
 	{
 		return false;
 	}
@@ -74,7 +135,7 @@ bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback,
 	for (int32 SourceIndex = 0; SourceIndex < Entry->Elements.Num(); ++SourceIndex)
 	{
 		UTerScreenEffectElement* Element = Entry->Elements[SourceIndex];
-		if (!IsValid(Element))
+		if (!IsValid(Element) || !Element->bEnabled)
 		{
 			continue;
 		}
@@ -109,10 +170,15 @@ bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback,
 		else if (const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element))
 		{
 			State.Kind = ETerScreenEffectKind::Reference;
-			if (!Expand(Playback, Reference->EntryTag, Index, Path))
+			if (!Expand(Camera, Playback, Reference->EntryTag, Index, Path))
 			{
 				Path.Pop();
 				return false;
+			}
+			if (Playback.Elements.Num() == Index + 1)
+			{
+				// An empty/disabled subtree must not make an otherwise silent request playable.
+				Playback.Elements.RemoveAt(Index);
 			}
 		}
 	}
@@ -120,18 +186,22 @@ bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback,
 	return true;
 }
 
-int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, const FTerScreenEffectRequest& Request,
+int32 UTerCameraModifier_ScreenEffect::Play(const FTerScreenEffectRequest& Request,
 	float RadiusAttenuation)
 {
-	if (bClearRequested || !IsValid(Library) || !FMath::IsFinite(Request.PlaybackDuration) || Request.PlaybackDuration < 0.0f
+	if (bClearRequested || !FMath::IsFinite(Request.PlaybackDuration) || Request.PlaybackDuration < 0.0f
+		|| (Request.bHasFocus && Request.FocusLocation.ContainsNaN())
+		|| (Request.bHasImpactPoint && Request.ImpactPoint.ContainsNaN())
 		|| !FMath::IsFinite(RadiusAttenuation) || RadiusAttenuation <= 0.0f || RadiusAttenuation > 1.0f
 		|| Request.EntryTag == TerCameraTags::ScreenEffect || !Request.EntryTag.MatchesTag(TerCameraTags::ScreenEffect))
 	{
 		return 0;
 	}
 
-	const FTerScreenEffectEntry* Entry = Library->Entries.Find(Request.EntryTag);
-	if (!Entry || (bCinematicBlocked && !Entry->bAllowDuringCinematic))
+	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+	UTerScreenEffectLibrary* Library = nullptr;
+	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(Request.EntryTag, &Library) : nullptr;
+	if (!Entry || !Entry->bEnabled || (bCinematicBlocked && !Entry->bAllowDuringCinematic))
 	{
 		return 0;
 	}
@@ -144,6 +214,10 @@ int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, co
 	Next.Target = Request.Target;
 	Next.RequestDuration = Request.PlaybackDuration;
 	Next.RadiusAttenuation = RadiusAttenuation;
+	Next.bHasFocus = Request.bHasFocus;
+	Next.FocusLocation = Request.FocusLocation;
+	Next.bHasImpactPoint = Request.bHasImpactPoint;
+	Next.ImpactPoint = Request.ImpactPoint;
 
 	auto Matches = [&Request](const FTerScreenEffectPlayback& Playback)
 	{
@@ -157,11 +231,17 @@ int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, co
 	if (Existing && TerScreenEffectRuntimePrivate::ShouldIgnoreWeakerRequest(
 		*Existing, RadiusAttenuation, DeferredStops.Contains(Existing->Id)))
 	{
+		bool bHasOutput = false;
+		if (!TerScreenEffectRuntimePrivate::CheckEnabledOutput(Camera, Request.EntryTag, nullptr, bHasOutput)
+			|| !bHasOutput)
+		{
+			return 0;
+		}
+		// An ignored request retains both the playback Id and its previous focus.
 		return Existing->Id;
 	}
-
 	TArray<FGameplayTag> Path;
-	if (!Expand(Next, Request.EntryTag, INDEX_NONE, Path) || Next.Elements.IsEmpty())
+	if (!Expand(Camera, Next, Request.EntryTag, INDEX_NONE, Path) || Next.Elements.IsEmpty())
 	{
 		return 0;
 	}
@@ -514,13 +594,13 @@ void UTerCameraModifier_ScreenEffect::RestartElement(FTerScreenEffectState& Stat
 	State = MoveTemp(Fresh);
 }
 
-bool UTerCameraModifier_ScreenEffect::RefreshDefinition(FTerScreenEffectPlayback& Playback, FTerScreenEffectState& State)
+bool UTerCameraModifier_ScreenEffect::RefreshDefinition(const ATerPlayerCameraManager* Camera, FTerScreenEffectState& State)
 {
 	if (!IsValid(State.Definition))
 	{
 		return false;
 	}
-	const FTerScreenEffectEntry* Entry = Playback.Library->Entries.Find(State.EntryTag);
+	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(State.EntryTag) : nullptr;
 	if (!Entry)
 	{
 		return false;
@@ -643,7 +723,8 @@ void UTerCameraModifier_ScreenEffect::AdvanceElement(FTerScreenEffectPlayback& P
 	State.Weight = State.Envelope * Definition->StrengthMultiplier * ParentWeight;
 }
 
-void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(APlayerController* Controller, float GameDelta, float RealDelta)
+void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(const ATerPlayerCameraManager* Camera,
+	APlayerController* Controller, float GameDelta, float RealDelta)
 {
 	for (FTerScreenEffectPlayback& Playback : Active)
 	{
@@ -665,7 +746,7 @@ void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(APlayerController* Contro
 				State.ResetRuntimeEffects();
 				continue;
 			}
-			if (!bTargetValid || !RefreshDefinition(Playback, State))
+			if (!bTargetValid || !RefreshDefinition(Camera, State))
 			{
 				State.bDone = true;
 			}
@@ -727,7 +808,29 @@ void UTerCameraModifier_ScreenEffect::ApplyPostProcessMaterial(const UTerScreenE
 		return;
 	}
 
-	bool bBindingsChanged = Cache.ParameterNames.Num() != Definition.Parameters.Num();
+	FVector2D FocusUV = FVector2D::ZeroVector;
+	if (!Definition.FocusParameterName.IsNone())
+	{
+		FVector FocusLocation = FVector::ZeroVector;
+		FMatrix ViewProjection;
+		FIntRect ViewRect;
+		FVector2D Screen;
+		if (!Context.GetFocusLocation(Definition.FocusSource, FocusLocation) || !Context.GetProjection(ViewProjection, ViewRect)
+			|| !FSceneView::ProjectWorldToScreen(FocusLocation, ViewRect, ViewProjection, Screen))
+		{
+			return;
+		}
+		FocusUV = FVector2D((Screen.X - ViewRect.Min.X) / ViewRect.Width(),
+			(Screen.Y - ViewRect.Min.Y) / ViewRect.Height());
+		if (FocusUV.ContainsNaN() || FocusUV.X < 0.0 || FocusUV.X > 1.0 || FocusUV.Y < 0.0 || FocusUV.Y > 1.0)
+		{
+			// No blend submission means zero weight for an offscreen/behind-camera focus.
+			return;
+		}
+	}
+
+	bool bBindingsChanged = Cache.ParameterNames.Num() != Definition.Parameters.Num()
+		|| Cache.FocusParameterName != Definition.FocusParameterName;
 	if (!bBindingsChanged)
 	{
 		for (int32 Index = 0; Index < Definition.Parameters.Num(); ++Index)
@@ -748,6 +851,7 @@ void UTerCameraModifier_ScreenEffect::ApplyPostProcessMaterial(const UTerScreenE
 	{
 		// Restore authored defaults for names removed by a winner change or PIE edit.
 		Cache.MID->ClearParameterValues();
+		Cache.FocusParameterName = Definition.FocusParameterName;
 		Cache.ParameterNames.SetNum(Definition.Parameters.Num());
 		Cache.ParameterValues.SetNum(Definition.Parameters.Num());
 		for (int32 Index = 0; Index < Definition.Parameters.Num(); ++Index)
@@ -774,7 +878,42 @@ void UTerCameraModifier_ScreenEffect::ApplyPostProcessMaterial(const UTerScreenE
 			Cache.ParameterValues[Index] = Value;
 		}
 	}
+	if (!Definition.FocusParameterName.IsNone())
+	{
+		Cache.MID->SetVectorParameterValue(Definition.FocusParameterName,
+			FLinearColor(FocusUV.X, FocusUV.Y, 0.0f, 0.0f));
+	}
 	CameraOwner->AddCachedPPBlend(Cache.Settings, Weight);
+}
+
+void UTerCameraModifier_ScreenEffect::SubmitPostProcessMaterials(APlayerController* Controller, FMinimalViewInfo& POV)
+{
+	FTerScreenEffectContext Context;
+	Context.Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+	Context.Runtime = this;
+	Context.Controller = Controller;
+	Context.POV = &POV;
+	// Preserve playback/element submission order while deferring projection until POV is final here.
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		if (bClearRequested)
+		{
+			return;
+		}
+		if (bCinematicBlocked && !Playback.bAllowDuringCinematic)
+		{
+			continue;
+		}
+		Context.Playback = &Playback;
+		Context.RadiusAttenuation = Playback.RadiusAttenuation;
+		for (FTerScreenEffectState& State : Playback.Elements)
+		{
+			if (!State.bDone && State.bStarted && State.Kind == ETerScreenEffectKind::PostProcessMaterial)
+			{
+				State.Definition->Apply(Context, State);
+			}
+		}
+	}
 }
 
 void UTerCameraModifier_ScreenEffect::SelectElements(FTerScreenEffectState*& Offset, FTerScreenEffectState*& Align)
@@ -889,7 +1028,7 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 			{
 				FindOrCreateChannel(ChannelClass)->Drive(Context, State);
 			}
-			else
+			else if (State.Kind != ETerScreenEffectKind::PostProcessMaterial)
 			{
 				State.Definition->Apply(Context, State);
 			}
@@ -904,7 +1043,8 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 		}
 		if (bAppliedFOV)
 		{
-			POV.FOV = FMath::Clamp(POV.FOV, Playback.Library->MinimumFOV, Playback.Library->MaximumFOV);
+			const UTerCameraSettings* Settings = GetDefault<UTerCameraSettings>();
+			POV.FOV = FMath::Clamp(POV.FOV, Settings->MinimumFOV, Settings->MaximumFOV);
 		}
 	}
 }
@@ -975,7 +1115,8 @@ bool UTerCameraModifier_ScreenEffect::ModifyCamera(float DeltaTime, FMinimalView
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	const float RealDelta = FMath::Max(0.0, Now - LastRealTime);
 	LastRealTime = Now;
-	AdvancePlaybacks(Controller, FMath::Max(0.0f, DeltaTime), RealDelta);
+	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+	AdvancePlaybacks(Camera, Controller, FMath::Max(0.0f, DeltaTime), RealDelta);
 	FTerScreenEffectState* Offset = nullptr;
 	FTerScreenEffectState* Align = nullptr;
 	SelectElements(Offset, Align);
@@ -987,6 +1128,8 @@ bool UTerCameraModifier_ScreenEffect::ModifyCamera(float DeltaTime, FMinimalView
 	if (!bClearRequested)
 	{
 		SubmitChannels(Controller, InOutPOV);
+		// Focus UV must see all transforms/FOV in this modifier, independent of element order.
+		SubmitPostProcessMaterials(Controller, InOutPOV);
 	}
 	const bool bBlockLook = FinishPlaybacks();
 	SetLookBlocked(Controller, bBlockLook);
@@ -1009,7 +1152,26 @@ void UTerCameraModifier_ScreenEffect::DrawDebug(UCanvas* Canvas) const
 	Display.DrawString(TEXT("   Screen presentation:"));
 	for (const FTerScreenEffectPlayback& Playback : Active)
 	{
-		Display.DrawString(FString::Printf(TEXT("      #%d %s"), Playback.Id, *Playback.EntryTag.ToString()));
+		Display.DrawString(FString::Printf(TEXT("      #%d %s library=%s"),
+			Playback.Id, *Playback.EntryTag.ToString(), *GetNameSafe(Playback.Library)));
+		if (Playback.bHasFocus)
+		{
+			Display.DrawString(FString::Printf(TEXT("         focus=(%.1f, %.1f, %.1f)"),
+				Playback.FocusLocation.X, Playback.FocusLocation.Y, Playback.FocusLocation.Z));
+		}
+		else
+		{
+			Display.DrawString(TEXT("         focus=none"));
+		}
+		if (Playback.bHasImpactPoint)
+		{
+			Display.DrawString(FString::Printf(TEXT("         impact=(%.1f, %.1f, %.1f)"),
+				Playback.ImpactPoint.X, Playback.ImpactPoint.Y, Playback.ImpactPoint.Z));
+		}
+		else
+		{
+			Display.DrawString(TEXT("         impact=none"));
+		}
 		for (const FTerScreenEffectState& State : Playback.Elements)
 		{
 			if (!State.bDone)
@@ -1023,8 +1185,8 @@ void UTerCameraModifier_ScreenEffect::DrawDebug(UCanvas* Canvas) const
 				{
 					Phase = TEXT("playing");
 				}
-				Display.DrawString(FString::Printf(TEXT("         %s %s age=%.2f sample=%.2f weight=%.2f"),
-					*GetNameSafe(State.Definition), Phase,
+				Display.DrawString(FString::Printf(TEXT("         %s [%s] %s age=%.2f sample=%.2f weight=%.2f"),
+					*GetNameSafe(State.Definition), *GetNameSafe(State.Definition ? State.Definition->GetTypedOuter<UTerScreenEffectLibrary>() : nullptr), Phase,
 					State.Age, State.Sample, State.Weight));
 			}
 		}

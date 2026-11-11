@@ -1,0 +1,84 @@
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "Dialogue/TerDialogueActionReceiver.h"
+#include "Dialogue/TerDialogueRunner.h"
+#include "Dialogue/TerDialoguePlaybackSubsystem.h"
+#include "TimerManager.h"
+#include "TerEventCinematicReceiverComponent.generated.h"
+
+class UTerEventHostComponent;
+class ATerPlayerController;
+class ALevelSequenceActor;
+class APlayerCameraManager;
+struct FStreamableHandle;
+
+/** Exact PlayCinematic completion owner; the host still owns the Dialogue session and roles. */
+UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
+class TERGAME_API UTerEventCinematicReceiverComponent : public UActorComponent, public ITerDialogueActionReceiver
+{
+	GENERATED_BODY()
+
+public:
+	UTerEventCinematicReceiverComponent();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void ShutdownReceiver();
+	bool IsReceiverReady() const;
+
+	virtual bool SupportsDialogueActionSkip_Implementation(const FTerDialogueActionRequest& Request) const override;
+	virtual void CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request) override;
+	virtual void ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled) override;
+
+private:
+	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
+	void HandleSkip(FGameplayTag Channel, const FTerDialogueActionSkipRequest& Request);
+	void PlayLoadedSequence(FGuid RequestId);
+	bool CanSkipActiveCinematic() const;
+	bool RequestActiveCinematicSkip();
+	/** R5 inserts loading readiness here. R3 has no loading gate. */
+	bool IsSkipLoadingReady() const;
+	/** R5 may retain the last frame here before calling BeginCameraReturn. */
+	void TryFinishAfterSequence();
+	void BeginCameraReturn();
+	void FinishReturn();
+	void RejectAction(FTerDialogueActionRequest Request, FText Error);
+	void FailActive(FText Error);
+	void Cleanup();
+	void ClearSequence();
+	void SetHUDSuppressed(bool bSuppress);
+
+	UFUNCTION()
+	void HandleSequenceFinished();
+
+	UFUNCTION()
+	void HandleSequenceActorDestroyed(AActor* Actor);
+
+	UFUNCTION()
+	void HandlePlayerEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
+
+	/** Event host component on the same actor; the owning actor is the registered TargetActor. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTerEventHostComponent> Host;
+
+	UPROPERTY(Transient)
+	FTerDialogueActionRequest ActiveRequest;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ALevelSequenceActor> SequenceActor;
+
+	TWeakObjectPtr<ATerPlayerController> PlayerController;
+	TWeakObjectPtr<APlayerCameraManager> CameraManager;
+	TSharedPtr<FStreamableHandle> SequenceLoad;
+	FTimerHandle ReturnTimer;
+	FGuid SkipRequestId;
+	FGameplayMessageListenerHandle ActionListener;
+	FGameplayMessageListenerHandle SkipListener;
+	bool bRegistered = false;
+	bool bShuttingDown = false;
+	bool bHasRequest = false;
+	bool bSequencePlaying = false;
+	bool bReturning = false;
+	bool bHUDSuppressed = false;
+	bool bOwnsFade = false;
+};

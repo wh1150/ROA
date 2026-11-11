@@ -33,12 +33,20 @@ namespace TerEnemyNativeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeRequested, "Ter.Enemy.ChargeRequested");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFinished, "Ter.Enemy.ChargeFinished");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFailed, "Ter.Enemy.ChargeFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_MoveToAttackPositionRequested, "Ter.Enemy.MoveToAttackPositionRequested");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_MoveToAttackPositionFinished, "Ter.Enemy.MoveToAttackPositionFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_MoveToAttackPositionFailed, "Ter.Enemy.MoveToAttackPositionFailed");
+	// 기존 Sword/Spear Walker StateTree에 저장된 이벤트 태그의 로드 호환성.
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Enemy_FireLineDodgeRequested, "Ter.Enemy.FireLineDodgeRequested");
 	
 	// Sound
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_RifleWalker_Fire, "Ter.Sound.Enemy.RifleWalker.Fire");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_Walker_Footstep, "Ter.Sound.Enemy.Walker.Footstep");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_WeakAttack, "Ter.Sound.Enemy.SwordWalker.WeakAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_StrongAttack, "Ter.Sound.Enemy.SwordWalker.StrongAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_WeakAttack, "Ter.Sound.Enemy.SpearWalker.WeakAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_StrongAttack, "Ter.Sound.Enemy.SpearWalker.StrongAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_ChargeAttack, "Ter.Sound.Enemy.SpearWalker.ChargeAttack");
+	
+	UE_DEFINE_GAMEPLAY_TAG(Ability_RifleWalkerAttack, "Ter.Ability.Enemy.RifleWalker.Attack");
 }

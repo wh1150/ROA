@@ -9,6 +9,8 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
@@ -570,6 +572,14 @@ void UTerGameplayAbility_Attack::OnChargeCompleted()
 		{
 			Combo->CompleteCharge();
 			PlayChargeSound(true);
+			if (APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo()))
+			{
+				FTerScreenEffectRequest Request;
+				Request.Instigator = Pawn;
+				Request.Target = Pawn;
+				Request.EntryTag = TerCameraTags::ScreenEffect_Player_Charge_Charged;
+				UTerScreenEffectFunctions::PlayScreenEffect(Request);
+			}
 			NotifyBurstCharge(TerPlayerEventTags::Burst_ChargeCompleted);
 		}
 		BroadcastBurstProgress();
@@ -1095,12 +1105,15 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	{
 		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
+		Params.HitVFX = Trace->GetHitVFX();
 	}
 	Params.AttackType = AttackData->AttackType;
+	Params.HitScreenEffectOverride = AttackData->HitScreenEffectOverride;
 	Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->DamageSettings.ReactionStage);
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
 	const ATerPresentationActor* Weapon = Presentation ? Presentation->GetPresentedActor(AttackContext.EquipmentSlot) : nullptr;
+	Params.AttackVFXActor = Presentation ? Presentation->GetPresentedActor(AttackContext.EquipmentSlot) : nullptr;
 	TWeakObjectPtr<UTerAttackSoundComponent> AttackSound = Weapon
 		? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr;
 	TWeakObjectPtr<UTerDamageReceiverComponent> Receiver = Params.Target->FindComponentByClass<UTerDamageReceiverComponent>();
@@ -1123,6 +1136,13 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	if (Receiver.IsValid())
 	{
 		Receiver->OnCombatResolved.Remove(ResolutionHandle);
+	}
+	if (bResolved && bContactHit)
+	{
+		if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
+		{
+			Trace->ConfirmScratchHit(Params.Target);
+		}
 	}
 	if (bResolved && bContactHit && AttackSound.IsValid())
 	{
@@ -1161,8 +1181,13 @@ void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult
 	Params.AttackDirection = Avatar ? Params.Target->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bArmorOnly = true;
 	Params.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+	if (const UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
+	{
+		Params.HitVFX = Trace->GetHitVFX();
+	}
 	if (const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get())
 	{
+		Params.AttackType = AttackData->AttackType;
 		Params.bHitStop = TerHitStop::Resolve(HitStopOverride, AttackData->DamageSettings.bHitStop);
 		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->DamageSettings.ReactionStage);
 	}

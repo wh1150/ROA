@@ -42,6 +42,10 @@ public:
 	UTerPlayerCombatComponent();
 
 	virtual void UninitializeFromAbilitySystem() override;
+	virtual void HandleAttackResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution) override;
 	virtual void HandleDamageResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
