@@ -50,6 +50,9 @@ namespace TerPlayerTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_Portal);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_LeaveGame_StateChanged);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_Rest);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_Ride);
+	/** 던지기 몽타주에서 드론을 놓는 순간 보내는 게임플레이 이벤트(없으면 타이머로 진행). */
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Ride_ThrowRelease);
 
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_Attack);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_ChargeInput);

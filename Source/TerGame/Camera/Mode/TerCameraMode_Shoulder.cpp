@@ -162,3 +162,9 @@ const FTerShoulderCameraProfile& UTerCameraMode_Shoulder::ResolveProfile(const F
 
 	return DefaultProfile;
 }
+
+void UTerCameraMode_Shoulder::ApplySpatialTransition(const FTransform& Transform)
+{
+	Super::ApplySpatialTransition(Transform);
+	LaggedPivotLocation = Transform.TransformPosition(LaggedPivotLocation);
+}

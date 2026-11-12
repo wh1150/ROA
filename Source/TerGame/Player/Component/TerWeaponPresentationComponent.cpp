@@ -253,6 +253,48 @@ ATerPresentationActor* UTerWeaponPresentationComponent::GetPresentedActor(const 
 	return Entry ? Entry->PresentationActor : nullptr;
 }
 
+void UTerWeaponPresentationComponent::GetHandPresentedMeshes(TArray<TObjectPtr<UMeshComponent>>& OutMeshes) const
+{
+	OutMeshes.Reset();
+	const FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(ActionEquipmentSlot);
+	const UTerTransformTransitionComponent* Transition = Entry ? Entry->TransitionComponent.Get() : nullptr;
+	if (!Entry || Entry->bRemoving || Entry->PresentationState != ETerWeaponPresentationState::Action
+		|| !IsValid(Transition) || Entry->ActionSocketName.IsNone()
+		|| Transition->GetTransitionState() != ETerTransformTransitionState::Idle
+		|| Transition->GetAttachSocketName() != Entry->ActionSocketName
+		|| Transition->GetAttachParent() != TerPresentationMesh::FindWithSocket(GetOwner(), Entry->ActionSocketName)
+		|| !Transition->GetRelativeTransform().Equals(Entry->ActiveActionRelativeTransform)
+		|| GetRealVisibility(*Entry) <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+	for (const UTerPresentationTransitionEffect* Effect : Entry->ActiveRealEffects)
+	{
+		if (IsValid(Effect) && Effect->DrivesRealTransform())
+		{
+			return;
+		}
+	}
+	TerWeaponPresentationComponentPrivate::GatherTargetMeshes(Entry->PresentationActor, Entry->MeshComponent, OutMeshes);
+}
+
+bool UTerWeaponPresentationComponent::IsPresentedMesh(const UMeshComponent* Mesh) const
+{
+	if (!IsValid(Mesh))
+	{
+		return false;
+	}
+	for (const auto& Pair : PresentedMeshes)
+	{
+		const FTerPresentedMeshEntry& Entry = Pair.Value;
+		if (Entry.MeshComponent == Mesh || (Entry.PresentationActor && Mesh->GetOwner() == Entry.PresentationActor))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UTerWeaponPresentationComponent::StartNotifySmear(USkeletalMeshComponent* MeshComponent,
 	const FAnimNotifyEventReference& EventReference, UTerSmearEffectPreset* EffectPreset)
 {
@@ -320,9 +362,14 @@ bool UTerWeaponPresentationComponent::EndNotifySmear(USkeletalMeshComponent* Mes
 void UTerWeaponPresentationComponent::StartNotifyTrail(USkeletalMeshComponent* MeshComponent,
 	const FAnimNotifyEventReference& EventReference, UNiagaraSystem* OverrideSystem)
 {
-	if (ATerPresentationActor* Weapon = GetActionPresentedActor())
+	ATerPresentationActor* Weapon = GetActionPresentedActor();
+	if (IsValid(Weapon) && !Weapon->IsActorBeingDestroyed())
 	{
-		Weapon->GetTrailComponent()->BeginNotifyTrail(MeshComponent, EventReference, OverrideSystem);
+		UTerWeaponTrailComponent* Trail = Weapon->GetTrailComponent();
+		if (IsValid(Trail) && !Trail->IsBeingDestroyed())
+		{
+			Trail->BeginNotifyTrail(MeshComponent, EventReference, OverrideSystem);
+		}
 	}
 }
 
@@ -332,22 +379,32 @@ void UTerWeaponPresentationComponent::UpdateNotifyTrail(USkeletalMeshComponent* 
 	// Requests stay on the weapon that started them, even if the Action slot changed during the notify.
 	for (const auto& Pair : PresentedMeshes)
 	{
-		if (ATerPresentationActor* Weapon = Pair.Value.PresentationActor)
+		ATerPresentationActor* Weapon = Pair.Value.PresentationActor;
+		if (IsValid(Weapon) && !Weapon->IsActorBeingDestroyed())
 		{
-			Weapon->GetTrailComponent()->UpdateNotifyTrail(MeshComponent, NotifyState, EventReference, DeltaSeconds);
+			UTerWeaponTrailComponent* Trail = Weapon->GetTrailComponent();
+			if (IsValid(Trail) && !Trail->IsBeingDestroyed())
+			{
+				Trail->UpdateNotifyTrail(MeshComponent, NotifyState, EventReference, DeltaSeconds);
+			}
 		}
 	}
 }
 
 void UTerWeaponPresentationComponent::EndNotifyTrail(USkeletalMeshComponent* MeshComponent,
-	const FAnimNotifyEventReference& EventReference)
+	const UAnimNotifyState* NotifyState, const FAnimNotifyEventReference& EventReference)
 {
 	// End the original weapon's request even if the Action slot changed during the notify.
 	for (const auto& Pair : PresentedMeshes)
 	{
-		if (ATerPresentationActor* Weapon = Pair.Value.PresentationActor)
+		ATerPresentationActor* Weapon = Pair.Value.PresentationActor;
+		if (IsValid(Weapon) && !Weapon->IsActorBeingDestroyed())
 		{
-			Weapon->GetTrailComponent()->EndNotifyTrail(MeshComponent, EventReference);
+			UTerWeaponTrailComponent* Trail = Weapon->GetTrailComponent();
+			if (IsValid(Trail) && !Trail->IsBeingDestroyed())
+			{
+				Trail->EndNotifyTrail(MeshComponent, NotifyState, EventReference);
+			}
 		}
 	}
 }

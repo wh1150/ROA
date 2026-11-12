@@ -77,6 +77,9 @@ public:
     // --- 선택 표시가 따라갈 BP 모듈 칸. 크기와 배치는 Designer 값 그대로 읽는다.
     UWidget* GetSelectionAnchor() const;
 
+    // --- 목록이 닫히거나 엔트리가 재사용될 때 이전 표시를 종료한다.
+    void CancelSocketPresentation();
+
 protected:
     // --- 소켓 라벨 복호화. 행별 생성 지연은 StaggerInterval을 함께 사용한다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Socket|Text Reveal")
@@ -99,6 +102,7 @@ protected:
     TObjectPtr<UWidgetAnimation> WGA_Close;
 
     virtual void NativeOnListItemObjectSet(UObject* ListItemObject) override;
+    virtual void NativeOnEntryReleased() override;
     virtual void NativeOnItemSelectionChanged(bool bIsSelected) override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 

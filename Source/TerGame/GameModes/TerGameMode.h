@@ -59,6 +59,7 @@ public:
 	ETerPlayerTransitionState GetPlayerTransitionState() const { return TransitionState; }
 	bool PrepareLoadingWorld(const UTerExperienceDefinition* Experience, FString& Reason, FString& Error);
 	bool ValidateLoadingPlacement(ACharacter* Character, const FTransform& Transform, FString& Error) const;
+	bool IsRequiredStartupLevel(FName Package) const;
 
 protected:
 	void HandleMatchAssignmentIfNotExpectingOne();
@@ -129,6 +130,12 @@ private:
 	bool ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform,
 		AActor*& OutRestPoint, FTerRestPlacement& OutRestPlacement);
 	bool PrepareTransitionPlayer();
+	void BeginTransitionWorldRestore();
+	void HandleTransitionWorldRestored(FGuid RestorationId, bool bSuccess, FText Error);
+	FDelegateHandle WorldRestoreHandle;
+	FGuid ExpectedWorldRestore;
+	uint32 WorldRestoreSerial = 0;
+	bool bTransitionWorldRestoreFailed = false;
 	void FinishPlayerTransition(bool bSuccess);
 	void SetPlayerTransitionState(ETerPlayerTransitionState State);
 	FTSTicker::FDelegateHandle PlayerTransitionTicker;

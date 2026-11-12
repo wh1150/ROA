@@ -26,6 +26,7 @@ public:
 	/** Actual button press time; automatic held-guard restoration does not update it. */
 	double GetLastGuardInputTime() const { return LastGuardInputTime; }
 	bool IsGuardInputHeld() const { return bGuardInputHeld; }
+	uint32 GetGuardInputSerial() const { return GuardInputSerial; }
 	void BeginGuardAttackBlock(float Duration);
 	bool IsGuardAttackBlocked() const;
 
@@ -33,6 +34,7 @@ protected:
 	virtual void NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability, bool bWasCancelled) override;
 
 private:
+	bool TryRideFromPerfectGuard();
 	void HandlePlayerAbilityActivated(UGameplayAbility* Ability);
 	void HandlePlayerAbilityEnded(const FAbilityEndedData& Data);
 	void EvaluateNextAction();
@@ -42,6 +44,7 @@ private:
 	FTimerHandle ActionEvaluationTimer;
 	FGameplayAbilitySpecHandle PendingDashAttack;
 	bool bGuardInputHeld = false;
+	uint32 GuardInputSerial = 0;
 	double LastGuardInputTime = -1.0;
 	double GuardAttackBlockedUntil = 0.0;
 };

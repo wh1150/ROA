@@ -19,6 +19,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar")
 	TObjectPtr<UMaterialInterface> ScarMaterial;
 
+	// Uses the attack notify's scar correction (straight line + wall receiver filter) instead of raw contacts.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar")
+	bool bDirectionCorrection = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar", AdvancedDisplay)
 	FName TipSocket = TEXT("Blade_Tip");
 

@@ -102,7 +102,7 @@ namespace TerWeaponTrailPrivate
 
 	/**
 	 * Matches by the notify state object the caller passes in. The FAnimNotifyEvent behind EventReference is only
-	 * safe to read on the frame the notify fired (Begin/End); on NotifyTick it may already be gone.
+	 * read on Begin; Tick and End use the notify state passed by the caller instead.
 	 */
 	bool MatchesRequest(const FTerWeaponTrailRequest& Request, const USkeletalMeshComponent* AnimationMesh,
 		const UAnimNotifyState* NotifyState, const FAnimNotifyEventReference& EventReference)
@@ -112,12 +112,6 @@ namespace TerWeaponTrailPrivate
 			Request.NotifyState.Get() == NotifyState &&
 			Request.NotifyInstanceId == EventReference.GetNotifyInstanceID() &&
 			Request.MontageInstanceId == (Context ? Context->MontageInstanceID : INDEX_NONE);
-	}
-
-	const UAnimNotifyState* NotifyStateOf(const FAnimNotifyEventReference& EventReference)
-	{
-		const FAnimNotifyEvent* NotifyEvent = EventReference.GetNotify();
-		return NotifyEvent ? NotifyEvent->NotifyStateClass.Get() : nullptr;
 	}
 }
 
@@ -312,9 +306,6 @@ void UTerWeaponTrailComponent::UpdateNotifyTrail(USkeletalMeshComponent* Animati
 	BaseSamples.Reset();
 	TipSamples.Reset();
 	SampleAges.Reset();
-	FVector DisplayedBase, DisplayedTip;
-	const bool bDisplayed = GetDisplayedBlade(DisplayedBase, DisplayedTip);
-
 	const FTransform MeshTransform = AnimationMesh->GetComponentTransform();
 	if (Request->SampleFrame != GFrameCounter)
 	{
@@ -354,7 +345,8 @@ void UTerWeaponTrailComponent::UpdateNotifyTrail(USkeletalMeshComponent* Animati
 		}
 	}
 	Request->LastMeshTransform = MeshTransform;
-	if (!Request->Sampler.IsInitialized() && bDisplayed &&
+	FVector DisplayedBase, DisplayedTip;
+	if (!Request->Sampler.IsInitialized() && GetDisplayedBlade(DisplayedBase, DisplayedTip) &&
 		FVector::DistSquared(DisplayedTip, Request->LastFallbackTip) > FMath::Square(0.1f))
 	{
 		BaseSamples = {DisplayedBase};
@@ -436,7 +428,7 @@ void UTerWeaponTrailComponent::WriteSamples(UNiagaraComponent* Effect, const boo
 	TerWeaponTrailPrivate::SetFloatSamples(Effect, BladeSampleAgesParameter, SampleAges);
 	if (!BaseSamples.IsEmpty())
 	{
-		PendingClear.AddUnique(Effect);
+		PendingClear.FindOrAdd(Effect) |= bWriteSides;
 		SetComponentTickEnabled(true);
 	}
 }
@@ -466,14 +458,14 @@ void UTerWeaponTrailComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	// update (hit stop, skipped anim ticks) therefore see empty arrays and spawn nothing.
 	const TArray<FVector> NoPositions;
 	const TArray<float> NoAges;
-	for (const TWeakObjectPtr<UNiagaraComponent>& Effect : PendingClear)
+	for (const auto& Pair : PendingClear)
 	{
-		if (UNiagaraComponent* Component = Effect.Get())
+		if (UNiagaraComponent* Component = Pair.Key.Get())
 		{
 			TerWeaponTrailPrivate::SetPositionSamples(Component, BladeBaseSamplesParameter, NoPositions);
 			TerWeaponTrailPrivate::SetPositionSamples(Component, BladeTipSamplesParameter, NoPositions);
 			TerWeaponTrailPrivate::SetFloatSamples(Component, BladeSampleAgesParameter, NoAges);
-			if (HasUserParameter(Component, BladeSideSamplesParameter))
+			if (Pair.Value)
 			{
 				TerWeaponTrailPrivate::SetVectorSamples(Component, BladeSideSamplesParameter, NoPositions);
 			}
@@ -484,20 +476,24 @@ void UTerWeaponTrailComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 }
 
 void UTerWeaponTrailComponent::EndNotifyTrail(USkeletalMeshComponent* AnimationMesh,
-	const FAnimNotifyEventReference& EventReference)
+	const UAnimNotifyState* NotifyState, const FAnimNotifyEventReference& EventReference)
 {
-	const UAnimNotifyState* NotifyState = TerWeaponTrailPrivate::NotifyStateOf(EventReference);
 	if (!NotifyState)
 	{
 		return;
 	}
+	TArray<TWeakObjectPtr<UNiagaraComponent>, TInlineAllocator<4>> EffectsToFinish;
 	for (int32 Index = Requests.Num() - 1; Index >= 0; --Index)
 	{
 		if (TerWeaponTrailPrivate::MatchesRequest(Requests[Index], AnimationMesh, NotifyState, EventReference))
 		{
-			FinishTrail(Requests[Index].Effect.Get());
+			EffectsToFinish.Add(Requests[Index].Effect);
 			Requests.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 		}
+	}
+	for (const TWeakObjectPtr<UNiagaraComponent>& Effect : EffectsToFinish)
+	{
+		FinishTrail(Effect.Get());
 	}
 }
 
@@ -506,34 +502,68 @@ void UTerWeaponTrailComponent::FinishTrail(UNiagaraComponent* Effect)
 	if (IsValid(Effect))
 	{
 		Effect->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-		Effect->Deactivate();
+		if (IsValid(Effect) && !Effect->IsBeingDestroyed())
+		{
+			Effect->Deactivate();
+		}
 	}
 }
 
 void UTerWeaponTrailComponent::StopTrails()
 {
-	for (const FTerWeaponTrailRequest& Request : Requests)
+	const TArray<FTerWeaponTrailRequest> RequestsToStop = MoveTemp(Requests);
+	for (const FTerWeaponTrailRequest& Request : RequestsToStop)
 	{
 		FinishTrail(Request.Effect.Get());
 	}
-	Requests.Reset();
 }
 
 void UTerWeaponTrailComponent::RestartTrails()
 {
-	for (FTerWeaponTrailRequest& Request : Requests)
+	if (bRestartingTrails || IsBeingDestroyed())
 	{
-		UNiagaraComponent* Effect = Request.Effect.Get();
-		UNiagaraSystem* System = Effect ? Effect->GetAsset() : nullptr;
-		FinishTrail(Effect);
-		Request.Effect = SpawnTrail(System, Request.AnimationMesh.Get());
-		Request.bAcceptsSamples = AcceptsSamples(Request.Effect.Get());
-		Request.bAcceptsSides = HasUserParameter(Request.Effect.Get(), BladeSideSamplesParameter);
-		// Samples must not sweep across the jump.
-		if (const USkeletalMeshComponent* AnimationMesh = Request.AnimationMesh.Get())
+		return;
+	}
+	TGuardValue<bool> RestartGuard(bRestartingTrails, true);
+	TArray<TWeakObjectPtr<UNiagaraComponent>, TInlineAllocator<4>> EffectsToRestart;
+	for (const FTerWeaponTrailRequest& Request : Requests)
+	{
+		EffectsToRestart.Add(Request.Effect);
+	}
+	for (const TWeakObjectPtr<UNiagaraComponent>& OldEffect : EffectsToRestart)
+	{
+		FTerWeaponTrailRequest* Request = Requests.FindByPredicate(
+			[&OldEffect](const FTerWeaponTrailRequest& Candidate) { return Candidate.Effect == OldEffect; });
+		UNiagaraComponent* Effect = OldEffect.Get();
+		if (!Request || !IsValid(Effect))
 		{
-			Request.LastMeshTransform = AnimationMesh->GetComponentTransform();
-			BeginSampleFrame(Request);
+			continue;
+		}
+		const TWeakObjectPtr<USkeletalMeshComponent> AnimationMesh = Request->AnimationMesh;
+		const TWeakObjectPtr<UNiagaraSystem> System = Effect->GetAsset();
+		FinishTrail(Effect);
+		Request = Requests.FindByPredicate(
+			[&OldEffect](const FTerWeaponTrailRequest& Candidate) { return Candidate.Effect == OldEffect; });
+		if (!Request || IsBeingDestroyed())
+		{
+			continue;
+		}
+		const TWeakObjectPtr<UNiagaraComponent> NewEffect = SpawnTrail(System.Get(), AnimationMesh.Get());
+		Request = Requests.FindByPredicate(
+			[&OldEffect](const FTerWeaponTrailRequest& Candidate) { return Candidate.Effect == OldEffect; });
+		if (!Request || IsBeingDestroyed())
+		{
+			FinishTrail(NewEffect.Get());
+			continue;
+		}
+		Request->Effect = NewEffect;
+		Request->bAcceptsSamples = AcceptsSamples(NewEffect.Get());
+		Request->bAcceptsSides = HasUserParameter(NewEffect.Get(), BladeSideSamplesParameter);
+		// Samples must not sweep across the jump.
+		if (const USkeletalMeshComponent* Mesh = AnimationMesh.Get())
+		{
+			Request->LastMeshTransform = Mesh->GetComponentTransform();
+			BeginSampleFrame(*Request);
 		}
 	}
 }
@@ -559,14 +589,14 @@ void UTerWeaponTrailComponent::OnUnregister()
 #if WITH_EDITOR
 	if (GetWorld() && GetWorld()->WorldType == EWorldType::EditorPreview)
 	{
-		for (const FTerWeaponTrailRequest& Request : Requests)
+		const TArray<FTerWeaponTrailRequest> RequestsToDestroy = MoveTemp(Requests);
+		for (const FTerWeaponTrailRequest& Request : RequestsToDestroy)
 		{
 			if (UNiagaraComponent* Effect = Request.Effect.Get())
 			{
 				Effect->DestroyComponent();
 			}
 		}
-		Requests.Reset();
 	}
 #endif
 	Super::OnUnregister();

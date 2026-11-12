@@ -13,7 +13,10 @@ UWidget* UTerInventoryModuleSocketEntryWidget::GetSelectionAnchor() const
 void UTerInventoryModuleSocketEntryWidget::PlaySocketOpen()
 {
     PlaySocketAnimation(WGA_Open, WGA_Close);
-    UTerUIEffectLibrary::RevealWidgetText(this, SocketLabel, TextReveal, GetSocketAnimationDelay());
+    if (SocketLabel && SocketLabel->IsVisible())
+    {
+        UTerUIEffectLibrary::RevealWidgetText(this, SocketLabel, TextReveal, GetSocketAnimationDelay());
+    }
 }
 
 void UTerInventoryModuleSocketEntryWidget::PlaySocketClose()
@@ -28,11 +31,36 @@ float UTerInventoryModuleSocketEntryWidget::GetSocketCloseEndTime() const
 
 void UTerInventoryModuleSocketEntryWidget::NativeOnListItemObjectSet(UObject* ListItemObject)
 {
+    CancelSocketPresentation();
     IUserObjectListEntry::NativeOnListItemObjectSet(ListItemObject);
     UTerInventoryModuleSocketItem* Item = Cast<UTerInventoryModuleSocketItem>(ListItemObject);
     SocketIndex = Item ? FMath::Max(Item->SocketIndex, 0) : 0;
     PresentSocketItem(Item);
     PlaySocketOpen();
+}
+
+void UTerInventoryModuleSocketEntryWidget::NativeOnEntryReleased()
+{
+    CancelSocketPresentation();
+    IUserListEntry::NativeOnEntryReleased();
+}
+
+void UTerInventoryModuleSocketEntryWidget::CancelSocketPresentation()
+{
+    PendingAnimation = nullptr;
+    PendingDelay = 0.0f;
+    if (WGA_Open)
+    {
+        StopAnimation(WGA_Open);
+    }
+    if (WGA_Close)
+    {
+        StopAnimation(WGA_Close);
+    }
+    if (UTerUITextRevealExtension* Reveal = GetExtension<UTerUITextRevealExtension>())
+    {
+        Reveal->StopAll();
+    }
 }
 
 void UTerInventoryModuleSocketEntryWidget::NativeOnItemSelectionChanged(bool bIsSelected)

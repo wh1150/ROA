@@ -85,7 +85,8 @@ public:
 	/** NotifyState is the ticking notify itself; the event behind EventReference is not read on tick. */
 	void UpdateNotifyTrail(USkeletalMeshComponent* AnimationMesh, const UAnimNotifyState* NotifyState,
 		const FAnimNotifyEventReference& EventReference, float DeltaSeconds);
-	void EndNotifyTrail(USkeletalMeshComponent* AnimationMesh, const FAnimNotifyEventReference& EventReference);
+	void EndNotifyTrail(USkeletalMeshComponent* AnimationMesh, const UAnimNotifyState* NotifyState,
+		const FAnimNotifyEventReference& EventReference);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Trail")
 	void StopTrails();
@@ -126,12 +127,13 @@ private:
 	static bool HasUserParameter(const UNiagaraComponent* Effect, FName Name);
 
 	TArray<FTerWeaponTrailRequest> Requests;
+	bool bRestartingTrails = false;
 	TArray<FVector> BaseSamples;
 	TArray<FVector> TipSamples;
 	TArray<float> SampleAges;
 	TArray<FVector> SideSamples;
 	/** Debug draw only: whether the arrays above came from the pose sampler (cyan) or the displayed-blade fallback (yellow). */
 	bool bDebugSamplesFromPose = false;
-	/** Effects whose arrays hold this frame's samples; emptied at the start of the next frame. */
-	TArray<TWeakObjectPtr<UNiagaraComponent>> PendingClear;
+	/** Effects whose arrays hold this frame's samples, with whether their side array needs clearing. */
+	TMap<TWeakObjectPtr<UNiagaraComponent>, bool> PendingClear;
 };

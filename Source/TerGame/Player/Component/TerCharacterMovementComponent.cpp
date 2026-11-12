@@ -351,6 +351,22 @@ void UTerCharacterMovementComponent::UpdateSmoothedMovementReferenceYaw(float De
 		: MovementReferenceYaw;
 }
 
+void UTerCharacterMovementComponent::ApplySpatialTransition(const FTransform& Transform)
+{
+	const float DeltaYaw = Transform.Rotator().Yaw;
+	MovementReferenceYaw = FRotator::NormalizeAxis(MovementReferenceYaw + DeltaYaw);
+	SmoothedMovementReferenceYaw = FRotator::NormalizeAxis(SmoothedMovementReferenceYaw + DeltaYaw);
+
+	DashDirection = Transform.TransformVectorNoScale(DashDirection);
+	InteractionApproachInput = Transform.TransformVectorNoScale(InteractionApproachInput);
+	JumpAttackForwardDirection = Transform.TransformVectorNoScale(JumpAttackForwardDirection);
+	JumpAttackLandingSlideDirection = Transform.TransformVectorNoScale(JumpAttackLandingSlideDirection);
+	JumpAttackStartLocation = Transform.TransformPosition(JumpAttackStartLocation);
+	// Spatial transitions contain only yaw and translation, so world height shifts by translation Z.
+	JumpAttackRiseStartZ += Transform.GetTranslation().Z;
+	Acceleration = Transform.TransformVectorNoScale(Acceleration);
+}
+
 void UTerCharacterMovementComponent::UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld)
 {
 	const float NormalizedYaw = FRotator::NormalizeAxis(ControlYaw);
@@ -707,10 +723,18 @@ void UTerCharacterMovementComponent::PhysWalking(float DeltaTime, int32 Iteratio
 
 void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 {
+	GuardTurnDirection = 0.0f;
+	GuardTurnPlayRate = 1.0f;
+	if (bDroneKickRecoveryActive)
+	{
+		bGuardTurning = false;
+		return;
+	}
 	const ATerCharacter* Character = Cast<ATerCharacter>(CharacterOwner);
 	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
 	if (Combat && Combat->IsHeavyReacting())
 	{
+		bGuardTurning = false;
 		return;
 	}
 	if (!bIsDashing)
@@ -719,12 +743,54 @@ void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 		if (HasValidData() && (CharacterOwner->GetController() || bRunPhysicsWithNoController) &&
 			bUseControllerDesiredRotation && !bOrientRotationToMovement && GetLockOnFacingYaw(LockOnYaw))
 		{
+			bGuardTurning = false;
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
 			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, LockOnYaw, GetDeltaRotation(DeltaTime).Yaw);
 			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
 			return;
 		}
+		if (HasValidData() && CharacterOwner->GetController() && bGuardMovement && IsMovingOnGround() &&
+			!HasMovementInput() && Velocity.SizeSquared2D() <= 25.0f && !bFixedCameraMovementFacing &&
+			bUseControllerDesiredRotation && !bOrientRotationToMovement)
+		{
+			const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
+			if (LockOn && LockOn->IsLockedOn())
+			{
+				bGuardTurning = false;
+				Super::PhysicsRotation(DeltaTime);
+				return;
+			}
+			const UTerCharacterMovementProfile* Data = GetLocomotionData();
+			FRotator Rotation = UpdatedComponent->GetComponentRotation();
+			const float TargetYaw = CharacterOwner->GetController()->GetDesiredRotation().Yaw;
+			const float YawDelta = FMath::FindDeltaAngleDegrees(Rotation.Yaw, TargetYaw);
+			const float StartAngle = FMath::Clamp(Data->GuardTurnStartAngle, 0.1f, 180.0f);
+			const float StopAngle = FMath::Clamp(Data->GuardTurnStopAngle, 0.0f, StartAngle - 0.1f);
+			if (FMath::Abs(YawDelta) <= StopAngle)
+			{
+				bGuardTurning = false;
+			}
+			else if (FMath::Abs(YawDelta) >= StartAngle)
+			{
+				bGuardTurning = true;
+			}
+			const float TurnSpeed = FMath::Max(0.0f, Data->GuardTurnRotationSpeedCurve ?
+				Data->GuardTurnRotationSpeedCurve->GetFloatValue(FMath::Abs(YawDelta)) : Data->GuardTurnRotationSpeed);
+			if (bGuardTurning && TurnSpeed > 0.0f && DeltaTime > 0.0f)
+			{
+				Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, TargetYaw, TurnSpeed * DeltaTime);
+				MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
+				GuardTurnDirection = FMath::Sign(YawDelta);
+				GuardTurnPlayRate = TurnSpeed / FMath::Max(Data->GuardTurnRotationSpeed, 1.0f);
+			}
+			return;
+		}
+		bGuardTurning = false;
 		Super::PhysicsRotation(DeltaTime);
+	}
+	else
+	{
+		bGuardTurning = false;
 	}
 }
 
@@ -1017,7 +1083,7 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 		(LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement)));
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-	if (bInteractionApproach || bIsDashing || (AbilitySystem &&
+	if (bInteractionApproach || bIsDashing || bDroneKickRecoveryActive || (AbilitySystem &&
 		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge) ||

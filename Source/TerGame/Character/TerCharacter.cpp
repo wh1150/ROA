@@ -182,6 +182,13 @@ void ATerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 
 	}
 }
 
+FVector2D ATerCharacter::GetRawMoveInput() const
+{
+	const UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(InputComponent);
+	return EnhancedInputComponent && MoveInputAction
+		? EnhancedInputComponent->GetBoundActionValue(MoveInputAction).Get<FVector2D>() : FVector2D::ZeroVector;
+}
+
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
 	if (!Value.Get<FVector2D>().IsNearlyZero() && UTerGameplayAbility_Rest::ConsumeExitInput(this))

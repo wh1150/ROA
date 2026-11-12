@@ -47,7 +47,11 @@ public:
     UFUNCTION(BlueprintCallable, Category="Equipment")
     void ClearSelection();
 
-    // --- 현재 소켓의 호환 후보만 선택한다. 미리보기 선택과 실제 장착 요청을 분리한다.
+    // --- 아이템 미리보기는 유지하면서 장착 소켓 선택만 해제한다.
+    UFUNCTION(BlueprintCallable, Category="Equipment|Selection")
+    void ClearSlotSelection();
+
+    // --- 소유한 장비 아이템의 정보를 선택한다. 장착 호환성은 장착 요청에서 검증한다.
     UFUNCTION(BlueprintCallable, Category="Equipment|Selection")
     bool SelectInventoryItem(UTerItemInstance* ItemInstance);
 
@@ -95,7 +99,7 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TObjectPtr<UTerItemEntryViewModel> SelectedEquippedItem;
 
-    // --- 인벤토리에서 선택한 후보 정보. 소켓 변경·후보 제거 시 비운다.
+    // --- 인벤토리에서 선택한 장비 정보. 소켓을 바꿔도 유지하며 아이템 제거 시 비운다.
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TObjectPtr<UTerItemEntryViewModel> SelectedInventoryItem;
 

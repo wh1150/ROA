@@ -3,9 +3,12 @@
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
+#include "Character/TerPresentationMesh.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "NiagaraFunctionLibrary.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #if !UE_BUILD_SHIPPING
@@ -129,6 +132,17 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 	ActiveMovement = Movement;
 	Movement->OnDashFinished.AddUObject(this, &ThisClass::OnDashFinished);
+	if (Data->DashSmokeEffect)
+	{
+		static const FName RootBone(TEXT("root"));
+		USkeletalMeshComponent* Mesh = TerPresentationMesh::FindWithSocket(Character, RootBone);
+		if (Mesh && Mesh->DoesSocketExist(RootBone))
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Data->DashSmokeEffect,
+				Mesh->GetSocketLocation(RootBone), Character->GetActorRotation(), FVector::OneVector,
+				true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
 		Sound->PlayAtLocation(TerSoundTags::Player_Dash, Character->GetActorLocation(), Character);

@@ -1,4 +1,6 @@
-# Dialogue 이벤트 호스트 저작 (R1·R2·R3)
+# Dialogue 이벤트 호스트 저작
+
+R5 공간 전환·로딩 게이트·연출 BP 계약·유지 배치 제약은 [공간 전환 저작 안내](R5_SpatialTransition.ko.md)를 따른다. `TransitionArea`/`MovePlayer`를 사용하는 BP에는 Event Transition Receiver를 추가한다. 단독 `ATerEventHostActor`는 기본 포함한다.
 
 이벤트의 Script·역할 연결·세션·완료 기록은 **Event Host 컴포넌트**(`UTerEventHostComponent`)가 소유한다(R9, D70). 어떤 액터든 이 컴포넌트를 붙이면 호스트가 된다. 같은 액터의 `UTerEventReceiverComponent`가 `SetActive`, `Spawn`, `WaitDefeated`, `StartBossCombat`을 처리하고 `UTerEventCinematicReceiverComponent`가 `PlayCinematic`을 처리한다. Dialogue 세션의 TargetActor는 호스트 컴포넌트를 가진 액터이고, 세션 Owner는 호스트 컴포넌트다. `ATerEventHostActor`는 이 묶음을 기본으로 가진 단독 배치용 액터다. 튜토리얼 Action은 후속 R이다.
 

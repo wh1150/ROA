@@ -4,6 +4,9 @@
 #include "Boss/TerBossGameplayTags.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Animation/AnimMontage.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Curves/CurveFloat.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -27,6 +30,7 @@ void UBossDashAttackAbility::StartDash()
 	StopDashMovement();
 	LockAttackDirection();
 	DashDirection = Boss->GetActorForwardVector().GetSafeNormal2D();
+	SetPassThroughPlayers(true);
 	DashMovementTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(this, TEXT("BossDashMovement"),
 		DashDirection, DashSpeed, DashDistance / DashSpeed, false, nullptr,
 		ERootMotionFinishVelocityMode::MaintainLastRootMotionVelocity, FVector::ZeroVector, 0.0f, true);
@@ -83,6 +87,29 @@ void UBossDashAttackAbility::StopDashMovement(bool bStopVelocity)
 	}
 }
 
+void UBossDashAttackAbility::SetPassThroughPlayers(bool bEnable)
+{
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (bEnable && bPassThroughPlayers && Boss && PassThroughPawns.IsEmpty())
+	{
+		for (FConstPlayerControllerIterator It = Boss->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (APawn* Pawn = It->Get() ? It->Get()->GetPawn() : nullptr) { PassThroughPawns.Add(Pawn); }
+		}
+	}
+	// 서로의 이동 스윕에서 상대 액터를 무시한다. 다시 켤 때 겹쳐 있으면 이동 컴포넌트가 밀어낸다.
+	for (const TWeakObjectPtr<APawn>& Pawn : PassThroughPawns)
+	{
+		if (!Boss || !Pawn.IsValid()) { continue; }
+		Boss->GetCapsuleComponent()->IgnoreActorWhenMoving(Pawn.Get(), bEnable);
+		if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(Pawn->GetRootComponent()))
+		{
+			Root->IgnoreActorWhenMoving(Boss, bEnable);
+		}
+	}
+	if (!bEnable) { PassThroughPawns.Reset(); }
+}
+
 void UBossDashAttackAbility::HandleBossEvent(const FGameplayEventData& EventData)
 {
 	Super::HandleBossEvent(EventData);
@@ -98,6 +125,7 @@ void UBossDashAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	StopDashMovement();
+	SetPassThroughPlayers(false);
 	DashDirection = FVector::ZeroVector;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

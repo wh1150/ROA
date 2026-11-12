@@ -34,6 +34,8 @@
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
+#include "World/Streaming/TerWorldStreamingSubsystem.h"
+#include "LoadingScreenManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameplayAbility_Rest)
 
@@ -620,7 +622,10 @@ void UTerGameplayAbility_Rest::NotifyFogCovered()
 
 void UTerGameplayAbility_Rest::TryProcessCoveredRest()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Covering || !bFogCovered) return;
+	if (!IsActive() || bEnding || Phase != EPhase::Covering || !bFogCovered)
+	{
+		return;
+	}
 	if (!IsSessionCurrent())
 	{
 		Abort();
@@ -635,6 +640,15 @@ void UTerGameplayAbility_Rest::TryProcessCoveredRest()
 			return;
 		}
 	}
+	if (bWaitingForWorldRestore)
+	{
+		return;
+	}
+	ContinueCoveredRest();
+}
+
+void UTerGameplayAbility_Rest::ContinueCoveredRest()
+{
 	if (!IsSessionCurrent())
 	{
 		Abort();
@@ -676,10 +690,60 @@ bool UTerGameplayAbility_Rest::ProcessRest()
 		return false;
 	}
 	UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
-	if (!Reset || !Reset->RequestWorldReset(ETerWorldResetReason::Rest))
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	if (!Reset || !Streaming)
+	{
+		return false;
+	}
+	bWaitingForWorldRestore = true;
+	WorldRestoreHandle = Streaming->OnRestorationFinished.AddUObject(this, &ThisClass::HandleWorldRestored);
+	if (!Reset->RequestWorldReset(ETerWorldResetReason::Rest))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Rest '%s': world reset request failed."), *GetNameSafe(RestPoint.Get()));
+		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);
+		bWaitingForWorldRestore = false;
+		return false;
 	}
+	ExpectedWorldRestore = Streaming->GetRestorationId();
+	return IsSessionCurrent();
+}
+
+void UTerGameplayAbility_Rest::HandleWorldRestored(FGuid RestorationId, bool bSuccess, FText Error)
+{
+	if (RestorationId != ExpectedWorldRestore || !IsActive() || bEnding
+		|| !bWaitingForWorldRestore || Phase != EPhase::Processing)
+	{
+		return;
+	}
+	GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->OnRestorationFinished.Remove(WorldRestoreHandle);
+	WorldRestoreHandle.Reset();
+	bWaitingForWorldRestore = false;
+	if (!bSuccess)
+	{
+		if (ULoadingScreenManager* Loading = GetWorld()->GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+		{
+			Loading->SetLoadingFailure(Error.ToString());
+		}
+		if (RestCharacter.IsValid())
+		{
+			if (ATerPlayerController* Controller = Cast<ATerPlayerController>(RestCharacter->GetController()))
+			{
+				Controller->SetTransitionInputBlocked(true);
+			}
+		}
+		Abort();
+		return;
+	}
+	if (!RecordRestAndSave())
+	{
+		Abort();
+		return;
+	}
+	ContinueCoveredRest();
+}
+
+bool UTerGameplayAbility_Rest::RecordRestAndSave()
+{
 	if (!IsSessionCurrent())
 	{
 		return false;
@@ -891,6 +955,12 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 		return;
 	}
 	bEnding = true;
+	if (UTerWorldStreamingSubsystem* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr)
+	{
+		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);
+	}
+	WorldRestoreHandle.Reset();
+	bWaitingForWorldRestore = false;
 	if (UWorld* World = RestWorld.Get())
 	{
 		World->GetTimerManager().ClearTimer(FogTimer);

@@ -205,6 +205,15 @@ public:
 
 	ATerPresentationActor* GetActionPresentedActor() const { return GetPresentedActor(ActionEquipmentSlot); }
 
+	/**
+	 * 손으로 이동이 끝난 실제 Action 무기만 반환합니다. 잔상은 소켓 목록 대신 이 메시의 월드 Transform을 저장합니다.
+	 * Stowed/부유 중인 무기, 이동 연출 중인 무기, 기존 전환 Ghost는 포함하지 않습니다.
+	 */
+	void GetHandPresentedMeshes(TArray<TObjectPtr<UMeshComponent>>& OutMeshes) const;
+
+	/** Identifies real equipped meshes, so an explicit component selection cannot bypass the hand-only rule. */
+	bool IsPresentedMesh(const UMeshComponent* Mesh) const;
+
 	/** Intended hand offset, independent of the weapon's visual transition. */
 	bool GetActionAttachmentTransform(const USceneComponent* Attachment, FTransform& OutTransform) const;
 
@@ -218,7 +227,8 @@ public:
 		UNiagaraSystem* OverrideSystem);
 	void UpdateNotifyTrail(USkeletalMeshComponent* MeshComponent, const UAnimNotifyState* NotifyState,
 		const FAnimNotifyEventReference& EventReference, float DeltaSeconds);
-	void EndNotifyTrail(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
+	void EndNotifyTrail(USkeletalMeshComponent* MeshComponent, const UAnimNotifyState* NotifyState,
+		const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;

@@ -31,6 +31,7 @@
 // LevelHandlers.cpp::RegisterHandlers.
 
 #include "LevelHandlers.h"
+#include "HandlerCheckpoint.h"
 #include "HandlerRegistry.h"
 #include "HandlerUtils.h"
 #include "HandlerCommitSave.h"
@@ -210,6 +211,7 @@ namespace
 		// write the same package differently.
 		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 		SaveArgs.Error = &Diagnostics;
+		MCPCheckpointRecordBeforeWrite(FileName);
 		const FSavePackageResultStruct SaveResult =
 			UPackage::Save(Package, nullptr, *FileName, SaveArgs);
 
@@ -271,11 +273,12 @@ TSharedPtr<FJsonValue> FLevelHandlers::SaveLevel(const TSharedPtr<FJsonObject>& 
 	int32 LandscapesMerged = 0;
 	for (TActorIterator<ALandscape> It(World); It; ++It)
 	{
-		if (It->HasLayersContent())
-		{
-			It->ForceUpdateLayersContent();
-			++LandscapesMerged;
-		}
+		// From 5.7 every landscape uses edit layers and HasLayersContent is deprecated.
+#if !UE_MCP_HAS_5_7_API
+		if (!It->HasLayersContent()) continue;
+#endif
+		It->ForceUpdateLayersContent();
+		++LandscapesMerged;
 	}
 
 	// commitDeletes: the editor's own save path, which removes the external

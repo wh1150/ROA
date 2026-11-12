@@ -1,0 +1,26 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Test.SubLevelTransitionTest",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 720,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -256,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G3C76B2D541DC6E6C8A059199706CDAB5",
+			"x": 64,
+			"y": 176
+		},
+		{
+			"nodeId": "Node.GB58956284F68EB6812FA209EB48CB242",
+			"x": 48,
+			"y": 16
+		}
+	]
+}

@@ -5,6 +5,7 @@
 #include "TerEventCinematicPayload.generated.h"
 
 class ULevelSequence;
+class UTerWorldStreamingDefinition;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEventCinematicPayload
@@ -20,4 +21,8 @@ struct TERGAME_API FTerEventCinematicPayload
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Event Cinematic", meta=(ClampMin="0.0", Units="s"))
 	float ReturnFadeDuration = 0.2f;
+
+	/** Optional hidden preload targets. None preserves the previous PlayCinematic behavior. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Event Cinematic")
+	TSoftObjectPtr<UTerWorldStreamingDefinition> LoadingTargets;
 };
