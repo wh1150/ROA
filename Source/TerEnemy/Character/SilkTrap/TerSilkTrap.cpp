@@ -1,0 +1,250 @@
+#include "Character/SilkTrap/TerSilkTrap.h"
+
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "AIController.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
+#include "Animation/AnimSequence.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Physics/TerPhysics.h"
+#include "TimerManager.h"
+
+namespace TerSilkTrapPrivate
+{
+	static const FName EnemyAttackProfile(TEXT("EnemyAttack"));
+	static const FName PlayerAttackProfile(TEXT("PlayerAttack"));
+}
+
+ATerSilkTrap::ATerSilkTrap(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	PrimaryActorTick.bCanEverTick = true;
+	// 컨트롤러가 있어야 CharacterMovement가 AddMovementInput을 소비한다.
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	AIControllerClass = AAIController::StaticClass();
+
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	// SK_SilkTrap은 폭 약 74, 높이 약 30이다. 캡슐 반높이는 반지름보다 작을 수 없다.
+	Capsule->InitCapsuleSize(35.0f, 35.0f);
+	// 피격은 히트박스가 받는다. 캡슐은 이동 충돌만 맡는다.
+	Capsule->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Ignore);
+
+	Hurtbox = CreateDefaultSubobject<UAIHurtboxComponent>(TEXT("HurtBox"));
+	Hurtbox->SetupAttachment(Capsule);
+	Hurtbox->InitBoxExtent(FVector(45.0, 45.0, 30.0));
+
+	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
+
+	GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// 메시는 +Y가 정면(앞다리)이고 원점이 바닥이다.
+	GetMesh()->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -35.0), FRotator(0.0, -90.0, 0.0));
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->bOrientRotationToMovement = true;
+	Movement->RotationRate = FRotator(0.0, 720.0, 0.0);
+	bUseControllerRotationYaw = false;
+}
+
+UAbilitySystemComponent* ATerSilkTrap::GetAbilitySystemComponent() const
+{
+	return AbilitySystem;
+}
+
+void ATerSilkTrap::BeginPlay()
+{
+	Super::BeginPlay();
+	AbilitySystem->InitAbilityActorInfo(this, this);
+	PlayAnim(IdleAnim, true);
+}
+
+void ATerSilkTrap::Tick(const float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (State == ETerSilkTrapState::Dead) return;
+	TickTrap(DeltaSeconds, GetTargetPlayer());
+}
+
+bool ATerSilkTrap::ReceiveCombatHit(const FTerCombatHitRequest& Request)
+{
+	if (State == ETerSilkTrapState::Dead || State == ETerSilkTrapState::Buried) return false;
+
+	const FGameplayEffectSpecHandle& Spec = Request.DamageSpec.IsValid() ? Request.DamageSpec : Request.PoiseDamageSpec;
+	AActor* Attacker = Spec.IsValid() ? Spec.Data->GetContext().GetInstigator() : nullptr;
+	FVector Direction = Attacker ? (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (Direction.IsNearlyZero()) Direction = -GetActorForwardVector().GetSafeNormal2D();
+	LastAttacker = Attacker;
+	return HandleCombatHit(Direction, Attacker);
+}
+
+void ATerSilkTrap::SetState(const ETerSilkTrapState NewState)
+{
+	State = NewState;
+}
+
+void ATerSilkTrap::EnterBuried()
+{
+	SetState(ETerSilkTrapState::Buried);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->SetMovementMode(MOVE_None);
+	SetHurtboxEnabled(false);
+	SetBlocksCharacters(false);
+	SetActorTickInterval(BuriedTickInterval);
+	if (BuriedAnim)
+	{
+		PlayAnim(BuriedAnim, false);
+		GetMesh()->SetPosition(BuriedAnim->GetPlayLength(), false);
+	}
+}
+
+void ATerSilkTrap::LeaveBuried(const ETerSilkTrapState NewState)
+{
+	SetState(NewState);
+	SetHurtboxEnabled(true);
+	SetActorTickInterval(0.0f);
+}
+
+void ATerSilkTrap::SetHurtboxEnabled(const bool bEnabled)
+{
+	Hurtbox->SetCollisionEnabled(bEnabled ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+}
+
+void ATerSilkTrap::SetBlocksCharacters(const bool bBlock)
+{
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const ECollisionResponse Response = bBlock ? ECR_Block : ECR_Ignore;
+	Capsule->SetCollisionResponseToChannel(ECC_Pawn, Response);
+	Capsule->SetCollisionResponseToChannel(TerObjectType::Player, Response);
+	Capsule->SetCollisionResponseToChannel(TerObjectType::Enemy, Response);
+}
+
+void ATerSilkTrap::PlayAnim(UAnimSequence* Anim, const bool bLoop, const float PlayRate)
+{
+	USkeletalMeshComponent* MeshComponent = GetMesh();
+	if (!MeshComponent || !Anim) return;
+	// 같은 루프를 매 틱 다시 걸면 처음 프레임으로 되돌아간다.
+	if (bLoop && Anim == CurrentLoopAnim) return;
+	CurrentLoopAnim = bLoop ? Anim : nullptr;
+	MeshComponent->PlayAnimation(Anim, bLoop);
+	MeshComponent->SetPlayRate(PlayRate);
+	// 역재생은 끝 프레임에서 시작해야 보인다.
+	if (PlayRate < 0.0f) MeshComponent->SetPosition(Anim->GetPlayLength(), false);
+}
+
+APawn* ATerSilkTrap::GetTargetPlayer() const
+{
+	return UGameplayStatics::GetPlayerPawn(this, 0);
+}
+
+float ATerSilkTrap::GetCharacterHeight(const APawn* Pawn)
+{
+	const ACharacter* Character = Cast<ACharacter>(Pawn);
+	const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+	return Capsule ? Capsule->GetScaledCapsuleHalfHeight() * 2.0f : 180.0f;
+}
+
+void ATerSilkTrap::FaceTowards(const FVector& Location, const float DeltaSeconds, const float InterpSpeed)
+{
+	const FVector ToTarget = (Location - GetActorLocation()).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero()) return;
+	const FRotator Desired(0.0, ToTarget.Rotation().Yaw, 0.0);
+	SetActorRotation(InterpSpeed > 0.0f ? FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, InterpSpeed) : Desired);
+}
+
+void ATerSilkTrap::Shutdown()
+{
+	SetState(ETerSilkTrapState::Dead);
+	GetWorldTimerManager().ClearAllTimersForObject(this);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	SetHurtboxEnabled(false);
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SetActorTickEnabled(false);
+}
+
+void ATerSilkTrap::Explode(const bool bDamagePlayer, const bool bDamageEnemies)
+{
+	if (State == ETerSilkTrapState::Dead) return;
+	const FVector Location = GetActorLocation();
+	Shutdown();
+	GetMesh()->SetVisibility(false, true);
+
+	if (ExplosionFX)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ExplosionFX, Location, FRotator::ZeroRotator,
+			FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
+	if (bDamagePlayer) DamageInRadius(Location, true);
+	if (bDamageEnemies) DamageInRadius(Location, false);
+
+	// 피격 처리 콜스택 안에서 불릴 수 있으므로 즉시 파괴하지 않는다.
+	SetLifeSpan(0.2f);
+}
+
+void ATerSilkTrap::Kill()
+{
+	if (State == ETerSilkTrapState::Dead) return;
+	Shutdown();
+	PlayAnim(DeathAnim, false);
+	SetLifeSpan(DeathLifeSpan);
+}
+
+void ATerSilkTrap::DamageInRadius(const FVector& Location, const bool bPlayerSide)
+{
+	using namespace TerSilkTrapPrivate;
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	AActor* Attacker = LastAttacker.Get();
+	UAbilitySystemComponent* AttackerASC = Attacker ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Attacker) : nullptr;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerSilkTrapExplosion), false, this);
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByProfile(Overlaps, Location, FQuat::Identity, bPlayerSide ? EnemyAttackProfile : PlayerAttackProfile,
+		FCollisionShape::MakeSphere(ExplosionRadius), Params);
+
+	TSet<const AActor*> Damaged;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Victim = Overlap.GetActor();
+		if (!Victim || Victim == this || Victim->IsA<ATerSilkTrap>() || !Victim->Implements<UTerDamageable>()
+			|| Damaged.Contains(Victim)) continue;
+		const APawn* VictimPawn = Cast<APawn>(Victim);
+		const bool bIsPlayer = VictimPawn && VictimPawn->IsPlayerControlled();
+		if (bIsPlayer != bPlayerSide) continue;
+		Damaged.Add(Victim);
+
+		FVector Closest = Victim->GetActorLocation();
+		if (const UPrimitiveComponent* Component = Overlap.GetComponent()) Component->GetClosestPointOnCollision(Location, Closest);
+		FHitResult Hit;
+		Hit.HitObjectHandle = FActorInstanceHandle(Victim);
+		Hit.Component = Overlap.Component;
+		Hit.Location = Hit.ImpactPoint = Closest;
+		Hit.ImpactNormal = (Location - Closest).GetSafeNormal();
+		Hit.TraceStart = Location;
+		Hit.TraceEnd = Closest;
+
+		FTerCombatHitDispatchParams HitParams;
+		HitParams.SourceAbilitySystem = bPlayerSide || !AttackerASC ? AbilitySystem.Get() : AttackerASC;
+		HitParams.Target = Victim;
+		HitParams.SourceObject = this;
+		HitParams.HitResult = Hit;
+		HitParams.HitId = ExplosionHitId;
+		HitParams.AttackDirection = (Victim->GetActorLocation() - Location).GetSafeNormal();
+		HitParams.bCanBeGuarded = bPlayerSide && bExplosionCanBeGuarded;
+		HitParams.FixedDamage = bPlayerSide ? ExplosionDamage : EnemyExplosionDamage;
+		HitParams.PoiseDamage = ExplosionPoiseDamage;
+		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Medium;
+		if (!bPlayerSide) HitParams.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+		FTerCombatHitDispatcher::Dispatch(HitParams);
+	}
+}
