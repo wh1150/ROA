@@ -1,10 +1,8 @@
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
-#include "Blueprint/WidgetTree.h"
 #include "CommonInputSubsystem.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Button.h"
 #include "CommonTextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
@@ -149,24 +147,7 @@ namespace TerUIKeyIcons
 UTerKeyHintWidget::UTerKeyHintWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	SetVisibilityInternal(ESlateVisibility::HitTestInvisible);
-}
-
-TSharedRef<SWidget> UTerKeyHintWidget::RebuildWidget()
-{
-	if (WidgetTree && !WidgetTree->RootWidget)
-	{
-		bUsesNativeLayout = true;
-		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("KeyHintRow"));
-		KeyIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("KeyIcon"));
-		KeyLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("KeyLabel"));
-		UHorizontalBoxSlot* IconSlot = Row->AddChildToHorizontalBox(KeyIcon);
-		IconSlot->SetVerticalAlignment(VAlign_Center);
-		IconSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
-		Row->AddChildToHorizontalBox(KeyLabel)->SetVerticalAlignment(VAlign_Center);
-		WidgetTree->RootWidget = Row;
-	}
-	return Super::RebuildWidget();
+	SetVisibilityInternal(ESlateVisibility::SelfHitTestInvisible);
 }
 
 void UTerKeyHintWidget::NativePreConstruct()
@@ -174,7 +155,15 @@ void UTerKeyHintWidget::NativePreConstruct()
 	Super::NativePreConstruct();
 	if (KeyLabel)
 	{
-		if (bUsesNativeLayout && LabelTextStyle) KeyLabel->SetStyle(LabelTextStyle);
+		// --- 위젯 배치는 WBP가 소유하고 기존 인스턴스의 표시 설정만 적용한다.
+		if (LabelTextStyle)
+		{
+			KeyLabel->SetStyle(LabelTextStyle);
+		}
+		if (KeyIcon)
+		{
+			KeyIcon->SetDesiredSizeOverride(IconSize);
+		}
 		KeyLabel->SetText(Label);
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
@@ -184,6 +173,10 @@ void UTerKeyHintWidget::NativePreConstruct()
 void UTerKeyHintWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (KeyHintButton)
+	{
+		KeyHintButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClicked);
+	}
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
 		if (auto* Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -200,6 +193,11 @@ void UTerKeyHintWidget::NativeConstruct()
 
 void UTerKeyHintWidget::NativeDestruct()
 {
+	if (KeyHintButton)
+	{
+		KeyHintButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleClicked);
+	}
+	ClickTarget.Reset();
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
 		if (auto* Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -224,6 +222,24 @@ void UTerKeyHintWidget::SetLabel(const FText& InLabel)
 		KeyLabel->SetText(Label);
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+}
+
+void UTerKeyHintWidget::SetClickTarget(UButton* Button)
+{
+	ClickTarget = Button != KeyHintButton.Get() ? Button : nullptr;
+}
+
+void UTerKeyHintWidget::HandleClicked()
+{
+	if (UButton* Target = ClickTarget.Get())
+	{
+		if (Target->GetIsEnabled() && Target->IsVisible())
+		{
+			Target->OnClicked.Broadcast();
+		}
+		return;
+	}
+	OnClicked.Broadcast();
 }
 
 void UTerKeyHintWidget::SetHint(const ETerUIKeyHint InHint)
@@ -253,7 +269,6 @@ void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FStrin
 	}
 	if (!KeyIcon) { return; }
 	KeyIcon->SetBrushFromTexture(TerUIKeyIcons::FindLoadedIcon(Hint, InputType, GamepadName), false);
-	if (bUsesNativeLayout) KeyIcon->SetDesiredSizeOverride(IconSize);
 }
 
 void UTerKeyHintWidget::SetInputAction(UInputAction* Action)
@@ -353,7 +368,6 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 	if (KeyIcon)
 	{
 		KeyIcon->SetBrushFromTexture(Texture, false);
-		if (bUsesNativeLayout) KeyIcon->SetDesiredSizeOverride(IconSize);
 		KeyIcon->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	UCommonTextBlock* FallbackText = KeyText ? KeyText.Get() : (!PlayerMappingName.IsNone() ? KeyLabel.Get() : nullptr);

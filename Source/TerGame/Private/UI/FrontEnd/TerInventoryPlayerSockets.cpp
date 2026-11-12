@@ -1,6 +1,7 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 #include "Animation/WidgetAnimation.h"
 #include "Components/ListView.h"
+#include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 #include "UI/Viewmodel/TerEquipmentSlotViewModel.h"
 
@@ -100,6 +101,13 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
     return Result;
 }
 
+// --- 전신 미리보기와 상세 목록에서 같은 소켓 프로필을 사용한다. -----------------------------
+FGameplayTag UTerInventoryPlayerWidget::ResolveCharacterSocketCameraProfile(FGameplayTag SlotType) const
+{
+    const FGameplayTag* Profile = SocketCameraProfiles.Find(SlotType);
+    return Profile && Profile->IsValid() ? *Profile : EllyCameraProfile;
+}
+
 void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
 {
     const UTerInventoryModuleSocketItem* Socket = Cast<UTerInventoryModuleSocketItem>(Item);
@@ -115,6 +123,9 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
         const int32 Index = Socket->SocketIndex;
         if (ModuleDockStage == EModuleDockStage::Overview)
         {
+            const FGameplayTag CameraProfile = Phase == ETerInventoryModulePhase::Character
+                ? ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType) : FGameplayTag();
+            const TGuardValue<FGameplayTag> ScopedCameraProfile(PreviewSocketCameraProfile, CameraProfile);
             SelectModulePhase(Phase);
         }
         PendingHoverSocketIndex = Index;
@@ -129,6 +140,10 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
             return;
         }
         SelectedModuleSocketIndex = Socket->SocketIndex;
+        if (CurrentModulePhase == ETerInventoryModulePhase::Character && MenuOwner.IsValid())
+        {
+            MenuOwner->SetInventoryCameraProfile(ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType));
+        }
         OnModuleSocketSelected(SelectedModuleSocketIndex);
     }
     if (Socket->EquipmentSlot.IsValid() && CommonListView_88)

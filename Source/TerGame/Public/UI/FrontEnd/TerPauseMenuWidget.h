@@ -57,6 +57,8 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
 
 private:
+	UFUNCTION()
+	void HandleKeyHintConfirm();
 	UFUNCTION() void OpenInventory();
 	UFUNCTION() void OpenSystemMenu();
 	UFUNCTION() void HandleSystemMenuClosed();

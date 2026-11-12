@@ -1,5 +1,6 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 #include "CommonInputSubsystem.h"
+#include "Camera/TerCameraTags.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -9,6 +10,14 @@
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
 // --- 위젯 수명과 화면 갱신 -----------------------------
+
+UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Torso, TerCameraTags::Profile_UI_Inventory_Equipment_Torso1);
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Arm, TerCameraTags::Profile_UI_Inventory_Equipment_Arm1);
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Leg, TerCameraTags::Profile_UI_Inventory_Equipment_Leg1);
+}
 
 void UTerInventoryPlayerWidget::NativeConstruct()
 {

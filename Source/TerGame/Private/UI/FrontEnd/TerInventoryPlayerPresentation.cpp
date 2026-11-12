@@ -4,6 +4,7 @@
 #include "Components/ListView.h"
 #include "Components/TextBlock.h"
 #include "CommonInputSubsystem.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/WidgetSwitcher.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -11,10 +12,176 @@
 #include "UI/FrontEnd/TerInventorySocketWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
+// --- 하단 안내 버튼과 기존 탐색 동작 연결 -----------------------------
+
+void UTerInventoryPlayerWidget::BindKeyHintButtons()
+{
+    if (InventoryConfirmHint)
+    {
+        InventoryConfirmHint->SetClickTarget(InventoryConfirmButton);
+    }
+    if (InventoryBackHint)
+    {
+        InventoryBackHint->SetClickTarget(InventoryBackButton);
+    }
+    if (InventoryPreviousModuleHint)
+    {
+        InventoryPreviousModuleHint->SetClickTarget(Button_105);
+    }
+    if (InventoryNextModuleHint)
+    {
+        InventoryNextModuleHint->SetClickTarget(Button_1);
+    }
+    if (InventoryConfirmButton)
+    {
+        InventoryConfirmButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
+    }
+    if (InventoryBackButton)
+    {
+        InventoryBackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintBack);
+    }
+    if (InventorySocketPreviousButton)
+    {
+        InventorySocketPreviousButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintLeft);
+    }
+    if (InventorySocketNextButton)
+    {
+        InventorySocketNextButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintRight);
+    }
+    if (InventoryMoveUpButton)
+    {
+        InventoryMoveUpButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintUp);
+    }
+    if (InventoryMoveDownButton)
+    {
+        InventoryMoveDownButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintDown);
+    }
+    if (InventoryMoveLeftButton)
+    {
+        InventoryMoveLeftButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintLeft);
+    }
+    if (InventoryMoveRightButton)
+    {
+        InventoryMoveRightButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintRight);
+    }
+}
+
+void UTerInventoryPlayerWidget::UnbindKeyHintButtons()
+{
+    for (UTerKeyHintWidget* HintWidget : {InventoryConfirmHint.Get(), InventoryBackHint.Get(),
+        InventoryPreviousModuleHint.Get(), InventoryNextModuleHint.Get()})
+    {
+        if (HintWidget)
+        {
+            HintWidget->SetClickTarget(nullptr);
+        }
+    }
+    if (InventoryConfirmButton)
+    {
+        InventoryConfirmButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+    }
+    if (InventoryBackButton)
+    {
+        InventoryBackButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintBack);
+    }
+    if (InventorySocketPreviousButton)
+    {
+        InventorySocketPreviousButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintLeft);
+    }
+    if (InventorySocketNextButton)
+    {
+        InventorySocketNextButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintRight);
+    }
+    if (InventoryMoveUpButton)
+    {
+        InventoryMoveUpButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintUp);
+    }
+    if (InventoryMoveDownButton)
+    {
+        InventoryMoveDownButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintDown);
+    }
+    if (InventoryMoveLeftButton)
+    {
+        InventoryMoveLeftButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintLeft);
+    }
+    if (InventoryMoveRightButton)
+    {
+        InventoryMoveRightButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintRight);
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintLeft()
+{
+    if (!MoveOverviewModuleSelection(-1))
+    {
+        MoveSocketSelection(-1);
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintRight()
+{
+    if (!MoveOverviewModuleSelection(1))
+    {
+        MoveSocketSelection(1);
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintUp()
+{
+    if (!MoveOverviewModuleSelection(-1))
+    {
+        MoveInventorySelection(-1);
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintDown()
+{
+    if (!MoveOverviewModuleSelection(1))
+    {
+        MoveInventorySelection(1);
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintBack()
+{
+    if (MenuOwner.IsValid())
+    {
+        MenuOwner->RequestInventoryBack();
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintConfirm()
+{
+    if (PendingInventoryListOpacity.IsSet())
+    {
+        return;
+    }
+    if (ModuleDockStage == EModuleDockStage::Overview)
+    {
+        APlayerController* Player = GetOwningPlayer();
+        for (UTerInventoryModuleLinkWidget* Link : {CharacterModuleLink.Get(), WeaponModuleLink.Get(),
+            GreatSwordModuleLink.Get(), BurstModuleLink.Get(), SugetModuleLink.Get()})
+        {
+            UWidget* Target = Link ? Link->GetNavigationFocusTarget() : nullptr;
+            if (Target && Player && Target->HasUserFocus(Player))
+            {
+                HandleModuleLinkClicked(Link);
+                return;
+            }
+        }
+    }
+    if (CommonListView_88)
+    {
+        CommonListView_88->SetUserFocus(GetOwningPlayer());
+        HandleInventoryItemConfirm(false);
+    }
+}
+
 // --- 링크 표시와 호버 미리보기 -----------------------------
 
 void UTerInventoryPlayerWidget::BindModuleInputs()
 {
+    BindKeyHintButtons();
     if (BurstModuleLink)
     {
         BurstModuleLink->Phase = ETerInventoryModulePhase::Burst;
@@ -82,6 +249,7 @@ void UTerInventoryPlayerWidget::BindModuleInputs()
 
 void UTerInventoryPlayerWidget::UnbindModuleInputs()
 {
+    UnbindKeyHintButtons();
     if (CommonListView_88)
     {
         CommonListView_88->OnItemClicked().RemoveAll(this);
@@ -272,7 +440,7 @@ void UTerInventoryPlayerWidget::OnModulePhaseChanged_Implementation(ETerInventor
         switch (Phase)
         {
         case ETerInventoryModulePhase::Character:
-            Profile = EllyCameraProfile;
+            Profile = PreviewSocketCameraProfile.IsValid() ? PreviewSocketCameraProfile : EllyCameraProfile;
             break;
         case ETerInventoryModulePhase::Weapon:
         case ETerInventoryModulePhase::Burst:
@@ -304,7 +472,14 @@ void UTerInventoryPlayerWidget::UpdateInventoryKeyHints(ETerInventoryModulePhase
     UpdateInventoryDirectionGlyphs(Input ? Input->GetCurrentInputType() : ECommonInputType::MouseAndKeyboard);
     if (InventorySocketMoveHint)
     {
-        InventorySocketMoveHint->SetVisibility(bOverview ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+        InventorySocketMoveHint->SetVisibility(bOverview ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+    }
+    for (UButton* Button : {InventoryMoveLeftButton.Get(), InventoryMoveRightButton.Get()})
+    {
+        if (Button)
+        {
+            Button->SetVisibility(bOverview ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        }
     }
     if (InventoryConfirmHint)
     {

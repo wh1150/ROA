@@ -39,6 +39,7 @@ class TERGAME_API UTerInventoryPlayerWidget : public UUserWidget
     GENERATED_BODY()
 
 public:
+    UTerInventoryPlayerWidget(const FObjectInitializer& ObjectInitializer);
     // --- 진입 효과 완료 후 BP가 지정한 제목 텍스트만 재생한다. 조작 기호는 목록에 넣지 않는다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Text Reveal")
     void ReplayInventoryText();
@@ -135,6 +136,11 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Camera",
         meta=(Categories="Ter.Camera.Profile"))
     FGameplayTag EllyCameraProfile;
+
+    // --- 부위 슬롯 태그별 카메라 프로필. 비어 있는 부위는 Elly Camera Profile을 사용한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Camera",
+        meta=(ToolTip="키는 장비 슬롯 태그, 값은 카메라 프로필 태그입니다. Head는 기본 엘리 구도를 사용하며 Torso/Arm/Leg 기본 연결은 BP에서 변경할 수 있습니다."))
+    TMap<FGameplayTag, FGameplayTag> SocketCameraProfiles;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Camera",
         meta=(Categories="Ter.Camera.Profile"))
@@ -379,6 +385,24 @@ protected:
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTextBlock> InventoryItemMoveHintLabel;
 
+    // --- 키 그림의 클릭 영역은 WBP에서 배치한다. 입력 포커스는 기존 선택에 유지한다.
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UButton> InventoryConfirmButton;
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UButton> InventoryBackButton;
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UButton> InventorySocketPreviousButton;
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UButton> InventorySocketNextButton;
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UButton> InventoryMoveUpButton;
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UButton> InventoryMoveDownButton;
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UButton> InventoryMoveLeftButton;
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UButton> InventoryMoveRightButton;
+
     // --- Designer가 배치한 현재 장착/인벤 선택 정보 패널. 레이아웃은 BP가 소유한다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UTerInventorySocketWidget> EquipedSocketInfo;
@@ -404,6 +428,21 @@ private:
     // --- 입력 연결과 모듈 표시 -----------------------------
     void BindModuleInputs();
     void UnbindModuleInputs();
+    void BindKeyHintButtons();
+    void UnbindKeyHintButtons();
+
+    UFUNCTION()
+    void HandleKeyHintConfirm();
+    UFUNCTION()
+    void HandleKeyHintBack();
+    UFUNCTION()
+    void HandleKeyHintLeft();
+    UFUNCTION()
+    void HandleKeyHintRight();
+    UFUNCTION()
+    void HandleKeyHintUp();
+    UFUNCTION()
+    void HandleKeyHintDown();
     void ApplyModuleLinkFrame(UTerInventoryModuleLinkWidget* Link, ETerInventoryModulePhase Phase);
     void UpdateModuleLinkFrames(bool bOnlyDocked);
     void ApplyModuleSelection(UTerInventoryModuleLinkWidget* Link, bool bSelected);
@@ -417,6 +456,7 @@ private:
     void PrepareModuleSocketLayout();
     TArray<UObject*> BuildModuleSocketItems(ETerInventoryModulePhase Phase);
     UListView* FindModulePreviewList(ETerInventoryModulePhase Phase) const;
+    FGameplayTag ResolveCharacterSocketCameraProfile(FGameplayTag SlotType) const;
     void UpdateModuleHover(float DeltaTime);
     void UpdateModulePreviewDock();
     void ClearModuleHover();
@@ -490,6 +530,7 @@ private:
     TWeakObjectPtr<UTerInventoryModuleLinkWidget> HoveredModuleLink;
     FWidgetTransform HoverListHomeTransform;
     int32 PendingHoverSocketIndex = INDEX_NONE;
+    FGameplayTag PreviewSocketCameraProfile;
     float HoverCloseRemaining = -1.0f;
 
     // --- 이전 행의 종료 연출은 현재 호버·도킹 목록의 수명과 분리한다.
