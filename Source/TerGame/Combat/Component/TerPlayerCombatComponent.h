@@ -3,6 +3,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Containers/Ticker.h"
 #include "Engine/TimerHandle.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/TerPlayerUIMessages.h"
@@ -181,6 +182,8 @@ private:
 	void DisableJustDodgeDetector();
 	void DestroyJustDodgeDetector();
 	void CancelDodgeSlowMotion();
+	void BeginJustDodgeState(float Duration);
+	void EndJustDodgeState();
 	void ScheduleArmorRecovery();
 	void BeginArmorRecovery();
 	void RecoverArmorTick();
@@ -194,6 +197,7 @@ private:
 	FGuid DodgeInvulnerabilityHandle;
 	FGuid DodgeSlowMotionHandle;
 	FTerScreenEffectHandle JustDodgeScreenEffect;
+	FTSTicker::FDelegateHandle JustDodgeStateTickerHandle;
 	float DodgeElapsedTime = 0.0f;
 	float DodgeInvulnerabilityStartTime = 0.0f;
 	float DodgeInvulnerabilityEndTime = 0.0f;
