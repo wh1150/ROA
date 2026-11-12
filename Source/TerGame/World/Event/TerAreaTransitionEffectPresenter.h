@@ -100,6 +100,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	virtual void ApplySpatialOffset(const FVector& Offset) override;
+
 	virtual void StartCover_Implementation(FGuid RequestId, FGuid PhaseId) override;
 	virtual void StartReveal_Implementation(FGuid RequestId, FGuid PhaseId) override;
 	virtual void Abort_Implementation(FGuid RequestId) override;
@@ -424,10 +426,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
 	float MapVoidFadeTime = 0.3f;
 
-	/** Map-floor patterns: ground dithers over these seconds immediately before the map fades to void. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
-	float GroundDissolveTime = 0.5f;
-
 	/** Reveal: the void turns into the tiled map over these seconds before the front dissolves it. Keep it under RevealWallDelay + RevealFloorDelay. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
 	float MapTileInTime = 0.3f;
@@ -579,7 +577,6 @@ private:
 	FTimerHandle RescanTimer;
 	FTimerHandle DebugLoadTimer;
 	FTimerHandle PlayerRestoreTimer;
-	FTimerHandle GroundDitherTimer;
 	FTimerHandle GroundHiddenTimer;
 	double GroundDitherStartTime = 0.0;
 	double GroundDitherEndTime = 0.0;

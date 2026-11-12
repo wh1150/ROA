@@ -71,6 +71,13 @@ void UTerTransitionDitherComponent::Apply(UMaterialInterface* Material, const FV
 		Actor->GetComponents<UMeshComponent>(Meshes);
 		for (UMeshComponent* Mesh : Meshes)
 		{
+			if (!bAppear && Mesh->GetMobility() != EComponentMobility::Movable
+				&& !OriginalCastShadows.Contains(Mesh))
+			{
+				OriginalCastShadows.Add(Mesh, Mesh->CastShadow);
+				Mesh->SetCastShadow(false);
+			}
+
 			for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
 			{
 				FTerTransitionDitherSlot& Slot = Slots.AddDefaulted_GetRef();
@@ -145,4 +152,13 @@ void UTerTransitionDitherComponent::Restore()
 		}
 	}
 	Slots.Reset();
+
+	for (const TPair<TWeakObjectPtr<UMeshComponent>, bool>& Entry : OriginalCastShadows)
+	{
+		if (UMeshComponent* Mesh = Entry.Key.Get())
+		{
+			Mesh->SetCastShadow(Entry.Value);
+		}
+	}
+	OriginalCastShadows.Reset();
 }

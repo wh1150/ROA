@@ -15,6 +15,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Area Transition")
 	TSoftClassPtr<ATerAreaTransitionPresenter> PresenterClass;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Area Transition", meta=(ClampMin="0", Units="s"))
+	float RevealDelay = 1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Area Transition", meta=(ClampMin="0.1", Units="s"))
 	float PhaseTimeout = 10.0f;
 };

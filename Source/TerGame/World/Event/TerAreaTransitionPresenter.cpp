@@ -8,6 +8,11 @@ ATerAreaTransitionPresenter::ATerAreaTransitionPresenter()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
+void ATerAreaTransitionPresenter::ApplySpatialOffset(const FVector& Offset)
+{
+	AddActorWorldOffset(Offset, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
 void ATerAreaTransitionPresenter::StartCover_Implementation(FGuid RequestId, FGuid PhaseId)
 {
 }

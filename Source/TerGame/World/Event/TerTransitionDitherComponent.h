@@ -65,6 +65,8 @@ private:
 	UPROPERTY(Transient)
 	TArray<FTerTransitionDitherSlot> Slots;
 
+	TMap<TWeakObjectPtr<UMeshComponent>, bool> OriginalCastShadows;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> DitherMID;
 

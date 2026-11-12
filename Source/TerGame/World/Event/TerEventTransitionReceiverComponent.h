@@ -37,6 +37,7 @@ private:
 		Loading,
 		Activating,
 		Swapping,
+		WaitingToReveal,
 		Reveal,
 		RollingBack
 	};
@@ -44,6 +45,7 @@ private:
 	void DefinitionLoaded(FGuid RequestId);
 	void PresenterLoaded(FGuid RequestId);
 	void BeginPhase(bool bReveal);
+	void HandleRevealDelayFinished();
 	void HandlePhaseReported(FGuid RequestId, FGuid ReportedPhaseId);
 	void HandlePhaseTimeout();
 	void BeginActivation();
@@ -76,6 +78,7 @@ private:
 	FGameplayMessageListenerHandle MoveListener;
 	FDelegateHandle StreamingHandle;
 	FTimerHandle PhaseTimer;
+	FTimerHandle RevealDelayTimer;
 	FTimerHandle PrepareTimer;
 	FGuid PhaseId;
 	FGuid StreamingRequestId;

@@ -276,6 +276,14 @@ void UTerEventTransitionReceiverComponent::BeginPhase(bool bReveal)
 	}
 }
 
+void UTerEventTransitionReceiverComponent::HandleRevealDelayFinished()
+{
+	if (IsCurrent(ActiveRequest.RequestId) && Phase == EPhase::WaitingToReveal)
+	{
+		BeginPhase(true);
+	}
+}
+
 void UTerEventTransitionReceiverComponent::HandlePhaseReported(FGuid RequestId, FGuid ReportedPhaseId)
 {
 	if (!IsCurrent(RequestId) || ReportedPhaseId != PhaseId || (Phase != EPhase::Cover && Phase != EPhase::Reveal))
@@ -357,7 +365,16 @@ void UTerEventTransitionReceiverComponent::HandleStreamingFinished(FGuid Request
 	else if (Status == ETerWorldStreamingStatus::Completed && Phase == EPhase::Swapping)
 	{
 		bCommitted = true;
-		BeginPhase(true);
+		Phase = EPhase::WaitingToReveal;
+		if (Definition->RevealDelay > 0.0f)
+		{
+			GetWorld()->GetTimerManager().SetTimer(
+				RevealDelayTimer, this, &ThisClass::HandleRevealDelayFinished, Definition->RevealDelay);
+		}
+		else
+		{
+			HandleRevealDelayFinished();
+		}
 	}
 }
 
@@ -452,8 +469,23 @@ bool UTerEventTransitionReceiverComponent::ApplyPlayerSpatialTransition(
 	UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(MovingPawn);
 	const FTransform CameraTransform = Camera ? Camera->GetComponentTransform() * Transform : FTransform::Identity;
 
+	TWeakObjectPtr<ATerAreaTransitionPresenter> MovingPresenter = Presenter;
+	if (MovingPresenter.IsValid())
+	{
+		MovingPresenter->ApplySpatialOffset(PresenterOffset);
+		if (!IsCurrent(Id) || Pawn.Get() != MovingPawn || Player.Get() != Controller
+			|| Controller->GetPawn() != MovingPawn)
+		{
+			return false;
+		}
+	}
+
 	if (!MovingPawn->SetActorTransform(MovingPawn->GetActorTransform() * Transform, false, nullptr, ETeleportType::TeleportPhysics))
 	{
+		if (IsCurrent(Id) && MovingPresenter.IsValid() && Presenter == MovingPresenter.Get())
+		{
+			MovingPresenter->ApplySpatialOffset(-PresenterOffset);
+		}
 		Error = FText::FromString(TEXT("Spatial transition teleport failed."));
 		return false;
 	}
@@ -488,10 +520,6 @@ bool UTerEventTransitionReceiverComponent::ApplyPlayerSpatialTransition(
 		View.Rotation = (Transform.GetRotation() * View.Rotation.Quaternion()).Rotator();
 		Manager->SetLastFrameCameraCachePOV(View);
 		Manager->SetGameCameraCutThisFrame();
-	}
-	if (IsValid(Presenter))
-	{
-		Presenter->AddActorWorldOffset(PresenterOffset, false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	return true;
 }
@@ -621,6 +649,7 @@ void UTerEventTransitionReceiverComponent::Cleanup(bool bAbort)
 	if (World)
 	{
 		World->GetTimerManager().ClearTimer(PhaseTimer);
+		World->GetTimerManager().ClearTimer(RevealDelayTimer);
 		World->GetTimerManager().ClearTimer(PrepareTimer);
 	}
 	if (AssetLoad)

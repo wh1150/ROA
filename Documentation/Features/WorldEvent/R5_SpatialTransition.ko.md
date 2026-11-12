@@ -13,13 +13,13 @@
 ## 에디터 설정 순서
 
 1. 호스트 BP에 **Event Transition Receiver**를 하나 추가한다. 기존 Event Receiver/Cinematic Receiver도 유지한다. `ATerEventHostActor`는 새 컴포넌트를 기본 포함한다. 중복은 금지하며 필요한 Script에 컴포넌트가 없으면 검증 오류다.
-2. `TerEventTransitionDefinition` Data Asset을 만든다. Mode와 표시/숨김 대상을 지정한다. 시네마틱 preload만 필요하면 `TerWorldStreamingDefinition`도 쓸 수 있다.
+2. `TerEventTransitionDefinition` Data Asset을 만든다. Mode와 표시/숨김 대상을 지정한다. `RevealDelay`는 교체·이동 커밋 성공 뒤 공개 전 대기 시간(초)이며 기본 1.0, 최소 0이다. 0이면 즉시 공개하며 PresenterClass가 비어 있거나 이동 목표가 없어도 동일하게 적용한다. 기존 에셋은 새 기본값 1.0을 받으므로 전환마다 조절한다. 시네마틱 preload만 필요하면 `TerWorldStreamingDefinition`도 쓸 수 있다.
 3. Sublevel 모드는 퍼시스턴트에 등록된 Blueprint streaming 레벨을 사용한다. ShowLevels/HideLevels를 지정하고 초기 로드·표시 상태를 저작한다. 훈련 공간은 원래 맵과 겹치지 않는 위치에 둔다.
 4. WP 모드는 Runtime Data Layer의 ShowDataLayers/HideDataLayers, **StreamingLocation(전환 목적지)**, **RestorationLocation(복구할 원래 영역)**, 두 영역을 덮을 StreamingRadius를 지정한다. 복구 영역의 필요한 기본 Data Layer는 초기 활성 상태로 저작한다.
 5. 기존 패턴을 쓰면 `BP_TerAreaTransitionPresenter` 또는 패턴 자식을 PresenterClass에 지정한다. 새 연출을 직접 만들면 `TerAreaTransitionPresenter` 기반 BP에서 아래 단계 이벤트를 구현한다. PresenterClass는 soft class 참조다.
 6. 이동 목표 역할은 하나의 유효한 액터에 바인딩한다. 항상 유지되는 TargetPoint를 사용하면 목적지 스트리밍 전에도 연결하기 쉽다. `TransitionArea`에서는 **연출 기준점이 옮겨 갈 지면 위치**이며, TargetPoint를 지면에 붙여 둔다. 두 이동 Action 모두 목표 Z에 플레이어 캡슐 반 높이를 한 번 더해 목표 캡슐 중심을 계산한다. 기준점은 연출 생성 때 Pawn의 캡슐 중심이다. **목표는 yaw만 회전(pitch·roll 0)**하도록 저작한다. 이동 시점 Pawn의 기준점 대비 상대 위치·높이를 유지하므로 점프 정점이나 당시 발 위치에 맞춰 목표를 옮기지 않는다. 기존 TargetPoint가 캡슐 중심 높이라면 지면 높이로 내린다.
 7. Dialogue에서 `PlayCinematic(Wait+AllowSkip) → TransitionArea(Wait) → 다음 동작`을 저작한다. 앞 PlayCinematic의 **LoadingTargets**에 같은 전환 정의를 지정하면 공간을 미리 로드한다. TransitionArea의 Definition과 선택 MoveTargetRole을 지정한다.
-8. 실제 순서를 기다려야 하는 노드의 Action timeout은 시네마틱 길이/로드/단계 보고/카메라 복귀를 합친 시간보다 충분히 길게 둔다. Runner timeout에는 비동기 준비도 포함된다.
+8. 실제 순서를 기다려야 하는 노드의 Action timeout은 시네마틱 길이/로드/공개 전 대기/단계 보고/카메라 복귀를 합친 시간보다 충분히 길게 둔다. Runner timeout에는 비동기 준비도 포함된다.
 
 HideLevels는 기본적으로 숨김+resident 유지다. `bUnloadHiddenTargets`를 켜면 교체 확정 때 숨길 대상을 언로드한다. 취소·리셋은 다른 유효 요청이나 확정 상태가 필요로 하지 않는 초기 미로드 공간을 비동기로 언로드한다.
 
@@ -45,6 +45,10 @@ HideLevels는 기본적으로 숨김+resident 유지다. `bUnloadHiddenTargets`�
 
 Cover의 늦은 콜백이 현재 Reveal ID를 조회해 반환하면 안 된다. 호출 당시 ID를 보존한다. 연출 액터는 (목표 위치 + 캡슐 반 높이) − 연출 생성 기준점만큼 평행 이동하며 회전·레벨은 바꾸지 않는다. Cancel은 Abort를 보낸 같은 경로에서 액터를 Destroy한다.
 
+목적지 활성화가 끝나면 Receiver가 `ApplySpatialOffset`을 먼저 호출한다. 기존 완성된 방을 목적지로 옮기고 EffectPresenter가 MPC 원점을 즉시 갱신한 뒤 주변 오브젝트·바닥을 기존 격리 규칙으로 숨긴다. 이 동기 호출이 끝난 뒤 같은 호출 스택에서 Pawn·카메라·속도를 이동하므로 목적지 가림을 0.5초 재탐색이나 다음 Tick까지 미루지 않는다. 방을 복제하거나 Cover를 다시 재생하지 않으며 방 스크롤·타일 진행 상태를 유지한다. 기본 Presenter는 평행 이동만 하고, 별도 C++ 연출은 이 virtual 함수를 오버라이드해 필요한 목적지 준비를 동기로 처리한다.
+
+플레이어 이동 실패 시 방 위치와 MPC에 역변위를 즉시 적용한다. 커밋 실패 롤백도 같은 경로를 사용한다. 숨김·스텐실 복원 기록은 출발지와 도착지를 함께 보관하며 기존 Reveal/Abort/EndPlay 정리 경로에서 복원한다.
+
 `TransitionArea`는 캡슐 중심 기준점 A → 목표 캡슐 중심 T′(목표 지면 위치 + 캡슐 반 높이)의 위치·yaw 변환을 이동 직전 Pawn에 적용한다. T′ + R(Δyaw) × (현재 Pawn 위치 − 기준점 위치)가 새 위치이며, 높이 차이·속도 크기·걷기/공중 이동 상태를 유지한다. 기준점 Z가 a, 목표 지면 Z가 g, 반 높이가 h일 때 현재 Z가 a + dz이면 결과 Z는 g + h + dz다. 대시·점프 공격·상호작용 접근 방향과 점프 공격 시작 위치·상승 기준 높이도 같은 변환을 받는다. Pawn yaw·컨트롤 yaw·속도·가속도·이동 입력 기준 yaw를 함께 회전하고 컨트롤 pitch는 유지한다. 카메라의 시점·모드별 월드 좌표 보간값·PCM 캐시를 같은 변환으로 옮기며, 블렌드 가중치·충돌 거리·줌 상태를 초기화하지 않는다. 이동 프레임의 모션 블러/TAA 이력을 끊는 camera cut 플래그는 유지한다. 월드에 고정된 Focus anchor나 이전 공간의 외부 대상은 이동시키지 않으므로 이후 해당 카메라 요청의 재평가 결과는 별도 확인한다.
 
 EffectPresenter의 방 바닥은 걷는 중에는 이동 컴포넌트의 walkable CurrentFloor 높이(없으면 발 높이)를 사용한다. 공중에서는 캡슐과 서로 Block하는 충돌만 아래로 선 검사하며, 최종 방 바닥에 FloorLift를 더한다. 겹침 전용 볼륨은 바닥으로 쓰지 않는다.
@@ -56,9 +60,11 @@ flowchart LR
     A["정의·클래스 비동기 준비"] --> C["Cover 보고 대기"]
     C --> L["숨김 preload 완료"]
     L --> V["표시·목적지 준비 완료"]
-    V --> M["선택 연속 이동·카메라 상태 변환"]
+    V --> P["기존 방 이동·MPC 갱신·도착지 가림"]
+    P --> M["같은 호출에서 선택 연속 이동·카메라 상태 변환"]
     M --> S["이전 공간 숨김·교체 확정"]
-    S --> R["Reveal 시작"]
+    S --> W["RevealDelay 대기 (기본 1초)"]
+    W --> R["Reveal 시작"]
     R --> F["공개 보고·연출 정리·완료"]
 ```
 
@@ -66,6 +72,7 @@ flowchart LR
 
 - 기본값: 최소 격리 0초, Cover/Reveal 보고 각각 10초, 로드/활성화 각각 60초. 정의/클래스 사전 준비와 공간 복구에도 제한 시간이 있다. 빈 PresenterClass는 경고 후 연출 없이 진행하고, 지정 클래스의 로드/생성 실패는 Action 실패다.
 - 현재 기다리는 단계 ID만 수락한다. 보고 timeout 또는 연출 파괴는 경고 후 다음 단계로 진행하며 재생성하지 않는다. 늦은 보고는 로그 후 무시한다.
+- 공개 전 대기에는 연출 보고 timeout을 적용하지 않고 늦은 보고도 무시한다. 로드 실패·롤백의 원래 환경 공개에는 이 대기를 적용하지 않는다. 대기 중 Cancel·Pawn/Controller EndPlay·Receiver EndPlay는 기존 정리 경로에서 대기 타이머도 해제하고 연출을 중단한다. Cancel은 완료를 보내지 않으며 커밋된 공간은 기존 월드 리셋 복구가 되돌린다.
 - 시네마틱 LoadingTargets가 비면 이전 동작이다. 준비 전 스킵 안내/요청을 막고, 영상이 먼저 끝나면 마지막 화면을 유지한다. 로드 실패면 스킵을 열고 영상 종료 시 Failed를 보낸다.
 - 공간 실패는 이전 목표 상태가 다시 준비될 때까지 기다리고 원래 환경 Reveal 후 Failed를 보낸다. 교체 확정 전 이미 이동했다면 **현재 Pawn·컨트롤 회전·속도·카메라에 이동의 역변환**을 적용하고 연출은 반대 변위로 옮긴다. 이동 뒤 움직인 상대 위치를 보존하며 시작 transform으로 고정 복원하지 않는다. 복구 자체가 실패하면 loading failure 표시와 gameplay 차단으로 이관한다.
 - Cover~교체~Reveal 동안 이동·공격·대시·락온 입력을 전환 Receiver가 차단하지 않는다. 방 안 제자리 이동은 기존 EffectPresenter가 담당한다. 전환 전용 PC 차단 API는 제거했으며 리스폰·로딩·시네마틱·복구 실패 차단은 유지된다.

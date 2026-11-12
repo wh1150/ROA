@@ -342,6 +342,17 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 	OnCoverBegin();
 }
 
+void ATerAreaTransitionEffectPresenter::ApplySpatialOffset(const FVector& Offset)
+{
+	Super::ApplySpatialOffset(Offset);
+	WriteOriginMPC();
+	if (bUseRoom && (State == ETerAreaTransitionEffectState::Covering || State == ETerAreaTransitionEffectState::Isolated))
+	{
+		// Preserve the completed room and its scroll; isolate the destination before the pawn can see it.
+		HideRoomActors();
+	}
+}
+
 void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid RequestId, FGuid PhaseId)
 {
 	if (State != ETerAreaTransitionEffectState::Covering && State != ETerAreaTransitionEffectState::Isolated)
@@ -356,7 +367,6 @@ void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid Request
 	Timers.ClearTimer(DebugLoadTimer);
 	Timers.ClearTimer(SwapTimer);
 	Timers.ClearTimer(RescanTimer);
-	Timers.ClearTimer(GroundDitherTimer);
 	Timers.ClearTimer(GroundHiddenTimer);
 	CancelGroundDithers();
 	if (UsesMapWave())
@@ -542,7 +552,6 @@ void ATerAreaTransitionEffectPresenter::ClearTimers()
 		Timers.ClearTimer(RescanTimer);
 		Timers.ClearTimer(DebugLoadTimer);
 		Timers.ClearTimer(PlayerRestoreTimer);
-		Timers.ClearTimer(GroundDitherTimer);
 		Timers.ClearTimer(GroundHiddenTimer);
 	}
 }
@@ -1225,6 +1234,7 @@ void ATerAreaTransitionEffectPresenter::TickMapWave(double Now)
 
 void ATerAreaTransitionEffectPresenter::ScheduleGroundDither()
 {
+	GroundDissolveActors.Reset();
 	if (GetMapFloorCells() <= 0)
 	{
 		return;
@@ -1259,18 +1269,14 @@ void ATerAreaTransitionEffectPresenter::ScheduleGroundDither()
 	}
 
 	const double Available = FMath::Max(static_cast<double>(EffectiveCoverDuration - MapVoidFadeTime), 0.0);
-	const double Duration = FMath::Min(FMath::Max(static_cast<double>(GroundDissolveTime), 0.01), Available);
 	GroundDitherEndTime = CoverStartTime + Available;
-	GroundDitherStartTime = GroundDitherEndTime - Duration;
-	const double Delay = GroundDitherStartTime - GetWorld()->GetTimeSeconds();
-	if (Delay > 0.0)
-	{
-		GetWorldTimerManager().SetTimer(GroundDitherTimer, this, &ThisClass::HandleGroundDitherTimer, Delay);
-	}
-	else
-	{
-		HandleGroundDitherTimer();
-	}
+	const double Speed = FMath::Max(FloorWaveSpeed, 0.1f) * CellSize;
+	const double HalfCellDiagonal = CellSize * FMath::Sqrt(2.0) * 0.5;
+	const double Band = FMath::Max(ObjectDissolveBand, 1.0f);
+	// Tile cover has no wall/ceiling delay: center distance / speed + flip time.
+	// Delay the entire dither band past completion, including the farthest cell center from any pixel.
+	GroundDitherStartTime = CoverStartTime + FMath::Max(TileFlipTime, 0.01f) + (Band + HalfCellDiagonal) / Speed;
+	HandleGroundDitherTimer();
 }
 
 void ATerAreaTransitionEffectPresenter::HandleGroundDitherTimer()
@@ -1316,6 +1322,14 @@ void ATerAreaTransitionEffectPresenter::HandleGroundHiddenTimer()
 			Dither->FinishNow();
 		}
 	}
+	// Landscape and ground without a usable dither material stay visible until this same deadline.
+	for (const TWeakObjectPtr<AActor>& Entry : GroundDissolveActors)
+	{
+		if (AActor* Actor = Entry.Get(); Actor && !Actor->IsHidden())
+		{
+			HideActor(Actor, false);
+		}
+	}
 }
 
 void ATerAreaTransitionEffectPresenter::CancelGroundDithers()
@@ -1336,8 +1350,8 @@ void ATerAreaTransitionEffectPresenter::BeginObjectDither(AActor* Actor, bool bA
 	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
 	if (!ObjectDissolveMaterial || (bGround && LandscapeClass && Actor->IsA(LandscapeClass)))
 	{
-		// Missing material or Landscape: hide statically at the scheduled ground time / just show.
-		if (!bAppear)
+		// Ground without a dither waits for HandleGroundHiddenTimer; other objects keep their fallback.
+		if (!bAppear && !bGround)
 		{
 			HideActor(Actor, !bGround);
 		}
@@ -1349,16 +1363,13 @@ void ATerAreaTransitionEffectPresenter::BeginObjectDither(AActor* Actor, bool bA
 	if (bGround)
 	{
 		Start = GroundDitherStartTime;
-		const double RoomExtent = (RoomLimits.RoomHalf + 3.5) * CellSize;
-		// Cover the room square and its overlap-query height, including the full dither band, by the void deadline.
-		const double Reach = FVector(RoomExtent, RoomExtent, 1300.0).Size() + FMath::Max(ObjectDissolveBand, 1.0f);
-		Speed = static_cast<float>(Reach / FMath::Max(GroundDitherEndTime - Start, 0.01));
+		Speed = FMath::Max(FloorWaveSpeed, 0.1f) * CellSize;
 	}
 	UTerTransitionDitherComponent* Dither = UTerTransitionDitherComponent::Begin(Actor, ObjectDissolveMaterial, Origin, Start, Speed,
 		ObjectDissolveBand, bAppear);
 	if (!Dither)
 	{
-		if (!bAppear)
+		if (!bAppear && !bGround)
 		{
 			HideActor(Actor, !bGround);
 		}
