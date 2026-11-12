@@ -49,6 +49,8 @@ Dialogue `TransitionArea`의 이동은 완성된 기존 방을 먼저 도착지�
 
 일반 오브젝트는 `UTerTransitionDitherComponent`가 대상과 부착 액터의 메시 슬롯을 임시 MID로 교체한다. 종료/취소 때 자신이 적용한 MID가 남은 슬롯을 원래 재질로 복원한다. 사라지는 디더 동안 Static·Stationary 메시의 `CastShadow`를 끄고 종료·강제 완료·취소·컴포넌트 파괴 때 원래 값으로 복원한다. Movable 메시와 등장 디더는 그림자를 바꾸지 않는다. 정적 소품·벽 그림자는 디더 시작에 한 번에 사라지며 라이트맵에 구워진 그림자는 지우지 못한다. 플레이어·플레이어 부착 액터·연출 자신은 수집에서 제외한다. 바닥 액터·movement base·Landscape도 일반 오브젝트 파면에서는 제외하며, 맵 바닥 타일이 켜져 있을 때만 아래의 별도 처리를 받는다.
 
+목적지에서 숨긴 Static 소품·벽도 기존 크기·높이·태그 규칙으로 오브젝트에 해당하면 공개 파면을 따라 디더로 등장한다. 액터 pivot 대신 바운드의 가까운 가장자리로 파면 도달 범위를 판정한다. 공개 시작의 즉시 복원에서 제외하고, 자신과 부착 액터에 디더 재질을 먼저 적용한 뒤 숨김을 해제한다. 실제 지면과 terrain 분류는 기존 타일 공개를 유지한다. 화이트아웃·방 개방·`RevealDelay`의 타이밍은 바꾸지 않는다. `ObjectDissolveMaterial`이 없으면 등장 디더는 적용되지 않는다.
+
 일반 수집에서 방 범위(±(`RoomHalf + 3.5`)칸)에 겹친 액터는 크기와 무관하게 디더 후보가 된다. 그 외 맵 반경 원 안에서는 Pawn을 먼저 디더 대상으로 고른다. 나머지는 `TerTransitionTerrain` 태그가 있으면 지형으로 남기고, 그다음 움직이는 액터·`TerTransitionObject` 태그 액터를 디더 대상으로 고른다. 정적 액터는 가장 긴 변이 `DissolveMaxObjectSize` 이하면 디더하고, 큰 지형도 가장 가까운 가장자리가 `TerrainDissolveRadius` 안에 있고 윗면이 방 바닥보다 150cm 넘게 높으면 디더한다. 나머지는 PP 타일로 처리한다. 일반 디더 후보에는 맵 웨이브 제외 스텐실을 붙인다.
 
 `GetMapFloorCells() > 0`인 패턴(현재 HoloCage·PhysicalTiles·OpenSpace)은 다음 바닥 규칙을 쓴다.

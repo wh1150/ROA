@@ -315,8 +315,21 @@ void UTerEventTransitionReceiverComponent::HandlePhaseTimeout()
 
 void UTerEventTransitionReceiverComponent::BeginActivation()
 {
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	const FTerEventRole Role = ActiveRequest.Payload.Get<FTerEventTransitionPayload>().MoveTargetRole;
+	if (!Role.Key.IsNone() && Definition->Mode == ETerWorldStreamingMode::Sublevel)
+	{
+		FVector ViewLocation;
+		FText Error;
+		if (!GetDestinationViewLocation(Role, ViewLocation, Error)
+			|| !Streaming->SetTransitionDestination(this, Player.Get(), ViewLocation, Error))
+		{
+			BeginRollback(Error);
+			return;
+		}
+	}
 	Phase = EPhase::Loading;
-	PreloadRequestId = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->RequestPreload(this, ActiveRequest.SessionId, Definition);
+	PreloadRequestId = Streaming->RequestPreload(this, ActiveRequest.SessionId, Definition);
 	StreamingRequestId = PreloadRequestId;
 }
 
@@ -345,6 +358,34 @@ void UTerEventTransitionReceiverComponent::HandleStreamingFinished(FGuid Request
 		const FGuid Id = ActiveRequest.RequestId;
 		const FTerEventRole Role = ActiveRequest.Payload.Get<FTerEventTransitionPayload>().MoveTargetRole;
 		FText Error;
+		if (!Role.Key.IsNone())
+		{
+			// Lock-on release can change the camera request. Refresh after that change, before moving.
+			if (Pawn.IsValid())
+			{
+				if (UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>())
+				{
+					LockOn->EndLockOn();
+				}
+			}
+			if (!IsCurrent(Id))
+			{
+				return;
+			}
+			if (Definition->Mode == ETerWorldStreamingMode::Sublevel)
+			{
+				FVector ViewLocation;
+				if (!GetDestinationViewLocation(Role, ViewLocation, Error)
+					|| !Streaming->RefreshTransitionVolumes(RequestId, ViewLocation, Error))
+				{
+					if (!Error.IsEmpty())
+					{
+						BeginRollback(Error);
+					}
+					return;
+				}
+			}
+		}
 		if (!Role.Key.IsNone() && !MovePlayer(Role, Error))
 		{
 			if (IsCurrent(Id))
@@ -379,7 +420,7 @@ void UTerEventTransitionReceiverComponent::HandleStreamingFinished(FGuid Request
 	}
 }
 
-bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role, FText& Error)
+bool UTerEventTransitionReceiverComponent::ResolveMoveTarget(const FTerEventRole& Role, FTransform& Target, FText& Error) const
 {
 	TArray<AActor*> Targets;
 	if (!Host || !Player.IsValid() || !Pawn.IsValid() || Player->GetPawn() != Pawn.Get()
@@ -388,27 +429,46 @@ bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role,
 		Error = FText::FromString(TEXT("MovePlayer requires one available destination role and the original player pawn."));
 		return false;
 	}
-	const FGuid Id = ActiveRequest.RequestId;
 	const UCapsuleComponent* Capsule = Pawn->FindComponentByClass<UCapsuleComponent>();
 	FVector TargetLocation = Targets[0]->GetActorLocation();
 	TargetLocation.Z += Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.0;
-	const FTransform Target(Targets[0]->GetActorRotation(), TargetLocation, Pawn->GetActorScale3D());
+	Target = FTransform(Targets[0]->GetActorRotation(), TargetLocation, Pawn->GetActorScale3D());
 	if (Target.ContainsNaN())
 	{
 		Error = FText::FromString(TEXT("MovePlayer destination transform is invalid."));
 		return false;
 	}
+	return true;
+}
+
+bool UTerEventTransitionReceiverComponent::GetDestinationViewLocation(const FTerEventRole& Role, FVector& Location, FText& Error) const
+{
+	FTransform Target;
+	if (!ResolveMoveTarget(Role, Target, Error))
+	{
+		return false;
+	}
+	FRotator Rotation;
+	Player->GetPlayerViewPoint(Location, Rotation);
+	Location += Target.GetLocation() - OriginalTransform.GetLocation();
+	if (Location.ContainsNaN())
+	{
+		Error = FText::FromString(TEXT("Projected destination camera position is invalid."));
+		return false;
+	}
+	return true;
+}
+
+bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role, FText& Error)
+{
+	FTransform Target;
+	if (!ResolveMoveTarget(Role, Target, Error))
+	{
+		return false;
+	}
+	const FGuid Id = ActiveRequest.RequestId;
 	if (ActiveRequest.ActionTag == TerEventTags::Action_TransitionArea)
 	{
-		if (UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>())
-		{
-			LockOn->EndLockOn();
-			if (!IsCurrent(Id) || !Player.IsValid() || !Pawn.IsValid())
-			{
-				return false;
-			}
-		}
-
 		PresenterTranslation = Target.GetLocation() - OriginalTransform.GetLocation();
 		// Area transitions preserve the current world-facing direction, velocity and camera view.
 		PlayerSpatialTransition = FTransform(FQuat::Identity, PresenterTranslation);

@@ -9,6 +9,7 @@
 class ULevelStreaming;
 class AActor;
 class UDataLayerAsset;
+class APlayerController;
 struct FTerWorldResetMessage;
 struct FStreamableHandle;
 
@@ -66,6 +67,8 @@ struct FTerWorldStreamingRequest
 	bool bCommit = false;
 	bool bResolved = false;
 	bool bNotify = true;
+	bool bUsesVolumes = false;
+	FGuid VolumeTransitionId;
 	TSharedPtr<FStreamableHandle> AssetLoad;
 };
 
@@ -95,10 +98,42 @@ public:
 	bool HasRestorationFailed() const;
 	bool IsSettled() const;
 	bool ValidateTransitionHost(UObject* RequestOwner, const UTerWorldStreamingDefinition* Definition, FText& Error) const;
+	bool SetTransitionDestination(UObject* Owner, APlayerController* ViewPlayer, const FVector& ViewLocation, FText& Error);
+	/** False with an empty error means activation must wait for the refreshed destination. */
+	bool RefreshTransitionVolumes(FGuid RequestId, const FVector& ViewLocation, FText& Error);
 	FTerWorldStreamingFinished OnRequestFinished;
 	FTerWorldRestorationFinished OnRestorationFinished;
 
 private:
+	struct FVolumeState
+	{
+		TWeakObjectPtr<ULevelStreaming> Level;
+		bool bSourceInside = false;
+		bool bSourceLoaded = false;
+		bool bSourceVisible = false;
+		bool bInitialVisible = false;
+		bool bPreloadVisible = false;
+		bool bAffectsLoading = false;
+		bool bDestinationInside = false;
+		bool bDestinationVisible = false;
+		bool bDestinationBlocking = false;
+		bool bOriginalBlocking = false;
+		bool bOriginalBlockOnUnload = false;
+		bool bLastBlocking = false;
+		bool bTouched = false;
+		bool bApplied = false;
+		bool bLoaded = false;
+		bool bVisible = false;
+	};
+
+	void CaptureVolumeStates();
+	void ApplyVolumeTargets();
+	void RestoreVolumeTargets();
+	void EndVolumeControl(bool bResume);
+	void CheckVolumeResume();
+	bool AreVolumesReady(FText& Error) const;
+	bool ValidateVolumeHost(FText& Error) const;
+	void UpdateVolumeTargets();
 	FGuid StartRequest(UObject* Owner, FGuid FlowId, UTerWorldStreamingDefinition* Definition, bool bActivation);
 	bool ResolveTargets(FTerWorldStreamingRequest& Request, FText& Error);
 	bool RegisterLevel(const TSoftObjectPtr<UWorld>& Target, bool bHiding, FName& Key, FText& Error);
@@ -127,6 +162,17 @@ private:
 	
 	TSet<FSoftObjectPath> RestorationDefinitions;
 	TMap<FName, TPair<bool, bool>> InitialLevels;
+	TMap<FName, FVolumeState> VolumeStates;
+	TMap<TWeakObjectPtr<ULevelStreaming>, TPair<bool, bool>> VolumeResumeStates;
+	TWeakObjectPtr<APlayerController> VolumePlayer;
+	FVector DestinationViewLocation = FVector::ZeroVector;
+	int32 PreviousVolumeUpdateDelay = 0;
+	bool bVolumeUpdatesSuspended = false;
+	bool bVolumeDestinationSet = false;
+	bool bVolumeActivation = false;
+	bool bVolumeCommit = false;
+	bool bVolumesCommitted = false;
+	bool bVolumeRestoring = false;
 	TWeakObjectPtr<UObject> TransitionOwner;
 	FGuid TransitionId;
 	FGuid RestorationId;

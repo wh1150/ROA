@@ -8,10 +8,14 @@
 #include "Engine/LevelStreaming.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingAlwaysLoaded.h"
+#include "Engine/LevelStreamingVolume.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameModes/TerGameMode.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformTime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TerLogChannels.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
 #include "World/Reset/TerWorldResetTags.h"
@@ -23,6 +27,88 @@
 namespace TerWorldStreamingSubsystemPrivate
 {
 	constexpr double SettlementTimeoutSeconds = 60.0;
+
+	struct FVolumeSettings
+	{
+		bool bInside = false;
+		bool bAffectsLoading = false;
+		bool bChangeVisibility = false;
+		bool bVisible = false;
+		bool bBlocking = false;
+	};
+
+	void GetViewLocations(UWorld* World, APlayerController* OverridePlayer, const FVector* OverrideLocation, TArray<FVector>& Locations)
+	{
+		if (World->GetWorldSettings()->bUseClientSideLevelStreamingVolumes != (World->GetNetMode() == NM_Client))
+		{
+			return;
+		}
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			APlayerController* Player = It->Get();
+			if (It->GetResidence() == EResidence::Remote || !Player || !Player->bIsUsingStreamingVolumes)
+			{
+				continue;
+			}
+			FVector Location;
+			FRotator Rotation;
+			Player->GetPlayerViewPoint(Location, Rotation);
+			if (Player == OverridePlayer && OverrideLocation)
+			{
+				Location = *OverrideLocation;
+			}
+			Locations.Add(Location);
+		}
+	}
+
+	FVolumeSettings EvaluateVolumes(const ULevelStreaming* Level, const TArray<FVector>& Locations, bool bLog)
+	{
+		FVolumeSettings Settings;
+		// Match the engine's first eligible volume rule for outside-volume unloading.
+		bool bFoundEligible = false;
+		for (const ALevelStreamingVolume* Volume : Level->EditorStreamingVolumes)
+		{
+			if (!Volume || Volume->bEditorPreVisOnly || Volume->bDisabled)
+			{
+				continue;
+			}
+			if (!bFoundEligible)
+			{
+				Settings.bAffectsLoading = Volume->StreamingUsage != SVB_BlockingOnLoad;
+				bFoundEligible = true;
+			}
+			bool bInside = false;
+			for (const FVector& Location : Locations)
+			{
+				bInside |= Volume->EncompassesPoint(Location);
+			}
+			if (!bInside)
+			{
+				continue;
+			}
+			Settings.bInside = true;
+			Settings.bChangeVisibility |= Volume->StreamingUsage == SVB_LoadingNotVisible
+				|| Volume->StreamingUsage == SVB_LoadingAndVisibility || Volume->StreamingUsage == SVB_VisibilityBlockingOnLoad;
+			Settings.bVisible |= Volume->StreamingUsage == SVB_LoadingAndVisibility || Volume->StreamingUsage == SVB_VisibilityBlockingOnLoad;
+			Settings.bBlocking |= Volume->StreamingUsage == SVB_BlockingOnLoad || Volume->StreamingUsage == SVB_VisibilityBlockingOnLoad;
+			if (bLog)
+			{
+				UE_LOG(LogTer, Log, TEXT("Transition volume preload: level=%s volume=%s usage=%d"),
+					*Level->GetWorldAssetPackageName(), *Volume->GetName(), static_cast<int32>(Volume->StreamingUsage));
+			}
+		}
+		return Settings;
+	}
+
+	bool IsLevelReady(const ULevelStreaming* Level, bool bLoaded, bool bVisible, FText& Error)
+	{
+		if (!Level || (bLoaded && Level->GetLevelStreamingState() == ELevelStreamingState::FailedToLoad))
+		{
+			Error = FText::FromString(FString::Printf(TEXT("Volume/level streaming target is missing or failed to load: %s"), *GetNameSafe(Level)));
+			return false;
+		}
+		return Level->IsLevelLoaded() == bLoaded && Level->IsLevelVisible() == bVisible && !Level->IsStreamingStatePending();
+	}
 }
 
 bool UTerWorldStreamingSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
@@ -57,6 +143,7 @@ void UTerWorldStreamingSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void UTerWorldStreamingSubsystem::Deinitialize()
 {
 	bEnding = true;
+	EndVolumeControl(false);
 	ResetListener.Unregister();
 	GetWorld()->GetTimerManager().ClearTimer(PollTimer);
 	for (TPair<FGuid, FTerWorldStreamingRequest>& Pair : Requests)
@@ -83,12 +170,18 @@ void UTerWorldStreamingSubsystem::Deinitialize()
 
 bool UTerWorldStreamingSubsystem::TryAcquireTransition(UObject* Owner, FGuid RequestId)
 {
-	if (!IsValid(Owner) || !RequestId.IsValid() || bRestoring || bRestorationFailed || IsTransitionHeld())
+	if (!IsValid(Owner) || Owner->GetWorld() != GetWorld() || !RequestId.IsValid()
+		|| bEnding || bRestoring || bRestorationFailed || IsTransitionHeld())
 	{
 		return false;
 	}
 	TransitionOwner = Owner;
 	TransitionId = RequestId;
+	PreviousVolumeUpdateDelay = GetWorld()->StreamingVolumeUpdateDelay;
+	GetWorld()->DelayStreamingVolumeUpdates(INDEX_NONE);
+	bVolumeUpdatesSuspended = true;
+	CaptureVolumeStates();
+	Wake();
 	return true;
 }
 
@@ -98,12 +191,304 @@ void UTerWorldStreamingSubsystem::ReleaseTransition(UObject* Owner, FGuid Reques
 	{
 		TransitionOwner.Reset();
 		TransitionId.Invalidate();
+		EndVolumeControl(true);
 	}
 }
 
 bool UTerWorldStreamingSubsystem::IsTransitionHeld() const
 {
-	return TransitionOwner.IsValid();
+	return TransitionId.IsValid();
+}
+
+void UTerWorldStreamingSubsystem::CaptureVolumeStates()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerStreaming_CaptureVolumeStates);
+	VolumeResumeStates.Reset();
+	TArray<FVector> Locations;
+	TerWorldStreamingSubsystemPrivate::GetViewLocations(GetWorld(), nullptr, nullptr, Locations);
+	if (Locations.IsEmpty())
+	{
+		return;
+	}
+	for (ULevelStreaming* Level : GetWorld()->GetStreamingLevels())
+	{
+		if (!Level || Level->EditorStreamingVolumes.IsEmpty())
+		{
+			continue;
+		}
+		const auto Settings = TerWorldStreamingSubsystemPrivate::EvaluateVolumes(Level, Locations, false);
+		FVolumeState State;
+		State.Level = Level;
+		State.bSourceInside = Settings.bInside;
+		State.bAffectsLoading = Settings.bAffectsLoading;
+		State.bSourceLoaded = Level->ShouldBeLoaded();
+		State.bSourceVisible = Level->GetShouldBeVisibleFlag();
+		State.bInitialVisible = State.bSourceVisible;
+		State.bPreloadVisible = State.bInitialVisible && (Settings.bInside || Level->IsLevelLoaded());
+		if (Settings.bInside)
+		{
+			State.bSourceLoaded = true;
+			if (Settings.bChangeVisibility)
+			{
+				State.bSourceVisible = Settings.bVisible;
+			}
+		}
+		else if (Settings.bAffectsLoading)
+		{
+			State.bSourceLoaded = false;
+			State.bSourceVisible = false;
+		}
+		State.bOriginalBlocking = Level->bShouldBlockOnLoad;
+		State.bOriginalBlockOnUnload = Level->bShouldBlockOnUnload;
+		State.bLoaded = Level->ShouldBeLoaded();
+		State.bVisible = Level->GetShouldBeVisibleFlag();
+		VolumeStates.Add(FName(*UWorld::RemovePIEPrefix(Level->GetWorldAssetPackageName())), State);
+	}
+}
+
+bool UTerWorldStreamingSubsystem::SetTransitionDestination(
+	UObject* Owner, APlayerController* ViewPlayer, const FVector& ViewLocation, FText& Error)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerStreaming_ResolveDestinationVolumes);
+	if (!bVolumeUpdatesSuspended || TransitionOwner != Owner || !IsValid(ViewPlayer)
+		|| ViewPlayer->GetWorld() != GetWorld() || ViewLocation.ContainsNaN()
+		|| GetWorld()->StreamingVolumeUpdateDelay != INDEX_NONE || bVolumeRestoring)
+	{
+		Error = FText::FromString(TEXT("Destination volume lookup requires a valid viewpoint and the current suspended transition."));
+		return false;
+	}
+	VolumePlayer = ViewPlayer;
+	DestinationViewLocation = ViewLocation;
+	bVolumeDestinationSet = true;
+	TArray<FVector> Locations;
+	TerWorldStreamingSubsystemPrivate::GetViewLocations(GetWorld(), ViewPlayer, &ViewLocation, Locations);
+	for (TPair<FName, FVolumeState>& Pair : VolumeStates)
+	{
+		FVolumeState& State = Pair.Value;
+		ULevelStreaming* Level = State.Level.Get();
+		if (!Level)
+		{
+			Error = FText::FromString(TEXT("A transition streaming volume level left the world."));
+			RestoreVolumeTargets();
+			return false;
+		}
+		const auto Settings = TerWorldStreamingSubsystemPrivate::EvaluateVolumes(Level, Locations, !State.bDestinationInside);
+		State.bDestinationInside = Settings.bInside;
+		State.bDestinationVisible = Settings.bChangeVisibility ? Settings.bVisible : State.bInitialVisible;
+		State.bDestinationBlocking = Settings.bBlocking;
+		State.bTouched |= Settings.bInside;
+	}
+	UpdateVolumeTargets();
+	if (!ValidateVolumeHost(Error))
+	{
+		RestoreVolumeTargets();
+		return false;
+	}
+	return true;
+}
+
+bool UTerWorldStreamingSubsystem::ValidateVolumeHost(FText& Error) const
+{
+	const UActorComponent* Component = Cast<UActorComponent>(TransitionOwner.Get());
+	const AActor* Host = Component ? Component->GetOwner() : Cast<AActor>(TransitionOwner.Get());
+	for (const TPair<FName, FVolumeState>& Pair : VolumeStates)
+	{
+		const FVolumeState& State = Pair.Value;
+		const ULevelStreaming* Level = State.Level.Get();
+		const bool bWillHide = (State.bSourceInside && !State.bDestinationInside && State.bAffectsLoading)
+			|| (State.bDestinationInside && !State.bDestinationVisible) || (State.bTouched && !State.bVisible);
+		if (Host && Level && bWillHide && Host->GetLevel() == Level->GetLoadedLevel())
+		{
+			Error = FText::FromString(FString::Printf(TEXT("Transition host cannot be hidden/unloaded by automatic volume control: %s"), *Pair.Key.ToString()));
+			return false;
+		}
+	}
+	return true;
+}
+
+void UTerWorldStreamingSubsystem::UpdateVolumeTargets()
+{
+	for (TPair<FName, FVolumeState>& Pair : VolumeStates)
+	{
+		FVolumeState& State = Pair.Value;
+		if (!bVolumeRestoring && State.bDestinationInside)
+		{
+			State.bLoaded = true;
+			// Shared, already visible levels must remain visible while covering the departure region.
+			State.bVisible = bVolumeActivation ? State.bDestinationVisible : State.bPreloadVisible;
+		}
+		else if (!bVolumeRestoring && bVolumeCommit && State.bSourceInside && State.bAffectsLoading)
+		{
+			State.bTouched = true;
+			State.bLoaded = false;
+			State.bVisible = false;
+		}
+		else if (State.bTouched)
+		{
+			State.bLoaded = State.bSourceLoaded;
+			State.bVisible = State.bSourceVisible;
+		}
+	}
+}
+
+void UTerWorldStreamingSubsystem::ApplyVolumeTargets()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerStreaming_ApplyVolumeTargets);
+	for (TPair<FName, FVolumeState>& Pair : VolumeStates)
+	{
+		FVolumeState& State = Pair.Value;
+		ULevelStreaming* Level = State.Level.Get();
+		if (!State.bTouched || !Level)
+		{
+			continue;
+		}
+		// Preload/activation are asynchronous. Restore the volume blocking policy only after loading.
+		State.bLastBlocking = bVolumesCommitted && State.bDestinationInside && State.bDestinationBlocking;
+		Level->bShouldBlockOnLoad = State.bLastBlocking;
+		Level->bShouldBlockOnUnload = false;
+		State.bApplied = true;
+		Level->SetShouldBeVisible(State.bVisible);
+		Level->SetShouldBeLoaded(State.bLoaded);
+	}
+}
+
+bool UTerWorldStreamingSubsystem::AreVolumesReady(FText& Error) const
+{
+	bool bReady = true;
+	for (const TPair<FName, FVolumeState>& Pair : VolumeStates)
+	{
+		const FVolumeState& State = Pair.Value;
+		if (State.bTouched)
+		{
+			bReady &= TerWorldStreamingSubsystemPrivate::IsLevelReady(State.Level.Get(), State.bLoaded, State.bVisible, Error);
+		}
+	}
+	return bReady;
+}
+
+bool UTerWorldStreamingSubsystem::RefreshTransitionVolumes(FGuid RequestId, const FVector& ViewLocation, FText& Error)
+{
+	FTerWorldStreamingRequest* Request = Requests.Find(RequestId);
+	if (!Request || !Request->bActivation || Request->Status != ETerWorldStreamingStatus::Ready)
+	{
+		Error = FText::FromString(TEXT("Volume refresh requires a ready activation request."));
+		return false;
+	}
+	if (!Request->bUsesVolumes)
+	{
+		return true;
+	}
+	if (Request->VolumeTransitionId != TransitionId)
+	{
+		Error = FText::FromString(TEXT("The volume activation belongs to an expired transition."));
+		return false;
+	}
+	if (!SetTransitionDestination(Request->Owner.Get(), VolumePlayer.Get(), ViewLocation, Error))
+	{
+		return false;
+	}
+	ApplyVolumeTargets();
+	if (AreVolumesReady(Error))
+	{
+		return true;
+	}
+	if (Error.IsEmpty())
+	{
+		Request->Status = ETerWorldStreamingStatus::Pending;
+		Request->bNotify = false;
+		Request->EarliestFrame = GFrameCounter + 2;
+		// Keep the original activation deadline even when a moving camera discovers another volume.
+		Wake();
+	}
+	return false;
+}
+
+void UTerWorldStreamingSubsystem::RestoreVolumeTargets()
+{
+	if (!bVolumeUpdatesSuspended || bRestoring)
+	{
+		return;
+	}
+	bVolumeRestoring = true;
+	bVolumeCommit = false;
+	UpdateVolumeTargets();
+	ApplyVolumeTargets();
+}
+
+void UTerWorldStreamingSubsystem::EndVolumeControl(bool bResume)
+{
+	if (!bVolumeUpdatesSuspended)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	for (const TPair<FName, FVolumeState>& Pair : VolumeStates)
+	{
+		const FVolumeState& State = Pair.Value;
+		if (ULevelStreaming* Level = State.Level.Get())
+		{
+			if (State.bApplied && Level->bShouldBlockOnLoad == State.bLastBlocking)
+			{
+				Level->bShouldBlockOnLoad = State.bOriginalBlocking;
+			}
+			if (State.bApplied && !Level->bShouldBlockOnUnload)
+			{
+				Level->bShouldBlockOnUnload = State.bOriginalBlockOnUnload;
+			}
+			if (bResume && bVolumeDestinationSet)
+			{
+				VolumeResumeStates.Add(Level, TPair<bool, bool>(Level->ShouldBeLoaded(), Level->GetShouldBeVisibleFlag()));
+			}
+		}
+	}
+	if (World->StreamingVolumeUpdateDelay == INDEX_NONE)
+	{
+		World->DelayStreamingVolumeUpdates(PreviousVolumeUpdateDelay);
+	}
+	else
+	{
+		UE_LOG(LogTer, Warning, TEXT("Streaming volume delay was changed externally; preserving %d instead of restoring %d."),
+			World->StreamingVolumeUpdateDelay, PreviousVolumeUpdateDelay);
+	}
+	VolumeStates.Reset();
+	VolumePlayer.Reset();
+	bVolumeUpdatesSuspended = false;
+	bVolumeDestinationSet = false;
+	bVolumeActivation = false;
+	bVolumeCommit = false;
+	bVolumesCommitted = false;
+	bVolumeRestoring = false;
+	if (bResume && !World->bIsTearingDown)
+	{
+		CheckVolumeResume();
+		Wake();
+	}
+	else
+	{
+		VolumeResumeStates.Reset();
+	}
+}
+
+void UTerWorldStreamingSubsystem::CheckVolumeResume()
+{
+	if (VolumeResumeStates.IsEmpty() || GetWorld()->StreamingVolumeUpdateDelay != 0 || bVolumeUpdatesSuspended)
+	{
+		return;
+	}
+	// Take the diagnostic snapshot out of subsystem state before engine callbacks can reenter us.
+	TMap<TWeakObjectPtr<ULevelStreaming>, TPair<bool, bool>> PreviousStates = MoveTemp(VolumeResumeStates);
+	GetWorld()->ProcessLevelStreamingVolumes();
+	for (const auto& Pair : PreviousStates)
+	{
+		if (const ULevelStreaming* Level = Pair.Key.Get())
+		{
+			if (Pair.Value.Key != Level->ShouldBeLoaded() || Pair.Value.Value != Level->GetShouldBeVisibleFlag())
+			{
+				UE_LOG(LogTer, Warning, TEXT("Volume resume changed level=%s loaded=%d->%d visible=%d->%d (live viewpoint/volume settings may have changed)."),
+					*Level->GetWorldAssetPackageName(), Pair.Value.Key, Level->ShouldBeLoaded(), Pair.Value.Value, Level->GetShouldBeVisibleFlag());
+			}
+		}
+	}
 }
 
 bool UTerWorldStreamingSubsystem::IsRestoring() const
@@ -139,6 +524,8 @@ FGuid UTerWorldStreamingSubsystem::StartRequest(UObject* Owner, FGuid FlowId, UT
 	Request.FlowId = FlowId;
 	Request.Definition = Definition;
 	Request.bActivation = bActivation;
+	Request.bUsesVolumes = Owner == TransitionOwner && bVolumeDestinationSet;
+	Request.VolumeTransitionId = TransitionId;
 	if (!IsValid(Owner) || Owner->GetWorld() != GetWorld() || !FlowId.IsValid() || !IsValid(Definition)
 		|| GetWorld()->GetNetMode() == NM_Client || bEnding || bRestoring || bRestorationFailed
 		|| (bActivation && TransitionOwner != Owner)
@@ -150,6 +537,11 @@ FGuid UTerWorldStreamingSubsystem::StartRequest(UObject* Owner, FGuid FlowId, UT
 		return Id;
 	}
 	Request.Deadline = FPlatformTime::Seconds() + Definition->LoadTimeout;
+	if (Request.bUsesVolumes && bActivation)
+	{
+		bVolumeActivation = true;
+		UpdateVolumeTargets();
+	}
 	TArray<FSoftObjectPath> Paths;
 	for (const TSoftObjectPtr<UDataLayerAsset>& Layer : Definition->ShowDataLayers)
 	{
@@ -366,6 +758,7 @@ void UTerWorldStreamingSubsystem::GetDesiredState(FName Key, bool& bLoaded, bool
 
 void UTerWorldStreamingSubsystem::ApplyTargets()
 {
+	ApplyVolumeTargets();
 	for (TPair<FName, FTerWorldStreamingState>& Pair : States)
 	{
 		bool bLoaded;
@@ -403,12 +796,7 @@ bool UTerWorldStreamingSubsystem::IsTargetReady(FName Key, bool bLoaded, bool bV
 	const FTerWorldStreamingState& State = States.FindChecked(Key);
 	if (ULevelStreaming* Level = State.Level.Get())
 	{
-		if (bLoaded && Level->GetLevelStreamingState() == ELevelStreamingState::FailedToLoad)
-		{
-			Error = FText::FromString(FString::Printf(TEXT("Level failed to load: %s"), *Key.ToString()));
-			return false;
-		}
-		return Level->IsLevelLoaded() == bLoaded && Level->IsLevelVisible() == bVisible && !Level->IsStreamingStatePending();
+		return TerWorldStreamingSubsystemPrivate::IsLevelReady(Level, bLoaded, bVisible, Error);
 	}
 	UDataLayerManager* Manager = GetWorld()->GetDataLayerManager();
 	const UDataLayerInstance* Layer = Manager ? Manager->GetDataLayerInstanceFromAsset(State.DataLayer) : nullptr;
@@ -431,6 +819,11 @@ bool UTerWorldStreamingSubsystem::IsTargetReady(FName Key, bool bLoaded, bool bV
 
 bool UTerWorldStreamingSubsystem::IsSettled() const
 {
+	FText VolumeError;
+	if (!AreVolumesReady(VolumeError))
+	{
+		return false;
+	}
 	if (bRestoring && GFrameCounter < RestorationEarliestFrame)
 	{
 		return false;
@@ -473,6 +866,34 @@ bool UTerWorldStreamingSubsystem::CommitTransition(FGuid RequestId)
 	{
 		return false;
 	}
+	if (Request->bUsesVolumes)
+	{
+		if (Request->VolumeTransitionId != TransitionId)
+		{
+			return false;
+		}
+		// The receiver has already moved and updated the camera cache in this frame.
+		if (VolumePlayer.IsValid())
+		{
+			FRotator Rotation;
+			VolumePlayer->GetPlayerViewPoint(DestinationViewLocation, Rotation);
+		}
+		FText Error;
+		if (!SetTransitionDestination(TransitionOwner.Get(), VolumePlayer.Get(), DestinationViewLocation, Error)
+			|| !AreVolumesReady(Error))
+		{
+			return false;
+		}
+		bVolumeCommit = true;
+		UpdateVolumeTargets();
+		for (const TPair<FName, FVolumeState>& Pair : VolumeStates)
+		{
+			if (Pair.Value.bTouched && !Pair.Value.bLoaded && Pair.Value.bSourceInside)
+			{
+				UE_LOG(LogTer, Log, TEXT("Transition volume commit unload: %s"), *Pair.Key.ToString());
+			}
+		}
+	}
 	Request->bCommit = true;
 	Request->EarliestFrame = GFrameCounter + 2;
 	Request->Status = ETerWorldStreamingStatus::Pending;
@@ -496,6 +917,10 @@ void UTerWorldStreamingSubsystem::FailRequest(FGuid RequestId, const FText& Erro
 		Request->AssetLoad->CancelHandle();
 	}
 	Request->bNotify = true;
+	if (Request->bUsesVolumes && Request->VolumeTransitionId == TransitionId && !bVolumesCommitted)
+	{
+		RestoreVolumeTargets();
+	}
 	DestroySource(Request->Source);
 	Request->Source = nullptr;
 	UE_LOG(LogTer, Warning, TEXT("World streaming %s: %s"), *RequestId.ToString(), *Error.ToString());
@@ -557,6 +982,10 @@ void UTerWorldStreamingSubsystem::CancelRequest(FGuid RequestId)
 	FTerWorldStreamingRequest Request;
 	if (Requests.RemoveAndCopyValue(RequestId, Request))
 	{
+		if (Request.bUsesVolumes && Request.VolumeTransitionId == TransitionId && !bVolumesCommitted)
+		{
+			RestoreVolumeTargets();
+		}
 		if (Request.AssetLoad)
 		{
 			Request.AssetLoad->CancelHandle();
@@ -598,6 +1027,8 @@ void UTerWorldStreamingSubsystem::HandleReset(FGameplayTag Channel, const FTerWo
 	}
 	TransitionOwner.Reset();
 	TransitionId.Invalidate();
+	// Volume levels have no authored reset baseline: return them to the engine at its live viewpoint.
+	EndVolumeControl(true);
 	DestroySource(ActiveAreaSource);
 	ActiveAreaSource = nullptr;
 	for (AActor* Actor : RestorationSources)
@@ -636,6 +1067,27 @@ void UTerWorldStreamingSubsystem::Poll()
 	if (bEnding || GetWorld()->bIsTearingDown)
 	{
 		return;
+	}
+	CheckVolumeResume();
+	if (bVolumeUpdatesSuspended && GetWorld()->StreamingVolumeUpdateDelay != INDEX_NONE)
+	{
+		TArray<FGuid> InterruptedIds;
+		Requests.GetKeys(InterruptedIds);
+		for (FGuid Id : InterruptedIds)
+		{
+			const FTerWorldStreamingRequest* Request = Requests.Find(Id);
+			if (Request && Request->bUsesVolumes && Request->VolumeTransitionId == TransitionId
+				&& (Request->Status == ETerWorldStreamingStatus::Pending || Request->Status == ETerWorldStreamingStatus::Ready))
+			{
+				FailRequest(Id, FText::FromString(TEXT("Streaming volume suspension was changed externally.")));
+			}
+		}
+		EndVolumeControl(true);
+	}
+	if (TransitionId.IsValid() && !TransitionOwner.IsValid())
+	{
+		TransitionId.Invalidate();
+		EndVolumeControl(true);
 	}
 	TArray<FGuid> Ids;
 	Requests.GetKeys(Ids);
@@ -694,6 +1146,10 @@ void UTerWorldStreamingSubsystem::Poll()
 			const UWorldPartitionStreamingSourceComponent* Source = Request.Source->FindComponentByClass<UWorldPartitionStreamingSourceComponent>();
 			bReady &= Source && Source->IsStreamingCompleted();
 		}
+		if (Request.bUsesVolumes)
+		{
+			bReady &= AreVolumesReady(Error);
+		}
 		if (!Error.IsEmpty())
 		{
 			FailRequest(Id, Error);
@@ -705,6 +1161,7 @@ void UTerWorldStreamingSubsystem::Poll()
 			Wake();
 			if (Request.bCommit)
 			{
+				bVolumesCommitted |= Request.bUsesVolumes;
 				for (FName Key : Request.Show)
 				{
 					States[Key].bLoaded = true;
@@ -753,7 +1210,8 @@ void UTerWorldStreamingSubsystem::Poll()
 			OnRequestFinished.Broadcast(Id, Status);
 		}
 	}
-	bool bPending = bRestoring;
+	bool bPending = bRestoring || TransitionId.IsValid()
+		|| (!VolumeResumeStates.IsEmpty() && GetWorld()->StreamingVolumeUpdateDelay != INDEX_NONE);
 	for (const TPair<FGuid, FTerWorldStreamingRequest>& Pair : Requests)
 	{
 		bPending |= Pair.Value.Status == ETerWorldStreamingStatus::Pending || Pair.Value.bNotify;

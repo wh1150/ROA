@@ -14,22 +14,35 @@
 
 1. 호스트 BP에 **Event Transition Receiver**를 하나 추가한다. 기존 Event Receiver/Cinematic Receiver도 유지한다. `ATerEventHostActor`는 새 컴포넌트를 기본 포함한다. 중복은 금지하며 필요한 Script에 컴포넌트가 없으면 검증 오류다.
 2. `TerEventTransitionDefinition` Data Asset을 만든다. Mode와 표시/숨김 대상을 지정한다. `RevealDelay`는 교체·이동 커밋 성공 뒤 공개 전 대기 시간(초)이며 기본 1.0, 최소 0이다. 0이면 즉시 공개하며 PresenterClass가 비어 있거나 이동 목표가 없어도 동일하게 적용한다. 기존 에셋은 새 기본값 1.0을 받으므로 전환마다 조절한다. 시네마틱 preload만 필요하면 `TerWorldStreamingDefinition`도 쓸 수 있다.
-3. Sublevel 모드는 퍼시스턴트에 등록된 Blueprint streaming 레벨을 사용한다. ShowLevels/HideLevels를 지정하고 초기 로드·표시 상태를 저작한다. 훈련 공간은 원래 맵과 겹치지 않는 위치에 둔다.
+3. Sublevel 모드는 퍼시스턴트에 등록된 Blueprint streaming 레벨을 사용한다. **스트리밍 볼륨으로 관리하는 지역 간 이동은 ShowLevels/HideLevels를 비워도 된다.** 이동 목표 역할에서 도착 카메라 위치를 계산해 연결된 볼륨 레벨을 자동 준비한다. 두 목록은 볼륨으로 관리하지 않는 레벨의 표시/숨김이나 이동 없는 공간 교체에 사용한다. 초기 로드·표시 상태를 저작하고, 훈련 공간은 원래 맵과 겹치지 않는 위치에 둔다.
 4. WP 모드는 Runtime Data Layer의 ShowDataLayers/HideDataLayers, **StreamingLocation(전환 목적지)**, **RestorationLocation(복구할 원래 영역)**, 두 영역을 덮을 StreamingRadius를 지정한다. 복구 영역의 필요한 기본 Data Layer는 초기 활성 상태로 저작한다.
 5. 기존 패턴을 쓰면 `BP_TerAreaTransitionPresenter` 또는 패턴 자식을 PresenterClass에 지정한다. 새 연출을 직접 만들면 `TerAreaTransitionPresenter` 기반 BP에서 아래 단계 이벤트를 구현한다. PresenterClass는 soft class 참조다.
 6. 이동 목표 역할은 하나의 유효한 액터에 바인딩한다. 항상 유지되는 TargetPoint를 사용하면 목적지 스트리밍 전에도 연결하기 쉽다. `TransitionArea`에서는 **연출 기준점이 옮겨 갈 지면 위치**이며, TargetPoint를 지면에 붙여 둔다. 두 이동 Action 모두 목표 Z에 플레이어 캡슐 반 높이를 한 번 더해 목표 캡슐 중심을 계산한다. 기준점은 연출 생성 때 Pawn의 캡슐 중심이다. **TransitionArea의 목표 회전은 무시하며, 단독 MovePlayer의 목표는 yaw만 회전(pitch·roll 0)**하도록 저작한다. 이동 시점 Pawn의 기준점 대비 상대 위치·높이를 유지하므로 점프 정점이나 당시 발 위치에 맞춰 목표를 옮기지 않는다. 기존 TargetPoint가 캡슐 중심 높이라면 지면 높이로 내린다.
-7. Dialogue에서 `PlayCinematic(Wait+AllowSkip) → TransitionArea(Wait) → 다음 동작`을 저작한다. 앞 PlayCinematic의 **LoadingTargets**에 같은 전환 정의를 지정하면 공간을 미리 로드한다. TransitionArea의 Definition과 선택 MoveTargetRole을 지정한다.
+7. Dialogue에서 `PlayCinematic(Wait+AllowSkip) → TransitionArea(Wait) → 다음 동작`을 저작한다. 앞 PlayCinematic의 **LoadingTargets**에 같은 전환 정의를 지정하면 명시적 대상을 미리 로드한다. 이 시네마틱 경로에는 이동 목표가 없으므로 볼륨 자동 프리로드는 하지 않는다. TransitionArea의 Definition과 선택 MoveTargetRole을 지정한다.
 8. 실제 순서를 기다려야 하는 노드의 Action timeout은 시네마틱 길이/로드/공개 전 대기/단계 보고/카메라 복귀를 합친 시간보다 충분히 길게 둔다. Runner timeout에는 비동기 준비도 포함된다.
 
 HideLevels는 기본적으로 숨김+resident 유지다. `bUnloadHiddenTargets`를 켜면 교체 확정 때 숨길 대상을 언로드한다. 취소·리셋은 다른 유효 요청이나 확정 상태가 필요로 하지 않는 초기 미로드 공간을 비동기로 언로드한다.
 
 ## 유지 배치 제약
 
-- 시작 필수 지형과 AlwaysLoaded 레벨은 숨기지 못한다. 스트리밍 볼륨이 제어하는 레벨도 이 서비스와 동시 제어하지 않는다. 기존 시작 로딩 목록은 변경하지 않는다.
+- 시작 필수 지형과 AlwaysLoaded 레벨은 명시적 Hide 대상으로 지정하지 못한다. 스트리밍 볼륨이 제어하는 레벨은 ShowLevels/HideLevels 직접 지정을 계속 거부하며 아래 자동 경로로만 잠시 제어한다. 기존 시작 로딩 목록은 변경하지 않는다.
 - **전환을 실행하는 자기 호스트 액터를 HideLevels에 둘 수 없다.** 정의 로드 직후 연출 생성 전에 실패·경고하며, 스트리밍 대상 해석에서도 재확인한다. Receiver 소유 액터의 레벨 패키지를 PIE 접두사 제거 후 HideLevels와 비교한다.
 - 휴식처·스포너·다른 호스트는 Hide/Show 어느 쪽에도 둘 수 있다. 숨김 때 EndPlay·등록 해제가 발생하고 재표시 때 다시 등록된다. 스포너는 기존 적·AI를 정리하고, 재표시 때 처치·완료 기록을 확인한 뒤 자동 스포너만 한 번 재소환한다. 이벤트 대기 스포너는 새 Spawn 요청이 필요하다. WorldProgress 등록 해제는 전역 진행 기록을 지우지 않는다. 실제 맵 inventory/PIE 검증은 별도다.
 - WP 전환 호스트는 streamed cell/Data Layer 밖의 persistent 액터여야 한다. WP의 참여 액터 Data Layer 배치는 저작자가 별도로 확인해야 한다. 이동 목표도 전환·복구 과정에서 유효해야 한다.
 - 저장된 휴식처가 기본 복구 대상 밖의 언로드된 영역에 있는 기존 문제는 해결하지 않는다. 해당 레지스트리/세이브 연계는 후속 범위다.
+
+## 도착 스트리밍 볼륨 자동 준비 (R5-fix8)
+
+- Receiver는 Cover 완료 후 `BeginActivation`에서 이동 역할의 목표 지면+캡슐 반 높이와 연출 생성 기준점의 변위를 현재 `GetPlayerViewPoint`에 더한다. Pawn 중심 대신 이 도착 카메라 지점으로 볼륨을 판정한다. 목표 역할은 이때 해석 가능해야 하므로 persistent TargetPoint를 권장한다. 아직 언로드된 레벨 안의 목표 액터를 자동으로 찾아내지는 않는다.
+- StreamingSubsystem은 `TryAcquireTransition`에서 월드의 기존 `StreamingVolumeUpdateDelay`를 보관하고 `INDEX_NONE`으로 볼륨 판정만 정지한다. 비동기 레벨 스트리밍 자체는 계속 진행한다. 공개/롤백 정리 후 Receiver `Cleanup → ReleaseTransition`에서 재개하며, 리셋·소유자 소멸·Deinitialize도 같은 해제 경로를 사용한다. 값이 외부에서 다른 값으로 바뀌었으면 덮어쓰지 않는다. 외부의 동일한 `INDEX_NONE` 재설정은 엔진 API로 식별할 수 없다.
+- `VolumeStates`는 기존 명시적 `States`와 분리한 전환 수명의 임시 목록이다. disabled/editor previs 볼륨을 제외하고 `StreamingUsage`를 엔진처럼 합성한다. 다른 유효 PlayerController의 현재 시점도 합쳐 필요한 공통 레벨을 보존하며, 엔진의 client-side volume 설정·controller 사용 여부 조건을 따른다. 네트워크 지원 범위를 확장하지 않는다.
+- 프리로드는 새 도착 레벨을 비표시·비동기로 로드한다. 이미 표시 중인 공통/상주 레벨은 숨기지 않는다. 활성화는 볼륨 설정에 따른 표시 목표를 적용하고 기존 레벨 준비 판정과 동일한 loaded/visible/pending 조건을 기다린다. Loading/BlockingOnLoad는 기존 표시 플래그를 유지하고, LoadingNotVisible은 비표시, LoadingAndVisibility/VisibilityBlockingOnLoad는 표시한다. 준비 중 blocking load/unload는 끈다.
+- 활성화 Ready 콜백에서는 락온 해제 후 최신 도착 카메라 지점을 재판정한다. 추가 레벨이 있으면 원래 activation 제한 시간 안에서 준비를 더 기다린 뒤 다시 확인한다. 이동 프레임에 미준비 볼륨 레벨의 로드를 시작하며 진행하지 않는다.
+- 이동 뒤 커밋은 출발 볼륨에만 속한 일반 로딩 레벨을 숨기고 언로드한다. 엔진의 볼륨 언로드 cooldown을 기다리지 않고 명시적 비동기 요청을 낸다. BlockingOnLoad 전용 레벨의 바깥 상태는 엔진 규칙대로 유지한다. 자기 호스트가 자동 숨김/언로드 대상이면 이동 전 실패시켜 자기 EndPlay를 방지한다. 커밋 준비 완료 뒤 기존 `RevealDelay`와 공개를 진행한다.
+- 기술 실패/롤백은 건드린 볼륨 레벨을 출발 시점의 볼륨 판정 상태로 복구하고 준비를 기다린다. 사망·수동 취소는 기존 위치 정책을 유지하며 해제 뒤 실제 카메라에서 엔진 판정을 재개한다. 리셋은 볼륨에 초기 `States` 기본값을 적용하지 않고 임시 소유권을 버린다. 재개 첫 판정에서 로드/표시 플래그가 달라지면 `Volume resume changed` 경고를 남긴다. 이전 지연 값이 양수면 지연이 끝난 뒤 검사하고, 기존 값이 `INDEX_NONE`이면 정지를 그대로 유지한다.
+- `LogTer` Log의 `Transition volume preload`는 실제 레벨 패키지·볼륨·usage를, `Transition volume commit unload`는 내리는 레벨을 기록한다. Insights scope는 `TerStreaming_CaptureVolumeStates`, `TerStreaming_ResolveDestinationVolumes`, `TerStreaming_ApplyVolumeTargets`다. 이동 역할 없는 전환·시네마틱 preload·WorldPartition의 기존 대상 경로에는 볼륨 레벨을 추가하지 않는다.
+
+PIE에서는 `trace.start default`로 이동 프레임의 추가 로드, 공개 전 언로드/GC, 도착 팝인, 사망·리셋·롤백 후 볼륨 동작을 확인한다. Editor Preferences → Level Editor → Play의 **Stream Sub-Levels**도 켜고 비교한다. 에디터에 열린 레벨은 이 설정을 켜도 dirty/강제 blocking이면 PIE 복제가 발생할 수 있다. 이 변경은 PIE 복제 비용을 프리로드로 옮기는 것이며 제거하지 않는다. 전환 중 두 지역이 함께 상주하므로 메모리가 늘고, 실제 개선 수치는 별도 측정이 필요하다.
 
 ## 연출 BP 계약
 

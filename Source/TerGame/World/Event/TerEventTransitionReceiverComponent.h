@@ -53,6 +53,8 @@ private:
 	void BeginRollback(const FText& Error);
 	void PollRollback();
 	bool MovePlayer(const FTerEventRole& Role, FText& Error);
+	bool ResolveMoveTarget(const FTerEventRole& Role, FTransform& Target, FText& Error) const;
+	bool GetDestinationViewLocation(const FTerEventRole& Role, FVector& Location, FText& Error) const;
 	bool ApplyPlayerSpatialTransition(const FTransform& Transform, const FVector& PresenterOffset, FText& Error);
 	bool IsCurrent(FGuid RequestId) const;
 	void Finish(bool bSuccess, FText Error = FText(), bool bAbortPresenter = false);

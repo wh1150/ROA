@@ -421,7 +421,7 @@ void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid Request
 	CancelGroundDithers();
 	if (UsesMapWave())
 	{
-		// Terrain comes back as tiles that the cell front flips to the real surface; moving objects wait for the front (TickMapWave).
+		// Terrain comes back as tiles; static props and moving objects stay hidden until their appearance dither is ready.
 		RestoreHiddenStatic();
 	}
 
@@ -1037,8 +1037,15 @@ void ATerAreaTransitionEffectPresenter::TryHideRoomActor(AActor* Actor, const TA
 		// Preserve the old map-circle exclusion unless the fog adds this actor to the isolation area.
 		return;
 	}
-	// Outside the existing reveal front, use area hiding and restore at reveal start instead of waiting for an unreachable wave.
-	const bool bDissolve = bMoving && bWithinMap;
+	// Destination props must use the same object/terrain classification as the cover wave,
+	// including static walls whose pivot can lie outside the map while their bounds reach into the room.
+	FVector BoundsCenter;
+	FVector BoundsExtent;
+	Actor->GetActorBounds(false, BoundsCenter, BoundsExtent);
+	const double NearEdge = FVector::Dist2D(BoundsCenter, RoomRoot->GetComponentLocation())
+		- FVector2D(BoundsExtent.X, BoundsExtent.Y).Size();
+	const bool bDissolve = UsesMapWave() && !bGround && NearEdge < MapRadius
+		&& IsDissolveObject(Actor, GetTerrainDissolveRadius());
 	if (bDissolve)
 	{
 		MarkActorStencil(Actor, MapExcludeStencil);
@@ -1325,7 +1332,7 @@ void ATerAreaTransitionEffectPresenter::TickMapWave(double Now)
 		return;
 	}
 
-	// Revealing: moving objects come back with the map front and dither in.
+	// Revealing: static props and moving objects come back with the map front and dither in.
 	TArray<AActor*> Appearing;
 	for (int32 Index = HiddenActors.Num() - 1; Index >= 0; --Index)
 	{
@@ -1351,6 +1358,8 @@ void ATerAreaTransitionEffectPresenter::TickMapWave(double Now)
 	}
 	for (AActor* Actor : Appearing)
 	{
+		// Install the masked material before making any meshes visible, including attached children.
+		BeginObjectDither(Actor, true);
 		// Attached children come back with their parent; the parent's dither covers their meshes.
 		TArray<AActor*> Attached;
 		Actor->GetAttachedActors(Attached, true, true);
@@ -1364,7 +1373,6 @@ void ATerAreaTransitionEffectPresenter::TickMapWave(double Now)
 			return false;
 		});
 		Actor->SetActorHiddenInGame(false);
-		BeginObjectDither(Actor, true);
 	}
 }
 
