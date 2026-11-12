@@ -30,13 +30,14 @@
 namespace TerWorldStreamingSubsystemPrivate
 {
 	constexpr double SettlementTimeoutSeconds = 60.0;
+	const FName StreamingGCTag(TEXT("TerTransitionGC"));
 
 	struct FStreamingGCOverride
 	{
 		const TCHAR* Name = nullptr;
 		int32 PreviousValue = 0;
-		uint32 AppliedPriority = 0;
-		bool bChanged = false;
+		uint32 PreviousPriority = 0;
+		bool bTagged = false;
 
 		bool Suspend(const TCHAR* InName)
 		{
@@ -47,31 +48,34 @@ namespace TerWorldStreamingSubsystemPrivate
 				return false;
 			}
 			PreviousValue = Variable->GetInt();
-			AppliedPriority = Variable->GetFlags() & ECVF_SetByMask;
-			bChanged = PreviousValue != 0;
-			if (bChanged)
+			PreviousPriority = Variable->GetFlags() & ECVF_SetByMask;
+			if (PreviousPriority < ECVF_SetByConsole)
 			{
-				Variable->SetWithCurrentPriority(0);
+				// Own a separate history entry even if the original value is already zero.
+				bTagged = true;
+				Variable->Set(0, ECVF_SetByTemp, StreamingGCTag);
 			}
+			UE_LOG(LogTer, Log, TEXT("Streaming GC acquire: %s original=%d priority=0x%08x appliedPriority=0x%08x value=%d tagged=%d"),
+				Name, PreviousValue, PreviousPriority, Variable->GetFlags() & ECVF_SetByMask, Variable->GetInt(), bTagged);
 			return Variable->GetInt() == 0;
 		}
 
 		void Restore()
 		{
 			IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
-			if (bChanged && Variable)
+			const bool bRemoveTag = bTagged;
+			bTagged = false;
+			if (bRemoveTag && Variable)
 			{
-				if (Variable->GetInt() == 0 && (Variable->GetFlags() & ECVF_SetByMask) == AppliedPriority)
-				{
-					Variable->SetWithCurrentPriority(PreviousValue);
-				}
-				else
-				{
-					UE_LOG(LogTer, Warning, TEXT("Streaming GC setting %s changed externally; preserving %d instead of restoring %d."),
-						Name, Variable->GetInt(), PreviousValue);
-				}
+				// Unset only our Temp entry; Console and other tags retain their own history.
+				Variable->Unset(ECVF_SetByTemp, StreamingGCTag);
 			}
-			bChanged = false;
+			if (Variable)
+			{
+				UE_LOG(LogTer, Log, TEXT("Streaming GC release: %s original=%d priority=0x%08x removedPriority=0x%08x restored=%d restoredPriority=0x%08x"),
+					Name, PreviousValue, PreviousPriority, bRemoveTag ? uint32(ECVF_SetByTemp) : 0u,
+					Variable->GetInt(), Variable->GetFlags() & ECVF_SetByMask);
+			}
 		}
 	};
 
@@ -479,6 +483,20 @@ void UTerWorldStreamingSubsystem::ApplyVolumeTargets()
 		Level->bShouldBlockOnLoad = State.bLastBlocking;
 		Level->bShouldBlockOnUnload = false;
 		State.bApplied = true;
+		if (bVolumeCommit && !bVolumeRestoring && State.bSourceInside && !State.bDestinationInside
+			&& State.bAffectsLoading && !State.bVisible)
+		{
+			for (TPair<FGuid, FTerWorldStreamingRequest>& RequestPair : Requests)
+			{
+				FTerWorldStreamingRequest& Request = RequestPair.Value;
+				if (Request.bCommit && Request.bUsesVolumes && Request.VolumeTransitionId == TransitionId
+					&& Request.Status == ETerWorldStreamingStatus::Pending)
+				{
+					Request.bSourceReleaseStarted = true;
+					Request.SourceReleaseLevel = Pair.Key;
+				}
+			}
+		}
 		Level->SetShouldBeVisible(State.bVisible);
 		if (!Level->ShouldBeAlwaysLoaded())
 		{
@@ -1052,6 +1070,7 @@ void UTerWorldStreamingSubsystem::ApplyTargets()
 		{
 			Level->bShouldBlockOnLoad = false;
 			Level->bShouldBlockOnUnload = false;
+			RecordAppliedLevelTarget(Pair.Key, bLoaded, bVisible);
 			Level->SetShouldBeVisible(bVisible);
 			Level->SetShouldBeLoaded(bLoaded);
 		}
@@ -1071,6 +1090,47 @@ void UTerWorldStreamingSubsystem::ApplyTargets()
 			{
 				Manager->SetDataLayerInstanceRuntimeState(Layer, Desired);
 			}
+		}
+	}
+}
+
+void UTerWorldStreamingSubsystem::RecordAppliedLevelTarget(FName Key, bool bLoaded, bool bVisible)
+{
+	for (TPair<FGuid, FTerWorldStreamingRequest>& Pair : Requests)
+	{
+		FTerWorldStreamingRequest& Request = Pair.Value;
+		if (!Request.bActivation || Request.Owner != TransitionOwner
+			|| (Request.Status != ETerWorldStreamingStatus::Pending && Request.Status != ETerWorldStreamingStatus::Ready))
+		{
+			continue;
+		}
+		if (Request.Show.Contains(Key) || (Request.bCommit && Request.Hide.Contains(Key)))
+		{
+			Request.AppliedLevelTargets.Add(Key, TPair<bool, bool>(bLoaded, bVisible));
+			if (Request.bCommit && Request.Hide.Contains(Key) && !bVisible)
+			{
+				Request.bSourceReleaseStarted = true;
+				Request.SourceReleaseLevel = Key;
+			}
+		}
+	}
+}
+
+void UTerWorldStreamingSubsystem::PreserveAppliedTransitionTargets(const FTerWorldStreamingRequest& Request)
+{
+	if (!Request.bSourceReleaseStarted || !bTransitionMovementStarted || bRestoring
+		|| Request.VolumeTransitionId != TransitionId || Request.Owner != TransitionOwner)
+	{
+		return;
+	}
+	// Failed requests stop contributing before the receiver is notified. Keep the applied arrival
+	// and departure goals now so the next poll cannot apply the original source snapshot.
+	for (const TPair<FName, TPair<bool, bool>>& Pair : Request.AppliedLevelTargets)
+	{
+		if (FTerWorldStreamingState* State = States.Find(Pair.Key))
+		{
+			State->bLoaded = Pair.Value.Key;
+			State->bVisible = Pair.Value.Value;
 		}
 	}
 }
@@ -1249,6 +1309,16 @@ FText UTerWorldStreamingSubsystem::DescribeBlockedTargets(const FTerWorldStreami
 	return FText::FromString(Details);
 }
 
+bool UTerWorldStreamingSubsystem::HasTransitionSourceReleaseStarted(FGuid RequestId, FName* OutSourceLevel) const
+{
+	const FTerWorldStreamingRequest* Request = Requests.Find(RequestId);
+	if (OutSourceLevel)
+	{
+		*OutSourceLevel = Request ? Request->SourceReleaseLevel : NAME_None;
+	}
+	return Request && Request->bSourceReleaseStarted;
+}
+
 void UTerWorldStreamingSubsystem::FailRequest(FGuid RequestId, const FText& Error)
 {
 	FTerWorldStreamingRequest* Request = Requests.Find(RequestId);
@@ -1256,6 +1326,7 @@ void UTerWorldStreamingSubsystem::FailRequest(FGuid RequestId, const FText& Erro
 	{
 		return;
 	}
+	PreserveAppliedTransitionTargets(*Request);
 	Request->Status = ETerWorldStreamingStatus::Failed;
 	Request->Error = Error;
 	if (Request->AssetLoad)
@@ -1328,6 +1399,10 @@ void UTerWorldStreamingSubsystem::CancelRequest(FGuid RequestId)
 	if (bEnding)
 	{
 		return;
+	}
+	if (const FTerWorldStreamingRequest* ExistingRequest = Requests.Find(RequestId))
+	{
+		PreserveAppliedTransitionTargets(*ExistingRequest);
 	}
 	FTerWorldStreamingRequest Request;
 	if (Requests.RemoveAndCopyValue(RequestId, Request))

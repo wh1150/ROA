@@ -69,6 +69,9 @@ struct FTerWorldStreamingRequest
 	bool bResolved = false;
 	bool bNotify = true;
 	bool bUsesVolumes = false;
+	bool bSourceReleaseStarted = false;
+	FName SourceReleaseLevel;
+	TMap<FName, TPair<bool, bool>> AppliedLevelTargets;
 	FGuid VolumeTransitionId;
 	TSharedPtr<FStreamableHandle> AssetLoad;
 };
@@ -88,6 +91,8 @@ public:
 	FGuid RequestPreload(UObject* Owner, FGuid FlowId, UTerWorldStreamingDefinition* Definition);
 	FGuid RequestActivation(UObject* Owner, FGuid FlowId, UTerWorldStreamingDefinition* Definition);
 	bool CommitTransition(FGuid RequestId);
+	/** Remains available after failure, until the streaming request is cancelled. */
+	bool HasTransitionSourceReleaseStarted(FGuid RequestId, FName* OutSourceLevel = nullptr) const;
 	void CancelRequest(FGuid RequestId);
 	void ReleaseFlow(UObject* Owner, FGuid FlowId);
 	ETerWorldStreamingStatus GetRequestStatus(FGuid RequestId, FText& Error) const;
@@ -158,6 +163,8 @@ private:
 	void GetDesiredState(FName Key, bool& bLoaded, bool& bVisible) const;
 	bool IsTargetReady(FName Key, bool bLoaded, bool bVisible, FText& Error) const;
 	void FailRequest(FGuid RequestId, const FText& Error);
+	void RecordAppliedLevelTarget(FName Key, bool bLoaded, bool bVisible);
+	void PreserveAppliedTransitionTargets(const FTerWorldStreamingRequest& Request);
 	void DestroySource(AActor* Source);
 	AActor* CreateSource(const FVector& Location, float Radius, bool bActivated);
 

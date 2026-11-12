@@ -697,10 +697,28 @@ void UTerEventTransitionReceiverComponent::BeginRollback(const FText& Error)
 	Phase = EPhase::RollingBack;
 	const FGuid Id = ActiveRequest.RequestId;
 	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	FName SourceReleaseLevel;
+	const bool bKeepDestination = bMoved && !bCommitted
+		&& Streaming->HasTransitionSourceReleaseStarted(StreamingRequestId, &SourceReleaseLevel);
+	PhaseId.Invalidate();
+	GetWorld()->GetTimerManager().ClearTimer(PhaseTimer);
+	GetWorld()->GetTimerManager().ClearTimer(RevealDelayTimer);
+	GetWorld()->GetTimerManager().ClearTimer(GCWaitTimer);
 	Streaming->CancelRequest(StreamingRequestId);
 	Streaming->CancelRequest(PreloadRequestId);
 	PreloadRequestId.Invalidate();
 	StreamingRequestId.Invalidate();
+	if (bKeepDestination)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Area transition failed after source release started; keeping destination: request=%s sourceLevel=%s cause=%s"),
+			*Id.ToString(), *SourceReleaseLevel.ToString(), *PendingError.ToString());
+		// Cancellation ends deferred GC and releases its lease. Resume engine volume evaluation
+		// at the actual destination before revealing, without inverse movement or source restore.
+		Streaming->ReleaseTransition(this, Id);
+		bWaitingForGC = false;
+		BeginPhase(true);
+		return;
+	}
 	if (bMoved && !bCommitted)
 	{
 		FText RestoreError;
