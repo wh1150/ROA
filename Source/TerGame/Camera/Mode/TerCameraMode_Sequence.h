@@ -35,6 +35,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Sequence Camera")
 	TObjectPtr<UTerSequenceCameraData> SequenceData;
 
+	// --- 시퀀스 중심 위치 추적 -----------------------------
+	/** 대상의 이동량을 촬영 위치에 반영한다. 진입 시 회전 기준과 시퀀스 키는 유지한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Sequence Camera", meta=(DisplayName="Follow Target Location", ToolTip="시퀀스 진입 이후 대상의 월드 이동량(cm)을 카메라에 반영합니다. 회전은 추적하지 않습니다. 기본값: 비활성."))
+	bool bFollowTargetLocation = false;
+
 private:
 	enum class EPlaybackPhase : uint8
 	{
@@ -68,6 +73,7 @@ private:
 	void CaptureInitialViewAndControlRotation();
 	void CaptureTransformOrigin();
 	ACharacter* ResolveSequenceCharacter() const;
+	void UpdateTargetLocationOffset();
 	void ReadSequenceCameraView(float DeltaTime);
 	void BeginInternalBlend(float Duration);
 
@@ -78,6 +84,7 @@ private:
 
 	FGameplayTag ActiveProfileTag;
 	FTransform TransformOrigin = FTransform::Identity;
+	FVector TargetLocationOffset = FVector::ZeroVector;
 	FRotator CapturedControlRotation = FRotator::ZeroRotator;
 	EPlaybackPhase PlaybackPhase = EPlaybackPhase::None;
 	bool bUseSequenceCameraView = false;

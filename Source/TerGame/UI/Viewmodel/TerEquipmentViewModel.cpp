@@ -4,7 +4,9 @@
 #include "Algo/Compare.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "GameFramework/PlayerController.h"
+#include "Items/Equipment/TerEquipmentSetDefinition.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
+#include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/TerItemActionDisplayData.h"
 #include "Items/TerItemChargeTypes.h"
 #include "Items/TerItemDefinition.h"
@@ -19,6 +21,50 @@
 
 namespace TerEquipmentViewModelPrivate
 {
+    // --- 공용 아이템 정보의 번호 포맷을 풀어 카드에 원래 효과 문구를 사용한다.
+    FText GetUnnumberedEffectText(const FText& Text)
+    {
+        TArray<FHistoricTextFormatData> History;
+        FTextInspector::GetHistoricFormatData(Text, History);
+        if (!History.IsEmpty())
+        {
+            const FHistoricTextFormatData& Format = History.Last();
+            const FText& Source = Format.SourceFmt.GetSourceText();
+            if (FTextInspector::GetNamespace(Source).Get(FString()) == TEXT("TerItemInfo")
+                && FTextInspector::GetKey(Source).Get(FString()) == TEXT("NumberedEffect"))
+            {
+                const FFormatArgumentValue* Effect = Format.Arguments.Find(TEXT("1"));
+                if (Effect && Effect->GetType() == EFormatArgumentType::Text)
+                {
+                    return Effect->GetTextValue();
+                }
+            }
+        }
+        return Text;
+    }
+
+    FText FormatGeneralEffect(const FTerItemInfoRow& Row)
+    {
+        if (Row.bUseDescription)
+        {
+            return GetUnnumberedEffectText(Row.Description);
+        }
+        const FText Label = GetUnnumberedEffectText(Row.Label);
+        FHistoricTextNumericData Number;
+        if (Row.KeyTag.MatchesTag(TerItemTags::Effect) && FTextInspector::GetHistoricNumericData(Row.Value, Number))
+        {
+            const FFormatArgumentValue& Value = Number.SourceValue;
+            const bool bPositive = (Value.GetType() == EFormatArgumentType::Double && Value.GetDoubleValue() > 0.0)
+                || (Value.GetType() == EFormatArgumentType::Float && Value.GetFloatValue() > 0.0f)
+                || (Value.GetType() == EFormatArgumentType::Int && Value.GetIntValue() > 0)
+                || (Value.GetType() == EFormatArgumentType::UInt && Value.GetUIntValue() > 0);
+            return FText::Format(bPositive
+                ? NSLOCTEXT("TerInventory", "ModuleEffectIncrease", "{0} + {1}")
+                : NSLOCTEXT("TerInventory", "ModuleEffectValue", "{0} {1}"), Label, Row.Value);
+        }
+        return FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Label, Row.Value);
+    }
+
     bool AreEquipmentSetsEqual(const TArray<FTerEquipmentSetSummary>& A, const TArray<FTerEquipmentSetSummary>& B)
     {
         return Algo::Compare(A, B, [](const FTerEquipmentSetSummary& Left, const FTerEquipmentSetSummary& Right)
@@ -266,7 +312,7 @@ void UTerEquipmentViewModel::RefreshOnce()
     }
     if (bHasSelectedSlot && !FindSlot(SelectedSlot))
     {
-        ClearSelection();
+        ClearSlotSelection();
     }
     else
     {
@@ -290,10 +336,6 @@ bool UTerEquipmentViewModel::SelectSlot(FTerEquipmentSlot Key)
     {
         return false;
     }
-    if (!bHasSelectedSlot || SelectedSlot != Key)
-    {
-        UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
-    }
     UE_MVVM_SET_PROPERTY_VALUE(SelectedSlot, Key);
     UE_MVVM_SET_PROPERTY_VALUE(bHasSelectedSlot, true);
     RefreshSelection();
@@ -303,6 +345,11 @@ bool UTerEquipmentViewModel::SelectSlot(FTerEquipmentSlot Key)
 void UTerEquipmentViewModel::ClearSelection()
 {
     UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
+    ClearSlotSelection();
+}
+
+void UTerEquipmentViewModel::ClearSlotSelection()
+{
     UE_MVVM_SET_PROPERTY_VALUE(bHasSelectedSlot, false);
     UE_MVVM_SET_PROPERTY_VALUE(SelectedSlot, FTerEquipmentSlot());
     RefreshSelection();
@@ -310,17 +357,21 @@ void UTerEquipmentViewModel::ClearSelection()
 
 bool UTerEquipmentViewModel::SelectInventoryItem(UTerItemInstance* ItemInstance)
 {
-    for (UTerItemEntryViewModel* Candidate : Candidates)
+    if (!ItemInstance)
     {
-        if (ItemInstance && Candidate && Candidate->ItemInstance == ItemInstance)
+        UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
+        NotifyModulePresentation();
+        return false;
+    }
+    for (UTerItemEntryViewModel* Candidate : EquipmentEntries)
+    {
+        if (Candidate && Candidate->ItemInstance == ItemInstance)
         {
             UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, Candidate);
             NotifyModulePresentation();
             return true;
         }
     }
-    UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
-    NotifyModulePresentation();
     return false;
 }
 
@@ -343,7 +394,7 @@ void UTerEquipmentViewModel::RefreshSelection()
     }
     const bool bCandidatesChanged = Candidates != NewCandidates;
     Candidates = MoveTemp(NewCandidates);
-    if (!Candidates.Contains(SelectedInventoryItem))
+    if (SelectedInventoryItem && !EquipmentEntries.Contains(SelectedInventoryItem))
     {
         UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
     }
@@ -513,11 +564,19 @@ FTerInventoryModulePresentation UTerEquipmentViewModel::MakeModulePresentation(
     const UTerItemEntryViewModel* Item, bool bVisible) const
 {
     FTerInventoryModulePresentation Result;
+    Result.Icon = Item ? Item->Icon : TSoftObjectPtr<UTexture2D>();
     Result.Name = Item ? Item->DisplayName : EmptyModuleName;
     Result.Description = Item ? Item->Description : EmptyModuleDescription;
-    Result.EquipmentStatus = Item && Item->bEquipped
-        ? NSLOCTEXT("TerInventory", "EquippedModule", "Equipped Module")
-        : NSLOCTEXT("TerInventory", "UnequippedModule", "Unequipped Module");
+    if (Item)
+    {
+        Result.bEquipped = Item->bEquipped;
+        Result.EquipmentStatus = Result.bEquipped
+            ? NSLOCTEXT("TerInventory", "ModuleInfoEquipped", "장착중")
+            : NSLOCTEXT("TerInventory", "ModuleInfoUnequipped", "미장착");
+        Result.ModuleKind = Item->bHasSetBonus
+            ? NSLOCTEXT("TerInventory", "ModuleInfoSetKind", "세트")
+            : NSLOCTEXT("TerInventory", "ModuleInfoNormalKind", "일반");
+    }
     Result.SetBonusStatus = Item && Item->bHasSetBonus
         ? NSLOCTEXT("TerInventory", "HasSetBonus", "Set Bonus Available")
         : NSLOCTEXT("TerInventory", "NoSetBonus", "No Set Bonus");
@@ -531,19 +590,19 @@ FTerInventoryModulePresentation UTerEquipmentViewModel::MakeModulePresentation(
     {
         Result.Description = FText::GetEmpty();
     }
+    const UTerItemDefinition* Definition = Item->ItemInstance ? Item->ItemInstance->GetDefinition() : nullptr;
+    const UTerItemFragment_EquipmentEffects* Effects = Definition
+        ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
+    const UTerEquipmentSetDefinition* Set = Effects ? Effects->SetDefinition.Get() : nullptr;
+    const FGameplayTag SetTag = Set ? Set->SetTag : FGameplayTag();
+    const FText LineBreak = FText::AsCultureInvariant(TEXT("\n"));
     TArray<FText> Lines;
     Lines.Reserve(Item->InfoRows.Num());
-    for (int32 Index = 0; Index < Item->InfoRows.Num(); ++Index)
+    for (const FTerItemInfoRow& Row : Item->InfoRows)
     {
-        const FTerItemInfoRow& Row = Item->InfoRows[Index];
-        if (Row.KeyTag == TerItemTags::Info_Section && Item->InfoRows.IsValidIndex(Index + 1))
+        if (Row.KeyTag == TerItemTags::Info_Section || (SetTag.IsValid() && Row.KeyTag == SetTag))
         {
-            const FGameplayTag NextTag = Item->InfoRows[Index + 1].KeyTag;
-            // 제외하는 행의 제목만 생략하고 세트 효과의 상위/단계별 제목은 그대로 유지한다.
-            if (NextTag == TerItemTags::Info_SlotType || NextTag == TerItemTags::Info_PowerCost)
-            {
-                continue;
-            }
+            continue;
         }
         if (Row.KeyTag == TerItemTags::Info_PowerCost)
         {
@@ -555,10 +614,49 @@ FTerInventoryModulePresentation UTerEquipmentViewModel::MakeModulePresentation(
         {
             continue;
         }
-        Lines.Add(Row.bUseDescription ? Row.Description
-            : FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Row.Label, Row.Value));
+        Lines.Add(TerEquipmentViewModelPrivate::FormatGeneralEffect(Row));
     }
-    Result.Stats = FText::Join(FText::FromString(TEXT("\n")), Lines);
+    Result.Stats = FText::Join(LineBreak, Lines);
+
+    if (Set && !Set->Stages.IsEmpty())
+    {
+        // --- 장비 요약을 재사용하고 미장착 세트만 정의에서 미리보기 효과를 가져온다.
+        const FTerEquipmentSetSummary* Summary = nullptr;
+        for (const FTerEquipmentSetSummary& Entry : EquipmentSets)
+        {
+            if (Entry.SetTag == SetTag)
+            {
+                Summary = &Entry;
+                break;
+            }
+        }
+        const FTerEquipmentSetSummary Preview = Summary ? FTerEquipmentSetSummary() : Set->MakeSummary(0);
+        const FTerEquipmentSetSummary& SetInfo = Summary ? *Summary : Preview;
+        Result.SetEffectHeading = FText::Format(
+            NSLOCTEXT("TerInventory", "ModuleSetTitle", "[세트 효과: {0}]"), SetInfo.DisplayName);
+        Lines.Reset();
+        for (int32 Index = 0; Index < SetInfo.Stages.Num(); ++Index)
+        {
+            const FTerEquipmentSetStageSummary& Stage = SetInfo.Stages[Index];
+            const FText Status = Stage.bActive ? NSLOCTEXT("TerInventory", "ModuleStageActive", "활성")
+                : Stage.bEligible ? NSLOCTEXT("TerInventory", "ModuleStageInactive", "비활성")
+                : NSLOCTEXT("TerInventory", "ModuleStageUnmet", "미충족");
+            const FText StageTitle = FText::Format(
+                NSLOCTEXT("TerInventory", "ModuleSetStageProgress", "{0}. {1}개 효과 ({2}/{1}) - {3}"),
+                Index + 1, Stage.RequiredCount, SetInfo.EquippedCount, Status);
+            Result.SetEffectLines.Add({StageTitle, false, Stage.bActive, Stage.bEligible});
+            Lines.Add(StageTitle);
+            for (const FText& Effect : Stage.EffectDescriptions)
+            {
+                if (!Effect.IsEmpty())
+                {
+                    Result.SetEffectLines.Add({Effect, true, Stage.bActive, Stage.bEligible});
+                    Lines.Add(Effect);
+                }
+            }
+        }
+        Result.SetEffects = FText::Join(LineBreak, Lines);
+    }
     return Result;
 }
 
@@ -569,7 +667,7 @@ FTerInventoryModulePresentation UTerEquipmentViewModel::GetEquippedModulePresent
 
 FTerInventoryModulePresentation UTerEquipmentViewModel::GetSelectedModulePresentation() const
 {
-    return MakeModulePresentation(SelectedInventoryItem, bHasSelectedSlot && SelectedInventoryItem != nullptr);
+    return MakeModulePresentation(SelectedInventoryItem, SelectedInventoryItem != nullptr);
 }
 
 void UTerEquipmentViewModel::NotifyModulePresentation()

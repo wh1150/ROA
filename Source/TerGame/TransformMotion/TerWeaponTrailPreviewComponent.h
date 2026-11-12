@@ -33,7 +33,8 @@ public:
 		TSubclassOf<ATerPresentationActor> WeaponClass, FName AttachSocket, UNiagaraSystem* OverrideSystem);
 	void UpdatePreview(USkeletalMeshComponent* Mesh, const UAnimNotifyState* NotifyState,
 		const FAnimNotifyEventReference& EventReference, float DeltaSeconds);
-	void EndPreview(USkeletalMeshComponent* Mesh, const FAnimNotifyEventReference& EventReference);
+	void EndPreview(USkeletalMeshComponent* Mesh, const UAnimNotifyState* NotifyState,
+		const FAnimNotifyEventReference& EventReference);
 #endif
 
 protected:

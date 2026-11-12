@@ -79,7 +79,7 @@ void UTerAnimNotifyState_WeaponTrail::NotifyEnd(USkeletalMeshComponent* MeshComp
 		{
 			if (UTerWeaponTrailPreviewComponent* Preview = Owner->FindComponentByClass<UTerWeaponTrailPreviewComponent>())
 			{
-				Preview->EndPreview(MeshComp, EventReference);
+				Preview->EndPreview(MeshComp, this, EventReference);
 			}
 		}
 		return;
@@ -88,7 +88,7 @@ void UTerAnimNotifyState_WeaponTrail::NotifyEnd(USkeletalMeshComponent* MeshComp
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
 	if (UTerWeaponPresentationComponent* Presentation = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr)
 	{
-		Presentation->EndNotifyTrail(MeshComp, EventReference);
+		Presentation->EndNotifyTrail(MeshComp, this, EventReference);
 	}
 }
 

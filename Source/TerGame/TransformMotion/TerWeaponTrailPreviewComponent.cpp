@@ -76,6 +76,15 @@ void UTerWeaponTrailPreviewComponent::BeginPreview(USkeletalMeshComponent* Mesh,
 		}
 	}
 
+	if (!IsValid(Weapon) || Weapon->IsActorBeingDestroyed())
+	{
+		return;
+	}
+	UTerWeaponTrailComponent* Trail = Weapon->GetTrailComponent();
+	if (!IsValid(Trail) || Trail->IsBeingDestroyed())
+	{
+		return;
+	}
 	TArray<USceneComponent*> Children;
 	Mesh->GetChildrenComponents(false, Children);
 	for (USceneComponent* Child : Children)
@@ -93,7 +102,7 @@ void UTerWeaponTrailPreviewComponent::BeginPreview(USkeletalMeshComponent* Mesh,
 	Request.NotifyState = NotifyEvent->NotifyStateClass.Get();
 	Request.NotifyInstanceId = EventReference.GetNotifyInstanceID();
 	Request.MontageInstanceId = MontageInstanceId;
-	Weapon->GetTrailComponent()->BeginNotifyTrail(Mesh, EventReference, OverrideSystem);
+	Trail->BeginNotifyTrail(Mesh, EventReference, OverrideSystem);
 }
 
 void UTerWeaponTrailPreviewComponent::UpdatePreview(USkeletalMeshComponent* Mesh, const UAnimNotifyState* NotifyState,
@@ -107,36 +116,49 @@ void UTerWeaponTrailPreviewComponent::UpdatePreview(USkeletalMeshComponent* Mesh
 		if (Weapon && Request.AnimationMesh.Get() == Mesh && !Updated.Contains(Weapon))
 		{
 			Updated.Add(Weapon);
-			Weapon->GetTrailComponent()->UpdateNotifyTrail(Mesh, NotifyState, EventReference, DeltaSeconds);
+			UTerWeaponTrailComponent* Trail = Weapon->GetTrailComponent();
+			if (IsValid(Trail) && !Trail->IsBeingDestroyed())
+			{
+				Trail->UpdateNotifyTrail(Mesh, NotifyState, EventReference, DeltaSeconds);
+			}
 		}
 	}
 }
 
 void UTerWeaponTrailPreviewComponent::EndPreview(USkeletalMeshComponent* Mesh,
-	const FAnimNotifyEventReference& EventReference)
+	const UAnimNotifyState* NotifyState, const FAnimNotifyEventReference& EventReference)
 {
-	const FAnimNotifyEvent* NotifyEvent = EventReference.GetNotify();
-	if (!NotifyEvent)
+	if (!NotifyState)
 	{
 		return;
 	}
 	const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
 	const int32 MontageInstanceId = Context ? Context->MontageInstanceID : INDEX_NONE;
+	TArray<FTerWeaponTrailPreviewRequest, TInlineAllocator<4>> RequestsToEnd;
 	for (int32 Index = Requests.Num() - 1; Index >= 0; --Index)
 	{
 		const FTerWeaponTrailPreviewRequest& Request = Requests[Index];
-		if (Request.AnimationMesh.Get() != Mesh || Request.NotifyState.Get() != NotifyEvent->NotifyStateClass.Get() ||
+		if (Request.AnimationMesh.Get() != Mesh || Request.NotifyState.Get() != NotifyState ||
 			Request.NotifyInstanceId != EventReference.GetNotifyInstanceID() ||
 			Request.MontageInstanceId != MontageInstanceId)
 		{
 			continue;
 		}
-		ATerPresentationActor* Weapon = GetUsableWeapon(Request);
+		RequestsToEnd.Add(Request);
 		Requests.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+	}
+	for (const FTerWeaponTrailPreviewRequest& Request : RequestsToEnd)
+	{
+		ATerPresentationActor* Weapon = GetUsableWeapon(Request);
 		if (Weapon)
 		{
-			Weapon->GetTrailComponent()->EndNotifyTrail(Mesh, EventReference);
-			if (!Requests.ContainsByPredicate([Weapon](const FTerWeaponTrailPreviewRequest& Other)
+			UTerWeaponTrailComponent* Trail = Weapon->GetTrailComponent();
+			if (IsValid(Trail) && !Trail->IsBeingDestroyed())
+			{
+				Trail->EndNotifyTrail(Mesh, NotifyState, EventReference);
+			}
+			Weapon = GetUsableWeapon(Request);
+			if (Weapon && !Requests.ContainsByPredicate([Weapon](const FTerWeaponTrailPreviewRequest& Other)
 			{
 				return Other.Weapon.Get() == Weapon;
 			}))
@@ -153,28 +175,28 @@ void UTerWeaponTrailPreviewComponent::EndPreview(USkeletalMeshComponent* Mesh,
 
 void UTerWeaponTrailPreviewComponent::RestoreHiddenMeshes()
 {
-	for (const TWeakObjectPtr<UMeshComponent>& Mesh : HiddenMeshes)
+	const TArray<TWeakObjectPtr<UMeshComponent>> MeshesToRestore = MoveTemp(HiddenMeshes);
+	for (const TWeakObjectPtr<UMeshComponent>& Mesh : MeshesToRestore)
 	{
 		if (Mesh.IsValid())
 		{
 			Mesh->SetVisibility(true);
 		}
 	}
-	HiddenMeshes.Reset();
 }
 #endif
 
 void UTerWeaponTrailPreviewComponent::OnUnregister()
 {
 #if WITH_EDITOR
-	for (const FTerWeaponTrailPreviewRequest& Request : Requests)
+	const TArray<FTerWeaponTrailPreviewRequest> RequestsToDestroy = MoveTemp(Requests);
+	for (const FTerWeaponTrailPreviewRequest& Request : RequestsToDestroy)
 	{
-		if (ATerPresentationActor* Weapon = Request.Weapon.Get())
+		if (ATerPresentationActor* Weapon = GetUsableWeapon(Request))
 		{
 			Weapon->Destroy();
 		}
 	}
-	Requests.Reset();
 	RestoreHiddenMeshes();
 #endif
 	Super::OnUnregister();

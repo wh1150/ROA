@@ -11,6 +11,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerKeyHintWidget)
 
@@ -245,7 +246,7 @@ void UTerKeyHintWidget::HandleInputMethodChanged(ECommonInputType)
 
 void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FString& GamepadName)
 {
-	if (InputAction)
+	if (InputAction || !PlayerMappingName.IsNone())
 	{
 		ApplyActionIcon(InputType, GamepadName);
 		return;
@@ -261,9 +262,15 @@ void UTerKeyHintWidget::SetInputAction(UInputAction* Action)
 	RefreshIcon();
 }
 
+void UTerKeyHintWidget::SetPlayerMappingName(FName InMappingName)
+{
+	PlayerMappingName = InMappingName;
+	RefreshIcon();
+}
+
 void UTerKeyHintWidget::HandleMappingsRebuilt()
 {
-	if (InputAction) RefreshIcon();
+	if (InputAction || !PlayerMappingName.IsNone()) RefreshIcon();
 }
 
 FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FString& GamepadName)
@@ -309,7 +316,28 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 	const ULocalPlayer* Player = GetOwningLocalPlayer();
 	const auto* Input = Player ? Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
 	FKey Key;
-	if (Input)
+	if (Input && !PlayerMappingName.IsNone())
+	{
+		const UEnhancedInputUserSettings* Settings = Input->GetUserSettings();
+		const UEnhancedPlayerMappableKeyProfile* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
+		const FKeyMappingRow* Row = Profile ? Profile->FindKeyMappingRow(PlayerMappingName) : nullptr;
+		int32 BestSlot = MAX_int32;
+		if (Row)
+		{
+			for (const FPlayerKeyMapping& Mapping : Row->Mappings)
+			{
+				const FKey& Bound = Mapping.GetCurrentKey().IsValid() ? Mapping.GetCurrentKey() : Mapping.GetDefaultKey();
+				const int32 MappingSlot = static_cast<int32>(Mapping.GetSlot());
+				if (MappingSlot < BestSlot && Bound.IsValid() && !Bound.IsTouch()
+					&& Bound.IsGamepadKey() == (InputType == ECommonInputType::Gamepad))
+				{
+					BestSlot = MappingSlot;
+					Key = Bound;
+				}
+			}
+		}
+	}
+	else if (Input && InputAction)
 	{
 		for (const FKey& Bound : Input->QueryKeysMappedToAction(InputAction))
 		{
@@ -328,11 +356,12 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 		if (bUsesNativeLayout) KeyIcon->SetDesiredSizeOverride(IconSize);
 		KeyIcon->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
-	if (KeyText)
+	UCommonTextBlock* FallbackText = KeyText ? KeyText.Get() : (!PlayerMappingName.IsNone() ? KeyLabel.Get() : nullptr);
+	if (FallbackText)
 	{
-		KeyText->SetText(Key.IsValid() ? FText::FromString(FString::Printf(TEXT("[%s]"), *Key.GetDisplayName().ToString()))
+		FallbackText->SetText(Key.IsValid() ? FText::FromString(FString::Printf(TEXT("[%s]"), *Key.GetDisplayName().ToString()))
 			: NSLOCTEXT("TerKeyHint", "Unassigned", "[—]"));
-		KeyText->SetVisibility(Texture ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		FallbackText->SetVisibility(Texture ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 	if (!Texture && Path.IsValid() && RequestedIcon != Path)
 	{

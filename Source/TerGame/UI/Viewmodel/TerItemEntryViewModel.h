@@ -10,11 +10,41 @@ class UTerItemInstance;
 class UTerItemActionDisplayData;
 class UTexture2D;
 
+// --- 세트 단계 제목과 효과를 독립된 줄로 표시한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerInventorySetEffectLine
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText Text;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    bool bIsEffect = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    bool bActive = false;
+
+    // --- 단계 요구 수를 충족하면 제목과 효과를 흰색으로 표시한다.
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    bool bSatisfied = false;
+
+    bool operator==(const FTerInventorySetEffectLine& Other) const
+    {
+        return bIsEffect == Other.bIsEffect && bActive == Other.bActive
+            && bSatisfied == Other.bSatisfied && Text.EqualTo(Other.Text);
+    }
+};
+
 // --- 정보 패널의 한 번의 표시 갱신. BP 바인딩이 데이터와 선택 표시를 함께 전달한다.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerInventoryModulePresentation
 {
     GENERATED_BODY()
+
+    // --- 목록과 정보 카드가 같은 아이템 아이콘을 표시한다.
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    TSoftObjectPtr<UTexture2D> Icon;
 
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
     FText Name;
@@ -32,7 +62,22 @@ struct TERGAME_API FTerInventoryModulePresentation
     FText SetBonusStatus;
 
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText ModuleKind;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText SetEffectHeading;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText SetEffects;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    TArray<FTerInventorySetEffectLine> SetEffectLines;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
     bool bVisible = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    bool bEquipped = false;
 };
 
 USTRUCT(BlueprintType)

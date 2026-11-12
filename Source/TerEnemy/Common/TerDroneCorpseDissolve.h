@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SceneTypes.h"
 #include "TerDroneCorpseDissolve.generated.h"
 
 class UMeshComponent;
@@ -13,6 +14,10 @@ struct FTerDroneCorpseDissolveMesh
 	GENERATED_BODY()
 	UPROPERTY() TWeakObjectPtr<UMeshComponent> Mesh;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Materials;
+	/** Global progress at which this piece's own (jittered) dissolve completes. */
+	float EndProgress = 1.0f;
+	EShadowCacheInvalidationBehavior ShadowBehavior = EShadowCacheInvalidationBehavior::Auto;
+	bool bHidden = false;
 };
 
 USTRUCT()
@@ -28,8 +33,9 @@ USTRUCT()
 struct TERENEMY_API FTerDroneCorpseDissolve
 {
 	GENERATED_BODY()
-	/** Called by the owning UObject constructor to preload the corpse-only material variants. */
-	void InitializeMaterials();
+	/** Original surface to dissolve-capable variant, authored by the owning Blueprint. */
+	UPROPERTY(EditAnywhere, Category="Materials")
+	TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> Replacements;
 	static constexpr float StartTimeJitter = 1.0f;
 	static constexpr float MinDurationScale = 0.7f;
 	static constexpr float MaxDurationScale = 1.3f;
@@ -43,7 +49,6 @@ struct TERENEMY_API FTerDroneCorpseDissolve
 	bool IsActive() const { return !Targets.IsEmpty(); }
 
 private:
-	UPROPERTY() TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> Replacements;
 	UPROPERTY(Transient) TArray<FTerDroneCorpseDissolveMaterial> Materials;
 	UPROPERTY(Transient) TArray<FTerDroneCorpseDissolveMesh> Targets;
 };

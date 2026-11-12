@@ -45,6 +45,7 @@ class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemI
 {
 	GENERATED_BODY()
 	friend class FTerDroneCarrierWeakPointTest;
+	friend class FTerDroneRideFinisherTest;
 
 public:
 	ATerDroneCarrierSphere();
@@ -52,6 +53,8 @@ public:
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	bool TraceThrownDroneImpact(const FVector& Start, const FVector& End, FHitResult& OutHit, bool& bOutCoreHit) const;
+	/** 아직 부서지는 중이 아니어서 확정된 막타를 받을 수 있는가. */
+	bool CanTakeFinisher() const;
 	virtual FVector GetDefaultLockOnPivotLocation() const override;
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;

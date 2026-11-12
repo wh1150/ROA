@@ -42,6 +42,7 @@ void UTerCameraMode_Sequence::OnDeactivation()
 	bSessionActive = false;
 	bClosing = false;
 	ActiveProfileTag = FGameplayTag();
+	TargetLocationOffset = FVector::ZeroVector;
 	PlaybackPhase = EPlaybackPhase::None;
 	bUseSequenceCameraView = false;
 	bInternalBlendActive = false;
@@ -237,7 +238,8 @@ bool UTerCameraMode_Sequence::PlaySequence(
 	SequenceActor->bOverrideInstanceData = true;
 	SequenceActor->DefaultInstanceData = SequenceInstanceData;
 
-	SequenceCameraActor->SetActorLocationAndRotation(View.Location, View.Rotation);
+	// 촬영 결과에 반영한 이동량을 제외한 원래 시퀀스 공간에서 재생을 시작한다.
+	SequenceCameraActor->SetActorLocationAndRotation(View.Location - TargetLocationOffset, View.Rotation);
 	SequenceCameraActor->GetCineCameraComponent()->SetFieldOfView(View.FieldOfView);
 
 	const UMovieScene* MovieScene = Sequence->GetMovieScene();
@@ -386,6 +388,7 @@ void UTerCameraMode_Sequence::CaptureTransformOrigin()
 		: (TargetActor ? TargetActor->GetActorRotation().Yaw : 0.0f);
 	const FVector OriginLocation = TargetActor ? TargetActor->GetActorLocation() : FVector::ZeroVector;
 	TransformOrigin = FTransform(FRotator(0.0f, OriginYaw, 0.0f), OriginLocation);
+	TargetLocationOffset = FVector::ZeroVector;
 }
 
 ACharacter* UTerCameraMode_Sequence::ResolveSequenceCharacter() const
@@ -398,8 +401,43 @@ ACharacter* UTerCameraMode_Sequence::ResolveSequenceCharacter() const
 	return Cast<ACharacter>(TargetActor);
 }
 
+// --- 시퀀스 중심 위치 추적 -----------------------------
+void UTerCameraMode_Sequence::UpdateTargetLocationOffset()
+{
+	if (!bFollowTargetLocation || !bSessionActive)
+	{
+		return;
+	}
+
+	const AActor* TargetActor = RequestContext.bTargetWasProvided
+		? RequestContext.TargetActor.Get()
+		: GetTargetActor();
+	if (!IsValid(TargetActor))
+	{
+		return;
+	}
+
+	const FVector NewOffset = TargetActor->GetActorLocation() - TransformOrigin.GetLocation();
+	if (NewOffset == TargetLocationOffset)
+	{
+		return;
+	}
+
+	const FVector OffsetDelta = NewOffset - TargetLocationOffset;
+	TargetLocationOffset = NewOffset;
+
+	// 보간의 출발점과 마지막 화면도 함께 이동시켜 전환·재생 종료 때 중심이 밀리지 않게 한다.
+	View.Location += OffsetDelta;
+	if (bInternalBlendActive)
+	{
+		InternalBlendFromView.Location += OffsetDelta;
+	}
+}
+
 void UTerCameraMode_Sequence::ReadSequenceCameraView(float DeltaTime)
 {
+	UpdateTargetLocationOffset();
+
 	if (!bUseSequenceCameraView || !SequenceCameraActor)
 	{
 		View.ControlRotation = CapturedControlRotation;
@@ -408,7 +446,7 @@ void UTerCameraMode_Sequence::ReadSequenceCameraView(float DeltaTime)
 
 	const UCineCameraComponent* CineCamera = SequenceCameraActor->GetCineCameraComponent();
 	FTerCameraModeView SequenceView;
-	SequenceView.Location = CineCamera->GetComponentLocation();
+	SequenceView.Location = CineCamera->GetComponentLocation() + TargetLocationOffset;
 	SequenceView.Rotation = CineCamera->GetComponentRotation();
 	SequenceView.ControlRotation = CapturedControlRotation;
 	SequenceView.FieldOfView = CineCamera->FieldOfView;
