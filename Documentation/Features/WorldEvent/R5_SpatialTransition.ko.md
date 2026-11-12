@@ -17,7 +17,7 @@
 3. Sublevel 모드는 퍼시스턴트에 등록된 Blueprint streaming 레벨을 사용한다. ShowLevels/HideLevels를 지정하고 초기 로드·표시 상태를 저작한다. 훈련 공간은 원래 맵과 겹치지 않는 위치에 둔다.
 4. WP 모드는 Runtime Data Layer의 ShowDataLayers/HideDataLayers, **StreamingLocation(전환 목적지)**, **RestorationLocation(복구할 원래 영역)**, 두 영역을 덮을 StreamingRadius를 지정한다. 복구 영역의 필요한 기본 Data Layer는 초기 활성 상태로 저작한다.
 5. 기존 패턴을 쓰면 `BP_TerAreaTransitionPresenter` 또는 패턴 자식을 PresenterClass에 지정한다. 새 연출을 직접 만들면 `TerAreaTransitionPresenter` 기반 BP에서 아래 단계 이벤트를 구현한다. PresenterClass는 soft class 참조다.
-6. 이동 목표 역할은 하나의 유효한 액터에 바인딩한다. 항상 유지되는 TargetPoint를 사용하면 목적지 스트리밍 전에도 연결하기 쉽다. `TransitionArea`에서는 **연출 기준점이 옮겨 갈 지면 위치**이며, TargetPoint를 지면에 붙여 둔다. 두 이동 Action 모두 목표 Z에 플레이어 캡슐 반 높이를 한 번 더해 목표 캡슐 중심을 계산한다. 기준점은 연출 생성 때 Pawn의 캡슐 중심이다. **목표는 yaw만 회전(pitch·roll 0)**하도록 저작한다. 이동 시점 Pawn의 기준점 대비 상대 위치·높이를 유지하므로 점프 정점이나 당시 발 위치에 맞춰 목표를 옮기지 않는다. 기존 TargetPoint가 캡슐 중심 높이라면 지면 높이로 내린다.
+6. 이동 목표 역할은 하나의 유효한 액터에 바인딩한다. 항상 유지되는 TargetPoint를 사용하면 목적지 스트리밍 전에도 연결하기 쉽다. `TransitionArea`에서는 **연출 기준점이 옮겨 갈 지면 위치**이며, TargetPoint를 지면에 붙여 둔다. 두 이동 Action 모두 목표 Z에 플레이어 캡슐 반 높이를 한 번 더해 목표 캡슐 중심을 계산한다. 기준점은 연출 생성 때 Pawn의 캡슐 중심이다. **TransitionArea의 목표 회전은 무시하며, 단독 MovePlayer의 목표는 yaw만 회전(pitch·roll 0)**하도록 저작한다. 이동 시점 Pawn의 기준점 대비 상대 위치·높이를 유지하므로 점프 정점이나 당시 발 위치에 맞춰 목표를 옮기지 않는다. 기존 TargetPoint가 캡슐 중심 높이라면 지면 높이로 내린다.
 7. Dialogue에서 `PlayCinematic(Wait+AllowSkip) → TransitionArea(Wait) → 다음 동작`을 저작한다. 앞 PlayCinematic의 **LoadingTargets**에 같은 전환 정의를 지정하면 공간을 미리 로드한다. TransitionArea의 Definition과 선택 MoveTargetRole을 지정한다.
 8. 실제 순서를 기다려야 하는 노드의 Action timeout은 시네마틱 길이/로드/공개 전 대기/단계 보고/카메라 복귀를 합친 시간보다 충분히 길게 둔다. Runner timeout에는 비동기 준비도 포함된다.
 
@@ -49,11 +49,11 @@ Cover의 늦은 콜백이 현재 Reveal ID를 조회해 반환하면 안 된다.
 
 플레이어 이동 실패 시 방 위치와 MPC에 역변위를 즉시 적용한다. 커밋 실패 롤백도 같은 경로를 사용한다. 숨김·스텐실 복원 기록은 출발지와 도착지를 함께 보관하며 기존 Reveal/Abort/EndPlay 정리 경로에서 복원한다.
 
-`TransitionArea`는 캡슐 중심 기준점 A → 목표 캡슐 중심 T′(목표 지면 위치 + 캡슐 반 높이)의 위치·yaw 변환을 이동 직전 Pawn에 적용한다. T′ + R(Δyaw) × (현재 Pawn 위치 − 기준점 위치)가 새 위치이며, 높이 차이·속도 크기·걷기/공중 이동 상태를 유지한다. 기준점 Z가 a, 목표 지면 Z가 g, 반 높이가 h일 때 현재 Z가 a + dz이면 결과 Z는 g + h + dz다. 대시·점프 공격·상호작용 접근 방향과 점프 공격 시작 위치·상승 기준 높이도 같은 변환을 받는다. Pawn yaw·컨트롤 yaw·속도·가속도·이동 입력 기준 yaw를 함께 회전하고 컨트롤 pitch는 유지한다. 카메라의 시점·모드별 월드 좌표 보간값·PCM 캐시를 같은 변환으로 옮기며, 블렌드 가중치·충돌 거리·줌 상태를 초기화하지 않는다. 이동 프레임의 모션 블러/TAA 이력을 끊는 camera cut 플래그는 유지한다. 월드에 고정된 Focus anchor나 이전 공간의 외부 대상은 이동시키지 않으므로 이후 해당 카메라 요청의 재평가 결과는 별도 확인한다.
+`TransitionArea`는 캡슐 중심 기준점 A → 목표 캡슐 중심 T′(목표 지면 위치 + 캡슐 반 높이)의 평행 이동만 적용한다. 새 위치는 T′ + (현재 Pawn 위치 − A)이며 목표 역할의 회전은 사용하지 않는다. 방은 월드 회전 `(0,0,0)`을 유지한다. Pawn·컨트롤·카메라의 현재 월드 방향과 속도·가속도·이동 입력 기준 방향을 그대로 유지하고, 걷기/공중 이동 상태를 초기화하지 않는다. 기준점 Z가 a, 목표 지면 Z가 g, 반 높이가 h일 때 현재 Z가 a + dz이면 결과 Z는 g + h + dz다. 대시·점프 공격·상호작용 접근 방향은 유지하며 점프 공격 시작 위치·상승 기준 높이는 같은 변위로 옮긴다. 카메라 시점·모드별 월드 좌표 보간값·PCM 캐시도 같은 변위로 옮기고 블렌드 가중치·충돌 거리·줌 상태를 초기화하지 않는다. 이동 프레임의 camera cut 플래그는 유지한다. 월드 고정 Focus anchor나 이전 공간의 외부 대상은 옮기지 않으므로 이후 재평가 결과는 별도 확인한다. 단독 `MovePlayer`는 기존 목표 yaw 적용·정지·카메라 초기화를 유지한다.
 
 EffectPresenter의 방 바닥은 걷는 중에는 이동 컴포넌트의 walkable CurrentFloor 높이(없으면 발 높이)를 사용한다. 공중에서는 캡슐과 서로 Block하는 충돌만 아래로 선 검사하며, 최종 방 바닥에 FloorLift를 더한다. 겹침 전용 볼륨은 바닥으로 쓰지 않는다.
 
-저작 팁: 방 타일 격자는 월드 축 기준이므로 목표 yaw와 시작 yaw 차이가 90°의 배수가 아니면 이동 순간 격자 각도가 바뀌어 보인다.
+저작 팁: `TransitionArea`의 목표 yaw는 무시된다. 플레이어가 덮기 중 카메라를 돌렸더라도 이동 순간에는 그 방향을 유지하므로 방의 같은 벽·모서리를 계속 본다. 단독 `MovePlayer`의 목표는 기존처럼 yaw만 회전(pitch·roll 0)하도록 저작한다.
 
 ```mermaid
 flowchart LR

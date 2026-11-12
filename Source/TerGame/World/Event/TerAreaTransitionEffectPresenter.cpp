@@ -1,9 +1,13 @@
 #include "World/Event/TerAreaTransitionEffectPresenter.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Components/ArrowComponent.h"
+#include "Components/BillboardComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/PostProcessComponent.h"
+#include "Components/ModelComponent.h"
+#include "Components/ShapeComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -12,6 +16,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
 #include "Engine/World.h"
+#include "Engine/Level.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -23,9 +28,11 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Physics/TerPhysics.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TerLogChannels.h"
 #include "TimerManager.h"
 #include "World/Event/TerTransitionDitherComponent.h"
+#include "World/Event/TerTransitionActorFilter.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
 
 namespace TerAreaTransitionEffectPresenterPrivate
@@ -120,6 +127,45 @@ namespace TerAreaTransitionEffectPresenterPrivate
 	{
 		return FLinearColor(static_cast<float>(Sim.Sides[0].*Field), static_cast<float>(Sim.Sides[1].*Field),
 			static_cast<float>(Sim.Sides[2].*Field), static_cast<float>(Sim.Sides[3].*Field));
+	}
+
+	bool OverlapsRenderBounds(const AActor* Actor, const FVector& Center, const FVector& Extent, double CylinderRadius = 0.0)
+	{
+		if (!IsValid(Actor) || Actor->IsHidden())
+		{
+			return false;
+		}
+
+		const FBox Range(Center - Extent, Center + Extent);
+		TInlineComponentArray<UPrimitiveComponent*> Primitives(Actor);
+		for (const UPrimitiveComponent* Primitive : Primitives)
+		{
+			// Collision shapes, editor helpers and level BSP are not individually rendered actor geometry.
+			if (!Primitive->IsRegistered() || !Primitive->IsVisible() || Primitive->bHiddenInGame
+				|| !Primitive->ShouldRender() || Primitive->IsA<UShapeComponent>()
+				|| Primitive->IsA<UArrowComponent>() || Primitive->IsA<UBillboardComponent>()
+				|| Primitive->IsA<UModelComponent>())
+			{
+				continue;
+			}
+
+			const FBox Bounds = Primitive->Bounds.GetBox();
+			if (!Bounds.IsValid || Bounds.Min.ContainsNaN() || Bounds.Max.ContainsNaN())
+			{
+				continue;
+			}
+			if (Range.Intersect(Bounds))
+			{
+				return true;
+			}
+			const double NearX = FMath::Clamp(Center.X, Bounds.Min.X, Bounds.Max.X) - Center.X;
+			const double NearY = FMath::Clamp(Center.Y, Bounds.Min.Y, Bounds.Max.Y) - Center.Y;
+			if (CylinderRadius > 0.0 && FMath::Square(NearX) + FMath::Square(NearY) < FMath::Square(CylinderRadius))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 }
 
@@ -302,10 +348,12 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 	if (bUseRoom)
 	{
 		AlignToPawn();
+		RoomRoot->SetWorldRotation(FRotator::ZeroRotator);
 		RoomSim.Reset(RoomLimits.RoomHalf);
 		Scroll = FVector2D::ZeroVector;
 		WriteRoomMPC();
 		SetRoomVisible(true);
+		StartCandidateTracking();
 		if (UsesMapWave())
 		{
 			// Terrain flips to tiles with the wave and is hidden once isolated; moving objects dissolve out as the front passes them.
@@ -349,6 +397,7 @@ void ATerAreaTransitionEffectPresenter::ApplySpatialOffset(const FVector& Offset
 	if (bUseRoom && (State == ETerAreaTransitionEffectState::Covering || State == ETerAreaTransitionEffectState::Isolated))
 	{
 		// Preserve the completed room and its scroll; isolate the destination before the pawn can see it.
+		RefreshRenderCandidates();
 		HideRoomActors();
 	}
 }
@@ -368,6 +417,7 @@ void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid Request
 	Timers.ClearTimer(SwapTimer);
 	Timers.ClearTimer(RescanTimer);
 	Timers.ClearTimer(GroundHiddenTimer);
+	StopCandidateTracking();
 	CancelGroundDithers();
 	if (UsesMapWave())
 	{
@@ -518,6 +568,7 @@ void ATerAreaTransitionEffectPresenter::HandleDebugLoaded()
 
 void ATerAreaTransitionEffectPresenter::CleanupAll()
 {
+	StopCandidateTracking();
 	ClearTimers();
 	ClearPlayerRestoreOverlays();
 	ClearGhost();
@@ -930,6 +981,7 @@ void ATerAreaTransitionEffectPresenter::RestoreLights()
 
 void ATerAreaTransitionEffectPresenter::HideRoomActors()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerTransition_CollectRenderCandidates);
 	const bool bWide = GetMapFloorCells() > 0;
 	TArray<AActor*> Ignored;
 	GetIgnoredActors(Ignored, !bWide);
@@ -937,54 +989,130 @@ void ATerAreaTransitionEffectPresenter::HideRoomActors()
 	{
 		return;
 	}
-
-	// Map floor: the real tiles reach MapRadius, and anything left standing there (painted void by the PP) would cut a silhouette into them.
-	const double Extent = bWide ? static_cast<double>(MapRadius) : (RoomLimits.RoomHalf + 3.5) * CellSize;
-	const FVector Center = RoomRoot->GetComponentLocation() + FVector(0.0, 0.0, 300.0);
-	TArray<AActor*> Found;
-	UKismetSystemLibrary::BoxOverlapActors(this, Center, FVector(Extent, Extent, bWide ? 1000.0 : 400.0), HideObjectTypes, nullptr, Ignored, Found);
-	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
-	const bool bMapWave = UsesMapWave();
-	const APawn* Player = GetPlayerPawn();
-	const AActor* MovementBase = Player ? APawn::GetMovementBaseActor(Player) : nullptr;
-	for (AActor* Actor : Found)
+	const double FogRadius = GetFogHideRadius();
+	for (auto It = RenderCandidates.CreateIterator(); It; ++It)
 	{
-		const bool bLandscape = Actor && LandscapeClass && Actor->IsA(LandscapeClass);
-		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (!bWide && bLandscape))
+		AActor* Actor = It->Get();
+		if (!Actor)
 		{
+			It.RemoveCurrent();
 			continue;
 		}
-		const bool bGround = bWide && (bLandscape || Actor == GroundActor.Get()
-			|| Actor == MovementBase || GroundDissolveActors.Contains(Actor));
-		const bool bDissolve = bMapWave && !bGround && IsMovingObject(Actor);
-		// Wide box: moving objects only inside the circle. The reveal front stops at MapRadius, so corner actors would pop back at cleanup.
-		if (bWide && bDissolve && FVector::Dist2D(Actor->GetActorLocation(), Center) >= Extent)
-		{
-			continue;
-		}
-		if (bDissolve)
-		{
-			MarkActorStencil(Actor, MapExcludeStencil);
-		}
-		HideActor(Actor, bDissolve);
+		TryHideRoomActor(Actor, Ignored, FogRadius);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::TryHideRoomActor(AActor* Actor, const TArray<AActor*>& Ignored, double FogRadius)
+{
+	if (TerTransitionActorFilter::IsExcluded(Actor) || Actor->IsHidden() || Ignored.Contains(Actor))
+	{
+		return;
+	}
+	const bool bWide = GetMapFloorCells() > 0;
+	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
+	const bool bLandscape = LandscapeClass && Actor->IsA(LandscapeClass);
+	if (!bWide && bLandscape)
+	{
+		return;
 	}
 
-	// Pawns in range regardless of their collision object type (enemies, companions).
-	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+	const double Extent = bWide ? static_cast<double>(MapRadius) : (RoomLimits.RoomHalf + 3.5) * CellSize;
+	const FVector Center = RoomRoot->GetComponentLocation() + FVector(0.0, 0.0, 300.0);
+	if (!TerAreaTransitionEffectPresenterPrivate::OverlapsRenderBounds(Actor, Center,
+		FVector(Extent, Extent, bWide ? 1000.0 : 400.0), FogRadius))
 	{
-		APawn* Pawn = *It;
-		if (Pawn->IsHidden() || Ignored.Contains(Pawn) || FVector::Dist2D(Pawn->GetActorLocation(), Center) >= Extent)
+		return;
+	}
+
+	const APawn* Player = GetPlayerPawn();
+	const AActor* MovementBase = Player ? APawn::GetMovementBaseActor(Player) : nullptr;
+	const bool bGround = bWide && (bLandscape || Actor == GroundActor.Get()
+		|| Actor == MovementBase || GroundDissolveActors.Contains(Actor));
+	const bool bMoving = UsesMapWave() && !bGround && IsMovingObject(Actor);
+	const bool bWithinMap = FVector::Dist2D(Actor->GetActorLocation(), Center) < MapRadius;
+	if (bWide && bMoving && !bWithinMap
+		&& (FogRadius <= 0.0 || !TerAreaTransitionEffectPresenterPrivate::OverlapsRenderBounds(
+			Actor, Center, FVector::ZeroVector, FogRadius)))
+	{
+		// Preserve the old map-circle exclusion unless the fog adds this actor to the isolation area.
+		return;
+	}
+	// Outside the existing reveal front, use area hiding and restore at reveal start instead of waiting for an unreachable wave.
+	const bool bDissolve = bMoving && bWithinMap;
+	if (bDissolve)
+	{
+		MarkActorStencil(Actor, MapExcludeStencil);
+	}
+	HideActor(Actor, bDissolve);
+}
+
+void ATerAreaTransitionEffectPresenter::StartCandidateTracking()
+{
+	StopCandidateTracking();
+	ActorSpawnedHandle = GetWorld()->AddOnActorSpawnedHandler(
+		FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::HandleActorSpawned));
+	LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &ThisClass::HandleLevelAdded);
+	RefreshRenderCandidates();
+}
+
+void ATerAreaTransitionEffectPresenter::StopCandidateTracking()
+{
+	if (UWorld* World = GetWorld(); World && ActorSpawnedHandle.IsValid())
+	{
+		World->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
+	}
+	ActorSpawnedHandle.Reset();
+	FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedHandle);
+	LevelAddedHandle.Reset();
+	RenderCandidates.Reset();
+}
+
+void ATerAreaTransitionEffectPresenter::RefreshRenderCandidates()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerTransition_RefreshRenderCache);
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		RenderCandidates.Add(*It);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::HandleActorSpawned(AActor* Actor)
+{
+	if (!IsValid(Actor) || Actor->GetWorld() != GetWorld())
+	{
+		return;
+	}
+	RenderCandidates.Add(Actor);
+	TArray<AActor*> Ignored;
+	if (State == ETerAreaTransitionEffectState::Isolated)
+	{
+		GetIgnoredActors(Ignored, GetMapFloorCells() <= 0);
+		TryHideRoomActor(Actor, Ignored, GetFogHideRadius());
+	}
+	else if (State == ETerAreaTransitionEffectState::Covering)
+	{
+		if (UsesMapWave())
 		{
-			continue;
+			GetIgnoredActors(Ignored);
+			TryCollectDissolveActor(Actor, Ignored, GetTerrainDissolveRadius());
 		}
-		const bool bGround = bWide && (Pawn == GroundActor.Get()
-			|| Pawn == MovementBase || GroundDissolveActors.Contains(Pawn));
-		const bool bDissolve = bMapWave && !bGround;
-		if (bDissolve)
+		else
 		{
-			MarkActorStencil(Pawn, MapExcludeStencil);
+			GetIgnoredActors(Ignored, GetMapFloorCells() <= 0);
+			TryHideRoomActor(Actor, Ignored, GetFogHideRadius());
 		}
-		HideActor(Pawn, bDissolve);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::HandleLevelAdded(ULevel* Level, UWorld* World)
+{
+	if (!Level || World != GetWorld())
+	{
+		return;
+	}
+	for (AActor* Actor : Level->Actors)
+	{
+		HandleActorSpawned(Actor);
 	}
 }
 
@@ -1040,44 +1168,44 @@ bool ATerAreaTransitionEffectPresenter::IsMovingObject(const AActor* Actor)
 
 void ATerAreaTransitionEffectPresenter::CollectDissolveActors()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerTransition_CollectRenderCandidates);
 	TArray<AActor*> Ignored;
 	GetIgnoredActors(Ignored);
-	const FVector Origin = RoomRoot->GetComponentLocation();
-	TArray<AActor*> Found;
-	UKismetSystemLibrary::BoxOverlapActors(this, Origin, FVector(MapRadius, MapRadius, 1000.0), HideObjectTypes, nullptr, Ignored, Found);
-	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
-	{
-		if (FVector::Dist2D(It->GetActorLocation(), Origin) < MapRadius)
-		{
-			Found.AddUnique(*It);
-		}
-	}
-	// Anything overlapping the room (static props included) would poke through the room: it dithers out too.
-	const double RoomExtent = (RoomLimits.RoomHalf + 3.5) * CellSize;
-	TArray<AActor*> InRoom;
-	UKismetSystemLibrary::BoxOverlapActors(this, Origin + FVector(0.0, 0.0, 300.0), FVector(RoomExtent, RoomExtent, 400.0), HideObjectTypes,
-		nullptr, Ignored, InRoom);
-	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
 	const double TerrainRadius = GetTerrainDissolveRadius();
-	for (AActor* Actor : InRoom)
+	for (auto It = RenderCandidates.CreateIterator(); It; ++It)
 	{
-		if (Actor && !Actor->IsHidden() && !Ignored.Contains(Actor) && !(LandscapeClass && Actor->IsA(LandscapeClass))
-			&& !Actor->FindComponentByClass<UTerTransitionDitherComponent>() && !PendingDissolve.Contains(Actor))
+		AActor* Actor = It->Get();
+		if (!Actor)
 		{
-			MarkActorStencil(Actor, MapExcludeStencil);
-			PendingDissolve.Add(Actor);
-		}
-	}
-	for (AActor* Actor : Found)
-	{
-		// Circle, not the overlap box: the reveal front only reaches MapRadius, so corner actors would pop back at cleanup.
-		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (LandscapeClass && Actor->IsA(LandscapeClass)) || !IsDissolveObject(Actor, TerrainRadius)
-			|| PendingDissolve.Contains(Actor) || FVector::Dist2D(Actor->GetActorLocation(), Origin) >= MapRadius
-			|| Actor->FindComponentByClass<UTerTransitionDitherComponent>())
-		{
+			It.RemoveCurrent();
 			continue;
 		}
-		// The object dithers itself (real transparency); the map wave PP leaves it untouched.
+		TryCollectDissolveActor(Actor, Ignored, TerrainRadius);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::TryCollectDissolveActor(AActor* Actor, const TArray<AActor*>& Ignored, double TerrainRadius)
+{
+	if (TerTransitionActorFilter::IsExcluded(Actor) || Actor->IsHidden() || Ignored.Contains(Actor)
+		|| PendingDissolve.Contains(Actor) || Actor->FindComponentByClass<UTerTransitionDitherComponent>())
+	{
+		return;
+	}
+	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
+	if (LandscapeClass && Actor->IsA(LandscapeClass))
+	{
+		return;
+	}
+
+	const FVector Origin = RoomRoot->GetComponentLocation();
+	const double RoomExtent = (RoomLimits.RoomHalf + 3.5) * CellSize;
+	const bool bInRoom = TerAreaTransitionEffectPresenterPrivate::OverlapsRenderBounds(Actor,
+		Origin + FVector(0.0, 0.0, 300.0), FVector(RoomExtent, RoomExtent, 400.0));
+	const bool bInMap = FVector::Dist2D(Actor->GetActorLocation(), Origin) < MapRadius
+		&& IsDissolveObject(Actor, TerrainRadius)
+		&& TerAreaTransitionEffectPresenterPrivate::OverlapsRenderBounds(Actor, Origin, FVector(MapRadius, MapRadius, 1000.0));
+	if (bInRoom || bInMap)
+	{
 		MarkActorStencil(Actor, MapExcludeStencil);
 		PendingDissolve.Add(Actor);
 	}
@@ -1086,16 +1214,24 @@ void ATerAreaTransitionEffectPresenter::CollectDissolveActors()
 double ATerAreaTransitionEffectPresenter::GetTerrainDissolveRadius() const
 {
 	double Radius = TerrainDissolveRadius;
-	if (Radius <= 0.0 && PatternMID)
+	if (Radius <= 0.0)
 	{
-		// Follow the PP fog: inside its end nothing standing should show as map tiles.
-		float FogStrength = 0.0f;
-		float FogEnd = 0.0f;
-		PatternMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TerAreaTransitionEffectPresenterPrivate::VoidFogStrengthName), FogStrength);
-		PatternMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TerAreaTransitionEffectPresenterPrivate::VoidFogEndName), FogEnd);
-		Radius = FogStrength > 0.0f ? FogEnd : 0.0;
+		Radius = GetFogHideRadius();
 	}
 	return FMath::Clamp(Radius, 0.0, static_cast<double>(MapRadius));
+}
+
+double ATerAreaTransitionEffectPresenter::GetFogHideRadius() const
+{
+	if (!PatternMID)
+	{
+		return 0.0;
+	}
+	float FogStrength = 0.0f;
+	float FogEnd = 0.0f;
+	PatternMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TerAreaTransitionEffectPresenterPrivate::VoidFogStrengthName), FogStrength);
+	PatternMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TerAreaTransitionEffectPresenterPrivate::VoidFogEndName), FogEnd);
+	return FogStrength > 0.0f ? FMath::Max(static_cast<double>(FogEnd), 0.0) : 0.0;
 }
 
 bool ATerAreaTransitionEffectPresenter::IsDissolveObject(const AActor* Actor, double TerrainRadius) const
@@ -1244,7 +1380,7 @@ void ATerAreaTransitionEffectPresenter::ScheduleGroundDither()
 	GetIgnoredActors(Ignored, false);
 	auto AddGround = [this, &Ignored](AActor* Actor)
 	{
-		if (IsValid(Actor) && !Actor->IsHidden() && !Ignored.Contains(Actor))
+		if (!TerTransitionActorFilter::IsExcluded(Actor) && !Actor->IsHidden() && !Ignored.Contains(Actor))
 		{
 			GroundDissolveActors.AddUnique(Actor);
 		}
@@ -1346,6 +1482,10 @@ void ATerAreaTransitionEffectPresenter::CancelGroundDithers()
 
 void ATerAreaTransitionEffectPresenter::BeginObjectDither(AActor* Actor, bool bAppear)
 {
+	if (TerTransitionActorFilter::IsExcluded(Actor))
+	{
+		return;
+	}
 	const bool bGround = !bAppear && GroundDissolveActors.Contains(Actor);
 	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
 	if (!ObjectDissolveMaterial || (bGround && LandscapeClass && Actor->IsA(LandscapeClass)))
@@ -1447,13 +1587,17 @@ void ATerAreaTransitionEffectPresenter::ReleaseSpawnHold(bool bWithAppearance)
 
 void ATerAreaTransitionEffectPresenter::HideActor(AActor* Actor, bool bDissolve)
 {
+	if (TerTransitionActorFilter::IsExcluded(Actor) || Actor->IsHidden())
+	{
+		return;
+	}
 	Actor->SetActorHiddenInGame(true);
 	HiddenActors.Add({Actor, bDissolve, false});
 	TArray<AActor*> Attached;
 	Actor->GetAttachedActors(Attached, true, true);
 	for (AActor* Child : Attached)
 	{
-		if (Child && !Child->IsHidden())
+		if (!TerTransitionActorFilter::IsExcluded(Child) && !Child->IsHidden())
 		{
 			Child->SetActorHiddenInGame(true);
 			HiddenActors.Add({Child, bDissolve, true});
@@ -1761,7 +1905,7 @@ void ATerAreaTransitionEffectPresenter::MarkActorStencil(AActor* Actor, int32 Va
 	Actors.Add(Actor);
 	for (AActor* Each : Actors)
 	{
-		if (!Each)
+		if (TerTransitionActorFilter::IsExcluded(Each))
 		{
 			continue;
 		}

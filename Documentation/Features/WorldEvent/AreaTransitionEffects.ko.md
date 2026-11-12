@@ -37,6 +37,16 @@
 
 Dialogue `TransitionArea`의 이동은 완성된 기존 방을 먼저 도착지에 평행 이동한다. `ApplySpatialOffset`이 MPC 원점을 즉시 갱신하고 `HideRoomActors`로 목적지를 격리한 뒤 Receiver가 같은 호출 안에서 플레이어를 이동한다. 방 스크롤·타일 진행 상태를 유지하고 두 번째 방이나 새 디졸브 파동은 만들지 않는다. 출발지·도착지의 숨김/스텐실 기록은 기존 공개·중단 정리까지 함께 보관한다. 도착 후 `RevealDelay` 대기와 공개 순서는 그대로다.
 
+방은 월드 회전 `(0,0,0)` 고정이다. `TransitionArea`는 목표 yaw를 무시하고 플레이어·카메라·속도의 현재 월드 방향을 보존한다. 위치와 카메라 보간 기준만 평행 이동한다. 따라서 방 yaw용 MPC나 머티리얼 수정 없이 기존 월드 축 격자를 유지한다.
+
+주변 숨김과 일반 디졸브 후보는 등록되고 게임에서 보이는 PrimitiveComponent의 렌더 바운드로 수집한다. 충돌이 없는 메시도 포함하며, 충돌 shape·editor helper·BSP 모델은 제외한다. 숨김은 기존 범위 상자와 안개 활성 시 `VoidFogEnd` 수평 원기둥의 합집합이며 안개 반경은 `MapRadius`로 자르지 않는다. 출발 디졸브의 방 겹침·MapRadius·크기/태그 분류는 유지한다. 안개 확장 영역 중 MapRadius 밖 이동 물체는 디졸브 파면이 닿지 않으므로 공개 시작에 복원하는 영역 숨김으로 처리한다.
+
+월드 Actor 열거는 Cover 시작과 공간 이동 때만 수행한다. 전환 수명의 weak 후보 캐시를 0.5초마다 재검사하고, 새 레벨은 `LevelAddedToWorld`에서 해당 레벨만, 스폰은 `OnActorSpawned`에서 해당 Actor만 즉시 처리한다. 격리 중이면 콜백 안에서 바로 숨긴다. 기존 Actor의 visibility 변경·Component 추가는 최대 0.5초 뒤 재검사된다. 공개 시작/중단/EndPlay에서 delegate와 캐시를 해제한다. Insights의 `TerTransition_CollectRenderCandidates`, `TerTransition_RefreshRenderCache`, `TerTransition_ApplySpatialTransition`으로 후보 판정·월드 캐시 갱신·이동 호출 비용을 구분한다.
+
+`TerTransitionKeep` Actor 태그, Volume/PostProcessVolume, 라이트·스카이라이트·대기·높이 안개·LocalFogVolume·구름·PP Component를 가진 Actor는 숨김/디더/스텐실 대상에서 제외한다. 환경 Component가 있는 가구도 Actor 전체를 남긴다. 일반 메시로만 만든 하늘 BP 등은 저작자가 태그를 붙여야 한다. 이 제외는 DimLights의 기존 하늘·태양 밝기 조절을 막지 않는다. `HideObjectTypes`는 기존 지면/Landscape 검색용으로 보존하며 BP 기본값은 덮어쓰지 않는다.
+
+알려진 범위: BSP와 단독 decal은 이번 Primitive 후보 경로에 포함하지 않는다. Particle/Niagara 등은 유효한 가시 Primitive bounds가 있을 때 Actor 단위 숨김에 포함되지만, 디더는 MeshComponent 재질에만 적용된다. ISM/HISM은 집계 bounds와 Actor 전체 단위이므로 개별 인스턴스만 숨기지 않는다. 무의미하게 큰 bounds는 과다 포함될 수 있다. 실제 PIE에서의 효과는 별도 확인이 필요하다.
+
 일반 오브젝트는 `UTerTransitionDitherComponent`가 대상과 부착 액터의 메시 슬롯을 임시 MID로 교체한다. 종료/취소 때 자신이 적용한 MID가 남은 슬롯을 원래 재질로 복원한다. 사라지는 디더 동안 Static·Stationary 메시의 `CastShadow`를 끄고 종료·강제 완료·취소·컴포넌트 파괴 때 원래 값으로 복원한다. Movable 메시와 등장 디더는 그림자를 바꾸지 않는다. 정적 소품·벽 그림자는 디더 시작에 한 번에 사라지며 라이트맵에 구워진 그림자는 지우지 못한다. 플레이어·플레이어 부착 액터·연출 자신은 수집에서 제외한다. 바닥 액터·movement base·Landscape도 일반 오브젝트 파면에서는 제외하며, 맵 바닥 타일이 켜져 있을 때만 아래의 별도 처리를 받는다.
 
 일반 수집에서 방 범위(±(`RoomHalf + 3.5`)칸)에 겹친 액터는 크기와 무관하게 디더 후보가 된다. 그 외 맵 반경 원 안에서는 Pawn을 먼저 디더 대상으로 고른다. 나머지는 `TerTransitionTerrain` 태그가 있으면 지형으로 남기고, 그다음 움직이는 액터·`TerTransitionObject` 태그 액터를 디더 대상으로 고른다. 정적 액터는 가장 긴 변이 `DissolveMaxObjectSize` 이하면 디더하고, 큰 지형도 가장 가까운 가장자리가 `TerrainDissolveRadius` 안에 있고 윗면이 방 바닥보다 150cm 넘게 높으면 디더한다. 나머지는 PP 타일로 처리한다. 일반 디더 후보에는 맵 웨이브 제외 스텐실을 붙인다.

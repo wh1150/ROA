@@ -15,6 +15,7 @@
 #include "Player/TerPlayerController.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TerLogChannels.h"
 #include "World/Event/TerAreaTransitionPresenter.h"
 #include "World/Event/TerEventHostComponent.h"
@@ -408,10 +409,9 @@ bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role,
 			}
 		}
 
-		const FQuat Rotation = FRotator(0.0, Target.Rotator().Yaw - OriginalTransform.Rotator().Yaw, 0.0).Quaternion();
-		PlayerSpatialTransition = FTransform(
-			Rotation, Target.GetLocation() - Rotation.RotateVector(OriginalTransform.GetLocation()));
 		PresenterTranslation = Target.GetLocation() - OriginalTransform.GetLocation();
+		// Area transitions preserve the current world-facing direction, velocity and camera view.
+		PlayerSpatialTransition = FTransform(FQuat::Identity, PresenterTranslation);
 		const bool bSuccess = ApplyPlayerSpatialTransition(PlayerSpatialTransition, PresenterTranslation, Error);
 		if (IsCurrent(Id))
 		{
@@ -453,6 +453,7 @@ bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role,
 bool UTerEventTransitionReceiverComponent::ApplyPlayerSpatialTransition(
 	const FTransform& Transform, const FVector& PresenterOffset, FText& Error)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerTransition_ApplySpatialTransition);
 	const FGuid Id = ActiveRequest.RequestId;
 	APawn* MovingPawn = Pawn.Get();
 	ATerPlayerController* Controller = Player.Get();

@@ -6,6 +6,7 @@
 #include "TerAreaTransitionEffectPresenter.generated.h"
 
 class UInstancedStaticMeshComponent;
+class ULevel;
 class ULightComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -348,7 +349,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Room Tuning")
 	float FloorLift = 1.0f;
 
-	/** Object types hidden around the room while isolated. Pawns in range are hidden regardless of type. */
+	/** Legacy ground/Landscape query only; room hiding and object dissolve use render bounds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Room Tuning")
 	TArray<TEnumAsByte<EObjectTypeQuery>> HideObjectTypes;
 
@@ -515,10 +516,17 @@ private:
 	void DimLights();
 	void RestoreLights();
 	void HideRoomActors();
+	void TryHideRoomActor(AActor* Actor, const TArray<AActor*>& Ignored, double FogRadius);
+	void StartCandidateTracking();
+	void StopCandidateTracking();
+	void RefreshRenderCandidates();
+	void HandleActorSpawned(AActor* Actor);
+	void HandleLevelAdded(ULevel* Level, UWorld* World);
 	void HideActor(AActor* Actor, bool bDissolve = false);
 	void RestoreHidden();
 	void RestoreHiddenStatic();
 	void CollectDissolveActors();
+	void TryCollectDissolveActor(AActor* Actor, const TArray<AActor*>& Ignored, double TerrainRadius);
 	void ScheduleGroundDither();
 	void HandleGroundDitherTimer();
 	void HandleGroundHiddenTimer();
@@ -545,6 +553,7 @@ private:
 	bool IsDissolveObject(const AActor* Actor, double TerrainRadius) const;
 	/** Radius (cm) inside which standing terrain dithers; 0 = off. */
 	double GetTerrainDissolveRadius() const;
+	double GetFogHideRadius() const;
 	/** Seconds from reveal start to the end pulse; negative when there is none. */
 	double GetEndPulseStart() const;
 	float GetPlayerRestoreDuration() const;
@@ -582,6 +591,11 @@ private:
 	double GroundDitherEndTime = 0.0;
 
 	TArray<FTerAreaTransitionHiddenActor> HiddenActors;
+
+	// Keep hidden/out-of-range actors too, so the timer can catch visibility changes and movement without world searches.
+	TSet<TWeakObjectPtr<AActor>> RenderCandidates;
+	FDelegateHandle ActorSpawnedHandle;
+	FDelegateHandle LevelAddedHandle;
 
 	/** Moving objects stencil-marked at cover start, dithered out when the object front reaches them. */
 	TArray<TWeakObjectPtr<AActor>> PendingDissolve;
