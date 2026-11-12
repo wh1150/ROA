@@ -489,8 +489,10 @@ void UTerWorldStreamingSubsystem::ApplyVolumeTargets()
 			for (TPair<FGuid, FTerWorldStreamingRequest>& RequestPair : Requests)
 			{
 				FTerWorldStreamingRequest& Request = RequestPair.Value;
+				// A commit that failed on its deadline in this Poll still issues the unload below (movement keeps
+				// bVolumeCommit), so it must be recorded before the end-of-Poll failure notification.
 				if (Request.bCommit && Request.bUsesVolumes && Request.VolumeTransitionId == TransitionId
-					&& Request.Status == ETerWorldStreamingStatus::Pending)
+					&& (Request.Status == ETerWorldStreamingStatus::Pending || Request.Status == ETerWorldStreamingStatus::Failed))
 				{
 					Request.bSourceReleaseStarted = true;
 					Request.SourceReleaseLevel = Pair.Key;
