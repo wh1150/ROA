@@ -9,6 +9,7 @@
 #include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Materials/MaterialInstance.h"
 #include "NiagaraComponent.h"
 #include "TerLogChannels.h"
@@ -77,6 +78,23 @@ namespace TerDronePreloadPrivate
 		}
 	}
 
+	/** 디졸브 변형과 디졸브 부모(디졸브 시작 때 MID로 패턴 텍스처를 복사)가 쓰는 텍스처 중 원본 머티리얼에는 없는 것만 고른다. */
+	void GatherDissolveOnlyTextures(const FTerDroneCorpseDissolve& Dissolve, UMaterialInterface* Parent, TArray<TObjectPtr<UTexture2D>>& OutTextures)
+	{
+		if (!Parent || Dissolve.Replacements.IsEmpty()) return;
+		TArray<UTexture*> Dissolving, Original, Used;
+		Parent->GetUsedTextures(Dissolving);
+		for (const auto& Pair : Dissolve.Replacements)
+		{
+			if (Pair.Value) { Pair.Value->GetUsedTextures(Used); for (UTexture* Texture : Used) Dissolving.AddUnique(Texture); }
+			if (Pair.Key) { Pair.Key->GetUsedTextures(Used); for (UTexture* Texture : Used) Original.AddUnique(Texture); }
+		}
+		for (UTexture* Texture : Dissolving)
+		{
+			if (UTexture2D* Texture2D = Cast<UTexture2D>(Texture); Texture2D && !Original.Contains(Texture)) OutTextures.AddUnique(Texture2D);
+		}
+	}
+
 	/** 적 클래스와, 그 클래스가 자식 액터로 붙이는 클래스들(모체의 로터·해치·유체 등). 자식 클래스는 적 클래스의 하드 참조라 이미 로드돼 있다. */
 	void GatherClasses(UClass* Class, TArray<UClass*>& OutClasses)
 	{
@@ -127,6 +145,7 @@ void UTerGameFeatureAction_PreloadDroneAssets::CollectNiagaraWarmupSystems(TArra
 		if (const UTerDroneCarrierDeathComponent* Death = AActor::GetActorClassDefaultComponent<UTerDroneCarrierDeathComponent>(Class))
 		{
 			Add(Death->PanelPopFX);
+			Add(Death->DebrisImpactDustFX);
 			for (const auto* Group : { &Death->HoleSparkFX, &Death->HoleElectricFX, &Death->FinalExplosionFX, &Death->DebrisSparkFX })
 				for (UNiagaraSystem* System : *Group) Add(System);
 			if (Death->DebrisSmokeEffects) Add(Death->DebrisSmokeEffects->SmokeEffect.System);
@@ -140,11 +159,15 @@ void UTerGameFeatureAction_PreloadDroneAssets::CollectRenderWarmup(AActor* Owner
 {
 	using namespace TerDronePreloadPrivate;
 	const int32 Before = OutComponents.Num();
+	TArray<TObjectPtr<UTexture2D>> DissolveTextures;
 	for (const TSoftClassPtr<APawn>& Reference : GetEnemyClasses())
 	{
 		UClass* Class = Reference.Get();
 		if (!Class) continue;
 		const ATerStrafeDrone* Drone = Cast<ATerStrafeDrone>(Class->GetDefaultObject());
+		if (Drone) GatherDissolveOnlyTextures(Drone->CorpseDissolve, Drone->CorpseDissolveMaterial, DissolveTextures);
+		if (const UTerDroneCarrierDeathComponent* Death = AActor::GetActorClassDefaultComponent<UTerDroneCarrierDeathComponent>(Class))
+			GatherDissolveOnlyTextures(Death->CorpseDissolve, Death->CorpseDissolveMaterial, DissolveTextures);
 		TArray<UClass*> Classes;
 		GatherClasses(Class, Classes);
 		for (UClass* Part : Classes)
@@ -173,14 +196,15 @@ void UTerGameFeatureAction_PreloadDroneAssets::CollectRenderWarmup(AActor* Owner
 					if (Slot.MaterialSlotName == Death->CutSlotName) Cut = Slot.MaterialInterface;
 				}
 			}
-			auto AddPiece = [&](UStaticMesh* Asset, bool bCore)
+			// bOwn: 슬롯 머티리얼을 그대로 쓰는 조각(동력 코어). 나머지 슬롯은 본체 헐 머티리얼로 바뀐다.
+			auto AddPiece = [&](UStaticMesh* Asset, bool bCore, bool bOwn)
 			{
 				if (!Asset) return;
 				TArray<UMaterialInterface*> Materials;
 				for (const FStaticMaterial& Slot : Asset->GetStaticMaterials())
 				{
 					Materials.Add(bCore || Slot.MaterialSlotName == Death->InteriorSlotName ? Interior :
-						Slot.MaterialSlotName == Death->CutSlotName ? Cut : Body->GetMaterial(0));
+						Slot.MaterialSlotName == Death->CutSlotName ? Cut : bOwn ? Slot.MaterialInterface.Get() : Body->GetMaterial(0));
 				}
 				for (const FTerDroneCorpseDissolve* Dissolve : { static_cast<const FTerDroneCorpseDissolve*>(nullptr), &Death->CorpseDissolve })
 				{
@@ -190,9 +214,13 @@ void UTerGameFeatureAction_PreloadDroneAssets::CollectRenderWarmup(AActor* Owner
 					RegisterMesh(Mesh, Materials, Dissolve, OutComponents, OutMaterials);
 				}
 			};
-			for (UStaticMesh* Mesh : Death->ShellChunkMeshes) AddPiece(Mesh, false);
-			for (UStaticMesh* Mesh : Death->ArmorPanelMeshes) AddPiece(Mesh, false);
-			AddPiece(Death->CoreMesh, true);
+			for (UStaticMesh* Mesh : Death->ShellChunkMeshes) AddPiece(Mesh, false, false);
+			for (UStaticMesh* Mesh : Death->ArmorPanelMeshes) AddPiece(Mesh, false, false);
+			for (UStaticMesh* Mesh : Death->InnerShellMeshes) AddPiece(Mesh, false, false);
+			AddPiece(Death->CoreMesh, true, false);
+			AddPiece(Death->FloorMesh, false, false);
+			AddPiece(Death->CeilingMesh, false, false);
+			AddPiece(Death->PowerCoreMesh, false, true);
 			if (Death->DebrisLightningMesh && Death->DebrisLightningMaterial)
 			{
 				USplineMeshComponent* Beam = NewObject<USplineMeshComponent>(Owner);
@@ -201,5 +229,22 @@ void UTerGameFeatureAction_PreloadDroneAssets::CollectRenderWarmup(AActor* Owner
 			}
 		}
 	}
-	UE_LOG(LogTerExperience, Log, TEXT("DRONE PRELOAD: collected %d mesh/material combinations (skeletal, instanced scan, child actors, corpse variants, spline lightning)."), OutComponents.Num() - Before);
+	// 경험 매니저의 텍스처 스트리밍 대기가 이 요청까지 기다리므로, 첫 디졸브가 저해상도 패턴으로 시작하지 않는다.
+	for (UTexture2D* Texture : DissolveTextures)
+	{
+		Texture->bForceMiplevelsToBeResident = true;
+		ResidentDissolveTextures.AddUnique(Texture);
+	}
+	UE_LOG(LogTerExperience, Log, TEXT("DRONE PRELOAD: collected %d mesh/material combinations (skeletal, instanced scan, child actors, corpse variants, spline lightning); %d dissolve-only textures kept resident."),
+		OutComponents.Num() - Before, DissolveTextures.Num());
+}
+
+void UTerGameFeatureAction_PreloadDroneAssets::OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context)
+{
+	for (UTexture2D* Texture : ResidentDissolveTextures)
+	{
+		if (Texture) Texture->bForceMiplevelsToBeResident = false;
+	}
+	ResidentDissolveTextures.Reset();
+	Super::OnGameFeatureDeactivating(Context);
 }

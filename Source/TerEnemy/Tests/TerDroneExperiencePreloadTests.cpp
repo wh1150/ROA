@@ -7,6 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "Materials/MaterialInterface.h"
@@ -47,7 +48,14 @@ bool FTerDroneExperiencePreloadTest::RunTest(const FString& Parameters)
 		Package->SetDirtyFlag(false);
 	};
 	AActor* Owner = World->SpawnActor<AActor>();
+	UTexture2D* DissolvePattern = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Ter/Material/Textures/T_DigitalPixels.T_DigitalPixels"));
+	UTexture2D* DroneColor = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Ter/Enemy/Drone/Texture/SF_Drone_02_A_001_BaseColor.SF_Drone_02_A_001_BaseColor"));
+	if (!TestTrue(TEXT("Dissolve and drone textures exist"), DissolvePattern && DroneColor)) return false;
+	const bool bPatternWasForced = DissolvePattern->bForceMiplevelsToBeResident;
+	ON_SCOPE_EXIT { DissolvePattern->bForceMiplevelsToBeResident = bPatternWasForced; };
 	Preload->CollectRenderWarmup(Owner, Components, Materials);
+	TestTrue(TEXT("Dissolve-only pattern stays fully resident although only hidden warmup meshes use it"), DissolvePattern->bForceMiplevelsToBeResident);
+	TestFalse(TEXT("Textures shared with the living drone are left to normal streaming"), DroneColor->bForceMiplevelsToBeResident);
 	int32 Skeletal = 0, Instanced = 0, Spline = 0;
 	for (UPrimitiveComponent* Component : Components)
 	{
@@ -68,6 +76,13 @@ bool FTerDroneExperiencePreloadTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Dissolve-capable carrier surface is prepared"), Materials.ContainsByPredicate([](const UMaterialInterface* Material)
 	{
 		return Material && Material->GetName() == TEXT("M_DC_Hull_CorpseGlitch");
+	}));
+	TestTrue(TEXT("Power core and its dissolve variant are prepared"), Materials.ContainsByPredicate([](const UMaterialInterface* Material)
+	{
+		return Material && Material->GetName() == TEXT("M_DC_PowerCore_CorpseGlitch");
+	}) && Materials.ContainsByPredicate([](const UMaterialInterface* Material)
+	{
+		return Material && Material->GetName() == TEXT("MI_DC_PowerCore_Glow");
 	}));
 	return true;
 }

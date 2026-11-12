@@ -592,7 +592,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|FX", meta=(Units="cm"))
 	FVector ShellEjectionOffset = FVector(18.0, 35.0, -20.0);
 
-	/** 탑승 중 총알이 구체·드론·적의 표면에 맞았을 때의 탄착 FX. 비워 두면 BulletImpactFX를 쓴다. */
+	/** 탑승 중 총알이 드론·적의 표면에 맞았을 때의 탄착 FX. 비워 두면 BulletImpactFX를 쓴다. 구체 표면은 항상 BulletImpactFX를 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|FX")
 	TObjectPtr<UNiagaraSystem> RideHitImpactFX;
 
@@ -695,7 +695,8 @@ private:
 	void TickThrown(float DeltaSeconds);
 	void EnterThrown();
 	/** 던진 드론의 폭발: 반경 안의 구체·다른 드론·적에게 피해를 주고 분해된다. */
-	void Explode(const FVector& Location, const FHitResult* CoreImpact = nullptr);
+	/** CarrierImpact: 모체 표면에 직접 닿은 지점. bCoreImpact면 드러난 코어, 아니면 장갑이다. */
+	void Explode(const FVector& Location, const FHitResult* CarrierImpact = nullptr, bool bCoreImpact = false);
 	/** 조종 중 미니건이 향한 방향으로 빨간 레이저를 보인다. */
 	void UpdateRideLaser();
 	/**

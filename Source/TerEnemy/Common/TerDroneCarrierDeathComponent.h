@@ -28,6 +28,17 @@ struct FTerDroneDebrisArc
 	float EndTime = 0.0f;
 };
 
+/** 떨어지는 잔해 하나. 바닥에 닿으면 물리를 멈추고 진행 방향으로 짧게 파고든다. */
+struct FTerDroneDebrisFall
+{
+	TWeakObjectPtr<UStaticMeshComponent> Piece;
+	FVector LastVelocity = FVector::ZeroVector;
+	FVector From = FVector::ZeroVector;
+	FVector To = FVector::ZeroVector;
+	float EmbedStart = 0.0f;
+	bool bEmbedded = false;
+};
+
 UENUM()
 enum class ETerDroneCarrierDeathPhase : uint8
 {
@@ -60,6 +71,8 @@ public:
 	bool IsDying() const { return Phase != ETerDroneCarrierDeathPhase::None; }
 	/** 탑승 미니건의 유효 명중. 같은 표면 조각의 다섯 번째 명중에서 장갑을 떼어낸다. */
 	void ReceiveRideMinigunHit(const FVector& ImpactPoint, const FVector& ShotDirection);
+	/** 발로 차 날린 드론이 장갑에 직접 맞았다: 맞은 자리의 장갑을 한 번에 떼어낸다(구체 HP에는 영향 없음). */
+	void BreakArmorAt(const FVector& ImpactPoint, const FVector& HitDirection);
 	/** 남아 있는 장갑과 코어 중 진행선에 먼저 닿는 표면. 열린 장갑 안쪽에서만 코어 명중을 허용한다. */
 	bool TraceThrownDroneImpact(const FVector& Start, const FVector& End, FHitResult& OutHit, bool& bOutCoreHit) const;
 
@@ -85,6 +98,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
 	TArray<TObjectPtr<UStaticMesh>> ArmorPanelMeshes;
 
+	/**
+	 * 외부 장갑(껍데기 조각·장갑 패널) 아래의 내부 장갑 조각. 미니건·발차기로는 떨어지지 않아, 외부 장갑이 벗겨진 자리에
+	 * 기계 표면이 드러나고 남은 외부 장갑이 허공에 떠 보이지 않는다. 구체가 터질 때 남은 외부 장갑과 함께 깨진다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
+	TArray<TObjectPtr<UStaticMesh>> InnerShellMeshes;
+
 	/** 장갑 아래 드러나는 내부 기계 코어(구). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
 	TObjectPtr<UStaticMesh> CoreMesh;
@@ -95,6 +115,20 @@ protected:
 	/** 본체 대비 코어 크기. 껍데기 안쪽 면 바로 아래에 오게 둔다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
 	float CoreScale = 0.92f;
+
+	/**
+	 * 구체 안쪽 방의 평평한 바닥·천장(본체와 같은 로컬 좌표). 바닥이 있으면 코어 구는 그리지 않고
+	 * 명중 판정용으로만 남아, 장갑 구멍과 폭발 뒤로 방 안이 보인다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
+	TObjectPtr<UStaticMesh> FloorMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
+	TObjectPtr<UStaticMesh> CeilingMesh;
+
+	/** 바닥 가운데에 서 있는 동력 코어(본체 로컬 좌표). 폭발하면 바닥에 붙은 채 잔해 사이에 내려앉는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
+	TObjectPtr<UStaticMesh> PowerCoreMesh;
 
 	/** 조각 메시의 내부·절단면 머티리얼 슬롯 이름. 각각 MID 하나를 모든 조각이 함께 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
@@ -199,6 +233,49 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="deg/s"))
 	float ChunkSpin = 220.0f;
 
+	/** 폭발 때 동력 코어를 세운 바닥이 튀어 오르는 속도. 크게 구르지 않아 코어가 선 채로 드러난다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="cm/s"))
+	float FloorPopSpeed = 300.0f;
+
+	// --------- 잔해 착지(수백 kg짜리 조각이 바닥에 박힌다) ---------
+	/** 날아가는 잔해에 적용할 중력 배율. 1보다 크면 더 빨리, 묵직하게 떨어진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(ClampMin="1"))
+	float DebrisGravityScale = 1.8f;
+
+	/** 착지 속도 1 cm/s당 바닥에 파고드는 깊이. 조각 크기의 35%를 넘지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(ClampMin="0"))
+	float DebrisEmbedDepthPerSpeed = 0.03f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(Units="cm", ClampMin="0"))
+	float DebrisEmbedDepthMin = 6.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(Units="cm", ClampMin="0"))
+	float DebrisEmbedDepthMax = 40.0f;
+
+	/** 바닥에 파고드는 데 걸리는 시간. 짧을수록 쿵 하고 박힌다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(Units="s", ClampMin="0"))
+	float DebrisEmbedTime = 0.07f;
+
+	/** 접촉면 법선의 수직 성분이 이 값 이상이어야 바닥으로 보고 박는다(벽에 닿으면 계속 날아간다). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(ClampMin="0", ClampMax="1"))
+	float DebrisGroundNormalZ = 0.55f;
+
+	/** 잔해가 바닥에 박힐 때의 먼지 폭발. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact")
+	TObjectPtr<UNiagaraSystem> DebrisImpactDustFX;
+
+	/** 먼지 크기. 큰 조각일수록 더 커진다(조각 크기 비례 0.5~1.8배). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(ClampMin="0"))
+	float DebrisImpactDustScale = 1.0f;
+
+	/** 이보다 빠르게 떨어진 조각만 먼지를 일으킨다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(Units="cm/s", ClampMin="0"))
+	float DebrisImpactDustMinSpeed = 350.0f;
+
+	/** 한 번의 사망 연출에서 일으킬 먼지 폭발 최대 수. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(ClampMin="0"))
+	int32 DebrisImpactDustBudget = 24;
+
 	/** 폭발 속에서 흩어지는 조각난 드론 시체. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode")
 	TSubclassOf<ATerStrafeDrone> CorpseDroneClass;
@@ -268,6 +345,20 @@ private:
 	void Explode(const FVector& GroundPoint);
 	void SetHullPower(float Power) const;
 	FVector GetCenter() const;
+	/** 떨어져 나간 조각인가(날아가는 중이거나 이미 바닥에 박힘). */
+	bool IsReleased(const UStaticMeshComponent* Piece) const;
+	/** 맞은 표면의 장갑 조각에 명중 수를 더하고, ArmorHitsToBreak에 이르면 떼어낸다. */
+	void ApplyArmorHits(const FVector& ImpactPoint, const FVector& ShotDirection, uint8 Hits);
+	/** 조각을 날리고 바닥 착지를 감시한다. */
+	void LaunchDebris(UStaticMeshComponent* Piece, const FVector& LinearVelocity, const FVector& AngularDegrees);
+	void UpdateFallingDebris();
+	UFUNCTION()
+	void HandleDebrisHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+	TArray<FTerDroneDebrisFall> FallingDebris;
+	TSet<TWeakObjectPtr<UStaticMeshComponent>> LandedDebris;
+	int32 DustSpawned = 0;
+	/** 사망 연출이 직접 다루는 조각(껍데기·장갑·코어·방 바닥/천장/동력 코어)인가. */
+	bool IsDeathPiece(const UPrimitiveComponent* Component) const;
 	USceneComponent* FindOwnerComponent(FName Name) const;
 
 	ETerDroneCarrierDeathPhase Phase = ETerDroneCarrierDeathPhase::None;
@@ -286,8 +377,22 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> Panels;
 
+	/** 내부 장갑. 명중 판정(미니건·던진 드론)에는 쓰지 않고 폭발 때만 날아간다. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> InnerChunks;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Core;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> Floor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> Ceiling;
+
+	/** Floor에 붙어 함께 움직인다(폭발 때 용접). */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> PowerCore;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> InteriorMID;

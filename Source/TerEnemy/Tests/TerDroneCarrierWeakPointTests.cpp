@@ -79,6 +79,7 @@ bool FTerDroneCarrierWeakPointTest::RunTest(const FString& Parameters)
 		Drone->TickThrown(1000.0f / Drone->ThrowSpeed);
 		return Drone;
 	};
+	FVector ShotDirection = Direction;
 	auto Shoot = [&](FName HitId, const FVector& At)
 	{
 		FTerCombatHitDispatchParams Hit;
@@ -89,7 +90,7 @@ bool FTerDroneCarrierWeakPointTest::RunTest(const FString& Parameters)
 		Hit.PoiseDamage = 40;
 		Hit.HitResult.HitObjectHandle = FActorInstanceHandle(Sphere);
 		Hit.HitResult.ImpactPoint = At;
-		Hit.AttackDirection = Direction;
+		Hit.AttackDirection = ShotDirection;
 		return FTerCombatHitDispatcher::Dispatch(Hit);
 	};
 	TestTrue(TEXT("Ordinary drone explosion is consumed"), Shoot(TEXT("DroneThrowExplosion"), Point));
@@ -97,9 +98,15 @@ bool FTerDroneCarrierWeakPointTest::RunTest(const FString& Parameters)
 	ATerStrafeDrone* Blocked = ThrowAtShell();
 	TestTrue(TEXT("Intact shell detonates an incoming drone"), Blocked->State == ETerStrafeDroneState::Wrecked);
 	TestEqual(TEXT("Direct intact armor impact still has no HP damage"), ASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute()), 10000.0f);
+	TestEqual(TEXT("Kicked drone strips the armor it hits in one impact"), Armor->HoleLocal.Num(), 1);
+	TestTrue(TEXT("Stripped armor flies off"), Armor->IsReleased(Armor->Panels[0]));
+	TestFalse(TEXT("Armor-stripping impact does not destroy the sphere"), Armor->IsDying());
 	Blocked->SetActorEnableCollision(false);
-	for (int32 Hit = 0; Hit < 5; ++Hit) TestTrue(TEXT("Minigun is routed to armor"), Shoot(TEXT("DroneRideMinigun"), Point));
-	TestEqual(TEXT("Five bullets open one armor hole"), Armor->HoleLocal.Num(), 1);
+	const FVector OtherPoint = Armor->Panels[6]->Bounds.Origin;
+	ShotDirection = (Armor->GetCenter() - OtherPoint).GetSafeNormal();
+	for (int32 Hit = 0; Hit < 5; ++Hit) TestTrue(TEXT("Minigun is routed to armor"), Shoot(TEXT("DroneRideMinigun"), OtherPoint));
+	ShotDirection = Direction;
+	TestEqual(TEXT("Five bullets open another armor hole"), Armor->HoleLocal.Num(), 2);
 	TestEqual(TEXT("Minigun never reduces sphere HP"), ASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute()), 10000.0f);
 	TestEqual(TEXT("Neither source reduces poise"), ASC->GetNumericAttribute(UTerEnemyAttributeSet::GetPoiseAttribute()), Sphere->InitialPoise);
 	TestTrue(TEXT("Explosion beside an open hole still has no HP damage"), Shoot(TEXT("DroneThrowExplosion"), Point));

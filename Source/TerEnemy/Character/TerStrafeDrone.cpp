@@ -1567,7 +1567,8 @@ void ATerStrafeDrone::TickThrown(const float DeltaSeconds)
 	TArray<FHitResult> Overlaps;
 	World->SweepMultiByProfile(Overlaps, Old, New, FQuat::Identity, TEXT("PlayerAttack"), Shape, Params);
 	double ImpactTime = 2.0;
-	FHitResult CoreImpact;
+	FHitResult CarrierImpact;
+	bool bCarrierImpact = false;
 	bool bCoreImpact = false;
 	TArray<ATerDroneCarrierSphere*, TInlineAllocator<2>> CheckedCarriers;
 	for (const FHitResult& Hit : Overlaps)
@@ -1589,13 +1590,15 @@ void ATerStrafeDrone::TickThrown(const float DeltaSeconds)
 			if (Carrier->TraceThrownDroneImpact(Old, New, Surface, bCore) && Surface.Time < ImpactTime)
 			{
 				ImpactTime = Surface.Time;
-				CoreImpact = Surface;
+				CarrierImpact = Surface;
+				bCarrierImpact = true;
 				bCoreImpact = bCore;
 			}
 		}
 		else if (Hit.Time < ImpactTime)
 		{
 			ImpactTime = Hit.Time;
+			bCarrierImpact = false;
 			bCoreImpact = false;
 		}
 	}
@@ -1604,11 +1607,12 @@ void ATerStrafeDrone::TickThrown(const float DeltaSeconds)
 		&& Geometry.Time < ImpactTime)
 	{
 		ImpactTime = Geometry.Time;
+		bCarrierImpact = false;
 		bCoreImpact = false;
 	}
 	if (ImpactTime <= 1.0)
 	{
-		Explode(Old + Step * FMath::Clamp(ImpactTime, 0.0, 1.0), bCoreImpact ? &CoreImpact : nullptr);
+		Explode(Old + Step * FMath::Clamp(ImpactTime, 0.0, 1.0), bCarrierImpact ? &CarrierImpact : nullptr, bCoreImpact);
 		return;
 	}
 
@@ -1620,7 +1624,7 @@ void ATerStrafeDrone::TickThrown(const float DeltaSeconds)
 	if (ThrowTravelled >= ThrowRange) Explode(New);
 }
 
-void ATerStrafeDrone::Explode(const FVector& Location, const FHitResult* CoreImpact)
+void ATerStrafeDrone::Explode(const FVector& Location, const FHitResult* CarrierImpact, const bool bCoreImpact)
 {
 	if (State != ETerStrafeDroneState::Thrown) return;
 	UWorld* World = GetWorld();
@@ -1675,10 +1679,17 @@ void ATerStrafeDrone::Explode(const FVector& Location, const FHitResult* CoreImp
 		HitParams.FixedDamage = ThrowExplosionDamage;
 		HitParams.PoiseDamage = ThrowExplosionPoiseDamage;
 		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Medium;
-		if (CoreImpact && CoreImpact->GetActor() == Victim)
+		if (CarrierImpact && CarrierImpact->GetActor() == Victim && !bCoreImpact)
+		{
+			// 장갑에 직접 맞았다: 그 자리 장갑만 벗겨낸다(구체는 부서지지 않는다).
+			HitParams.HitResult = *CarrierImpact;
+			HitParams.HitId = TEXT("DroneThrowArmorBreak");
+			HitParams.AttackDirection = ThrowDirection;
+		}
+		else if (CarrierImpact && CarrierImpact->GetActor() == Victim)
 		{
 			UAbilitySystemComponent* VictimASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim);
-			HitParams.HitResult = *CoreImpact;
+			HitParams.HitResult = *CarrierImpact;
 			HitParams.HitId = TEXT("DroneCoreExplosion");
 			HitParams.FixedDamage = VictimASC
 				? FMath::Max(1.0f, VictimASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute())) * 2.0f : 1.0f;
@@ -1879,6 +1890,16 @@ void ATerStrafeDrone::FireRideShot()
 
 		PlayShotFX(Start, SurfacePoint);
 		const FRotator ImpactRotation = SurfaceNormal.Rotation();
+		// 구체 표면에는 기총소사·조준사격의 바닥 탄착과 같은 FX를 쓴다.
+		if (Cast<ATerDroneCarrierSphere>(HitVictim))
+		{
+			if (BulletImpactFX)
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletImpactFX, SurfacePoint,
+					ImpactRotation, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+			}
+			return;
+		}
 		UNiagaraSystem* ImpactFX = RideHitImpactFX ? RideHitImpactFX.Get() : BulletImpactFX.Get();
 		// 반복(루프)하는 FX 에셋이어도 공중에 남지 않도록 짧게 방출한 뒤 멈춘다.
 		SpawnTimedFX(ImpactFX, SurfacePoint, ImpactRotation, 1.0f);
