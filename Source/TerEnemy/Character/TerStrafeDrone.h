@@ -28,6 +28,7 @@ class UTerRandomMuzzleFlashComponent;
 class UAbilitySystemComponent;
 class ATerStrafeDrone;
 class ATerDroneCarrierSphere;
+class UTerDroneStandaloneComponent;
 class UPrimitiveComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerStrafeDroneEvent, ATerStrafeDrone*);
@@ -197,6 +198,10 @@ protected:
 	/** 조준 중 렌즈에서 무작위 방향으로 짧게 발사되는 레이저 풀. 피해 판정은 없다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone|Aimed Attack")
 	TObjectPtr<UInstancedStaticMeshComponent> AimScan;
+
+	/** 레벨에 직접 배치했을 때(모체 분대 없이)의 순찰·감지·공격. 분대가 내보낸 드론에서는 켜지지 않는다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone|Standalone")
+	TObjectPtr<UTerDroneStandaloneComponent> Standalone;
 
 	/** DroneMesh의 body 본 기준, 정면 상단 큰 렌즈 중심. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Aimed Attack")
@@ -383,9 +388,9 @@ protected:
 	float RecoverClimbAngle = 22.0f;
 
 	// --------- 플레이어 피해 ---------
-	/** 총알 한 발이 플레이어에게 주는 피해. 약하게. */
+	/** 기총소사·조준사격이 플레이어에게 주는 피해. 공격 한 번에 한 발만 피해가 들어간다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Damage")
-	float BulletDamage = 2.0f;
+	float BulletDamage = 20.0f;
 
 	/**
 	 * 총알 한 발의 Poise 피해. 한 발로는 경직되지 않고, 한 번의 기총소사를 거의 다 맞아야
@@ -837,6 +842,8 @@ private:
 	friend class FTerDroneRideFinisherTest;
 	friend class FTerDroneRideFallSteerTest;
 	friend class FTerDroneRideAltitudeTest;
+	friend class FTerDroneStandaloneTest;
+	friend class FTerDroneGroupTest;
 
 	// 전원 차단(모체 파괴)
 	bool bPoweredDown = false;

@@ -9,6 +9,8 @@
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Common/TerDroneGroup.h"
+#include "Common/TerDroneStandaloneComponent.h"
 #include "Common/TerRandomMuzzleFlashComponent.h"
 #include "Character/TerCharacter.h"
 #include "Components/BoxComponent.h"
@@ -160,6 +162,7 @@ ATerStrafeDrone::ATerStrafeDrone()
 	AimScan->SetCastShadow(false);
 	AimScan->SetVisibility(false);
 
+	Standalone = CreateDefaultSubobject<UTerDroneStandaloneComponent>(TEXT("Standalone"));
 }
 
 UAbilitySystemComponent* ATerStrafeDrone::GetAbilitySystemComponent() const
@@ -217,8 +220,9 @@ void ATerStrafeDrone::BeginPlay()
 	HoldResponseScale = FMath::FRandRange(0.45f, 0.85f);
 	CurrentWreckLifetime = WreckLifetime;
 
-	// 분대가 소환한 드론은 Launch 전까지 숨겨 둔다. 레벨에 직접 둔 드론은 그 자리에서 대기한다(테스트용).
-	if (GetOwner())
+	// 분대가 소환한 드론은 Launch 전까지 숨겨 둔다. 레벨에 직접 둔 드론과 드론 무리가 소환한 드론은 그 자리에서 떠 순찰을 시작한다.
+	// (모체 폭발 때 튀어나오는 시체 드론도 Owner가 없지만 곧바로 분해되므로 순찰·공격하지 않는다.)
+	if (GetOwner() && !GetOwner()->IsA<ATerDroneGroup>())
 	{
 		Deactivate();
 	}
@@ -226,6 +230,8 @@ void ATerStrafeDrone::BeginPlay()
 	{
 		HoldPoint = GetActorLocation();
 		SetState(ETerStrafeDroneState::Holding);
+		SetFansRunning(true);
+		Standalone->StartStandalone();
 	}
 }
 
