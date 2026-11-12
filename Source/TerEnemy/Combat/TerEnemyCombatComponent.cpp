@@ -13,7 +13,9 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Ability/TerGA_AssaultRifleWalkerAttack.h"
 #include "Character/TerAssaultRifleWalkerCharacter.h"
+#include "Ability/TerGA_SniperWalkerAttack.h"
 #include "Character/TerMeleeWalkerCharacter.h"
+#include "Character/TerSniperRifleWalkerCharacter.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 
 UTerEnemyCombatComponent::UTerEnemyCombatComponent()
@@ -209,6 +211,12 @@ void UTerEnemyCombatComponent::AppendReactionPreservedAbilityTags(const FTerComb
 	{
 		PreservedAbilities.AddTag(TerEnemyNativeGameplayTags::Ability_AssaultRifleWalkerAttack);
 	}
+
+	const ATerSniperRifleWalkerCharacter* Sniper = Cast<ATerSniperRifleWalkerCharacter>(GetOwner());
+	if (IsValid(Sniper) && Sniper->ShouldPreserveAttackForReaction(Result))
+	{
+		PreservedAbilities.AddTag(TerEnemyNativeGameplayTags::Ability_SniperWalkerAttack);
+	}
 }
 
 bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionResult& Result, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
@@ -217,6 +225,12 @@ bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionRes
 	if (IsValid(Enemy) && Enemy->ShouldPreserveAttackForReaction(Result))
 	{
 		Enemy->GetActiveAssaultRifleAttackGA()->PauseForLightReaction();
+	}
+
+	ATerSniperRifleWalkerCharacter* Sniper = Cast<ATerSniperRifleWalkerCharacter>(GetOwner());
+	if (IsValid(Sniper) && Sniper->ShouldPreserveAttackForReaction(Result))
+	{
+		Sniper->GetActiveSniperAttackGA()->PauseForLightReaction();
 	}
 
 	// 장갑 파괴 반응처럼 피격 데이터가 지정한 1회용 몽타주는 칼을 뽑은 자세용이므로,
