@@ -1,0 +1,522 @@
+#include "TerGA_AssaultRifleWalkerAttack.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Character/TerAssaultRifleWalkerCharacter.h"
+#include "Character/TerCharacter.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "Combat/TerEnemyCombatComponent.h"
+#include "Common/TerEnemyNativeGameplayTags.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Controller/TerAssaultRifleWalkerAIController.h"
+#include "Engine/World.h"
+#include "Physics/TerPhysics.h"
+#include "Sound/TerSoundSubsystem.h"
+#include "TimerManager.h"
+
+UTerGA_AssaultRifleWalkerAttack::UTerGA_AssaultRifleWalkerAttack()
+{
+	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
+
+	FGameplayTagContainer Tags = GetAssetTags();
+	Tags.AddTag(TerEnemyNativeGameplayTags::Ability_AssaultRifleWalkerAttack);
+	SetAssetTags(Tags);
+}
+
+void UTerGA_AssaultRifleWalkerAttack::SetAttackDamage(float InDamage, float InPoiseDamage)
+{
+	Damage = InDamage;
+	PoiseDamage = InPoiseDamage;
+}
+
+void UTerGA_AssaultRifleWalkerAttack::AbortAttackGA(bool bNotifyStateTree)
+{
+	if (!IsActive()) return;
+
+	bSendCompletionEvent = bNotifyStateTree;
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+}
+
+void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
+{
+	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+
+	ATerAssaultRifleWalkerCharacter* Enemy = Cast<ATerAssaultRifleWalkerCharacter>(GetAvatarActorFromActorInfo());
+	ATerAssaultRifleWalkerAIController* Controller = IsValid(Enemy) ? Cast<ATerAssaultRifleWalkerAIController>(Enemy->AIController) : nullptr;
+	if (!IsValid(Controller) || !IsValid(Enemy->TargetPlayer) || Enemy->bPlayerDead)
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	ActiveEnemy = Enemy;
+	TargetPlayer = Enemy->TargetPlayer;
+	EnemyAnimInstance = Enemy->GetMesh()->GetAnimInstance();
+	ShotsFired = 0;
+	bPausedByLightReaction = false;
+	bSendCompletionEvent = true;
+	Enemy->CombatComponent->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleReaction);
+	Enemy->CombatComponent->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleReactionFinished);
+	
+	Controller->StartAttackStrafe();
+	const float StrafeDuration = FMath::FRandRange(Enemy->MinStrafeDuration, Enemy->MaxStrafeDuration);
+	
+	CurrentNormalFireCount = Enemy->NormalFireCount;
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	TimerManager.SetTimer(StrafeEndTimerHandle, this, &ThisClass::StopStrafeAndSelectNextTask, StrafeDuration, false);
+	
+	if (Enemy->bRetryPerfectFire)
+	{
+		Enemy->bRetryPerfectFire = false;
+		FireState = ECurrentFireState::Perfect;
+		return;
+	}
+	
+	if (FireState == ECurrentFireState::Normal && CurrentNormalFireCount > 0)
+	{
+		if (Enemy->NormalFiresPerPerfectFire > 0 && CurrentNormalFireCount % Enemy->NormalFiresPerPerfectFire == 0)
+		{
+			FireState = ECurrentFireState::Perfect;
+			return;
+		}
+
+		if (Enemy->NormalFiresPerFocusedFire > 0 && CurrentNormalFireCount % Enemy->NormalFiresPerFocusedFire == 0)
+		{
+			FireState = ECurrentFireState::Focused;
+			return;
+		}
+	}
+
+	// 일반 사격인 경우 StrafeDuration - BurstLeadTime 시간 후 격발 시작.
+	FireState = ECurrentFireState::Normal;
+	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, StrafeDuration - BurstLeadTime, false);
+}
+
+void UTerGA_AssaultRifleWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+{
+	if (!IsActive()) return;
+
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	TimerManager.ClearTimer(BurstTimerHandle);
+	TimerManager.ClearTimer(StrafeEndTimerHandle);
+	TimerManager.ClearTimer(ResumeAfterReactionTimerHandle);
+
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (IsValid(Enemy))
+	{
+		Enemy->bStanding = true;
+		Enemy->CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleReaction);
+		Enemy->CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleReactionFinished);
+		if (IsValid(Enemy->AIController)) Enemy->AIController->CancelCombatMovement();
+		
+		StopPostureMontage();
+		Enemy->StopPerfectFireWarningLightVFX();
+		
+		Enemy->CombatComponent->NotifyAttackEnd();
+		const bool bReactionOwnsState = Enemy->CombatComponent->IsReacting() || Enemy->CombatComponent->IsDead() || Enemy->bPlayerDead;
+		if (bSendCompletionEvent && IsValid(Enemy->AIController) && !bReactionOwnsState)
+		{
+			Enemy->AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_AttackFinished);
+		}
+		
+		if (FireState == ECurrentFireState::Normal && !bWasCancelled && ShotsFired == ShotsPerBurst)
+		{
+			Enemy->NormalFireCount++;
+		}
+	}
+
+	ActiveEnemy.Reset();
+	TargetPlayer.Reset();
+	ActivePostureMontage = nullptr;
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UTerGA_AssaultRifleWalkerAttack::StartFocusedFire()
+{
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy))
+	{
+		FinishAttack();
+		return;
+	}
+		
+	// TODO: 추후 Focused 용 연출 기획 생기면 추가.
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, Enemy->FocusedFireDelay, false);
+}
+
+// SitDown을 마치면 호출됨. PerfectFireDelay 만큼 대기 후 격발
+void UTerGA_AssaultRifleWalkerAttack::StartPerfectFire()
+{
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy))
+	{
+		FinishAttack();
+		return;
+	}
+	
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartPerfectFireWarning, Enemy->PerfectFireDelay, false);
+}
+
+// Strafe 종료하고 일반 / 집중 / 필중 사격에 따라 행동 실행
+void UTerGA_AssaultRifleWalkerAttack::StopStrafeAndSelectNextTask()
+{
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (IsValid(Enemy))
+	{
+		if (IsValid(Enemy->AIController)) Enemy->AIController->CancelCombatMovement();
+	}
+	
+	// Normal 사격은 FireOnce에서 마지막 사격 후 종료처리됨.
+	if (FireState == ECurrentFireState::Focused) StartFocusedFire();
+	else if (FireState == ECurrentFireState::Perfect)
+	{
+		// 앉은 상태로 전환 -> 애님 종료 후 StartPerfectFire 호출
+		PlaySitDown();
+	}
+}
+
+void UTerGA_AssaultRifleWalkerAttack::FireOnce()
+{
+	if (!IsActive() || bPausedByLightReaction) return;
+
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerCharacter* Player = TargetPlayer.Get();
+	FVector MuzzleStart;
+	FVector MuzzleDirection;
+	FVector AimLocation;
+	if (!IsValid(Enemy) || !IsValid(Player) || Enemy->TargetPlayer != Player
+		|| Enemy->bPlayerDead || !Enemy->GetMuzzleRay(MuzzleStart, MuzzleDirection) || !Enemy->GetPlayerAimLocation(AimLocation))
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		return;
+	}
+	
+	if (FireState == ECurrentFireState::Perfect)
+	{
+		if (TryRepositionPerfectFire()) return;
+		if (Enemy->bStanding)
+		{
+			FinishAttack();
+			return;
+		}
+		if (ShotsFired == 0) Enemy->StopPerfectFireWarningLightVFX();
+	}
+
+	// 총구에서 조준점으로 향하는 방향
+	FVector ShotDirection = (AimLocation - MuzzleStart).GetSafeNormal(UE_SMALL_NUMBER, MuzzleDirection);
+	
+	// ShotDirection 방향에 수직인 두 축 DiskX, DistY 생성
+	FVector DiskX;
+	FVector DiskY;
+	ShotDirection.FindBestAxisVectors(DiskX, DiskY);
+	
+	// 원 내부의 랜덤 지점 offset 뽑기
+	float BulletSpreadRadius = 0.f;
+	if (FireState == ECurrentFireState::Normal) BulletSpreadRadius = Enemy->NormalBulletSpreadRadius;
+	else if (FireState == ECurrentFireState::Focused) BulletSpreadRadius = Enemy->FocusedBulletSpreadRadius;
+	else if (FireState == ECurrentFireState::Perfect) BulletSpreadRadius = Enemy->PerfectBulletSpreadRadius;
+
+	const FVector2D Offset = FMath::RandPointInCircle(BulletSpreadRadius);
+	
+	// MuzzleStart으로부터 offset의 x, y에 원판의 축 방향 DiskX, DistY을 곱한 위치를 더해서 원판 상의 지점을 목표로 한다.
+	ShotDirection = (AimLocation - MuzzleStart + DiskX * Offset.X + DiskY * Offset.Y).GetSafeNormal(UE_SMALL_NUMBER, MuzzleDirection);
+	const FVector TraceEnd = MuzzleStart + ShotDirection * Enemy->FireRange;
+	FHitResult Hit;
+	const bool bHit = TraceCombatLine(*Enemy, MuzzleStart, TraceEnd, Hit);
+	
+	const bool bLastShot = ++ShotsFired == ShotsPerBurst;
+	UAnimInstance* AnimInstance = EnemyAnimInstance.Get();
+	UAnimMontage* Montage = Enemy->GetFireMontage();
+	if (IsValid(AnimInstance) && IsValid(Montage))
+	{
+		const float PlayRate = bLastShot ? 1.f : FMath::Max(1.f, Montage->GetPlayLength() / (Enemy->FireInterval * FMath::Max(Montage->RateScale, SMALL_NUMBER)));
+		if (AnimInstance->Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, 0.f, false) > 0.f)
+		{
+			ActivePostureMontage = Montage;
+		}
+	}
+
+	Enemy->PlayShotVFX(MuzzleStart, bHit ? Hit.ImpactPoint : TraceEnd, ShotDirection);
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(Enemy))
+	{
+		static const FName SoundSocket(TEXT("weapon_r1"));
+		Sound->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_AssaultRifleWalker_Fire, Enemy->GetMesh()->GetSocketLocation(SoundSocket), Enemy);
+	}
+
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	if (!bLastShot)
+	{
+		// 다음 격발 예약
+		TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, Enemy->FireInterval, false);
+	}
+	else if (FireState == ECurrentFireState::Perfect)
+	{
+		// Perfect 사격은 StandUp 몽타주 실행 완료 후 종료 처리
+		BurstTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::PlayStandUp);
+	}
+	else
+	{
+		// Normal, Focused 사격 종료 처리
+		BurstTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::FinishAttack);
+	}
+
+	if (bHit && Hit.GetActor() == Player)
+	{
+		static const FName RifleShotHitId(TEXT("RifleShot"));
+		FTerCombatHitDispatchParams Params;
+		Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
+		Params.SourceObject = this;
+		Params.Target = Player;
+		Params.HitResult = Hit;
+		Params.HitId = RifleShotHitId;
+		Params.AttackDirection = ShotDirection;
+		Params.FixedDamage = Damage;
+		Params.PoiseDamage = PoiseDamage;
+		Params.bCanBeGuarded = true;
+		Params.ReactionStage = TerCombatGameplayTags::Reaction_Light;
+		FTerCombatHitDispatcher::Dispatch(Params);
+	}
+}
+
+bool UTerGA_AssaultRifleWalkerAttack::TraceCombatLine(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& Start, const FVector& End, FHitResult& OutHit) const
+{
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AssaultRifleShot), false, &Enemy);
+	while (GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, TerTraceChannel::Combat, QueryParams))
+	{
+		const ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(OutHit.GetActor());
+		if (!Walker) return true;
+
+		QueryParams.AddIgnoredActor(Walker);
+	}
+	return false;
+}
+
+void UTerGA_AssaultRifleWalkerAttack::PlaySitDown()
+{
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy))
+	{
+		FinishAttack();
+		return;
+	}
+	
+	UAnimInstance* AnimInstance = EnemyAnimInstance.Get();
+	ActivePostureMontage = Enemy->GetSitDownMontage();
+	if (IsValid(AnimInstance) && IsValid(ActivePostureMontage))
+	{
+		if (AnimInstance->Montage_Play(ActivePostureMontage) <= 0.f) 
+		{
+			FinishAttack();
+			return;
+		}
+		
+		FOnMontageBlendingOutStarted BlendingOutDelegate;
+		BlendingOutDelegate.BindUObject(this, &ThisClass::OnSitDownMontageBlendingOut);
+		AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, ActivePostureMontage);
+
+		return;
+	}
+	
+	FinishAttack();
+}
+
+void UTerGA_AssaultRifleWalkerAttack::PlayStandUp()
+{
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy)) 
+	{
+		FinishAttack();
+		return;
+	}
+	
+	UAnimInstance* AnimInstance = EnemyAnimInstance.Get();
+	ActivePostureMontage = Enemy->GetStandUpMontage();
+	if (IsValid(AnimInstance) && IsValid(ActivePostureMontage))
+	{
+		if (AnimInstance->Montage_Play(ActivePostureMontage) <= 0.f) 
+		{
+			FinishAttack();
+			return;
+		}
+		
+		FOnMontageBlendingOutStarted BlendingOutDelegate;
+		BlendingOutDelegate.BindUObject(this, &ThisClass::OnStandUpMontageBlendingOut);
+		AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, ActivePostureMontage);
+		
+		return;
+	}
+	
+	FinishAttack();
+}
+
+void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	ActivePostureMontage = nullptr;
+	
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (bInterrupted || !IsValid(Enemy))
+	{
+		FinishAttack();
+		return;
+	}
+	
+	Enemy->bStanding = false;
+	StartPerfectFire();
+}
+
+void UTerGA_AssaultRifleWalkerAttack::OnStandUpMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	ActivePostureMontage = nullptr;
+	
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (IsValid(Enemy))
+	{
+		Enemy->bStanding = true;
+	}
+	
+	FinishAttack();
+}
+
+void UTerGA_AssaultRifleWalkerAttack::StartPerfectFireWarning()
+{
+	if (!IsActive() || bPausedByLightReaction || TryRepositionPerfectFire()) return;
+
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy) || Enemy->bStanding)
+	{
+		FinishAttack();
+		return;
+	}
+
+	Enemy->PlayPerfectFireWarningLightVFX();
+	GetWorld()->GetTimerManager().SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, 1.f, false);
+}
+
+// 현재 몽타주 정지
+void UTerGA_AssaultRifleWalkerAttack::StopPostureMontage()
+{
+	UAnimInstance* AnimInstance = EnemyAnimInstance.Get();
+	UAnimMontage* Montage = ActivePostureMontage.Get();
+	ActivePostureMontage = nullptr;
+	if (!IsValid(AnimInstance) || !IsValid(Montage)) return;
+
+	FOnMontageEnded EmptyDelegate;
+	AnimInstance->Montage_SetEndDelegate(EmptyDelegate, Montage);
+	AnimInstance->Montage_Stop(0.1f, Montage);
+}
+
+void UTerGA_AssaultRifleWalkerAttack::FinishAttack()
+{
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UTerGA_AssaultRifleWalkerAttack::PauseForLightReaction()
+{
+	if (!IsActive() || bPausedByLightReaction) return;
+
+	bPausedByLightReaction = true;
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	bResumeStrafeAfterReaction = TimerManager.TimerExists(StrafeEndTimerHandle);
+	TimerManager.PauseTimer(BurstTimerHandle);
+	TimerManager.PauseTimer(StrafeEndTimerHandle);
+
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy)) return;
+	
+	if (FireState == ECurrentFireState::Perfect && !bResumeStrafeAfterReaction)
+	{
+		TimerManager.ClearTimer(BurstTimerHandle);
+		StopPostureMontage();
+		Enemy->StopPerfectFireWarningLightVFX();
+		Enemy->bStanding = true;
+	}
+
+	if (IsValid(Enemy->AIController)) Enemy->AIController->CancelCombatMovement();
+	UAnimInstance* AnimInstance = EnemyAnimInstance.Get();
+	if (IsValid(AnimInstance) && IsValid(ActivePostureMontage))
+	{
+		AnimInstance->Montage_Stop(0.05f, ActivePostureMontage);
+	}
+}
+
+bool UTerGA_AssaultRifleWalkerAttack::TryRepositionPerfectFire()
+{
+	if (!IsActive() || bPausedByLightReaction || FireState != ECurrentFireState::Perfect
+		|| ShotsFired > 0 || IsValid(ActivePostureMontage)) return false;
+
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy) || Enemy->bStanding || !TargetPlayer.IsValid()
+		|| Enemy->TargetPlayer != TargetPlayer.Get()) return false;
+
+	const float RawYaw = FMath::FindDeltaAngleDegrees(Enemy->GetActorRotation().Yaw, Enemy->AimWorldRotation.Yaw);
+	if (FMath::Abs(RawYaw) <= 120.f) return false;
+
+	GetWorld()->GetTimerManager().ClearTimer(BurstTimerHandle);
+	Enemy->StopPerfectFireWarningLightVFX();
+	Enemy->bRetryPerfectFire = true;
+	PlayStandUp();
+	return true;
+}
+
+
+void UTerGA_AssaultRifleWalkerAttack::HandleReaction(FTerCombatReactionResult Result, FVector AttackDirection)
+{
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy)) return;
+	Enemy->bStanding = true;
+}
+
+void UTerGA_AssaultRifleWalkerAttack::HandleReactionFinished(FTerCombatReactionResult Result)
+{
+	if (!IsActive() || !bPausedByLightReaction) return;
+
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	TimerManager.ClearTimer(ResumeAfterReactionTimerHandle);
+	ResumeAfterReactionTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::ResumeAfterLightReaction);
+}
+
+void UTerGA_AssaultRifleWalkerAttack::ResumeAfterLightReaction()
+{
+	if (!IsActive() || !bPausedByLightReaction) return;
+
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerAssaultRifleWalkerAIController* Controller = IsValid(Enemy) ? Cast<ATerAssaultRifleWalkerAIController>(Enemy->AIController) : nullptr;
+	if (!IsValid(Controller) || !TargetPlayer.IsValid() || Enemy->TargetPlayer != TargetPlayer.Get()
+		|| Enemy->bPlayerDead || Enemy->CombatComponent->IsDead())
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		return;
+	}
+	if (Enemy->CombatComponent->IsReacting()) return;
+
+	bPausedByLightReaction = false;
+
+	const bool bResumeStrafe = bResumeStrafeAfterReaction;
+	bResumeStrafeAfterReaction = false;
+
+	if (bResumeStrafe)
+	{
+		Controller->StartAttackStrafe();
+	}
+	else if (FireState == ECurrentFireState::Perfect)
+	{
+		if (ShotsFired > 0 || Enemy->bRetryPerfectFire)
+		{
+			FinishAttack();
+			return;
+		}
+
+		PlaySitDown();
+		return;
+	}
+
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	TimerManager.UnPauseTimer(BurstTimerHandle);
+	TimerManager.UnPauseTimer(StrafeEndTimerHandle);
+}

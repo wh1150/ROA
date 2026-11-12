@@ -4,47 +4,61 @@
 
 #include "CoreMinimal.h"
 #include "TerWalkerCharacter.h"
-#include "TerRifleWalkerCharacter.generated.h"
+#include "TerAssaultRifleWalkerCharacter.generated.h"
 
-class UTerGA_RifleWalkerAttack;
+class UNiagaraComponent;
+class UTerGA_AssaultRifleWalkerAttack;
 class UNiagaraSystem;
+class UTerRifleEnemyMontageData;
+
 UCLASS()
-class TERENEMY_API ATerRifleWalkerCharacter : public ATerWalkerCharacter {
+class TERENEMY_API ATerAssaultRifleWalkerCharacter : public ATerWalkerCharacter {
 	GENERATED_BODY()
 
 public:
-	ATerRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	ATerAssaultRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnSquadEngaged(ATerCharacter* Player) override;
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool StartAttack() override;
 	virtual bool CanDodge() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
+	
 	void UpdateAimOffset();
 	void InitializeAimReference(const FVector& MuzzleStart, const FVector& MuzzleDirection);
 	FRotator GetAimPoseRotation(const FVector& AimPoint, float AimYaw) const;
 	FVector GetAimReferenceLocation(float AimYaw) const;
 	void UpdateAimFeedback(const FVector& MuzzleStart, const FVector& MuzzleDirection);
 	bool GetPlayerAimLocation(FVector& OutLocation) const;
-
-	FVector GetMuzzleLocation() const;
 	bool GetMuzzleRay(FVector& OutStart, FVector& OutDirection) const;
+	
+	void PlayShotVFX(const FVector& ShotStart, const FVector& ShotEnd, const FVector& ShotDirection);
+	void PlayPerfectFireWarningLightVFX();
+	void StopPerfectFireWarningLightVFX();
+	
 	UAnimMontage* GetFireMontage() const;
-	void PlayMuzzleFlash(const FVector& ShotDirection);
-	UTerGA_RifleWalkerAttack* GetActiveRifleAttackGA() const;
+	UAnimMontage* GetSitDownMontage() const;
+	UAnimMontage* GetStandUpMontage() const;
+	
+	UTerGA_AssaultRifleWalkerAttack* GetActiveAssaultRifleAttackGA() const;
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
 	TArray<TObjectPtr<UNiagaraSystem>> MuzzleFlashSystems;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
-	TObjectPtr<UNiagaraSystem> LaserWarningVFX;
+	TObjectPtr<UNiagaraSystem> BulletVFX;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float LoseSightDistance = 1800.f;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	bool bAimOffsetEnabled = false;
+	
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Animation")
+	bool bStanding = true;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	FRotator AimWorldRotation = FRotator::ZeroRotator; // 고정 사격 기준점과 포즈 보정을 반영한 AO용 월드 방향
@@ -96,39 +110,64 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	float ContinuousAimYaw = 0.f; // 뒤쪽 경계에서도 좌우 분기를 유지하는 몸 기준 조준 각도
 
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	float AimTurnSpeedDeg = 20.f;
-	
 	UPROPERTY(EditDefaultsOnly, Category="Combat")
 	float FireRange = 3000.f;
 	
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rifle Attack", meta = (ClampMin = "0.0", Units = "s"))
-	float LaserWarningDuration = 3.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rifle Attack", meta = (ClampMin = "0.0", Units = "s"))
-	float BurstStartDelay = 0.2f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rifle Attack", meta = (ClampMin = "0.01", Units = "s"))
-	float ShotInterval = 0.15f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rifle Attack", meta = (ClampMin = "1"))
-	int32 ShotsPerBurst = 3;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rifle Attack", meta = (ClampMin = "1"))
-	int32 BurstCount = 5;
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.01", ClampMax = "0.45", Units = "s"))
+	float FireInterval = 0.065f;
 	
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
+	float NormalBulletSpreadRadius = 90.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
+	float FocusedBulletSpreadRadius = 45.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
+	float PerfectBulletSpreadRadius = 2.f;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
+	float FocusedFireDelay = 3.f;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
+	float PerfectFireDelay = 5.f;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "1"))
+	int32 NormalFiresPerFocusedFire = 5;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "1"))
+	int32 NormalFiresPerPerfectFire = 10;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
+	float MinStrafeDuration = 5.f;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
+	float MaxStrafeDuration = 7.f;
+	
+	bool bRetryPerfectFire = false;
 	float DefaultTurnRate = 270.f;
+	int32 NormalFireCount = 0;
 	
 protected:
 	virtual void InitAbilitySystemComponent() override;
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const override;
 	
 private:
+	UPROPERTY(EditDefaultsOnly, Category="Animation")
+	TObjectPtr<UTerRifleEnemyMontageData> MontageData;
+	
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> PerfectFireWarningLightComponent;
+	
+	void UpdateCombatAim();
+
+	FTimerHandle CombatAimTimerHandle;
+	bool bHasAimFeedbackSample = false;
+	bool bAimReferenceCaptured = false;
 	int32 NextMuzzleFlashIndex = 0;
+	double AimReferenceReadyTime = 0.0;
 	FVector AimReferenceOffset = FVector::ZeroVector;
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity; // 메시 기준 총구, 갱신 안 된 포즈의 반복 누적 방지
-	bool bHasAimFeedbackSample = false;
-
+	
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> RifleMesh;
 };

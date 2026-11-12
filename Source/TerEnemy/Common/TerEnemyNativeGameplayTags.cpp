@@ -40,7 +40,7 @@ namespace TerEnemyNativeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Enemy_FireLineDodgeRequested, "Ter.Enemy.FireLineDodgeRequested");
 	
 	// Sound
-	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_RifleWalker_Fire, "Ter.Sound.Enemy.RifleWalker.Fire");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_AssaultRifleWalker_Fire, "Ter.Sound.Enemy.AssaultRifleWalker.Fire");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_Walker_Footstep, "Ter.Sound.Enemy.Walker.Footstep");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_WeakAttack, "Ter.Sound.Enemy.SwordWalker.WeakAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_StrongAttack, "Ter.Sound.Enemy.SwordWalker.StrongAttack");
@@ -48,5 +48,5 @@ namespace TerEnemyNativeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_StrongAttack, "Ter.Sound.Enemy.SpearWalker.StrongAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_ChargeAttack, "Ter.Sound.Enemy.SpearWalker.ChargeAttack");
 	
-	UE_DEFINE_GAMEPLAY_TAG(Ability_RifleWalkerAttack, "Ter.Ability.Enemy.RifleWalker.Attack");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_AssaultRifleWalkerAttack, "Ter.Ability.Enemy.AssaultRifleWalker.Attack");
 }

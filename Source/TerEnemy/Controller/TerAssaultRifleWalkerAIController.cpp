@@ -1,6 +1,5 @@
-﻿#include "TerRifleWalkerAIController.h"
-#include "Ability/TerGA_RifleWalkerAttack.h"
-#include "Character/TerRifleWalkerCharacter.h"
+﻿#include "TerAssaultRifleWalkerAIController.h"
+#include "Character/TerAssaultRifleWalkerCharacter.h"
 #include "Character/TerCharacter.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Combat/TerEnemyCombatComponent.h"
@@ -11,40 +10,44 @@
 #include "NavigationSystem.h"
 #include "Physics/TerPhysics.h"
 #include "TimerManager.h"
+#include "Ability/TerGA_AssaultRifleWalkerAttack.h"
 
-ATerRifleWalkerAIController::ATerRifleWalkerAIController(const FObjectInitializer& ObjectInitializer)
+ATerAssaultRifleWalkerAIController::ATerAssaultRifleWalkerAIController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 }
 
-void ATerRifleWalkerAIController::CancelCombatMovement()
+void ATerAssaultRifleWalkerAIController::CancelCombatMovement()
 {
 	MoveToAttackPositionRequestID = FAIRequestID::InvalidRequest;
 	AttackStrafeRequestID = FAIRequestID::InvalidRequest;
-	AimRepositionRequestID = FAIRequestID::InvalidRequest;
 	bAttackStrafing = false;
-	GetWorld()->GetTimerManager().ClearTimer(AttackPositionSightTimerHandle);
-	if (ATerRifleWalkerCharacter* Enemy = GetRifleEnemy())
+	
+	FTimerManager& Manager = GetWorld()->GetTimerManager();
+	Manager.ClearTimer(AttackPositionSightTimerHandle);
+	Manager.ClearTimer(AttackStrafeSightTimerHandle);
+	if (ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy())
 	{
 		Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	}
 	Super::CancelCombatMovement();
 }
 
-bool ATerRifleWalkerAIController::CanStartCombatMovement() const
+bool ATerAssaultRifleWalkerAIController::CanStartCombatMovement() const
 {
-	const ATerRifleWalkerCharacter* Enemy = GetRifleEnemy();
+	const ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy();
 	return IsValid(Enemy) && IsValid(TargetPlayer) && !Enemy->bPlayerDead
 		&& !Enemy->CombatComponent->IsReacting() && !Enemy->CombatComponent->IsDead();
 }
 
-void ATerRifleWalkerAIController::UpdateControlRotation(float DeltaTime, bool bUpdatePawn)
+void ATerAssaultRifleWalkerAIController::UpdateControlRotation(float DeltaTime, bool bUpdatePawn)
 {
-	ATerRifleWalkerCharacter* Enemy = GetRifleEnemy();
-	Super::UpdateControlRotation(DeltaTime, bUpdatePawn && !bAttackStrafing);
+	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy();
+	const bool bCanRotateBody = bUpdatePawn && (!IsValid(Enemy) || Enemy->bStanding);
+	Super::UpdateControlRotation(DeltaTime, bCanRotateBody && !bAttackStrafing);
 	if (!IsValid(Enemy)) return;
 
-	if (bUpdatePawn && Enemy->bAimOffsetEnabled && CanStartCombatMovement())
+	if (bCanRotateBody && Enemy->bAimOffsetEnabled && CanStartCombatMovement())
 	{
 		// 이동 방향과 무관하게 하체는 현재 방향에서 최단 경로로 플레이어를 바라본다. 상체의 월드 조준은 유지하고,
 		// 하체와의 비틀림은 MaxAimTwist로 제한해 플레이어가 조준 뒤로 돌아가도 AO가 뒤쪽 경계를 넘어 뒤집히지 않게 한다.
@@ -59,12 +62,12 @@ void ATerRifleWalkerAIController::UpdateControlRotation(float DeltaTime, bool bU
 	if (Enemy->bAimOffsetEnabled) Enemy->UpdateAimOffset();
 }
 
-ATerRifleWalkerCharacter* ATerRifleWalkerAIController::GetRifleEnemy() const
+ATerAssaultRifleWalkerCharacter* ATerAssaultRifleWalkerAIController::GetAssaultRifleEnemy() const
 {
-	return Cast<ATerRifleWalkerCharacter>(ControlledEnemy);
+	return Cast<ATerAssaultRifleWalkerCharacter>(ControlledEnemy);
 }
 
-bool ATerRifleWalkerAIController::IsAimBlockedByWorld(const FVector& Start, const FVector& End, const ATerRifleWalkerCharacter& Enemy, const ATerCharacter& Player) const
+bool ATerAssaultRifleWalkerAIController::IsAimBlockedByWorld(const FVector& Start, const FVector& End, const ATerAssaultRifleWalkerCharacter& Enemy, const ATerCharacter& Player) const
 {
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
@@ -88,9 +91,9 @@ bool ATerRifleWalkerAIController::IsAimBlockedByWorld(const FVector& Start, cons
 	return false;
 }
 
-bool ATerRifleWalkerAIController::StartMoveToAttackPosition()
+bool ATerAssaultRifleWalkerAIController::StartMoveToAttackPosition()
 {
-	ATerRifleWalkerCharacter* Enemy = GetRifleEnemy();
+	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy();
 	if (!CanStartCombatMovement() || Enemy->IsAttackActive()) return false;
 	CancelCombatMovement();
 
@@ -107,6 +110,7 @@ bool ATerRifleWalkerAIController::StartMoveToAttackPosition()
 		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_MoveToAttackPositionFailed);
 		return false;
 	}
+	
 	if (IsAimBlockedByWorld(MuzzleLocation, AimLocation, *Enemy, *TargetPlayer))
 	{
 		return StartAttackPositionApproach();
@@ -139,15 +143,15 @@ bool ATerRifleWalkerAIController::StartMoveToAttackPosition()
 		}
 	}
 
-	return TryFinishMoveToAttackPosition() || StartAttackPositionApproach();
+	return (!Enemy->bRetryPerfectFire && TryFinishMoveToAttackPosition()) || StartAttackPositionApproach();
 }
 
-void ATerRifleWalkerAIController::StopMoveToAttackPosition()
+void ATerAssaultRifleWalkerAIController::StopMoveToAttackPosition()
 {
 	if (MoveToAttackPositionRequestID.IsValid()) CancelCombatMovement();
 }
 
-bool ATerRifleWalkerAIController::StartAttackPositionApproach()
+bool ATerAssaultRifleWalkerAIController::StartAttackPositionApproach()
 {
 	const FPathFollowingRequestResult Result = MoveTowardsPlayerPosition();
 	if (Result.Code != EPathFollowingRequestResult::RequestSuccessful)
@@ -164,9 +168,9 @@ bool ATerRifleWalkerAIController::StartAttackPositionApproach()
 	return true;
 }
 
-bool ATerRifleWalkerAIController::TryFinishMoveToAttackPosition()
+bool ATerAssaultRifleWalkerAIController::TryFinishMoveToAttackPosition()
 {
-	ATerRifleWalkerCharacter* Enemy = GetRifleEnemy();
+	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy();
 	if (FVector::DistSquared2D(Enemy->GetActorLocation(), TargetPlayer->GetActorLocation()) > FMath::Square(Enemy->LoseSightDistance)) return false;
 
 	FVector MuzzleLocation;
@@ -181,47 +185,33 @@ bool ATerRifleWalkerAIController::TryFinishMoveToAttackPosition()
 	return true;
 }
 
-void ATerRifleWalkerAIController::CheckAttackPositionSight()
+void ATerAssaultRifleWalkerAIController::CheckAttackPositionSight()
 {
-	if (!CanStartCombatMovement() || GetRifleEnemy()->IsAttackActive())
+	if (!CanStartCombatMovement() || GetAssaultRifleEnemy()->IsAttackActive())
 	{
 		StopMoveToAttackPosition();
 		return;
 	}
-	TryFinishMoveToAttackPosition();
+	if (!GetAssaultRifleEnemy()->bRetryPerfectFire) TryFinishMoveToAttackPosition();
 }
 
 // Strafe 시작
-bool ATerRifleWalkerAIController::StartAttackStrafe()
+bool ATerAssaultRifleWalkerAIController::StartAttackStrafe()
 {
 	if (!CanStartCombatMovement()) return false;
 	CancelCombatMovement();
 	bAttackStrafing = true;
-	ATerRifleWalkerCharacter* Enemy = GetRifleEnemy();
+	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy();
 	UCharacterMovementComponent* Movement = Enemy->GetCharacterMovement();
 	Movement->bOrientRotationToMovement = false;
 	Movement->bUseControllerDesiredRotation = false;
 	Movement->MaxWalkSpeed = Enemy->StrafeWalkSpeed;
+	GetWorld()->GetTimerManager().SetTimer(AttackStrafeSightTimerHandle, this, &ThisClass::CheckAttackStrafeSight, 0.1f, true);
 	return RequestAttackStrafeMove();
 }
 
-// 조준 중 장애물 있을 때 플레이어를 향해 이동 요청.
-bool ATerRifleWalkerAIController::StartAimReposition()
-{
-	ATerRifleWalkerCharacter* Enemy = GetRifleEnemy();
-	if (!CanStartCombatMovement() || !Enemy->IsAttackActive()) return false;
-
-	Enemy->GetCharacterMovement()->MaxWalkSpeed = Enemy->DefaultWalkSpeed;
-
-	const FPathFollowingRequestResult Result = MoveTowardsPlayerPosition();
-	if (Result.Code != EPathFollowingRequestResult::RequestSuccessful) return false;
-
-	AimRepositionRequestID = Result.MoveId;
-	return true;
-}
-
 // 플레이어에게 MoveTo 요청
-FPathFollowingRequestResult ATerRifleWalkerAIController::MoveTowardsPlayerPosition()
+FPathFollowingRequestResult ATerAssaultRifleWalkerAIController::MoveTowardsPlayerPosition()
 {
 	FPathFollowingRequestResult Result;
 	if (!IsValid(TargetPlayer)) return Result;
@@ -242,10 +232,10 @@ FPathFollowingRequestResult ATerRifleWalkerAIController::MoveTowardsPlayerPositi
 }
 
 // Strafe 위치 선택 후 MoveToLocation
-bool ATerRifleWalkerAIController::RequestAttackStrafeMove()
+bool ATerAssaultRifleWalkerAIController::RequestAttackStrafeMove()
 {
 	if (!bAttackStrafing || !CanStartCombatMovement()) return false;
-	ATerRifleWalkerCharacter* Enemy = GetRifleEnemy();
+	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy();
 	if (!Enemy->IsAttackActive()) return false;
 
 	UCharacterMovementComponent* Movement = Enemy->GetCharacterMovement();
@@ -253,7 +243,6 @@ bool ATerRifleWalkerAIController::RequestAttackStrafeMove()
 	const FVector PlayerFeet = TargetPlayer->GetCharacterMovement()->GetActorFeetLocation();
 	const FVector ToEnemy = EnemyFeet - PlayerFeet;
 	const double Distance = ToEnemy.Size2D();
-	const double StrafeDistance = Enemy->StrafeWalkSpeed;
 	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	FVector MuzzleLocation;
 	FVector MuzzleDirection;
@@ -263,26 +252,29 @@ bool ATerRifleWalkerAIController::RequestAttackStrafeMove()
 	{
 		const FVector OrbitCenter(PlayerFeet.X, PlayerFeet.Y, EnemyFeet.Z);
 		const FVector OrbitDirection = ToEnemy.GetSafeNormal2D();
-		const double MaxAngle = FMath::Min(30.0, FMath::RadiansToDegrees(StrafeDistance / Distance));
-		const double Angle = FMath::RandBool() ? MaxAngle : -MaxAngle;
 		const double MuzzleHeight = MuzzleLocation.Z - EnemyFeet.Z;
 		const float AcceptanceRadius = static_cast<float>(FMath::Min(20.0, StrafeDistance * 0.1));
 		
 		// 후보 탐색
-		for (const double CandidateAngle : {Angle, -Angle, Angle * 0.5, -Angle * 0.5})
+		for (int32 Try = 0; Try < 3; ++Try)
 		{
-			const FVector Candidate = OrbitCenter + OrbitDirection.RotateAngleAxis(CandidateAngle, FVector::UpVector) * Distance;
-			FNavLocation Projected;
-			if (!Navigation->ProjectPointToNavigation(Candidate, Projected, INVALID_NAVEXTENT, &Enemy->GetNavAgentPropertiesRef())) continue;
-			if (FVector::DistSquared2D(EnemyFeet, Projected.Location) > FMath::Square(StrafeDistance)) continue;
-			if (IsAimBlockedByWorld(Projected.Location + FVector::UpVector * MuzzleHeight, AimLocation, *Enemy, *TargetPlayer)) continue;
-
-			const EPathFollowingRequestResult::Type Result = MoveToLocation(Projected.Location, AcceptanceRadius, false, true, false, true, nullptr, false);
-			if (Result == EPathFollowingRequestResult::RequestSuccessful)
+			const double MaxAngle = FMath::Min(30.0, FMath::RadiansToDegrees(StrafeDistance / Distance));
+			const double Angle = FMath::RandBool() ? MaxAngle : -MaxAngle;
+			for (const double CandidateAngle : {Angle, -Angle, Angle * 0.5, -Angle * 0.5, Angle * 0.25, -Angle * 0.25})
 			{
-				GetPathFollowingComponent()->SetStopMovementOnFinish(false);
-				AttackStrafeRequestID = GetCurrentMoveRequestID();
-				return true;
+				const FVector Candidate = OrbitCenter + OrbitDirection.RotateAngleAxis(CandidateAngle, FVector::UpVector) * Distance;
+				FNavLocation Projected;
+				if (!Navigation->ProjectPointToNavigation(Candidate, Projected, INVALID_NAVEXTENT, &Enemy->GetNavAgentPropertiesRef())) continue;
+				if (FVector::DistSquared2D(EnemyFeet, Projected.Location) > FMath::Square(StrafeDistance)) continue;
+				if (IsAimBlockedByWorld(Projected.Location + FVector::UpVector * MuzzleHeight, AimLocation, *Enemy, *TargetPlayer)) continue;
+
+				const EPathFollowingRequestResult::Type Result = MoveToLocation(Projected.Location, AcceptanceRadius, false, true, false, true, nullptr, false);
+				if (Result == EPathFollowingRequestResult::RequestSuccessful)
+				{
+					GetPathFollowingComponent()->SetStopMovementOnFinish(false);
+					AttackStrafeRequestID = GetCurrentMoveRequestID();
+					return true;
+				}
 			}
 		}
 	}
@@ -290,20 +282,28 @@ bool ATerRifleWalkerAIController::RequestAttackStrafeMove()
 	return false;
 }
 
-void ATerRifleWalkerAIController::HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
+void ATerAssaultRifleWalkerAIController::CheckAttackStrafeSight()
 {
-	ATerRifleWalkerCharacter* Enemy = GetRifleEnemy();
-	
-	// Reposition 종료 시 기존 행동 재개
-	if (AimRepositionRequestID.IsValid() && RequestID == AimRepositionRequestID)
+	if (!bAttackStrafing || !CanStartCombatMovement()) return;
+
+	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy();
+	UTerGA_AssaultRifleWalkerAttack* AttackGA = Enemy->GetActiveAssaultRifleAttackGA();
+	if (!IsValid(AttackGA)) return;
+
+	FVector MuzzleLocation;
+	FVector MuzzleDirection;
+	FVector AimLocation;
+	if (!Enemy->GetMuzzleRay(MuzzleLocation, MuzzleDirection) || !Enemy->GetPlayerAimLocation(AimLocation)) return;
+
+	if (IsAimBlockedByWorld(MuzzleLocation, AimLocation, *Enemy, *TargetPlayer))
 	{
-		AimRepositionRequestID = FAIRequestID::InvalidRequest;
-		if (UTerGA_RifleWalkerAttack* AttackGA = IsValid(Enemy) ? Enemy->GetActiveRifleAttackGA() : nullptr)
-		{
-			AttackGA->OnAimRepositionFinished(Result.IsSuccess() || Result.Code == EPathFollowingResult::Blocked);
-		}
-		return;
+		AttackGA->AbortAttackGA(true);
 	}
+}
+
+void ATerAssaultRifleWalkerAIController::HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
+{
+	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleEnemy();
 	
 	if (MoveToAttackPositionRequestID.IsValid() && RequestID == MoveToAttackPositionRequestID)
 	{
@@ -320,7 +320,9 @@ void ATerRifleWalkerAIController::HandleCombatMoveCompleted(FAIRequestID Request
 			return;
 		}
 
-		if ((Result.IsSuccess() || Result.Code == EPathFollowingResult::Blocked) && TryFinishMoveToAttackPosition()) return;
+		const bool bCanFinishMove = Result.IsSuccess() || (!Enemy->bRetryPerfectFire && Result.Code == EPathFollowingResult::Blocked);
+		if (bCanFinishMove && TryFinishMoveToAttackPosition()) return;
+		
 		if (Result.IsSuccess() && !bWasApproaching)
 		{
 			StartAttackPositionApproach();
