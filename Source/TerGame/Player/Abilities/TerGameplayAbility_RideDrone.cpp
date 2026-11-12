@@ -423,6 +423,22 @@ void UTerGameplayAbility_RideDrone::TickAim()
 	{
 		return;
 	}
+	// 조종 중 WASD는 이동 대신 화면 기준으로 추락 방향을 고른다(차기 중이거나 검이 꽂히기 전에는 고르지 않는다).
+	FVector FallSteer = FVector::ZeroVector;
+	if (bSteering && !bThrowing)
+	{
+		const ATerCharacter* Character = RideCharacter.Get();
+		const FVector2D Move = Character ? Character->GetRawMoveInput() : FVector2D::ZeroVector;
+		if (!Move.IsNearlyZero())
+		{
+			FVector ViewLocation;
+			FRotator ViewRotation;
+			RideController->GetPlayerViewPoint(ViewLocation, ViewRotation);
+			const FRotationMatrix Yaw(FRotator(0.0, ViewRotation.Yaw, 0.0));
+			FallSteer = (Yaw.GetUnitAxis(EAxis::X) * Move.Y + Yaw.GetUnitAxis(EAxis::Y) * Move.X).GetSafeNormal2D();
+		}
+	}
+	Rideable->SetRideFallSteer(FallSteer);
 	if (SteerCameraRequest.IsValid() && !bThrowing)
 	{
 		// 조종 카메라가 드론이 바라보는 방향을 따라 시점을 잡는다. 마우스가 움직인 만큼(카메라가 덮어쓰기 전의 변화량)을
@@ -673,10 +689,6 @@ void UTerGameplayAbility_RideDrone::BeginThrow()
 		return;
 	}
 	bThrowing = true;
-	// 좌클릭을 받아 차기를 시작한 순간이 커브의 0초다. 첫 프레임에도 시작값을 바로 적용한다.
-	KickStartTime = RideWorld->GetTimeSeconds();
-	ThrowTimeDilationCurve = Rideable->GetRideThrowTimeDilationCurve();
-	ApplyRideTimeDilation(ThrowTimeDilationCurve.Get(), 0.0f);
 	bThrowReleased = false;
 	if (UTerRideAimComponent* Comp = AimComponent.Get())
 	{
@@ -684,12 +696,18 @@ void UTerGameplayAbility_RideDrone::BeginThrow()
 	}
 	// 클릭한 지점을 고정한다: 카메라는 여기를 보고, 드론은 여기로 날아간다.
 	ThrowAimPoint = ComputeAimPoint();
-	// 드론은 날아가기 전까지 제자리에서 흔들리며 기다린다.
+	// 드론은 날아가기 전까지 제자리에서 흔들리며 기다린다(미니건도 여기서 멈춘다).
 	Rideable->BeginThrowWindup();
+	// 레이저가 모체의 벗겨진 장갑에 닿은 채로 찼다면 모체 폭발을 지금 확정한다. 슬로우모션과 차기 연출 카메라는 이 막타에만 쓴다.
+	const bool bFinisher = Rideable->LockRideFinisher(ThrowAimPoint);
+	// 좌클릭을 받아 차기를 시작한 순간이 커브의 0초다. 첫 프레임에도 시작값을 바로 적용한다.
+	KickStartTime = RideWorld->GetTimeSeconds();
+	ThrowTimeDilationCurve = bFinisher ? Rideable->GetRideThrowTimeDilationCurve() : nullptr;
+	ApplyRideTimeDilation(ThrowTimeDilationCurve.Get(), 0.0f);
 	// 꽂아 두었던 검은 뛰어내리며 다시 띄운다.
 	StowRideSword();
 	// 슬로우모션 커브와 카메라는 드론을 찬 뒤에도 이어진다.
-	// 조종 카메라는 놓고(차기 카메라가 끝나면 평소 카메라로 돌아가야 한다), 차기 카메라가 지금 시점에서 이어받는다.
+	// 조종 카메라는 놓고(평소 차기는 평소 카메라로, 막타는 차기 카메라가 지금 시점에서 이어받는다).
 	if (SteerCameraRequest.IsValid())
 	{
 		if (UTerCameraComponent* Camera = RideCamera.Get())
@@ -698,7 +716,10 @@ void UTerGameplayAbility_RideDrone::BeginThrow()
 		}
 		SteerCameraRequest.Reset();
 	}
-	KickCameraRequest = PushRideCamera(TerCameraTags::Profile_Ride_Kick);
+	if (bFinisher)
+	{
+		KickCameraRequest = PushRideCamera(TerCameraTags::Profile_Ride_Kick);
+	}
 	if (KickCameraRequest.IsValid())
 	{
 		const TSubclassOf<UTerCameraMode> ModeClass = Rideable->GetRideCameraMode();

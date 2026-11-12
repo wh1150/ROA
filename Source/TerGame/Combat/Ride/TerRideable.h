@@ -82,6 +82,9 @@ public:
 	/** 탑승자가 조준하는 방향(월드 회전). 조종 가능한 동안 매 틱 전달된다. */
 	virtual void SetRideAim(const FRotator& AimRotation) = 0;
 
+	/** 탑승자가 이동 입력(WASD)으로 고른 추락 방향(월드 수평 단위 벡터, 입력이 없으면 0). 조종 가능한 동안 매 틱 전달된다. */
+	virtual void SetRideFallSteer(const FVector& WorldDirection) {}
+
 	/** 탑승물이 지금 실제로 바라보는 방향(월드). 흔들림·회전 지연이 반영된 값이라, 탑승자의 카메라가 이를 따라 본다. */
 	virtual FRotator GetRideLookRotation() const = 0;
 
@@ -93,6 +96,12 @@ public:
 
 	/** 탑승자가 던지기(차기)를 시작했다. 날아가기 전까지 제자리에서 기다린다(흔들림만). */
 	virtual void BeginThrowWindup() {}
+
+	/**
+	 * 차기를 시작하는 순간 조준점(AimPoint)으로 날리면 막타가 되는지 판정하고, 그렇다면 결과를 확정해 둔다.
+	 * true면 탑승자가 막타 연출 카메라를 띄운다. 평소 차기는 연출 카메라 없이 진행한다.
+	 */
+	virtual bool LockRideFinisher(const FVector& AimPoint) { return false; }
 
 	/** Direction 방향으로 던진다. 성공하면 탑승이 EndRide(Thrown)로 끝난다. */
 	virtual bool ThrowFromRide(const FVector& Direction) = 0;

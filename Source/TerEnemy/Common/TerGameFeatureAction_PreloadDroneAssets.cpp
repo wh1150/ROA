@@ -218,8 +218,8 @@ void UTerGameFeatureAction_PreloadDroneAssets::CollectRenderWarmup(AActor* Owner
 			for (UStaticMesh* Mesh : Death->ArmorPanelMeshes) AddPiece(Mesh, false, false);
 			for (UStaticMesh* Mesh : Death->InnerShellMeshes) AddPiece(Mesh, false, false);
 			AddPiece(Death->CoreMesh, true, false);
-			AddPiece(Death->FloorMesh, false, false);
-			AddPiece(Death->CeilingMesh, false, false);
+			for (UStaticMesh* Mesh : Death->FloorPieceMeshes) AddPiece(Mesh, false, false);
+			for (UStaticMesh* Mesh : Death->CeilingPieceMeshes) AddPiece(Mesh, false, false);
 			AddPiece(Death->PowerCoreMesh, false, true);
 			if (Death->DebrisLightningMesh && Death->DebrisLightningMaterial)
 			{

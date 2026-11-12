@@ -36,6 +36,10 @@ struct FTerDroneDebrisFall
 	FVector From = FVector::ZeroVector;
 	FVector To = FVector::ZeroVector;
 	float EmbedStart = 0.0f;
+	/** 박히기 전에 바닥에서 튀어 오를 남은 횟수(동력 코어). */
+	uint8 BouncesLeft = 0;
+	/** 방금 튄 직후의 같은 접촉을 다시 착지로 읽지 않는다. */
+	float IgnoreHitsUntil = 0.0f;
 	bool bEmbedded = false;
 };
 
@@ -117,16 +121,17 @@ protected:
 	float CoreScale = 0.92f;
 
 	/**
-	 * 구체 안쪽 방의 평평한 바닥·천장(본체와 같은 로컬 좌표). 바닥이 있으면 코어 구는 그리지 않고
-	 * 명중 판정용으로만 남아, 장갑 구멍과 폭발 뒤로 방 안이 보인다.
+	 * 구체 안쪽 방의 평평한 바닥·천장을 조각낸 파편들(본체와 같은 로컬 좌표, 모으면 온전한 판이 된다).
+	 * 바닥이 있으면 코어 구는 그리지 않고 명중 판정용으로만 남아, 장갑 구멍과 폭발 뒤로 방 안이 보인다.
+	 * 폭발하면 껍데기와 함께 부서져 흩어진다.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
-	TObjectPtr<UStaticMesh> FloorMesh;
+	TArray<TObjectPtr<UStaticMesh>> FloorPieceMeshes;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
-	TObjectPtr<UStaticMesh> CeilingMesh;
+	TArray<TObjectPtr<UStaticMesh>> CeilingPieceMeshes;
 
-	/** 바닥 가운데에 서 있는 동력 코어(본체 로컬 좌표). 폭발하면 바닥에 붙은 채 잔해 사이에 내려앉는다. */
+	/** 바닥 가운데에 서 있는 동력 코어(본체 로컬 좌표). 폭발하면 옆으로 구르며 튀어 올랐다 한 번 튕기고 잔해 사이에 박힌다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
 	TObjectPtr<UStaticMesh> PowerCoreMesh;
 
@@ -233,9 +238,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="deg/s"))
 	float ChunkSpin = 220.0f;
 
-	/** 폭발 때 동력 코어를 세운 바닥이 튀어 오르는 속도. 크게 구르지 않아 코어가 선 채로 드러난다. */
+	/** 폭발 때 동력 코어가 튀어 오르는 속도. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="cm/s"))
-	float FloorPopSpeed = 300.0f;
+	float PowerCorePopSpeed = 450.0f;
+
+	/** 폭발 때 동력 코어가 옆으로 넘어가며 도는(roll) 속도. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="deg/s"))
+	float PowerCoreRollSpeed = 60.0f;
+
+	/** 동력 코어가 처음 바닥에 닿을 때 튀어 오르는 정도(낙하 속도 대비). 한 번 튄 뒤에는 다른 잔해처럼 박힌다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(ClampMin="0", ClampMax="1"))
+	float PowerCoreBounce = 0.5f;
 
 	// --------- 잔해 착지(수백 kg짜리 조각이 바닥에 박힌다) ---------
 	/** 날아가는 잔해에 적용할 중력 배율. 1보다 크면 더 빨리, 묵직하게 떨어진다. */
@@ -272,9 +285,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(Units="cm/s", ClampMin="0"))
 	float DebrisImpactDustMinSpeed = 350.0f;
 
-	/** 한 번의 사망 연출에서 일으킬 먼지 폭발 최대 수. */
+	/** 동시에 재생할 먼지 폭발 최대 수. 더 필요하면 가장 먼저 재생한 먼지를 끄고 새 먼지를 재생한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(ClampMin="0"))
 	int32 DebrisImpactDustBudget = 24;
+
+	/** 이 거리 안에서 방금(DebrisImpactDustMergeTime 이내) 먼지가 일었다면 새로 일으키지 않는다.
+	 * 뭉쳐 떨어진 조각들이 한 먼지를 함께 써서 겹쳐 보이지 않고, 한도가 한곳에 몰리지 않고 착지 지점 전체에 퍼진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(Units="cm", ClampMin="0"))
+	float DebrisImpactDustMergeRadius = 160.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Impact", meta=(Units="s", ClampMin="0"))
+	float DebrisImpactDustMergeTime = 0.5f;
 
 	/** 폭발 속에서 흩어지는 조각난 드론 시체. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode")
@@ -324,6 +345,7 @@ private:
 	FTerDroneCorpseDissolve CorpseDissolve;
 	friend class FTerDroneCarrierArmorTest;
 	friend class FTerDroneCarrierWeakPointTest;
+	friend class FTerDroneRideFinisherTest;
 	static constexpr uint8 ArmorHitsToBreak = 5;
 	bool PrepareArmorPieces();
 	void ShowArmorPieces();
@@ -350,13 +372,18 @@ private:
 	/** 맞은 표면의 장갑 조각에 명중 수를 더하고, ArmorHitsToBreak에 이르면 떼어낸다. */
 	void ApplyArmorHits(const FVector& ImpactPoint, const FVector& ShotDirection, uint8 Hits);
 	/** 조각을 날리고 바닥 착지를 감시한다. */
-	void LaunchDebris(UStaticMeshComponent* Piece, const FVector& LinearVelocity, const FVector& AngularDegrees);
+	void LaunchDebris(UStaticMeshComponent* Piece, const FVector& LinearVelocity, const FVector& AngularDegrees, uint8 Bounces = 0);
 	void UpdateFallingDebris();
 	UFUNCTION()
 	void HandleDebrisHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+	/** 착지 지점에 흙먼지를 일으킨다(가까운 곳에서 방금 일었으면 생략, 한도를 넘으면 가장 오래된 먼지를 끈다). */
+	void SpawnImpactDust(const FVector& At, float PieceRadius, float Speed);
 	TArray<FTerDroneDebrisFall> FallingDebris;
 	TSet<TWeakObjectPtr<UStaticMeshComponent>> LandedDebris;
-	int32 DustSpawned = 0;
+	/** 재생 중인 먼지(재생한 순서). 한도를 넘으면 앞에서부터 끈다. */
+	TArray<TWeakObjectPtr<UNiagaraComponent>> ActiveDust;
+	/** 최근 먼지 폭발 위치와 시각(가까운 착지끼리 먼지를 함께 쓰기 위해). */
+	TArray<TPair<FVector, float>> RecentDust;
 	/** 사망 연출이 직접 다루는 조각(껍데기·장갑·코어·방 바닥/천장/동력 코어)인가. */
 	bool IsDeathPiece(const UPrimitiveComponent* Component) const;
 	USceneComponent* FindOwnerComponent(FName Name) const;
@@ -384,13 +411,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Core;
 
+	/** 안쪽 방의 바닥·천장 파편. */
 	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> Floor;
+	TArray<TObjectPtr<UStaticMeshComponent>> DeckPieces;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> Ceiling;
-
-	/** Floor에 붙어 함께 움직인다(폭발 때 용접). */
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> PowerCore;
 

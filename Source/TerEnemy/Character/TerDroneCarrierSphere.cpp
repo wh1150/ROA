@@ -109,6 +109,11 @@ bool ATerDroneCarrierSphere::TraceThrownDroneImpact(const FVector& Start, const 
 	return DeathComponent && DeathComponent->TraceThrownDroneImpact(Start, End, OutHit, bOutCoreHit);
 }
 
+bool ATerDroneCarrierSphere::CanTakeFinisher() const
+{
+	return PowerState == ETerDroneCarrierPowerState::Active && DeathComponent && !DeathComponent->IsDying();
+}
+
 FVector ATerDroneCarrierSphere::GetDefaultLockOnPivotLocation() const
 {
 	return HoverPivot->GetComponentTransform().TransformPosition(LockOnOffset);

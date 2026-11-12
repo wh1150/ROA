@@ -111,9 +111,10 @@ bool FTerDroneCarrierWeakPointTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Neither source reduces poise"), ASC->GetNumericAttribute(UTerEnemyAttributeSet::GetPoiseAttribute()), Sphere->InitialPoise);
 	TestTrue(TEXT("Explosion beside an open hole still has no HP damage"), Shoot(TEXT("DroneThrowExplosion"), Point));
 	TestEqual(TEXT("Proximity alone is not a core hit"), ASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute()), 10000.0f);
-	ThrowAtShell();
-	TestTrue(TEXT("Direct thrown drone contact destroys exposed circuitry in one hit"), ASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute()) <= 0);
-	TestTrue(TEXT("Normal carrier death sequence starts"), Armor->IsDying());
+	ATerStrafeDrone* Unconfirmed = ThrowAtShell();
+	TestTrue(TEXT("A drone flying into the exposed area still detonates"), Unconfirmed->State == ETerStrafeDroneState::Wrecked);
+	TestEqual(TEXT("Only a finisher confirmed at the kick destroys the sphere"), ASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute()), 10000.0f);
+	TestFalse(TEXT("An unconfirmed kick never starts the death sequence"), Armor->IsDying());
 	return true;
 }
 

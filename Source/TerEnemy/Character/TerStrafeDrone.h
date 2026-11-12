@@ -27,6 +27,8 @@ class UStaticMeshComponent;
 class UTerRandomMuzzleFlashComponent;
 class UAbilitySystemComponent;
 class ATerStrafeDrone;
+class ATerDroneCarrierSphere;
+class UPrimitiveComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerStrafeDroneEvent, ATerStrafeDrone*);
 
@@ -83,6 +85,8 @@ public:
 	virtual bool BeginRide(AActor* Rider) override;
 	virtual void NotifyRiderMounted() override;
 	virtual void BeginThrowWindup() override;
+	/** 레이저가 모체의 벗겨진 장갑(노출부)에 닿아 있으면 그 지점을 막타 목표로 확정한다. */
+	virtual bool LockRideFinisher(const FVector& AimPoint) override;
 	virtual void NotifySwordPlanted(const FVector& SwordGripLocation) override;
 	virtual void EndRide(ETerRideEndReason Reason) override;
 	virtual FTerRideEndedDelegate& GetOnRideEnded() override { return OnRideEnded; }
@@ -94,6 +98,7 @@ public:
 	virtual const UCurveFloat* GetRideMountTimeDilationCurve() const override { return RideMountTimeDilation; }
 	virtual const UCurveFloat* GetRideThrowTimeDilationCurve() const override { return RideThrowTimeDilation; }
 	virtual void SetRideAim(const FRotator& AimRotation) override { RideAim = AimRotation; bRideAimValid = true; }
+	virtual void SetRideFallSteer(const FVector& WorldDirection) override { RideFallSteer = WorldDirection.GetSafeNormal2D(); }
 	/** 미니건이 지금 실제로 향한 방향. 탑승자의 카메라가 이 방향을 따라 본다. */
 	virtual FRotator GetRideLookRotation() const override;
 	virtual bool TryGetRideAimPoint(FVector& OutPoint) const override;
@@ -457,6 +462,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="deg/s", ClampMin="0"))
 	float RideDriftTurnRate = 30.0f;
 
+	/** 탑승자가 WASD로 고른 추락 방향으로 진행 방향이 돌아가는 속도. 입력이 없으면 원래대로 옆으로 휘어 떨어진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="deg/s", ClampMin="0"))
+	float RideFallSteerTurnRate = 90.0f;
+
 	/** 추락하며 수평 속도가 서서히 줄어 이 속도에 가까워진다(0이면 멈출 때까지). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="cm/s", ClampMin="0"))
 	float RideDriftMinSpeed = 150.0f;
@@ -473,7 +482,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="cm/s", ClampMin="1"))
 	float RideDescentSpeed = 117.0f;
 
-	/** 액터 원점이 지면에서 이 높이 이내로 내려오면 바닥에 닿은 것으로 본다. */
+	/**
+	 * 액터 원점이 지면에서 이 높이 이내로 내려오면 바닥에 닿은 것으로 보고, 그 자리에서 터지며 탑승자를 내려준다.
+	 * 던진 드론이 출발하자마자 바닥에 걸리지 않도록 실제로는 ThrowHitRadius + 20보다 낮아지지 않는다.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="cm", ClampMin="0"))
 	float RideGroundClearance = 25.0f;
 
@@ -790,6 +802,16 @@ private:
 	double RideHorizontalSpeed = 0.0;
 	/** 동력을 잃은 뒤 휘어 떨어지는 방향(+1/-1). */
 	float RideDriftSign = 1.0f;
+	/** 탑승자가 WASD로 고른 추락 방향(월드 수평 단위 벡터, 입력이 없으면 0). */
+	FVector RideFallSteer = FVector::ZeroVector;
+	/** 조종이 시작된 뒤 목표 고도(GetRideCeilingZ)에 올라 하강을 시작했는가. */
+	bool bRideSettled = false;
+	/** 바닥에 닿아 탑승이 끝날 때 터질 지면 지점. */
+	FVector RideGroundPoint = FVector::ZeroVector;
+	/** 올라탄 뒤 오르는 목표 고도이자 조종(하강)을 시작하는 고도: 모체의 천장, 없으면 탑승 시작 고도 + StartledRiseHeight. */
+	double GetRideCeilingZ() const;
+	/** 지면 지점에서 추락 폭발을 일으킨다. 그 자리에서 분해되면 true. */
+	bool CrashAt(const FVector& GroundPoint);
 	/** 탑승자가 마우스로 움직이는 목표 조준. 어빌리티가 매 틱 갱신한다. 기체는 여기서 흔들리며 벗어난다. */
 	FRotator RideAim = FRotator::ZeroRotator;
 	friend class FTerDroneThrowAimTest;
@@ -808,6 +830,13 @@ private:
 	double ThrowTravelled = 0.0;
 	/** 던진 탑승자: 폭발·충돌 판정에서 제외하고 피해의 출처로 쓴다. */
 	TWeakObjectPtr<AActor> ThrowRider;
+	/** 차기 순간 확정한 막타 목표: 모체와 노출부 표면의 지점(FinisherSurface 기준). 날아가는 동안 이 지점을 따라가 반드시 노출부 폭발로 끝난다. */
+	TWeakObjectPtr<ATerDroneCarrierSphere> FinisherCarrier;
+	TWeakObjectPtr<UPrimitiveComponent> FinisherSurface;
+	FVector FinisherLocalPoint = FVector::ZeroVector;
+	friend class FTerDroneRideFinisherTest;
+	friend class FTerDroneRideFallSteerTest;
+	friend class FTerDroneRideAltitudeTest;
 
 	// 전원 차단(모체 파괴)
 	bool bPoweredDown = false;
