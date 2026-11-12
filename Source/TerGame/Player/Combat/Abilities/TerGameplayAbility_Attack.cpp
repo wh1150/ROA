@@ -68,6 +68,12 @@ namespace TerGameplayAbilityAttackPrivate
 	const FName JumpLoopSection(TEXT("Loop"));
 	const FName JumpEndSection(TEXT("End"));
 
+	bool IsJumpAttack(const FGameplayTag AttackTag)
+	{
+		return AttackTag == TerItemTags::Equipment_Katana_JumpAttack || AttackTag == TerItemTags::Equipment_Katana_JumpAttack2 ||
+			AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack;
+	}
+
 	FTerEquipmentSlot ResolveEquipmentSlot(const FGameplayTag AttackTag, const UTerAttackMotionData* AttackData)
 	{
 		const FGameplayTag WeaponTag = AttackData && AttackData->AttackType == ETerAttackType::Burst
@@ -144,6 +150,11 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 		return false;
 	}
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+	if (Character && Character->bPressedJump &&
+		Movement && Movement->IsMovingOnGround())
+	{
+		return false;
+	}
 	const UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Avatar);
 	const UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(Combo);
 	if (!Combo || Combo->IsAttacking() || (ChargeCombo && ChargeCombo->IsChargeActive()))
@@ -153,9 +164,15 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 	const FGameplayTag AttackTag = Combo->ResolveAttack(AttackInput);
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr);
 	const UTerAttackMotionData* AttackData = PlayerState ? PlayerState->GetAttackData(AttackTag) : nullptr;
-	const bool bJumpAttack = AttackTag == TerItemTags::Equipment_Katana_JumpAttack;
-	if (bJumpAttack && (!AttackData || AttackData->AttackType != ETerAttackType::Weak || !AttackData->Montage ||
-		!AttackData->Montage->IsValidSectionName(TerGameplayAbilityAttackPrivate::JumpStartSection) ||
+	const bool bJumpAttack = TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackTag);
+	const bool bStrongJumpAttack = AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack;
+	if (bJumpAttack && (!AttackData || !AttackData->Montage ||
+		(!bStrongJumpAttack && AttackData->AttackType != ETerAttackType::Weak)))
+	{
+		return false;
+	}
+	if (bStrongJumpAttack &&
+		(!AttackData->Montage->IsValidSectionName(TerGameplayAbilityAttackPrivate::JumpStartSection) ||
 		!AttackData->Montage->IsValidSectionName(TerGameplayAbilityAttackPrivate::JumpLoopSection) ||
 		!AttackData->Montage->IsValidSectionName(TerGameplayAbilityAttackPrivate::JumpEndSection)))
 	{
@@ -189,7 +206,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	const FGameplayEventData* TriggerEventData)
 {
 	bJumpAttackLanded = false;
-	bJumpAttackEndStarted = false;
+	bStrongJumpAttackEndStarted = false;
 	bBurstExecutionStarted = false;
 	bBurstEndEventSent = false;
 	bHasReachedBurstCanMove = false;
@@ -302,7 +319,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		ReleaseTask->ReadyForActivation();
 		return;
 	}
-	Combo->BeginAttack(AttackInput);
+	Combo->BeginAttack(AttackInput, TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackTag));
 	if (!IsActive() || ActiveCombo.Get() != Combo)
 	{
 #if !UE_BUILD_SHIPPING
@@ -348,7 +365,8 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(CurrentActorInfo->OwnerActor.Get());
 	const UTerAttackMotionPreset* Preset = PlayerState ? PlayerState->GetCurrentAttackPreset() : nullptr;
 	const float PlayRate = Preset ? Preset->GetAttackPlayRate(AttackTag) : 1.0f;
-	const bool bJumpAttack = AttackTag == TerItemTags::Equipment_Katana_JumpAttack;
+	const bool bJumpAttack = TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackTag);
+	const bool bStrongJumpAttack = AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack;
 	if (bJumpAttack)
 	{
 		ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
@@ -364,11 +382,14 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 			Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::JumpAttack, true);
 		}
 		Character->LandedDelegate.AddUniqueDynamic(this, &ThisClass::OnJumpAttackLanded);
-		Character->GetTerCharacterMovement()->BeginJumpAttack(AttackData->Montage);
+		if (bStrongJumpAttack)
+		{
+			Character->GetTerCharacterMovement()->BeginJumpAttack(AttackData->Montage);
+		}
 	}
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 		this, NAME_None, AttackData->Montage, PlayRate,
-		bJumpAttack ? TerGameplayAbilityAttackPrivate::JumpStartSection : NAME_None, true, 1.0f, 0.0f, true);
+		bStrongJumpAttack ? TerGameplayAbilityAttackPrivate::JumpStartSection : NAME_None, true, 1.0f, 0.0f, true);
 	AttackMontageTask = Task;
 	Task->OnCompleted.AddDynamic(this, &ThisClass::OnMontageCompleted);
 	Task->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageCancelled);
@@ -399,7 +420,7 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	}
 	// Hold only this playback instance; the shared montage asset is unchanged.
 	MontageInstance->bEnableAutoBlendOut = false;
-	if (bJumpAttack)
+	if (bStrongJumpAttack)
 	{
 		MontageInstance->SetNextSectionName(TerGameplayAbilityAttackPrivate::JumpStartSection, TerGameplayAbilityAttackPrivate::JumpLoopSection);
 		MontageInstance->SetNextSectionName(TerGameplayAbilityAttackPrivate::JumpLoopSection, TerGameplayAbilityAttackPrivate::JumpLoopSection);
@@ -733,7 +754,8 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 
 void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source)
 {
-	if (!IsActive() || !Source || AttackSpeedWindow.IsValid())
+	if (!IsActive() || !Source || AttackSpeedWindow.IsValid() ||
+		(bJumpAttackLanded && AttackContext.AttackTag != TerItemTags::Equipment_GreatSword_JumpStrongAttack))
 	{
 		return;
 	}
@@ -856,7 +878,7 @@ void UTerGameplayAbility_Attack::ResetAttackSpeed()
 
 void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration)
 {
-	if (!IsActive() || !Source || MovementState.Window.IsValid())
+	if (!IsActive() || !Source || MovementState.Window.IsValid() || TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
 	{
 		return;
 	}
@@ -1078,7 +1100,8 @@ void UTerGameplayAbility_Attack::SetActiveAttack(const FGameplayTag& AttackTag, 
 
 void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, ETerHitStopOverride HitStopOverride)
 {
-	if (!IsActive() || !HitResult.GetActor())
+	if (!IsActive() || !HitResult.GetActor() ||
+		(bJumpAttackLanded && AttackContext.AttackTag != TerItemTags::Equipment_GreatSword_JumpStrongAttack))
 	{
 		return;
 	}
@@ -1162,7 +1185,8 @@ void UTerGameplayAbility_Attack::ResetAttackTraceHits()
 
 void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, ETerHitStopOverride HitStopOverride)
 {
-	if (!IsActive() || !HitResult.GetActor())
+	if (!IsActive() || !HitResult.GetActor() ||
+		(bJumpAttackLanded && AttackContext.AttackTag != TerItemTags::Equipment_GreatSword_JumpStrongAttack))
 	{
 		return;
 	}
@@ -1197,6 +1221,22 @@ void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult
 
 void UTerGameplayAbility_Attack::OnTransitionReady()
 {
+	if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack)
+	{
+		return;
+	}
+	if (TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
+	{
+		const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
+		if (bJumpAttackLanded || !Character || !Character->GetTerCharacterMovement()->CanStartJumpAttack())
+		{
+			if (UTerComboComponent* Combo = ActiveCombo.Get())
+			{
+				Combo->EndAirCombo();
+			}
+			return;
+		}
+	}
 	UTerComboComponent* Combo = ActiveCombo.Get();
 	if (FollowUpState.Attacks.IsValidIndex(FollowUpState.NextIndex) && Combo && Combo->GetPendingAbility() == CurrentSpecHandle &&
 		!Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
@@ -1217,6 +1257,10 @@ void UTerGameplayAbility_Attack::OnTransitionReady()
 
 void UTerGameplayAbility_Attack::OnCanMove()
 {
+	if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack && !bJumpAttackLanded)
+	{
+		return;
+	}
 	bHasReachedBurstCanMove = true;
 	const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
@@ -1239,30 +1283,32 @@ void UTerGameplayAbility_Attack::CheckMontageEnd()
 		OnMontageCancelled();
 		return;
 	}
-	if (AttackContext.AttackTag == TerItemTags::Equipment_Katana_JumpAttack && !bJumpAttackLanded)
+	if (TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag) && !bJumpAttackLanded)
 	{
 		ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 		UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 		if (Movement && Movement->IsMovingOnGround())
 		{
 			OnJumpAttackLanded(FHitResult());
+			return;
 		}
 		else if (!Movement || !Movement->IsFalling())
 		{
 			OnMontageCancelled();
 			return;
 		}
-		else if (Instance->GetCurrentSection() == TerGameplayAbilityAttackPrivate::JumpLoopSection)
+		if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack && Movement)
 		{
-			Movement->StartJumpAttackDescent();
-		}
-		if (!bJumpAttackEndStarted && Movement && Movement->IsJumpAttackDescending())
-		{
+			if (Instance->GetCurrentSection() == TerGameplayAbilityAttackPrivate::JumpLoopSection)
+			{
+				Movement->StartJumpAttackDescent();
+			}
 			const float EndStartHeight = FMath::Max(0.0f, Movement->GetLocomotionData()->JumpAttackEndStartHeight);
 			float Height;
-			if (EndStartHeight > 0.0f && Movement->GetJumpAttackHeight(Height) && Height <= EndStartHeight)
+			if (!bStrongJumpAttackEndStarted && Movement->IsJumpAttackDescending() && EndStartHeight > 0.0f &&
+				Movement->GetJumpAttackHeight(Height) && Height <= EndStartHeight)
 			{
-				StartJumpAttackEnd();
+				StartStrongJumpAttackEnd();
 			}
 		}
 	}
@@ -1270,14 +1316,15 @@ void UTerGameplayAbility_Attack::CheckMontageEnd()
 	{
 		return;
 	}
-	if (AttackContext.AttackTag != TerItemTags::Equipment_Katana_JumpAttack || bJumpAttackLanded)
+	if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack && !bJumpAttackLanded)
 	{
-		GetWorld()->GetTimerManager().ClearTimer(MontageEndTimer);
-		OnMontageCompleted();
+		return;
 	}
+	GetWorld()->GetTimerManager().ClearTimer(MontageEndTimer);
+	OnMontageCompleted();
 }
 
-void UTerGameplayAbility_Attack::StopJumpAttack(bool bLanded)
+void UTerGameplayAbility_Attack::StopJumpAttack()
 {
 	if (UTerPlayerCombatComponent* Combat = JumpAttackCombat.Get())
 	{
@@ -1287,28 +1334,41 @@ void UTerGameplayAbility_Attack::StopJumpAttack(bool bLanded)
 	if (ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo()))
 	{
 		Character->LandedDelegate.RemoveDynamic(this, &ThisClass::OnJumpAttackLanded);
-		Character->GetTerCharacterMovement()->EndJumpAttack(bLanded);
+		Character->GetTerCharacterMovement()->EndJumpAttack(false);
 	}
 }
 
 void UTerGameplayAbility_Attack::OnJumpAttackLanded(const FHitResult& Hit)
 {
-	if (!IsActive() || bJumpAttackLanded || AttackContext.AttackTag != TerItemTags::Equipment_Katana_JumpAttack)
+	if (!IsActive() || bJumpAttackLanded || !TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
 	{
 		return;
 	}
 	bJumpAttackLanded = true;
-	StopJumpAttack(true);
-	StartJumpAttackEnd();
+	if (UTerComboComponent* Combo = ActiveCombo.Get())
+	{
+		Combo->EndAirCombo();
+	}
+	if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack)
+	{
+		if (ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo()))
+		{
+			Character->GetTerCharacterMovement()->EndJumpAttack(true);
+		}
+		StopJumpAttack();
+		StartStrongJumpAttackEnd();
+		return;
+	}
+	OnMontageCompleted();
 }
 
-void UTerGameplayAbility_Attack::StartJumpAttackEnd()
+void UTerGameplayAbility_Attack::StartStrongJumpAttackEnd()
 {
-	if (bJumpAttackEndStarted)
+	if (bStrongJumpAttackEndStarted)
 	{
 		return;
 	}
-	bJumpAttackEndStarted = true;
+	bStrongJumpAttackEndStarted = true;
 	if (UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo())
 	{
 		AbilitySystem->CurrentMontageJumpToSection(TerGameplayAbilityAttackPrivate::JumpEndSection);
@@ -1317,7 +1377,7 @@ void UTerGameplayAbility_Attack::StartJumpAttackEnd()
 
 void UTerGameplayAbility_Attack::OnMontageCompleted()
 {
-	if (AttackContext.AttackTag == TerItemTags::Equipment_Katana_JumpAttack && !bJumpAttackLanded)
+	if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack && !bJumpAttackLanded)
 	{
 		return;
 	}

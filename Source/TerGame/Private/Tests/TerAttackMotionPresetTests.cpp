@@ -38,6 +38,7 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	const FGameplayTag AttackTags[] = {
 		TerItemTags::Equipment_Katana_Attack1, TerItemTags::Equipment_Katana_Attack2,
 		TerItemTags::Equipment_Katana_Attack3, TerItemTags::Equipment_Katana_Attack4,
+		TerItemTags::Equipment_GreatSword_JumpStrongAttack,
 		TerItemTags::Equipment_GreatSword_Burst1, TerItemTags::Equipment_GreatSword_Burst2,
 		TerItemTags::Equipment_GreatSword_Burst3, TerItemTags::Equipment_GreatSword_Burst4,
 		TerItemTags::Equipment_GreatSword_Attack1
@@ -53,6 +54,7 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	DefaultPreset->WeakAttack3.MotionData = OriginalMotion;
 	DefaultPreset->WeakAttack4.MotionData = OriginalMotion;
 	DefaultPreset->StrongAttack = OriginalMotion;
+	DefaultPreset->JumpStrongAttack = OriginalMotion;
 	DefaultPreset->BurstAttack1 = OriginalMotion;
 	DefaultPreset->BurstAttack2 = OriginalMotion;
 	DefaultPreset->BurstAttack3 = OriginalMotion;

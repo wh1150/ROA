@@ -39,12 +39,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weak", meta=(ToolTip="질주 중 최소 이동 속도를 만족했을 때 사용하는 카타나 약공격 모션과 재생 속도입니다."))
 	FTerWeakAttackMotion SprintAttack;
 
-	/** Montage sections: Start -> Loop -> End, with End selected by height or landing. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weak", meta=(ToolTip="공중에서 사용하는 카타나 약공격 모션과 재생 속도입니다. 몽타주에 Start, Loop, End 섹션이 필요하며 설정한 지면 높이에 도달하거나 착지하면 End로 전환합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weak|Jump", meta=(DisplayName="Jump Attack 1", ToolTip="시트의 JumpAttack_01에서 생성한 모션 데이터를 연결합니다. 데이터의 AttackTag는 Ter.Item.Equipment.Katana.Attack을 사용합니다."))
 	FTerWeakAttackMotion JumpAttack;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weak|Jump", meta=(ToolTip="시트의 JumpAttack_02에서 생성한 모션 데이터를 연결합니다. 데이터의 AttackTag는 Ter.Item.Equipment.Katana.Attack을 사용합니다. Combo Transition에서 첫 번째 공격과 번갈아 연결합니다."))
+	FTerWeakAttackMotion JumpAttack2;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Strong")
 	TObjectPtr<UTerAttackMotionData> StrongAttack = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Strong|Jump", meta=(ToolTip="공중 우클릭에 대검으로 사용하는 상승·급강하 공격 데이터입니다. 몽타주에 Start, Loop, End 섹션이 필요합니다."))
+	TObjectPtr<UTerAttackMotionData> JumpStrongAttack = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Burst", meta=(DisplayName="Burst After Weak 1"))
 	TObjectPtr<UTerAttackMotionData> BurstAttack1 = nullptr;
