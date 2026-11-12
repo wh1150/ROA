@@ -124,6 +124,22 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
 	float PerfectBulletSpreadRadius = 2.f;
+
+	// 거리 별 명중률 - near, far
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet Spread")
+	FVector2D BulletSpreadDistanceRange = FVector2D(300.0, 1800.0);
+
+	// 거리 별 명중률 가중치 - near, far
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet Spread")
+	FVector2D BulletSpreadDistanceMultiplierRange = FVector2D(0.5, 1.5);
+
+	// 플레이어 이동 속도별 명중률 - near, far
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet Spread")
+	FVector2D BulletSpreadMovementSpeedRange = FVector2D(10.0, 600.0);
+
+	// 플레이어 이동 속도별 명중률 가중치 - near, far
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet Spread")
+	FVector2D BulletSpreadMovementMultiplierRange = FVector2D(1.0, 1.5);
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float FocusedFireDelay = 3.f;

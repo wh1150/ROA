@@ -220,6 +220,12 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 	else if (FireState == ECurrentFireState::Focused) BulletSpreadRadius = Enemy->FocusedBulletSpreadRadius;
 	else if (FireState == ECurrentFireState::Perfect) BulletSpreadRadius = Enemy->PerfectBulletSpreadRadius;
 
+	const double Distance = FVector::Dist(MuzzleStart, AimLocation);
+	const double PlayerSpeed = Player->GetVelocity().Size2D();
+	const double DistanceMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadDistanceRange, Enemy->BulletSpreadDistanceMultiplierRange, Distance);
+	const double MovementMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadMovementSpeedRange, Enemy->BulletSpreadMovementMultiplierRange, PlayerSpeed);
+	BulletSpreadRadius = FMath::Max(0.f, BulletSpreadRadius * static_cast<float>(DistanceMultiplier * MovementMultiplier));
+
 	const FVector2D Offset = FMath::RandPointInCircle(BulletSpreadRadius);
 	
 	// MuzzleStart으로부터 offset의 x, y에 원판의 축 방향 DiskX, DistY을 곱한 위치를 더해서 원판 상의 지점을 목표로 한다.
