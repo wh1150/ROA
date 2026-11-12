@@ -29,6 +29,7 @@ public:
 private:
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	void HandleSetActive(FTerDialogueActionRequest Request);
+	void HandleEquipItem(FTerDialogueActionRequest Request);
 	void HandleSpawnerAction(FTerDialogueActionRequest Request);
 	void HandleStartBossCombat(FTerDialogueActionRequest Request, const TArray<ATerEnemySpawner*>& Spawners);
 	void HandleSpawnStateChanged(ATerEnemySpawner* Spawner, FGuid RequestId);
@@ -61,6 +62,7 @@ private:
 	TMap<FGuid, FTerDialogueActionRequest> ActiveRequests;
 
 	FGameplayMessageListenerHandle SetActiveListener;
+	FGameplayMessageListenerHandle EquipItemListener;
 	FGameplayMessageListenerHandle SpawnListener;
 	FGameplayMessageListenerHandle WaitDefeatedListener;
 	FGameplayMessageListenerHandle StartBossCombatListener;

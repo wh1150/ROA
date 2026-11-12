@@ -9,4 +9,7 @@ namespace TerEventTags
 	UE_DEFINE_GAMEPLAY_TAG(Action_PlayCinematic, "Ter.Dialogue.Action.Event.PlayCinematic");
 	UE_DEFINE_GAMEPLAY_TAG(Action_TransitionArea, "Ter.Dialogue.Action.Event.TransitionArea");
 	UE_DEFINE_GAMEPLAY_TAG(Action_MovePlayer, "Ter.Dialogue.Action.Event.MovePlayer");
+	UE_DEFINE_GAMEPLAY_TAG(Action_ShowPopup, "Ter.Dialogue.Action.Event.ShowPopup");
+	UE_DEFINE_GAMEPLAY_TAG(Action_TrackObjective, "Ter.Dialogue.Action.Event.TrackObjective");
+	UE_DEFINE_GAMEPLAY_TAG(Action_EquipItem, "Ter.Dialogue.Action.Event.EquipItem");
 }

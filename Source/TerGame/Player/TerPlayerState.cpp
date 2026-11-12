@@ -104,7 +104,7 @@ void ATerPlayerState::PostInitializeComponents()
 				return;
 			}
 			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(ItemDefinition);
-			if (!Items.IsEmpty())
+			if (bAutoEquipDefaultWeapons && !Items.IsEmpty())
 			{
 				EquipmentManagerComponent->EquipItem(Items.Last(), FTerEquipmentSlot(Equippable->SlotType, 0));
 			}

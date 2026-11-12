@@ -1,0 +1,65 @@
+#include "UI/Viewmodel/TerObjectiveViewModel.h"
+
+#include "GameFramework/PlayerController.h"
+#include "Player/TerPlayerTags.h"
+
+bool UTerObjectiveViewModel::StartListening(APlayerController* PlayerController)
+{
+	StopListening();
+	if (!IsValid(PlayerController) || !PlayerController->IsLocalController()
+		|| !UGameplayMessageSubsystem::HasInstance(PlayerController))
+	{
+		return false;
+	}
+	Player = PlayerController;
+	UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(PlayerController);
+	ChangedListener = Messages.RegisterListener(TerPlayerTags::UI_Objective_Changed, this, &ThisClass::HandleChanged);
+	FTerObjectiveRequestMessage Request;
+	Request.PlayerController = PlayerController;
+	Messages.BroadcastMessage(TerPlayerTags::UI_Objective_Request, Request);
+	return true;
+}
+
+void UTerObjectiveViewModel::StopListening()
+{
+	ChangedListener.Unregister();
+	Player.Reset();
+	Objectives.Reset();
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Objectives);
+}
+
+void UTerObjectiveViewModel::BeginDestroy()
+{
+	StopListening();
+	Super::BeginDestroy();
+}
+
+void UTerObjectiveViewModel::HandleChanged(FGameplayTag Channel, const FTerObjectiveChangedMessage& Message)
+{
+	if (!Player.IsValid() || Message.PlayerController != Player.Get()
+		|| Message.PlayerController->GetWorld() != Player->GetWorld())
+	{
+		return;
+	}
+	const int32 Index = Objectives.IndexOfByPredicate([&Message](const FTerObjectiveChangedMessage& Existing)
+	{
+		return Existing.RequestId == Message.RequestId && Existing.SessionId == Message.SessionId;
+	});
+	if (!Message.bVisible)
+	{
+		if (Index == INDEX_NONE)
+		{
+			return;
+		}
+		Objectives.RemoveAt(Index);
+	}
+	else if (Index == INDEX_NONE)
+	{
+		Objectives.Add(Message);
+	}
+	else
+	{
+		Objectives[Index] = Message;
+	}
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Objectives);
+}

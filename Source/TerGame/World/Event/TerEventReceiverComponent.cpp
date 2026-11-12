@@ -10,6 +10,7 @@
 #include "World/Event/TerEventActivatable.h"
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
+#include "World/Event/TerEventEquipItem.h"
 #include "World/Spawn/TerEnemySpawner.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
@@ -57,6 +58,9 @@ void UTerEventReceiverComponent::BeginPlay()
 	ResetListener = Messages->RegisterListener<FTerWorldResetMessage>(
 		TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
 	FGameplayTagContainer Actions;
+	EquipItemListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_EquipItem, this, &ThisClass::HandleAction);
+	Actions.AddTag(TerEventTags::Action_EquipItem);
 	Actions.AddTag(TerEventTags::Action_SetActive);
 	Actions.AddTag(TerEventTags::Action_Spawn);
 	Actions.AddTag(TerEventTags::Action_WaitDefeated);
@@ -65,6 +69,7 @@ void UTerEventReceiverComponent::BeginPlay()
 	if (!bRegistered)
 	{
 		SetActiveListener.Unregister();
+		EquipItemListener.Unregister();
 		SpawnListener.Unregister();
 		WaitDefeatedListener.Unregister();
 		StartBossCombatListener.Unregister();
@@ -103,6 +108,7 @@ void UTerEventReceiverComponent::ShutdownReceiver()
 	}
 	bRegistered = false;
 	SetActiveListener.Unregister();
+	EquipItemListener.Unregister();
 	SpawnListener.Unregister();
 	WaitDefeatedListener.Unregister();
 	StartBossCombatListener.Unregister();
@@ -155,10 +161,30 @@ void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDi
 	{
 		HandleSetActive(Request);
 	}
+	else if (Request.ActionTag == TerEventTags::Action_EquipItem)
+	{
+		HandleEquipItem(Request);
+	}
 	else
 	{
 		HandleSpawnerAction(Request);
 	}
+}
+
+void UTerEventReceiverComponent::HandleEquipItem(FTerDialogueActionRequest Request)
+{
+	const FTerEventEquipItemPayload* Payload = Request.Payload.GetPtr<FTerEventEquipItemPayload>();
+	FText Error;
+	bool bSuccess = false;
+	if (!Payload || Request.PayloadVersion != 1)
+	{
+		Error = FText::FromString(TEXT("EquipItem requires FTerEventEquipItemPayload version 1."));
+	}
+	else
+	{
+		bSuccess = TerEventEquipItem::Execute(Host->GetSessionPlayerPawn(Request.SessionId), *Payload, Error);
+	}
+	FinishRequest(Request, bSuccess ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed, Error);
 }
 
 void UTerEventReceiverComponent::HandleSpawnerAction(FTerDialogueActionRequest Request)

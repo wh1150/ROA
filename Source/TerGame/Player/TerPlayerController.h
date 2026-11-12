@@ -128,6 +128,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const;
 
+	/** Popup-only ownership. Existing menu/load owners retain their current lifecycle. */
+	bool AcquirePopupPause(FGuid RequestId);
+	void ReleasePopupPause(FGuid RequestId);
+
 	// --- FrontEnd extension instances register for state delivery; the controller never creates them.
 	void RegisterDeathScreen(UTerDeathScreenWidget* Widget);
 	void UnregisterDeathScreen(UTerDeathScreenWidget* Widget);
@@ -324,6 +328,7 @@ private:
 	FTSTicker::FDelegateHandle LoadFailureTicker;
 	int32 WatchedLoadSlot = INDEX_NONE;
 	bool bRuntimeLoadHoldsPause = false;
+	TSet<FGuid> PopupPauseRequests;
 	bool bRuntimeLoadSucceeded = false;
 	UPROPERTY(Transient) TSubclassOf<UTerSaveSlotPopupWidget> LoadFailurePopupClass;
 	UPROPERTY(Transient) TObjectPtr<UTerSaveSlotPopupWidget> LoadFailurePopup;

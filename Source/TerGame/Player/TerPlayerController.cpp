@@ -412,6 +412,30 @@ void ATerPlayerController::WatchRuntimeLoad(const int32 SlotIndex, TSubclassOf<U
 		TerSaveTags::Message_LoadCompleted, this, &ThisClass::HandleRuntimeLoadCompleted);
 }
 
+bool ATerPlayerController::AcquirePopupPause(FGuid RequestId)
+{
+	if (!RequestId.IsValid() || !IsLocalController() || !HasAuthority() || IsActorBeingDestroyed())
+	{
+		return false;
+	}
+	PopupPauseRequests.Add(RequestId);
+	if (!IsPaused() && !SetPause(true))
+	{
+		PopupPauseRequests.Remove(RequestId);
+		return false;
+	}
+	return PopupPauseRequests.Contains(RequestId);
+}
+
+void ATerPlayerController::ReleasePopupPause(FGuid RequestId)
+{
+	if (PopupPauseRequests.Remove(RequestId) > 0 && PopupPauseRequests.IsEmpty()
+		&& !IsPauseMenuOpen() && !bRuntimeLoadHoldsPause && !LoadFailurePopup)
+	{
+		SetPause(false);
+	}
+}
+
 void ATerPlayerController::HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message)
 {
 	// Rejections belong to a different request made while the accepted load is pending.
@@ -465,19 +489,28 @@ void ATerPlayerController::ReleaseRuntimeLoadPause()
 {
 	const bool bHeldPause = bRuntimeLoadHoldsPause;
 	bRuntimeLoadHoldsPause = false;
-	if (bHeldPause && !IsPauseMenuOpen() && !LoadFailurePopup) SetPause(false);
+	if (bHeldPause && !IsPauseMenuOpen() && !LoadFailurePopup && PopupPauseRequests.IsEmpty())
+	{
+		SetPause(false);
+	}
 }
 
 void ATerPlayerController::HandleLoadFailurePopupClosed()
 {
 	if (LoadFailurePopup) LoadFailurePopup->OnClosed.RemoveDynamic(this, &ThisClass::HandleLoadFailurePopupClosed);
 	LoadFailurePopup = nullptr;
-	if (!IsPauseMenuOpen() && !bRuntimeLoadHoldsPause) SetPause(false);
+	if (!IsPauseMenuOpen() && !bRuntimeLoadHoldsPause && PopupPauseRequests.IsEmpty())
+	{
+		SetPause(false);
+	}
 }
 
 void ATerPlayerController::HandlePauseMenuClosed()
 {
-	if (!bRuntimeLoadHoldsPause) SetPause(false);
+	if (!bRuntimeLoadHoldsPause && PopupPauseRequests.IsEmpty())
+	{
+		SetPause(false);
+	}
 	UpdateSugetMarkerVisibility();
 }
 

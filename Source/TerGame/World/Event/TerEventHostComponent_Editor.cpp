@@ -11,6 +11,8 @@
 #include "World/Event/TerEventCinematicPayload.h"
 #include "World/Event/TerEventCinematicReceiverComponent.h"
 #include "World/Event/TerEventReceiverComponent.h"
+#include "World/Event/TerEventUIReceiverComponent.h"
+#include "World/Event/TerEventObjectiveReceiverComponent.h"
 #include "World/Event/TerEventTransitionDefinition.h"
 #include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventTags.h"
@@ -40,7 +42,8 @@ namespace TerEventHostComponent_EditorPrivate
 	/** Resident compiled data only; validation must never introduce a blocking asset load. */
 	void GatherScriptRoles(
 		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
-		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr)
+		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr,
+		bool* bNeedsUI = nullptr, bool* bNeedsObjective = nullptr)
 	{
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
@@ -62,6 +65,17 @@ namespace TerEventHostComponent_EditorPrivate
 
 			for (const FTerDialogueNodeData& Node : LoadedScript->Nodes)
 			{
+				if (Node.Type == ETerDialogueNodeType::Action)
+				{
+					if (bNeedsUI && Node.ActionTag == TerEventTags::Action_ShowPopup)
+					{
+						*bNeedsUI = true;
+					}
+					if (bNeedsObjective && Node.ActionTag == TerEventTags::Action_TrackObjective)
+					{
+						*bNeedsObjective = true;
+					}
+				}
 				if (bNeedsTransition && Node.Type == ETerDialogueNodeType::Action
 					&& (Node.ActionTag == TerEventTags::Action_TransitionArea || Node.ActionTag == TerEventTags::Action_MovePlayer))
 				{
@@ -140,6 +154,12 @@ namespace TerEventHostComponent_EditorPrivate
 				*Owner->GetName(), CinematicReceivers.Num())));
 		}
 		const TInlineComponentArray<UTerEventTransitionReceiverComponent*> TransitionReceivers(Owner);
+		const TInlineComponentArray<UTerEventUIReceiverComponent*> UIReceivers(Owner);
+		const TInlineComponentArray<UTerEventObjectiveReceiverComponent*> ObjectiveReceivers(Owner);
+		if (UIReceivers.Num() > 1 || ObjectiveReceivers.Num() > 1)
+		{
+			Context.AddError(FText::FromString(TEXT("An event host may have at most one UI Receiver and one Objective Receiver.")));
+		}
 		if (TransitionReceivers.Num() > 1)
 		{
 			Context.AddError(FText::FromString(TEXT("An event host may have only one Transition Receiver.")));
@@ -201,7 +221,16 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 	TSet<FName> UsedRoles;
 	TSet<FSoftObjectPath> MissingScripts;
 	bool bNeedsTransition = false;
-	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context, &bNeedsTransition);
+	bool bNeedsUI = false;
+	bool bNeedsObjective = false;
+	TerEventHostComponent_EditorPrivate::GatherScriptRoles(
+		Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context, &bNeedsTransition, &bNeedsUI, &bNeedsObjective);
+	if (IsValid(Owner) && ((bNeedsUI && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
+		|| (bNeedsObjective && !Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>())))
+	{
+		Context.AddError(FText::FromString(TEXT("This Script needs a UI Receiver for ShowPopup and an Objective Receiver for TrackObjective; add the receivers it uses.")));
+		Result = EDataValidationResult::Invalid;
+	}
 	if (bNeedsTransition && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTransitionReceiverComponent>())
 	{
 		Context.AddError(FText::FromString(TEXT("This Script uses TransitionArea/MovePlayer; add a Transition Receiver to its host actor.")));
