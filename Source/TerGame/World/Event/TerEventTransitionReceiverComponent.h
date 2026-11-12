@@ -37,6 +37,7 @@ private:
 		Loading,
 		Activating,
 		Swapping,
+		WaitingToReveal,
 		Reveal,
 		RollingBack
 	};
@@ -44,6 +45,8 @@ private:
 	void DefinitionLoaded(FGuid RequestId);
 	void PresenterLoaded(FGuid RequestId);
 	void BeginPhase(bool bReveal);
+	void HandleRevealDelayFinished();
+	void PollRevealReadiness();
 	void HandlePhaseReported(FGuid RequestId, FGuid ReportedPhaseId);
 	void HandlePhaseTimeout();
 	void BeginActivation();
@@ -51,6 +54,8 @@ private:
 	void BeginRollback(const FText& Error);
 	void PollRollback();
 	bool MovePlayer(const FTerEventRole& Role, FText& Error);
+	bool ResolveMoveTarget(const FTerEventRole& Role, FTransform& Target, FText& Error) const;
+	bool GetDestinationViewLocation(const FTerEventRole& Role, FVector& Location, FText& Error) const;
 	bool ApplyPlayerSpatialTransition(const FTransform& Transform, const FVector& PresenterOffset, FText& Error);
 	bool IsCurrent(FGuid RequestId) const;
 	void Finish(bool bSuccess, FText Error = FText(), bool bAbortPresenter = false);
@@ -76,6 +81,8 @@ private:
 	FGameplayMessageListenerHandle MoveListener;
 	FDelegateHandle StreamingHandle;
 	FTimerHandle PhaseTimer;
+	FTimerHandle RevealDelayTimer;
+	FTimerHandle GCWaitTimer;
 	FTimerHandle PrepareTimer;
 	FGuid PhaseId;
 	FGuid StreamingRequestId;
@@ -85,6 +92,11 @@ private:
 	FVector PresenterTranslation = FVector::ZeroVector;
 	FText PendingError;
 	double RollbackDeadline = 0.0;
+	double ActionReceivedAt = 0.0;
+	double StreamingDeadline = 0.0;
+	bool bWaitingForGC = false;
+	bool bRevealDelayElapsed = false;
+	bool bUsesVolumeTransition = false;
 	EPhase Phase = EPhase::Preparing;
 	bool bRegistered = false;
 	bool bShuttingDown = false;

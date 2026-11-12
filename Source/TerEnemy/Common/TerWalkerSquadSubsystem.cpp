@@ -20,7 +20,7 @@ void UTerWalkerSquadSubsystem::InitSquad()
 	TArray<TObjectPtr<ATerWalkerCharacter>> Enemies;
 	for (TActorIterator<ATerWalkerCharacter> It(GetWorld()); It; ++It)
 	{
-		if (IsValid(*It)) Enemies.Add(*It);
+		if (IsValid(*It) && It->ShouldJoinSquad()) Enemies.Add(*It);
 	}
 	
 	TArray<bool> bAssigned;

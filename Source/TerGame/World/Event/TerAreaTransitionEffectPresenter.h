@@ -6,6 +6,7 @@
 #include "TerAreaTransitionEffectPresenter.generated.h"
 
 class UInstancedStaticMeshComponent;
+class ULevel;
 class ULightComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -99,6 +100,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
+
+	virtual void ApplySpatialOffset(const FVector& Offset) override;
 
 	virtual void StartCover_Implementation(FGuid RequestId, FGuid PhaseId) override;
 	virtual void StartReveal_Implementation(FGuid RequestId, FGuid PhaseId) override;
@@ -346,7 +349,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Room Tuning")
 	float FloorLift = 1.0f;
 
-	/** Object types hidden around the room while isolated. Pawns in range are hidden regardless of type. */
+	/** Legacy ground/Landscape query only; room hiding and object dissolve use render bounds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Room Tuning")
 	TArray<TEnumAsByte<EObjectTypeQuery>> HideObjectTypes;
 
@@ -423,10 +426,6 @@ public:
 	/** Cover: the tiled map fades to void over the last seconds of the cover. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
 	float MapVoidFadeTime = 0.3f;
-
-	/** Map-floor patterns: ground dithers over these seconds immediately before the map fades to void. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
-	float GroundDissolveTime = 0.5f;
 
 	/** Reveal: the void turns into the tiled map over these seconds before the front dissolves it. Keep it under RevealWallDelay + RevealFloorDelay. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.01"))
@@ -505,6 +504,7 @@ private:
 
 	void CleanupAll();
 	void ClearTimers();
+	void ConfigureRoomIsolation();
 	void ComputeRoomConfig();
 	void AlignToPawn();
 	void BuildRoomInstances();
@@ -517,10 +517,17 @@ private:
 	void DimLights();
 	void RestoreLights();
 	void HideRoomActors();
+	void TryHideRoomActor(AActor* Actor, const TArray<AActor*>& Ignored, double FogRadius);
+	void StartCandidateTracking();
+	void StopCandidateTracking();
+	void RefreshRenderCandidates();
+	void HandleActorSpawned(AActor* Actor);
+	void HandleLevelAdded(ULevel* Level, UWorld* World);
 	void HideActor(AActor* Actor, bool bDissolve = false);
 	void RestoreHidden();
 	void RestoreHiddenStatic();
 	void CollectDissolveActors();
+	void TryCollectDissolveActor(AActor* Actor, const TArray<AActor*>& Ignored, double TerrainRadius);
 	void ScheduleGroundDither();
 	void HandleGroundDitherTimer();
 	void HandleGroundHiddenTimer();
@@ -547,6 +554,7 @@ private:
 	bool IsDissolveObject(const AActor* Actor, double TerrainRadius) const;
 	/** Radius (cm) inside which standing terrain dithers; 0 = off. */
 	double GetTerrainDissolveRadius() const;
+	double GetFogHideRadius() const;
 	/** Seconds from reveal start to the end pulse; negative when there is none. */
 	double GetEndPulseStart() const;
 	float GetPlayerRestoreDuration() const;
@@ -579,12 +587,16 @@ private:
 	FTimerHandle RescanTimer;
 	FTimerHandle DebugLoadTimer;
 	FTimerHandle PlayerRestoreTimer;
-	FTimerHandle GroundDitherTimer;
 	FTimerHandle GroundHiddenTimer;
 	double GroundDitherStartTime = 0.0;
 	double GroundDitherEndTime = 0.0;
 
 	TArray<FTerAreaTransitionHiddenActor> HiddenActors;
+
+	// Keep hidden/out-of-range actors too, so the timer can catch visibility changes and movement without world searches.
+	TSet<TWeakObjectPtr<AActor>> RenderCandidates;
+	FDelegateHandle ActorSpawnedHandle;
+	FDelegateHandle LevelAddedHandle;
 
 	/** Moving objects stencil-marked at cover start, dithered out when the object front reaches them. */
 	TArray<TWeakObjectPtr<AActor>> PendingDissolve;

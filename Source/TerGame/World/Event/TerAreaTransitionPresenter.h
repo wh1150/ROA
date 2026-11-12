@@ -14,6 +14,10 @@ class TERGAME_API ATerAreaTransitionPresenter : public AActor
 public:
 	ATerAreaTransitionPresenter();
 
+	/** Moves the existing presentation before the pawn. Active effects isolate the new location synchronously.
+	 * Also used with the inverse offset when movement fails or the transition rolls back. */
+	virtual void ApplySpatialOffset(const FVector& Offset);
+
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|Area Transition")
 	void StartCover(FGuid RequestId, FGuid PhaseId);
 	virtual void StartCover_Implementation(FGuid RequestId, FGuid PhaseId);

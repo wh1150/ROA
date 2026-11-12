@@ -2,44 +2,44 @@
 
 #include "CoreMinimal.h"
 #include "StateTreeTaskBase.h"
-#include "TerRifleWalkerStateTreeTasks.generated.h"
+#include "TerAssaultRifleWalkerStateTreeTasks.generated.h"
 
-class ATerRifleWalkerCharacter;
-class ATerRifleWalkerAIController;
+class ATerAssaultRifleWalkerCharacter;
+class ATerAssaultRifleWalkerAIController;
 
 USTRUCT()
-struct FRifleWalkerTaskInstanceData
+struct FAssaultRifleWalkerTaskInstanceData
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category="Context")
-	TObjectPtr<ATerRifleWalkerAIController> AIController;
+	TObjectPtr<ATerAssaultRifleWalkerAIController> AIController;
 
 	UPROPERTY()
-	TObjectPtr<ATerRifleWalkerCharacter> Enemy;
+	TObjectPtr<ATerAssaultRifleWalkerCharacter> Enemy;
 };
 
-USTRUCT(meta=(DisplayName="Rifle Walker Move To Attack Position"))
-struct TERENEMY_API FRifleWalkerMoveToAttackPositionTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Assault Rifle Walker Move To Attack Position"))
+struct TERENEMY_API FAssaultRifleWalkerMoveToAttackPositionTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
-	FRifleWalkerMoveToAttackPositionTask();
+	FAssaultRifleWalkerMoveToAttackPositionTask();
 
-	using FInstanceDataType = FRifleWalkerTaskInstanceData;
+	using FInstanceDataType = FAssaultRifleWalkerTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Rifle Walker Fire"))
-struct TERENEMY_API FRifleWalkerFire : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Assault Rifle Walker Fire"))
+struct TERENEMY_API FAssaultRifleWalkerFire : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
-	FRifleWalkerFire();
+	FAssaultRifleWalkerFire();
 
-	using FInstanceDataType = FRifleWalkerTaskInstanceData;
+	using FInstanceDataType = FAssaultRifleWalkerTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;

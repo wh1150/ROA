@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "World/Event/TerTransitionActorFilter.h"
 
 namespace TerTransitionDitherComponentPrivate
 {
@@ -28,7 +29,7 @@ UTerTransitionDitherComponent::UTerTransitionDitherComponent()
 UTerTransitionDitherComponent* UTerTransitionDitherComponent::Begin(AActor* Target, UMaterialInterface* Material, const FVector& Origin,
 	double FrontStartTime, float Speed, float Band, bool bAppear)
 {
-	if (!IsValid(Target) || !Material || !Target->GetWorld())
+	if (TerTransitionActorFilter::IsExcluded(Target) || !Material || !Target->GetWorld())
 	{
 		return nullptr;
 	}
@@ -63,7 +64,7 @@ void UTerTransitionDitherComponent::Apply(UMaterialInterface* Material, const FV
 	Actors.Add(Owner);
 	for (AActor* Actor : Actors)
 	{
-		if (!Actor)
+		if (TerTransitionActorFilter::IsExcluded(Actor))
 		{
 			continue;
 		}
@@ -71,6 +72,13 @@ void UTerTransitionDitherComponent::Apply(UMaterialInterface* Material, const FV
 		Actor->GetComponents<UMeshComponent>(Meshes);
 		for (UMeshComponent* Mesh : Meshes)
 		{
+			if (!bAppear && Mesh->GetMobility() != EComponentMobility::Movable
+				&& !OriginalCastShadows.Contains(Mesh))
+			{
+				OriginalCastShadows.Add(Mesh, Mesh->CastShadow);
+				Mesh->SetCastShadow(false);
+			}
+
 			for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
 			{
 				FTerTransitionDitherSlot& Slot = Slots.AddDefaulted_GetRef();
@@ -145,4 +153,13 @@ void UTerTransitionDitherComponent::Restore()
 		}
 	}
 	Slots.Reset();
+
+	for (const TPair<TWeakObjectPtr<UMeshComponent>, bool>& Entry : OriginalCastShadows)
+	{
+		if (UMeshComponent* Mesh = Entry.Key.Get())
+		{
+			Mesh->SetCastShadow(Entry.Value);
+		}
+	}
+	OriginalCastShadows.Reset();
 }

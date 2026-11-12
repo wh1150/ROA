@@ -3,7 +3,6 @@
 #include "VFX/Hit/TerHitVFXComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
-#include "Common/TerEnemyMontageData.h"
 #include "Animation/AnimMontage.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Components/CapsuleComponent.h"
@@ -23,6 +22,7 @@
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
+#include "MontageData/TerCommonEnemyMontageData.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -115,7 +115,7 @@ void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->CancelAllAbilities();
-	EndDodgeInvulnerability(); // Dodge 무적 해제
+	bIsDodging = false;
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -159,76 +159,32 @@ void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 	AIController->SetCombatTarget(Player);
 }
 
-bool ATerWalkerCharacter::IsWeaponSheathed() const
-{
-	return !bDrawn && IsValid(MontageData) && IsValid(MontageData->DrawMontage);
-}
-
-// 회피 몽타주는 칼을 뽑은 자세 하나뿐이므로, 칼을 아직 뽑지 않은 Walker 는 회피하지 않는다.
-bool ATerWalkerCharacter::CanDodge() const
-{
-	return !IsWeaponSheathed();
-}
-
-bool ATerWalkerCharacter::StartDraw()
-{
-	if (bDrawn)
-	{
-		if (!IsValid(AIController)) return false;
-		AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_DrawFinished);
-		return true;
-	}
-
-	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DrawMontage)) return false;
-	
-	// 이미 재생 중인 Draw 몽타주는 다시 재생하지 않는다. 재시작하면 이전 재생이 중단 처리되어 DrawFailed 가 오고,
-	// Draw 상태가 다시 진입해 몽타주를 또 재시작하는 무한 반복이 생긴다. 기존 재생의 종료 콜백이 DrawFinished 를 보낸다.
-	if (AnimInstance->Montage_IsActive(MontageData->DrawMontage)) return true;
-	
-	if (AnimInstance->Montage_Play(MontageData->DrawMontage.Get()) <= 0.f) return false;
-	
-	FOnMontageBlendedInEnded BlendedInDelegate;
-	BlendedInDelegate.BindUObject(this, &ATerWalkerCharacter::OnDrawMontageBlendedIn);
-	AnimInstance->Montage_SetBlendedInDelegate(BlendedInDelegate, MontageData->DrawMontage.Get());
-	
-	FOnMontageBlendingOutStarted BlendingOutDelegate;
-	BlendingOutDelegate.BindUObject(this, &ATerWalkerCharacter::OnDrawMontageBlendingOut);
-	AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, MontageData->DrawMontage.Get());
-
-	FOnMontageEnded EndDelegate;
-	EndDelegate.BindUObject(this, &ATerWalkerCharacter::OnDrawMontageEnded);
-	AnimInstance->Montage_SetEndDelegate(EndDelegate, MontageData->DrawMontage.Get());
-	
-	return true;
-}
-
 bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 {
 	if (!IsValid(MotionWarpingComponent)) return false;
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsValid(AnimInstance) || !IsValid(MontageData) 
-		|| !IsValid(MontageData->TurnLeft90Montage) || !IsValid(MontageData->TurnRight90Montage)
-		|| !IsValid(MontageData->TurnLeft180Montage) || !IsValid(MontageData->TurnRight180Montage)) return false;
+	if (!IsValid(AnimInstance) || !IsValid(CommonMontageData) 
+		|| !IsValid(CommonMontageData->TurnLeft90Montage) || !IsValid(CommonMontageData->TurnRight90Montage)
+		|| !IsValid(CommonMontageData->TurnLeft180Montage) || !IsValid(CommonMontageData->TurnRight180Montage)) return false;
 	
 	const float DeltaYaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, TargetYaw);
 	
 	UAnimMontage* TurnMontage = nullptr;
 	if (DeltaYaw < -90.f)
 	{
-		TurnMontage = MontageData->TurnLeft180Montage;
+		TurnMontage = CommonMontageData->TurnLeft180Montage;
 	}
 	else if (DeltaYaw < 0.f)
 	{
-		TurnMontage = MontageData->TurnLeft90Montage;
+		TurnMontage = CommonMontageData->TurnLeft90Montage;
 	}
 	else if (DeltaYaw > 90.f)
 	{
-		TurnMontage = MontageData->TurnRight180Montage;
+		TurnMontage = CommonMontageData->TurnRight180Montage;
 	}
 	else if (DeltaYaw >= 0.f)
 	{
-		TurnMontage = MontageData->TurnRight90Montage;
+		TurnMontage = CommonMontageData->TurnRight90Montage;
 	}
 	
 	const FRotator TargetRotation(0.0, TargetYaw, 0.0);
@@ -249,11 +205,11 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 bool ATerWalkerCharacter::StartDodge()
 {
 	if (!CanDodge()) return false;
-	if (DodgeInvulnerabilityHandle.IsValid() || !CombatComponent || CombatComponent->IsDead()
+	if (bIsDodging || !CombatComponent || CombatComponent->IsDead()
 	|| !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent) || !IsValid(AIController)) return false;
 	
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DodgeMontage)) return false;
+	if (!IsValid(AnimInstance) || !IsValid(CommonMontageData) || !IsValid(CommonMontageData->DodgeMontage)) return false;
 	
 	// 피격 반응 중 회피하는 경우 취소처리
 	if (CombatComponent->IsReacting()) CombatComponent->FinishReaction();
@@ -276,42 +232,16 @@ bool ATerWalkerCharacter::StartDodge()
 	const FRotator TargetRotation(0.0, ToPlayer.Rotation().Yaw, 0.0);
 
 	MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(TEXT("DodgeTarget"), DodgeTargetLocation, TargetRotation);
-	DodgeInvulnerabilityHandle = CombatComponent->AddStateWindow(TerCombatGameplayTags::State_DodgeInvulnerable); // 무적 설정
-	if (!DodgeInvulnerabilityHandle.IsValid()) return false;
-	if (AnimInstance->Montage_Play(MontageData->DodgeMontage) <= 0.f)
+	if (AnimInstance->Montage_Play(CommonMontageData->DodgeMontage) <= 0.f)
 	{
-		EndDodgeInvulnerability();
 		return false;
 	}
 	
+	bIsDodging = true;
+	
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::OnDodgeMontageEnded);
-	AnimInstance->Montage_SetEndDelegate(EndDelegate, MontageData->DodgeMontage);
-	
-	return true;
-}
-
-bool ATerWalkerCharacter::StartSheathe()
-{
-	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->SheatheMontage)) return false;
-	
-	AIController->CancelCombatMovement();
-	GetCharacterMovement()->bOrientRotationToMovement = false;
-	GetCharacterMovement()->bUseControllerDesiredRotation = false;
-	
-	// Draw 와 같은 이유로 이미 재생 중인 Sheathe 몽타주는 다시 재생하지 않는다(SheatheFailed 무한 반복 방지).
-	if (AnimInstance->Montage_IsActive(MontageData->SheatheMontage)) return true;
-	
-	if (AnimInstance->Montage_Play(MontageData->SheatheMontage) <= 0.f) return false;
-	
-	FOnMontageBlendedInEnded BlendedInDelegate;
-	BlendedInDelegate.BindUObject(this, &ATerWalkerCharacter::OnSheatheMontageBlendedIn);
-	AnimInstance->Montage_SetBlendedInDelegate(BlendedInDelegate, MontageData->SheatheMontage.Get());
-	
-	FOnMontageEnded EndDelegate;
-	EndDelegate.BindUObject(this, &ThisClass::OnSheatheMontageEnded);
-	AnimInstance->Montage_SetEndDelegate(EndDelegate, MontageData->SheatheMontage);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, CommonMontageData->DodgeMontage);
 	
 	return true;
 }
@@ -360,7 +290,7 @@ void ATerWalkerCharacter::DropWeapon()
 
 bool ATerWalkerCharacter::RequestDodge()
 {
-	if (!CanDodge() || DodgeInvulnerabilityHandle.IsValid() || !IsValid(AIController) 
+	if (!CanDodge() || bIsDodging || !IsValid(AIController) 
 		|| !IsValid(AIController->StateTreeAIComponent)) 
 	{
 		return false;
@@ -370,9 +300,10 @@ bool ATerWalkerCharacter::RequestDodge()
 	return true;
 }
 
+// 피격 시 호출됨
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
-	EndDodgeInvulnerability(); // Dodge 무적 해제
+	bIsDodging = false;
 	if (!IsValid(AIController)) return;
 	
 	const ETerCombatReaction Reaction = Result.Reaction;
@@ -410,41 +341,6 @@ void ATerWalkerCharacter::InitAbilitySystemComponent()
 	
 }
 
-void ATerWalkerCharacter::OnDrawMontageBlendedIn(UAnimMontage* Montage)
-{
-	if (Montage != MontageData->DrawMontage.Get()) return;
-	bCombatPose = true;
-}
-
-// AM_SwordEnemy_Draw 의 1500 프레임(원본 1920fps, 약 0.78초)을 지나면 칼이 손에 들어온 것으로 본다.
-static constexpr float DrawCompletePosition = 1500.f / 1920.f;
-
-// 중단 시점의 재생 위치로 칼을 뽑았는지 판단한다. 종료 콜백은 재생 인스턴스가 사라진 뒤라 위치를 읽을 수 없다.
-void ATerWalkerCharacter::OnDrawMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
-{
-	if (!bInterrupted || !IsValid(MontageData) || Montage != MontageData->DrawMontage.Get()) return;
-
-	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	const FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetInstanceForMontage(Montage) : nullptr;
-	if (Instance && Instance->GetPosition() >= DrawCompletePosition) bDrawn = true;
-}
-
-void ATerWalkerCharacter::OnDrawMontageEnded(UAnimMontage* Montage, bool bInterrupted)
-{
-	if (Montage != MontageData->DrawMontage.Get()) return;
-	
-	// 같은 몽타주가 다시 재생되어 끊긴 이전 재생의 종료 이벤트는 무시한다.
-	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (bInterrupted && AnimInstance && AnimInstance->Montage_IsActive(Montage)) return;
-
-	if (!bInterrupted) bDrawn = true;
-	
-	if (!IsValid(AIController)) return;
-	// 중단됐어도 칼을 뽑은 지점을 지났으면(bDrawn) 완료로 처리한다.
-	const FGameplayTag EventTag = bDrawn ? TerEnemyNativeGameplayTags::Enemy_DrawFinished : TerEnemyNativeGameplayTags::Enemy_DrawFailed;
-	AIController->SendAIEvent(EventTag);
-}
-
 void ATerWalkerCharacter::OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
 	bTurnMontageEnded = true;
@@ -453,53 +349,13 @@ void ATerWalkerCharacter::OnTurnMontageEnded(UAnimMontage* Montage, bool bInterr
 
 void ATerWalkerCharacter::OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (Montage != MontageData->DodgeMontage.Get()) return;
+	if (Montage != CommonMontageData->DodgeMontage.Get()) return;
 	
-	EndDodgeInvulnerability(); // Dodge 종료 시 무적 해제
+	bIsDodging = false;
 	
 	if (CombatComponent && (CombatComponent->IsReacting() || CombatComponent->IsDead())) return;
 	if (!IsValid(AIController)) return;
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_DodgeFailed : TerEnemyNativeGameplayTags::Enemy_DodgeFinished;
 	AIController->SendAIEvent(EventTag);
-}
-
-void ATerWalkerCharacter::OnSheatheMontageBlendedIn(UAnimMontage* Montage)
-{
-	if (Montage != MontageData->SheatheMontage.Get()) return;
-	bCombatPose = false;
-}
-
-void ATerWalkerCharacter::OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted)
-{
-	if (Montage != MontageData->SheatheMontage.Get()) return;
-	
-	// 같은 몽타주가 다시 재생되어 끊긴 이전 재생의 종료 이벤트는 무시한다.
-	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (bInterrupted && AnimInstance && AnimInstance->Montage_IsActive(Montage)) return;
-	if (!bInterrupted) bDrawn = false;
-	if (!IsValid(AIController)) return;
-	
-	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_SheatheFailed : TerEnemyNativeGameplayTags::Enemy_SheatheFinished;
-	AIController->SendAIEvent(EventTag);
-}
-
-// Dodge 무적 해제
-void ATerWalkerCharacter::EndDodgeInvulnerability()
-{
-	if (CombatComponent && DodgeInvulnerabilityHandle.IsValid())
-	{
-		CombatComponent->RemoveStateWindow(DodgeInvulnerabilityHandle);
-	}
-
-	DodgeInvulnerabilityHandle.Invalidate();
-}
-
-bool ATerWalkerCharacter::IsAttackActive() const
-{
-	return false;
-}
-
-void ATerWalkerCharacter::CancelCombatAbilities()
-{
 }
