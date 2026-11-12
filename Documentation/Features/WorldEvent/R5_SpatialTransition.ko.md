@@ -38,11 +38,20 @@ HideLevels는 기본적으로 숨김+resident 유지다. `bUnloadHiddenTargets`�
 - `VolumeStates`는 기존 명시적 `States`와 분리한 전환 수명의 임시 목록이다. disabled/editor previs 볼륨을 제외하고 `StreamingUsage`를 엔진처럼 합성한다. 다른 유효 PlayerController의 현재 시점도 합쳐 필요한 공통 레벨을 보존하며, 엔진의 client-side volume 설정·controller 사용 여부 조건을 따른다. 네트워크 지원 범위를 확장하지 않는다.
 - 프리로드는 새 도착 레벨을 비표시·비동기로 로드한다. 이미 표시 중인 공통/상주 레벨은 숨기지 않는다. 활성화는 볼륨 설정에 따른 표시 목표를 적용하고 기존 레벨 준비 판정과 동일한 loaded/visible/pending 조건을 기다린다. Loading/BlockingOnLoad는 기존 표시 플래그를 유지하고, LoadingNotVisible은 비표시, LoadingAndVisibility/VisibilityBlockingOnLoad는 표시한다. 준비 중 blocking load/unload는 끈다.
 - 활성화 Ready 콜백에서는 락온 해제 후 최신 도착 카메라 지점을 재판정한다. 추가 레벨이 있으면 원래 activation 제한 시간 안에서 준비를 더 기다린 뒤 다시 확인한다. 이동 프레임에 미준비 볼륨 레벨의 로드를 시작하며 진행하지 않는다.
-- 이동 뒤 커밋은 출발 볼륨에만 속한 일반 로딩 레벨을 숨기고 언로드한다. 엔진의 볼륨 언로드 cooldown을 기다리지 않고 명시적 비동기 요청을 낸다. BlockingOnLoad 전용 레벨의 바깥 상태는 엔진 규칙대로 유지한다. 자기 호스트가 자동 숨김/언로드 대상이면 이동 전 실패시켜 자기 EndPlay를 방지한다. 커밋 준비 완료 뒤 기존 `RevealDelay`와 공개를 진행한다.
-- 기술 실패/롤백은 건드린 볼륨 레벨을 출발 시점의 볼륨 판정 상태로 복구하고 준비를 기다린다. 사망·수동 취소는 기존 위치 정책을 유지하며 해제 뒤 실제 카메라에서 엔진 판정을 재개한다. 리셋은 볼륨에 초기 `States` 기본값을 적용하지 않고 임시 소유권을 버린다. 재개 첫 판정에서 로드/표시 플래그가 달라지면 `Volume resume changed` 경고를 남긴다. 이전 지연 값이 양수면 지연이 끝난 뒤 검사하고, 기존 값이 `INDEX_NONE`이면 정지를 그대로 유지한다.
+- 이동 뒤 커밋은 출발 볼륨에만 속한 일반 로딩 레벨을 숨기고 언로드한다. `ShouldBeAlwaysLoaded()` 레벨은 모든 단계에서 로드 목표를 true로 유지하고 표시만 바꾼다. `Transition volume always loaded (visibility only)`로 볼륨 연결 Always Loaded 목록을 수집하며, 커밋은 `commit hide (always loaded)`와 `commit unload`로 구분한다. 엔진의 볼륨 언로드 cooldown을 기다리지 않고 명시적 비동기 요청을 낸다. BlockingOnLoad 전용 레벨의 바깥 상태는 엔진 규칙대로 유지한다. 자기 호스트가 자동 숨김/언로드 대상이면 이동 전 실패시켜 자기 EndPlay를 방지한다.
+- 이동 전 취소는 출발 볼륨 상태로 복구한다. 이동 후 사망·수동 취소·Session 중지·Dialogue 취소는 도착 상태를 유지하고 실제 카메라에서 엔진 판정을 재개한다. 이동 표식은 teleport의 동기 취소 콜백 전에 설정한다. 기술 실패는 Receiver가 역이동에 성공한 뒤에만 출발 상태 복구를 허용하고 준비를 기다린다. 역이동 실패는 도착 상태와 loading failure를 유지하며 정상 롤백으로 보고하지 않는다. 리셋은 볼륨에 초기 `States` 기본값을 적용하지 않고 임시 소유권을 버린다. 재개 첫 판정에서 로드/표시 플래그가 달라지면 `Volume resume changed` 경고를 남긴다. 이전 지연 값이 양수면 지연이 끝난 뒤 검사하고, 기존 값이 `INDEX_NONE`이면 정지를 그대로 유지한다.
 - `LogTer` Log의 `Transition volume preload`는 실제 레벨 패키지·볼륨·usage를, `Transition volume commit unload`는 내리는 레벨을 기록한다. Insights scope는 `TerStreaming_CaptureVolumeStates`, `TerStreaming_ResolveDestinationVolumes`, `TerStreaming_ApplyVolumeTargets`다. 이동 역할 없는 전환·시네마틱 preload·WorldPartition의 기존 대상 경로에는 볼륨 레벨을 추가하지 않는다.
 
-PIE에서는 `trace.start default`로 이동 프레임의 추가 로드, 공개 전 언로드/GC, 도착 팝인, 사망·리셋·롤백 후 볼륨 동작을 확인한다. Editor Preferences → Level Editor → Play의 **Stream Sub-Levels**도 켜고 비교한다. 에디터에 열린 레벨은 이 설정을 켜도 dirty/강제 blocking이면 PIE 복제가 발생할 수 있다. 이 변경은 PIE 복제 비용을 프리로드로 옮기는 것이며 제거하지 않는다. 전환 중 두 지역이 함께 상주하므로 메모리가 늘고, 실제 개선 수치는 별도 측정이 필요하다.
+### 실패 기한과 격리 중 GC (R5-fix9 / D103)
+
+- 이동 역할이 있는 Sublevel 전환만 새 시간·GC 정책을 사용한다. 정의의 `StreamingWaitTimeout` 기본 20초는 Action 수신부터 준비·Cover·preload·activation·commit을 함께 제한하며, activation/commit/카메라 재확인에서 기한을 연장하지 않는다. `GarbageCollectionTimeout` 기본 3초는 커밋 뒤 GC 실제 시작과 증분 정리 완료의 최대 대기다. D96과 GC는 병렬 대기하므로 공개 전 예산은 기본 23초다. 긴 `RevealDelay`는 스트리밍 기한을 앞당겨 그대로 보장하고, 준비 단계에서 예산이 이미 소진됐으면 이동 전에 거부한다. 정의 로드 전의 moving Sublevel 준비 상한은 기본 20초다.
+- 엔진이 loading 목표를 거부하거나 FailedToLoad이면 즉시 기술 실패로 보낸다. 나머지는 절대기한에 실패하며 Warning과 오류에 막힌 레벨 이름·목표 loaded/visible·실제 loaded/visible·pending/state·요청 플래그를 담는다. 정상적인 느린 로드를 오판할 수 있는 별도 진전 없음 감지는 사용하지 않는다.
+- Dialogue Action은 기본 설정에서 **최소 30초**, 공개 연출·실패 롤백까지 충분한 여유를 두어 저작한다. Receiver가 실제 Action 시간 제한을 조회하는 공개 API는 없으며 자동 동기화하지 않는다. 정의의 시간 값을 늘리면 Action 값도 함께 늘려야 한다. 기존 롤백 복구 상한 60초와 공개 `PhaseTimeout`은 별도여서 기본 30초 안의 모든 실패 복구 완료까지 보장하지 않는다. 타이머·프레임 정지에 따른 초과도 실측으로 확인한다.
+- 전환 획득부터 해제까지 `s.ForceGCAfterLevelStreamedOut`과 `s.ContinuouslyIncrementalGCWhileLevelsPendingPurge`를 임시 0으로 둔다. 프로세스 공용 참조 수로 겹친 PIE 월드를 보호하며 마지막 해제 시 원래 값·설정 우선순위를 복원한다. 정상·취소·실패·롤백·리셋·사망·EndPlay·Deinitialize가 같은 해제 경로를 사용한다. 외부의 다른 값/우선순위 변경은 보존한다. 동일 값·동일 우선순위의 외부 재설정은 식별할 수 없다.
+- 커밋 Completed 뒤 Subsystem이 `ForceGarbageCollection(false)`를 한 번 예약한다. 기존 GC가 남았으면 먼저 끝나기를 기다린다. 이 API는 동기 실행이 아니며 async loading 중 엔진이 GC를 보류할 수 있다. 새 GC의 started 이벤트와 `GarbageCollectComplete`를 관측하고 reachability/unhash/purge pending이 모두 false인 뒤 Receiver가 공개를 허용한다. `GetPostGarbageCollect`는 증분 purge 이전에도 오므로 완료 기준이 아니다. `RevealDelay=0`도 GC를 기다리고, GC 상한 초과는 Warning 후 공개한다. 롤백 공개는 D96·GC 대기를 우회한다.
+- `gc.IncrementalBeginDestroyEnabled` 등 기존 설정을 따르고 `gc.AllowIncrementalReachability`는 변경하지 않는다. 이번 단계는 purge를 분산하며 도달성 분석의 한 프레임 비용은 남을 수 있다. 저메모리·다른 월드·외부 코드·ActorsPendingPurge 설정으로 별도 GC가 발생할 수 있으므로 전체 프로세스 GC 횟수의 절대 보장은 없다. 순차 언로드는 별도 정책이며 이번 변경에는 포함하지 않는다.
+
+PIE에서는 `trace.start default,loadtime`로 이동 프레임의 추가 로드, `TerStreaming_DeferredGC` → `TerStreaming_DeferredGCStarted` → `TerStreaming_DeferredGCComplete`(또는 Timeout) → `TerTransition_StartReveal` 순서, 공개 전 언로드/GC, 도착 팝인, 사망·리셋·롤백 후 볼륨 동작을 확인한다. Always Loaded 볼륨 레벨은 계속 상주해야 하면 유지하고, 지역 이탈 시 메모리에서 내려야 하는 레벨만 사용자가 Blueprint 스트리밍으로 변경한다. Editor Preferences → Level Editor → Play의 **Stream Sub-Levels**도 켜고 비교한다. 에디터에 열린 레벨은 이 설정을 켜도 dirty/강제 blocking이면 PIE 복제가 발생할 수 있다. 이 변경은 PIE 복제 비용을 프리로드로 옮기는 것이며 제거하지 않는다. 전환 중 두 지역이 함께 상주하므로 메모리가 늘고, 실제 개선 수치는 별도 측정이 필요하다.
 
 ## 연출 BP 계약
 
@@ -76,7 +85,7 @@ flowchart LR
     V --> P["기존 방 이동·MPC 갱신·도착지 가림"]
     P --> M["같은 호출에서 선택 연속 이동·카메라 상태 변환"]
     M --> S["이전 공간 숨김·교체 확정"]
-    S --> W["RevealDelay 대기 (기본 1초)"]
+    S --> W["RevealDelay와 GC 정리 완료 대기 (상한 있음)"]
     W --> R["Reveal 시작"]
     R --> F["공개 보고·연출 정리·완료"]
 ```

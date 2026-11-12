@@ -116,15 +116,23 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 	}
 	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
 	ATerPlayerController* Controller = Cast<ATerPlayerController>(Host->GetSessionPlayerController(Copy.SessionId));
+	const FTerEventTransitionPayload* TransitionPayload = Copy.Payload.GetPtr<FTerEventTransitionPayload>();
+	const bool bDeferStreamingGC = Copy.ActionTag == TerEventTags::Action_TransitionArea
+		&& TransitionPayload && !TransitionPayload->MoveTargetRole.Key.IsNone() && !GetWorld()->IsPartitionedWorld();
 	if (bHasRequest || !Streaming || !Controller || !IsValid(Controller->GetPawn()) || Controller->HasCinematicOwner()
 		|| Controller->IsTransitionInputBlocked() || Copy.PayloadVersion != 1
-		|| !Streaming->TryAcquireTransition(this, Copy.RequestId))
+		|| !Streaming->TryAcquireTransition(this, Copy.RequestId, bDeferStreamingGC))
 	{
 		Complete(Copy, false, FText::FromString(TEXT("Player movement/area transition is unavailable or another transition is active.")));
 		return;
 	}
 	ActiveRequest = Copy;
 	bHasRequest = true;
+	ActionReceivedAt = FPlatformTime::Seconds();
+	StreamingDeadline = 0.0;
+	bWaitingForGC = false;
+	bRevealDelayElapsed = false;
+	bUsesVolumeTransition = false;
 	bMoved = false;
 	bCommitted = false;
 	Player = Controller;
@@ -159,7 +167,7 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 		{
 			Finish(false, FText::FromString(TEXT("Transition definition/presenter loading timed out.")));
 		}
-	}), 60.0f, false);
+	}), bDeferStreamingGC ? 20.0f : 60.0f, false);
 	AssetLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Payload->Definition.ToSoftObjectPath(),
 		FStreamableDelegate::CreateUObject(this, &ThisClass::DefinitionLoaded, Id));
 	if (!AssetLoad)
@@ -180,6 +188,44 @@ void UTerEventTransitionReceiverComponent::DefinitionLoaded(FGuid RequestId)
 		Finish(false, FText::FromString(TEXT("Transition definition is missing or has invalid phase timeout.")));
 		return;
 	}
+	const FTerEventTransitionPayload& Payload = ActiveRequest.Payload.Get<FTerEventTransitionPayload>();
+	bUsesVolumeTransition = Definition->Mode == ETerWorldStreamingMode::Sublevel && !Payload.MoveTargetRole.Key.IsNone();
+	if (bUsesVolumeTransition)
+	{
+		if (!FMath::IsFinite(Definition->StreamingWaitTimeout) || Definition->StreamingWaitTimeout <= 0.0f
+			|| !FMath::IsFinite(Definition->GarbageCollectionTimeout) || Definition->GarbageCollectionTimeout <= 0.0f
+			|| !FMath::IsFinite(Definition->RevealDelay) || Definition->RevealDelay < 0.0f)
+		{
+			Finish(false, FText::FromString(TEXT("Transition streaming, reveal delay or GC time budget is invalid.")));
+			return;
+		}
+		// D96 and GC run in parallel. Preserve the authored delay by reserving it before movement.
+		const double PreRevealBudget = static_cast<double>(Definition->StreamingWaitTimeout) + Definition->GarbageCollectionTimeout;
+		StreamingDeadline = ActionReceivedAt + PreRevealBudget
+			- FMath::Max(Definition->RevealDelay, Definition->GarbageCollectionTimeout);
+		if (StreamingDeadline <= FPlatformTime::Seconds())
+		{
+			Finish(false, FText::FromString(TEXT("Transition preparation/reveal delay exhausts the pre-reveal budget before streaming can begin.")));
+			return;
+		}
+		UE_LOG(LogTer, Log, TEXT("Transition wait budgets: streaming=%gs GC=%gs preReveal=%gs; authored Dialogue Action must leave additional reveal/rollback time (default Action minimum 30s)."),
+			Definition->StreamingWaitTimeout, Definition->GarbageCollectionTimeout, PreRevealBudget);
+	}
+	const FGuid Id = ActiveRequest.RequestId;
+	const double PreparationDeadline = bUsesVolumeTransition ? StreamingDeadline : ActionReceivedAt + 60.0;
+	GetWorld()->GetTimerManager().SetTimer(PrepareTimer, FTimerDelegate::CreateWeakLambda(this, [this, Id]()
+	{
+		if (IsCurrent(Id) && Phase == EPhase::Preparing)
+		{
+			Finish(false, FText::FromString(TEXT("Transition preparation exceeded its streaming time budget.")));
+		}
+		else if (IsCurrent(Id) && Phase == EPhase::Cover)
+		{
+			GetWorld()->GetTimerManager().ClearTimer(PhaseTimer);
+			PhaseId.Invalidate();
+			BeginRollback(FText::FromString(TEXT("Transition cover exhausted its streaming time budget.")));
+		}
+	}), static_cast<float>(FMath::Max(0.01, PreparationDeadline - FPlatformTime::Seconds())), false);
 	FText Error;
 	if (!GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->ValidateTransitionHost(this, Definition, Error))
 	{
@@ -207,7 +253,10 @@ void UTerEventTransitionReceiverComponent::PresenterLoaded(FGuid RequestId)
 	{
 		return;
 	}
-	GetWorld()->GetTimerManager().ClearTimer(PrepareTimer);
+	if (!bUsesVolumeTransition)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(PrepareTimer);
+	}
 	if (!Player.IsValid() || !Pawn.IsValid())
 	{
 		Finish(false, FText::FromString(TEXT("Transition player left the world.")));
@@ -269,6 +318,8 @@ void UTerEventTransitionReceiverComponent::BeginPhase(bool bReveal)
 	}
 	if (bReveal)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TerTransition_StartReveal);
+		UE_LOG(LogTer, Log, TEXT("Transition StartReveal: request=%s rollback=%d"), *Id.ToString(), !PendingError.IsEmpty());
 		Presenter->StartReveal(Id, PhaseId);
 	}
 	else
@@ -281,6 +332,34 @@ void UTerEventTransitionReceiverComponent::HandleRevealDelayFinished()
 {
 	if (IsCurrent(ActiveRequest.RequestId) && Phase == EPhase::WaitingToReveal)
 	{
+		bRevealDelayElapsed = true;
+		PollRevealReadiness();
+	}
+}
+
+void UTerEventTransitionReceiverComponent::PollRevealReadiness()
+{
+	if (!bHasRequest || Phase != EPhase::WaitingToReveal)
+	{
+		return;
+	}
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	if (bWaitingForGC)
+	{
+		FText Error;
+		if (Streaming->GetRequestStatus(StreamingRequestId, Error) != ETerWorldStreamingStatus::Completed)
+		{
+			Finish(false, FText::FromString(TEXT("Committed transition request was interrupted while waiting to reveal.")), true);
+			return;
+		}
+		if (!Streaming->IsTransitionGarbageCollectionReady(StreamingRequestId))
+		{
+			return;
+		}
+	}
+	if (bRevealDelayElapsed)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(GCWaitTimer);
 		BeginPhase(true);
 	}
 }
@@ -331,6 +410,10 @@ void UTerEventTransitionReceiverComponent::BeginActivation()
 	Phase = EPhase::Loading;
 	PreloadRequestId = Streaming->RequestPreload(this, ActiveRequest.SessionId, Definition);
 	StreamingRequestId = PreloadRequestId;
+	if (bUsesVolumeTransition)
+	{
+		Streaming->LimitRequestDeadline(StreamingRequestId, StreamingDeadline);
+	}
 }
 
 void UTerEventTransitionReceiverComponent::HandleStreamingFinished(FGuid RequestId, ETerWorldStreamingStatus Status)
@@ -351,10 +434,19 @@ void UTerEventTransitionReceiverComponent::HandleStreamingFinished(FGuid Request
 	{
 		Phase = EPhase::Activating;
 		StreamingRequestId = Streaming->RequestActivation(this, ActiveRequest.SessionId, Definition);
+		if (bUsesVolumeTransition)
+		{
+			Streaming->LimitRequestDeadline(StreamingRequestId, StreamingDeadline);
+		}
 		return;
 	}
 	if (Status == ETerWorldStreamingStatus::Ready && Phase == EPhase::Activating)
 	{
+		if (bUsesVolumeTransition && FPlatformTime::Seconds() >= StreamingDeadline)
+		{
+			BeginRollback(FText::FromString(TEXT("Transition streaming budget expired before player movement.")));
+			return;
+		}
 		const FGuid Id = ActiveRequest.RequestId;
 		const FTerEventRole Role = ActiveRequest.Payload.Get<FTerEventTransitionPayload>().MoveTargetRole;
 		FText Error;
@@ -408,6 +500,18 @@ void UTerEventTransitionReceiverComponent::HandleStreamingFinished(FGuid Request
 	{
 		bCommitted = true;
 		Phase = EPhase::WaitingToReveal;
+		bRevealDelayElapsed = false;
+		if (bUsesVolumeTransition)
+		{
+			const double GCDeadline = FMath::Min(
+				FPlatformTime::Seconds() + Definition->GarbageCollectionTimeout,
+				ActionReceivedAt + Definition->StreamingWaitTimeout + Definition->GarbageCollectionTimeout);
+			bWaitingForGC = Streaming->RequestTransitionGarbageCollection(RequestId, GCDeadline);
+			if (bWaitingForGC)
+			{
+				GetWorld()->GetTimerManager().SetTimer(GCWaitTimer, this, &ThisClass::PollRevealReadiness, 0.05f, true);
+			}
+		}
 		if (Definition->RevealDelay > 0.0f)
 		{
 			GetWorld()->GetTimerManager().SetTimer(
@@ -541,6 +645,8 @@ bool UTerEventTransitionReceiverComponent::ApplyPlayerSpatialTransition(
 		}
 	}
 
+	// Teleport can synchronously invoke cancellation through overlap/EndPlay callbacks.
+	GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->SetTransitionMovementStarted(this, Id);
 	if (!MovingPawn->SetActorTransform(MovingPawn->GetActorTransform() * Transform, false, nullptr, ETeleportType::TeleportPhysics))
 	{
 		if (IsCurrent(Id) && MovingPresenter.IsValid() && Presenter == MovingPresenter.Get())
@@ -590,22 +696,40 @@ void UTerEventTransitionReceiverComponent::BeginRollback(const FText& Error)
 	PendingError = Error;
 	Phase = EPhase::RollingBack;
 	const FGuid Id = ActiveRequest.RequestId;
-	GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->CancelRequest(StreamingRequestId);
-	GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->CancelRequest(PreloadRequestId);
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	Streaming->CancelRequest(StreamingRequestId);
+	Streaming->CancelRequest(PreloadRequestId);
 	PreloadRequestId.Invalidate();
 	StreamingRequestId.Invalidate();
-	if (bMoved && !bCommitted && Pawn.IsValid() && Player.IsValid())
+	if (bMoved && !bCommitted)
 	{
 		FText RestoreError;
 		if (!ApplyPlayerSpatialTransition(PlayerSpatialTransition.Inverse(), -PresenterTranslation, RestoreError))
 		{
 			UE_LOG(LogTer, Warning, TEXT("Area transition inverse movement failed: %s"), *RestoreError.ToString());
+			if (IsCurrent(Id))
+			{
+				if (ULoadingScreenManager* Loading = GetWorld()->GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+				{
+					Loading->SetLoadingFailure(TEXT("Could not return the player to the previous space after area transition failure."));
+				}
+				if (Player.IsValid())
+				{
+					Player->SetTransitionInputBlocked(true);
+				}
+				Finish(false, PendingError, true);
+			}
+			return;
 		}
 		if (!IsCurrent(Id) || !Pawn.IsValid() || !Player.IsValid())
 		{
 			return;
 		}
 		bMoved = false;
+	}
+	if (!bCommitted)
+	{
+		Streaming->RestoreTransitionSource(this, Id);
 	}
 	RollbackDeadline = FPlatformTime::Seconds() + 60.0;
 	GetWorld()->GetTimerManager().SetTimer(PhaseTimer, this, &ThisClass::PollRollback, 0.05f, true);
@@ -711,6 +835,7 @@ void UTerEventTransitionReceiverComponent::Cleanup(bool bAbort)
 	{
 		World->GetTimerManager().ClearTimer(PhaseTimer);
 		World->GetTimerManager().ClearTimer(RevealDelayTimer);
+		World->GetTimerManager().ClearTimer(GCWaitTimer);
 		World->GetTimerManager().ClearTimer(PrepareTimer);
 	}
 	if (AssetLoad)

@@ -504,6 +504,7 @@ private:
 
 	void CleanupAll();
 	void ClearTimers();
+	void ConfigureRoomIsolation();
 	void ComputeRoomConfig();
 	void AlignToPawn();
 	void BuildRoomInstances();

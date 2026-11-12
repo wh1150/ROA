@@ -62,6 +62,7 @@ struct FTerWorldStreamingRequest
 	ETerWorldStreamingStatus Status = ETerWorldStreamingStatus::Pending;
 	FText Error;
 	double Deadline = 0.0;
+	double HardDeadline = 0.0;
 	uint64 EarliestFrame = 0;
 	bool bActivation = false;
 	bool bCommit = false;
@@ -90,7 +91,7 @@ public:
 	void CancelRequest(FGuid RequestId);
 	void ReleaseFlow(UObject* Owner, FGuid FlowId);
 	ETerWorldStreamingStatus GetRequestStatus(FGuid RequestId, FText& Error) const;
-	bool TryAcquireTransition(UObject* Owner, FGuid RequestId);
+	bool TryAcquireTransition(UObject* Owner, FGuid RequestId, bool bDeferStreamingGC = false);
 	void ReleaseTransition(UObject* Owner, FGuid RequestId);
 	bool IsTransitionHeld() const;
 	bool IsRestoring() const;
@@ -101,6 +102,13 @@ public:
 	bool SetTransitionDestination(UObject* Owner, APlayerController* ViewPlayer, const FVector& ViewLocation, FText& Error);
 	/** False with an empty error means activation must wait for the refreshed destination. */
 	bool RefreshTransitionVolumes(FGuid RequestId, const FVector& ViewLocation, FText& Error);
+	void LimitRequestDeadline(FGuid RequestId, double Deadline);
+	/** Protect arrival residency before teleport callbacks can cancel the receiver. */
+	void SetTransitionMovementStarted(UObject* Owner, FGuid RequestId);
+	/** Only the receiver can authorize departure restoration after successful inverse movement. */
+	void RestoreTransitionSource(UObject* Owner, FGuid RequestId);
+	bool RequestTransitionGarbageCollection(FGuid RequestId, double Deadline);
+	bool IsTransitionGarbageCollectionReady(FGuid RequestId);
 	FTerWorldStreamingFinished OnRequestFinished;
 	FTerWorldRestorationFinished OnRestorationFinished;
 
@@ -131,6 +139,11 @@ private:
 	void RestoreVolumeTargets();
 	void EndVolumeControl(bool bResume);
 	void CheckVolumeResume();
+	void EndDeferredGC();
+	void PollDeferredGC();
+	void HandleGarbageCollectionStarted();
+	void HandleGarbageCollectionComplete();
+	FText DescribeBlockedTargets(const FTerWorldStreamingRequest& Request) const;
 	bool AreVolumesReady(FText& Error) const;
 	bool ValidateVolumeHost(FText& Error) const;
 	void UpdateVolumeTargets();
@@ -173,6 +186,17 @@ private:
 	bool bVolumeCommit = false;
 	bool bVolumesCommitted = false;
 	bool bVolumeRestoring = false;
+	bool bTransitionMovementStarted = false;
+	bool bStreamingGCLeaseHeld = false;
+	bool bDeferredGCWaiting = false;
+	bool bDeferredGCRequested = false;
+	bool bDeferredGCStarted = false;
+	bool bDeferredGCCycleComplete = false;
+	bool bDeferredGCComplete = false;
+	bool bDeferredGCTimedOut = false;
+	double DeferredGCDeadline = 0.0;
+	FDelegateHandle GCStartedHandle;
+	FDelegateHandle GCCompleteHandle;
 	TWeakObjectPtr<UObject> TransitionOwner;
 	FGuid TransitionId;
 	FGuid RestorationId;

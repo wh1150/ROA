@@ -46,6 +46,7 @@ private:
 	void PresenterLoaded(FGuid RequestId);
 	void BeginPhase(bool bReveal);
 	void HandleRevealDelayFinished();
+	void PollRevealReadiness();
 	void HandlePhaseReported(FGuid RequestId, FGuid ReportedPhaseId);
 	void HandlePhaseTimeout();
 	void BeginActivation();
@@ -81,6 +82,7 @@ private:
 	FDelegateHandle StreamingHandle;
 	FTimerHandle PhaseTimer;
 	FTimerHandle RevealDelayTimer;
+	FTimerHandle GCWaitTimer;
 	FTimerHandle PrepareTimer;
 	FGuid PhaseId;
 	FGuid StreamingRequestId;
@@ -90,6 +92,11 @@ private:
 	FVector PresenterTranslation = FVector::ZeroVector;
 	FText PendingError;
 	double RollbackDeadline = 0.0;
+	double ActionReceivedAt = 0.0;
+	double StreamingDeadline = 0.0;
+	bool bWaitingForGC = false;
+	bool bRevealDelayElapsed = false;
+	bool bUsesVolumeTransition = false;
 	EPhase Phase = EPhase::Preparing;
 	bool bRegistered = false;
 	bool bShuttingDown = false;

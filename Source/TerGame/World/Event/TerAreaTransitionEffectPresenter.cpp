@@ -210,6 +210,7 @@ ATerAreaTransitionEffectPresenter::ATerAreaTransitionEffectPresenter()
 	KeyLight = MakeRectLight(this, RoomRoot, TEXT("KeyLight"), FVector(0.0, 0.0, 570.0), 420.0f, true);
 	FillLightA = MakeRectLight(this, RoomRoot, TEXT("FillLightA"), FVector(0.0, 320.0, 570.0), 420.0f, false);
 	FillLightB = MakeRectLight(this, RoomRoot, TEXT("FillLightB"), FVector(0.0, -320.0, 570.0), 420.0f, false);
+	ConfigureRoomIsolation();
 
 	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
 	PostProcess->SetupAttachment(RootComponent);
@@ -227,6 +228,9 @@ ATerAreaTransitionEffectPresenter::ATerAreaTransitionEffectPresenter()
 void ATerAreaTransitionEffectPresenter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Reapply after Blueprint component templates and construction overrides have been loaded.
+	ConfigureRoomIsolation();
 
 	if (bUseRoom && bUseMapWave && PatternMaterial)
 	{
@@ -265,6 +269,29 @@ void ATerAreaTransitionEffectPresenter::BeginPlay()
 	if (bDebugAutoRun)
 	{
 		StartCover(FGuid::NewGuid(), FGuid::NewGuid());
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::ConfigureRoomIsolation()
+{
+	// Channel 1 is reserved for this presenter's room; map and player components are untouched.
+	UPrimitiveComponent* Primitives[] =
+	{
+		Room.Get(), CeilingBlocks.Get(), UnderPlane.Get()
+	};
+	for (UPrimitiveComponent* Primitive : Primitives)
+	{
+		Primitive->SetLightingChannels(false, true, false);
+		Primitive->SetReceivesDecals(false);
+	}
+
+	URectLightComponent* Lights[] =
+	{
+		KeyLight.Get(), FillLightA.Get(), FillLightB.Get()
+	};
+	for (URectLightComponent* Light : Lights)
+	{
+		Light->SetLightingChannels(false, true, false);
 	}
 }
 

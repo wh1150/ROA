@@ -43,7 +43,15 @@ Dialogue `TransitionArea`의 이동은 완성된 기존 방을 먼저 도착지�
 
 월드 Actor 열거는 Cover 시작과 공간 이동 때만 수행한다. 전환 수명의 weak 후보 캐시를 0.5초마다 재검사하고, 새 레벨은 `LevelAddedToWorld`에서 해당 레벨만, 스폰은 `OnActorSpawned`에서 해당 Actor만 즉시 처리한다. 격리 중이면 콜백 안에서 바로 숨긴다. 기존 Actor의 visibility 변경·Component 추가는 최대 0.5초 뒤 재검사된다. 공개 시작/중단/EndPlay에서 delegate와 캐시를 해제한다. Insights의 `TerTransition_CollectRenderCandidates`, `TerTransition_RefreshRenderCache`, `TerTransition_ApplySpatialTransition`으로 후보 판정·월드 캐시 갱신·이동 호출 비용을 구분한다.
 
-`TerTransitionKeep` Actor 태그, Volume/PostProcessVolume, 라이트·스카이라이트·대기·높이 안개·LocalFogVolume·구름·PP Component를 가진 Actor는 숨김/디더/스텐실 대상에서 제외한다. 환경 Component가 있는 가구도 Actor 전체를 남긴다. 일반 메시로만 만든 하늘 BP 등은 저작자가 태그를 붙여야 한다. 이 제외는 DimLights의 기존 하늘·태양 밝기 조절을 막지 않는다. `HideObjectTypes`는 기존 지면/Landscape 검색용으로 보존하며 BP 기본값은 덮어쓰지 않는다.
+`TerTransitionKeep` Actor 태그, Volume/PostProcessVolume, DirectionalLight·SkyLight·대기·높이 안개·LocalFogVolume·구름·PP Component를 가진 Actor는 숨김/디더/스텐실 대상에서 제외한다. 환경 Component가 있는 가구도 Actor 전체를 남긴다. Point·Spot·Rect 라이트 부착 소품은 일반 렌더 바운드 규칙으로 수집하고, 실제 액터 숨김 때 동적 라이트도 렌더에서 빠지며 공개·중단 때 복원된다. 디더 진행 중에는 라이트 밝기를 별도로 페이드하지 않는다. 보이는 프리미티브가 없는 라이트 전용 액터는 일반 후보가 아니다. 일반 메시로만 만든 하늘 BP 등은 저작자가 태그를 붙여야 한다. 이 제외는 DimLights의 기존 하늘·태양 밝기 조절을 막지 않는다. `HideObjectTypes`는 기존 지면/Landscape 검색용으로 보존하며 BP 기본값은 덮어쓰지 않는다.
+
+### 방 조명과 데칼 (D102·D104)
+
+`Room` 타일 ISM·`CeilingBlocks` ISM·`UnderPlane`과 방의 `KeyLight`·`FillLightA/B`는 Channel 1만 사용한다(Channel 0·2 끔). 생성자와 `BeginPlay`의 `ConfigureRoomIsolation`이 연출 소유 컴포넌트에 적용하므로 기존 BP 컴포넌트 설정도 실행 때 정정한다. 맵 액터와 플레이어의 채널은 바꾸지 않으며 복원 검색도 하지 않는다. Channel 0 맵 라이트와 태양의 직접광은 방에 닿지 않고, 기존 `DimLights → UpdateLights → RestoreLights`의 하늘·태양 감광/복원은 유지한다. SkyLight·구운 간접광·Volumetric Lightmap은 조명 채널로 차단하지 못한다. 구운 그림자도 남을 수 있다.
+
+방 프리미티브 세 개는 `SetReceivesDecals(false)`로 맵 데칼을 받지 않는다. 데칼 액터 검색·숨김·복원은 추가하지 않는다. 맵과 플레이어의 데칼 수신 설정은 유지한다. 플레이어 메시의 엔진 기본값은 수신 켬이며, Player 소스에는 이를 바꾸는 설정이 발견되지 않았다. 실제 BP/배치 인스턴스 값은 에디터에서 확인해야 한다. 플레이어 등 다른 수신 표면에 투영되는 데칼까지 차단하는 정책은 아니다.
+
+읽기 전용 오프라인 메타데이터에서 `M_TerHoloPlayer_Dither`(Masked)·`M_TerHoloPlayer_Fresnel`(Translucent)·`M_TerTransitionBlock`·`M_TerRoomVoid`는 Unlit이다. 홀로 플레이어의 채널은 유지한다. `M_TerTransitionTile`은 BaseColor·Metallic·Specular·Roughness·Normal 출력을 가지지만 셰이딩 모델 값이 메타데이터에 없으므로 Default Lit으로 추정하며 라이브 확인은 남는다. 소스·Config에는 다른 조명 채널 사용 설정이 발견되지 않았다. 에디터 미실행으로 전체 맵/에셋의 Channel 1 사용 목록과 실제 MI override는 미확인이다. 기존 맵 라이트가 Channel 1을 함께 쓰면 격리가 깨지므로 PIE 전에 중복 사용을 확인한다.
 
 알려진 범위: BSP와 단독 decal은 이번 Primitive 후보 경로에 포함하지 않는다. Particle/Niagara 등은 유효한 가시 Primitive bounds가 있을 때 Actor 단위 숨김에 포함되지만, 디더는 MeshComponent 재질에만 적용된다. ISM/HISM은 집계 bounds와 Actor 전체 단위이므로 개별 인스턴스만 숨기지 않는다. 무의미하게 큰 bounds는 과다 포함될 수 있다. 실제 PIE에서의 효과는 별도 확인이 필요하다.
 
@@ -90,6 +98,7 @@ OpenSpace는 벽·천장을 끄고 `CeilingBlocks` ISM을 쓴다. 개수·간격
 사용자는 PIE에서 다음을 확인한다.
 
 - 세 패턴의 덮기·격리·공개·중단과, 종료 뒤 화면 효과/조명/재질 복원.
+- 방 프리미티브 세 개와 키·필 라이트가 Channel 1만 사용하는지, 맵 라이트 영향과 방 표면의 데칼이 없는지 확인한다. Point 라이트 부착 램프는 범위 안에서 숨고 공개·중단 뒤 복원되며 Directional·SkyLight·`TerTransitionKeep` 액터는 숨지 않아야 한다. 공개 뒤 맵 조명·데칼과 플레이어/맵 채널이 원래대로인지 확인한다.
 - PhysicalTiles 바닥 이음새·먼 타일 밝기·지형 관통, 공중 시작과 움직이는 발판 위 시작.
 - 세 패턴에서 출발 지점 큰 바닥이 방 바닥 타일이 깔린 뒤 사라지고 발밑 구멍이 없는지, `MapRadius` 밖 바닥이 파면을 따라 사라지는 모습을 확인한다. 넓은 바닥·Landscape의 마감 시각 숨김/복귀가 끊겨 보이는지도 확인한다.
 - 바닥 파면 시작 전·디더 진행 중 조기 공개와 중단 후 원래 재질·가시성 복귀, 디더 컴포넌트 잔류 없음, 충돌 유지와 플레이어 Z 연속성.

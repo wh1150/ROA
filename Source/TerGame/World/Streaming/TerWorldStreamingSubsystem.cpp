@@ -5,6 +5,7 @@
 #include "Components/WorldPartitionStreamingSourceComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
+#include "Engine/Engine.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingAlwaysLoaded.h"
@@ -15,8 +16,10 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TerLogChannels.h"
+#include "UObject/UObjectGlobals.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
@@ -27,6 +30,99 @@
 namespace TerWorldStreamingSubsystemPrivate
 {
 	constexpr double SettlementTimeoutSeconds = 60.0;
+
+	struct FStreamingGCOverride
+	{
+		const TCHAR* Name = nullptr;
+		int32 PreviousValue = 0;
+		uint32 AppliedPriority = 0;
+		bool bChanged = false;
+
+		bool Suspend(const TCHAR* InName)
+		{
+			Name = InName;
+			IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
+			if (!Variable)
+			{
+				return false;
+			}
+			PreviousValue = Variable->GetInt();
+			AppliedPriority = Variable->GetFlags() & ECVF_SetByMask;
+			bChanged = PreviousValue != 0;
+			if (bChanged)
+			{
+				Variable->SetWithCurrentPriority(0);
+			}
+			return Variable->GetInt() == 0;
+		}
+
+		void Restore()
+		{
+			IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
+			if (bChanged && Variable)
+			{
+				if (Variable->GetInt() == 0 && (Variable->GetFlags() & ECVF_SetByMask) == AppliedPriority)
+				{
+					Variable->SetWithCurrentPriority(PreviousValue);
+				}
+				else
+				{
+					UE_LOG(LogTer, Warning, TEXT("Streaming GC setting %s changed externally; preserving %d instead of restoring %d."),
+						Name, Variable->GetInt(), PreviousValue);
+				}
+			}
+			bChanged = false;
+		}
+	};
+
+	// CVars are process-wide: overlapping PIE worlds must not restore another world's override.
+	int32 StreamingGCLeaseCount = 0;
+	FStreamingGCOverride ForceAfterStreamedOut;
+	FStreamingGCOverride ContinuousLevelPurge;
+
+	bool AcquireStreamingGCLease()
+	{
+		if (StreamingGCLeaseCount > 0)
+		{
+			++StreamingGCLeaseCount;
+			return true;
+		}
+		const bool bForceSuspended = ForceAfterStreamedOut.Suspend(TEXT("s.ForceGCAfterLevelStreamedOut"));
+		const bool bContinuousSuspended = ContinuousLevelPurge.Suspend(TEXT("s.ContinuouslyIncrementalGCWhileLevelsPendingPurge"));
+		if (!bForceSuspended || !bContinuousSuspended)
+		{
+			ForceAfterStreamedOut.Restore();
+			ContinuousLevelPurge.Restore();
+			return false;
+		}
+		StreamingGCLeaseCount = 1;
+		return true;
+	}
+
+	void ReleaseStreamingGCLease()
+	{
+		check(StreamingGCLeaseCount > 0);
+		--StreamingGCLeaseCount;
+		if (StreamingGCLeaseCount == 0)
+		{
+			ForceAfterStreamedOut.Restore();
+			ContinuousLevelPurge.Restore();
+		}
+	}
+
+	bool IsGCWorkPending()
+	{
+		return IsIncrementalReachabilityAnalysisPending() || IsIncrementalUnhashPending() || IsIncrementalPurgePending();
+	}
+
+	FString DescribeLevel(const ULevelStreaming* Level, bool bLoaded, bool bVisible)
+	{
+		return FString::Printf(TEXT("level=%s target(loaded=%d visible=%d) current(loaded=%d visible=%d pending=%d state=%d requestedLoaded=%d requestedVisible=%d)"),
+			Level ? *Level->GetWorldAssetPackageName() : TEXT("<missing>"), bLoaded, bVisible,
+			Level && Level->IsLevelLoaded(), Level && Level->IsLevelVisible(), Level && Level->IsStreamingStatePending(),
+			Level ? static_cast<int32>(Level->GetLevelStreamingState()) : -1,
+			Level && Level->ShouldBeLoaded(), Level && Level->GetShouldBeVisibleFlag());
+	}
 
 	struct FVolumeSettings
 	{
@@ -102,9 +198,18 @@ namespace TerWorldStreamingSubsystemPrivate
 
 	bool IsLevelReady(const ULevelStreaming* Level, bool bLoaded, bool bVisible, FText& Error)
 	{
+		if (Level && Level->ShouldBeAlwaysLoaded())
+		{
+			bLoaded = true;
+		}
 		if (!Level || (bLoaded && Level->GetLevelStreamingState() == ELevelStreamingState::FailedToLoad))
 		{
-			Error = FText::FromString(FString::Printf(TEXT("Volume/level streaming target is missing or failed to load: %s"), *GetNameSafe(Level)));
+			Error = FText::FromString(TEXT("Streaming target missing or failed to load: ") + DescribeLevel(Level, bLoaded, bVisible));
+			return false;
+		}
+		if (Level->ShouldBeLoaded() != bLoaded)
+		{
+			Error = FText::FromString(TEXT("Streaming target rejected its loading goal: ") + DescribeLevel(Level, bLoaded, bVisible));
 			return false;
 		}
 		return Level->IsLevelLoaded() == bLoaded && Level->IsLevelVisible() == bVisible && !Level->IsStreamingStatePending();
@@ -168,12 +273,20 @@ void UTerWorldStreamingSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-bool UTerWorldStreamingSubsystem::TryAcquireTransition(UObject* Owner, FGuid RequestId)
+bool UTerWorldStreamingSubsystem::TryAcquireTransition(UObject* Owner, FGuid RequestId, bool bDeferStreamingGC)
 {
 	if (!IsValid(Owner) || Owner->GetWorld() != GetWorld() || !RequestId.IsValid()
 		|| bEnding || bRestoring || bRestorationFailed || IsTransitionHeld())
 	{
 		return false;
+	}
+	if (bDeferStreamingGC)
+	{
+		if (!TerWorldStreamingSubsystemPrivate::AcquireStreamingGCLease())
+		{
+			return false;
+		}
+		bStreamingGCLeaseHeld = true;
 	}
 	TransitionOwner = Owner;
 	TransitionId = RequestId;
@@ -242,6 +355,12 @@ void UTerWorldStreamingSubsystem::CaptureVolumeStates()
 		State.bOriginalBlockOnUnload = Level->bShouldBlockOnUnload;
 		State.bLoaded = Level->ShouldBeLoaded();
 		State.bVisible = Level->GetShouldBeVisibleFlag();
+		if (Level->ShouldBeAlwaysLoaded())
+		{
+			State.bSourceLoaded = true;
+			State.bLoaded = true;
+			UE_LOG(LogTer, Log, TEXT("Transition volume always loaded (visibility only): level=%s"), *Level->GetWorldAssetPackageName());
+		}
 		VolumeStates.Add(FName(*UWorld::RemovePIEPrefix(Level->GetWorldAssetPackageName())), State);
 	}
 }
@@ -256,6 +375,15 @@ bool UTerWorldStreamingSubsystem::SetTransitionDestination(
 	{
 		Error = FText::FromString(TEXT("Destination volume lookup requires a valid viewpoint and the current suspended transition."));
 		return false;
+	}
+	if (!bStreamingGCLeaseHeld)
+	{
+		if (!TerWorldStreamingSubsystemPrivate::AcquireStreamingGCLease())
+		{
+			Error = FText::FromString(TEXT("Could not suspend per-level streaming GC for the transition."));
+			return false;
+		}
+		bStreamingGCLeaseHeld = true;
 	}
 	VolumePlayer = ViewPlayer;
 	DestinationViewLocation = ViewLocation;
@@ -328,6 +456,10 @@ void UTerWorldStreamingSubsystem::UpdateVolumeTargets()
 			State.bLoaded = State.bSourceLoaded;
 			State.bVisible = State.bSourceVisible;
 		}
+		if (const ULevelStreaming* Level = State.Level.Get())
+		{
+			State.bLoaded |= Level->ShouldBeAlwaysLoaded();
+		}
 	}
 }
 
@@ -348,7 +480,10 @@ void UTerWorldStreamingSubsystem::ApplyVolumeTargets()
 		Level->bShouldBlockOnUnload = false;
 		State.bApplied = true;
 		Level->SetShouldBeVisible(State.bVisible);
-		Level->SetShouldBeLoaded(State.bLoaded);
+		if (!Level->ShouldBeAlwaysLoaded())
+		{
+			Level->SetShouldBeLoaded(State.bLoaded);
+		}
 	}
 }
 
@@ -360,7 +495,12 @@ bool UTerWorldStreamingSubsystem::AreVolumesReady(FText& Error) const
 		const FVolumeState& State = Pair.Value;
 		if (State.bTouched)
 		{
-			bReady &= TerWorldStreamingSubsystemPrivate::IsLevelReady(State.Level.Get(), State.bLoaded, State.bVisible, Error);
+			FText LevelError;
+			bReady &= TerWorldStreamingSubsystemPrivate::IsLevelReady(State.Level.Get(), State.bLoaded, State.bVisible, LevelError);
+			if (!LevelError.IsEmpty())
+			{
+				Error = FText::FromString(LevelError.ToString() + TEXT(" key=") + Pair.Key.ToString());
+			}
 		}
 	}
 	return bReady;
@@ -403,9 +543,147 @@ bool UTerWorldStreamingSubsystem::RefreshTransitionVolumes(FGuid RequestId, cons
 	return false;
 }
 
+void UTerWorldStreamingSubsystem::LimitRequestDeadline(FGuid RequestId, double Deadline)
+{
+	if (FTerWorldStreamingRequest* Request = Requests.Find(RequestId))
+	{
+		Request->HardDeadline = Deadline;
+		Request->Deadline = FMath::Min(Request->Deadline, Deadline);
+	}
+}
+
+void UTerWorldStreamingSubsystem::SetTransitionMovementStarted(UObject* Owner, FGuid RequestId)
+{
+	if (TransitionOwner == Owner && TransitionId == RequestId && bVolumeDestinationSet)
+	{
+		bTransitionMovementStarted = true;
+	}
+}
+
+void UTerWorldStreamingSubsystem::RestoreTransitionSource(UObject* Owner, FGuid RequestId)
+{
+	if (TransitionOwner == Owner && TransitionId == RequestId && !bVolumesCommitted)
+	{
+		bTransitionMovementStarted = false;
+		EndDeferredGC();
+		RestoreVolumeTargets();
+		Wake();
+	}
+}
+
+bool UTerWorldStreamingSubsystem::RequestTransitionGarbageCollection(FGuid RequestId, double Deadline)
+{
+	const FTerWorldStreamingRequest* Request = Requests.Find(RequestId);
+	if (!Request || !Request->bUsesVolumes || Request->VolumeTransitionId != TransitionId
+		|| Request->Status != ETerWorldStreamingStatus::Completed || !bStreamingGCLeaseHeld)
+	{
+		return false;
+	}
+	if (!bDeferredGCWaiting)
+	{
+		bDeferredGCWaiting = true;
+		DeferredGCDeadline = Deadline;
+		Wake();
+		PollDeferredGC();
+	}
+	return true;
+}
+
+bool UTerWorldStreamingSubsystem::IsTransitionGarbageCollectionReady(FGuid RequestId)
+{
+	const FTerWorldStreamingRequest* Request = Requests.Find(RequestId);
+	if (!Request || Request->VolumeTransitionId != TransitionId)
+	{
+		return false;
+	}
+	if (!bStreamingGCLeaseHeld)
+	{
+		// External volume control interruption already released our GC scope.
+		return true;
+	}
+	PollDeferredGC();
+	return bDeferredGCComplete;
+}
+
+void UTerWorldStreamingSubsystem::HandleGarbageCollectionStarted()
+{
+	if (bDeferredGCRequested && !bDeferredGCStarted)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TerStreaming_DeferredGCStarted);
+		bDeferredGCStarted = true;
+		UE_LOG(LogTer, Log, TEXT("Transition deferred GC started: transition=%s"), *TransitionId.ToString());
+	}
+}
+
+void UTerWorldStreamingSubsystem::HandleGarbageCollectionComplete()
+{
+	if (bDeferredGCStarted)
+	{
+		bDeferredGCCycleComplete = true;
+	}
+}
+
+void UTerWorldStreamingSubsystem::PollDeferredGC()
+{
+	if (!bDeferredGCWaiting || bDeferredGCTimedOut)
+	{
+		return;
+	}
+	if (bDeferredGCCycleComplete && !TerWorldStreamingSubsystemPrivate::IsGCWorkPending())
+	{
+		if (!bDeferredGCComplete)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(TerStreaming_DeferredGCComplete);
+			bDeferredGCComplete = true;
+			UE_LOG(LogTer, Log, TEXT("Transition deferred GC complete: transition=%s"), *TransitionId.ToString());
+		}
+		return;
+	}
+	bDeferredGCComplete = false;
+	if (FPlatformTime::Seconds() >= DeferredGCDeadline)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TerStreaming_DeferredGCTimeout);
+		UE_LOG(LogTer, Warning, TEXT("Transition deferred GC wait timed out; allowing reveal: transition=%s requested=%d started=%d reachability=%d unhash=%d purge=%d"),
+			*TransitionId.ToString(), bDeferredGCRequested, bDeferredGCStarted,
+			IsIncrementalReachabilityAnalysisPending(), IsIncrementalUnhashPending(), IsIncrementalPurgePending());
+		bDeferredGCComplete = true;
+		bDeferredGCTimedOut = true;
+		return;
+	}
+	// An already running cycle must finish before we request and observe our new cycle.
+	if (!bDeferredGCRequested && GEngine && !TerWorldStreamingSubsystemPrivate::IsGCWorkPending())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TerStreaming_DeferredGC);
+		GCStartedHandle = FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().AddUObject(this, &ThisClass::HandleGarbageCollectionStarted);
+		GCCompleteHandle = FCoreUObjectDelegates::GarbageCollectComplete.AddUObject(this, &ThisClass::HandleGarbageCollectionComplete);
+		bDeferredGCRequested = true;
+		UE_LOG(LogTer, Log, TEXT("Transition deferred GC requested (incremental purge): transition=%s"), *TransitionId.ToString());
+		GEngine->ForceGarbageCollection(false);
+	}
+}
+
+void UTerWorldStreamingSubsystem::EndDeferredGC()
+{
+	FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().Remove(GCStartedHandle);
+	FCoreUObjectDelegates::GarbageCollectComplete.Remove(GCCompleteHandle);
+	GCStartedHandle.Reset();
+	GCCompleteHandle.Reset();
+	bDeferredGCWaiting = false;
+	bDeferredGCRequested = false;
+	bDeferredGCStarted = false;
+	bDeferredGCCycleComplete = false;
+	bDeferredGCComplete = false;
+	bDeferredGCTimedOut = false;
+	if (bStreamingGCLeaseHeld)
+	{
+		bStreamingGCLeaseHeld = false;
+		TerWorldStreamingSubsystemPrivate::ReleaseStreamingGCLease();
+	}
+}
+
 void UTerWorldStreamingSubsystem::RestoreVolumeTargets()
 {
-	if (!bVolumeUpdatesSuspended || bRestoring)
+	if (!bVolumeUpdatesSuspended || bRestoring || bTransitionMovementStarted)
 	{
 		return;
 	}
@@ -417,6 +695,7 @@ void UTerWorldStreamingSubsystem::RestoreVolumeTargets()
 
 void UTerWorldStreamingSubsystem::EndVolumeControl(bool bResume)
 {
+	EndDeferredGC();
 	if (!bVolumeUpdatesSuspended)
 	{
 		return;
@@ -458,6 +737,7 @@ void UTerWorldStreamingSubsystem::EndVolumeControl(bool bResume)
 	bVolumeCommit = false;
 	bVolumesCommitted = false;
 	bVolumeRestoring = false;
+	bTransitionMovementStarted = false;
 	if (bResume && !World->bIsTearingDown)
 	{
 		CheckVolumeResume();
@@ -722,6 +1002,10 @@ bool UTerWorldStreamingSubsystem::ResolveTargets(FTerWorldStreamingRequest& Requ
 	{
 		Request.Deadline = FPlatformTime::Seconds() + Definition->ActivationTimeout;
 	}
+	if (Request.HardDeadline > 0.0)
+	{
+		Request.Deadline = FMath::Min(Request.Deadline, Request.HardDeadline);
+	}
 	return true;
 }
 
@@ -888,9 +1172,16 @@ bool UTerWorldStreamingSubsystem::CommitTransition(FGuid RequestId)
 		UpdateVolumeTargets();
 		for (const TPair<FName, FVolumeState>& Pair : VolumeStates)
 		{
-			if (Pair.Value.bTouched && !Pair.Value.bLoaded && Pair.Value.bSourceInside)
+			if (Pair.Value.bTouched && Pair.Value.bSourceInside && !Pair.Value.bDestinationInside && Pair.Value.bAffectsLoading)
 			{
-				UE_LOG(LogTer, Log, TEXT("Transition volume commit unload: %s"), *Pair.Key.ToString());
+				if (Pair.Value.bLoaded)
+				{
+					UE_LOG(LogTer, Log, TEXT("Transition volume commit hide (always loaded): %s"), *Pair.Key.ToString());
+				}
+				else
+				{
+					UE_LOG(LogTer, Log, TEXT("Transition volume commit unload: %s"), *Pair.Key.ToString());
+				}
 			}
 		}
 	}
@@ -899,8 +1190,63 @@ bool UTerWorldStreamingSubsystem::CommitTransition(FGuid RequestId)
 	Request->Status = ETerWorldStreamingStatus::Pending;
 	Request->bNotify = false;
 	Request->Deadline = FPlatformTime::Seconds() + Request->Definition->ActivationTimeout;
+	if (Request->HardDeadline > 0.0)
+	{
+		Request->Deadline = FMath::Min(Request->Deadline, Request->HardDeadline);
+	}
 	Wake();
 	return true;
+}
+
+FText UTerWorldStreamingSubsystem::DescribeBlockedTargets(const FTerWorldStreamingRequest& Request) const
+{
+	FString Details;
+	for (const TPair<FName, FVolumeState>& Pair : VolumeStates)
+	{
+		const FVolumeState& State = Pair.Value;
+		if (!Request.bUsesVolumes || Request.VolumeTransitionId != TransitionId || !State.bTouched)
+		{
+			continue;
+		}
+		FText Error;
+		if (!TerWorldStreamingSubsystemPrivate::IsLevelReady(State.Level.Get(), State.bLoaded, State.bVisible, Error))
+		{
+			Details += TerWorldStreamingSubsystemPrivate::DescribeLevel(State.Level.Get(), State.bLoaded, State.bVisible);
+			Details += TEXT(" key=") + Pair.Key.ToString() + TEXT("; ");
+		}
+	}
+	for (int32 Group = 0; Group < 2; ++Group)
+	{
+		if (Group == 1 && !Request.bCommit)
+		{
+			continue;
+		}
+		for (FName Key : Group == 0 ? Request.Show : Request.Hide)
+		{
+			const FTerWorldStreamingState& State = States.FindChecked(Key);
+			const bool bLoaded = Group == 0 || !Request.Definition->bUnloadHiddenTargets;
+			const bool bVisible = Group == 0 && (Request.bActivation || State.bVisible);
+			FText Error;
+			if (!IsTargetReady(Key, bLoaded, bVisible, Error))
+			{
+				if (State.Level.IsValid())
+				{
+					Details += TerWorldStreamingSubsystemPrivate::DescribeLevel(State.Level.Get(), bLoaded, bVisible);
+				}
+				else
+				{
+					Details += FString::Printf(TEXT("target=%s loaded=%d visible=%d (DataLayer missing or not ready)"), *Key.ToString(), bLoaded, bVisible);
+				}
+				Details += TEXT("; ");
+			}
+		}
+	}
+	if (Details.IsEmpty())
+	{
+		Details = FString::Printf(TEXT("definition=%s resolved=%d source=%s (asset/source preparation or deadline exhausted)"),
+			*GetPathNameSafe(Request.Definition), Request.bResolved, *GetNameSafe(Request.Source));
+	}
+	return FText::FromString(Details);
 }
 
 void UTerWorldStreamingSubsystem::FailRequest(FGuid RequestId, const FText& Error)
@@ -917,9 +1263,13 @@ void UTerWorldStreamingSubsystem::FailRequest(FGuid RequestId, const FText& Erro
 		Request->AssetLoad->CancelHandle();
 	}
 	Request->bNotify = true;
-	if (Request->bUsesVolumes && Request->VolumeTransitionId == TransitionId && !bVolumesCommitted)
+	if (Request->bUsesVolumes && Request->VolumeTransitionId == TransitionId)
 	{
-		RestoreVolumeTargets();
+		EndDeferredGC();
+		if (!bVolumesCommitted && !bTransitionMovementStarted)
+		{
+			RestoreVolumeTargets();
+		}
 	}
 	DestroySource(Request->Source);
 	Request->Source = nullptr;
@@ -982,9 +1332,13 @@ void UTerWorldStreamingSubsystem::CancelRequest(FGuid RequestId)
 	FTerWorldStreamingRequest Request;
 	if (Requests.RemoveAndCopyValue(RequestId, Request))
 	{
-		if (Request.bUsesVolumes && Request.VolumeTransitionId == TransitionId && !bVolumesCommitted)
+		if (Request.bUsesVolumes && Request.VolumeTransitionId == TransitionId)
 		{
-			RestoreVolumeTargets();
+			EndDeferredGC();
+			if (!bVolumesCommitted && !bTransitionMovementStarted)
+			{
+				RestoreVolumeTargets();
+			}
 		}
 		if (Request.AssetLoad)
 		{
@@ -1069,6 +1423,7 @@ void UTerWorldStreamingSubsystem::Poll()
 		return;
 	}
 	CheckVolumeResume();
+	PollDeferredGC();
 	if (bVolumeUpdatesSuspended && GetWorld()->StreamingVolumeUpdateDelay != INDEX_NONE)
 	{
 		TArray<FGuid> InterruptedIds;
@@ -1106,7 +1461,7 @@ void UTerWorldStreamingSubsystem::Poll()
 		}
 		if (Now >= Request.Deadline)
 		{
-			FailRequest(Id, FText::FromString(TEXT("World streaming request timed out.")));
+			FailRequest(Id, FText::FromString(TEXT("World streaming request timed out: ") + DescribeBlockedTargets(Request).ToString()));
 			continue;
 		}
 		if (!Request.bResolved && (!Request.AssetLoad || Request.AssetLoad->HasLoadCompleted()))

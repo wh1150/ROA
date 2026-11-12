@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Components/ExponentialHeightFogComponent.h"
-#include "Components/LightComponent.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -24,7 +24,7 @@ namespace TerTransitionActorFilter
 		TInlineComponentArray<UActorComponent*> Components(Actor);
 		for (const UActorComponent* Component : Components)
 		{
-			if (Component->IsA<ULightComponent>() || Component->IsA<USkyLightComponent>()
+			if (Component->IsA<UDirectionalLightComponent>() || Component->IsA<USkyLightComponent>()
 				|| Component->IsA<USkyAtmosphereComponent>() || Component->IsA<UExponentialHeightFogComponent>()
 				|| Component->IsA<ULocalFogVolumeComponent>() || Component->IsA<UVolumetricCloudComponent>()
 				|| Component->IsA<UPostProcessComponent>())
