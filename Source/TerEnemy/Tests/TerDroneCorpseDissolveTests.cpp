@@ -18,6 +18,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDroneCorpseDissolveTest, "Ter.Drone.CorpseD
 
 bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 {
+	UClass* DroneClass = LoadClass<ATerStrafeDrone>(nullptr, TEXT("/Game/Ter/Enemy/Drone/Blueprint/BP_Drone02.BP_Drone02_C"));
+	if (!TestNotNull(TEXT("Drone Blueprint asset references are available"), DroneClass)) return false;
 	UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Ter/Material/MI_DigitalDissolve_Glitch"));
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube"));
 	if (!TestNotNull(TEXT("Glitch dissolve is available"), Parent) || !Cube) return false;
@@ -34,7 +36,7 @@ bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 	Hidden->SetVisibility(false);
 	UMaterialInterface* Original = Body->GetMaterial(0);
 	UMeshComponent* Meshes[] = { Body, Gun, Wing, Hidden };
-	FTerDroneCorpseDissolve Dissolve = GetDefault<ATerStrafeDrone>()->CorpseDissolve;
+	FTerDroneCorpseDissolve Dissolve = DroneClass->GetDefaultObject<ATerStrafeDrone>()->CorpseDissolve;
 	Dissolve.Begin(GetTransientPackage(), Parent, Meshes);
 	UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Body->GetMaterial(0));
 	if (!TestNotNull(TEXT("Corpse receives a dynamic material"), MID)) return false;
@@ -59,6 +61,7 @@ bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Original surface textures survive the swap"), MID->K2_GetTextureParameterValue(Info.Name) == Expected);
 	}
 	TestEqual(TEXT("Starts fully visible"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), 0.0f);
+	for (UStaticMeshComponent* Piece : { Body, Gun, Wing }) TestTrue(TEXT("Early-jittered pieces are not hidden by the initial reset"), Piece->IsVisible());
 	Dissolve.Update(0.5f);
 	TestEqual(TEXT("Progress reaches the shader"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), 0.5f);
 	Dissolve.Update(1.0f);
@@ -67,7 +70,13 @@ bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Early pieces receive the full lead-in"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), -1.0f);
 	Dissolve.Update(1.3f);
 	TestEqual(TEXT("Late pieces can finish without global progress clamping"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), 1.3f);
+	TestTrue(TEXT("Dissolving pieces refresh cached shadows"), Body->ShadowCacheInvalidationBehavior == EShadowCacheInvalidationBehavior::Always);
+	Dissolve.Update(1.0f + 1.3f + KINDA_SMALL_NUMBER);
+	for (UStaticMeshComponent* Piece : { Body, Gun, Wing })
+		TestFalse(TEXT("Fully dissolved pieces leave the scene with their shadows"), Piece->IsVisible());
 	Dissolve.Reset();
+	for (UStaticMeshComponent* Piece : { Body, Gun, Wing }) TestTrue(TEXT("Pool reset shows pieces again"), Piece->IsVisible());
+	TestTrue(TEXT("Pool reset restores shadow caching"), Body->ShadowCacheInvalidationBehavior == EShadowCacheInvalidationBehavior::Auto);
 	TestFalse(TEXT("Pool reset ends the effect"), Dissolve.IsActive());
 	TestEqual(TEXT("Pool reset clears the piece offset"), Body->GetCustomPrimitiveData().Data[FTerDroneCorpseDissolve::StartOffsetDataIndex], 0.0f);
 	TestEqual(TEXT("Pool reset clears the piece speed"), Body->GetCustomPrimitiveData().Data[FTerDroneCorpseDissolve::DurationRateDataIndex], 1.0f);
@@ -85,7 +94,7 @@ bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 		World->DestroyWorld(false);
 		Package->SetDirtyFlag(false);
 	};
-	ATerStrafeDrone* Drone = World->SpawnActor<ATerStrafeDrone>();
+	ATerStrafeDrone* Drone = World->SpawnActor<ATerStrafeDrone>(DroneClass);
 	Drone->CachedDroneMesh = NewObject<USkeletalMeshComponent>(Drone);
 	Drone->CachedDroneMesh->SetSkeletalMesh(LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Ter/Enemy/Drone/Mesh/SK_Drone02")));
 	Drone->CurrentWreckLifetime = 2.5f;

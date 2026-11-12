@@ -4,6 +4,7 @@
 #include "Components/ChildActorComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -13,7 +14,6 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
-#include "UObject/ConstructorHelpers.h"
 #include "VFX/TerArmorVFXProfile.h"
 
 namespace TerDroneCarrierDeathPrivate
@@ -21,6 +21,8 @@ namespace TerDroneCarrierDeathPrivate
 	static const FName PowerName(TEXT("Power"));
 	static const FName FlickerName(TEXT("Flicker"));
 	static const FName HeatName(TEXT("Heat"));
+	static const FName BeamUVName(TEXT("BeamUVScaleSpeed"));
+	static const FName BeamWidthName(TEXT("MeshWidthScale"));
 
 	/**
 	 * 지형하고만 부딪히고 캐릭터·공격 판정·다른 파편과는 부딪히지 않게 한다.
@@ -54,9 +56,7 @@ UTerDroneCarrierDeathComponent::UTerDroneCarrierDeathComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CorpseMaterial(TEXT("/Game/Ter/Material/MI_DigitalDissolve_Glitch"));
-	CorpseDissolveMaterial = CorpseMaterial.Object;
-	CorpseDissolve.InitializeMaterials();
+
 }
 
 void UTerDroneCarrierDeathComponent::BeginPlay()
@@ -71,6 +71,7 @@ void UTerDroneCarrierDeathComponent::BeginPlay()
 
 void UTerDroneCarrierDeathComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearDebrisLightning();
 	GetWorld()->GetTimerManager().ClearTimer(CorpseDissolveTimer);
 	GetWorld()->GetTimerManager().ClearTimer(ArmorPrepareTimer);
 	GetWorld()->GetTimerManager().ClearTimer(ArmorSparkTimer);
@@ -101,6 +102,133 @@ FVector UTerDroneCarrierDeathComponent::GetCenter() const
 	if (Core) return Core->GetComponentLocation();
 	const USceneComponent* PivotComponent = Pivot.Get();
 	return PivotComponent ? PivotComponent->GetComponentLocation() : GetOwner()->GetActorLocation();
+}
+
+bool UTerDroneCarrierDeathComponent::IsDeathPiece(const UPrimitiveComponent* Component) const
+{
+	return Component && (Component == Core || Component == PowerCore || Chunks.Contains(Component) || Panels.Contains(Component)
+		|| InnerChunks.Contains(Component) || DeckPieces.Contains(Component));
+}
+
+bool UTerDroneCarrierDeathComponent::IsReleased(const UStaticMeshComponent* Piece) const
+{
+	return Piece && (Piece->IsSimulatingPhysics() || LandedDebris.Contains(Piece));
+}
+
+void UTerDroneCarrierDeathComponent::LaunchDebris(UStaticMeshComponent* Piece, const FVector& LinearVelocity, const FVector& AngularDegrees,
+	const uint8 Bounces)
+{
+	TerDroneCarrierDeathPrivate::Launch(Piece, LinearVelocity, AngularDegrees);
+	// 수백 kg짜리 조각: 튀거나 시소처럼 흔들리지 않게 첫 바닥 접촉에서 박는다(Bounces만큼은 먼저 튄다).
+	Piece->SetNotifyRigidBodyCollision(true);
+	Piece->OnComponentHit.AddUniqueDynamic(this, &ThisClass::HandleDebrisHit);
+	FTerDroneDebrisFall& Fall = FallingDebris.AddDefaulted_GetRef();
+	Fall.Piece = Piece;
+	Fall.LastVelocity = LinearVelocity;
+	Fall.BouncesLeft = Bounces;
+	SetComponentTickEnabled(true);
+}
+
+void UTerDroneCarrierDeathComponent::SpawnImpactDust(const FVector& At, const float PieceRadius, const float Speed)
+{
+	if (!DebrisImpactDustFX || DebrisImpactDustBudget <= 0 || Speed < DebrisImpactDustMinSpeed) return;
+	// 같은 곳에 거의 동시에 떨어진 조각들은 먼지 하나를 함께 쓴다(겹쳐 보이지 않게).
+	const float Now = GetWorld()->GetTimeSeconds();
+	RecentDust.RemoveAllSwap([this, Now](const TPair<FVector, float>& Dust) { return Now - Dust.Value > DebrisImpactDustMergeTime; });
+	const double MergeSq = FMath::Square(DebrisImpactDustMergeRadius);
+	if (RecentDust.ContainsByPredicate([MergeSq, At](const TPair<FVector, float>& Dust) { return FVector::DistSquared(Dust.Key, At) < MergeSq; })) return;
+	// 한도를 넘으면 가장 먼저 재생한 먼지를 끄고 새 착지에 먼지를 일으킨다(나중에 떨어진 바깥쪽 조각도 먼지가 난다).
+	ActiveDust.RemoveAll([](const TWeakObjectPtr<UNiagaraComponent>& Dust) { return !Dust.IsValid() || !Dust->IsActive(); });
+	while (ActiveDust.Num() >= DebrisImpactDustBudget)
+	{
+		if (UNiagaraComponent* Oldest = ActiveDust[0].Get()) Oldest->DeactivateImmediate();
+		ActiveDust.RemoveAt(0);
+	}
+	RecentDust.Emplace(At, Now);
+	// 조각 크기로 정한 값이 최대이고, 매번 그 절반~전체 사이에서 무작위로 골라 먼지마다 크기가 달라 보이게 한다.
+	// 작게 뽑힌 먼지는 빠르게(1.5배), 크게 뽑힌 먼지는 느리게(0.85배) 재생해 가벼운 흙과 무거운 흙처럼 보이게 한다.
+	const float SizeRatio = FMath::FRandRange(0.5f, 1.0f);
+	const float Size = FMath::Clamp(PieceRadius / 120.0f, 0.5f, 1.8f) * SizeRatio;
+	const float PlayRate = FMath::GetMappedRangeValueClamped(FVector2f(0.5f, 1.0f), FVector2f(1.5f, 0.85f), SizeRatio);
+	// 이 컴포넌트를 직접 끄므로 다른 연출과 공유하는 풀에 넣지 않는다(끝나면 스스로 사라진다).
+	// 재생 속도를 정한 뒤에 켜서 첫 프레임부터 같은 속도로 재생한다.
+	if (UNiagaraComponent* Dust = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), DebrisImpactDustFX, At, FRotator::ZeroRotator,
+		FVector(DebrisImpactDustScale * Size), true, false, ENCPoolMethod::None))
+	{
+		Dust->SetCustomTimeDilation(PlayRate);
+		Dust->Activate(true);
+		ActiveDust.Add(Dust);
+	}
+}
+
+void UTerDroneCarrierDeathComponent::HandleDebrisHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	FTerDroneDebrisFall* Fall = FallingDebris.FindByPredicate([HitComponent](const FTerDroneDebrisFall& Entry) { return Entry.Piece.Get() == HitComponent; });
+	if (!Fall || Fall->bEmbedded || FMath::Abs(Hit.ImpactNormal.Z) < DebrisGroundNormalZ) return;
+	UStaticMeshComponent* Piece = Fall->Piece.Get();
+	// 로봇·드론 같은 폰이나 물리로 움직이는 물체 위에 박으면 그것이 비킨 뒤 공중에 뜬다.
+	// 지형(폰이 아니고 물리 시뮬레이션하지 않는 것)이 조각 아래에서 받칠 때만 박는다.
+	const bool bGround = OtherActor && OtherComp && !OtherActor->IsA<APawn>() && OtherActor != GetOwner() && !OtherComp->IsSimulatingPhysics();
+	if (!bGround || Hit.ImpactPoint.Z > Piece->Bounds.Origin.Z) return;
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now < Fall->IgnoreHitsUntil) return;
+	// 접촉 직전 속도(접촉 처리 뒤 속도는 이미 튕겨 나간 값이다).
+	const FVector Velocity = Fall->LastVelocity.IsNearlyZero() ? Piece->GetPhysicsLinearVelocity() : Fall->LastVelocity;
+	const float Speed = Velocity.Size();
+	if (Fall->BouncesLeft > 0)
+	{
+		// 묵직하게 한 번 튀어 오른다: 수평 속도는 줄고, 낙하 속도의 일부로 다시 뜬다(구르던 회전은 이어진다).
+		--Fall->BouncesLeft;
+		Fall->IgnoreHitsUntil = Now + 0.15f;
+		const double Up = FMath::Max(-Velocity.Z * PowerCoreBounce, 150.0);
+		Piece->SetPhysicsLinearVelocity(FVector(Velocity.X * 0.55, Velocity.Y * 0.55, Up));
+		Fall->LastVelocity = Piece->GetPhysicsLinearVelocity();
+		SpawnImpactDust(Hit.ImpactPoint, Piece->Bounds.SphereRadius, Speed);
+		return;
+	}
+	Piece->OnComponentHit.RemoveDynamic(this, &ThisClass::HandleDebrisHit);
+	Piece->SetNotifyRigidBodyCollision(false);
+	Piece->SetSimulatePhysics(false);
+	// 불꽃·전기 빔이 조각 표면을 찾는 트레이스는 계속 받는다.
+	Piece->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	const float MaxDepth = FMath::Max(DebrisEmbedDepthMin, FMath::Min(DebrisEmbedDepthMax, Piece->Bounds.SphereRadius * 0.35f));
+	const float Depth = FMath::Clamp(Speed * DebrisEmbedDepthPerSpeed, DebrisEmbedDepthMin, MaxDepth);
+	FVector Direction = Velocity.GetSafeNormal();
+	if (Direction.Z > -0.35f) Direction = (Direction * 0.5f + FVector::DownVector).GetSafeNormal();
+	Fall->From = Piece->GetComponentLocation();
+	Fall->To = Fall->From + Direction * Depth;
+	Fall->EmbedStart = Now;
+	Fall->bEmbedded = true;
+	LandedDebris.Add(Piece);
+	SpawnImpactDust(Hit.ImpactPoint, Piece->Bounds.SphereRadius, Speed);
+	SetComponentTickEnabled(true);
+}
+
+void UTerDroneCarrierDeathComponent::UpdateFallingDebris()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float ExtraGravity = (DebrisGravityScale - 1.0f) * -GetWorld()->GetGravityZ();
+	for (int32 Index = FallingDebris.Num() - 1; Index >= 0; --Index)
+	{
+		FTerDroneDebrisFall& Fall = FallingDebris[Index];
+		UStaticMeshComponent* Piece = Fall.Piece.Get();
+		if (!Piece || (!Fall.bEmbedded && !Piece->IsSimulatingPhysics()))
+		{
+			FallingDebris.RemoveAtSwap(Index);
+			continue;
+		}
+		if (!Fall.bEmbedded)
+		{
+			Fall.LastVelocity = Piece->GetPhysicsLinearVelocity();
+			if (ExtraGravity > 0.0f) Piece->AddForce(FVector(0.0, 0.0, -ExtraGravity), NAME_None, true);
+			continue;
+		}
+		// 쿵: 처음엔 빠르게, 끝은 부드럽게 멈춘다.
+		const float Alpha = DebrisEmbedTime > 0.0f ? FMath::Clamp((Now - Fall.EmbedStart) / DebrisEmbedTime, 0.0f, 1.0f) : 1.0f;
+		Piece->SetWorldLocation(FMath::Lerp(Fall.From, Fall.To, 1.0f - FMath::Square(1.0f - Alpha)));
+		if (Alpha >= 1.0f) FallingDebris.RemoveAtSwap(Index);
+	}
 }
 
 UStaticMeshComponent* UTerDroneCarrierDeathComponent::AddPiece(UStaticMesh* Mesh, const FTransform& Relative, UMaterialInterface* HullMaterial)
@@ -178,6 +306,10 @@ bool UTerDroneCarrierDeathComponent::PrepareArmorPieces()
 	{
 		if (Mesh) Panels.Add(AddPiece(Mesh, BodyRelative, Hull));
 	}
+	for (UStaticMesh* Mesh : InnerShellMeshes)
+	{
+		if (Mesh) InnerChunks.Add(AddPiece(Mesh, BodyRelative, Hull));
+	}
 	if (CoreMesh)
 	{
 		FTransform CoreRelative = BodyRelative;
@@ -185,9 +317,20 @@ bool UTerDroneCarrierDeathComponent::PrepareArmorPieces()
 		Core = AddPiece(CoreMesh, CoreRelative, nullptr);
 		for (int32 Index = 0; Index < Core->GetNumMaterials(); ++Index) Core->SetMaterial(Index, InteriorMID);
 	}
+	// 안쪽 방: 바닥·천장 파편의 면은 내부 MID, 테두리·깨진 면은 절단면 MID. 동력 코어는 자기 머티리얼을 그대로 쓴다.
+	for (const TArray<TObjectPtr<UStaticMesh>>* Deck : { &FloorPieceMeshes, &CeilingPieceMeshes })
+	{
+		for (UStaticMesh* Mesh : *Deck)
+		{
+			if (Mesh) DeckPieces.Add(AddPiece(Mesh, BodyRelative, nullptr));
+		}
+	}
+	if (PowerCoreMesh) PowerCore = AddPiece(PowerCoreMesh, BodyRelative, nullptr);
 	for (UStaticMeshComponent* Piece : Chunks) Piece->SetVisibility(false);
 	for (UStaticMeshComponent* Piece : Panels) Piece->SetVisibility(false);
-	if (Core) Core->SetVisibility(false);
+	for (UStaticMeshComponent* Piece : InnerChunks) Piece->SetVisibility(false);
+	for (UStaticMeshComponent* Piece : DeckPieces) Piece->SetVisibility(false);
+	for (UStaticMeshComponent* Piece : { Core.Get(), PowerCore.Get() }) if (Piece) Piece->SetVisibility(false);
 	PanelPopped.Init(false, Panels.Num());
 	return true;
 }
@@ -199,7 +342,11 @@ void UTerDroneCarrierDeathComponent::ShowArmorPieces()
 	if (USceneComponent* Body = FindOwnerComponent(BodyComponentName)) Body->SetVisibility(false);
 	for (UStaticMeshComponent* Piece : Chunks) Piece->SetVisibility(true);
 	for (UStaticMeshComponent* Piece : Panels) Piece->SetVisibility(true);
-	if (Core) Core->SetVisibility(true);
+	for (UStaticMeshComponent* Piece : InnerChunks) Piece->SetVisibility(true);
+	for (UStaticMeshComponent* Piece : DeckPieces) Piece->SetVisibility(true);
+	if (PowerCore) PowerCore->SetVisibility(true);
+	// 안쪽 방이 있으면 코어 구는 명중 판정에만 쓰고 그리지 않는다.
+	if (Core) Core->SetVisibility(DeckPieces.IsEmpty());
 }
 
 bool UTerDroneCarrierDeathComponent::BeginDeath(const FVector& AttackDirection)
@@ -216,7 +363,7 @@ bool UTerDroneCarrierDeathComponent::BeginDeath(const FVector& AttackDirection)
 	TInlineComponentArray<UPrimitiveComponent*> Primitives(GetOwner());
 	for (UPrimitiveComponent* Primitive : Primitives)
 	{
-		if (!Chunks.Contains(Primitive) && !Panels.Contains(Primitive) && Primitive != Core)
+		if (!IsDeathPiece(Primitive))
 		{
 			Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
@@ -247,6 +394,7 @@ bool UTerDroneCarrierDeathComponent::BeginDeath(const FVector& AttackDirection)
 	Elapsed = 0.0f;
 	NextHoleFXTime = 0.0f;
 	NextFlickerTime = 0.0f;
+	InitializeDebrisLightning();
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -261,7 +409,17 @@ void UTerDroneCarrierDeathComponent::SetHullPower(const float Power) const
 
 void UTerDroneCarrierDeathComponent::ReceiveRideMinigunHit(const FVector& ImpactPoint, const FVector& ShotDirection)
 {
-	if (IsDying() || Chunks.IsEmpty() || ShotDirection.IsNearlyZero()) return;
+	ApplyArmorHits(ImpactPoint, ShotDirection, 1);
+}
+
+void UTerDroneCarrierDeathComponent::BreakArmorAt(const FVector& ImpactPoint, const FVector& HitDirection)
+{
+	ApplyArmorHits(ImpactPoint, HitDirection, ArmorHitsToBreak);
+}
+
+void UTerDroneCarrierDeathComponent::ApplyArmorHits(const FVector& ImpactPoint, const FVector& ShotDirection, const uint8 Hits)
+{
+	if (IsDying() || Chunks.IsEmpty() || ShotDirection.IsNearlyZero() || Hits == 0) return;
 	const FVector Direction = ShotDirection.GetSafeNormal();
 	// 앞면 장갑만 찾는다. 이미 난 구멍을 통과해 반대편 장갑에 명중 수를 더하지 않는다.
 	const FVector Start = ImpactPoint - Direction * BodyRadius * 0.5f;
@@ -275,7 +433,7 @@ void UTerDroneCarrierDeathComponent::ReceiveRideMinigunHit(const FVector& Impact
 	auto Check = [&](UStaticMeshComponent* Piece)
 	{
 		const uint8* Count = ArmorHitCounts.Find(Piece);
-		if (!Piece || Piece->IsSimulatingPhysics()
+		if (!Piece || IsReleased(Piece)
 			|| (Count && *Count >= ArmorHitsToBreak)
 			|| !FMath::LineBoxIntersection(Piece->Bounds.GetBox(), Start, End, End - Start)) return;
 		FHitResult Hit;
@@ -290,7 +448,8 @@ void UTerDroneCarrierDeathComponent::ReceiveRideMinigunHit(const FVector& Impact
 	for (UStaticMeshComponent* Piece : Panels) Check(Piece);
 	if (!Nearest) return;
 	uint8& Count = ArmorHitCounts.FindOrAdd(Nearest);
-	if (++Count < ArmorHitsToBreak) return;
+	Count = static_cast<uint8>(FMath::Min<int32>(Count + Hits, ArmorHitsToBreak));
+	if (Count < ArmorHitsToBreak) return;
 
 	ShowArmorPieces();
 	const int32 PanelIndex = Panels.IndexOfByKey(Nearest);
@@ -323,7 +482,7 @@ bool UTerDroneCarrierDeathComponent::TraceThrownDroneImpact(const FVector& Start
 	auto Check = [&](UStaticMeshComponent* Piece)
 	{
 		const uint8* Count = ArmorHitCounts.Find(Piece);
-		if (!Piece || Piece->IsSimulatingPhysics() || (Count && *Count >= ArmorHitsToBreak)
+		if (!Piece || IsReleased(Piece) || (Count && *Count >= ArmorHitsToBreak)
 			|| !FMath::LineBoxIntersection(Piece->Bounds.GetBox(), Start, End, End - Start)) return;
 		if (Piece->LineTraceComponent(Hit, Start, End, Params) && Hit.Time < NearestTime)
 		{
@@ -357,6 +516,7 @@ void UTerDroneCarrierDeathComponent::PopPanel(const int32 Index)
 	PanelPopped[Index] = true;
 	if (!Panel) return;
 	PopArmorPiece(Panel, Panel->Bounds.Origin);
+	SpawnDebrisLightning(Panel);
 }
 
 void UTerDroneCarrierDeathComponent::PopArmorPiece(UStaticMeshComponent* Panel, const FVector& HolePoint)
@@ -370,7 +530,7 @@ void UTerDroneCarrierDeathComponent::PopArmorPiece(UStaticMeshComponent* Panel, 
 	{
 		HoleLocal.Add(PivotComponent->GetComponentTransform().InverseTransformPosition(HolePoint));
 	}
-	Launch(Panel, Out * PanelEjectSpeed + FVector(0.0, 0.0, 250.0) + FMath::VRand() * 150.0, FMath::VRand() * 720.0);
+	LaunchDebris(Panel, Out * PanelEjectSpeed + FVector(0.0, 0.0, 250.0) + FMath::VRand() * 150.0, FMath::VRand() * 720.0);
 	if (PanelPopFX)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), PanelPopFX, HolePoint, Out.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
@@ -435,6 +595,9 @@ void UTerDroneCarrierDeathComponent::SpawnDebrisFX()
 	{
 		for (UStaticMeshComponent* Piece : Chunks) if (Piece) DebrisBag.Add(Piece);
 		for (UStaticMeshComponent* Piece : Panels) if (Piece) DebrisBag.Add(Piece);
+		for (UStaticMeshComponent* Piece : InnerChunks) if (Piece) DebrisBag.Add(Piece);
+		for (UStaticMeshComponent* Piece : DeckPieces) if (Piece) DebrisBag.Add(Piece);
+		if (PowerCore) DebrisBag.Add(PowerCore);
 		for (int32 Index = DebrisBag.Num() - 1; Index > 0; --Index) DebrisBag.Swap(Index, FMath::RandRange(0, Index));
 	}
 	UStaticMeshComponent* Piece = nullptr;
@@ -466,6 +629,130 @@ void UTerDroneCarrierDeathComponent::SpawnDebrisFX()
 	}
 }
 
+void UTerDroneCarrierDeathComponent::InitializeDebrisLightning()
+{
+	if (!DebrisLightningMesh || !DebrisLightningMaterial || GetNetMode() == NM_DedicatedServer) return;
+	for (UStaticMeshComponent* Piece : Chunks) if (IsValid(Piece) && Piece->IsVisible()) LightningPieces.Add(Piece);
+	for (UStaticMeshComponent* Piece : Panels) if (IsValid(Piece) && Piece->IsVisible()) LightningPieces.Add(Piece);
+	for (UStaticMeshComponent* Piece : InnerChunks) if (IsValid(Piece) && Piece->IsVisible()) LightningPieces.Add(Piece);
+	for (UStaticMeshComponent* Piece : DeckPieces) if (IsValid(Piece) && Piece->IsVisible()) LightningPieces.Add(Piece);
+	if (IsValid(PowerCore) && PowerCore->IsVisible()) LightningPieces.Add(PowerCore);
+	if (LightningPieces.Num() < 2) return;
+	for (int32 Index = LightningPieces.Num() - 1; Index > 0; --Index) LightningPieces.Swap(Index, FMath::RandRange(0, Index));
+	// 짧은 빔 열 개를 재사용한다. 모든 조각을 돌아가며 선택하고, 매 발화마다 컴포넌트를 생성하지 않는다.
+	DebrisArcs.SetNum(10);
+	AppliedLightningWidth = FMath::Max(0.0f, DebrisLightningWidth);
+	for (FTerDroneDebrisArc& Arc : DebrisArcs)
+	{
+		Arc.Mesh = NewObject<USplineMeshComponent>(GetOwner());
+		Arc.Mesh->SetMobility(EComponentMobility::Movable);
+		Arc.Mesh->SetStaticMesh(DebrisLightningMesh);
+		Arc.Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Arc.Mesh->SetGenerateOverlapEvents(false);
+		Arc.Mesh->SetCastShadow(false);
+		Arc.Mesh->SetVisibility(false);
+		Arc.Mesh->RegisterComponent();
+		Arc.Mesh->SetWorldTransform(FTransform::Identity);
+		Arc.Material = UMaterialInstanceDynamic::Create(DebrisLightningMaterial, this);
+		Arc.Material->SetScalarParameterValue(TerDroneCarrierDeathPrivate::BeamWidthName, AppliedLightningWidth);
+		Arc.Mesh->SetMaterial(0, Arc.Material);
+		// 빌보드 셰이더가 실제 폭을 만든다. 메시 스케일로 중복 보정하지 않는다.
+		Arc.Mesh->SetStartScale(FVector2D(1.0f), false);
+		Arc.Mesh->SetEndScale(FVector2D(1.0f), false);
+	}
+	NextLightningTime = 0.0f;
+}
+
+void UTerDroneCarrierDeathComponent::SpawnDebrisLightning(UStaticMeshComponent* DetachedPiece)
+{
+	if (LightningPieces.IsEmpty() || DebrisLightningMaxDistance <= 0.0f || DebrisLightningWidth <= 0.0f) return;
+	FTerDroneDebrisArc* FreeArc = DebrisArcs.FindByPredicate([](const FTerDroneDebrisArc& Arc) { return !Arc.Source.IsValid(); });
+	if (!FreeArc) return;
+	UStaticMeshComponent* Source = DetachedPiece;
+	// 본체가 깨지는 중에는 떨어져 나온 조각에서만 시작한다. 아직 붙은 외피 내부에 전기가 묻히지 않게 한다.
+	for (int32 Attempt = 0; !Source && Attempt < LightningPieces.Num(); ++Attempt)
+	{
+		UStaticMeshComponent* Piece = LightningPieces[NextLightningPiece].Get();
+		NextLightningPiece = (NextLightningPiece + 1) % LightningPieces.Num();
+		if (IsValid(Piece) && (Phase == ETerDroneCarrierDeathPhase::Exploded || IsReleased(Piece))) Source = Piece;
+	}
+	if (!IsValid(Source) || !Source->IsVisible()) return;
+	UStaticMeshComponent* Target = nullptr;
+	double ClosestSquared = FMath::Square(DebrisLightningMaxDistance);
+	for (const auto& Candidate : LightningPieces)
+	{
+		UStaticMeshComponent* Piece = Candidate.Get();
+		if (!IsValid(Piece) || Piece == Source || !Piece->IsVisible()) continue;
+		const double DistanceSquared = FVector::DistSquared(Source->Bounds.Origin, Piece->Bounds.Origin);
+		if (DistanceSquared < 100.0 || DistanceSquared >= ClosestSquared) continue;
+		// 같은 조각 쌍에 빔이 겹쳐 생기지 않게 한다.
+		if (DebrisArcs.ContainsByPredicate([Source, Piece](const FTerDroneDebrisArc& Arc)
+		{
+			return (Arc.Source == Source && Arc.Target == Piece) || (Arc.Source == Piece && Arc.Target == Source);
+		})) continue;
+		Target = Piece;
+		ClosestSquared = DistanceSquared;
+	}
+	if (!Target) return;
+	const FVector Direction = (Target->Bounds.Origin - Source->Bounds.Origin).GetSafeNormal();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneDebrisLightningSurface), true);
+	FHitResult SourceHit, TargetHit;
+	const FVector SourceProbe = Direction * (Source->Bounds.SphereRadius + 10.0);
+	const FVector TargetProbe = Direction * (Target->Bounds.SphereRadius + 10.0);
+	if (!Source->LineTraceComponent(SourceHit, Source->Bounds.Origin + SourceProbe, Source->Bounds.Origin - SourceProbe, Params)
+		|| !Target->LineTraceComponent(TargetHit, Target->Bounds.Origin - TargetProbe, Target->Bounds.Origin + TargetProbe, Params)) return;
+	FreeArc->Source = Source;
+	FreeArc->Target = Target;
+	FreeArc->SourceLocal = Source->GetComponentTransform().InverseTransformPosition(SourceHit.ImpactPoint);
+	FreeArc->TargetLocal = Target->GetComponentTransform().InverseTransformPosition(TargetHit.ImpactPoint);
+	FreeArc->EndTime = Elapsed + FMath::FRandRange(0.3f, 0.6f);
+}
+
+void UTerDroneCarrierDeathComponent::UpdateDebrisLightning()
+{
+	const float Width = FMath::Max(0.0f, DebrisLightningWidth);
+	if (AppliedLightningWidth != Width)
+	{
+		for (FTerDroneDebrisArc& Arc : DebrisArcs)
+		{
+			Arc.Material->SetScalarParameterValue(TerDroneCarrierDeathPrivate::BeamWidthName, Width);
+		}
+		AppliedLightningWidth = Width;
+	}
+	for (FTerDroneDebrisArc& Arc : DebrisArcs)
+	{
+		UStaticMeshComponent* Source = Arc.Source.Get();
+		UStaticMeshComponent* Target = Arc.Target.Get();
+		if (Width <= 0.0f || !Source || !Target || Elapsed >= Arc.EndTime || !Source->IsVisible() || !Target->IsVisible()
+			|| FVector::DistSquared(Source->Bounds.Origin, Target->Bounds.Origin) > FMath::Square(DebrisLightningMaxDistance))
+		{
+			if (Arc.Mesh->IsVisible()) Arc.Mesh->SetVisibility(false);
+			Arc.Source.Reset();
+			Arc.Target.Reset();
+			continue;
+		}
+		const FVector Start = Source->GetComponentTransform().TransformPosition(Arc.SourceLocal);
+		const FVector End = Target->GetComponentTransform().TransformPosition(Arc.TargetLocal);
+		const FVector Tangent = End - Start;
+		// LightningFast의 DrawBeam과 같은 메시/UV 구성. 셰이더가 전기 가지와 깜빡임을 그린다.
+		if (!Arc.Mesh->GetStartPosition().Equals(Start, 0.1f) || !Arc.Mesh->GetEndPosition().Equals(End, 0.1f))
+		{
+			Arc.Mesh->SetStartAndEnd(Start, Tangent, End, Tangent);
+			Arc.Material->SetVectorParameterValue(TerDroneCarrierDeathPrivate::BeamUVName, FLinearColor(Tangent.Size() * 0.001f, 0.0f, -0.3f, 0.2f));
+		}
+		if (!Arc.Mesh->IsVisible()) Arc.Mesh->SetVisibility(true);
+	}
+}
+
+void UTerDroneCarrierDeathComponent::ClearDebrisLightning()
+{
+	for (FTerDroneDebrisArc& Arc : DebrisArcs) if (Arc.Mesh) Arc.Mesh->DestroyComponent();
+	DebrisArcs.Reset();
+	LightningPieces.Reset();
+	NextLightningPiece = 0;
+	AppliedLightningWidth = -1.0f;
+}
+
 void UTerDroneCarrierDeathComponent::StartDebrisSmoke(UStaticMeshComponent* Piece, const FVector& Location)
 {
 	if (!DebrisSmokeEffects || !DebrisSmokeEffects->SmokeEffect.System || DebrisSmoke.Contains(Piece)) return;
@@ -491,6 +778,9 @@ void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
 	using namespace TerDroneCarrierDeathPrivate;
 	Phase = ETerDroneCarrierDeathPhase::Exploded;
 	Elapsed = 0.0f;
+	// 공중에서 쓰던 빔 풀은 그대로 사용하되, 초기화된 사망 단계 시간에 맞춰 수명을 다시 시작한다.
+	for (FTerDroneDebrisArc& Arc : DebrisArcs) Arc.EndTime = 0.0f;
+	NextLightningTime = 0.0f;
 	// 폭발 직후 잠깐은 큰 불꽃만 보이게, 조각 불꽃은 조금 뒤부터 튄다.
 	NextHoleFXTime = FinalExplosionEmitTime;
 	AActor* Owner = GetOwner();
@@ -505,14 +795,25 @@ void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
 	// 껍데기 조각과 남은 장갑이 LED 줄을 따라 갈라져 바깥으로 흩어진다.
 	auto Blast = [&](UStaticMeshComponent* Piece)
 	{
-		if (!Piece || Piece->IsSimulatingPhysics()) return;
+		if (!Piece || IsReleased(Piece)) return;
 		const FVector Out = (Piece->Bounds.Origin - Center).GetSafeNormal();
 		const FVector Linear = Out * ChunkEjectSpeed * FMath::FRandRange(0.8f, 1.2f) + FVector(0.0, 0.0, ChunkUpSpeed * FMath::FRandRange(0.6f, 1.2f));
-		Launch(Piece, Linear, FMath::VRand() * ChunkSpin);
+		LaunchDebris(Piece, Linear, FMath::VRand() * ChunkSpin);
 	};
 	for (UStaticMeshComponent* Piece : Chunks) Blast(Piece);
 	for (UStaticMeshComponent* Piece : Panels) Blast(Piece);
+	for (UStaticMeshComponent* Piece : InnerChunks) Blast(Piece);
 	if (Core) Core->SetVisibility(false);
+	// 바닥·천장도 부서져 껍데기와 함께 흩어진다.
+	for (UStaticMeshComponent* Piece : DeckPieces) Blast(Piece);
+	// 동력 코어는 튀어 오르며 옆으로 넘어가듯 돌고(roll), 바닥에 한 번 튄 뒤 잔해 사이에 박힌다.
+	if (PowerCore)
+	{
+		const FVector Drift = FVector(FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(-1.0f, 1.0f), 0.0f).GetSafeNormal();
+		const FVector RollAxis = FVector::CrossProduct(FVector::UpVector, Drift).GetSafeNormal();
+		const float Roll = PowerCoreRollSpeed * FMath::FRandRange(0.8f, 1.2f);
+		LaunchDebris(PowerCore, Drift * PowerCorePopSpeed * 0.35f + FVector(0.0, 0.0, PowerCorePopSpeed), RollAxis * Roll, 1);
+	}
 
 	SetHullPower(0.0f);
 	if (InteriorMID)
@@ -526,7 +827,8 @@ void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
 	TInlineComponentArray<USceneComponent*> Components(Owner);
 	for (USceneComponent* Component : Components)
 	{
-		if (Chunks.Contains(Component) || Panels.Contains(Component) || Component == Core) continue;
+		if (IsDeathPiece(Cast<UPrimitiveComponent>(Component))) continue;
+		if (DebrisArcs.ContainsByPredicate([Component](const FTerDroneDebrisArc& Arc) { return Arc.Mesh == Component; })) continue;
 		if (UNiagaraComponent* Niagara = Cast<UNiagaraComponent>(Component)) Niagara->Deactivate();
 		if (ULightComponent* Light = Cast<ULightComponent>(Component)) Light->SetVisibility(false);
 		if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
@@ -576,9 +878,13 @@ void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
 
 void UTerDroneCarrierDeathComponent::BeginCorpseDissolve()
 {
-	TArray<UMeshComponent*, TInlineAllocator<96>> Meshes;
+	ClearDebrisLightning();
+	TArray<UMeshComponent*, TInlineAllocator<160>> Meshes;
 	for (UStaticMeshComponent* Piece : Chunks) Meshes.Add(Piece);
 	for (UStaticMeshComponent* Piece : Panels) Meshes.Add(Piece);
+	for (UStaticMeshComponent* Piece : InnerChunks) Meshes.Add(Piece);
+	for (UStaticMeshComponent* Piece : DeckPieces) if (Piece) Meshes.Add(Piece);
+	if (PowerCore) Meshes.Add(PowerCore);
 	CorpseDissolve.Begin(this, CorpseDissolveMaterial, Meshes, FMath::Min(CorpseDissolveDuration, DebrisLifetime));
 	for (const auto& Entry : DebrisSmoke)
 	{
@@ -593,12 +899,23 @@ void UTerDroneCarrierDeathComponent::TickComponent(const float DeltaTime, const 
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	Elapsed += DeltaTime;
 	StopFinishedBursts();
+	UpdateFallingDebris();
 	if (Phase == ETerDroneCarrierDeathPhase::None)
 	{
-		if (Bursts.IsEmpty()) SetComponentTickEnabled(false);
+		if (Bursts.IsEmpty() && FallingDebris.IsEmpty()) SetComponentTickEnabled(false);
 		return;
 	}
 	USceneComponent* PivotComponent = Pivot.Get();
+	// 장갑이 떨어지는 순간부터 낙하·바닥 폭발 이후까지 계속 연결한다.
+	if (!DebrisArcs.IsEmpty())
+	{
+		UpdateDebrisLightning();
+		if (Elapsed >= NextLightningTime)
+		{
+			SpawnDebrisLightning();
+			NextLightningTime = Elapsed + FMath::FRandRange(0.04f, 0.08f);
+		}
+	}
 
 	if (Phase == ETerDroneCarrierDeathPhase::Exploded)
 	{
@@ -619,7 +936,7 @@ void UTerDroneCarrierDeathComponent::TickComponent(const float DeltaTime, const 
 		// 절단면의 붉은 빛이 서서히 식는다.
 		const float Alpha = CutFaceCoolTime > 0.0f ? FMath::Clamp(Elapsed / CutFaceCoolTime, 0.0f, 1.0f) : 1.0f;
 		if (CutMID) CutMID->SetScalarParameterValue(HeatName, FMath::Lerp(1.0f, CutFaceMinHeat, Alpha));
-		if (Alpha >= 1.0f && Bursts.IsEmpty()) SetComponentTickEnabled(false);
+		if (Alpha >= 1.0f && Bursts.IsEmpty() && DebrisArcs.IsEmpty() && FallingDebris.IsEmpty()) SetComponentTickEnabled(false);
 		return;
 	}
 	if (!PivotComponent) return;

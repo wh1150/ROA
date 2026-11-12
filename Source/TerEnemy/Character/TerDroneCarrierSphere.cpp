@@ -93,6 +93,11 @@ bool ATerDroneCarrierSphere::ReceiveCombatHit(const FTerCombatHitRequest& Reques
 			if (DeathComponent && Hit) DeathComponent->ReceiveRideMinigunHit(Hit->ImpactPoint, Data->GetAttackDirection());
 			return true; // 미니건은 장갑만 깎는다. HP·포이즈 피해 경로에는 전달하지 않는다.
 		}
+		if (Data && Data->GetHitId() == TEXT("DroneThrowArmorBreak"))
+		{
+			if (DeathComponent && Hit) DeathComponent->BreakArmorAt(Hit->ImpactPoint, Data->GetAttackDirection());
+			return true; // 장갑만 벗겨낸다. 구체 HP·포이즈에는 피해가 없어 부서지지 않는다.
+		}
 		if (Data && Data->GetHitId() == TEXT("DroneThrowExplosion")) return true;
 	}
 	return DamageReceiverComponent->ReceiveCombatHit(Request);
@@ -102,6 +107,11 @@ bool ATerDroneCarrierSphere::TraceThrownDroneImpact(const FVector& Start, const 
 	FHitResult& OutHit, bool& bOutCoreHit) const
 {
 	return DeathComponent && DeathComponent->TraceThrownDroneImpact(Start, End, OutHit, bOutCoreHit);
+}
+
+bool ATerDroneCarrierSphere::CanTakeFinisher() const
+{
+	return PowerState == ETerDroneCarrierPowerState::Active && DeathComponent && !DeathComponent->IsDying();
 }
 
 FVector ATerDroneCarrierSphere::GetDefaultLockOnPivotLocation() const
