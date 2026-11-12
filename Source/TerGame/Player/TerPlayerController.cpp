@@ -40,6 +40,7 @@
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
+#include "UI/Popup/TerPopupPresenterComponent.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "Save/TerSaveTags.h"
 #include "LoadingScreenManager.h"
@@ -51,6 +52,7 @@ ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectIniti
 	: Super(ObjectInitializer)
 {
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
+	PopupPresenter = CreateDefaultSubobject<UTerPopupPresenterComponent>(TEXT("PopupPresenter"));
 	SugetCommandLabels = {
 		NSLOCTEXT("SugetCommandWheel", "Slot1", "1번"),
 		NSLOCTEXT("SugetCommandWheel", "Slot2", "2번"),

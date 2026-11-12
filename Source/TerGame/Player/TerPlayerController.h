@@ -206,6 +206,10 @@ protected:
 	virtual void OnRep_PlayerState() override;
 	//~End of AController interface
 
+	// --- 팝업 표시 요청을 UI Extension 화면으로 연다. 로컬 PC에서만 구독한다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|UI")
+	TObjectPtr<class UTerPopupPresenterComponent> PopupPresenter;
+
 private:
 	void InitializeCinematicInput();
 	void ShutdownCinematicInput();
