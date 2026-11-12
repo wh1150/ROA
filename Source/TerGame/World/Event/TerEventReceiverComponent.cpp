@@ -185,6 +185,13 @@ void UTerEventReceiverComponent::HandleEquipItem(FTerDialogueActionRequest Reque
 			FText::FromString(TEXT("EquipItem requires FTerEventEquipItemPayload version 2.")));
 		return;
 	}
+	// A Forget invocation could still be loading when the session releases, so its grant would depend on residency.
+	if (!Request.bWaitForCompletion)
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("EquipItem requires WaitForCompletion.")));
+		return;
+	}
 	UTerEventEquipItemOperation* Operation = NewObject<UTerEventEquipItemOperation>(this);
 	EquipItemOperations.Add(Request.RequestId, Operation);
 	Operation->Start(GetOwner(), Host->GetSessionPlayerPawn(Request.SessionId), *Payload,
@@ -490,18 +497,6 @@ void UTerEventReceiverComponent::CancelDialogueAction_Implementation(const FTerD
 
 void UTerEventReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled)
 {
-	// Inventory mutations must not outlive Release, including a normally released Forget invocation.
-	TArray<FGuid> EquipIds;
-	EquipItemOperations.GetKeys(EquipIds);
-	for (const FGuid& Id : EquipIds)
-	{
-		const FTerDialogueActionRequest* Stored = ActiveRequests.Find(Id);
-		if (Stored && Stored->SessionId == SessionId)
-		{
-			ClearEquipItemRequest(Id);
-			ActiveRequests.Remove(Id);
-		}
-	}
 	if (!bCancelled)
 	{
 		// Independent Forget waits survive normal Release and retain their own observations.
@@ -512,6 +507,7 @@ void UTerEventReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId,
 		if (It.Value().SessionId == SessionId)
 		{
 			ClearSpawnerRequest(It.Key());
+			ClearEquipItemRequest(It.Key());
 			It.RemoveCurrent();
 		}
 	}

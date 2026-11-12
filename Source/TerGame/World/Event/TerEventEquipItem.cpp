@@ -29,6 +29,11 @@ bool TerEventEquipItem::Execute(APawn* Player, const FTerEventEquipItemPayload& 
 	{
 		Error = FText::FromString(TEXT("EquipItem requires an authoritative player, inventory and a loaded item definition (and equipment for immediate equip)."));
 	}
+	else if (Payload.bEquipImmediately && !Payload.Slot.IsValid())
+	{
+		// An authoring error must not leave a saved grant behind.
+		Error = FText::FromString(TEXT("EquipItem: immediate equip requires a destination slot."));
+	}
 	else
 	{
 		TArray<UTerItemInstance*> Items = Inventory->GetItemsByDefinition(Definition);

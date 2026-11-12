@@ -9,7 +9,7 @@
 class APawn;
 class UTerItemDefinition;
 class ATerPlayerState;
-class FStreamableHandle;
+struct FStreamableHandle;
 struct FTerWorldResetMessage;
 
 USTRUCT(BlueprintType)
