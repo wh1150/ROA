@@ -120,7 +120,7 @@ public:
 	float NormalBulletSpreadRadius = 90.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
-	float FocusedBulletSpreadRadius = 45.f;
+	float FocusedBulletSpreadRadius = 40.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
 	float PerfectBulletSpreadRadius = 2.f;
@@ -145,7 +145,7 @@ public:
 	float FocusedFireDelay = 3.f;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
-	float PerfectFireDelay = 5.f;
+	float PerfectFireDelay = 3.f;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "1"))
 	int32 NormalFiresPerFocusedFire = 5;
@@ -170,6 +170,9 @@ protected:
 private:
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerRifleEnemyMontageData> MontageData;
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
+	TObjectPtr<UNiagaraSystem> PerfectFireWarningLightSystem;
 	
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> PerfectFireWarningLightComponent;

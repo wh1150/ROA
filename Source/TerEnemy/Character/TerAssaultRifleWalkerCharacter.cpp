@@ -246,15 +246,20 @@ void ATerAssaultRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, cons
 	}
 }
 
-
 void ATerAssaultRifleWalkerCharacter::PlayPerfectFireWarningLightVFX()
 {
-	// TODO: 경고 VFX 재생 구현.
+	if (IsValid(PerfectFireWarningLightComponent))
+	{
+		PerfectFireWarningLightComponent->Activate(true);
+	}
 }
 
 void ATerAssaultRifleWalkerCharacter::StopPerfectFireWarningLightVFX()
 {
-	// TODO: 경고 VFX 정지 구현.
+	if (IsValid(PerfectFireWarningLightComponent))
+	{
+		PerfectFireWarningLightComponent->DeactivateImmediate();
+	}
 }
 
 UTerGA_AssaultRifleWalkerAttack* ATerAssaultRifleWalkerCharacter::GetActiveAssaultRifleAttackGA() const
@@ -304,6 +309,14 @@ void ATerAssaultRifleWalkerCharacter::BeginPlay()
 
 		RifleMesh = Component;
 		break;
+	}
+	
+	static const FName WarningEyeSocket(TEXT("EyeWarning"));
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+
+	if (IsValid(PerfectFireWarningLightSystem) && IsValid(BodyMesh) && BodyMesh->DoesSocketExist(WarningEyeSocket))
+	{
+		PerfectFireWarningLightComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(PerfectFireWarningLightSystem, BodyMesh, WarningEyeSocket, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, false, false, ENCPoolMethod::None, false);
 	}
 }
 
