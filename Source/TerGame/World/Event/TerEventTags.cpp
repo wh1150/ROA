@@ -11,5 +11,5 @@ namespace TerEventTags
 	UE_DEFINE_GAMEPLAY_TAG(Action_MovePlayer, "Ter.Dialogue.Action.Event.MovePlayer");
 	UE_DEFINE_GAMEPLAY_TAG(Action_ShowPopup, "Ter.Dialogue.Action.Event.ShowPopup");
 	UE_DEFINE_GAMEPLAY_TAG(Action_TrackObjective, "Ter.Dialogue.Action.Event.TrackObjective");
-	UE_DEFINE_GAMEPLAY_TAG(Action_EquipItem, "Ter.Dialogue.Action.Event.EquipItem");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_EquipItem, "Ter.Dialogue.Action.Event.EquipItem", "v2: grant one if unowned, optionally request immediate equip.");
 }

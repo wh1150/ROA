@@ -129,6 +129,11 @@ void UTerEventReceiverComponent::HandleWorldReset(FGameplayTag Channel, const FT
 void UTerEventReceiverComponent::ClearAllRequests()
 {
 	TArray<FGuid> PendingIds;
+	EquipItemOperations.GetKeys(PendingIds);
+	for (const FGuid& RequestId : PendingIds)
+	{
+		ClearEquipItemRequest(RequestId);
+	}
 	SpawnerWaits.GetKeys(PendingIds);
 	for (const FGuid& RequestId : PendingIds)
 	{
@@ -174,17 +179,41 @@ void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDi
 void UTerEventReceiverComponent::HandleEquipItem(FTerDialogueActionRequest Request)
 {
 	const FTerEventEquipItemPayload* Payload = Request.Payload.GetPtr<FTerEventEquipItemPayload>();
-	FText Error;
-	bool bSuccess = false;
-	if (!Payload || Request.PayloadVersion != 1)
+	if (!Payload || Request.PayloadVersion != 2)
 	{
-		Error = FText::FromString(TEXT("EquipItem requires FTerEventEquipItemPayload version 1."));
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("EquipItem requires FTerEventEquipItemPayload version 2.")));
+		return;
 	}
-	else
+	UTerEventEquipItemOperation* Operation = NewObject<UTerEventEquipItemOperation>(this);
+	EquipItemOperations.Add(Request.RequestId, Operation);
+	Operation->Start(GetOwner(), Host->GetSessionPlayerPawn(Request.SessionId), *Payload,
+		[WeakThis = TWeakObjectPtr<UTerEventReceiverComponent>(this), Id = Request.RequestId, SessionId = Request.SessionId]
+		(bool bSuccess, FText Error)
+		{
+			UTerEventReceiverComponent* Receiver = WeakThis.Get();
+			if (!Receiver || Receiver->bShuttingDown)
+			{
+				return;
+			}
+			const FTerDialogueActionRequest* Stored = Receiver->ActiveRequests.Find(Id);
+			if (!Stored || Stored->SessionId != SessionId)
+			{
+				return;
+			}
+			const FTerDialogueActionRequest Copy = *Stored;
+			Receiver->FinishRequest(Copy,
+				bSuccess ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed, Error);
+		});
+}
+
+void UTerEventReceiverComponent::ClearEquipItemRequest(FGuid RequestId)
+{
+	TObjectPtr<UTerEventEquipItemOperation> Operation;
+	if (EquipItemOperations.RemoveAndCopyValue(RequestId, Operation) && IsValid(Operation))
 	{
-		bSuccess = TerEventEquipItem::Execute(Host->GetSessionPlayerPawn(Request.SessionId), *Payload, Error);
+		Operation->Cancel();
 	}
-	FinishRequest(Request, bSuccess ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed, Error);
 }
 
 void UTerEventReceiverComponent::HandleSpawnerAction(FTerDialogueActionRequest Request)
@@ -425,6 +454,7 @@ void UTerEventReceiverComponent::FinishRequest(
 		return;
 	}
 	ClearSpawnerRequest(Request.RequestId);
+	ClearEquipItemRequest(Request.RequestId);
 	ActiveRequests.Remove(Request.RequestId);
 	if (Status == ETerDialogueActionStatus::Failed)
 	{
@@ -453,12 +483,25 @@ void UTerEventReceiverComponent::CancelDialogueAction_Implementation(const FTerD
 	if (Stored && Stored->SessionId == Request.SessionId)
 	{
 		ClearSpawnerRequest(Request.RequestId);
+		ClearEquipItemRequest(Request.RequestId);
 		ActiveRequests.Remove(Request.RequestId);
 	}
 }
 
 void UTerEventReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled)
 {
+	// Inventory mutations must not outlive Release, including a normally released Forget invocation.
+	TArray<FGuid> EquipIds;
+	EquipItemOperations.GetKeys(EquipIds);
+	for (const FGuid& Id : EquipIds)
+	{
+		const FTerDialogueActionRequest* Stored = ActiveRequests.Find(Id);
+		if (Stored && Stored->SessionId == SessionId)
+		{
+			ClearEquipItemRequest(Id);
+			ActiveRequests.Remove(Id);
+		}
+	}
 	if (!bCancelled)
 	{
 		// Independent Forget waits survive normal Release and retain their own observations.
