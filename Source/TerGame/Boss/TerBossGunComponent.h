@@ -170,6 +170,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|FX")
 	TObjectPtr<UNiagaraSystem> HeavyImpactFX;
 
+	// Stitch 예측 조준에 쓰는 타겟 속도를 따라가는 빠르기(VInterpTo 속도, 클수록 즉각). 0이면 보간 없이 그대로 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|Aim", meta=(ClampMin="0"))
+	float StitchLeadSmoothing = 2.0f;
+
 	// Stitch 조준점의 최소 거리(너무 가까우면 총구가 숙일 수 있는 한도를 넘는다).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|Aim", meta=(ClampMin="0", Units="cm"))
 	float MinStitchRange = 600.0f;
@@ -232,6 +236,7 @@ private:
 	float SweepYaw = 0.0f;
 	float SweepSign = 1.0f;
 	float StitchBaseDistance = 0.0f;
+	FVector SmoothedLeadVelocity = FVector::ZeroVector;
 	TWeakObjectPtr<const UObject> FireSource;
 	TWeakObjectPtr<UNiagaraComponent> Lasers[2];
 	TWeakObjectPtr<UNiagaraComponent> OverheatSmoke[2];
