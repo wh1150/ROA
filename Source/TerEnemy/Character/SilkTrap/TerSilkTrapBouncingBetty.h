@@ -42,14 +42,16 @@ protected:
 	/**
 	 * 폭발에 맞은 플레이어의 실드 상태별 데미지. 플레이어는 실드가 남아 있으면 데미지의 70%를 실드, 30%를 HP로 받고
 	 * 실드가 없으면 전부 HP로 받는다(TerPlayerDamageReceiverComponent의 UnguardedArmorDamageRatio 0.7 기준).
-	 * 실드 가득(50): 71.43 → 실드 전부 깨짐, HP -21.43
+	 * HP 감소가 소수점 한 자리로 떨어지도록 값을 정했다.
+	 * 실드 가득(50): 71.6667 → 실드 몫 50.17로 전부 깨짐, HP -21.5
+	 * (HP를 -21.4로 맞추면 실드 몫이 49.93이라 실드가 조금 남는다)
 	 */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|BouncingBetty", meta=(ClampMin="0"))
-	float FullShieldExplosionDamage = 71.43f;
+	float FullShieldExplosionDamage = 71.6667f;
 
-	/** 실드 일부 남음: 133.333 → 실드 전부 깨짐, HP -40 */
+	/** 실드 일부 남음: 133.3333 → 실드 전부 깨짐, HP -40 */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|BouncingBetty", meta=(ClampMin="0"))
-	float PartialShieldExplosionDamage = 133.333f;
+	float PartialShieldExplosionDamage = 133.3333f;
 
 	/** 실드 깨짐(0): 60 → HP -60 */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|BouncingBetty", meta=(ClampMin="0"))
