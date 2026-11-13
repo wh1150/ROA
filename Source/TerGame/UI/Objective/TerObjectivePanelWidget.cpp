@@ -17,6 +17,7 @@ void UTerObjectivePanelWidget::NativeConstruct()
 		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleObjectivesChanged));
 
 	// StartListening은 현재 진행도 전체를 요청하므로 늦게 생성된 패널도 진행 중인 목표를 복원한다.
+	bFadingOut = false;
 	ObjectiveViewModel->StartListening(GetOwningPlayer());
 	RefreshObjectives();
 }
@@ -47,6 +48,31 @@ void UTerObjectivePanelWidget::RefreshObjectives()
 {
 	const bool bHasObjectives = ObjectiveViewModel && !ObjectiveViewModel->Objectives.IsEmpty();
 	SetVisibility(bHasObjectives ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+
+	bool bAllFading = bHasObjectives;
+	float HoldSeconds = 0.f;
+	float FadeSeconds = 0.f;
+	if (bHasObjectives)
+	{
+		for (const FTerObjectiveChangedMessage& Objective : ObjectiveViewModel->Objectives)
+		{
+			bAllFading &= Objective.bFadingOut;
+			HoldSeconds = FMath::Max(HoldSeconds, Objective.CompletedHoldSeconds);
+			FadeSeconds = FMath::Max(FadeSeconds, Objective.FadeOutSeconds);
+		}
+	}
+	if (bAllFading != bFadingOut)
+	{
+		bFadingOut = bAllFading;
+		if (bAllFading)
+		{
+			OnObjectivesFadeOutStarted(HoldSeconds, FadeSeconds);
+		}
+		else
+		{
+			OnObjectivesFadeOutReset();
+		}
+	}
 
 	if (!ObjectiveEntries)
 	{

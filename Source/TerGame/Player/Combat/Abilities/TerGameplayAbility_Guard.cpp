@@ -25,6 +25,8 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Sound/TerSoundSubsystem.h"
@@ -132,6 +134,8 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 		return;
 	}
 
+	// ActiveCombat is set once activation passed every early-out, i.e. the guard actually started.
+	const bool bGuardStarted = ActiveCombat.IsValid();
 	ClosePerfectGuardWindow();
 	EndGuardPushback();
 	if (UWorld* World = GetWorld())
@@ -179,7 +183,16 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 	bRecentPerfectGuard = false;
 	bPerfectGuardRideCancel = false;
 	HeavyKnockbackPhase = EHeavyKnockbackPhase::None;
+	AActor* EventOwner = ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr;
+	FGameplayEventData EndEvent;
+	EndEvent.Instigator = Avatar;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+	if (bGuardStarted)
+	{
+		// Release (and recovery without held input) ends normally; guard break, death or other actions cancel (D125).
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(EventOwner,
+			bWasCancelled ? TerPlayerEventTags::Guard_Ended_Cancelled.GetTag() : TerPlayerEventTags::Guard_Ended_Completed.GetTag(), EndEvent);
+	}
 }
 
 void UTerGameplayAbility_Guard::InputPressed(const FGameplayAbilitySpecHandle Handle,

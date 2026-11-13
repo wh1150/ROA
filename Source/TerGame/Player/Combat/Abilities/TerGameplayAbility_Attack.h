@@ -99,6 +99,11 @@ public:
 	/** Resolves motion damage and Poise values; armor consumes receiver-resolved damage. */
 	static FTerAttackHitValues ResolveHitValues(const UTerAttackMotionData& AttackData, float ImpactPower);
 
+	/** Shared end classification for burst and attack end events: CanMove reached, or a non-cancelled end (D12/D125). */
+	static bool IsAttackEndCompleted(bool bReachedCanMove, bool bWasCancelled) { return bReachedCanMove || !bWasCancelled; }
+	/** Ter.Player.Event.Attack.Ended.{Completed|Cancelled}.{Weak|Strong|Burst}. */
+	static FGameplayTag GetAttackEndEventTag(bool bCompleted, ETerAttackType AttackType);
+
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
@@ -138,7 +143,10 @@ private:
 	bool bBurstUseEventSent = false;
 	bool bBurstExecutionStarted = false;
 	bool bBurstEndEventSent = false;
+	/** Set by OnCanMove for every attack (not only bursts); also decides the attack end event. */
 	bool bHasReachedBurstCanMove = false;
+	/** An attack started in this activation and its end event is still owed. */
+	bool bAttackEndEventPending = false;
 	FTerBurstModifiers ActiveBurstModifiers;
 	int32 LastFollowUpEventStage = 0;
 	void NotifyBurstCharge(FGameplayTag EventTag);

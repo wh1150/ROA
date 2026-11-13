@@ -12,8 +12,17 @@ void UTerObjectiveEntryWidget::SetObjective(const FTerObjectiveChangedMessage& O
 	{
 		TitleText->SetText(Objective.Title);
 	}
+	OnCompletedStyleChanged(Objective.bCompleted);
 
 	if (!CountText)
+	{
+		return;
+	}
+
+	// ShowObjective 항목(목표 횟수 0)은 문구만 표시한다.
+	const bool bShowCount = Objective.TargetCount > 0;
+	CountText->SetVisibility(bShowCount ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bShowCount)
 	{
 		return;
 	}

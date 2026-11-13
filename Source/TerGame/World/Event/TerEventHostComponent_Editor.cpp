@@ -40,11 +40,19 @@ namespace TerEventHostComponent_EditorPrivate
 		}
 	}
 
+	/** A waiting TrackObjective/CompleteObjective node; its timeout must exceed the objective completion wait. */
+	struct FObjectiveWaitNode
+	{
+		FString Label;
+		float TimeoutSeconds = 0.f;
+	};
+
 	/** Resident compiled data only; validation must never introduce a blocking asset load. */
 	void GatherScriptRoles(
 		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
 		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr,
-		bool* bNeedsUI = nullptr, bool* bNeedsObjective = nullptr, bool* bNeedsTraining = nullptr)
+		bool* bNeedsUI = nullptr, bool* bNeedsObjective = nullptr, bool* bNeedsTraining = nullptr,
+		TArray<FObjectiveWaitNode>* ObjectiveWaitNodes = nullptr)
 	{
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
@@ -72,9 +80,18 @@ namespace TerEventHostComponent_EditorPrivate
 					{
 						*bNeedsUI = true;
 					}
-					if (bNeedsObjective && Node.ActionTag == TerEventTags::Action_TrackObjective)
+					const bool bObjectiveAction = Node.ActionTag == TerEventTags::Action_TrackObjective
+						|| Node.ActionTag == TerEventTags::Action_ShowObjective
+						|| Node.ActionTag == TerEventTags::Action_CompleteObjective;
+					if (bNeedsObjective && bObjectiveAction)
 					{
 						*bNeedsObjective = true;
+					}
+					if (ObjectiveWaitNodes && Node.ActionWaitPolicy == ETerDialogueActionWaitPolicy::WaitForCompletion
+						&& (Node.ActionTag == TerEventTags::Action_TrackObjective || Node.ActionTag == TerEventTags::Action_CompleteObjective))
+					{
+						ObjectiveWaitNodes->Add({FString::Printf(TEXT("Script '%s' node '%s'"), *Path.ToString(), *Node.NodeId.ToString()),
+							Node.ActionTimeoutSeconds});
 					}
 					if (bNeedsTraining && Node.ActionTag == TerEventTags::Action_TrainingDemo)
 					{
@@ -238,17 +255,34 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 	bool bNeedsUI = false;
 	bool bNeedsObjective = false;
 	bool bNeedsTraining = false;
+	TArray<TerEventHostComponent_EditorPrivate::FObjectiveWaitNode> ObjectiveWaitNodes;
 	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts,
-		&Context, &bNeedsTransition, &bNeedsUI, &bNeedsObjective, &bNeedsTraining);
+		&Context, &bNeedsTransition, &bNeedsUI, &bNeedsObjective, &bNeedsTraining, &ObjectiveWaitNodes);
 	if (bNeedsUI && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
 	{
 		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup; add a UI Receiver to its host actor.")));
 		Result = EDataValidationResult::Invalid;
 	}
-	if (bNeedsObjective && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>())
+	const UTerEventObjectiveReceiverComponent* FoundObjectiveReceiver = IsValid(Owner)
+		? Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>() : nullptr;
+	if (bNeedsObjective && IsValid(Owner) && !FoundObjectiveReceiver)
 	{
-		Context.AddError(FText::FromString(TEXT("This Script uses TrackObjective; add an Objective Receiver to its host actor.")));
+		Context.AddError(FText::FromString(TEXT("This Script uses TrackObjective/ShowObjective/CompleteObjective; add an Objective Receiver to its host actor.")));
 		Result = EDataValidationResult::Invalid;
+	}
+	if (FoundObjectiveReceiver)
+	{
+		// Completing the last objective adds hold + fade inside the Action timeout (D127).
+		const float CompletionWait = FoundObjectiveReceiver->GetCompletionWaitSeconds();
+		for (const TerEventHostComponent_EditorPrivate::FObjectiveWaitNode& WaitNode : ObjectiveWaitNodes)
+		{
+			if (WaitNode.TimeoutSeconds <= CompletionWait)
+			{
+				Context.AddWarning(FText::FromString(FString::Printf(
+					TEXT("%s: timeout %.2fs must exceed the objective completion wait %.2fs (hold + fade) plus the player's time."),
+					*WaitNode.Label, WaitNode.TimeoutSeconds, CompletionWait)));
+			}
+		}
 	}
 	if (bNeedsTraining && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTrainingReceiverComponent>())
 	{

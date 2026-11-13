@@ -193,6 +193,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	bBurstExecutionStarted = false;
 	bBurstEndEventSent = false;
 	bHasReachedBurstCanMove = false;
+	bAttackEndEventPending = false;
 	ActiveBurstModifiers = FTerBurstModifiers();
 	LastFollowUpEventStage = 0;
 	AActor* Avatar = ActorInfo->AvatarActor.Get();
@@ -956,9 +957,16 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 
 	const bool bSendBurstEnd = bBurstExecutionStarted && !bBurstEndEventSent;
-	const bool bBurstCompleted = bHasReachedBurstCanMove || !bWasCancelled;
+	const bool bBurstCompleted = IsAttackEndCompleted(bHasReachedBurstCanMove, bWasCancelled);
 	bBurstEndEventSent = true;
 	const FGameplayEventData BurstEndEvent = bSendBurstEnd ? MakeAttackEventData() : FGameplayEventData();
+	// Attack end events (D124/D125) use the same classification; capture the type before the context resets below.
+	const bool bSendAttackEnd = bAttackEndEventPending;
+	bAttackEndEventPending = false;
+	const FGameplayEventData AttackEndEvent = bSendAttackEnd ? MakeAttackEventData() : FGameplayEventData();
+	const UTerAttackMotionData* EndedAttackData = AttackContext.AttackData.Get();
+	const FGameplayTag AttackEndTag = bSendAttackEnd ? GetAttackEndEventTag(bBurstCompleted,
+		EndedAttackData ? EndedAttackData->AttackType : ETerAttackType::Weak) : FGameplayTag();
 	AActor* EventOwner = GetOwningActorFromActorInfo();
 	const FTerEquipmentSlot EquipmentSlot = AttackContext.EquipmentSlot;
 	ResetAttackSpeed();
@@ -1033,6 +1041,10 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		UTerPlayerEventLibrary::SendPlayerGameplayEvent(EventOwner,
 			TerPlayerBurstEvents::GetNumberedTag(bBurstCompleted ? TerPlayerEventTags::Burst_Ended_Completed.GetTag() :
 				TerPlayerEventTags::Burst_Ended_Cancelled.GetTag(), static_cast<int32>(BurstEndEvent.EventMagnitude)), BurstEndEvent);
+	}
+	if (bSendAttackEnd)
+	{
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(EventOwner, AttackEndTag, AttackEndEvent);
 	}
 	const FGameplayAbilitySpecHandle NextAbility = Combo ? Combo->FinishAttack(bWasCancelled) : FGameplayAbilitySpecHandle();
 	const bool bHandoffSucceeded = Combo && AbilitySystem && NextAbility.IsValid() &&

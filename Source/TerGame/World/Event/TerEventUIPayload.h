@@ -28,4 +28,35 @@ struct TERGAME_API FTerEventTrackObjectivePayload
 	/** Dialogue's payload codec supports FString, not FText. Converted only for presentation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
 	FString DisplayName;
+
+	/**
+	 * Optional. Counts into the session objective with this key (ShowObjective) and completes it on reaching TargetCount.
+	 * When no such objective exists, one is created with this key and DisplayName. None = own objective entry.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
+	FName ObjectiveKey;
+};
+
+/** v1 payload of Ter.Dialogue.Action.Event.ShowObjective: shows a session objective and completes immediately. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventShowObjectivePayload
+{
+	GENERATED_BODY()
+
+	/** Session-unique key used by CompleteObjective and TrackObjective. Showing an existing key replaces its text and reopens it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
+	FName ObjectiveKey;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
+	FString DisplayName;
+};
+
+/** v1 payload of Ter.Dialogue.Action.Event.CompleteObjective. Fails when the key is not shown in this session. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventCompleteObjectivePayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
+	FName ObjectiveKey;
 };

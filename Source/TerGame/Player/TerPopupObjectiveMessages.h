@@ -56,11 +56,24 @@ struct TERGAME_API FTerObjectiveChangedMessage
 	UPROPERTY(BlueprintReadWrite, Category="Objective")
 	int32 CurrentCount = 0;
 
+	/** 0 = text-only objective (ShowObjective); the count is not shown. */
 	UPROPERTY(BlueprintReadWrite, Category="Objective")
 	int32 TargetCount = 0;
 
 	UPROPERTY(BlueprintReadWrite, Category="Objective")
 	bool bCompleted = false;
+
+	/** Every shown objective of this session completed: the panel holds, fades out, then the entries are hidden (D127). */
+	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	bool bFadingOut = false;
+
+	/** Valid while bFadingOut: completed look stays this long before the fade starts. */
+	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	float CompletedHoldSeconds = 0.f;
+
+	/** Valid while bFadingOut: fade duration; entries are hidden after hold + fade. */
+	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	float FadeOutSeconds = 0.f;
 };
 
 USTRUCT(BlueprintType)

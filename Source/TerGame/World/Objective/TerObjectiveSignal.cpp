@@ -102,7 +102,8 @@ void UTerObjectiveSignalObserver::Emit()
 
 void UTerObjectiveSignalObserver::HandleEvent(FGameplayTag Tag, const FGameplayEventData* Data)
 {
-	if (Data && Player.IsValid() && Tag == Definition.Tag)
+	// Hierarchical: a parent such as Attack.Ended.Completed counts every attack type child (D128).
+	if (Data && Player.IsValid() && Tag.MatchesTag(Definition.Tag))
 	{
 		Emit();
 	}
