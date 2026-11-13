@@ -260,11 +260,14 @@ EStateTreeRunStatus FBossObserveTask::Tick(FStateTreeExecutionContext& Context, 
 	}
 	Data.Elapsed += DeltaTime;
 	// 루트모션 이동은 Actor 방향 기준이라, 타겟을 계속 바라보면 옆걸음이 타겟 주위를 도는 원이 된다.
-	FRotator Rotation = Boss->GetActorRotation();
-	Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw,
-		(Data.AIController->TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw,
-		Data.AIController->ObserveTurnSpeed * DeltaTime);
-	Boss->SetActorRotation(Rotation);
+	if (Data.AIController->ShouldTurnBodyToTarget())
+	{
+		FRotator Rotation = Boss->GetActorRotation();
+		Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw,
+			(Data.AIController->TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw,
+			Data.AIController->ObserveTurnSpeed * DeltaTime);
+		Boss->SetActorRotation(Rotation);
+	}
 	// 판단은 Controller Tick이 계속 갱신한다. 할 행동이 생기면 Evaluate로 돌아간다.
 	return Data.Elapsed >= Data.MinDuration && Data.AIController->GetDesiredAction() != EBossAction::Inactive
 		? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;

@@ -10,6 +10,7 @@ ATerEventActiveActor::ATerEventActiveActor()
 
 void ATerEventActiveActor::BeginPlay()
 {
+	bEndingPlay = false;
 	bEventActive = bStartActive;
 	Super::BeginPlay();
 

@@ -111,6 +111,8 @@ public:
 	TSubclassOf<UTerCameraMode_Focus> GetDeathCameraModeClass() const;
 	UTerInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
 	UAnimMontage* GetCommonPickupMontage() const { return CommonPickupMontage; }
+	/** 지금 눌린 이동 입력(X: 오른쪽, Y: 앞). 이동 입력이 무시되는 중(탑승 등)에도 읽힌다. */
+	FVector2D GetRawMoveInput() const;
 
 	//~APawn interface
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;

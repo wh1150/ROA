@@ -16,6 +16,7 @@ class TERGAME_API UTerCameraMode_LockOn : public UTerCameraMode_Shoulder
 
 public:
 	UTerCameraMode_LockOn();
+	virtual void ApplySpatialTransition(const FTransform& Transform) override;
 	virtual void DrawDebug(UCanvas* Canvas) const override;
 
 protected:

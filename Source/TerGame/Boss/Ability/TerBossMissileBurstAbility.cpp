@@ -6,14 +6,12 @@
 #include "Boss/TerBossGameplayTags.h"
 #include "Boss/TerBossPatternData.h"
 #include "Boss/Projectile/TerBossMissileActor.h"
+#include "Boss/Projectile/TerBossMissileLanding.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
-#include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
-#include "GameFramework/CharacterMovementComponent.h"
-#include "NavigationSystem.h"
 
 namespace BossMissileBurstPrivate
 {
@@ -46,40 +44,14 @@ void UBossMissileBurstAbility::OnMissileVolley_Implementation(FName LaunchSocket
 	if (!World || !Boss->HasAuthority() || !MissileClass) { return; }
 	const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
 	const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(BossMissileGround), false, Boss);
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		FHitResult GroundHit;
 		const ABossAIController* AI = Cast<ABossAIController>(Boss->GetController());
 		const ACharacter* Target = AI ? Cast<ACharacter>(AI->TargetActor) : nullptr;
-		bool bValidPoint = false;
 		if (!Target) { continue; }
-		const float HalfHeight = Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-		const float Step = Target->GetCharacterMovement()->MaxStepHeight;
-		UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-		FCollisionQueryParams LandingQuery = QueryParams;
-		LandingQuery.AddIgnoredActor(Target);
-		// 보스용 NavMesh가 아닌 플레이어 Agent로 검사한다. 유효 후보가 없으면 해당 발을 생략한다.
-		for (int32 Attempt = 0; Attempt < 8 && !bValidPoint; ++Attempt)
-		{
-			const FVector Offset(FMath::FRandRange(-ImpactAreaSize.Y * 0.5f, ImpactAreaSize.Y * 0.5f),
-				FMath::FRandRange(-ImpactAreaSize.X * 0.5f, ImpactAreaSize.X * 0.5f), 0.0f);
-			const FVector Point = ImpactCenter + ImpactRotation.RotateVector(Offset);
-			FNavLocation Projected;
-			if (!World->LineTraceSingleByChannel(GroundHit, Point + FVector(0, 0, Step),
-				Point - FVector(0, 0, HalfHeight + Step), Target->GetCapsuleComponent()->GetCollisionObjectType(), LandingQuery,
-				FCollisionResponseParams(Target->GetCapsuleComponent()->GetCollisionResponseToChannels()))
-				|| !Target->GetCharacterMovement()->IsWalkable(GroundHit)
-				|| FMath::Abs(GroundHit.ImpactPoint.Z - (ImpactCenter.Z - HalfHeight)) > Step + 5.0f
-				|| !Nav || !Nav->ProjectPointToNavigation(GroundHit.ImpactPoint, Projected, FVector(10, 10, Step),
-					&Target->GetCharacterMovement()->GetNavAgentPropertiesRef())
-				|| FVector::Dist2D(Projected.Location, GroundHit.ImpactPoint) > 10.0f) { continue; }
-			const FVector Center = GroundHit.ImpactPoint + FVector(0, 0, HalfHeight + 2.5f);
-			bValidPoint = !World->OverlapBlockingTestByChannel(Center, FQuat::Identity,
-				Target->GetCapsuleComponent()->GetCollisionObjectType(),
-				FCollisionShape::MakeCapsule(Target->GetCapsuleComponent()->GetScaledCapsuleRadius(), HalfHeight - 2.0f), LandingQuery);
-		}
-		if (!bValidPoint)
+		// 유효 후보가 없으면 해당 발을 생략한다.
+		if (!BossMissileLanding::FindPoint(World, Boss, Target, ImpactCenter, ImpactRotation, ImpactAreaSize, GroundHit))
 		{
 			UE_LOG(LogTemp, Verbose, TEXT("%s: missile %d has no valid combat floor in the impact area."), *GetName(), FirstMissileIndex + Index);
 			continue;

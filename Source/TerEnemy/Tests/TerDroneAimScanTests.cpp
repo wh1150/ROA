@@ -18,6 +18,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDroneAimScanTest, "Ter.Drone.AimScan",
 
 bool FTerDroneAimScanTest::RunTest(const FString& Parameters)
 {
+	UClass* DroneClass = LoadClass<ATerStrafeDrone>(nullptr, TEXT("/Game/Ter/Enemy/Drone/Blueprint/BP_Drone02.BP_Drone02_C"));
+	if (!TestNotNull(TEXT("Drone Blueprint asset references are available"), DroneClass)) return false;
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	ON_SCOPE_EXIT
 	{
@@ -25,7 +27,7 @@ bool FTerDroneAimScanTest::RunTest(const FString& Parameters)
 		World->DestroyWorld(false);
 		Package->SetDirtyFlag(false);
 	};
-	ATerStrafeDrone* Drone = World->SpawnActor<ATerStrafeDrone>();
+	ATerStrafeDrone* Drone = World->SpawnActor<ATerStrafeDrone>(DroneClass);
 	Drone->InitializeAimScan();
 	if (!TestNotNull(TEXT("Scan ray mesh is available before combat"), Drone->AimScan->GetStaticMesh().Get())) return false;
 	TestEqual(TEXT("Fixed ray pool"), Drone->AimScan->GetInstanceCount(), 8);

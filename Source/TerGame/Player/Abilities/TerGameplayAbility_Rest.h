@@ -69,6 +69,9 @@ private:
 	void Abort();
 	void BeginCover();
 	void TryProcessCoveredRest();
+	void ContinueCoveredRest();
+	void HandleWorldRestored(FGuid RestorationId, bool bSuccess, FText Error);
+	bool RecordRestAndSave();
 	void BeginReveal();
 	void BeginRise();
 	bool ProcessRest();
@@ -111,6 +114,9 @@ private:
 	bool bCreatedMotionWarping = false;
 	bool bSeatCollisionActive = false;
 	FDelegateHandle DeadHandle;
+	FDelegateHandle WorldRestoreHandle;
+	FGuid ExpectedWorldRestore;
+	bool bWaitingForWorldRestore = false;
 	FDelegateHandle ReactingHandle;
 	FTimerHandle MontageTimer;
 	FTimerHandle FogTimer;

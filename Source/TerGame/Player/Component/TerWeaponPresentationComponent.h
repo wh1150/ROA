@@ -258,7 +258,8 @@ public:
 		UNiagaraSystem* OverrideSystem);
 	void UpdateNotifyTrail(USkeletalMeshComponent* MeshComponent, const UAnimNotifyState* NotifyState,
 		const FAnimNotifyEventReference& EventReference, float DeltaSeconds);
-	void EndNotifyTrail(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
+	void EndNotifyTrail(USkeletalMeshComponent* MeshComponent, const UAnimNotifyState* NotifyState,
+		const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;

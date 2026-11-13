@@ -13,6 +13,7 @@ class TERGAME_API UTerCameraMode_Combat : public UTerCameraMode_Shoulder
 	GENERATED_BODY()
 
 public:
+	virtual void ApplySpatialTransition(const FTransform& Transform) override;
 	virtual void DrawDebug(UCanvas* Canvas) const override;
 
 protected:

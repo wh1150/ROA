@@ -27,7 +27,19 @@ Parts는 한 타격에서 함께 사용할 부위 목록이다. 각 부위를 �
 
 MeshComponentName을 비우면 SetTraceMesh()에 등록한 메시를 사용한다. AI 공격은 `EnemyAttack` 프로필로 Sweep한다. 기존 TraceChannel 필드는 에셋 호환을 위해 deprecated 상태로 남아 있으며 런타임 판정에는 사용하지 않는다. 모양의 크기는 월드 cm, 오프셋은 소켓 로컬 좌표다.
 
-몸통 돌진은 Parts에 Box 하나를 추가해 몸통 소켓, 중심 오프셋, 반크기를 설정하면 된다. BoxHalfExtent (30,40,50)은 전체 크기 60×80×100cm다. 박스의 이동은 연속 검사하고 회전은 현재 방향을 사용하므로 크게 회전하는 공격은 모션과 범위를 따로 확인한다.
+몸통 돌진은 Parts에 Box 하나를 추가해 몸통 소켓, 중심 오프셋, 반크기를 설정하면 된다. BoxHalfExtent (30,40,50)은 전체 크기 60×80×100cm다. 박스의 이동은 샘플 사이를 Sweep하고 회전은 각 애니메이션 샘플의 방향을 사용한다. 한 Sweep 안에서 회전까지 연속 검사하는 것은 아니므로 크게 회전하는 공격은 모션과 범위를 따로 확인한다.
+
+## 애니메이션 기준 샘플링
+
+`AI Attack Trace` Notify는 플레이어의 무기 Trace처럼 원본 애니메이션을 1/120초 간격으로 샘플링한다. 렌더 프레임 사이에 지나간 포즈도 추출해 이전 샘플에서 다음 샘플까지 Sweep한다. 애니메이션에 저장된 키 프레임에서만 검사하는 방식은 아니다. 재생 속도는 애니메이션 진행 시간에 반영되며, 캐릭터 메시의 이동·회전은 샘플 사이에 보간한다.
+
+기존 Notify와 TraceData 설정은 그대로 사용한다. 기본 메시의 손·발 등 서로 다른 뼈/소켓과, 그 메시에 소켓으로 부착한 무기를 지원한다. 여러 Part는 필요한 뼈 목록을 구간 시작 때 준비하고 샘플당 포즈를 한 번 추출해 함께 사용한다. 부착 무기의 소켓·부착 오프셋은 구간 시작 때 고정한다.
+
+원본 포즈를 사용하므로 AnimBP의 슬롯 블렌딩·IK·Additive 결과는 반영하지 않는다. 몽타주는 단일 슬롯의 비 Additive 애니메이션을 사용해야 한다. 지원하지 않는 포즈나 소켓은 Trace 시작에 실패하며 현재 메시 포즈로 대체하지 않는다.
+
+정상 Notify 종료는 남은 샘플과 정확한 끝 시점을 검사한다. 취소·중단 시에는 남은 공격 구간을 추가 검사하지 않고 정리한다. 애니메이션 시간이 뒤로 이동하면 기존 궤적을 연결하지 않고 구간을 닫는다. Notify와 몽타주 인스턴스를 구분해 이전 재생의 Tick/End가 새 구간을 조작하지 않게 한다.
+
+애니메이션 정보 없이 직접 호출하는 기존 `StartTrace` / `UpdateTrace` / `EndTrace` API는 현재 소켓 기준 동작을 유지한다.
 
 ## 연결된 Crunch 8개 패턴
 
@@ -70,7 +82,7 @@ Notify의 bShowDebug를 켜면 미리보기에서 모양을, 실행 중에는 Sw
 
 OnAttackTraceHit(Hit, HitId, bCanBeGuarded)에 동일한 접촉 결과를 전달한 뒤, C++ 공용 `FTerCombatHitDispatcher`가 `FTerCombatHitRequest`를 대상의 `ITerDamageable` 인터페이스로 보낸다. 가드·Perfect Guard·장갑·Health/Poise 분배는 대상 DamageReceiver가 판정한다.
 
-bGuardableWindowOpen은 실제 Trace 구간과 프로필의 허용값을 따른다. 별도 `Ter.Combat.Event.GuardableWindow.Begin/End`는 이 값을 바꾸지 않는다. Begin은 첫 접촉을 즉시 검사하고 End는 마지막 이동을 검사한 뒤 닫는다.
+bGuardableWindowOpen은 실제 Trace 구간과 프로필의 허용값을 따른다. 별도 `Ter.Combat.Event.GuardableWindow.Begin/End`는 이 값을 바꾸지 않는다. Begin은 시작 포즈의 접촉을 즉시 검사하고 정상 End는 남은 샘플을 검사한 뒤 닫는다.
 
 일반 AI는 메시 등록 후 공격 시작/종료에 BeginAttack()/EndAttack()을 호출하고 OnTraceHit를 받으면 된다. 플레이어의 공격 Trace 구현을 공유하거나 수정하지 않는다.
 
@@ -93,10 +105,11 @@ Perfect Guard GA가 유효한 방어 구간에 `Ter.Combat.State.PerfectGuard`�
 피격은 AIHurtboxComponent의 단순 박스다. Crunch는 몸통·머리·좌우 상완/전완·좌우 다리의 8개 박스이며 상완과 전완은 같은 팔 Region을 공유한다. Get Hit Region(Hit)은 맞은 박스의 Region을 직접 읽는다. 적중 후 BoneName 조회, 부모 뼈 순회, PhysicsAsset 부위 판정은 하지 않는다. 부위별 피해 배율이나 별도 체력은 없다.
 
 - 공격 Trace와 피격 박스에는 자체 Tick이 없다. Sweep은 활성 Notify의 Begin/Tick/End에서만 수행한다.
-- 현재 단일 팔은 3회, 양팔은 6회 Sweep한다. 모든 Part 합계는 최대 32회다.
+- 애니메이션 시간 샘플당 단일 팔은 3회, 양팔은 6회 Sweep한다. 모든 Part 합계는 샘플당 최대 32회다. 낮은 FPS나 빠른 재생에서는 Notify 한 번에 여러 시간 샘플을 처리한다.
 - 소켓 유효성·모양 검증은 구간 시작 때 수행한다. 샘플은 inline 버퍼, Sweep 결과 배열은 재사용한다.
 - 모든 Part가 같은 타격의 Actor 중복 목록을 공유한다. 여러 팔/피격 박스가 닿아도 한 번 전달하고 다음 타격에서는 다시 맞힐 수 있다.
 - 접촉 callback에서 공격을 취소하면 남은 후보 전달도 중단한다.
+- 연타 간격은 기존대로 월드 시간을 사용한다. 저스트닷지 검출기는 한 Notify 갱신의 여러 시간 샘플 안에서 중복 전달하지 않고 다음 갱신에서 다시 검출할 수 있다.
 - 기본 SkeletalMesh는 공격 중에만 화면 밖에서도 뼈를 갱신하고 종료 시 원래 Tick 정책을 복원한다.
 - 피격 박스는 `Enemy` Object Type의 QueryOnly 컴포넌트이며 Overlap 이벤트·물리 시뮬레이션·Navigation 영향이 없다. `Attack`에만 Overlap 응답하므로 `PlayerAttack` 프로필 Sweep의 대상이 된다.
 - 이동 충돌은 캡슐이 담당하고, 보스 캡슐 설정은 기존대로 유지하며 메시 충돌은 꺼 둔다.

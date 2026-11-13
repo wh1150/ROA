@@ -6,12 +6,15 @@
 #include "TerKeyHintWidget.generated.h"
 
 class UImage;
+class UButton;
 class UCommonTextBlock;
 class UCommonTextStyle;
 class UTexture2D;
 class ULocalPlayer;
 class UInputAction;
 struct FStreamableHandle;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerKeyHintClicked);
 
 /** Logical UI input whose glyph changes with the active input device. */
 UENUM(BlueprintType)
@@ -41,8 +44,7 @@ namespace TerUIKeyIcons
 }
 
 /**
- * Key glyph + label used for footer and navigation hints.
- * Builds its own Image/CommonTextBlock when the Widget Blueprint has no designer tree.
+ * 하단 안내와 탐색에 사용하는 키 그림과 문구. 내부 구조와 배치는 WBP에서 구성한다.
  */
 UCLASS(Blueprintable)
 class TERGAME_API UTerKeyHintWidget : public UCommonUserWidget
@@ -61,12 +63,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
 	void RefreshIcon();
 
+	// --- 버튼 동작은 사용처가 연결한다. 대상 버튼이 있으면 기존 클릭 경로를 재사용한다.
+	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
+	void SetClickTarget(UButton* Button);
+
+	UPROPERTY(BlueprintAssignable, Category="Ter|KeyHint")
+	FTerKeyHintClicked OnClicked;
+
 	// --- 선택 사항. 지정하면 고정 UI 키 대신 현재 Enhanced Input 매핑·입력 장치를 표시한다.
 	UPROPERTY(EditAnywhere, BlueprintSetter=SetInputAction, Category="Ter|KeyHint")
 	TObjectPtr<UInputAction> InputAction;
 
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
 	void SetInputAction(UInputAction* Action);
+
+	// --- 활성 IMC와 별개로 사용자 프로필에 등록된 메뉴 입력을 표시한다.
+	void SetPlayerMappingName(FName InMappingName);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint")
 	ETerUIKeyHint Hint = ETerUIKeyHint::Back;
@@ -82,7 +94,6 @@ public:
 	TSubclassOf<UCommonTextStyle> LabelTextStyle;
 
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -90,16 +101,19 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> KeyIcon;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyLabel;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyText;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> KeyHintButton;
 
 private:
-	// --- BP 위젯 트리가 있으면 디자이너의 크기·스타일을 유지한다.
-	bool bUsesNativeLayout = false;
+	UFUNCTION()
+	void HandleClicked();
+	TWeakObjectPtr<UButton> ClickTarget;
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void ApplyIcon(ECommonInputType InputType, const FString& GamepadName);
 	void ApplyActionIcon(ECommonInputType InputType, const FString& GamepadName);
 	static FSoftObjectPath ResolveActionIcon(const FKey& Key, const FString& GamepadName);
 	UFUNCTION()
 	void HandleMappingsRebuilt();
+	FName PlayerMappingName;
 	FSoftObjectPath RequestedIcon;
 	TSharedPtr<FStreamableHandle> IconLoadHandle;
 };

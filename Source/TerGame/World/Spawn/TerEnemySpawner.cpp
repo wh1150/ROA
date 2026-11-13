@@ -18,6 +18,7 @@
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
+#include "World/Event/TerTransitionDitherComponent.h"
 #include "World/Spawn/TerEnemySpawnPreviewComponent.h"
 
 ATerEnemySpawner::ATerEnemySpawner()
@@ -129,7 +130,9 @@ void ATerEnemySpawner::BeginEnemyClassLoad()
 			}
 			bEnemyClassReady = true;
 			ProcessSpawnRequest();
-		}), FStreamableManager::DefaultAsyncLoadPriority, false, true, TEXT("Enemy Spawner Load"));
+			// A held-release appearance only applies to the spawn this load completes.
+			AppearanceMaterial.Reset();
+		}),FStreamableManager::DefaultAsyncLoadPriority, false, true, TEXT("Enemy Spawner Load"));
 	if (EnemyClassLoad)
 	{
 		EnemyClassLoad->StartStalledHandle();
@@ -323,13 +326,42 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 		.AddUObject(this, &ThisClass::HandleEnemyDeath);
 	HandleEnemyDeath(TerCombatGameplayTags::State_Dead, ASC->GetTagCount(TerCombatGameplayTags::State_Dead));
 	NotifyCombatReady(Enemy);
+	ApplyReleaseAppearance(Enemy);
+}
+
+void ATerEnemySpawner::ApplyReleaseAppearance(APawn* Enemy)
+{
+	UMaterialInterface* Material = AppearanceMaterial.Get();
+	AppearanceMaterial.Reset();
+	if (!Material || !IsValid(Enemy) || AppearanceSpeed <= 0.0f)
+	{
+		return;
+	}
+	// The front starts at the enemy's near side so the dither begins at once, sweeping away from the origin (the player).
+	FVector Center;
+	FVector Extent;
+	Enemy->GetActorBounds(false, Center, Extent);
+	const double Near = FMath::Max(FVector::Dist(Center, AppearanceOrigin) - Extent.Size(), 0.0);
+	UTerTransitionDitherComponent::Begin(Enemy, Material, AppearanceOrigin, GetWorld()->GetTimeSeconds() - Near / AppearanceSpeed,
+		AppearanceSpeed, AppearanceBand, true);
 }
 
 void ATerEnemySpawner::HandleSpawnHoldReleased(bool bResumeSpawning)
 {
 	if (bResumeSpawning)
 	{
+		const UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
+		const FTerEnemySpawnAppearance* Appearance = Reset ? Reset->GetReleaseAppearance() : nullptr;
+		AppearanceMaterial = Appearance ? Appearance->Material : nullptr;
+		AppearanceOrigin = Appearance ? Appearance->Origin : FVector::ZeroVector;
+		AppearanceSpeed = Appearance ? Appearance->Speed : 0.0f;
+		AppearanceBand = Appearance ? Appearance->Band : 0.0f;
 		ProcessSpawnRequest();
+		// Keep it only for the spawn this release started and that still waits for its class; never for a later, unrelated spawn.
+		if (!(EnemyClassLoad && !bEnemyClassReady))
+		{
+			AppearanceMaterial.Reset();
+		}
 	}
 	else
 	{

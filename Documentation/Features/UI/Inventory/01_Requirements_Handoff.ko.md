@@ -1,5 +1,7 @@
 # 인벤토리 메뉴 연결 안내
 
+> 2026-11-11 정리 이후 현재 경로·삭제 범위·검증 상태는 [정리 인수인계](Cleanup/01_Handoff.ko.md)를 먼저 참고한다. 아래의 Refac 및 구형 소켓 컬렉션 경로는 과거 기록이다.
+
 > 2026-10-15 소켓 컬렉션 개편의 최신 요구사항은
 > [개편 요구사항](SocketCollections/01_Requirements_Handoff.ko.md)을 참고한다.
 > 아래는 기존 구현·요구사항 변경 이력이며, 초기 일시정지 안내 등은 최신 동작과 다르다.
@@ -275,3 +277,15 @@ TerPlayerController.h에서 누락된 인벤토리 화면 참조, 카메라 참�
 C++에는 위젯 경로나 디자인을 고정하지 않는다. 새 화면은 Extension에서 교체하고 카메라 선택은 화면 BP에서 바꾼다. 화면이 닫히면 카메라 요청을 해제하며 게임을 일시정지하지 않는다. Esc/B의 상세 → 컬렉션 → 종료 분기는 기존 BP가 유지한다.
 
 현재 실제 등록 에셋은 `/Game/Ter/UI/Hud/DA_HUDTestExtensions`이며 MainExperience와 HUDTestExperience가 함께 사용한다. 기존 MainMenu.Full의 내부 플레이어 패널 항목을 인벤토리 전체 화면의 전용 태그로 교체했다.
+
+## 2026-11-11 — 무기 링크 페이즈·슬롯 연결 복구
+
+기준: develop / 649007e8a + 기존 미커밋 변경 포함. 사용자 승인 범위: 대검 링크 상세 화면 표시 및 클릭 시 대검 장착 정보 선택 복구.
+
+원인: WBP_InventoryPlayerWidget의 WeaponModuleLink는 Weapon 페이즈/GreatSword 슬롯, GreatSwordModuleLink는 None 페이즈/Katana 슬롯으로 저장돼 있었다. 도킹 프레임은 Link.Phase로 표시 대상을 결정하고 클릭은 Link.WeaponSlot을 ActiveWeaponSlot으로 전달하므로, 대검은 무기 상세 화면에서 숨겨지고 슬롯 선택도 잘못 전달됐다.
+
+실제 적용: /Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryPlayerWidget의 두 링크를 모두 Weapon 페이즈로 설정했다. WeaponModuleLink는 Ter.Item.Equipment.Slot.Weapon.Katana[0], GreatSwordModuleLink는 Ter.Item.Equipment.Slot.Weapon.GreatSword[0]으로 연결했다. 서로 다른 슬롯 타입의 인덱스 0이며, UI의 1번/2번 무기 의미를 인덱스 0/1로 변경하지 않았다. 기존 MI_Inventory_Icon_KatanaMesh 및 MI_Inventory_Icon_GreatSword 아이콘 할당도 확인·보존했다. C++/레이아웃/VM 생성과 View Binding 연결 변경 없음.
+
+검증: PIE를 종료하고 에셋 템플릿만 수정했다. BP 컴파일 BS_UP_TO_DATE, save True 및 저장 후 두 링크 설정 재조회 확인. 수정 후 PIE/빌드 미실행. 사용자 확인: 전신샷에서 대검 클릭 → 무기 상세에 카타나·대검 두 아이콘 표시 → 대검 선택 표시 및 대검 장착 정보 → 카타나 클릭 시 카타나 장착 정보 → 빠른 반복 전환. 추가 에디터 설정 필요 없음.
+
+백업: Saved/Backups/InventoryWeaponLinkFix-20261111/WBP_InventoryPlayerWidget.uasset. 현재 에디터는 열려 있고 PIE는 종료 상태이다.

@@ -18,6 +18,7 @@ public class TerEnemy : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"TerGame",
+			"GameFeatures",
 			"AIModule",
 			"GameplayTags",
 			"GameplayAbilities",

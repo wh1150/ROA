@@ -46,6 +46,16 @@ UTerGameplayAbility_Guard::UTerGameplayAbility_Guard()
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Interact);
 }
 
+bool UTerGameplayAbility_Guard::CanCancelIntoRide() const
+{
+	const UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
+	const bool bPerfectGuardTail = Combat && LastPerfectGuardMontage.IsValid()
+		&& Combat->GetActiveCanMoveReactionMontage() == LastPerfectGuardMontage.Get();
+	return bPerfectGuardRideCancel && Combat && !Combat->IsDead() && !Combat->IsReacting()
+		&& HeavyKnockbackPhase == EHeavyKnockbackPhase::None
+		&& (Combat->GetActiveGuardReaction() == ETerCombatReaction::PerfectGuard || bPerfectGuardTail || bReleasing);
+}
+
 bool UTerGameplayAbility_Guard::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags,
 	const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
@@ -167,6 +177,7 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 	bReleasing = false;
 	bReleasePending = false;
 	bRecentPerfectGuard = false;
+	bPerfectGuardRideCancel = false;
 	HeavyKnockbackPhase = EHeavyKnockbackPhase::None;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
@@ -238,6 +249,7 @@ const UTerGuardMotionData* UTerGameplayAbility_Guard::ResolveGuardMotion(
 
 void UTerGameplayAbility_Guard::EnterGuard(const bool bPlayStartMontage, const bool bAllowPerfectGuardWindow)
 {
+	bPerfectGuardRideCancel = false;
 	bReleasing = false;
 	bReleasePending = false;
 	if (bPlayStartMontage)
@@ -667,6 +679,7 @@ void UTerGameplayAbility_Guard::EndGuardPushback()
 void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionResult Result, const FVector AttackDirection)
 {
 	const ETerCombatReaction Reaction = Result.Reaction;
+	bPerfectGuardRideCancel = Reaction == ETerCombatReaction::PerfectGuard;
 	if (Reaction == ETerCombatReaction::PerfectGuard)
 	{
 		bRecentPerfectGuard = true;

@@ -611,6 +611,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			// Request-length effects follow the whole slow motion (initial + reward).
 			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just,
 				DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration);
+			BeginJustDodgeState(DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration);
 		}
 		return;
 	}
@@ -819,6 +820,7 @@ void UTerPlayerCombatComponent::ClearOwnedStateTags()
 	{
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_PerfectGuard, 0);
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_DodgeInvulnerable, 0);
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_JustDodge, 0);
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardRecovery, 0);
 	}
 }
@@ -959,6 +961,40 @@ void UTerPlayerCombatComponent::CancelDodgeSlowMotion()
 	DodgeSlowMotionHandle.Invalidate();
 	UTerScreenEffectFunctions::StopScreenEffect(JustDodgeScreenEffect);
 	JustDodgeScreenEffect = FTerScreenEffectHandle();
+	EndJustDodgeState();
+}
+
+// 저스트 회피 슬로모션 동안 State_JustDodge 를 붙여 적 AI 가 저스트 회피 진행 여부를 알 수 있게 한다.
+void UTerPlayerCombatComponent::BeginJustDodgeState(const float Duration)
+{
+	EndJustDodgeState();
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!AbilitySystem || Duration <= 0.0f)
+	{
+		return;
+	}
+
+	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_JustDodge, 1);
+	// 슬로모션 길이는 실시간 기준이므로 월드 시간 타이머 대신 실시간 티커로 끝낸다.
+	JustDodgeStateTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		JustDodgeStateTickerHandle.Reset();
+		EndJustDodgeState();
+		return false;
+	}), Duration);
+}
+
+void UTerPlayerCombatComponent::EndJustDodgeState()
+{
+	if (JustDodgeStateTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(JustDodgeStateTickerHandle);
+		JustDodgeStateTickerHandle.Reset();
+	}
+	if (UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem())
+	{
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_JustDodge, 0);
+	}
 }
 
 bool UTerPlayerCombatComponent::CanEnterGuard() const

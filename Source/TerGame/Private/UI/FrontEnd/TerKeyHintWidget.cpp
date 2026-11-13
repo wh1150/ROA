@@ -1,16 +1,15 @@
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
-#include "Blueprint/WidgetTree.h"
 #include "CommonInputSubsystem.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Button.h"
 #include "CommonTextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerKeyHintWidget)
 
@@ -148,24 +147,7 @@ namespace TerUIKeyIcons
 UTerKeyHintWidget::UTerKeyHintWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	SetVisibilityInternal(ESlateVisibility::HitTestInvisible);
-}
-
-TSharedRef<SWidget> UTerKeyHintWidget::RebuildWidget()
-{
-	if (WidgetTree && !WidgetTree->RootWidget)
-	{
-		bUsesNativeLayout = true;
-		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("KeyHintRow"));
-		KeyIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("KeyIcon"));
-		KeyLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("KeyLabel"));
-		UHorizontalBoxSlot* IconSlot = Row->AddChildToHorizontalBox(KeyIcon);
-		IconSlot->SetVerticalAlignment(VAlign_Center);
-		IconSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
-		Row->AddChildToHorizontalBox(KeyLabel)->SetVerticalAlignment(VAlign_Center);
-		WidgetTree->RootWidget = Row;
-	}
-	return Super::RebuildWidget();
+	SetVisibilityInternal(ESlateVisibility::SelfHitTestInvisible);
 }
 
 void UTerKeyHintWidget::NativePreConstruct()
@@ -173,7 +155,15 @@ void UTerKeyHintWidget::NativePreConstruct()
 	Super::NativePreConstruct();
 	if (KeyLabel)
 	{
-		if (bUsesNativeLayout && LabelTextStyle) KeyLabel->SetStyle(LabelTextStyle);
+		// --- 위젯 배치는 WBP가 소유하고 기존 인스턴스의 표시 설정만 적용한다.
+		if (LabelTextStyle)
+		{
+			KeyLabel->SetStyle(LabelTextStyle);
+		}
+		if (KeyIcon)
+		{
+			KeyIcon->SetDesiredSizeOverride(IconSize);
+		}
 		KeyLabel->SetText(Label);
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
@@ -183,6 +173,10 @@ void UTerKeyHintWidget::NativePreConstruct()
 void UTerKeyHintWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (KeyHintButton)
+	{
+		KeyHintButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClicked);
+	}
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
 		if (auto* Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -199,6 +193,11 @@ void UTerKeyHintWidget::NativeConstruct()
 
 void UTerKeyHintWidget::NativeDestruct()
 {
+	if (KeyHintButton)
+	{
+		KeyHintButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleClicked);
+	}
+	ClickTarget.Reset();
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
 		if (auto* Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -225,6 +224,24 @@ void UTerKeyHintWidget::SetLabel(const FText& InLabel)
 	}
 }
 
+void UTerKeyHintWidget::SetClickTarget(UButton* Button)
+{
+	ClickTarget = Button != KeyHintButton.Get() ? Button : nullptr;
+}
+
+void UTerKeyHintWidget::HandleClicked()
+{
+	if (UButton* Target = ClickTarget.Get())
+	{
+		if (Target->GetIsEnabled() && Target->IsVisible())
+		{
+			Target->OnClicked.Broadcast();
+		}
+		return;
+	}
+	OnClicked.Broadcast();
+}
+
 void UTerKeyHintWidget::SetHint(const ETerUIKeyHint InHint)
 {
 	Hint = InHint;
@@ -245,14 +262,13 @@ void UTerKeyHintWidget::HandleInputMethodChanged(ECommonInputType)
 
 void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FString& GamepadName)
 {
-	if (InputAction)
+	if (InputAction || !PlayerMappingName.IsNone())
 	{
 		ApplyActionIcon(InputType, GamepadName);
 		return;
 	}
 	if (!KeyIcon) { return; }
 	KeyIcon->SetBrushFromTexture(TerUIKeyIcons::FindLoadedIcon(Hint, InputType, GamepadName), false);
-	if (bUsesNativeLayout) KeyIcon->SetDesiredSizeOverride(IconSize);
 }
 
 void UTerKeyHintWidget::SetInputAction(UInputAction* Action)
@@ -261,9 +277,15 @@ void UTerKeyHintWidget::SetInputAction(UInputAction* Action)
 	RefreshIcon();
 }
 
+void UTerKeyHintWidget::SetPlayerMappingName(FName InMappingName)
+{
+	PlayerMappingName = InMappingName;
+	RefreshIcon();
+}
+
 void UTerKeyHintWidget::HandleMappingsRebuilt()
 {
-	if (InputAction) RefreshIcon();
+	if (InputAction || !PlayerMappingName.IsNone()) RefreshIcon();
 }
 
 FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FString& GamepadName)
@@ -309,7 +331,28 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 	const ULocalPlayer* Player = GetOwningLocalPlayer();
 	const auto* Input = Player ? Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
 	FKey Key;
-	if (Input)
+	if (Input && !PlayerMappingName.IsNone())
+	{
+		const UEnhancedInputUserSettings* Settings = Input->GetUserSettings();
+		const UEnhancedPlayerMappableKeyProfile* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
+		const FKeyMappingRow* Row = Profile ? Profile->FindKeyMappingRow(PlayerMappingName) : nullptr;
+		int32 BestSlot = MAX_int32;
+		if (Row)
+		{
+			for (const FPlayerKeyMapping& Mapping : Row->Mappings)
+			{
+				const FKey& Bound = Mapping.GetCurrentKey().IsValid() ? Mapping.GetCurrentKey() : Mapping.GetDefaultKey();
+				const int32 MappingSlot = static_cast<int32>(Mapping.GetSlot());
+				if (MappingSlot < BestSlot && Bound.IsValid() && !Bound.IsTouch()
+					&& Bound.IsGamepadKey() == (InputType == ECommonInputType::Gamepad))
+				{
+					BestSlot = MappingSlot;
+					Key = Bound;
+				}
+			}
+		}
+	}
+	else if (Input && InputAction)
 	{
 		for (const FKey& Bound : Input->QueryKeysMappedToAction(InputAction))
 		{
@@ -325,14 +368,14 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 	if (KeyIcon)
 	{
 		KeyIcon->SetBrushFromTexture(Texture, false);
-		if (bUsesNativeLayout) KeyIcon->SetDesiredSizeOverride(IconSize);
 		KeyIcon->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
-	if (KeyText)
+	UCommonTextBlock* FallbackText = KeyText ? KeyText.Get() : (!PlayerMappingName.IsNone() ? KeyLabel.Get() : nullptr);
+	if (FallbackText)
 	{
-		KeyText->SetText(Key.IsValid() ? FText::FromString(FString::Printf(TEXT("[%s]"), *Key.GetDisplayName().ToString()))
+		FallbackText->SetText(Key.IsValid() ? FText::FromString(FString::Printf(TEXT("[%s]"), *Key.GetDisplayName().ToString()))
 			: NSLOCTEXT("TerKeyHint", "Unassigned", "[—]"));
-		KeyText->SetVisibility(Texture ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		FallbackText->SetVisibility(Texture ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 	if (!Texture && Path.IsValid() && RequestedIcon != Path)
 	{

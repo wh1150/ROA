@@ -5,6 +5,7 @@
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
+#include "Components/DynamicEntryBox.h"
 
 void UTerInventoryModuleInfoWidget::NativeOnInitialized()
 {
@@ -34,8 +35,115 @@ void UTerInventoryModuleInfoWidget::NativeOnInitialized()
     {
         ModuleStatsText = Cast<UTextBlock>(GetWidgetFromName(TEXT("ShieldInfo")));
     }
+    InitializeEffectColumns();
     CacheRevealWidgets();
     Super::NativeOnInitialized();
+}
+
+void UTerInventoryModuleInfoWidget::NativeConstruct()
+{
+    Super::NativeConstruct();
+    ApplyEffectTextColors();
+}
+
+void UTerInventoryModuleInfoWidget::InitializeEffectColumns()
+{
+    SetEffectHeadingWidget = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description")));
+    SetEffectsWidget = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description_3")));
+    if (!SetEffectHeadingWidget || !SetEffectsWidget)
+    {
+        SetEffectHeadingWidget = nullptr;
+        SetEffectsWidget = nullptr;
+        return;
+    }
+    // --- 일반 효과 제목을 유지하고 디자이너 예시 행은 표시에서 제외한다.
+    MarkerNameText_3 = Cast<UTextBlock>(GetWidgetFromName(TEXT("ModuleInfo")));
+    EquipmentStatusWidget = Cast<UTextBlock>(GetWidgetFromName(TEXT("ModuleInfo_1")));
+    // --- 기존 Construct 색상 노드도 새 위젯을 참조하게 한다.
+    if (!MarkerNameText_4)
+    {
+        MarkerNameText_4 = EquipmentStatusWidget;
+    }
+    if (ModuleDescriptionText)
+    {
+        ModuleDescriptionText->SetText(NSLOCTEXT("TerInventory", "ModuleIndividualEffects", "[장비 개별 효과]"));
+    }
+    if (SetEffectEntries)
+    {
+        SetEffectsWidget->SetVisibility(ESlateVisibility::Collapsed);
+    }
+    else
+    {
+        SetEffectRows.Add(SetEffectsWidget);
+    }
+    for (const FName PreviewRow : {FName(TEXT("TargetShieldText")), FName(TEXT("TargetShieldText_1")),
+        FName(TEXT("TargetShieldText_2")), FName(TEXT("TargetShieldText_3"))})
+    {
+        if (UWidget* Widget = GetWidgetFromName(PreviewRow))
+        {
+            Widget->SetVisibility(ESlateVisibility::Collapsed);
+        }
+    }
+}
+
+void UTerInventoryModuleInfoWidget::UpdateSetEffectRows(
+    const FText& Fallback, const TArray<FTerInventorySetEffectLine>& EffectLines)
+{
+    const int32 RowCount = EffectLines.IsEmpty() && !Fallback.IsEmpty() ? 1 : EffectLines.Num();
+    if (SetEffectEntries)
+    {
+        EnsureSetEffectRows(RowCount);
+        for (UUserWidget* Entry : SetEffectEntries->GetAllEntries())
+        {
+            UTextBlock* Row = Cast<UTextBlock>(Entry->GetWidgetFromName(TEXT("EffectText")));
+            if (Row && !SetEffectRows.Contains(Row))
+            {
+                SetEffectRows.Add(Row);
+                FTerTargetTextLine& Line = Lines.AddDefaulted_GetRef();
+                Line.Widget = Row;
+                Line.Row = 3;
+                LineStartTimes.Add(0.0f);
+            }
+        }
+    }
+    for (int32 Index = 0; Index < SetEffectRows.Num(); ++Index)
+    {
+        UTextBlock* Row = SetEffectRows[Index];
+        if (Index >= RowCount)
+        {
+            Row->SetText(FText::GetEmpty());
+            Row->SetVisibility(ESlateVisibility::Collapsed);
+            continue;
+        }
+        const FTerInventorySetEffectLine* EffectLine = EffectLines.IsValidIndex(Index) ? &EffectLines[Index] : nullptr;
+        Row->SetText(EffectLine ? EffectLine->Text : Fallback);
+        Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    }
+}
+
+void UTerInventoryModuleInfoWidget::ApplyEffectTextColors()
+{
+    if (!SetEffectHeadingWidget)
+    {
+        return;
+    }
+    // --- Common Text가 P3/P4 스타일을 동기화한 뒤 카드의 표시 색을 적용한다.
+    SetEffectHeadingWidget->SetColorAndOpacity(FSlateColor(ActiveSetEffectColor));
+    if (ModuleDescriptionText)
+    {
+        ModuleDescriptionText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+    }
+    if (ModuleStatsText)
+    {
+        ModuleStatsText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+    }
+    for (int32 Index = 0; Index < CachedSetEffectLines.Num() && Index < SetEffectRows.Num(); ++Index)
+    {
+        const FTerInventorySetEffectLine& EffectLine = CachedSetEffectLines[Index];
+        const FLinearColor Color = !EffectLine.bIsEffect ? ActiveSetEffectColor
+            : EffectLine.bSatisfied ? FLinearColor::White : InactiveSetEffectColor;
+        SetEffectRows[Index]->SetColorAndOpacity(FSlateColor(Color));
+    }
 }
 
 void UTerInventoryModuleInfoWidget::SetModuleInfo(
@@ -48,12 +156,20 @@ void UTerInventoryModuleInfoWidget::SetModuleInfo(
     }
     if (ModuleDescriptionText)
     {
-        ModuleDescriptionText->SetText(Description);
-        OnDescriptionPresenceChanged(!Description.IsEmpty());
+        if (SetEffectsWidget)
+        {
+            ModuleDescriptionText->SetVisibility(Stats.IsEmpty()
+                ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+        }
+        else
+        {
+            ModuleDescriptionText->SetText(Description);
+            OnDescriptionPresenceChanged(!Description.IsEmpty());
+        }
     }
     if (ModuleStatsText)
     {
-        ModuleStatsText->SetText(Stats);
+        ModuleStatsText->SetText(SetEffectsWidget && Stats.IsEmpty() ? Description : Stats);
     }
     StartReveal();
 }
@@ -76,7 +192,8 @@ void UTerInventoryModuleInfoWidget::CacheRevealWidgets()
             FTerTargetTextLine& Line = Lines.AddDefaulted_GetRef();
             Line.Widget = Text;
             Line.Row = Text == ModuleNameText ? 1
-                : Text == ModuleDescriptionText ? 2 : Text == ModuleStatsText ? 3 : 0;
+                : Text == ModuleDescriptionText || Text == SetEffectHeadingWidget ? 2
+                : Text == ModuleStatsText || Text == SetEffectsWidget ? 3 : 0;
         }
         else if (Widget->IsA<UImage>() || Widget->IsA<UBorder>())
         {
@@ -117,6 +234,7 @@ void UTerInventoryModuleInfoWidget::RestoreRevealContent()
 
 void UTerInventoryModuleInfoWidget::StartReveal()
 {
+    ApplyEffectTextColors();
     const FString GlyphSource = ScrambleCharacters.IsEmpty() ? TEXT("?") : ScrambleCharacters;
     if (CachedScrambleCharacters != GlyphSource)
     {
@@ -131,6 +249,10 @@ void UTerInventoryModuleInfoWidget::StartReveal()
             continue;
         }
         const FText Text = Line.Widget->GetText();
+        if (Text.IsEmpty())
+        {
+            continue;
+        }
         if (!Line.FinalText.EqualTo(Text))
         {
             Line.OriginalGlyphs = UTerUIEffectLibrary::SplitTextCharacters(Text.ToString());
@@ -243,22 +365,45 @@ void UTerInventoryModuleInfoWidget::NativeTick(const FGeometry& Geometry, float 
 }
 
 bool UTerInventoryModuleInfoWidget::SetModuleStatus(
-    const FText& EquipmentStatus, const FText& SetBonusStatus)
+    const FText& EquipmentStatus, const FText& SetBonusStatus,
+    const FText& SetEffectHeading, const FText& SetEffects,
+    const TArray<FTerInventorySetEffectLine>& SetEffectLines)
 {
-    if (EquipmentStatusText.EqualTo(EquipmentStatus) && SetBonusStatusText.EqualTo(SetBonusStatus))
+    if (bModuleStatusInitialized && EquipmentStatusText.EqualTo(EquipmentStatus)
+        && SetBonusStatusText.EqualTo(SetBonusStatus)
+        && SetEffectHeadingText.EqualTo(SetEffectHeading) && SetEffectsText.EqualTo(SetEffects)
+        && CachedSetEffectLines == SetEffectLines)
     {
         return false;
     }
     RestoreRevealContent();
+    bModuleStatusInitialized = true;
     EquipmentStatusText = EquipmentStatus;
     SetBonusStatusText = SetBonusStatus;
-    if (MarkerNameText_3)
+    SetEffectHeadingText = SetEffectHeading;
+    SetEffectsText = SetEffects;
+    CachedSetEffectLines = SetEffectLines;
+    if (EquipmentStatusWidget)
     {
-        MarkerNameText_3->SetText(EquipmentStatus);
+        EquipmentStatusWidget->SetText(EquipmentStatus);
     }
-    if (MarkerNameText_4)
+    else
     {
-        MarkerNameText_4->SetText(SetBonusStatus);
+        if (MarkerNameText_3)
+        {
+            MarkerNameText_3->SetText(EquipmentStatus);
+        }
+        if (MarkerNameText_4)
+        {
+            MarkerNameText_4->SetText(SetBonusStatus);
+        }
+    }
+    if (SetEffectsWidget)
+    {
+        SetEffectHeadingWidget->SetText(SetEffectHeading);
+        SetEffectHeadingWidget->SetVisibility(SetEffectHeading.IsEmpty()
+            ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+        UpdateSetEffectRows(SetEffects, SetEffectLines);
     }
     return true;
 }

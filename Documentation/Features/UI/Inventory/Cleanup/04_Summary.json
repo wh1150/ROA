@@ -1,0 +1,73 @@
+{
+  "branch": "develop",
+  "commit": "649007e8a",
+  "updated": "2026-11-11 KST",
+  "uncommitted": true,
+  "summary": {
+    "deleted_assets": 19,
+    "renamed_widgets": 3,
+    "disconnected_bp_nodes": 159,
+    "legacy_function_graphs": 6,
+    "unused_bp_variables": 30,
+    "deleted_legacy_editor_scripts": 4
+  },
+  "renames": {
+    "WBP_InventoryScreen_Refac": "WBP_InventoryScreen",
+    "WBP_InventoryPlayerWidget_Refac": "WBP_InventoryPlayerWidget",
+    "WBP_InventoryPlayerSocketWidget_refac": "WBP_InventoryPlayerSocketWidget"
+  },
+  "verification": "Saved/InventoryCleanupFileVerification.json",
+  "backup": "Saved/Backups/InventoryCleanup-20261111",
+  "build": false,
+  "pie": false,
+  "editor_state": "Exited during MaterialEditingLibrary.delete_material_expression; existing material bytes unchanged",
+  "deleted_assets": [
+    "/Game/Ter/UI/FrontEnd/Inventory/Old/WBP_InventoryScreen",
+    "/Game/Ter/UI/FrontEnd/Inventory/SocketCollections/WBP_InventoryCollectionWidget",
+    "/Game/Ter/UI/FrontEnd/Inventory/SocketCollections/WBP_InventorySocketEntry",
+    "/Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryAdditionalModuleSlot",
+    "/Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryPlayerListWidget",
+    "/Game/Ter/UI/Style/Materials/M_Inventory_CRT",
+    "/Game/Ter/UI/Style/Materials/M_Inventory_DotsGradation",
+    "/Game/Ter/UI/Style/Materials/M_Inventory_GridBack",
+    "/Game/Ter/UI/Style/Materials/M_Inventory_GridFront",
+    "/Game/Ter/UI/FrontEnd/Inventory/Old/WBP_InventoryPlayerSocketWidget",
+    "/Game/Ter/UI/FrontEnd/Inventory/Old/WBP_InventoryPlayerWidget",
+    "/Game/Ter/UI/FrontEnd/Inventory/SocketCollections/TEST/DA_TEST_InventorySocketCollections",
+    "/Game/Ter/UI/FrontEnd/Inventory/SocketCollections/WBP_InventorySocketIconEntry",
+    "/Game/Ter/UI/FrontEnd/Inventory/Suget/WBP_InventorySugetBotWidget",
+    "/Game/Ter/UI/Style/Materials/Functions/MF_InventoryCRTSweep",
+    "/Game/Ter/UI/Style/Materials/Functions/MF_InventoryGridBack",
+    "/Game/Ter/UI/Style/Materials/Functions/MF_InventorySquareUV",
+    "/Game/Ter/UI/FrontEnd/Inventory/Old/WBP_InventoryTabWidget",
+    "/Game/Ter/UI/Style/Materials/Instances/Inventory/MI_Inventory_Icon_Katana"
+  ],
+  "asset_renames": {
+    "/Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryScreen_Refac": "/Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryScreen",
+    "/Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryPlayerWidget_Refac": "/Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryPlayerWidget",
+    "/Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryPlayerSocketWidget_refac": "/Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryPlayerSocketWidget"
+  },
+  "graph_changes": [
+    {
+      "blueprint": "WBP_InventoryScreen_Refac",
+      "removed_nodes": 11,
+      "removed_variables": 10
+    },
+    {
+      "blueprint": "WBP_InventoryPlayerWidget_Refac",
+      "removed_nodes": 148,
+      "removed_variables": 10
+    },
+    {
+      "blueprint": "WBP_InventoryModuleLink",
+      "removed_nodes": 0,
+      "removed_variables": 10
+    }
+  ],
+  "explicit_outline_material": "/Game/Ter/UI/Style/Materials/Instances/Inventory/MI_Inventory_BodyOutline",
+  "retired_source_files": [
+    "Source/TerGame/Public/UI/FrontEnd/TerInventorySocketData.h",
+    "Source/TerGame/Private/UI/FrontEnd/TerInventoryPlayerBodyLeaders.cpp"
+  ],
+  "new_outline_source": "Source/TerGame/Private/UI/FrontEnd/TerInventoryPlayerOutline.cpp"
+}

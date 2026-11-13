@@ -70,6 +70,8 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
 
 private:
+	UFUNCTION()
+	void HandleKeyHintConfirm();
 	enum class EPendingAction : uint8 { None, ReturnToTitle, Quit };
 
 	void OpenSlotPopup(bool bSaveMode);

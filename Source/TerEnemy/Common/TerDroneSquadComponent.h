@@ -116,6 +116,8 @@ protected:
 	float MinStrafeStartDistance = 700.0f;
 
 private:
+	friend class FTerDroneCarrierAvoidanceTest;
+	bool HasClearCarrierLine(const ATerStrafeDrone* Drone, const FVector& TargetPoint) const;
 	friend class FTerDroneSquadTest;
 	ATerStrafeDrone* AcquireDrone();
 	USceneComponent* FindOwnerComponent(FName Name) const;

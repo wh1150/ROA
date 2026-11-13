@@ -11,8 +11,11 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Message/TerEnemyDeathMessage.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
-#include "Ability/TerGA_RifleWalkerAttack.h"
-#include "Character/TerRifleWalkerCharacter.h"
+#include "Ability/TerGA_AssaultRifleWalkerAttack.h"
+#include "Character/TerAssaultRifleWalkerCharacter.h"
+#include "Ability/TerGA_SniperWalkerAttack.h"
+#include "Character/TerMeleeWalkerCharacter.h"
+#include "Character/TerSniperRifleWalkerCharacter.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 
 UTerEnemyCombatComponent::UTerEnemyCombatComponent()
@@ -182,10 +185,15 @@ UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatR
 {
 	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!IsValid(Enemy)) return nullptr;
+	
 	// 사망 몽타주 덮어쓰기(장갑 VFX 프로필 등)는 칼을 뽑은 자세용이므로, 칼을 뽑지 않은 상태에서는 칼집 자세 목록을 쓴다.
-	if (Result.Reaction == ETerCombatReaction::Death && !Enemy->IsWeaponSheathed())
-		if (const auto* Override = ReactionMontageOverrides.Find(Result.Reaction)) return Override->Get();
-	if (Enemy->bDrawn) return Super::ResolveReactionMontage(Result, AttackDirection);
+	if (const ATerMeleeWalkerCharacter* MeleeEnemy = Cast<ATerMeleeWalkerCharacter>(GetOwner()))
+	{
+		if (Result.Reaction == ETerCombatReaction::Death && !MeleeEnemy->IsWeaponSheathed())
+			if (const auto* Override = ReactionMontageOverrides.Find(Result.Reaction)) return Override->Get();
+		if (MeleeEnemy->bDrawn) return Super::ResolveReactionMontage(Result, AttackDirection);
+	}
+	
 	if (Result.Reaction == ETerCombatReaction::PoiseBroken)
 	{
 		return ResolveStageReactionMontage(DrawnFalseReactionStageMontages, Result.ReactionStage, AttackDirection);
@@ -198,28 +206,49 @@ void UTerEnemyCombatComponent::AppendReactionPreservedAbilityTags(const FTerComb
 {
 	Super::AppendReactionPreservedAbilityTags(Result, PreservedAbilities);
 
-	const ATerRifleWalkerCharacter* Enemy = Cast<ATerRifleWalkerCharacter>(GetOwner());
+	const ATerAssaultRifleWalkerCharacter* Enemy = Cast<ATerAssaultRifleWalkerCharacter>(GetOwner());
 	if (IsValid(Enemy) && Enemy->ShouldPreserveAttackForReaction(Result))
 	{
-		PreservedAbilities.AddTag(TerEnemyNativeGameplayTags::Ability_RifleWalkerAttack);
+		PreservedAbilities.AddTag(TerEnemyNativeGameplayTags::Ability_AssaultRifleWalkerAttack);
+	}
+
+	const ATerSniperRifleWalkerCharacter* Sniper = Cast<ATerSniperRifleWalkerCharacter>(GetOwner());
+	if (IsValid(Sniper) && Sniper->ShouldPreserveAttackForReaction(Result))
+	{
+		PreservedAbilities.AddTag(TerEnemyNativeGameplayTags::Ability_SniperWalkerAttack);
 	}
 }
 
 bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionResult& Result, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
 {
-	ATerRifleWalkerCharacter* Enemy = Cast<ATerRifleWalkerCharacter>(GetOwner());
+	ATerAssaultRifleWalkerCharacter* Enemy = Cast<ATerAssaultRifleWalkerCharacter>(GetOwner());
 	if (IsValid(Enemy) && Enemy->ShouldPreserveAttackForReaction(Result))
 	{
-		Enemy->GetActiveRifleAttackGA()->PauseForLightReaction();
+		Enemy->GetActiveAssaultRifleAttackGA()->PauseForLightReaction();
+	}
+
+	ATerSniperRifleWalkerCharacter* Sniper = Cast<ATerSniperRifleWalkerCharacter>(GetOwner());
+	if (IsValid(Sniper) && Sniper->ShouldPreserveAttackForReaction(Result))
+	{
+		Sniper->GetActiveSniperAttackGA()->PauseForLightReaction();
 	}
 
 	// 장갑 파괴 반응처럼 피격 데이터가 지정한 1회용 몽타주는 칼을 뽑은 자세용이므로,
 	// 칼을 뽑지 않은 상태에서는 무시하고 ResolveReactionMontage 의 칼집 자세 목록을 쓴다.
-	const ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(GetOwner());
+	const ATerMeleeWalkerCharacter* Walker = Cast<ATerMeleeWalkerCharacter>(GetOwner());
 	if (OneShotMontages && IsValid(Walker) && Walker->IsWeaponSheathed())
 	{
 		OneShotMontages = nullptr;
 	}
 
 	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
+}
+
+// Dodge 시 피격당해도 애니메이션 취소와 피격 리액션을 취하지 안하고 Dodge를 지속하기 위한 오버라이드.
+FTerCombatReactionResult UTerEnemyCombatComponent::ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const
+{
+	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
+	if (IsValid(Enemy) && Enemy->bIsDodging) return {};
+
+	return Super::ResolveHitReaction(CombatHitData, Resolution);
 }

@@ -55,7 +55,9 @@ public class TerEditor : ModuleRules
 			"LevelSequence",
 			"UMG",
 			"UMGEditor",
-			"PhysicsUtilities"
+			"PhysicsUtilities",
+			"AnimGraph",
+			"AnimGraphRuntime"
 		});
 	}
 }

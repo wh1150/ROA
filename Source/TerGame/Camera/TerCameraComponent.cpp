@@ -467,6 +467,18 @@ void UTerCameraComponent::UpdateZoom(float DeltaTime)
 		: TargetMultiplier;
 }
 
+void UTerCameraComponent::ResetAfterTeleport()
+{
+	LastRotationController.Reset();
+	ExternalControlRotationDelta = FRotator::ZeroRotator;
+	// Teleport overlaps may have selected a different mode; reset the destination stack, not the previous one.
+	UpdateCameraModes();
+	if (CameraModeStack)
+	{
+		CameraModeStack->ResetAfterTeleport();
+	}
+}
+
 void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)
 {
 	check(CameraModeStack);
@@ -641,5 +653,15 @@ void UTerCameraComponent::DrawDebug(UCanvas* Canvas) const
 	if (Manager)
 	{
 		Manager->DrawScreenEffectDebug(Canvas);
+	}
+}
+
+void UTerCameraComponent::ApplySpatialTransition(const FTransform& Transform)
+{
+	LastWrittenControlRotation.Yaw = FRotator::NormalizeAxis(
+		LastWrittenControlRotation.Yaw + Transform.Rotator().Yaw);
+	if (CameraModeStack)
+	{
+		CameraModeStack->ApplySpatialTransition(Transform);
 	}
 }
