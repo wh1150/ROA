@@ -42,6 +42,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Attack Trace")
 	bool bShowAttackTrace = true;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Guard", meta=(ToolTip="RifleShot을 가드하면 타이밍과 관계없이 퍼펙트 가드로 처리합니다. 끄면 일반 퍼펙트 가드 타이밍 판정을 사용합니다."))
+	bool bAlwaysPerfectGuardRangedAttacks = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode != ETerPlayerDebugMode::Off", EditConditionHides))
 	FVector TextOffset = FVector(0.0, 0.0, 120.0);
 
