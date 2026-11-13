@@ -1,6 +1,6 @@
 # 플레이어 잔상 시스템 사용 안내
 
-기준일: 2026-11-10
+기준일: 2026-11-14
 
 플레이어의 현재 포즈를 복사해 잔상을 남긴다. 잔상은 두 종류다.
 
@@ -26,8 +26,10 @@
 | Niagara 잔상 (본체) | `/Game/Ter/Player/VFX/AfterImage/NiagaraTest/SurfaceSampling/NS_PoseParticles_BakedBody` |
 | Niagara 잔상 (추가 부위 / 무기) | `/Game/Ter/Player/VFX/AfterImage/NiagaraTest/NS_PoseParticles_AdditionalSkeletal`, `NS_PoseParticles_WeaponStatic` |
 | Niagara 파티클 머티리얼 | `/Game/Ter/Player/VFX/AfterImage/NiagaraTest/Materials/M_AfterImage_Particle` |
-| 본체 표면 샘플 데이터 | `/Game/Ter/Player/VFX/AfterImage/NiagaraTest/SurfaceSampling/DA_SKComplete_SurfaceSamples` |
-| 컴포넌트 설정 | `/Game/Ter/Player/BP_PlayerCharacter_SchoolGirl` → `AfterimageComponent` |
+| 본체 표면 샘플 데이터 | `/Game/Ter/Player/VFX/AfterImage/NiagaraTest/SurfaceSampling/DA_SKComplete_SurfaceSamples` (SchoolGirl), `DA_SK_Ellie_SurfaceSamples` (Ellie) |
+| 컴포넌트 설정 | `/Game/Ter/Player/BP_PlayerCharacter_SchoolGirl`, `/Game/Ter/Ellie/BP_PlayerCharacter_Ellie` → `AfterimageComponent` |
+
+캐릭터 모델을 새로 적용할 때 해야 할 작업은 10장에 정리했다.
 
 ## 3. 컴포넌트 설정
 
@@ -140,3 +142,42 @@
 - PIE에서 플레이어 디버그 컴포넌트(`BPC_PlayerDebug`, `UTerPlayerDebugComponent`) → `Debug|Afterimage` → `Always On`을 켠다. `Preset`에 프리셋을 넣으면 그 설정으로, 비우면 기본값(Mesh, 0.05초, 0.3초)으로 계속 생성한다. 노티파이·저스트 회피 잔상이 나오는 동안은 그쪽이 우선한다.
 - 콘솔에서 `slomo 0.1`로 느리게 보면 개수, 끊김, 남은 잔상을 확인하기 쉽다.
 - 몽타주에서 노티파이 구간을 재생하면 애니메이션 에디터에서도 확인된다.
+
+## 10. 새 캐릭터 모델 적용 체크리스트
+
+잔상은 캐릭터 메시마다 설정이 따로 필요하다. 특히 **표면 샘플 데이터는 메시 하나에만 맞으므로 다른 캐릭터의 것을 공유하거나 Source Mesh만 바꿔 쓰면 안 된다.** 공유 에셋의 Source Mesh를 바꾸면 원래 캐릭터의 Niagara 잔상과 Dissolve가 같이 깨진다.
+
+### 컴포넌트 기본 설정
+
+- [ ] `Afterimage Mesh`: 새 캐릭터의 본체 스켈레탈 메시로 바꾼다. 보이는 몸 컴포넌트(`PresentationMesh` 태그)와 같은 메시여야 한다.
+- [ ] `Additional Skeletal Meshes`: 본체에 없는 부위(분리된 머리카락 등) 컴포넌트를 다시 고른다. 예: Ellie는 `EllieHair`.
+- [ ] 머리카락·옷에 클로스가 있으면 잔상 머티리얼의 `Used with Clothing`이 켜져 있는지 확인한다(6장).
+
+### 표면 샘플 데이터 (Niagara 잔상·Dissolve Niagara에 필요)
+
+1. **샘플링 영역 만들기 (선택)**: 새 메시를 열고 Asset Details → `Sampling` → `Regions`에 항목을 추가한다.
+   - `Name`: 예) `AfterimageSurface`. 메시마다 따로 정의되므로 다른 메시와 같은 이름을 써도 된다.
+   - `LOD Index`: 0 (데이터 에셋의 `LOD Index`와 같게)
+   - `Support Uniformly Distributed Sampling`: 켬
+   - `Material Filters`: 포함할 **머티리얼 슬롯 이름**(머티리얼 에셋 이름이 아님). 눈·속눈썹·치아·작은 장신구처럼 파티클이 몰려 점으로 보이는 슬롯은 뺀다.
+   - 영역을 만들면 메시 에셋에 영역 빌드 데이터가 저장되어 파일이 커진다(Ellie는 약 10MB 증가).
+   - 영역을 쓰지 않으면 이 단계는 건너뛰고 아래 `Sampling Region`을 비운다(전체 표면 샘플링).
+2. **데이터 에셋 만들기**: `UTerAfterimageSamplingData` 에셋을 새로 만들고(기존 에셋을 복제해도 된다) 아래를 설정한다.
+   - `Source Mesh`: 새 메시
+   - `LOD Index`: 0
+   - `Minimum Distance`: 샘플 간격(cm). 기본 1.5. 키우면 파티클 수가 줄어든다.
+   - `Sampling Region`: 1에서 만든 영역 이름, 또는 비움(None). **메시에 없는 이름을 넣으면 베이크가 실패한다.**
+3. **Bake**: 데이터 에셋의 `Bake` 버튼을 누르고 저장한다.
+   - `Bake Status`가 `Baked N samples ...`인지 확인한다. 실패하면 텍스처와 개수가 이전 값(복제 원본) 그대로 남는다.
+   - 메시 형태나 영역을 바꾸면 다시 베이크한다.
+4. **연결**: 캐릭터 BP → `AfterimageComponent` → `Body Sampling Data`에 이 에셋을 넣고 저장한다.
+   - `Source Mesh`, 베이크한 메시, `Afterimage Mesh`, LOD, 간격, 영역이 모두 같아야 사용된다. 하나라도 다르면 경고 없이 샘플 없이 생성되어 Niagara 잔상·Dissolve 파티클이 보이지 않는다.
+
+### 프리셋
+
+- [ ] 캐릭터 `Default Preset`과 이동 프로필의 대쉬 `Preset`을 확인한다. **Dissolve Niagara는 `Type`이 `Mesh`일 때만 나온다.**
+
+### 확인
+
+- [ ] 9장의 `Always On`으로 Mesh·Niagara 잔상과 Dissolve 파티클이 몸 표면에서 고르게 나오는지 본다.
+- [ ] 머리카락·옷 잔상이 회색(기본 머티리얼)으로 보이지 않는지 본다.
