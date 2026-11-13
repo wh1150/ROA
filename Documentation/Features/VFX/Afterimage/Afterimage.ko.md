@@ -51,6 +51,7 @@
 
 - `PlayAfterimages(Duration, SpawnInterval, Lifetime, bUseRealTime, Type)`: 정해진 시간 동안 재생.
 - `PlayAfterimagesWithSettings(Duration, bUseRealTime, Settings)`: 프리셋 설정 전체로 재생. 저스트 회피가 이것을 쓴다(실시간 모드). 설정은 이동 프로필(`UTerCharacterMovementProfile`)의 `Dash|Afterimage`이다.
+- `CaptureCurrentAfterimage(Requester, Settings)`: 현재 평가된 포즈와 보이는 Action 무기를 한 번 캡처한다. 퍼가 모션 교체 직전에 사용하며 수명은 실제 시간 기준이다. 풀이 가득 차면 false를 반환하고 기존 요청과 잔상은 유지한다.
 - `StopAfterimages()`: 위 요청만 멈춘다. 이미 생긴 잔상은 수명대로 사라진다.
 - `BeginAfterimageWindow` / `EndAfterimageWindow`: 요청자별 구간. 노티파이가 내부적으로 쓴다.
 - `RefreshAfterimageSources()`: 재생 도중 추가 부위 컴포넌트 자체를 교체했을 때 호출한다.
@@ -128,6 +129,8 @@
   - 비동기 로드 전에 장착된 무기는 첫 뽑기 때 준비된다.
 
 ## 8. 다른 연출과의 관계
+
+- C++ 단발 캡처 API `CaptureCurrentAfterimage`와 `CaptureMontageAfterimage`는 선택적인 월드 좌표 `WorldOffset`을 받는다. 몸·추가 부위·무기 및 페이드·소멸 기준점에 함께 적용하며 기본값은 0이다. 가드는 DA_Guard의 로컬 원 중심 Offset과 수평 반경으로 이 값을 계산한다.
 
 - **저스트 회피 월드 스캔**: 잔상은 캡처 시점의 원본 메시 Custom Depth/Stencil 설정을 복사한다. 그래서 플레이어와 같이 월드 스캔 색에서 자동으로 제외된다.
 - **`M_PP_JustDodge`**: 이 머티리얼의 화면 전체 채도 감소는 잔상에도 적용된다. 제외하려면 머티리얼에 스텐실 마스크가 필요하다.
