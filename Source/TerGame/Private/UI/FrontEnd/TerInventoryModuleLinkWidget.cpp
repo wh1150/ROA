@@ -28,14 +28,22 @@ void UTerInventoryModuleLinkWidget::NativeConstruct()
         bHomeTransformCaptured = true;
     }
     PhaseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandlePhaseClicked);
+    PhaseButton->OnHovered.AddUniqueDynamic(this, &ThisClass::HandlePhaseHovered);
+    PhaseButton->OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandlePhaseUnhovered);
+    bIconHovered = false;
+    OnSelectionChanged(bSelected || bNavigationHighlighted);
     ReplayReveal();
 }
 
 void UTerInventoryModuleLinkWidget::NativeDestruct()
 {
     PhaseButton->OnClicked.RemoveDynamic(this, &ThisClass::HandlePhaseClicked);
+    PhaseButton->OnHovered.RemoveDynamic(this, &ThisClass::HandlePhaseHovered);
+    PhaseButton->OnUnhovered.RemoveDynamic(this, &ThisClass::HandlePhaseUnhovered);
     LeaderTarget.Reset();
     bHasProjectedTarget = false;
+    bIconHovered = false;
+    bNavigationHighlighted = false;
     Super::NativeDestruct();
 }
 
@@ -46,12 +54,27 @@ void UTerInventoryModuleLinkWidget::HandlePhaseClicked()
         return;
     }
     OnPhaseRequested.Broadcast(Phase);
+    OnLinkClicked.Broadcast(this);
 }
 
 void UTerInventoryModuleLinkWidget::SetLeaderTarget(USceneComponent* Component)
 {
     bResolveOwnerTarget = false;
     LeaderTarget = Component;
+}
+
+void UTerInventoryModuleLinkWidget::HandlePhaseHovered()
+{
+    bIconHovered = true;
+    OnSelectionChanged(true);
+    OnLinkHovered.Broadcast(this, true);
+}
+
+void UTerInventoryModuleLinkWidget::HandlePhaseUnhovered()
+{
+    bIconHovered = false;
+    OnSelectionChanged(bSelected || bNavigationHighlighted);
+    OnLinkHovered.Broadcast(this, false);
 }
 
 void UTerInventoryModuleLinkWidget::SetSelected(bool bInSelected)
@@ -61,9 +84,14 @@ void UTerInventoryModuleLinkWidget::SetSelected(bool bInSelected)
         return;
     }
     bSelected = bInSelected;
+    if (bSelected)
+    {
+        bIconHovered = false;
+    }
     // 도킹된 링크는 표시를 유지하되 전신샷용 포커스 탐색에서는 제외한다.
-    PhaseButton->SetVisibility(bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Visible);
-    OnSelectionChanged(bSelected);
+    PhaseButton->SetVisibility(bSelected && Phase != ETerInventoryModulePhase::Weapon
+        ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Visible);
+    OnSelectionChanged(bSelected || bIconHovered || bNavigationHighlighted);
     if (const TSharedPtr<SWidget> Cached = GetCachedWidget())
     {
         Cached->Invalidate(EInvalidateWidgetReason::Paint);
@@ -73,6 +101,15 @@ void UTerInventoryModuleLinkWidget::SetSelected(bool bInSelected)
 UWidget* UTerInventoryModuleLinkWidget::GetNavigationFocusTarget() const
 {
     return PhaseButton;
+}
+
+void UTerInventoryModuleLinkWidget::SetNavigationHighlighted(bool bHighlighted)
+{
+    if (bNavigationHighlighted != bHighlighted)
+    {
+        bNavigationHighlighted = bHighlighted;
+        OnSelectionChanged(bSelected || bIconHovered || bNavigationHighlighted);
+    }
 }
 
 void UTerInventoryModuleLinkWidget::ReplayReveal(bool bBlinkOnly)
@@ -115,13 +152,27 @@ FWidgetTransform UTerInventoryModuleLinkWidget::GetDockRenderTransform(
         return Result;
     }
     const FGeometry ParentGeometry = GetParent()->GetCachedGeometry();
+    const FGeometry& LinkGeometry = GetCachedGeometry();
+    const FGeometry& DockGeometry = Destination->GetCachedGeometry();
+    if (DockGeometry.GetLocalSize().IsNearlyZero() || LinkGeometry.GetLocalSize().IsNearlyZero())
+    {
+        return GetRenderTransform();
+    }
+    const auto LinkToParent = Concatenate(LinkGeometry.GetAccumulatedLayoutTransform(),
+        Inverse(ParentGeometry.GetAccumulatedLayoutTransform()));
+    const FVector2f Pivot = FVector2f(GetRenderTransformPivot()) * FVector2f(LinkGeometry.GetLocalSize());
     const FVector2D Goal = ParentGeometry.AbsoluteToLocal(
-        Destination->GetCachedGeometry().LocalToAbsolute(FVector2D::ZeroVector));
-    const FVector2D Current = ParentGeometry.AbsoluteToLocal(
-        GetCachedGeometry().LocalToAbsolute(FVector2D::ZeroVector));
-    const FVector2D GoalTranslation = Goal - Current + GetRenderTransform().Translation;
-    Result.Translation = FMath::Lerp(HomeRenderTransform.Translation, GoalTranslation, Frame.Progress);
+        DockGeometry.LocalToAbsolute(Frame.DestinationOffset));
+    const FVector2D HomeOrigin(TransformPoint(LinkToParent,
+        Pivot + TransformPoint(HomeRenderTransform.ToSlateRenderTransform(), -Pivot)));
+
+    // --- 이전 프레임 렌더 위치 대신 레이아웃 원점과 현재 스케일의 피벗을 사용한다.
     Result.Scale = HomeRenderTransform.Scale * Frame.ScaleMultiplier;
+    Result.Translation = FVector2D::ZeroVector;
+    const FVector2D ScaledOrigin(TransformPoint(LinkToParent,
+        Pivot + TransformPoint(Result.ToSlateRenderTransform(), -Pivot)));
+    Result.Translation = (FMath::Lerp(HomeOrigin, Goal, Frame.Progress) - ScaledOrigin)
+        / LinkToParent.GetScale();
     return Result;
 }
 
@@ -190,7 +241,7 @@ USceneComponent* UTerInventoryModuleLinkWidget::ResolveTarget() const
     {
         return nullptr;
     }
-    if (Phase == ETerInventoryModulePhase::Weapon)
+    if (Phase == ETerInventoryModulePhase::Weapon || Phase == ETerInventoryModulePhase::Burst)
     {
         const UTerWeaponPresentationComponent* Weapon = Character->GetWeaponPresentationComponent();
         return Weapon ? Weapon->GetPresentedMesh(WeaponSlot) : nullptr;

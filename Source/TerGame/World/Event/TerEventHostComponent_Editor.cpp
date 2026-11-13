@@ -11,6 +11,8 @@
 #include "World/Event/TerEventCinematicPayload.h"
 #include "World/Event/TerEventCinematicReceiverComponent.h"
 #include "World/Event/TerEventReceiverComponent.h"
+#include "World/Event/TerEventTransitionDefinition.h"
+#include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "UObject/UnrealType.h"
@@ -38,7 +40,7 @@ namespace TerEventHostComponent_EditorPrivate
 	/** Resident compiled data only; validation must never introduce a blocking asset load. */
 	void GatherScriptRoles(
 		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
-		FDataValidationContext* Validation = nullptr)
+		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr)
 	{
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
@@ -60,6 +62,11 @@ namespace TerEventHostComponent_EditorPrivate
 
 			for (const FTerDialogueNodeData& Node : LoadedScript->Nodes)
 			{
+				if (bNeedsTransition && Node.Type == ETerDialogueNodeType::Action
+					&& (Node.ActionTag == TerEventTags::Action_TransitionArea || Node.ActionTag == TerEventTags::Action_MovePlayer))
+				{
+					*bNeedsTransition = true;
+				}
 				if (Validation && Node.Type == ETerDialogueNodeType::Action
 					&& Node.ActionTag == TerEventTags::Action_PlayCinematic)
 				{
@@ -85,6 +92,13 @@ namespace TerEventHostComponent_EditorPrivate
 						if (!Cinematic->OriginRole.Key.IsNone())
 						{
 							OutKeys.Add(Cinematic->OriginRole.Key);
+						}
+					}
+					else if (const FTerEventTransitionPayload* Transition = Node.ActionPayload.GetPtr<FTerEventTransitionPayload>())
+					{
+						if (!Transition->MoveTargetRole.Key.IsNone())
+						{
+							OutKeys.Add(Transition->MoveTargetRole.Key);
 						}
 					}
 					else
@@ -124,6 +138,11 @@ namespace TerEventHostComponent_EditorPrivate
 			Context.AddError(FText::FromString(FString::Printf(
 				TEXT("Actor '%s' needs exactly one Cinematic Receiver component for its event host (found %d)."),
 				*Owner->GetName(), CinematicReceivers.Num())));
+		}
+		const TInlineComponentArray<UTerEventTransitionReceiverComponent*> TransitionReceivers(Owner);
+		if (TransitionReceivers.Num() > 1)
+		{
+			Context.AddError(FText::FromString(TEXT("An event host may have only one Transition Receiver.")));
 		}
 
 		if (bRecordCompletion)
@@ -181,7 +200,13 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 
 	TSet<FName> UsedRoles;
 	TSet<FSoftObjectPath> MissingScripts;
-	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context);
+	bool bNeedsTransition = false;
+	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context, &bNeedsTransition);
+	if (bNeedsTransition && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTransitionReceiverComponent>())
+	{
+		Context.AddError(FText::FromString(TEXT("This Script uses TransitionArea/MovePlayer; add a Transition Receiver to its host actor.")));
+		Result = EDataValidationResult::Invalid;
+	}
 	if (!bPlacedInstance)
 	{
 		// RoleBindings is EditInstanceOnly, so role checks only make sense on placed level instances.

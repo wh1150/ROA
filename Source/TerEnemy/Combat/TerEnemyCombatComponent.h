@@ -24,6 +24,7 @@ protected:
 	virtual UAnimMontage* ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const override;
 	virtual void AppendReactionPreservedAbilityTags(const FTerCombatReactionResult& Result, FGameplayTagContainer& PreservedAbilities) const override;
 	virtual bool PlayReactionAnimation(const FTerCombatReactionResult& Result, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
+	virtual FTerCombatReactionResult ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const override;
 	
 private:
 	void ApplyKnockback(const FVector& AttackDirection);

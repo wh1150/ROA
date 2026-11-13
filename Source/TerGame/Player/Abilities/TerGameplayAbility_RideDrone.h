@@ -14,7 +14,7 @@ class UAnimMontage;
  * 플레이어 ASC에 임시로 부여되어 한 번 실행되고 끝나면 제거된다.
  * 종료 경로는 하나다: 탑승물이 OnRideEnded를 방송하거나, 이쪽이 취소되면 EndRide(Interrupted)로 탑승물에 알린다.
  */
-UCLASS()
+UCLASS(Blueprintable)
 class TERGAME_API UTerGameplayAbility_RideDrone : public UTerGameplayAbility
 {
 	GENERATED_BODY()
@@ -103,11 +103,12 @@ protected:
 	float ThrowAimRange = 8000.0f;
 
 private:
+	friend class FTerDroneThrowAimTest;
 	void BeginThrow();
 	void ReleaseThrow();
-	/** 카메라 중앙이 가리키는 지점(드론·탑승자 제외 트레이스). */
+	/** 표시된 레이저 끝점. 아직 레이저가 없으면 카메라 트레이스를 사용한다. */
 	FVector ComputeAimPoint() const;
-	/** 드론에서 AimPoint로 향하는 방향(너무 가까우면 카메라 시선 방향). */
+	/** 발사 순간의 드론 위치에서 저장한 AimPoint로 향하는 방향. */
 	FVector DirectionToAimPoint(const FVector& AimPoint) const;
 	/** 몽타주에 Air/Kick 섹션이 있으면 드론에서 떨어져 뒤로 뛰어올랐다가 Kick 지점으로 내려오는 경로를 시작한다. */
 	bool BeginKickJump(const UAnimMontage& Montage, float Rate);
@@ -160,7 +161,7 @@ private:
 	FTimerHandle MountTimer;
 	FTimerHandle ThrowTimer;
 	FTimerHandle KickTimer;
-	/** 좌클릭한 순간 카메라가 가리킨 지점. 차기가 끝날 때까지 카메라가 여기를 보고, 드론도 여기로 날린다. */
+	/** 좌클릭한 순간 레이저가 가리킨 월드 지점. 카메라와 드론 발사의 공통 목표다. */
 	FVector ThrowAimPoint = FVector::ZeroVector;
 	FVector KickStartLocation = FVector::ZeroVector;
 	FVector KickLocation = FVector::ZeroVector;

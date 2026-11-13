@@ -47,6 +47,8 @@ protected:
 	virtual void HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result);
 	virtual void ClearCombatDelegates();
 	void BroadcastPlayerLost();
+	/** 이동 없이 전투 타깃과 타깃 관련 구독만 해제한다. */
+	void ClearCombatTarget();
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UAIPerceptionComponent> AIPerception;

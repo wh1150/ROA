@@ -172,6 +172,7 @@ public:
 	}
 	void SetTransitionInputBlocked(bool bBlocked);
 	void PrepareForPlayerTransition();
+	bool HasCinematicOwner() const;
 
 	/** One local cinematic owns camera/input at a time, including its asynchronous load and return. */
 	bool TryAcquireCinematic(UObject* CinematicRequester, FGuid SessionId, FGuid RequestId,
@@ -179,6 +180,7 @@ public:
 	bool OwnsCinematic(const UObject* CinematicRequester, FGuid RequestId) const;
 	void SetCinematicInputActive(const UObject* CinematicRequester, FGuid RequestId, bool bActive);
 	void ReleaseCinematic(const UObject* CinematicRequester, FGuid RequestId);
+	void NotifyCinematicReadinessChanged(const UObject* Requester, FGuid RequestId);
 	void HandleCinematicKey(FKey Key, EInputEvent Event);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Cinematic")

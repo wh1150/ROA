@@ -9,6 +9,7 @@
 
 class UAbilitySystemComponent;
 class UTerAnimNotifyState_CanDash;
+struct FHitResult;
 
 UENUM(BlueprintType)
 enum class ETerComboState : uint8
@@ -64,7 +65,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	virtual void ResetCombo();
 
-	void BeginAttack(ETerAttackInput AttackInput);
+	void BeginAttack(ETerAttackInput AttackInput, bool bAirAttack = false);
+	void EndAirCombo();
 	virtual FGameplayAbilitySpecHandle FinishAttack(bool bWasCancelled);
 	void QueueAttack(FGameplayAbilitySpecHandle AbilityHandle);
 	void OpenInputBuffer();
@@ -85,14 +87,19 @@ public:
 	FSimpleMulticastDelegate OnMovementRequested;
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnComboGraceExpired();
 	bool IsComboGraceActive() const;
 	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
+	bool bCurrentAttackAirborne = false;
 
 private:
+	UFUNCTION()
+	void OnLanded(const FHitResult& Hit);
+
 	UPROPERTY(VisibleInstanceOnly, Category="Combat|Combo")
 	FGameplayTag ActionState;
 
@@ -101,6 +108,7 @@ private:
 
 	void UpdateDashWindow();
 	FTimerHandle ComboGraceTimer;
+	int32 NextAirAttackIndex = 0;
 	
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;

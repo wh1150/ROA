@@ -20,6 +20,7 @@
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Spawn/TerEnemySpawner.h"
+#include "World/Streaming/TerWorldStreamingSubsystem.h"
 
 namespace TerEventCinematicReceiverComponentPrivate
 {
@@ -64,6 +65,7 @@ UTerEventCinematicReceiverComponent::UTerEventCinematicReceiverComponent()
 void UTerEventCinematicReceiverComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	bShuttingDown = false;
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!IsValid(Owner) || !Owner->HasAuthority() || !World
@@ -128,6 +130,14 @@ void UTerEventCinematicReceiverComponent::ShutdownReceiver()
 	ActionListener.Unregister();
 	SkipListener.Unregister();
 	Cleanup();
+	if (UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>())
+	{
+		for (FGuid Flow : PreloadFlows)
+		{
+			Streaming->ReleaseFlow(this, Flow);
+		}
+	}
+	PreloadFlows.Reset();
 	Host = nullptr;
 }
 
@@ -159,7 +169,9 @@ void UTerEventCinematicReceiverComponent::HandleAction(FGameplayTag Channel, con
 		RejectAction(RequestCopy, FText::FromString(TEXT("PlayCinematic requires a v1 payload, sequence, finite non-negative return fade and Wait policy.")));
 		return;
 	}
-	if (bHasRequest)
+	if (bHasRequest || GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->IsTransitionHeld()
+		|| GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->IsRestoring()
+		|| (!Payload->LoadingTargets.IsNull() && GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->HasRestorationFailed()))
 	{
 		RejectAction(RequestCopy, FText::FromString(TEXT("A cinematic is already active on this host.")));
 		return;
@@ -197,6 +209,15 @@ void UTerEventCinematicReceiverComponent::HandleAction(FGameplayTag Channel, con
 	Player->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
 	Host->EnsureCinematicSkipTimeout(Payload->ReturnFadeDuration);
 	const FGuid RequestId = RequestCopy.RequestId;
+	bLoadingReady = Payload->LoadingTargets.IsNull();
+	bLoadingFailed = false;
+	bSequenceFinished = false;
+	LoadingError = FText();
+	StartLoadingGate(RequestId);
+	if (!bHasRequest || ActiveRequest.RequestId != RequestId)
+	{
+		return;
+	}
 	SequenceLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		Payload->Sequence.ToSoftObjectPath(), FStreamableDelegate::CreateWeakLambda(this, [this, RequestId]()
 		{
@@ -301,9 +322,99 @@ void UTerEventCinematicReceiverComponent::PlayLoadedSequence(FGuid RequestId)
 	}
 }
 
+void UTerEventCinematicReceiverComponent::StartLoadingGate(FGuid RequestId)
+{
+	if (bLoadingReady)
+	{
+		return;
+	}
+	GetWorld()->GetTimerManager().SetTimer(LoadingTimer, FTimerDelegate::CreateWeakLambda(this, [this, RequestId]()
+	{
+		if (bHasRequest && ActiveRequest.RequestId == RequestId)
+		{
+			FailLoadingGate(FText::FromString(TEXT("Cinematic loading definition timed out.")));
+		}
+	}), 60.0f, false);
+	const FSoftObjectPath Path = ActiveRequest.Payload.Get<FTerEventCinematicPayload>().LoadingTargets.ToSoftObjectPath();
+	LoadingDefinitionLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,
+		FStreamableDelegate::CreateUObject(this, &ThisClass::LoadingDefinitionLoaded, RequestId));
+	if (!LoadingDefinitionLoad)
+	{
+		FailLoadingGate(FText::FromString(TEXT("Could not request cinematic loading definition.")));
+	}
+}
+
+void UTerEventCinematicReceiverComponent::LoadingDefinitionLoaded(FGuid RequestId)
+{
+	if (!bHasRequest || ActiveRequest.RequestId != RequestId || bLoadingReady)
+	{
+		return;
+	}
+	GetWorld()->GetTimerManager().ClearTimer(LoadingTimer);
+	UTerWorldStreamingDefinition* Definition = ActiveRequest.Payload.Get<FTerEventCinematicPayload>().LoadingTargets.Get();
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	if (!Definition || !Streaming)
+	{
+		FailLoadingGate(FText::FromString(TEXT("Cinematic loading definition failed to load.")));
+		return;
+	}
+	LoadingHandle = Streaming->OnRequestFinished.AddUObject(this, &ThisClass::HandleLoadingFinished);
+	PreloadId = Streaming->RequestPreload(this, ActiveRequest.SessionId, Definition);
+}
+
+void UTerEventCinematicReceiverComponent::HandleLoadingFinished(FGuid RequestId, ETerWorldStreamingStatus Status)
+{
+	if (!bHasRequest || RequestId != PreloadId || bLoadingReady)
+	{
+		return;
+	}
+	if (Status == ETerWorldStreamingStatus::Failed)
+	{
+		FText Error;
+		GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->GetRequestStatus(RequestId, Error);
+		FailLoadingGate(Error);
+	}
+	else if (Status == ETerWorldStreamingStatus::Ready)
+	{
+		bLoadingReady = true;
+		const FGuid Id = ActiveRequest.RequestId;
+		if (PlayerController.IsValid())
+		{
+			PlayerController->NotifyCinematicReadinessChanged(this, Id);
+		}
+		if (bHasRequest && ActiveRequest.RequestId == Id && bSequenceFinished)
+		{
+			TryFinishAfterSequence();
+		}
+	}
+}
+
+void UTerEventCinematicReceiverComponent::FailLoadingGate(FText Error)
+{
+	bLoadingFailed = true;
+	bLoadingReady = true;
+	LoadingError = Error;
+	GetWorld()->GetTimerManager().ClearTimer(LoadingTimer);
+	if (UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>())
+	{
+		Streaming->CancelRequest(PreloadId);
+	}
+	PreloadId.Invalidate();
+	UE_LOG(LogTer, Warning, TEXT("Cinematic loading gate failed: %s"), *Error.ToString());
+	const FGuid Id = ActiveRequest.RequestId;
+	if (PlayerController.IsValid())
+	{
+		PlayerController->NotifyCinematicReadinessChanged(this, Id);
+	}
+	if (bHasRequest && ActiveRequest.RequestId == Id && bSequenceFinished)
+	{
+		TryFinishAfterSequence();
+	}
+}
+
 bool UTerEventCinematicReceiverComponent::IsSkipLoadingReady() const
 {
-	return true;
+	return bLoadingReady;
 }
 
 bool UTerEventCinematicReceiverComponent::CanSkipActiveCinematic() const
@@ -387,8 +498,13 @@ void UTerEventCinematicReceiverComponent::TryFinishAfterSequence()
 	{
 		return;
 	}
+	bSequenceFinished = true;
+	if (!bLoadingReady)
+	{
+		return;
+	}
 	bReturning = true;
-	// R3 proceeds immediately; defer only restoration until Sequencer's final evaluation has unwound.
+	// Retain the final evaluation until loading is ready and Sequencer's callback has unwound.
 	const FGuid RequestId = ActiveRequest.RequestId;
 	ReturnTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, RequestId]()
 	{
@@ -447,8 +563,17 @@ void UTerEventCinematicReceiverComponent::FinishReturn()
 	Completion.SessionId = ActiveRequest.SessionId;
 	Completion.RequestId = ActiveRequest.RequestId;
 	Completion.SkipRequestId = SkipRequestId;
-	Completion.Status = SkipRequestId.IsValid() ? ETerDialogueActionStatus::Skipped : ETerDialogueActionStatus::Completed;
-	Cleanup();
+	Completion.Status = ETerDialogueActionStatus::Completed;
+	if (bLoadingFailed)
+	{
+		Completion.Status = ETerDialogueActionStatus::Failed;
+	}
+	else if (SkipRequestId.IsValid())
+	{
+		Completion.Status = ETerDialogueActionStatus::Skipped;
+	}
+	Completion.Error = LoadingError;
+	Cleanup(!bLoadingFailed);
 	if (UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>())
 	{
 		const bool bAccepted = Playback->CompleteReceiverActionWithResult(this, Completion);
@@ -520,7 +645,7 @@ void UTerEventCinematicReceiverComponent::ClearSequence()
 	}
 }
 
-void UTerEventCinematicReceiverComponent::Cleanup()
+void UTerEventCinematicReceiverComponent::Cleanup(bool bKeepPreload)
 {
 	const FGuid RequestId = ActiveRequest.RequestId;
 	ATerPlayerController* Player = PlayerController.Get();
@@ -529,10 +654,31 @@ void UTerEventCinematicReceiverComponent::Cleanup()
 	bHasRequest = false;
 	bSequencePlaying = false;
 	bReturning = false;
+	bSequenceFinished = false;
+	if (UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>())
+	{
+		Streaming->OnRequestFinished.Remove(LoadingHandle);
+		if (bKeepPreload && PreloadId.IsValid())
+		{
+			PreloadFlows.Add(ActiveRequest.SessionId);
+		}
+		else
+		{
+			Streaming->CancelRequest(PreloadId);
+		}
+	}
+	LoadingHandle.Reset();
+	PreloadId.Invalidate();
+	if (LoadingDefinitionLoad)
+	{
+		LoadingDefinitionLoad->CancelHandle();
+		LoadingDefinitionLoad.Reset();
+	}
 	SkipRequestId.Invalidate();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ReturnTimer);
+		World->GetTimerManager().ClearTimer(LoadingTimer);
 	}
 	if (SequenceLoad)
 	{
@@ -580,6 +726,11 @@ void UTerEventCinematicReceiverComponent::ReleaseDialogue_Implementation(FGuid S
 		// This receiver accepts Wait only; normal Release cannot own independent Forget work.
 		Cleanup();
 	}
+	if (UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>())
+	{
+		Streaming->ReleaseFlow(this, SessionId);
+	}
+	PreloadFlows.Remove(SessionId);
 }
 
 void UTerEventCinematicReceiverComponent::HandleSequenceActorDestroyed(AActor* Actor)

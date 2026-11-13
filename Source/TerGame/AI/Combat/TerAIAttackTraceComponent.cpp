@@ -3,6 +3,7 @@
 #include "AI/Combat/TerAIAnimNotifyState_AttackTrace.h"
 #include "AI/Combat/TerAIAttackTraceData.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "Animation/AnimNotifyLibrary.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/TerJustDodgeDetector.h"
@@ -15,6 +16,7 @@
 namespace AIAttackTraceComponentPrivate
 {
 	const FName EnemyAttackProfile(TEXT("EnemyAttack"));
+	constexpr float AnimationSampleInterval = 1.0f / 120.0f;
 }
 
 UAIAttackTraceComponent::UAIAttackTraceComponent()
@@ -94,7 +96,8 @@ bool UAIAttackTraceComponent::GetTracePositions(const FActiveTracePart& Part, FV
 		return false;
 	}
 	const FAIAttackTracePart& Definition = Part.Definition;
-	const FTransform BaseTransform = Mesh->GetSocketTransform(Definition.BaseSocket, RTS_World);
+	const FTransform BaseTransform = PoseSampler.IsInitialized()
+		? PoseSampler.GetSocketTransform(Part.BaseSocketIndex) : Mesh->GetSocketTransform(Definition.BaseSocket, RTS_World);
 	Base = BaseTransform.TransformPosition(Definition.BaseOffset + BaseOffset);
 	Rotation = Definition.Shape == EAIAttackTraceShape::Box
 		? (BaseTransform.GetRotation() * Definition.BoxRotation.Quaternion()).GetNormalized() : FQuat::Identity;
@@ -104,8 +107,9 @@ bool UAIAttackTraceComponent::GetTracePositions(const FActiveTracePart& Part, FV
 	}
 	else
 	{
-		const FTransform TipTransform = Definition.BaseSocket == Definition.TipSocket
-			? BaseTransform : Mesh->GetSocketTransform(Definition.TipSocket, RTS_World);
+		const FTransform TipTransform = PoseSampler.IsInitialized()
+			? PoseSampler.GetSocketTransform(Part.TipSocketIndex)
+			: (Definition.BaseSocket == Definition.TipSocket ? BaseTransform : Mesh->GetSocketTransform(Definition.TipSocket, RTS_World));
 		Tip = TipTransform.TransformPosition(Definition.TipOffset + TipOffset);
 	}
 	return !Base.ContainsNaN() && !Tip.ContainsNaN() && !Rotation.ContainsNaN();
@@ -135,6 +139,7 @@ bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimN
 	ActiveParts.Reserve(InTraceData->Parts.Num());
 	PreviousPoints.Reset();
 	Mesh->UpdateComponentToWorld();
+	int32 SocketIndex = 0;
 	for (const FAIAttackTracePart& Definition : InTraceData->Parts)
 	{
 		if (!Mesh->DoesSocketExist(Definition.BaseSocket) || (Definition.Shape == EAIAttackTraceShape::Sphere &&
@@ -148,6 +153,8 @@ bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimN
 		Part.Shape = Definition.Shape == EAIAttackTraceShape::Box
 			? FCollisionShape::MakeBox(Definition.BoxHalfExtent) : FCollisionShape::MakeSphere(Definition.TraceRadius);
 		Part.FirstSample = PreviousPoints.Num();
+		Part.BaseSocketIndex = SocketIndex++;
+		Part.TipSocketIndex = Definition.GetQueryCount() > 1 ? SocketIndex++ : Part.BaseSocketIndex;
 		FVector Base, Tip;
 		FQuat Rotation;
 		if (!GetTracePositions(Part, Base, Tip, Rotation))
@@ -184,12 +191,126 @@ bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimN
 	return bAttackEnabled && bTracing && TraceRevision == CurrentRevision;
 }
 
+bool UAIAttackTraceComponent::StartTraceFromNotify(UAIAnimNotifyState_AttackTrace* Source,
+	USkeletalMeshComponent* AnimationMesh, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
+{
+	if (!bAttackEnabled || bTracing || !Source || !Source->TraceData ||
+		!Source->TraceData->IsTraceConfigurationValid() || !AnimationMesh)
+	{
+		return false;
+	}
+	TArray<FName, TInlineAllocator<32>> SocketNames;
+	for (const FAIAttackTracePart& Part : Source->TraceData->Parts)
+	{
+		SocketNames.Add(Part.BaseSocket);
+		if (Part.GetQueryCount() > 1) { SocketNames.Add(Part.TipSocket); }
+	}
+	AnimationMesh->UpdateComponentToWorld();
+	if (!PoseSampler.Initialize(AnimationMesh, ResolveTraceMesh(Source->TraceData), Animation, EventReference, SocketNames))
+	{
+		return false;
+	}
+	LastSampleTime = PoseSampler.GetStartTime();
+	NextSampleIndex = 1;
+	PreviousAnimationMeshTransform = AnimationMesh->GetComponentTransform();
+	if (!StartTrace(Source->TraceData, Source, Source->HitId, Source->BaseOffset, Source->TipOffset,
+		Source->RehitInterval, Source->ReactionStageOverride))
+	{
+		if (!bTracing) { PoseSampler.Reset(); }
+		return false;
+	}
+	UpdateTraceFromNotify(Source, EventReference);
+	return bTracing && ActiveSource.Get() == Source && PoseSampler.MatchesNotify(EventReference);
+}
+
+void UAIAttackTraceComponent::UpdateTraceFromNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference)
+{
+	if (!bAttackEnabled || !bTracing || ActiveSource.Get() != Source || !PoseSampler.MatchesNotify(EventReference))
+	{
+		return;
+	}
+	float AnimationTime;
+	if (!PoseSampler.GetAnimationTime(EventReference, AnimationTime))
+	{
+		ResetTrace();
+		return;
+	}
+	SampleTraceUntil(AnimationTime, AnimationTime >= PoseSampler.GetEndTime());
+}
+
+void UAIAttackTraceComponent::EndTraceFromNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference)
+{
+	if (!bTracing || ActiveSource.Get() != Source || !PoseSampler.MatchesNotify(EventReference))
+	{
+		return;
+	}
+	const uint32 CurrentRevision = TraceRevision;
+	if (UAnimNotifyLibrary::NotifyStateReachedEnd(EventReference))
+	{
+		SampleTraceUntil(PoseSampler.GetEndTime(), true);
+	}
+	if (bTracing && TraceRevision == CurrentRevision)
+	{
+		ResetTrace();
+	}
+}
+
+void UAIAttackTraceComponent::SampleTraceUntil(float AnimationTime, bool bIncludeEnd)
+{
+	USkeletalMeshComponent* Mesh = PoseSampler.GetAnimationMesh();
+	if (!Mesh || !FMath::IsFinite(AnimationTime) || AnimationTime < LastSampleTime - UE_KINDA_SMALL_NUMBER)
+	{
+		ResetTrace();
+		return;
+	}
+	Mesh->UpdateComponentToWorld();
+	const float TargetTime = FMath::Clamp(AnimationTime, PoseSampler.GetStartTime(), PoseSampler.GetEndTime());
+	const float RangeStart = LastSampleTime;
+	const float RangeLength = TargetTime - RangeStart;
+	const FTransform StartTransform = PreviousAnimationMeshTransform;
+	const FTransform EndTransform = Mesh->GetComponentTransform();
+	const uint32 CurrentRevision = TraceRevision;
+	DodgeDetectorsHitThisUpdate.Reset();
+	const auto SampleAt = [&](float Time)
+	{
+		const float Alpha = RangeLength > UE_SMALL_NUMBER ? FMath::Clamp((Time - RangeStart) / RangeLength, 0.0f, 1.0f) : 1.0f;
+		FTransform SampleTransform;
+		SampleTransform.Blend(StartTransform, EndTransform, Alpha);
+		if (!PoseSampler.Evaluate(Time, SampleTransform))
+		{
+			ResetTrace();
+			return false;
+		}
+		LastSampleTime = Time;
+		PreviousAnimationMeshTransform = SampleTransform;
+		SweepTrace();
+		return bTracing && TraceRevision == CurrentRevision;
+	};
+	float NextTime = PoseSampler.GetStartTime() + NextSampleIndex * AIAttackTraceComponentPrivate::AnimationSampleInterval;
+	while (NextTime <= TargetTime)
+	{
+		++NextSampleIndex;
+		if (!SampleAt(NextTime)) { return; }
+		NextTime = PoseSampler.GetStartTime() + NextSampleIndex * AIAttackTraceComponentPrivate::AnimationSampleInterval;
+	}
+	if (bIncludeEnd && TargetTime > LastSampleTime)
+	{
+		SampleAt(TargetTime);
+	}
+}
+
 void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 {
 	if (!bAttackEnabled || !bTracing || ActiveSource.Get() != Source)
 	{
 		return;
 	}
+	DodgeDetectorsHitThisUpdate.Reset();
+	SweepTrace();
+}
+
+void UAIAttackTraceComponent::SweepTrace()
+{
 	UWorld* World = GetWorld();
 	USceneComponent* Mesh = ActiveTraceMesh.Get();
 	if (!World || !World->IsGameWorld() || !Mesh || !TraceData)
@@ -236,13 +357,12 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 				{
 					if (Actor->IsA<ATerJustDodgeDetector>())
 					{
-						// The detector is reused across dodges. Only deduplicate this update,
-						// so a later dodge can detect the same continuing attack window.
-						if (NewHits.ContainsByPredicate([Actor](const FHitResult& NewHit)
-							{ return NewHit.GetActor() == Actor; }))
+						// Subsamples share this list; a later notify update may detect a new dodge.
+						if (DodgeDetectorsHitThisUpdate.Contains(Actor))
 						{
 							continue;
 						}
+						DodgeDetectorsHitThisUpdate.Add(Actor);
 					}
 					else
 					{
@@ -319,6 +439,11 @@ void UAIAttackTraceComponent::ResetTrace()
 	PreviousPoints.Reset();
 	SweepHits.Reset();
 	HitActors.Reset();
+	DodgeDetectorsHitThisUpdate.Reset();
+	PoseSampler.Reset();
+	PreviousAnimationMeshTransform = FTransform::Identity;
+	LastSampleTime = 0.0f;
+	NextSampleIndex = 1;
 	RehitInterval = 0.0f;
 	++TraceRevision;
 	if (bWasTracing)

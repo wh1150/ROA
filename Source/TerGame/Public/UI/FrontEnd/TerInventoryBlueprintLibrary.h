@@ -6,7 +6,6 @@
 
 class APlayerController;
 class UTerItemDefinition;
-class UTerInventorySocketConfiguration;
 
 // --- 인벤토리 데이터만 제공한다. 위젯 생성·배치·디자인은 BP에서 처리한다.
 UCLASS()
@@ -23,10 +22,4 @@ public:
     // --- ListView의 Set List Items에 전달할 실제 ItemInstance 목록을 반환한다.
     UFUNCTION(BlueprintPure, Category="Inventory|Items")
     static TArray<UObject*> GetInventoryListItems(APlayerController* Player);
-
-    // --- 설정에서 목록 데이터만 만든다. TEST 연결은 보유 인스턴스를 참조하며 장착하지 않는다.
-    UFUNCTION(BlueprintCallable, Category="Inventory|Sockets", meta=(DefaultToSelf="Owner"))
-    static TArray<UObject*> CreateSocketCollectionItems(UObject* Owner,
-        const UTerInventorySocketConfiguration* Configuration,
-        const TArray<UObject*>& InventoryItems, bool bConnectTESTItems = false);
 };

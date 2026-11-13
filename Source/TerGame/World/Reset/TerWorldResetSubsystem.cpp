@@ -46,7 +46,7 @@ bool UTerWorldResetSubsystem::BeginEnemySpawnHold(UObject* Owner)
 	return true;
 }
 
-void UTerWorldResetSubsystem::EndEnemySpawnHold(UObject* Owner, bool bResumeSpawning)
+void UTerWorldResetSubsystem::EndEnemySpawnHold(UObject* Owner, bool bResumeSpawning, const FTerEnemySpawnAppearance* Appearance)
 {
 	if (!bEnemySpawnHeld || SpawnHoldOwner != Owner)
 	{
@@ -54,5 +54,10 @@ void UTerWorldResetSubsystem::EndEnemySpawnHold(UObject* Owner, bool bResumeSpaw
 	}
 	SpawnHoldOwner.Reset();
 	bEnemySpawnHeld = false;
+	if (bResumeSpawning && Appearance)
+	{
+		ReleaseAppearance = *Appearance;
+	}
 	OnEnemySpawnHoldReleased.Broadcast(bResumeSpawning);
+	ReleaseAppearance.Reset();
 }

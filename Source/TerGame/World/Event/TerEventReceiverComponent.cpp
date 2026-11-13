@@ -22,6 +22,7 @@ UTerEventReceiverComponent::UTerEventReceiverComponent()
 void UTerEventReceiverComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	bShuttingDown = false;
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!IsValid(Owner) || !Owner->HasAuthority() || !World

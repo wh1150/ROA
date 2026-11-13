@@ -3,7 +3,10 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "UI/Foundation/TerUIEffectTypes.h"
+#include "UI/Viewmodel/TerItemEntryViewModel.h"
 #include "TerInventoryModuleInfoWidget.generated.h"
+
+class UDynamicEntryBox;
 
 // --- 모듈 정보에 타겟 Scan Info의 문자 복원·시차 점멸을 적용한다.
 UCLASS(Abstract, Blueprintable)
@@ -17,7 +20,9 @@ public:
     void SetModuleInfo(const FText& Name, const FText& Description, const FText& Stats);
 
     // --- 장착/세트 상태 원문을 준비한다. 본문과 함께 갱신한 뒤 호출자가 복호화를 재생한다.
-    bool SetModuleStatus(const FText& EquipmentStatus, const FText& SetBonusStatus);
+    bool SetModuleStatus(const FText& EquipmentStatus, const FText& SetBonusStatus,
+        const FText& SetEffectHeading, const FText& SetEffects,
+        const TArray<FTerInventorySetEffectLine>& SetEffectLines);
 
     // --- 현재 정보로 생성·복호화·완료 점멸을 다시 실행한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Info")
@@ -62,12 +67,29 @@ public:
         meta=(ClampMin="0.0"))
     float CompleteBlinkDuration = 0.2f;
 
+    // --- 세트 제목의 색상이다. 기존 WBP에서 저장한 프로퍼티 이름을 유지한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Colors",
+        meta=(DisplayName="Set Heading Color"))
+    FLinearColor ActiveSetEffectColor = FLinearColor(0.18f, 0.55f, 1.0f);
+
+    // --- 요구 수가 미충족인 세트 단계와 효과의 색상이다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Colors")
+    FLinearColor InactiveSetEffectColor = FLinearColor(0.55f, 0.55f, 0.55f);
+
 protected:
+    // --- 필요한 효과 행 생성은 WBP의 Dynamic Entry Box 그래프가 담당한다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Info")
+    void EnsureSetEffectRows(int32 RequiredCount);
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory|Module Info", meta=(BindWidgetOptional))
+    TObjectPtr<UDynamicEntryBox> SetEffectEntries;
+
     // --- 설명 유무가 바뀔 때 BP가 빈 설명 행의 Visibility를 결정한다.
     UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Info")
     void OnDescriptionPresenceChanged(bool bHasDescription);
 
     virtual void NativeOnInitialized() override;
+    virtual void NativeConstruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 
     UPROPERTY(meta=(BindWidgetOptional))
@@ -86,8 +108,29 @@ protected:
     TObjectPtr<UTextBlock> MarkerNameText_4;
 
 private:
+    // --- 개편된 일반·세트 효과 열의 디자이너 위젯을 캐시한다.
+    void InitializeEffectColumns();
+    void UpdateSetEffectRows(const FText& Fallback, const TArray<FTerInventorySetEffectLine>& EffectLines);
+    void ApplyEffectTextColors();
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> SetEffectHeadingWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> SetEffectsWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> EquipmentStatusWidget;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> SetEffectRows;
+
     FText EquipmentStatusText;
     FText SetBonusStatusText;
+    FText SetEffectHeadingText;
+    FText SetEffectsText;
+    TArray<FTerInventorySetEffectLine> CachedSetEffectLines;
+    bool bModuleStatusInitialized = false;
 
     // --- 고정된 Designer 계층은 한 번만 읽고, 재생 중인 원문·색상은 시작 전에 복원한다.
     void CacheRevealWidgets();

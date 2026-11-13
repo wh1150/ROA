@@ -140,6 +140,10 @@ public:
 	/** Moves the wheel zoom one step in the sign of Direction; positive is farther. Ignored while the top
 	 * camera mode does not use zoom or a cinematic owns the view target. Returns true when the step changed. */
 	bool StepZoom(int32 Direction);
+	/** Drop location/collision/view blending accumulated at the previous player position. */
+	void ResetAfterTeleport();
+	/** Rebase world-space view and interpolation state without restarting camera blending. */
+	void ApplySpatialTransition(const FTransform& Transform);
 
 	int32 GetZoomStep() const { return ZoomStep; }
 
