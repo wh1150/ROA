@@ -10,6 +10,7 @@
 #include "TerPlayerCombatComponent.generated.h"
 
 class ATerJustDodgeDetector;
+class UTerGuardMotionData;
 struct FOnAttributeChangeData;
 struct FGameplayEffectSpec;
 struct FActiveGameplayEffectHandle;
@@ -59,6 +60,9 @@ public:
 	/** 기존 Heavy 피격에 해당하는 넘어짐 상태입니다. */
 	bool IsHeavyReacting() const;
 	bool DoesReactionBlockMovement() const;
+	void SetGuardMotionData(const UTerGuardMotionData* Data);
+	bool IsAfterimagePerfectGuard() const;
+	bool IsLightGuardReaction() const;
 
 	/** Clears only regenerative armor recovery state; death and other combat states are unchanged. */
 	void ResetRegenerativeArmorRecovery();
@@ -101,14 +105,6 @@ protected:
 		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
-
-	/** Real-time duration. Zero disables Perfect Guard slow motion. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Perfect Guard Slow Motion", meta=(ClampMin="0.0", Units="s"))
-	float PerfectGuardSlowMotionDuration = 0.35f;
-
-	/** X: normalized progress (0-1). Y: multiplier of the original world dilation (clamped to 0.01-1). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Perfect Guard Slow Motion")
-	FRuntimeFloatCurve PerfectGuardSlowMotionCurve;
 
 	/** Initial real-time duration before the player returns to normal speed. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion", meta=(ClampMin="0.0", Units="s"))
@@ -159,6 +155,8 @@ protected:
 	float HeartbeatIntervalAtZero = 0.45f;
 
 private:
+	TWeakObjectPtr<const UTerGuardMotionData> GuardMotionData;
+
 	void UpdateRootMotionMode();
 	TSet<ETerPlayerRootMotionSuppression> RootMotionSuppressions;
 

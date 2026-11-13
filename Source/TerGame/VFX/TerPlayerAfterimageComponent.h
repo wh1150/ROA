@@ -8,6 +8,8 @@
 #include "TerPlayerAfterimageComponent.generated.h"
 
 struct FStreamableHandle;
+struct FTerAfterimagePose;
+class UAnimMontage;
 class UMaterialInterface;
 class UMeshComponent;
 class UNiagaraComponent;
@@ -144,6 +146,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Afterimage")
 	bool PlayAfterimagesWithSettings(float Duration, bool bUseRealTime, const FTerAfterimageSettings& Settings);
 
+	/** Captures one frozen pose with a real-time lifetime, without changing the player animation. Requires a non-additive, single-slot montage. */
+	bool CaptureMontageAfterimage(UAnimMontage* Montage, float Position, const FTerAfterimageSettings& Settings);
+
 	/** Stops only the timed request; existing snapshots keep their remaining lifetime. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Afterimage")
 	void StopAfterimages();
@@ -183,7 +188,7 @@ public:
 		meta=(UseComponentPicker, AllowedClasses="/Script/Engine.SkeletalMeshComponent"))
 	TArray<FComponentReference> AdditionalSkeletalMeshes;
 
-	/** 손에 도착한 실제 무기만 포함합니다. 수납/부유/이동 중인 무기와 전환 연출용 Ghost는 제외합니다. */
+	/** 실제 Action 무기를 포함합니다. 지정 포즈 캡처는 손으로 전환 중인 무기도 목표 위치에 남깁니다. 수납/부유/Ghost는 제외합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Afterimage")
 	bool bIncludeWeapons = true;
 
@@ -225,7 +230,7 @@ public:
 
 	/**
 	 * Number of complete snapshots, not the number of individual body/attachment meshes.
-	 * 부족하면 보이는 잔상을 끊지 않도록 최대 2배까지 늘리고 Warning 로그를 한 번 남깁니다. 로그가 보이면 값을 올리세요.
+	 * 모든 슬롯이 사용 중이면 새 잔상 생성을 건너뜁니다. 재생 중에는 풀을 늘리지 않습니다.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Afterimage", meta=(ClampMin="1"))
 	int32 PoolSize = 16;
@@ -251,10 +256,11 @@ private:
 	void HandleWeaponPresentationStateChanged(FTerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
 	void ResetAfterimages();
 	double GetAfterimageTime() const;
-	void CaptureAfterimage(double Now, const FTerAfterimageWindow& Window);
+	bool CaptureAfterimage(double Now, const FTerAfterimageWindow& Window, const FTerAfterimagePose* Pose = nullptr);
 	bool CapturePart(FTerAfterimagePart& Part, UMeshComponent* Source, USkeletalMesh* SkeletalAsset,
 		UNiagaraSystem* NiagaraSystem, double Now, const FTerAfterimageWindow& Window,
-		const FVector& FeetPosition, const FVector& ProjectionAxis, UTerAfterimageSamplingData* SamplingData = nullptr);
+		const FVector& FeetPosition, const FVector& ProjectionAxis, UTerAfterimageSamplingData* SamplingData = nullptr,
+		const FTerAfterimagePose* CapturedPose = nullptr, UMeshComponent* SnapshotBody = nullptr);
 	bool UpdatePart(FTerAfterimagePart& Part, const FTerAfterimageSlot& Slot, double Now, double RealNow);
 	UNiagaraComponent* SpawnSnapshotNiagara(UMeshComponent& Mesh, const UPrimitiveComponent& Source,
 		UNiagaraSystem* NiagaraSystem, UTerAfterimageSamplingData* SamplingData, float HoldTime, bool bUseRealTime,
@@ -279,8 +285,6 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<FTerAfterimageEffect> DissolveEffects;
-
-	bool bWarnedPoolExhausted = false;
 
 	TWeakObjectPtr<USkeletalMeshComponent> SourceMesh;
 	TArray<TWeakObjectPtr<USkeletalMeshComponent>> AdditionalSources;

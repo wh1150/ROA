@@ -166,6 +166,7 @@ public:
 	bool IsAbilitySystemInitialized() const { return GetInitializedAbilitySystem() != nullptr; }
 
 protected:
+	void StopReactionAnimation();
 	UAbilitySystemComponent* GetInitializedAbilitySystem() const { return AbilitySystemComponent.Get(); }
 	bool HasStateWindow(const FGuid& Handle) const { return StateWindows.Contains(Handle); }
 	virtual void EnterDeath(const FVector& AttackDirection);
@@ -225,7 +226,6 @@ private:
 	void FinishGuardReaction();
 	void ClearGuardReaction();
 	void RefreshStateWindowTag(const FGameplayTag& StateTag);
-	void StopReactionAnimation();
 
 	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial);
 

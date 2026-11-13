@@ -26,6 +26,7 @@
 #include "Player/Component/TerLockOnTarget.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
+#include "Player/Combat/Data/TerGuardMotionData.h"
 #include "VFX/TerPlayerAfterimageComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Character.h"
@@ -78,10 +79,6 @@ UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
-	FRichCurve* SlowMotionCurve = PerfectGuardSlowMotionCurve.GetRichCurve();
-	SlowMotionCurve->AddKey(0.0f, 0.2f);
-	SlowMotionCurve->AddKey(0.4f, 0.2f);
-	SlowMotionCurve->AddKey(1.0f, 1.0f);
 	FRichCurve* DodgeCurve = DodgeSlowMotionCurve.GetRichCurve();
 	DodgeCurve->AddKey(0.0f, 0.2f);
 	DodgeCurve->AddKey(0.4f, 0.2f);
@@ -463,6 +460,13 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 	const FTerCombatReactionMontages* OneShotMontages)
 {
 	StopLightReaction();
+	const bool bGuardReaction = Result.Reaction == ETerCombatReaction::GuardHit || Result.Reaction == ETerCombatReaction::PerfectGuard;
+	if (bGuardReaction && (IsLightGuardReaction() || IsAfterimagePerfectGuard()))
+	{
+		StopReactionAnimation();
+		StopCanMoveReactionMontage();
+		return false;
+	}
 	if (DoesReactionBlockMovement())
 	{
 		if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
@@ -481,6 +485,28 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 		}
 	}
 	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
+}
+
+void UTerPlayerCombatComponent::SetGuardMotionData(const UTerGuardMotionData* Data)
+{
+	GuardMotionData = Data;
+}
+
+bool UTerPlayerCombatComponent::IsAfterimagePerfectGuard() const
+{
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	return GetActiveGuardReaction() == ETerCombatReaction::PerfectGuard && Data
+		&& Data->AfterimageAttackStage.IsValid() && !Data->AfterimagePoses.IsEmpty()
+		&& GetGuardImpactReactionStage().MatchesTag(Data->AfterimageAttackStage);
+}
+
+bool UTerPlayerCombatComponent::IsLightGuardReaction() const
+{
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	const ETerCombatReaction Reaction = GetActiveGuardReaction();
+	return (Reaction == ETerCombatReaction::GuardHit || Reaction == ETerCombatReaction::PerfectGuard)
+		&& GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Light
+		&& Data && !Data->LightGuardHitMontages.IsEmpty();
 }
 
 void UTerPlayerCombatComponent::HandleAttackResolved(
@@ -668,15 +694,22 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	}
 
 	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
+	const UTerGuardMotionData* GuardMotion = GuardMotionData.Get();
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
 	ApplyChargeHitFeedback(EffectContext, CombatHitData, Resolution);
 	OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
 		&& !Resolution.bKilled && !Resolution.bArmorDepleted && !Resolution.bPoiseBroken)
 	{
-		if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
+		UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>();
+		if (TimeControl && GuardMotion)
 		{
-			TimeControl->RequestSlowMotion(*PerfectGuardSlowMotionCurve.GetRichCurveConst(), PerfectGuardSlowMotionDuration);
+			const bool bLightAttack = CombatHitData.GetReactionStage() == TerCombatGameplayTags::Reaction_Light;
+			const FRuntimeFloatCurve& Curve = bLightAttack
+				? GuardMotion->LightPerfectGuardSlowMotionCurve : GuardMotion->PerfectGuardSlowMotionCurve;
+			const float Duration = bLightAttack
+				? GuardMotion->LightPerfectGuardSlowMotionDuration : GuardMotion->PerfectGuardSlowMotionDuration;
+			TimeControl->RequestSlowMotion(*Curve.GetRichCurveConst(), Duration);
 		}
 		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Guard_Perfect);
 	}

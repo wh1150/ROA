@@ -1,12 +1,29 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "Curves/CurveFloat.h"
 #include "GameplayTagContainer.h"
 #include "TerGuardMotionData.generated.h"
 
 class UAnimMontage;
 class UCurveFloat;
 class UNiagaraSystem;
+class UTerAfterimagePreset;
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerGuardAfterimagePose
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
+	TObjectPtr<UAnimMontage> Montage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s"))
+	float StartTime = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s"))
+	float EndTime = 0.0f;
+};
 
 /**
  * Weapon-specific guard animations.
@@ -18,6 +35,33 @@ class TERGAME_API UTerGuardMotionData : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	UTerGuardMotionData();
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Effects")
+	TObjectPtr<UNiagaraSystem> GuardHitEffect = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Effects")
+	TObjectPtr<UNiagaraSystem> PerfectGuardEffect = nullptr;
+
+	/** 비우면 PerfectGuardEffect를 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Effects")
+	TObjectPtr<UNiagaraSystem> LightPerfectGuardEffect = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Effects")
+	TObjectPtr<UNiagaraSystem> GuardBreakEffect = nullptr;
+
+	/** 임시로 Light를 사용합니다. 전용 공격 반응 태그가 생기면 이 값을 교체합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage", meta=(Categories="Ter.Combat.Reaction"))
+	FGameplayTag AfterimageAttackStage;
+
+	/** 비어 있으면 기존 퍼펙트 가드입니다. 지정하면 본체는 가드 이동을 유지하고 잔상만 이 포즈를 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage")
+	TArray<FTerGuardAfterimagePose> AfterimagePoses;
+
+	/** 잔상 수명과 외형입니다. 비우면 잔상 컴포넌트 기본 설정을 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage")
+	TObjectPtr<UTerAfterimagePreset> PerfectGuardAfterimagePreset;
+
 	/** 가드 시작 시 재생하는 몽타주입니다. 방어 판정은 즉시 켜지며, 이 애니메이션이 끝나기를 기다리지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
 	TObjectPtr<UAnimMontage> StartMontage = nullptr;
@@ -34,9 +78,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
 	TArray<TObjectPtr<UAnimMontage>> GuardHitMontages;
 
+	/** Light 일반 가드와 퍼펙트 가드의 상체 반응입니다. 경직과 밀림 없이 재생하며, 비우면 기존 동작을 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Light")
+	TArray<TObjectPtr<UAnimMontage>> LightGuardHitMontages;
+
 	/** 실제 가드 버튼 입력 시점부터 퍼펙트 가드로 인정하는 시간(초)입니다. 가드 선딜이나 밀림 시간이 아니며, 몽타주 재생 속도와 무관합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s"))
 	float PerfectGuardDuration = 0.2f;
+
+	/** 실제 시간 기준입니다. 0이면 퍼펙트 가드 슬로우를 사용하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Slow Motion", meta=(ClampMin="0.0", Units="s"))
+	float PerfectGuardSlowMotionDuration = 0.35f;
+
+	/** X: 진행 비율(0~1), Y: 기존 월드 시간 배율에 곱할 값입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Slow Motion")
+	FRuntimeFloatCurve PerfectGuardSlowMotionCurve;
+
+	/** Light 공격의 퍼펙트 가드에만 적용합니다. 0이면 Light 퍼가 슬로우를 사용하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Light|Perfect Guard Slow Motion", meta=(ClampMin="0.0", Units="s"))
+	float LightPerfectGuardSlowMotionDuration = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Light|Perfect Guard Slow Motion")
+	FRuntimeFloatCurve LightPerfectGuardSlowMotionCurve;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s", ToolTip="가드가 실제로 켜진 직후 공격 시작을 막는 시간입니다. 가드 판정과 퍼펙트 가드는 즉시 유지되며, 가드를 놓아도 남은 제한은 유지됩니다. 제한 중 공격 입력은 예약하지 않습니다. 0이면 제한하지 않습니다."))
 	float AttackBlockDurationAfterGuard = 0.1f;
@@ -104,14 +167,6 @@ public:
 	/** Heavy 가드로 밀리는 동안 각 발 소켓에 붙여 재생하는 루프 먼지입니다. 밀림이 끝나면 비활성화되어 남은 파티클만 사라집니다. 파티클은 월드 공간(Local Space 끔)을 권장합니다. 비우면 생략합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust")
 	TObjectPtr<UNiagaraSystem> HeavyGuardDustLoopEffect = nullptr;
-
-	/** 루프 먼지를 내는 시간(초)입니다. 밀림 시작부터 이 시간이 지나면 새 먼지 생성을 멈춥니다. 0이면 밀림이 끝날 때까지 냅니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust", meta=(ClampMin="0.0", Units="s"))
-	float HeavyGuardDustLoopDuration = 0.0f;
-
-	/** 루프 먼지 생성이 멈춘 뒤 남은 파티클을 유지하는 최대 시간(초)입니다. 지나면 남은 파티클을 즉시 지웁니다. 0이면 파티클 수명대로 자연스럽게 사라집니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust", meta=(ClampMin="0.0", Units="s"))
-	float HeavyGuardDustFadeOutTime = 0.0f;
 
 	/** 먼지를 붙일 본/소켓입니다. 보이는 메시(라이브 리타겟 대상)에 없으면 캐릭터 메시 기준으로 찾습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust")

@@ -32,6 +32,8 @@
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 #include "TransformMotion/TerPresentationActor.h"
+#include "VFX/TerAfterimagePreset.h"
+#include "VFX/TerPlayerAfterimageComponent.h"
 
 UTerGameplayAbility_Guard::UTerGameplayAbility_Guard()
 {
@@ -107,6 +109,7 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 	Combat->StopHitRecoveryMontage();
 	GuardAnimInstance = AnimInstance;
 	ActiveGuardMotion = GuardMotion;
+	Combat->SetGuardMotionData(GuardMotion);
 	ActiveEquipmentSlot = EquipmentSlot;
 	// Guard reactions play this weapon's motions; monsters keep their component montages.
 	PreparePerfectGuardMontage();
@@ -134,6 +137,7 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 
 	ClosePerfectGuardWindow();
 	EndGuardPushback();
+	StopLightGuardHitMontage();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(HeavyGuardEndTimer);
@@ -149,6 +153,7 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 		Combat->SetReactionMontageOverride(ETerCombatReaction::PerfectGuard, nullptr);
 		Combat->SetReactionMontageOverride(ETerCombatReaction::GuardHit, nullptr);
 		Combat->SetHeavyGuardHitMontage(nullptr);
+		Combat->SetGuardMotionData(nullptr);
 	}
 	UAnimInstance* AnimInstance = GuardAnimInstance.Get();
 	if (const UTerGuardMotionData* GuardMotion = ActiveGuardMotion; AnimInstance && GuardMotion)
@@ -309,6 +314,7 @@ void UTerGameplayAbility_Guard::ReleaseGuard()
 	}
 	EndGuardPushback();
 	SetGuarding(false);
+	StopLightGuardHitMontage();
 	bReleasing = true;
 
 	UAnimInstance* AnimInstance = GuardAnimInstance.Get();
@@ -446,6 +452,45 @@ void UTerGameplayAbility_Guard::PrepareGuardHitMontage()
 	Combat->SetReactionMontageOverride(ETerCombatReaction::GuardHit, Montage);
 }
 
+void UTerGameplayAbility_Guard::PlayLightGuardHitMontage()
+{
+	UAnimInstance* AnimInstance = GuardAnimInstance.Get();
+	if (!AnimInstance || !ActiveGuardMotion)
+	{
+		return;
+	}
+	TArray<UAnimMontage*> Montages;
+	for (UAnimMontage* Montage : ActiveGuardMotion->LightGuardHitMontages)
+	{
+		if (Montage)
+		{
+			Montages.AddUnique(Montage);
+		}
+	}
+	const int32 Index = UTerUtilLibrary::RandomIndexExcluding(Montages.Num(), Montages.Find(LastLightGuardHitMontage.Get()));
+	UAnimMontage* Montage = Montages.IsValidIndex(Index) ? Montages[Index] : nullptr;
+	if (Montage && AnimInstance->Montage_Play(Montage, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, false) > 0.0f)
+	{
+		if (FAnimMontageInstance* Instance = AnimInstance->GetActiveInstanceForMontage(Montage))
+		{
+			Instance->PushDisableRootMotion();
+		}
+		ActiveLightGuardHitMontage = Montage;
+		LastLightGuardHitMontage = Montage;
+	}
+}
+
+void UTerGameplayAbility_Guard::StopLightGuardHitMontage()
+{
+	UAnimInstance* AnimInstance = GuardAnimInstance.Get();
+	UAnimMontage* Montage = ActiveLightGuardHitMontage.Get();
+	ActiveLightGuardHitMontage.Reset();
+	if (AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage))
+	{
+		AnimInstance->Montage_Stop(Montage->BlendOut.GetBlendTime(), Montage);
+	}
+}
+
 void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const FVector& AttackDirection)
 {
 	UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
@@ -552,25 +597,10 @@ void UTerGameplayAbility_Guard::StartHeavyGuardDust()
 				Mesh, Socket, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true));
 		}
 	}
-	UWorld* World = GetWorld();
-	if (World && !HeavyGuardDustComponents.IsEmpty() && GuardMotion->HeavyGuardDustLoopDuration > 0.0f)
-	{
-		World->GetTimerManager().SetTimer(HeavyGuardDustLoopTimer, this, &ThisClass::StopHeavyGuardDust,
-			GuardMotion->HeavyGuardDustLoopDuration, false);
-	}
 }
 
 void UTerGameplayAbility_Guard::StopHeavyGuardDust()
 {
-	UWorld* World = GetWorld();
-	if (World)
-	{
-		World->GetTimerManager().ClearTimer(HeavyGuardDustLoopTimer);
-	}
-	if (HeavyGuardDustComponents.IsEmpty())
-	{
-		return;
-	}
 	for (const TWeakObjectPtr<UNiagaraComponent>& Component : HeavyGuardDustComponents)
 	{
 		if (UNiagaraComponent* Dust = Component.Get())
@@ -578,23 +608,6 @@ void UTerGameplayAbility_Guard::StopHeavyGuardDust()
 			// Deactivate instead of destroy so live particles fade out; auto-destroy cleans up afterwards.
 			Dust->Deactivate();
 		}
-	}
-	const float FadeOutTime = ActiveGuardMotion ? ActiveGuardMotion->HeavyGuardDustFadeOutTime : 0.0f;
-	if (World && FadeOutTime > 0.0f)
-	{
-		// Components are not pooled, so a weak pointer that is still valid here is always this dust.
-		FTimerHandle FadeTimer;
-		World->GetTimerManager().SetTimer(FadeTimer, FTimerDelegate::CreateWeakLambda(World,
-			[Components = HeavyGuardDustComponents]()
-			{
-				for (const TWeakObjectPtr<UNiagaraComponent>& Component : Components)
-				{
-					if (UNiagaraComponent* Dust = Component.Get())
-					{
-						Dust->DeactivateImmediate();
-					}
-				}
-			}), FadeOutTime, false);
 	}
 	HeavyGuardDustComponents.Reset();
 }
@@ -679,6 +692,10 @@ void UTerGameplayAbility_Guard::EndGuardPushback()
 void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionResult Result, const FVector AttackDirection)
 {
 	const ETerCombatReaction Reaction = Result.Reaction;
+	const UTerPlayerCombatComponent* ReactionCombat = ActiveCombat.Get();
+	const bool bAfterimageGuard = ReactionCombat && ReactionCombat->IsAfterimagePerfectGuard();
+	const bool bLightGuard = ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction() && ReactionCombat->IsLightGuardReaction();
+	StopLightGuardHitMontage();
 	bPerfectGuardRideCancel = Reaction == ETerCombatReaction::PerfectGuard;
 	if (Reaction == ETerCombatReaction::PerfectGuard)
 	{
@@ -700,8 +717,32 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 		return;
 	}
 	// An absorbed hit keeps the heavy guard's pushback, camera and dust; only the guard feedback below plays.
-	const UTerPlayerCombatComponent* ReactionCombat = ActiveCombat.Get();
-	if (!ReactionCombat || !ReactionCombat->IsAbsorbingGuardReaction())
+	if (bLightGuard)
+	{
+		EndGuardPushback();
+		PlayLightGuardHitMontage();
+	}
+	if (bAfterimageGuard)
+	{
+		EndGuardPushback();
+		const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
+		UTerPlayerAfterimageComponent* Afterimages = Character ? Character->GetAfterimageComponent() : nullptr;
+		if (Afterimages && ActiveGuardMotion)
+		{
+			const int32 PreviousIndex = LastAfterimageGuardMotion.Get() == ActiveGuardMotion.Get()
+				? LastAfterimagePoseIndex : INDEX_NONE;
+			const int32 Index = UTerUtilLibrary::RandomIndexExcluding(ActiveGuardMotion->AfterimagePoses.Num(), PreviousIndex);
+			const FTerGuardAfterimagePose& Pose = ActiveGuardMotion->AfterimagePoses[Index];
+			const FTerAfterimageSettings Settings = ActiveGuardMotion->PerfectGuardAfterimagePreset
+				? ActiveGuardMotion->PerfectGuardAfterimagePreset->Settings : Afterimages->GetDefaultSettings();
+			if (Afterimages->CaptureMontageAfterimage(Pose.Montage, FMath::FRandRange(Pose.StartTime, Pose.EndTime), Settings))
+			{
+				LastAfterimageGuardMotion = ActiveGuardMotion.Get();
+				LastAfterimagePoseIndex = Index;
+			}
+		}
+	}
+	else if (!bLightGuard && (!ReactionCombat || !ReactionCombat->IsAbsorbingGuardReaction()))
 	{
 		ApplyGuardImpact(Reaction == ETerCombatReaction::PerfectGuard, AttackDirection);
 	}
@@ -727,7 +768,8 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 	UTerGuardEffectComponent* GuardEffect = Weapon ? Weapon->FindComponentByClass<UTerGuardEffectComponent>() : nullptr;
 	if (GuardEffect)
 	{
-		GuardEffect->PlayGuardEffect(Reaction == ETerCombatReaction::PerfectGuard, Avatar->GetActorRotation());
+		const bool bLightAttack = ReactionCombat && ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Light;
+		GuardEffect->PlayGuardEffect(ActiveGuardMotion, Reaction == ETerCombatReaction::PerfectGuard, Avatar->GetActorRotation(), bLightAttack);
 	}
 }
 

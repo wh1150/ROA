@@ -1,15 +1,27 @@
 #include "Combat/Component/TerGuardEffectComponent.h"
 
 #include "NiagaraFunctionLibrary.h"
+#include "Player/Combat/Data/TerGuardMotionData.h"
 
-void UTerGuardEffectComponent::PlayGuardEffect(const bool bPerfectGuard, const FRotator& FacingRotation)
+void UTerGuardEffectComponent::PlayGuardEffect(const UTerGuardMotionData* GuardMotion, const bool bPerfectGuard,
+	const FRotator& FacingRotation, const bool bLightAttack)
 {
-	PlayEffect(bPerfectGuard ? PerfectGuardEffect.Get() : GuardHitEffect.Get(), FacingRotation);
+	if (!GuardMotion)
+	{
+		return;
+	}
+	UNiagaraSystem* Effect = GuardMotion->GuardHitEffect.Get();
+	if (bPerfectGuard)
+	{
+		Effect = bLightAttack && GuardMotion->LightPerfectGuardEffect
+			? GuardMotion->LightPerfectGuardEffect.Get() : GuardMotion->PerfectGuardEffect.Get();
+	}
+	PlayEffect(Effect, FacingRotation);
 }
 
-void UTerGuardEffectComponent::PlayGuardBreakEffect(const FRotator& FacingRotation)
+void UTerGuardEffectComponent::PlayGuardBreakEffect(const UTerGuardMotionData* GuardMotion, const FRotator& FacingRotation)
 {
-	PlayEffect(GuardBreakEffect.Get(), FacingRotation);
+	PlayEffect(GuardMotion ? GuardMotion->GuardBreakEffect.Get() : nullptr, FacingRotation);
 }
 
 void UTerGuardEffectComponent::PlayEffect(UNiagaraSystem* Effect, const FRotator& FacingRotation)
