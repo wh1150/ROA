@@ -48,6 +48,9 @@ protected:
 	/** 플레이어 공격에 맞았을 때. HitDirection은 공격자에서 지뢰 쪽 수평 방향. 처리했으면 true. */
 	virtual bool HandleCombatHit(const FVector& HitDirection, AActor* Attacker) { return false; }
 
+	/** 폭발이 플레이어에게 주는 데미지. 기본은 ExplosionDamage이고, 맞는 쪽 상태에 따라 바꾸려면 재정의한다. */
+	virtual float GetPlayerExplosionDamage(const AActor* Victim) const { return ExplosionDamage; }
+
 	void SetState(ETerSilkTrapState NewState);
 	/** 바닥에 묻힌 상태: 이동·피격 판정 끄고, 감지만 느린 틱으로 돈다. */
 	void EnterBuried();
@@ -62,8 +65,8 @@ protected:
 	static float GetCharacterHeight(const APawn* Pawn);
 	void FaceTowards(const FVector& Location, float DeltaSeconds, float InterpSpeed);
 
-	/** 폭발하고 사라진다. 다른 실크트랩은 절대 맞히지 않는다(연쇄 없음). */
-	void Explode(bool bDamagePlayer, bool bDamageEnemies);
+	/** 폭발하고 사라진다. 다른 실크트랩은 절대 맞히지 않는다(연쇄 없음). AtLocation이 없으면 액터 위치에서 터진다. FXOverride가 있으면 ExplosionFX 대신 쓴다. */
+	void Explode(bool bDamagePlayer, bool bDamageEnemies, const FVector* AtLocation = nullptr, UNiagaraSystem* FXOverride = nullptr);
 	/** 폭발 없이 쓰러진다. */
 	void Kill();
 

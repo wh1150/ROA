@@ -6,12 +6,14 @@
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -79,8 +81,25 @@ bool ATerSilkTrap::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 	if (State == ETerSilkTrapState::Dead || State == ETerSilkTrapState::Buried) return false;
 
 	const FGameplayEffectSpecHandle& Spec = Request.DamageSpec.IsValid() ? Request.DamageSpec : Request.PoiseDamageSpec;
-	AActor* Attacker = Spec.IsValid() ? Spec.Data->GetContext().GetInstigator() : nullptr;
-	FVector Direction = Attacker ? (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	AActor* Attacker = nullptr;
+	FVector Direction = FVector::ZeroVector;
+	if (Spec.IsValid())
+	{
+		// 플레이어 ASC는 PlayerState 소유라 Instigator가 PlayerState다. 때린 폰을 찾아 쓴다.
+		const FGameplayEffectContextHandle& Context = Spec.Data->GetContext();
+		AActor* Causer = Context.GetEffectCauser();
+		AActor* InstigatorActor = Context.GetInstigator();
+		if (Cast<APawn>(Causer)) Attacker = Causer;
+		else if (Cast<APawn>(InstigatorActor)) Attacker = InstigatorActor;
+		else if (const APlayerState* InstigatorState = Cast<APlayerState>(InstigatorActor)) Attacker = InstigatorState->GetPawn();
+		if (!Attacker) Attacker = Causer ? Causer : InstigatorActor;
+
+		if (const FTerGameplayEffectContext* TerContext = FTerGameplayEffectContext::Extract(Context))
+		{
+			if (const FTerCombatHitData* HitData = TerContext->GetCombatHitData()) Direction = HitData->GetAttackDirection().GetSafeNormal2D();
+		}
+	}
+	if (Direction.IsNearlyZero() && Attacker) Direction = (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
 	if (Direction.IsNearlyZero()) Direction = -GetActorForwardVector().GetSafeNormal2D();
 	LastAttacker = Attacker;
 	return HandleCombatHit(Direction, Attacker);
@@ -110,7 +129,8 @@ void ATerSilkTrap::LeaveBuried(const ETerSilkTrapState NewState)
 {
 	SetState(NewState);
 	SetHurtboxEnabled(true);
-	SetActorTickInterval(0.0f);
+	// 묻힌 상태에서 예약된 간격 대기까지 취소해야 다음 프레임부터 바로 틱한다.
+	PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.0f);
 }
 
 void ATerSilkTrap::SetHurtboxEnabled(const bool bEnabled)
@@ -171,16 +191,16 @@ void ATerSilkTrap::Shutdown()
 	SetActorTickEnabled(false);
 }
 
-void ATerSilkTrap::Explode(const bool bDamagePlayer, const bool bDamageEnemies)
+void ATerSilkTrap::Explode(const bool bDamagePlayer, const bool bDamageEnemies, const FVector* AtLocation, UNiagaraSystem* FXOverride)
 {
 	if (State == ETerSilkTrapState::Dead) return;
-	const FVector Location = GetActorLocation();
+	const FVector Location = AtLocation ? *AtLocation : GetActorLocation();
 	Shutdown();
 	GetMesh()->SetVisibility(false, true);
 
-	if (ExplosionFX)
+	if (UNiagaraSystem* FX = FXOverride ? FXOverride : ExplosionFX.Get())
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ExplosionFX, Location, FRotator::ZeroRotator,
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), FX, Location, FRotator::ZeroRotator,
 			FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 	}
 	if (bDamagePlayer) DamageInRadius(Location, true);
@@ -241,7 +261,7 @@ void ATerSilkTrap::DamageInRadius(const FVector& Location, const bool bPlayerSid
 		HitParams.HitId = ExplosionHitId;
 		HitParams.AttackDirection = (Victim->GetActorLocation() - Location).GetSafeNormal();
 		HitParams.bCanBeGuarded = bPlayerSide && bExplosionCanBeGuarded;
-		HitParams.FixedDamage = bPlayerSide ? ExplosionDamage : EnemyExplosionDamage;
+		HitParams.FixedDamage = bPlayerSide ? GetPlayerExplosionDamage(Victim) : EnemyExplosionDamage;
 		HitParams.PoiseDamage = ExplosionPoiseDamage;
 		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Medium;
 		if (!bPlayerSide) HitParams.AttackSource = TerCombatGameplayTags::AttackSource_Player;
