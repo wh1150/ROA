@@ -47,6 +47,7 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "UObject/ConstructorHelpers.h"
+#include "World/Streaming/TerWorldStreamingSubsystem.h"
 
 ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -353,6 +354,15 @@ bool ATerPlayerController::TogglePauseMenu()
 	{
 		ClosePauseMenu();
 		return true;
+	}
+
+	// An area transition polls streaming on world timers against real-time deadlines.
+	// Pausing in the middle would stall it until those deadlines fail, so the menu cannot open until it ends.
+	const UWorld* World = GetWorld();
+	const UTerWorldStreamingSubsystem* Streaming = World ? World->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr;
+	if (Streaming && Streaming->IsTransitionHeld())
+	{
+		return false;
 	}
 
 	UTerUIManagerSubsystem* Manager = GetGameInstance()
