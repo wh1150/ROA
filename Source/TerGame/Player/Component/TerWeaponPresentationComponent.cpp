@@ -6,6 +6,7 @@
 #include "Animation/AnimNotifyQueue.h"
 #include "Character/TerPresentationMesh.h"
 #include "Character/BodyPart/TerTailSheathComponent.h"
+#include "Character/BodyPart/TerWingMountComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -1612,7 +1613,25 @@ bool UTerWeaponPresentationComponent::GetSheathDissolveTimes(float& OutShortest,
 
 USceneComponent* UTerWeaponPresentationComponent::FindStowAnchor(const AActor* Owner, const FName StowedTargetSocketName)
 {
+	if (USceneComponent* WingAnchor = UTerWingMountComponent::FindAnchor(Owner, StowedTargetSocketName))
+	{
+		return WingAnchor;
+	}
 	return UTerTailSheathComponent::FindAnchor(Owner, StowedTargetSocketName);
+}
+
+bool UTerWeaponPresentationComponent::IsStowedTargetDrawn(const FName StowedTargetSocketName) const
+{
+	for (const TPair<FTerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+	{
+		const FTerPresentedMeshEntry& Entry = Pair.Value;
+		if (!Entry.bRemoving && Entry.StowedTargetSocketName == StowedTargetSocketName &&
+			Entry.PresentationState == ETerWeaponPresentationState::Action)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void UTerWeaponPresentationComponent::RefreshStowedTargets()

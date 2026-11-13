@@ -136,6 +136,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
 	FName AttachComponentName;
 
+	// 비어 있으면 몸 메시 원점에 붙는다(꼬리). 지정하면 그 몸 뼈에 붙고, 상대 변환 = 그 뼈 레퍼런스(컴포넌트 공간)의 역:
+	// 파츠 메시가 몸과 같은 컴포넌트 공간으로 익스포트돼 있으면 레퍼런스 자세에서 정확히 겹치고 이후 그 뼈를 따라간다(날개 = spine_03).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
+	FName AttachBoneName;
+
 	// 체인 본 접두사(예: tailA_), 부모 본, 앞부분 kinematic 본 수. 변형마다 고정한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
 	FString ChainPrefix = TEXT("tailA_");

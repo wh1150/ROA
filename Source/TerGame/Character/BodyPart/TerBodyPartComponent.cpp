@@ -1,6 +1,7 @@
 #include "Character/BodyPart/TerBodyPartComponent.h"
 
 #include "Animation/AnimInstance.h"
+#include "AnimationRuntime.h"
 #include "Character/BodyPart/TerBodyPartDefinition.h"
 #include "Character/BodyPart/TerTailAnimInstance.h"
 #include "Character/TerPresentationMesh.h"
@@ -230,8 +231,25 @@ void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
 	const FName Name = MakeUniqueObjectName(Owner, USkeletalMeshComponent::StaticClass(),
 		*FString::Printf(TEXT("BodyPart_%s"), *Part.Slot.ToString()));
 	USkeletalMeshComponent* Comp = NewObject<USkeletalMeshComponent>(Owner, Name, RF_Transient);
-	Comp->SetupAttachment(Body);
-	Comp->SetRelativeTransform(FTransform::Identity);
+	FName AttachBone = NAME_None;
+	FTransform Relative = FTransform::Identity;
+	if (!Def->AttachBoneName.IsNone())
+	{
+		const USkinnedAsset* BodyAsset = Body->GetSkinnedAsset();
+		const int32 BoneIndex = BodyAsset ? BodyAsset->GetRefSkeleton().FindBoneIndex(Def->AttachBoneName) : INDEX_NONE;
+		if (BoneIndex != INDEX_NONE)
+		{
+			AttachBone = Def->AttachBoneName;
+			Relative = FAnimationRuntime::GetComponentSpaceTransformRefPose(BodyAsset->GetRefSkeleton(), BoneIndex).Inverse();
+		}
+		else
+		{
+			UE_LOG(LogTerBodyPart, Warning, TEXT("BodyPart %s: attach bone %s not on %s, attached at the mesh origin"),
+				*Part.Slot.ToString(), *Def->AttachBoneName.ToString(), *Body->GetName());
+		}
+	}
+	Comp->SetupAttachment(Body, AttachBone);
+	Comp->SetRelativeTransform(Relative);
 	Comp->SetSkeletalMeshAsset(Mesh);
 	if (AnimClass)
 	{

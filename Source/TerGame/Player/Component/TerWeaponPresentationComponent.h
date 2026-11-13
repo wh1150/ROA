@@ -209,7 +209,10 @@ public:
 	/** Shortest and longest Real Dissolve Duration among the weapons seated on the sheath (s). False when there is none. */
 	bool GetSheathDissolveTimes(float& OutShortest, float& OutLongest) const;
 
-	/** Seat anchor for a stowed socket name: a tail sheath seat (null: float as before). */
+	/** True while a weapon whose stowed target is this socket name is drawn (Action state). The wings open per weapon. */
+	bool IsStowedTargetDrawn(FName StowedTargetSocketName) const;
+
+	/** Seat anchor for a stowed socket name: a wing mount seat first, then a tail sheath seat (null: float as before). */
 	static USceneComponent* FindStowAnchor(const AActor* Owner, FName StowedTargetSocketName);
 
 	/** Only one weapon may be in Action state. Transitioning one stows the previous Action weapon. */
