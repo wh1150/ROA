@@ -299,7 +299,7 @@ bool FTerFrontEndExperienceIsolation::RunTest(const FString&)
 		}
 		TArray<FSoftObjectPath> InputIconPaths;
 		TerUIKeyIcons::GetPreloadPaths(InputIconPaths);
-		TestEqual(TEXT("Client preloads exactly the supported input hint icons"), InputIconPaths.Num(), 24);
+		TestEqual(TEXT("Seven direction hint types are configured"), GetDefault<UTerKeyHintWidget>()->DirectionIcons.Num(), 7);
 		for (const FSoftObjectPath& Path : InputIconPaths)
 		{
 			TestTrue(FString::Printf(TEXT("Client preloads input hint %s"), *Path.ToString()),

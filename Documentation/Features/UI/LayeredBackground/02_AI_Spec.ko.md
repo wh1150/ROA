@@ -1,5 +1,11 @@
 # UI 레이어 배경 머테리얼 — 설계
 
+## 2026-11-13 · 패턴 그라디언트
+
+후속 확인에서 열려 있는 머테리얼 에디터의 임시 사본과 실제 에셋이 모두 이전 합성식이었다. 두 사본의 활성 Composite를 동일하게 수정한 뒤 마스터만 저장했다. 미저장 SocketHeader MI의 값은 편집하지 않았다.
+
+기준은 `develop` / `c35e48fa9`와 미커밋 변경이다. 요청 범위는 공유 마스터의 점과 그리드 합성이다. Emissive와 Opacity가 실제 사용하는 Composite Custom 노드에서 Gradient premultiplied 값 `L1`로 `1 - L1.a + L1.rgb` 틴트를 계산한다. Box Grid, Dots, Cross Grid, Line Grid, Fine Grid의 premultiplied RGB에만 곱한다. 원래 패턴 알파와 레이어 순서를 사용한다. Gradient 스위치가 꺼지면 틴트는 1로 접힌다. 기존 파라미터와 MI 할당을 사용한다.
+
 ## 요구사항
 
 비슷한 느낌의 스택 배경(Border/Image 2~5장)을 하나의 마스터 머테리얼 + MI로 통합한다(사용자 결정: A 소켓 타일,

@@ -25,6 +25,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|StepSlider")
 	void SetValue(float InValue);
 
+	// --- 읽기 전용 게이지의 표시 비율이다. 음수이면 원래 단계 표시로 복귀한다.
+	UFUNCTION(BlueprintCallable, Category="Ter|StepSlider")
+	void SetDisplayPercent(float Percent);
+
+	// --- 전력 프리뷰 전용 머티리얼에 실제/예상 채움과 상태 색상을 전달한다.
+	void SetGaugePreview(float Percent, FLinearColor FillColor, FLinearColor DeltaColor, bool bOverBudget);
+
 	UFUNCTION(BlueprintPure, Category="Ter|StepSlider")
 	float GetValue() const;
 
@@ -54,7 +61,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|StepSlider")
 	float MaxValue = 1.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|StepSlider", meta=(ClampMin="1", ClampMax="20"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|StepSlider", meta=(ClampMin="1", ClampMax="100"))
 	int32 NumSteps = 10;
 
 	/** Pip brush. Assign a UI Material Lab segmented/SDF material instance for the final look. */
@@ -75,6 +82,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Ter|StepSlider|Style")
 	float SegmentGap = 4.f;
+
+	// --- 칸 본체가 이 폭보다 좁아지면 설정한 갭을 자동으로 줄인다.
+	UPROPERTY(EditAnywhere, Category="Ter|StepSlider|Style", meta=(ClampMin="0", ToolTip="갭 자동 축소를 시작하는 칸 너비. Slate 논리 픽셀 단위, 기본값 4."))
+	float MinSegmentWidth = 4.f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|StepSlider|Style")
 	FVector2D DesiredSize = FVector2D(360.f, 28.f);
@@ -104,6 +115,12 @@ private:
 
 	int32 Step = 10;
 	int32 PreviewStep = INDEX_NONE;
+	TOptional<float> DisplayPercent;
+	float GaugePreviewPercent = -1.0f;
+	FLinearColor GaugeFillColor = FLinearColor::White;
+	FLinearColor GaugeDeltaColor = FLinearColor::White;
+	bool bGaugeOverBudget = false;
+	bool bGaugeColorsInitialized = false;
 	float SkinInversion = 0.f;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> GaugeInstance;

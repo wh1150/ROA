@@ -25,7 +25,7 @@ struct TERGAME_API FTerInventorySetEffectLine
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
     bool bActive = false;
 
-    // --- 단계 요구 수를 충족하면 제목과 효과를 흰색으로 표시한다.
+    // --- 세트 단계의 요구 장착 수를 충족했는지 나타낸다.
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
     bool bSatisfied = false;
 
@@ -78,6 +78,9 @@ struct TERGAME_API FTerInventoryModulePresentation
 
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
     bool bEquipped = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    bool bEquippable = false;
 };
 
 USTRUCT(BlueprintType)
@@ -153,6 +156,9 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item|Info")
     bool bHasSetBonus = false;
 
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item|Equipment")
+    bool bEquippedInSelectedSocket = false;
+
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item|Info")
     TArray<FTerItemInfoRow> InfoRows;
 
@@ -163,6 +169,11 @@ public:
 private:
     friend class UTerInventoryViewModel;
     friend class UTerEquipmentViewModel;
+
+    void SetSelectedSocketEquipped(bool bEquippedHere)
+    {
+        UE_MVVM_SET_PROPERTY_VALUE(bEquippedInSelectedSocket, bEquippedHere);
+    }
 
     void InitializeForRefresh(APlayerController* PlayerController, UTerItemInstance* Item,
         const UTerItemActionDisplayData* DisplayData, bool bShop,
