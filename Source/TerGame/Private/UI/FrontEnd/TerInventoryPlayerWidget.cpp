@@ -1,8 +1,14 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
-#include "CommonInputSubsystem.h"
+#include "Animation/WidgetAnimation.h"
+#include "Camera/TerCameraTags.h"
+#include "Channels/MovieSceneChannelProxy.h"
+#include "Channels/MovieSceneFloatChannel.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "MovieScene.h"
+#include "MovieSceneSection.h"
+#include "MovieSceneTrack.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerInventorySocketWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
@@ -10,25 +16,72 @@
 
 // --- 위젯 수명과 화면 갱신 -----------------------------
 
+float UTerInventoryPlayerWidget::GetInventorySelectionBlinkOpacity() const
+{
+    const UWidgetAnimation* Animation = bInventorySelectionBarDisappearing ? WGA_SelectionBar_Disappear.Get()
+        : (bInventorySelectionBarAppearing ? WGA_SelectionBar_Appear.Get() : nullptr);
+    const UMovieScene* Scene = Animation ? Animation->GetMovieScene() : nullptr;
+    if (!Scene || !SocketSelectionIndicator)
+    {
+        return 1.0f;
+    }
+
+    static const FName OpacityTrack(TEXT("RenderOpacity"));
+    const FFrameTime Time = Scene->GetTickResolution().AsFrameTime(
+        Animation->GetStartTime() + InventorySelectionBarBlinkElapsed);
+    for (const FWidgetAnimationBinding& Binding : Animation->GetBindings())
+    {
+        if (Binding.WidgetName != SocketSelectionIndicator->GetFName())
+        {
+            continue;
+        }
+        if (const FMovieSceneBinding* SceneBinding = Scene->FindBinding(Binding.AnimationGuid))
+        {
+            for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
+            {
+                if (!Track || Track->GetTrackName() != OpacityTrack)
+                {
+                    continue;
+                }
+                for (const UMovieSceneSection* Section : Track->GetAllSections())
+                {
+                    const FMovieSceneFloatChannel* Channel = Section
+                        ? Section->GetChannelProxy().GetChannel<FMovieSceneFloatChannel>(0) : nullptr;
+                    float Opacity = 1.0f;
+                    if (Channel && Channel->Evaluate(Time, Opacity))
+                    {
+                        return FMath::Clamp(Opacity, 0.0f, 1.0f);
+                    }
+                }
+            }
+        }
+    }
+    return 1.0f;
+}
+
+UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Torso, TerCameraTags::Profile_UI_Inventory_Equipment_Torso1);
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Arm, TerCameraTags::Profile_UI_Inventory_Equipment_Arm1);
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Leg, TerCameraTags::Profile_UI_Inventory_Equipment_Leg1);
+}
+
 void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
-    if (EquipedSocketInfo)
+    if (EquippedModuleInfo)
     {
-        EquipedSocketInfo->SetCardBackgrounds(EquippedCardBackground);
+        EquippedModuleInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
     }
-    if (SelectedSocketInfo)
+    if (SelectedModuleInfo)
     {
-        SelectedSocketInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
+        SelectedModuleInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
     }
     MenuOwner = GetTypedOuter<UTerInventoryScreen>();
     UnbindModuleInputs();
     BindModuleInputs();
-    if (UCommonInputSubsystem* Input = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
-    {
-        Input->OnInputMethodChangedNative.AddUObject(this, &ThisClass::UpdateInventoryDirectionGlyphs);
-        UpdateInventoryDirectionGlyphs(Input->GetCurrentInputType());
-    }
+    UpdateInventoryKeyHints(CurrentModulePhase);
     if (MenuOwner.IsValid())
     {
         MenuOwner->OnActivated().AddUObject(this, &ThisClass::HandleMenuActivated);
@@ -42,10 +95,6 @@ void UTerInventoryPlayerWidget::NativeConstruct()
 
 void UTerInventoryPlayerWidget::NativeDestruct()
 {
-    if (UCommonInputSubsystem* Input = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
-    {
-        Input->OnInputMethodChangedNative.RemoveAll(this);
-    }
     RestoreInventoryListOpacity();
     ClearModuleHover();
     bNavigationFocusPending = false;
@@ -70,13 +119,19 @@ void UTerInventoryPlayerWidget::HandleMenuActivated()
     {
         return;
     }
-    if (InventoryPreviousModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryPreviousModuleHint.Get(), InventoryModuleLeft.Get()})
     {
-        InventoryPreviousModuleHint->SetPlayerMappingName(TerInventoryNavigation::PreviousMapping);
+        if (Hint)
+        {
+            Hint->SetPlayerMappingName(TerInventoryNavigation::PreviousMapping);
+        }
     }
-    if (InventoryNextModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryNextModuleHint.Get(), InventoryModuleRight.Get()})
     {
-        InventoryNextModuleHint->SetPlayerMappingName(TerInventoryNavigation::NextMapping);
+        if (Hint)
+        {
+            Hint->SetPlayerMappingName(TerInventoryNavigation::NextMapping);
+        }
     }
     BeginBodyOutline();
 }
@@ -106,6 +161,8 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
     UpdateModuleHover(DeltaTime);
     UpdateModuleSocketClose(DeltaTime);
     UpdateSelectionIndicator(DeltaTime);
+    UpdateInventorySelectionBar(DeltaTime);
+    UpdateEquipmentPowerGauge(DeltaTime);
     UpdatePendingSocketFocus();
     if (PendingInventoryListOpacity.IsSet())
     {

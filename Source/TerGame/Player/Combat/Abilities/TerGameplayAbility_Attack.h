@@ -111,13 +111,13 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
-	void StopJumpAttack(bool bLanded = false);
-	void StartJumpAttackEnd();
+	void StopJumpAttack();
+	void StartStrongJumpAttackEnd();
 	UFUNCTION()
 	void OnJumpAttackLanded(const FHitResult& Hit);
 	TWeakObjectPtr<UTerPlayerCombatComponent> JumpAttackCombat;
 	bool bJumpAttackLanded = false;
-	bool bJumpAttackEndStarted = false;
+	bool bStrongJumpAttackEndStarted = false;
 
 	void BlendAttackSpeed(float TargetRate, float Duration);
 	void ResetAttackSpeed();

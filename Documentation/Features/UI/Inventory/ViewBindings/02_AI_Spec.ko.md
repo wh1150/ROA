@@ -1,4 +1,68 @@
+## 2026-11-13 · KeyHint 설명 문구 숨김 수정
+
+기준: develop / d1ec829fa + 미커밋 변경.
+
+사용자가 수정한 InventoryModuleLeft/Right의 Label 이전/다음을 보존한다. UTerKeyHintWidget::ApplyIcon에서 KeyText가 없는 경우 KeyLabel을 키 이름 폴백으로 사용하면서 텍스처 로드 시 Collapsed로 숨기던 원인을 수정했다. Label이 있으면 KeyLabel은 설명 표시를 유지하고, Label이 비어 있을 때만 기존 폴백을 사용한다. WBP 레이아웃/문구/매핑은 변경하지 않는다. 새 로딩·Tick·객체 생성은 없다. 빌드 및 PIE 확인 진행 중.
+
+## 2026-11-13 · 새 이전/다음 부위 KeyHint 연결
+
+기준: develop / d1ec829fa + 미커밋 변경.
+
+InventoryModuleLeft/Right를 BindWidgetOptional로 연결했다. 기존 InventoryPreviousModule/InventoryNextModule 사용자 키 매핑을 공유하여 기본 Q/E, 패드 L1/R1 및 사용자 재매핑을 표시한다. OnClicked는 기존 SelectPreviousModules/SelectNextModules에 연결하며 생성 시 중복 등록 방지, 종료 시 해제를 수행한다. 기존 ModuleTabRow의 버튼도 유지한다. WBP_InventoryWidget의 두 새 KeyHint에 이전 부위/다음 부위 문구와 TabPrevious/TabNext 유형을 도구로 저장했다. 공용 WBP_KeyHint 구조와 MVVM은 변경하지 않았다. 필수 수동 에디터 작업은 없다. WBP 컴파일 오류0 및 저장, TerGameEditor 빌드 성공. PIE에서 새 위젯의 이전 부위/다음 부위 문구, keyboard_q/keyboard_e 텍스처와 버튼 클릭 경로를 확인했다. 오른쪽 클릭으로 None→Character, 왼쪽 클릭으로 Character→Suget, 오른쪽으로 Suget→Character 전환을 확인했다. 실제 패드 입력 및 옵션 재매핑 조작은 이번에 실행하지 않았으며 기존 연결을 공유한다.
+
+## 2026-11-13 · 동일 전력 복귀 프리뷰 수정
+
+기준: develop / c35e48fa9 + 미커밋 변경.
+
+실제 사용량과 목표 예상량이 같아져도 표시 예상량의 보간이 끝날 때까지 프리뷰를 유지한다. 실제 바는 UsedPower에 고정하고, PowerPreviewColor는 전력 차이가 0인 재목표에서 갱신하지 않아 기존 회색/초록색을 유지한다. 이동 종료 시 PreviewPercent=-1로 복귀한다. 기존 인벤토리 레이아웃과 MVVM 연결은 유지하며 새 Tick/로딩은 없다. 이전 렌더링 문제는 전용 머티리얼의 Size/Gap/Preview/DeltaColor 입력 누락을 확인하여 복구하고 저장했다. 이전 파라미터 수치 검증은 화면 렌더링 검증과 다르다. 빌드 성공. PIE 재현 프레임 기록(Saved/PowerPreviewReturnVerification.json)에서 실제 fill0.35 고정, preview0.7→0.35 중간값·단조감소·회색유지·종료시 비활성 5항목 통과했다. 화면 캡처 도구가 UMG를 포함하지 않아 렌더링 화면 확인은 미완료다. 카메라 연결 요청으로 작업을 전환했다.
+
+## 2026-11-13 · 교체 예상 전력과 상태 색상
+
+기준: develop / c35e48fa9 + 미커밋 변경.
+
+검증(2026-11-13): TerGameEditor 최종 빌드 성공, WBP_InventoryWidget 컴파일 오류 0 및 저장. PIE에서 증가 0→35 회색, 이동 예상 70→35 초록색, 105/100 초과 전체 빨강 및 실제 장착 거부, 선택 해제 70 복귀, 79/80/100/101 경계 색상을 확인했다. 일시적으로 VM 사용량을 변경한 경계 테스트와 실제 장착/이동 테스트를 구분한다. 프레임 기록은 70→79→99→105 및 복귀 105→96→76→70으로 증가/감소 중간값과 단조 보간을 확인했다(Saved/PowerPreviewVerification.json). 테스트 PIE는 종료했다. 최종 빌드 후 후속 PIE에서 동일 아이템/동일 전력의 PreviewPercent=-1(프리뷰 비활성)을 확인했다. VM 최대치를 임시로 1000으로 설정하여 100칸·갭0을 확인하고 실제 최대치100으로 복구했다. View Binding: VM GetDisplayedPowerText→UsedPowerText.Text, GetPowerTextColor→UsedPowerText.ColorAndOpacity, GetPowerBudgetColor→MaxPowerText/PowerSeparatorText.ColorAndOpacity 모두 단방향이다. 기존 VM 생성/할당과 MaxPower 숫자 바인딩은 유지한다. 관련 에디터 설정은 도구로 반영했으므로 필수 수동 작업은 없다.
+
+승인 범위: 인벤토리 전력 예상량/상태 표시. EquipmentManager는 수정하지 않는다. EquipmentViewModel.RefreshPowerPreview는 GetPowerCost와 GetAppliedPowerCost를 사용해 대상/원래 소켓 비용을 중복 없이 차감한다. 이미 대상에 장착된 동일 아이템은 변화 0. PreviewPower/bHasPowerPreview가 기존 플레이어 위젯 전력 보간을 갱신하며, 숫자는 VM GetDisplayedPowerText로 전달한다. UsedPower는 실제값으로 보존한다. 새 전용 M_UI_InventoryPowerGauge와 기존 MI_UI_ElectronicGauge를 연결하여 공용 옵션 Gauge를 보호한다. 색상 MID 파라미터는 바뀔 때만 전송하고 예상 채움만 보간 중 업데이트한다. 소스 교체/해제는 기존 델리게이트 해제를 따른다.
+
+## 2026-11-13 · 전력 게이지 칸 수와 자동 갭
+
+기준: develop / c35e48fa9 + 미커밋 변경.
+
+승인 범위: InventoryWidget PowerUsageBar의 10전력 단위 표시, NumSteps 상한 100, 좁은 칸의 갭 축소. RefreshEquipmentPowerGauge가 MaxPower/PowerPerSegment를 ceil/clamp하여 NumSteps를 설정한다. TerStepSlider NativePaint에서 EffectiveGap=clamp((Width-MinSegmentWidth*N)/(N-1),0,SegmentGap)을 계산해 MID와 Slate 폴백 양쪽에 적용한다. N=1이면 갭 0. 공유 머티리얼 그래프는 변경하지 않는다. 기존 전력 FieldNotify 및 채움 보간을 재사용하며 새 Tick/로딩/객체 생성을 추가하지 않았다.
+
 # 인벤토리 표시 데이터 연결 통일
+
+## 2026-11-13 · 전력 게이지 채움 보간
+
+기준은 `develop` / `c35e48fa9`와 미커밋 변경이다. 전력 FieldNotify가 목표 비율을 갱신하고 기존 NativeTick이 이동하는 동안 표시 비율을 전달한다. StepSlider에 선택적 표시 비율 API를 추가했다. 원래 단계 값과 이벤트 경로를 사용하며 전력 게이지만 표시 비율을 지정한다. 모델 해제 시 이동을 취소한다. 상태 갱신 도중 재요청은 현재 표시 비율에서 시작한다.
+
+## 2026-11-13 · 일렉트로닉 게이지 교체
+
+기준은 `develop` / `c35e48fa9`와 미커밋 변경이다. 폐기된 `ProgressBar.Percent` 바인딩 하나를 제거했다. 숫자 두 개의 기존 단방향 View Binding과 ViewModel 주입을 유지한다. `SetEquipmentViewModel`이 UsedPower와 MaxPower FieldNotify를 구독하고 비율을 StepSlider에 알림 없이 전달한다. 모델 교체·위젯 종료 시 구독을 해제한다.
+
+## 2026-11-13 · 공용 KeyHint 방향 유형
+
+- 후속 수정. `UTerKeyHintWidget::ResolveClickDirection`의 지역 변수 `Cursor`가 상속된 `UWidget::Cursor`를 가려 C4458이 발생했다. 좌표 참조 세 곳을 `CursorScreenPosition`으로 통일했다.
+
+기준은 `develop` / `c35e48fa9`와 미커밋 변경이다. 승인 범위는 공용 KeyHint 방향 옵션과 인벤토리 푸터의 구조 교체다. 퍼즈 메뉴에서도 같은 클래스를 배치해 재사용할 수 있다.
+
+- `WBP_KeyHint`는 기존 Button → Border → Horizontal Box → KeyIcon·KeyLabel 구조다. `ETerUIKeyHint`의 끝에 방향 7종을 추가했다. 방향 클릭은 `ResolveClickDirection`에서 단일 방향 또는 `KeyIcon` 안의 클릭 위치를 읽어 `OnDirectionClicked(EUINavigation)`으로 전달한다.
+- `Config/DefaultGame.ini`의 `/Script/TerGame.TerKeyHintWidget`에 키보드와 Xbox·PlayStation·Nintendo의 소프트 텍스처 참조를 지정한다. 기존 UI 번들 선행 로드에 포함되며 아직 준비되지 않은 방향 아이콘은 현재 장치와 Hint를 비동기 완료 시 다시 확인한다. 위젯 제거 시 로드 핸들을 취소한다.
+- 인벤토리의 `InventoryItemDirectionKeyHint`와 `InventorySocketDirectionKeyHint`는 직접 BindWidget으로 연결한다. 기존 탐색 함수에 방향을 전달하며, 장치 변경은 각 KeyHint가 처리한다. 기존 MVVM 바인딩은 그대로다.
+- 인벤토리 BP 컴파일 및 저장을 확인했다. 제거된 래퍼의 Asset Registry 참조가 비어 있음을 확인하고 `Saved/Backups/InventoryDirectionHints-SingleButton-20261113`에 옮겼다. 작업 전 인벤토리 WBP도 같은 폴더에 보관했다. 새 C++ 빌드 이후에만 새 enum 선택과 클릭 검증이 가능하다.
+
+## 2026-11-13 · WBP_InventoryWidget 이름 변경 반영
+
+기준은 `develop` / `c35e48fa9`와 미커밋 변경이다. 승인 범위는 사용자 편집 레이아웃의 변수 매핑과 이름 정리다.
+
+- `UTerInventoryPlayerWidget`의 BindWidgetOptional과 사용처를 `InventoryList`, `ModuleSocketLayout`, `BurstModulePreviewList`, `EquippedModuleInfo`, `SelectedModuleInfo`로 맞췄다. 기존 Esc 포커스 검사의 이름 조회도 갱신했다.
+- 삭제된 이전·다음 UButton 대신 두 KeyHint의 OnClicked에 기존 모듈 이동 함수를 등록하고 해제한다. 기존 KeyHint의 위임 방식과 버튼 구조를 재사용한다.
+- WBP에서 10개 이름과 Designer 표시 라벨을 정리했다. 두 BP 그래프 및 애니메이션의 대상 참조를 사전에 확인했다. 두 기존 그래프의 해당 이름 참조는 없고 네 애니메이션의 대상은 모두 존재한다.
+- 기존 MVVM 컨텍스트와 바인딩 ID, 방향, 변환 입력을 보존했다. 여섯 목적지의 이름과 전력 변환 객체 세 개의 DestinationPath를 일치시켰다. 전력 수치 및 ProgressBar의 Is Variable을 켰다.
+- 최초 컴파일이 UObject 이름 변경 후 새 위젯 GUID를 생성했다. 표시 라벨 동기화 후 다시 컴파일해 오류·경고 0을 확인하고 대상 WBP만 저장했다.
+- 백업은 `Saved/Backups/InventoryWidgetMapping-20261113`에 있다. 디스크 백업은 작업 전 저장본이고, MVVM JSON은 작업 당시 메모리 기준이다. 새 반복 작업이나 추가 로딩 경로는 없다.
+
+이하 내용은 기존 MVVM 개편 기록이다.
 
 기존 문제: 목록만 MVVM View Binding, 장착/선택 정보는 PlayerWidget FieldNotify 수동 구독 후 SetModuleInfo,
 목록 이름은 BP가 ItemInstance/Definition을 직접 읽는 혼합 구조였다.

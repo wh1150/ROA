@@ -11,6 +11,8 @@
 
 class UTextBlock;
 class UImage;
+class UBorder;
+class UCurveFloat;
 class UTexture2D;
 class UTerItemInstance;
 struct FStreamableHandle;
@@ -30,6 +32,9 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Item")
     void ApplyEquippedState(bool bEquipped);
 
+    UFUNCTION(BlueprintCallable, Category="Inventory|Item|Glitter")
+    void ApplySelectedSocketEquipped(bool bEquippedHere);
+
     // --- 정보 카드와 같은 아이템 UI 아이콘을 표시한다. View Binding에서도 호출할 수 있다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Item|Icons")
     void ApplyItemIcon(UTerItemInstance* Item);
@@ -45,9 +50,14 @@ public:
     static UTerInventoryItemEntryWidget* FindModuleEntryContent(const UUserWidget& Host);
     UTextBlock* GetItemNameText() const;
     UImage* GetItemIconImage() const;
+    const UWidget* GetSelectionAnchor() const;
 
     // --- 정보 카드 헤더에도 공통 엔트리의 장착·선택 색을 적용한다.
     void SetItemDisplayState(bool bSelected, bool bEquipped);
+    FLinearColor GetItemStateAccent(bool bEquipped, bool bEquippable) const;
+    void ApplyItemBackgroundAccent(const FLinearColor& Accent);
+    static void ApplyItemStateMaterial(UImage* Image, const FLinearColor& Accent,
+        TOptional<FLinearColor> Background = {});
 
 private:
     // --- 목록 행 등장 연출 -----------------------------
@@ -61,6 +71,9 @@ private:
     void CancelItemIconLoad();
     void HandleItemIconLoaded(uint64 Revision, FSoftObjectPath IconPath);
     void RestoreDefaultIcon();
+    void RefreshListItemAccent();
+    bool TickSocketGlitter(float DeltaTime);
+    void StopSocketGlitter();
 
 public:
     // --- 시작 위치를 왼쪽으로 이동할 거리(UMG 픽셀/Slate 단위). 0이면 이동하지 않는다.
@@ -78,6 +91,31 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Entrance",
         meta=(ToolTip="행 이동의 보간 방식입니다. 기본 Cubic InOut은 시작과 끝을 부드럽게 처리합니다."))
     EAlphaBlendOption EntranceBlend = EAlphaBlendOption::CubicInOut;
+
+    // --- 기존 목록 배경 MI의 Dot Color에 적용하는 상태색이다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Style")
+    FLinearColor UnequippedItemAccent = FLinearColor(0.08f, 0.75f, 0.24f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Style")
+    FLinearColor EquippedItemAccent = FLinearColor(0.10f, 0.40f, 1.0f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Style")
+    FLinearColor OtherItemAccent = FLinearColor::White;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Glitter", meta=(ClampMin="0",ClampMax="1"))
+    float GlitterStartOpacity = 0.25f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Glitter", meta=(ClampMin="0",ClampMax="1"))
+    float GlitterEndOpacity = 1.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Glitter", meta=(ClampMin="0.01",Units="s"))
+    float GlitterPulseDuration = 0.65f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Glitter", meta=(ClampMin="0",Units="s"))
+    float GlitterFadeDuration = 0.18f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item|Glitter")
+    TObjectPtr<UCurveFloat> GlitterOpacityCurve;
 
 protected:
     virtual void NativeOnInitialized() override;
@@ -128,6 +166,24 @@ private:
 
     UPROPERTY(Transient)
     FSlateBrush DefaultIconBrush;
+    UPROPERTY(Transient)
+    TObjectPtr<UImage> ListItemBackground;
+    UPROPERTY(Transient)
+    TObjectPtr<UTerInventoryItemEntryWidget> ListEntryContent;
+    UPROPERTY(Transient)
+    TObjectPtr<UBorder> ItemGridBorder;
+    FLinearColor DefaultItemGridTint = FLinearColor::White;
+    UPROPERTY(Transient)
+    TObjectPtr<UImage> ItemIconBackground;
+    FLinearColor DefaultItemIconBackgroundTint = FLinearColor::White;
+    UPROPERTY(Transient)
+    TObjectPtr<UBorder> SocketBarGlitter;
+    FLinearColor DefaultGlitterTint = FLinearColor::White;
+    FTSTicker::FDelegateHandle GlitterTicker;
+    float GlitterPulseElapsed = 0.0f;
+    float GlitterFadeElapsed = 0.0f;
+    float GlitterFadeStartOpacity = 0.0f;
+    bool bGlitterActive = false;
     uint64 IconRequestRevision = 0;
     bool bDefaultIconCached = false;
     FText DisplayedName;

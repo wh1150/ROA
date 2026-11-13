@@ -4,6 +4,7 @@
 #include "TerGuardEffectComponent.generated.h"
 
 class UNiagaraSystem;
+class UTerGuardMotionData;
 
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerGuardEffectComponent : public USceneComponent
@@ -12,19 +13,10 @@ class TERGAME_API UTerGuardEffectComponent : public USceneComponent
 
 public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Guard")
-	void PlayGuardEffect(bool bPerfectGuard, const FRotator& FacingRotation);
+	void PlayGuardEffect(const UTerGuardMotionData* GuardMotion, bool bPerfectGuard, const FRotator& FacingRotation, bool bMovingParryAttack = false);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Guard")
-	void PlayGuardBreakEffect(const FRotator& FacingRotation);
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Combat|Guard")
-	TObjectPtr<UNiagaraSystem> GuardHitEffect = nullptr;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Combat|Guard")
-	TObjectPtr<UNiagaraSystem> PerfectGuardEffect = nullptr;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Combat|Guard")
-	TObjectPtr<UNiagaraSystem> GuardBreakEffect = nullptr;
+	void PlayGuardBreakEffect(const UTerGuardMotionData* GuardMotion, const FRotator& FacingRotation);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Combat|Guard")
 	FRotator EffectRotationOffset = FRotator(0.0, -90.0, 0.0);

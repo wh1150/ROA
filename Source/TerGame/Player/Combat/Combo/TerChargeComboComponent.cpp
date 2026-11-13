@@ -18,7 +18,7 @@
 
 void UTerChargeComboComponent::OpenTransition()
 {
-	if (IsAttacking() && !GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_Transition))
+	if (IsAttacking() && !bCurrentAttackAirborne && !GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_Transition))
 	{
 		if (CurrentAttackInput == ETerAttackInput::Strong)
 		{

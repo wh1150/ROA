@@ -26,6 +26,13 @@ void UTerMonsterDamageReceiverComponent::UninitializeFromAbilitySystem()
 	Super::UninitializeFromAbilitySystem();
 }
 
+void UTerMonsterDamageReceiverComponent::SetHurtBoxDamageMultiplier(const UPrimitiveComponent* HurtBox, const float DamageMultiplier)
+{
+	if (!HurtBox) { return; }
+	if (FMath::IsNearlyEqual(DamageMultiplier, 1.0f) || !FMath::IsFinite(DamageMultiplier)) { HurtBoxMultipliers.Remove(HurtBox); }
+	else { HurtBoxMultipliers.Add(HurtBox, FMath::Max(0.0f, DamageMultiplier)); }
+}
+
 bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	const FTerCombatHitRequest& Request,
 	const FTerGameplayEffectContext& EffectContext,
@@ -67,6 +74,12 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	if (bGuarding)
 	{
 		FinalDamage *= FMath::Clamp(GuardDamageMultiplier, 0.0f, 1.0f);
+	}
+	const FHitResult* WeakPointHit = EffectContext.GetHitResult();
+	if (const float* HurtBoxMultiplier = WeakPointHit && !HurtBoxMultipliers.IsEmpty()
+		? HurtBoxMultipliers.Find(WeakPointHit->GetComponent()) : nullptr)
+	{
+		FinalDamage *= *HurtBoxMultiplier;
 	}
 
 	if (Request.SwingTargetState.IsValid())

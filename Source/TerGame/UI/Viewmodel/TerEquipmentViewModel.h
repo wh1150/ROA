@@ -5,6 +5,7 @@
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Items/Equipment/TerEquipmentSetTypes.h"
 #include "UI/Viewmodel/TerItemEntryViewModel.h"
+#include "Styling/SlateColor.h"
 #include "TerEquipmentViewModel.generated.h"
 
 class APlayerController;
@@ -113,6 +114,43 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Power")
     float MaxPower = 0.0f;
 
+    // --- 선택한 소켓을 교체한 뒤의 예상 전력. 실제 장착 상태는 변경하지 않는다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Power")
+    float PreviewPower = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Power")
+    bool bHasPowerPreview = false;
+
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Power")
+    FText GetDisplayedPowerText() const;
+
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Power")
+    FSlateColor GetPowerTextColor() const;
+
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Power")
+    FSlateColor GetPowerBudgetColor() const;
+
+    FLinearColor GetPowerFillColor() const;
+    void SetDisplayedPower(float Value);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Power", meta=(ClampMin="0", ClampMax="1", ToolTip="주의 색상이 시작되는 최대 전력 대비 비율. 기본값 0.8."))
+    float PowerWarningRatio = 0.8f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Power")
+    FLinearColor PowerNormalColor = FLinearColor::White;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Power")
+    FLinearColor PowerWarningColor = FLinearColor(1.0f, 0.35f, 0.0f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Power")
+    FLinearColor PowerOverBudgetColor = FLinearColor(1.0f, 0.03f, 0.02f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Power")
+    FLinearColor PowerIncreaseColor = FLinearColor(0.5f, 0.5f, 0.5f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Power")
+    FLinearColor PowerDecreaseColor = FLinearColor(0.0f, 1.0f, 0.2f);
+
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Sets")
     TArray<FTerEquipmentSetSummary> EquipmentSets;
 
@@ -131,6 +169,9 @@ private:
     FTerInventoryModulePresentation MakeModulePresentation(
         const UTerItemEntryViewModel* Item, bool bVisible) const;
     void RefreshPower();
+    void RefreshPowerPreview();
+    FLinearColor GetPowerColor(float Value) const;
+    float DisplayedPower = 0.0f;
     void HandleEquipmentChanged(FGameplayTag Channel, const FTerEquipmentChangedMessage& Message);
     void HandleInventoryChanged(FGameplayTag Channel, const FTerInventoryChangedMessage& Message);
     void HandleChargeChanged(FGameplayTag Channel, const FTerItemChargeChangedMessage& Message);

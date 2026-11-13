@@ -15,6 +15,9 @@ public:
 	virtual void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent) override;
 	virtual void UninitializeFromAbilitySystem() override;
 
+	/** 이 HurtBox에 맞은 체력 피해에 곱한다(약점 노출 구간 등). 1이면 해제. */
+	void SetHurtBoxDamageMultiplier(const UPrimitiveComponent* HurtBox, float DamageMultiplier);
+
 protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Guard", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float GuardDamageMultiplier = 0.5f;
@@ -33,4 +36,6 @@ private:
 		float IncomingDamage) override;
 
 	TWeakObjectPtr<UBossArmorComponent> MonsterArmorComponent;
+
+	TMap<TWeakObjectPtr<const UPrimitiveComponent>, float> HurtBoxMultipliers;
 };

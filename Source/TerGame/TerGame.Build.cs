@@ -58,6 +58,8 @@ public class TerGame : ModuleRules
 			{
 				"Json",
 				"JsonUtilities",
+				"AnimGraphRuntime",  // FAnimNode_RigidBody (tail sheath load)
+				"AnimationCore",  // FABRIK (wing IK)
 				"InputCore",
 				"Slate",
 				"SlateCore",

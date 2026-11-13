@@ -26,6 +26,14 @@ UTerSystemMenuWidget::UTerSystemMenuWidget(const FObjectInitializer& ObjectIniti
 void UTerSystemMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (BackHint)
+	{
+		BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseMenu);
+	}
+	if (ConfirmHint)
+	{
+		ConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	}
 	LeaveGameStateListener.Unregister();
 	LeaveGameStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 		TerPlayerTags::Message_LeaveGame_StateChanged, this, &ThisClass::HandleLeaveGameStateChanged);
@@ -41,6 +49,14 @@ void UTerSystemMenuWidget::NativeConstruct()
 
 void UTerSystemMenuWidget::NativeDestruct()
 {
+	if (BackHint)
+	{
+		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::CloseMenu);
+	}
+	if (ConfirmHint)
+	{
+		ConfirmHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	}
 	if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()))
 	{
 		PlayerController->CancelLeaveGame(this);
@@ -279,6 +295,19 @@ void UTerSystemMenuWidget::HandleConfirmResult(const ETerUIDialogResult Result)
 		bSaveBeforeLeaving, this, ConfirmDialogClass, TitleMap))
 	{
 		StatusText->SetText(LOCTEXT("LeaveGameUnavailable", "종료 요청을 시작할 수 없습니다. 잠시 후 다시 시도해 주세요."));
+	}
+}
+
+// --- 키 안내 클릭은 현재 선택된 메뉴 버튼의 동작을 실행한다.
+void UTerSystemMenuWidget::HandleKeyHintConfirm()
+{
+	if (!IsActivated() || IsWaitingToLeaveGame() || SettingsPanel || SlotPopup || PendingDialog)
+	{
+		return;
+	}
+	if (UButton* Button = Cast<UButton>(NativeGetDesiredFocusTarget()); Button && Button->GetIsEnabled())
+	{
+		Button->OnClicked.Broadcast();
 	}
 }
 

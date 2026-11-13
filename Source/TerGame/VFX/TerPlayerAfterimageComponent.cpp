@@ -1,8 +1,12 @@
 #include "VFX/TerPlayerAfterimageComponent.h"
 
-#include "TerLogChannels.h"
 #include "VFX/TerAfterimagePreset.h"
 #include "VFX/TerAfterimageSamplingData.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimationPoseData.h"
+#include "Animation/AttributesRuntime.h"
+#include "Animation/Skeleton.h"
+#include "BonePose.h"
 
 #include "Character/TerPresentationMesh.h"
 #include "Components/PoseableMeshComponent.h"
@@ -10,6 +14,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -26,6 +31,12 @@
 #include "EngineGlobals.h"
 #include "UObject/UnrealType.h"
 #endif
+
+struct FTerAfterimagePose
+{
+	const FReferenceSkeleton* Skeleton = nullptr;
+	TArray<FTransform> LocalTransforms;
+};
 
 namespace
 {
@@ -319,6 +330,67 @@ void UTerPlayerAfterimageComponent::StopAfterimages()
 	EndAfterimageWindow(this);
 }
 
+bool UTerPlayerAfterimageComponent::CaptureMontageAfterimage(UAnimMontage* Montage, float Position,
+	const FTerAfterimageSettings& Settings, const FVector& WorldOffset)
+{
+	const USkeletalMeshComponent* PresentationMesh = TerPresentationMesh::Find(GetOwner());
+	USkeletalMesh* MeshAsset = PresentationMesh ? PresentationMesh->GetSkeletalMeshAsset() : nullptr;
+	if (GetNetMode() == NM_DedicatedServer || Pool.IsEmpty()
+		|| !MeshAsset || !Montage || !Montage->GetSkeleton() || !FMath::IsFinite(Position)
+		|| Position < 0.0f || Position > Montage->GetPlayLength()
+		|| !Montage->GetSkeleton()->IsCompatibleMesh(MeshAsset)
+		|| Montage->SlotAnimTracks.Num() != 1 || Montage->SlotAnimTracks[0].AnimTrack.IsAdditive()
+		|| !Montage->SlotAnimTracks[0].AnimTrack.GetSegmentAtTime(Position))
+	{
+		return false;
+	}
+
+	FMemMark Mark(FMemStack::Get());
+	const FReferenceSkeleton& Skeleton = MeshAsset->GetRefSkeleton();
+	TArray<FBoneIndexType> RequiredBones;
+	RequiredBones.Reserve(Skeleton.GetNum());
+	for (int32 Index = 0; Index < Skeleton.GetNum(); ++Index)
+	{
+		RequiredBones.Add(static_cast<FBoneIndexType>(Index));
+	}
+	FBoneContainer Bones;
+	Bones.InitializeTo(RequiredBones, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *MeshAsset);
+	FCompactPose Pose;
+	Pose.SetBoneContainer(&Bones);
+	FBlendedCurve Curve;
+	Curve.InitFrom(Bones);
+	UE::Anim::FStackAttributeContainer Attributes;
+	FAnimationPoseData PoseData(Pose, Curve, Attributes);
+	Montage->SlotAnimTracks[0].AnimTrack.GetAnimationPose(PoseData, FAnimExtractContext(Position, true));
+	FTerAfterimagePose CapturedPose;
+	CapturedPose.Skeleton = &Skeleton;
+	CapturedPose.LocalTransforms.Reserve(Skeleton.GetNum());
+	for (int32 Index = 0; Index < Skeleton.GetNum(); ++Index)
+	{
+		// Keep the snapshot at the guard impact instead of inheriting authored root travel.
+		CapturedPose.LocalTransforms.Add(Index == 0 ? Skeleton.GetRefBonePose()[0] : Pose[FCompactPoseBoneIndex(Index)]);
+	}
+	if (!BeginSettingsWindow(Montage, Settings))
+	{
+		return false;
+	}
+	FTerAfterimageWindow Window = Windows.Pop();
+	Window.bUseRealTime = true;
+	return CaptureAfterimage(GetAfterimageTime(), Window, &CapturedPose, false, WorldOffset);
+}
+
+bool UTerPlayerAfterimageComponent::CaptureCurrentAfterimage(const UObject* Requester,
+	const FTerAfterimageSettings& Settings, const FVector& WorldOffset)
+{
+	if (!BeginSettingsWindow(Requester, Settings))
+	{
+		return false;
+	}
+	FTerAfterimageWindow Window = Windows.Pop();
+	Window.bUseRealTime = true;
+	return CaptureAfterimage(GetAfterimageTime(), Window, nullptr, true, WorldOffset);
+}
+
 void UTerPlayerAfterimageComponent::RefreshAfterimageSources()
 {
 	for (const TWeakObjectPtr<USkeletalMeshComponent>& Source : AdditionalSources)
@@ -541,23 +613,24 @@ bool UTerPlayerAfterimageComponent::UpdatePart(
 	return true;
 }
 
-void UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfterimageWindow& Window)
+bool UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfterimageWindow& Window,
+	const FTerAfterimagePose* Pose, const bool bIncludeTransitioningWeapons, const FVector& WorldOffset)
 {
 	UNiagaraSystem* NiagaraSystem = Window.NiagaraOverride ? Window.NiagaraOverride.Get() : AfterimageNiagaraSystem.Get();
 	if (Window.Type == ETerAfterimageType::Niagara && !NiagaraSystem)
 	{
-		return;
+		return false;
 	}
 	if (Window.Type == ETerAfterimageType::Niagara && BodySamplingData
 		&& !BodySamplingData->IsCompatible(AfterimageMesh.Get(), 0))
 	{
-		return;
+		return false;
 	}
 	USkeletalMeshComponent* Source = SourceMesh.Get();
 	USkeletalMesh* SourceAsset = Source ? Source->GetSkeletalMeshAsset() : nullptr;
 	if (!IsValid(Source) || !Source->IsRegistered() || !SourceAsset)
 	{
-		return;
+		return false;
 	}
 
 	FTerAfterimageSlot* SelectedSlot = nullptr;
@@ -572,55 +645,33 @@ void UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfte
 			SelectedSlot = &Slot;
 			break;
 		}
-		// Any part being sampled by Niagara reserves the entire snapshot.
-		const bool bHasNiagara = Slot.Body.Niagara || Slot.DissolveEffect || Slot.Parts.ContainsByPredicate([](const FTerAfterimagePart& Part)
-		{
-			return Part.Niagara != nullptr;
-		});
-		if (!bHasNiagara && (!SelectedSlot || Slot.SpawnTime < SelectedSlot->SpawnTime))
-		{
-			SelectedSlot = &Slot;
-		}
 	}
-	// Every slot is still showing: reusing one would cut a live snapshot without its fade, so grow the pool
-	// (up to twice Pool Size) and report that Pool Size is too small for these settings.
-	const bool bPoolExhausted = !SelectedSlot || SelectedSlot->ExpireTime >= 0.0;
-	if (bPoolExhausted && Pool.Num() < FMath::Max(1, PoolSize) * 2 && AfterimageMesh.Get())
-	{
-		if (!bWarnedPoolExhausted)
-		{
-			bWarnedPoolExhausted = true;
-			UE_LOG(LogTer, Warning, TEXT("%s: afterimage Pool Size %d is too small for interval %.3fs / lifetime %.3fs; growing the pool. Raise Pool Size."),
-				*GetPathNameSafe(this), PoolSize, Window.SpawnInterval, Window.Lifetime);
-		}
-		FTerAfterimageSlot& NewSlot = Pool.AddDefaulted_GetRef();
-		NewSlot.Body.Mesh = CreateSnapshotMesh(AfterimageMesh.Get(), nullptr);
-		SelectedSlot = &Pool.Last();
-	}
+	// Preserve live snapshots and Niagara sampling; a full pool skips this capture.
 	if (!SelectedSlot)
 	{
-		return;
+		return false;
 	}
 
 	ReleaseSnapshot(*SelectedSlot);
 	static const FName HeadBone(TEXT("head"));
 	static const FName LeftFootBone(TEXT("foot_l"));
 	static const FName RightFootBone(TEXT("foot_r"));
-	const FVector FeetPosition = (Source->GetBoneLocation(LeftFootBone) + Source->GetBoneLocation(RightFootBone)) * 0.5;
-	const FVector FeetToHead = Source->GetBoneLocation(HeadBone) - FeetPosition;
+	const FVector FeetPosition = (Source->GetBoneLocation(LeftFootBone) + Source->GetBoneLocation(RightFootBone)) * 0.5 + WorldOffset;
+	const FVector FeetToHead = Source->GetBoneLocation(HeadBone) + WorldOffset - FeetPosition;
 	const FVector ProjectionAxis = FeetToHead / FMath::Max(FeetToHead.SizeSquared(), 1.0);
 	// Kept for the dissolve Niagara spawned when this mesh snapshot expires.
 	SelectedSlot->FeetPosition = FeetPosition;
 	SelectedSlot->ProjectionAxis = ProjectionAxis;
-	if (!CapturePart(SelectedSlot->Body, Source, AfterimageMesh.Get(), NiagaraSystem, Now, Window, FeetPosition, ProjectionAxis, BodySamplingData))
+	if (!CapturePart(SelectedSlot->Body, Source, AfterimageMesh.Get(), NiagaraSystem, Now, Window,
+		FeetPosition, ProjectionAxis, BodySamplingData, Pose, nullptr, WorldOffset))
 	{
-		return;
+		return false;
 	}
 
 	WeaponSources.Reset();
 	if (bIncludeWeapons && WeaponPresentation.IsValid())
 	{
-		WeaponPresentation->GetHandPresentedMeshes(WeaponSources);
+		WeaponPresentation->GetHandPresentedMeshes(WeaponSources, Pose != nullptr || bIncludeTransitioningWeapons);
 	}
 	const int32 RequiredParts = AdditionalSources.Num() + WeaponSources.Num();
 	while (SelectedSlot->Parts.Num() < RequiredParts)
@@ -631,8 +682,10 @@ void UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfte
 	{
 		UMeshComponent* PartSource = Index < AdditionalSources.Num()
 			? AdditionalSources[Index].Get() : WeaponSources[Index - AdditionalSources.Num()].Get();
-		if (!IsValid(PartSource) || !PartSource->IsRegistered() || !PartSource->IsVisible()
-			|| PartSource->bHiddenInGame || (PartSource->GetOwner() && PartSource->GetOwner()->IsHidden()))
+		const bool bPosedWeapon = Pose && WeaponSources.Contains(PartSource);
+		if (!IsValid(PartSource) || !PartSource->IsRegistered()
+			|| (!bPosedWeapon && (!PartSource->IsVisible() || PartSource->bHiddenInGame
+				|| (PartSource->GetOwner() && PartSource->GetOwner()->IsHidden()))))
 		{
 			continue;
 		}
@@ -650,7 +703,8 @@ void UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfte
 		}
 		UNiagaraSystem* PartSystem = Cast<UStaticMeshComponent>(PartSource)
 			? WeaponStaticNiagaraSystem.Get() : AdditionalSkeletalNiagaraSystem.Get();
-		CapturePart(SelectedSlot->Parts[Index], PartSource, nullptr, PartSystem, Now, Window, FeetPosition, ProjectionAxis);
+		CapturePart(SelectedSlot->Parts[Index], PartSource, nullptr, PartSystem, Now, Window, FeetPosition, ProjectionAxis,
+			nullptr, Pose, SelectedSlot->Body.Mesh, WorldOffset);
 	}
 	WeaponSources.Reset();
 	SelectedSlot->SpawnTime = GetWorld()->GetRealTimeSeconds();
@@ -664,6 +718,7 @@ void UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfte
 		SelectedSlot->DissolveSystem = Window.DissolveNiagara;
 		SelectedSlot->DissolveTime = SlotStart + FMath::Clamp(Window.DissolveStartTime, 0.0f, Window.Lifetime);
 	}
+	return true;
 }
 
 void UTerPlayerAfterimageComponent::PreparePartMesh(FTerAfterimagePart& Part, USkeletalMesh* SkeletalAsset,
@@ -850,7 +905,8 @@ void UTerPlayerAfterimageComponent::BeginMeshDissolve(FTerAfterimageSlot& Slot)
 
 bool UTerPlayerAfterimageComponent::CapturePart(FTerAfterimagePart& Part, UMeshComponent* Source,
 	USkeletalMesh* SkeletalAsset, UNiagaraSystem* NiagaraSystem, double Now, const FTerAfterimageWindow& Window,
-	const FVector& FeetPosition, const FVector& ProjectionAxis, UTerAfterimageSamplingData* SamplingData)
+	const FVector& FeetPosition, const FVector& ProjectionAxis, UTerAfterimageSamplingData* SamplingData,
+	const FTerAfterimagePose* CapturedPose, UMeshComponent* SnapshotBody, const FVector& WorldOffset)
 {
 	if (!IsValid(Source) || !Source->IsRegistered() || (Window.Type == ETerAfterimageType::Niagara && !NiagaraSystem))
 	{
@@ -880,7 +936,10 @@ bool UTerPlayerAfterimageComponent::CapturePart(FTerAfterimagePart& Part, UMeshC
 	PreparePartMesh(Part, SkeletalAsset, StaticAsset);
 	UPoseableMeshComponent* Pose = Cast<UPoseableMeshComponent>(Part.Mesh);
 	UMeshComponent* Mesh = Part.Mesh;
-	Mesh->SetWorldTransform(Source->GetComponentTransform());
+	const bool bWeaponPose = CapturedPose && WeaponSources.Contains(Source);
+	FTransform SnapshotTransform = Source->GetComponentTransform();
+	SnapshotTransform.AddToTranslation(WorldOffset);
+	Mesh->SetWorldTransform(SnapshotTransform);
 	// The visible source, not the leader pose mesh: hidden leaders are never stencil-masked.
 	CopyCustomDepth(*Source, *Mesh);
 	if (Pose)
@@ -888,7 +947,50 @@ bool UTerPlayerAfterimageComponent::CapturePart(FTerAfterimagePart& Part, UMeshC
 		// Leader Pose/Copy Pose components are copied using the source's evaluated bone transforms.
 		// Cloth simulation and material WPO are intentionally not baked into this snapshot.
 		Pose->CopyPoseFromSkeletalComponent(PoseSource);
+		if (CapturedPose && !bWeaponPose)
+		{
+			const FReferenceSkeleton& PartSkeleton = SkeletalAsset->GetRefSkeleton();
+			for (int32 Index = 0; Index < PartSkeleton.GetNum(); ++Index)
+			{
+				const int32 PoseIndex = CapturedPose->Skeleton->FindBoneIndex(PartSkeleton.GetBoneName(Index));
+				if (PoseIndex != INDEX_NONE)
+				{
+					Pose->BoneSpaceTransforms[Index] = CapturedPose->LocalTransforms[PoseIndex];
+				}
+			}
+		}
 		Pose->RefreshBoneTransforms();
+	}
+	if (bWeaponPose)
+	{
+		// Weapons can have an actor root and intermediate presentation components before the hand socket.
+		const USceneComponent* Child = Source;
+		while (const USceneComponent* Parent = Child->GetAttachParent())
+		{
+			const USkeletalMeshComponent* ParentMesh = Cast<USkeletalMeshComponent>(Parent);
+			if (ParentMesh && ParentMesh->GetOwner() == GetOwner())
+			{
+				const FName SocketName = Child->GetAttachSocketName();
+				const USkeletalMeshSocket* Socket = ParentMesh->GetSocketByName(SocketName);
+				int32 BoneIndex = CapturedPose->Skeleton->FindBoneIndex(Socket ? Socket->BoneName : SocketName);
+				if (SnapshotBody && BoneIndex != INDEX_NONE)
+				{
+					// The merged snapshot mesh can omit weapon bones even when its skeleton exposes the socket.
+					FTransform SocketTransform = Socket ? Socket->GetSocketLocalTransform() : FTransform::Identity;
+					while (BoneIndex != INDEX_NONE)
+					{
+						SocketTransform = SocketTransform * CapturedPose->LocalTransforms[BoneIndex];
+						BoneIndex = CapturedPose->Skeleton->GetParentIndex(BoneIndex);
+					}
+					FTransform AttachmentTransform = Child->GetRelativeTransform();
+					WeaponPresentation->GetActionAttachmentTransform(Child, AttachmentTransform);
+					Mesh->SetWorldTransform(Source->GetComponentTransform().GetRelativeTransform(Child->GetComponentTransform())
+						* AttachmentTransform * SocketTransform * SnapshotBody->GetComponentTransform());
+				}
+				break;
+			}
+			Child = Parent;
+		}
 	}
 
 	if (Window.Type == ETerAfterimageType::Niagara)

@@ -123,6 +123,17 @@ void UTerInventoryModuleInfoWidget::UpdateSetEffectRows(
 
 void UTerInventoryModuleInfoWidget::ApplyEffectTextColors()
 {
+    UTextBlock* StatusWidget = EquipmentStatusWidget ? EquipmentStatusWidget.Get() : MarkerNameText_3.Get();
+    if (StatusWidget)
+    {
+        if (!DefaultEquipmentStatusColor.IsSet())
+        {
+            DefaultEquipmentStatusColor = StatusWidget->GetColorAndOpacity();
+        }
+        const bool bShowUnequipped = bModuleStatusInitialized && !EquipmentStatusText.IsEmpty() && !bEquipmentStatusEquipped;
+        StatusWidget->SetColorAndOpacity(bShowUnequipped
+            ? FSlateColor(UnmetStatusColor) : DefaultEquipmentStatusColor.GetValue());
+    }
     if (!SetEffectHeadingWidget)
     {
         return;
@@ -140,7 +151,8 @@ void UTerInventoryModuleInfoWidget::ApplyEffectTextColors()
     for (int32 Index = 0; Index < CachedSetEffectLines.Num() && Index < SetEffectRows.Num(); ++Index)
     {
         const FTerInventorySetEffectLine& EffectLine = CachedSetEffectLines[Index];
-        const FLinearColor Color = !EffectLine.bIsEffect ? ActiveSetEffectColor
+        const FLinearColor Color = !EffectLine.bIsEffect
+            ? (EffectLine.bSatisfied || EffectLine.bActive ? ActiveSetEffectColor : UnmetStatusColor)
             : EffectLine.bSatisfied ? FLinearColor::White : InactiveSetEffectColor;
         SetEffectRows[Index]->SetColorAndOpacity(FSlateColor(Color));
     }
@@ -367,17 +379,18 @@ void UTerInventoryModuleInfoWidget::NativeTick(const FGeometry& Geometry, float 
 bool UTerInventoryModuleInfoWidget::SetModuleStatus(
     const FText& EquipmentStatus, const FText& SetBonusStatus,
     const FText& SetEffectHeading, const FText& SetEffects,
-    const TArray<FTerInventorySetEffectLine>& SetEffectLines)
+    const TArray<FTerInventorySetEffectLine>& SetEffectLines, bool bEquipped)
 {
     if (bModuleStatusInitialized && EquipmentStatusText.EqualTo(EquipmentStatus)
         && SetBonusStatusText.EqualTo(SetBonusStatus)
         && SetEffectHeadingText.EqualTo(SetEffectHeading) && SetEffectsText.EqualTo(SetEffects)
-        && CachedSetEffectLines == SetEffectLines)
+        && CachedSetEffectLines == SetEffectLines && bEquipmentStatusEquipped == bEquipped)
     {
         return false;
     }
     RestoreRevealContent();
     bModuleStatusInitialized = true;
+    bEquipmentStatusEquipped = bEquipped;
     EquipmentStatusText = EquipmentStatus;
     SetBonusStatusText = SetBonusStatus;
     SetEffectHeadingText = SetEffectHeading;
@@ -405,5 +418,6 @@ bool UTerInventoryModuleInfoWidget::SetModuleStatus(
             ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
         UpdateSetEffectRows(SetEffects, SetEffectLines);
     }
+    ApplyEffectTextColors();
     return true;
 }

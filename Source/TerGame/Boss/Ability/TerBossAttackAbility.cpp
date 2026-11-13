@@ -565,6 +565,10 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 			? TraceOwner->AttackTrace->GetActiveAttackTag() : FGameplayTag();
 		const FTerHitVFXRequest HitVFX = TraceOwner && TraceOwner->AttackTrace
 			? TraceOwner->AttackTrace->GetHitVFX() : FTerHitVFXRequest();
+		const TOptional<float> DamageOverride = TraceOwner && TraceOwner->AttackTrace
+			? TraceOwner->AttackTrace->GetActiveDamageOverride() : TOptional<float>();
+		const TOptional<float> PoiseDamageOverride = TraceOwner && TraceOwner->AttackTrace
+			? TraceOwner->AttackTrace->GetActivePoiseDamageOverride() : TOptional<float>();
 		OnAttackTraceHit(Hit, HitId, bCanBeGuarded, ReactionStageOverride);
 		// BP may cancel the attack while resolving contact.
 		if (!IsActive() || bEndingAttack) { return; }
@@ -580,8 +584,8 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 			Params.HitId = HitId;
 			Params.AttackDirection = Boss ? Hit.GetActor()->GetActorLocation() - Boss->GetActorLocation() : FVector::ZeroVector;
 			Params.bCanBeGuarded = bCanBeGuarded;
-			Params.FixedDamage = Pattern->Damage;
-			Params.PoiseDamage = Pattern->PoiseDamage;
+			Params.FixedDamage = DamageOverride.Get(Pattern->Damage);
+			Params.PoiseDamage = PoiseDamageOverride.Get(Pattern->PoiseDamage);
 			Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, Pattern->ReactionStage);
 			Params.AttackTag = AttackTag;
 			Params.HitVFX = HitVFX;

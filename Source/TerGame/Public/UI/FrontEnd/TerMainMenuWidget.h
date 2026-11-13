@@ -237,6 +237,7 @@ protected:
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> RebindModal;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> RebindModalPrompt;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> RebindModalError;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> RebindCancelHint;
 
 	// Option popup replacing dropdown lists
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> ChoicePopup;
@@ -288,7 +289,10 @@ private:
 	void ShowBrightnessPanel(bool bVisible);
 	void HandleSliderInteraction(UTerStepSlider* Slider, bool bActive);
 	void BeginRebind(FName MappingName, int32 MappingSlot, bool bLocked, UWidget* ReturnFocus);
+	UFUNCTION()
 	void CancelRebind();
+	UFUNCTION()
+	void HandleKeyHintConfirm();
 	void EndRebindCapture();
 	FReply CommitRebind(FKey NewKey);
 	void UpdateRebindPrompt();

@@ -1,6 +1,8 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 #include "Animation/WidgetAnimation.h"
 #include "Components/ListView.h"
+#include "Curves/CurveFloat.h"
+#include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 #include "UI/Viewmodel/TerEquipmentSlotViewModel.h"
 
@@ -100,6 +102,13 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
     return Result;
 }
 
+// --- 전신 미리보기와 상세 목록에서 같은 소켓 프로필을 사용한다. -----------------------------
+FGameplayTag UTerInventoryPlayerWidget::ResolveCharacterSocketCameraProfile(FGameplayTag SlotType) const
+{
+    const FGameplayTag* Profile = SocketCameraProfiles.Find(SlotType);
+    return Profile && Profile->IsValid() ? *Profile : EllyCameraProfile;
+}
+
 void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
 {
     const UTerInventoryModuleSocketItem* Socket = Cast<UTerInventoryModuleSocketItem>(Item);
@@ -115,6 +124,9 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
         const int32 Index = Socket->SocketIndex;
         if (ModuleDockStage == EModuleDockStage::Overview)
         {
+            const FGameplayTag CameraProfile = Phase == ETerInventoryModulePhase::Character
+                ? ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType) : FGameplayTag();
+            const TGuardValue<FGameplayTag> ScopedCameraProfile(PreviewSocketCameraProfile, CameraProfile);
             SelectModulePhase(Phase);
         }
         PendingHoverSocketIndex = Index;
@@ -129,17 +141,21 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
             return;
         }
         SelectedModuleSocketIndex = Socket->SocketIndex;
+        if (CurrentModulePhase == ETerInventoryModulePhase::Character && MenuOwner.IsValid())
+        {
+            MenuOwner->SetInventoryCameraProfile(ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType));
+        }
         OnModuleSocketSelected(SelectedModuleSocketIndex);
     }
-    if (Socket->EquipmentSlot.IsValid() && CommonListView_88)
+    if (Socket->EquipmentSlot.IsValid() && InventoryList)
     {
         // 같은 부위를 다시 눌러도 선택 연출은 재시작하지 않고 아이템 선택 단계에 재진입한다.
         bSelectingInventoryItem = true;
         bSocketFocusPending = false;
-        CommonListView_88->SetUserFocus(GetOwningPlayer());
-        if (CommonListView_88->GetNumItems() > 0)
+        InventoryList->SetUserFocus(GetOwningPlayer());
+        if (InventoryList->GetNumItems() > 0)
         {
-            CommonListView_88->NavigateToIndex(0);
+            InventoryList->NavigateToIndex(0);
         }
     }
 }
@@ -422,6 +438,8 @@ void UTerInventoryPlayerWidget::UpdateSelectionIndicator(float DeltaTime)
             + IndicatorBounds.GetSize() * SelectionIndicatorAlignment;
         SelectionIndicatorTarget = SocketSelectionIndicator->GetRenderTransform().Translation
             + AnchorPoint - IndicatorPoint + SelectionIndicatorOffset;
+        SocketSelectionMoveStart = SocketSelectionIndicator->GetRenderTransform().Translation;
+        SocketSelectionMoveElapsed = 0.0f;
         bSelectionIndicatorTargetPending = false;
         bSelectionIndicatorMoving = true;
         if (!bSelectionIndicatorPresented && SocketSelectionIndicator->GetRenderOpacity() <= 0.0f)
@@ -440,6 +458,16 @@ void UTerInventoryPlayerWidget::UpdateSelectionIndicator(float DeltaTime)
                 PlayAnimation(WGA_SelectionBar_Appear);
             }
         }
+    }
+    if (SocketSelectionMoveCurve)
+    {
+        SocketSelectionMoveElapsed += DeltaTime;
+        const float Progress = SocketSelectionMoveDuration > 0.0f
+            ? FMath::Min(SocketSelectionMoveElapsed / SocketSelectionMoveDuration, 1.0f) : 1.0f;
+        bSelectionIndicatorMoving = Progress < 1.0f;
+        const float Alpha = bSelectionIndicatorMoving ? SocketSelectionMoveCurve->GetFloatValue(Progress) : 1.0f;
+        SocketSelectionIndicator->SetRenderTranslation(FMath::Lerp(SocketSelectionMoveStart, SelectionIndicatorTarget, Alpha));
+        return;
     }
     const FVector2D Current = SocketSelectionIndicator->GetRenderTransform().Translation;
     const FVector2D Next = FMath::Vector2DInterpTo(Current, SelectionIndicatorTarget,
