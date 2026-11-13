@@ -30,7 +30,10 @@ void UTerObjectiveViewModel::StopListening()
 
 void UTerObjectiveViewModel::BeginDestroy()
 {
-	StopListening();
+	// Destruction only releases state; bound widgets must not receive a field notification from a dying object.
+	ChangedListener.Unregister();
+	Player.Reset();
+	Objectives.Reset();
 	Super::BeginDestroy();
 }
 

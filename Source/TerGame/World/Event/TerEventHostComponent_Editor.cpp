@@ -13,6 +13,7 @@
 #include "World/Event/TerEventReceiverComponent.h"
 #include "World/Event/TerEventUIReceiverComponent.h"
 #include "World/Event/TerEventObjectiveReceiverComponent.h"
+#include "World/Event/TerEventTrainingReceiverComponent.h"
 #include "World/Event/TerEventTransitionDefinition.h"
 #include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventTags.h"
@@ -43,7 +44,7 @@ namespace TerEventHostComponent_EditorPrivate
 	void GatherScriptRoles(
 		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
 		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr,
-		bool* bNeedsUI = nullptr, bool* bNeedsObjective = nullptr)
+		bool* bNeedsUI = nullptr, bool* bNeedsObjective = nullptr, bool* bNeedsTraining = nullptr)
 	{
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
@@ -75,6 +76,10 @@ namespace TerEventHostComponent_EditorPrivate
 					{
 						*bNeedsObjective = true;
 					}
+					if (bNeedsTraining && Node.ActionTag == TerEventTags::Action_TrainingDemo)
+					{
+						*bNeedsTraining = true;
+					}
 				}
 				if (bNeedsTransition && Node.Type == ETerDialogueNodeType::Action
 					&& (Node.ActionTag == TerEventTags::Action_TransitionArea || Node.ActionTag == TerEventTags::Action_MovePlayer))
@@ -96,6 +101,14 @@ namespace TerEventHostComponent_EditorPrivate
 							TEXT("Script '%s' node '%s': PlayCinematic supports WaitForCompletion only."),
 							*Path.ToString(), *Node.NodeId.ToString())));
 					}
+				}
+				if (Validation && Node.Type == ETerDialogueNodeType::Action
+					&& Node.ActionTag == TerEventTags::Action_TrainingDemo
+					&& Node.ActionWaitPolicy != ETerDialogueActionWaitPolicy::WaitForCompletion)
+				{
+					Validation->AddWarning(FText::FromString(FString::Printf(
+						TEXT("Script '%s' node '%s': TrainingDemo supports WaitForCompletion only."),
+						*Path.ToString(), *Node.NodeId.ToString())));
 				}
 				if (Node.Type == ETerDialogueNodeType::Action && Node.ActionPayload.IsValid())
 				{
@@ -156,9 +169,10 @@ namespace TerEventHostComponent_EditorPrivate
 		const TInlineComponentArray<UTerEventTransitionReceiverComponent*> TransitionReceivers(Owner);
 		const TInlineComponentArray<UTerEventUIReceiverComponent*> UIReceivers(Owner);
 		const TInlineComponentArray<UTerEventObjectiveReceiverComponent*> ObjectiveReceivers(Owner);
-		if (UIReceivers.Num() > 1 || ObjectiveReceivers.Num() > 1)
+		const TInlineComponentArray<UTerEventTrainingReceiverComponent*> TrainingReceivers(Owner);
+		if (UIReceivers.Num() > 1 || ObjectiveReceivers.Num() > 1 || TrainingReceivers.Num() > 1)
 		{
-			Context.AddError(FText::FromString(TEXT("An event host may have at most one UI Receiver and one Objective Receiver.")));
+			Context.AddError(FText::FromString(TEXT("An event host may have at most one UI Receiver, one Objective Receiver and one Training Receiver.")));
 		}
 		if (TransitionReceivers.Num() > 1)
 		{
@@ -223,12 +237,22 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 	bool bNeedsTransition = false;
 	bool bNeedsUI = false;
 	bool bNeedsObjective = false;
-	TerEventHostComponent_EditorPrivate::GatherScriptRoles(
-		Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context, &bNeedsTransition, &bNeedsUI, &bNeedsObjective);
-	if (IsValid(Owner) && ((bNeedsUI && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
-		|| (bNeedsObjective && !Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>())))
+	bool bNeedsTraining = false;
+	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts,
+		&Context, &bNeedsTransition, &bNeedsUI, &bNeedsObjective, &bNeedsTraining);
+	if (bNeedsUI && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
 	{
-		Context.AddError(FText::FromString(TEXT("This Script needs a UI Receiver for ShowPopup and an Objective Receiver for TrackObjective; add the receivers it uses.")));
+		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup; add a UI Receiver to its host actor.")));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (bNeedsObjective && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>())
+	{
+		Context.AddError(FText::FromString(TEXT("This Script uses TrackObjective; add an Objective Receiver to its host actor.")));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (bNeedsTraining && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTrainingReceiverComponent>())
+	{
+		Context.AddError(FText::FromString(TEXT("This Script uses TrainingDemo; add a Training Receiver (or use the Training Event Host actor).")));
 		Result = EDataValidationResult::Invalid;
 	}
 	if (bNeedsTransition && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTransitionReceiverComponent>())
