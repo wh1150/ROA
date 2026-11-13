@@ -13,7 +13,7 @@ class TERGAME_API UTerGuardEffectComponent : public USceneComponent
 
 public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Guard")
-	void PlayGuardEffect(const UTerGuardMotionData* GuardMotion, bool bPerfectGuard, const FRotator& FacingRotation, bool bLightAttack = false);
+	void PlayGuardEffect(const UTerGuardMotionData* GuardMotion, bool bPerfectGuard, const FRotator& FacingRotation, bool bMovingParryAttack = false);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Guard")
 	void PlayGuardBreakEffect(const UTerGuardMotionData* GuardMotion, const FRotator& FacingRotation);

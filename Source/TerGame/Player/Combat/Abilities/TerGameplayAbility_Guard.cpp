@@ -32,8 +32,6 @@
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 #include "TransformMotion/TerPresentationActor.h"
-#include "VFX/TerAfterimagePreset.h"
-#include "VFX/TerPlayerAfterimageComponent.h"
 
 UTerGameplayAbility_Guard::UTerGameplayAbility_Guard()
 {
@@ -51,8 +49,7 @@ UTerGameplayAbility_Guard::UTerGameplayAbility_Guard()
 bool UTerGameplayAbility_Guard::CanCancelIntoRide() const
 {
 	const UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
-	const bool bPerfectGuardTail = Combat && LastPerfectGuardMontage.IsValid()
-		&& Combat->GetActiveCanMoveReactionMontage() == LastPerfectGuardMontage.Get();
+	const bool bPerfectGuardTail = Combat && Combat->IsPerfectGuardMontagePlaying();
 	return bPerfectGuardRideCancel && Combat && !Combat->IsDead() && !Combat->IsReacting()
 		&& HeavyKnockbackPhase == EHeavyKnockbackPhase::None
 		&& (Combat->GetActiveGuardReaction() == ETerCombatReaction::PerfectGuard || bPerfectGuardTail || bReleasing);
@@ -112,7 +109,6 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 	Combat->SetGuardMotionData(GuardMotion);
 	ActiveEquipmentSlot = EquipmentSlot;
 	// Guard reactions play this weapon's motions; monsters keep their component montages.
-	PreparePerfectGuardMontage();
 	PrepareGuardHitMontage();
 	Combat->SetHeavyGuardHitMontage(GuardMotion->HeavyGuardHitMontage);
 	Combat->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleCombatReaction);
@@ -150,7 +146,6 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 		Combat->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
 		Combat->StopGuardReaction();
 		Combat->ClearStateWindows(TerCombatGameplayTags::State_GuardRecovery);
-		Combat->SetReactionMontageOverride(ETerCombatReaction::PerfectGuard, nullptr);
 		Combat->SetReactionMontageOverride(ETerCombatReaction::GuardHit, nullptr);
 		Combat->SetHeavyGuardHitMontage(nullptr);
 		Combat->SetGuardMotionData(nullptr);
@@ -176,7 +171,6 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 
 	ActiveCombat.Reset();
 	GuardAnimInstance.Reset();
-	PreparedPerfectGuardMontage.Reset();
 	ActiveGuardMotion = nullptr;
 	ActiveEquipmentSlot = FTerEquipmentSlot();
 	bReleasing = false;
@@ -311,6 +305,7 @@ void UTerGameplayAbility_Guard::ReleaseGuard()
 	if (Combat)
 	{
 		Combat->StopGuardReaction();
+		Combat->ResetPerfectGuardSequence();
 	}
 	EndGuardPushback();
 	SetGuarding(false);
@@ -409,28 +404,6 @@ void UTerGameplayAbility_Guard::ClosePerfectGuardWindow()
 	PerfectGuardWindowHandle.Invalidate();
 }
 
-void UTerGameplayAbility_Guard::PreparePerfectGuardMontage()
-{
-	UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
-	if (!Combat || !ActiveGuardMotion)
-	{
-		return;
-	}
-
-	TArray<UAnimMontage*> Montages;
-	for (UAnimMontage* Montage : ActiveGuardMotion->PerfectGuardMontages)
-	{
-		if (Montage)
-		{
-			Montages.AddUnique(Montage);
-		}
-	}
-	const int32 Index = UTerUtilLibrary::RandomIndexExcluding(
-		Montages.Num(), Montages.Find(LastPerfectGuardMontage.Get()));
-	PreparedPerfectGuardMontage = Montages.IsValidIndex(Index) ? Montages[Index] : nullptr;
-	Combat->SetReactionMontageOverride(ETerCombatReaction::PerfectGuard, PreparedPerfectGuardMontage.Get());
-}
-
 void UTerGameplayAbility_Guard::PrepareGuardHitMontage()
 {
 	UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
@@ -474,6 +447,7 @@ void UTerGameplayAbility_Guard::PlayLightGuardHitMontage()
 		if (FAnimMontageInstance* Instance = AnimInstance->GetActiveInstanceForMontage(Montage))
 		{
 			Instance->PushDisableRootMotion();
+			LightGuardHitMontageInstanceId = Instance->GetInstanceID();
 		}
 		ActiveLightGuardHitMontage = Montage;
 		LastLightGuardHitMontage = Montage;
@@ -484,10 +458,12 @@ void UTerGameplayAbility_Guard::StopLightGuardHitMontage()
 {
 	UAnimInstance* AnimInstance = GuardAnimInstance.Get();
 	UAnimMontage* Montage = ActiveLightGuardHitMontage.Get();
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(LightGuardHitMontageInstanceId) : nullptr;
 	ActiveLightGuardHitMontage.Reset();
-	if (AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage))
+	LightGuardHitMontageInstanceId = INDEX_NONE;
+	if (Instance && Montage && Instance->Montage == Montage && Instance->IsActive())
 	{
-		AnimInstance->Montage_Stop(Montage->BlendOut.GetBlendTime(), Montage);
+		Instance->Stop(FAlphaBlend(Montage->GetBlendOutArgs()));
 	}
 }
 
@@ -693,20 +669,14 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 {
 	const ETerCombatReaction Reaction = Result.Reaction;
 	const UTerPlayerCombatComponent* ReactionCombat = ActiveCombat.Get();
-	const bool bAfterimageGuard = ReactionCombat && ReactionCombat->IsAfterimagePerfectGuard();
 	const bool bLightGuard = ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction() && ReactionCombat->IsLightGuardReaction();
+	const bool bMovingPerfectGuard = Reaction == ETerCombatReaction::PerfectGuard && ReactionCombat
+		&& ReactionCombat->IsMovingParryAttack();
 	StopLightGuardHitMontage();
 	bPerfectGuardRideCancel = Reaction == ETerCombatReaction::PerfectGuard;
 	if (Reaction == ETerCombatReaction::PerfectGuard)
 	{
 		bRecentPerfectGuard = true;
-		// The combat component starts the prepared montage before broadcasting this reaction.
-		if (UAnimInstance* AnimInstance = GuardAnimInstance.Get(); AnimInstance && PreparedPerfectGuardMontage.IsValid()
-			&& AnimInstance->Montage_IsActive(PreparedPerfectGuardMontage.Get()))
-		{
-			LastPerfectGuardMontage = PreparedPerfectGuardMontage;
-		}
-		PreparePerfectGuardMontage();
 	}
 	else if (Reaction == ETerCombatReaction::GuardHit)
 	{
@@ -722,25 +692,9 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 		EndGuardPushback();
 		PlayLightGuardHitMontage();
 	}
-	if (bAfterimageGuard)
+	if (bMovingPerfectGuard && ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction())
 	{
 		EndGuardPushback();
-		const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
-		UTerPlayerAfterimageComponent* Afterimages = Character ? Character->GetAfterimageComponent() : nullptr;
-		if (Afterimages && ActiveGuardMotion)
-		{
-			const int32 PreviousIndex = LastAfterimageGuardMotion.Get() == ActiveGuardMotion.Get()
-				? LastAfterimagePoseIndex : INDEX_NONE;
-			const int32 Index = UTerUtilLibrary::RandomIndexExcluding(ActiveGuardMotion->AfterimagePoses.Num(), PreviousIndex);
-			const FTerGuardAfterimagePose& Pose = ActiveGuardMotion->AfterimagePoses[Index];
-			const FTerAfterimageSettings Settings = ActiveGuardMotion->PerfectGuardAfterimagePreset
-				? ActiveGuardMotion->PerfectGuardAfterimagePreset->Settings : Afterimages->GetDefaultSettings();
-			if (Afterimages->CaptureMontageAfterimage(Pose.Montage, FMath::FRandRange(Pose.StartTime, Pose.EndTime), Settings))
-			{
-				LastAfterimageGuardMotion = ActiveGuardMotion.Get();
-				LastAfterimagePoseIndex = Index;
-			}
-		}
 	}
 	else if (!bLightGuard && (!ReactionCombat || !ReactionCombat->IsAbsorbingGuardReaction()))
 	{
@@ -768,8 +722,8 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 	UTerGuardEffectComponent* GuardEffect = Weapon ? Weapon->FindComponentByClass<UTerGuardEffectComponent>() : nullptr;
 	if (GuardEffect)
 	{
-		const bool bLightAttack = ReactionCombat && ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Light;
-		GuardEffect->PlayGuardEffect(ActiveGuardMotion, Reaction == ETerCombatReaction::PerfectGuard, Avatar->GetActorRotation(), bLightAttack);
+		const bool bMovingParryAttack = ReactionCombat && ReactionCombat->IsMovingParryAttack();
+		GuardEffect->PlayGuardEffect(ActiveGuardMotion, Reaction == ETerCombatReaction::PerfectGuard, Avatar->GetActorRotation(), bMovingParryAttack);
 	}
 }
 

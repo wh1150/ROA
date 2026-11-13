@@ -1,8 +1,5 @@
 #include "TerGuardMotionData.h"
 
-#include "Animation/AnimMontage.h"
-#include "Combat/TerCombatGameplayTags.h"
-
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -11,30 +8,40 @@
 
 UTerGuardMotionData::UTerGuardMotionData()
 {
-	AfterimageAttackStage = TerCombatGameplayTags::Reaction_Light;
 	FRichCurve* SlowMotionCurve = PerfectGuardSlowMotionCurve.GetRichCurve();
 	SlowMotionCurve->AddKey(0.0f, 0.2f);
 	SlowMotionCurve->AddKey(0.4f, 0.2f);
 	SlowMotionCurve->AddKey(1.0f, 1.0f);
-	LightPerfectGuardSlowMotionCurve = PerfectGuardSlowMotionCurve;
+	MovingPerfectGuardSlowMotionCurve = PerfectGuardSlowMotionCurve;
+}
+
+bool UTerGuardMotionData::AllowsMovingParry(const FGameplayTag ReactionTag) const
+{
+	static const FGameplayTag ReactionRoot = FGameplayTag::RequestGameplayTag(TEXT("Ter.Combat.Reaction"));
+	if (!ReactionTag.MatchesTag(ReactionRoot))
+	{
+		return false;
+	}
+	for (const FGameplayTag Target : MovingParryAttackTags)
+	{
+		if (Target.MatchesTag(ReactionRoot) && ReactionTag.MatchesTag(Target))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 #if WITH_EDITOR
 EDataValidationResult UTerGuardMotionData::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
-	if (!AfterimagePoses.IsEmpty() && !AfterimageAttackStage.IsValid())
+	static const FGameplayTag ReactionRoot = FGameplayTag::RequestGameplayTag(TEXT("Ter.Combat.Reaction"));
+	for (const FGameplayTag Tag : MovingParryAttackTags)
 	{
-		Context.AddError(LOCTEXT("MissingAfterimageStage", "AfterimageAttackStage is required when AfterimagePoses is set."));
-		Result = EDataValidationResult::Invalid;
-	}
-	for (const FTerGuardAfterimagePose& Pose : AfterimagePoses)
-	{
-		if (!Pose.Montage || !FMath::IsFinite(Pose.StartTime) || !FMath::IsFinite(Pose.EndTime)
-			|| Pose.StartTime < 0.0f || Pose.EndTime < Pose.StartTime || Pose.EndTime > Pose.Montage->GetPlayLength()
-			|| Pose.Montage->SlotAnimTracks.Num() != 1 || Pose.Montage->SlotAnimTracks[0].AnimTrack.IsAdditive())
+		if (!Tag.MatchesTag(ReactionRoot))
 		{
-			Context.AddError(LOCTEXT("InvalidAfterimagePose", "Afterimage poses require a non-additive, single-slot montage and a valid time range within it."));
+			Context.AddError(LOCTEXT("InvalidMovingParryReaction", "Moving Parry Reaction Tags must belong to Ter.Combat.Reaction."));
 			Result = EDataValidationResult::Invalid;
 		}
 	}
@@ -48,17 +55,21 @@ EDataValidationResult UTerGuardMotionData::IsDataValid(FDataValidationContext& C
 		Context.AddError(LOCTEXT("MissingEndMontage", "EndMontage is required to release guard."));
 		Result = EDataValidationResult::Invalid;
 	}
-	if (PerfectGuardMontages.IsEmpty())
+	for (const TArray<TObjectPtr<UAnimMontage>>* Group :
+		{ &PerfectGuardLeftMontages, &PerfectGuardRightMontages, &MovingPerfectGuardLeftMontages, &MovingPerfectGuardRightMontages })
 	{
-		Context.AddWarning(LOCTEXT("MissingPerfectGuardMontages", "PerfectGuardMontages is empty; a Perfect Guard plays no success animation."));
-	}
-	for (const UAnimMontage* Montage : PerfectGuardMontages)
-	{
-		if (!Montage)
+		if (Group->IsEmpty())
 		{
-			Context.AddError(LOCTEXT("EmptyPerfectGuardMontage", "PerfectGuardMontages contains an unset montage."));
-			Result = EDataValidationResult::Invalid;
-			break;
+			Context.AddWarning(LOCTEXT("MissingPerfectGuardGroup", "A Perfect Guard Left/Right group is empty; that group plays no animation."));
+		}
+		for (const UAnimMontage* Montage : *Group)
+		{
+			if (!Montage)
+			{
+				Context.AddError(LOCTEXT("EmptyPerfectGuardMontage", "A Perfect Guard Left/Right group contains an unset montage."));
+				Result = EDataValidationResult::Invalid;
+				break;
+			}
 		}
 	}
 	if (GuardHitMontages.IsEmpty())

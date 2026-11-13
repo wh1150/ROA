@@ -9,6 +9,7 @@
 #include "Player/TerPlayerUIMessages.h"
 #include "TerPlayerCombatComponent.generated.h"
 
+class ATerCharacter;
 class ATerJustDodgeDetector;
 class UTerGuardMotionData;
 struct FOnAttributeChangeData;
@@ -61,8 +62,12 @@ public:
 	bool IsHeavyReacting() const;
 	bool DoesReactionBlockMovement() const;
 	void SetGuardMotionData(const UTerGuardMotionData* Data);
-	bool IsAfterimagePerfectGuard() const;
 	bool IsLightGuardReaction() const;
+	/** Incoming attack classification, valid while HandleDamageResolved dispatches the guard reaction. */
+	bool IsMovingParryAttack() const { return bResolvingMovingParryAttack; }
+	bool IsPerfectGuardMontagePlaying() const;
+	void ResetPerfectGuardSequence();
+	void HandlePerfectGuardMovementInput();
 
 	/** Clears only regenerative armor recovery state; death and other combat states are unchanged. */
 	void ResetRegenerativeArmorRecovery();
@@ -156,6 +161,25 @@ protected:
 
 private:
 	TWeakObjectPtr<const UTerGuardMotionData> GuardMotionData;
+	bool PlayPerfectGuardReaction(const FVector& AttackDirection);
+	void CapturePerfectGuardAfterimage(const ATerCharacter& Character, const UTerGuardMotionData& Data);
+	UAnimMontage* SelectPerfectGuardMontage(bool bUpperBody, bool bRight) const;
+	void HandlePerfectGuardMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 MontageInstanceId);
+
+	UFUNCTION()
+	void HandlePerfectGuardMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+
+	TWeakObjectPtr<UAnimInstance> PerfectGuardAnimInstance;
+	TWeakObjectPtr<UAnimMontage> ActivePerfectGuardMontage;
+	int32 PerfectGuardMontageInstanceId = INDEX_NONE;
+	double PerfectGuardSequenceStartTime = 0.0;
+	bool bResolvingMovingParryAttack = false;
+	bool bPerfectGuardAllowsMovement = false;
+	bool bPerfectGuardUsesUpperBody = false;
+	TWeakObjectPtr<UAnimMontage> LastPerfectGuardLeftMontage;
+	TWeakObjectPtr<UAnimMontage> LastPerfectGuardRightMontage;
+	TWeakObjectPtr<UAnimMontage> LastMovingPerfectGuardLeftMontage;
+	TWeakObjectPtr<UAnimMontage> LastMovingPerfectGuardRightMontage;
 
 	void UpdateRootMotionMode();
 	TSet<ETerPlayerRootMotionSuppression> RootMotionSuppressions;

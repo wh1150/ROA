@@ -10,21 +10,6 @@ class UCurveFloat;
 class UNiagaraSystem;
 class UTerAfterimagePreset;
 
-USTRUCT(BlueprintType)
-struct TERGAME_API FTerGuardAfterimagePose
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
-	TObjectPtr<UAnimMontage> Montage;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s"))
-	float StartTime = 0.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s"))
-	float EndTime = 0.0f;
-};
-
 /**
  * Weapon-specific guard animations.
  * The guard hold pose and guard locomotion come from the shared AnimBP blend space, not from this asset.
@@ -37,30 +22,41 @@ class TERGAME_API UTerGuardMotionData : public UDataAsset
 public:
 	UTerGuardMotionData();
 
+	/** 공격의 ReactionStage를 이 목록과 비교합니다. 등록된 리액션 태그의 하위 태그도 허용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Moving Parry",
+		meta=(Categories="Ter.Combat.Reaction", DisplayName="Moving Parry Reaction Tags"))
+	FGameplayTagContainer MovingParryAttackTags;
+
+	bool AllowsMovingParry(FGameplayTag ReactionTag) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Effects")
 	TObjectPtr<UNiagaraSystem> GuardHitEffect = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Effects")
 	TObjectPtr<UNiagaraSystem> PerfectGuardEffect = nullptr;
 
-	/** 비우면 PerfectGuardEffect를 사용합니다. */
+	/** 이동 패링 허용 공격용입니다. 정지/이동 상태와 무관하며, 비우면 PerfectGuardEffect를 사용합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Effects")
-	TObjectPtr<UNiagaraSystem> LightPerfectGuardEffect = nullptr;
+	TObjectPtr<UNiagaraSystem> MovingPerfectGuardEffect = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Effects")
 	TObjectPtr<UNiagaraSystem> GuardBreakEffect = nullptr;
 
-	/** 임시로 Light를 사용합니다. 전용 공격 반응 태그가 생기면 이 값을 교체합니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage", meta=(Categories="Ter.Combat.Reaction"))
-	FGameplayTag AfterimageAttackStage;
-
-	/** 비어 있으면 기존 퍼펙트 가드입니다. 지정하면 본체는 가드 이동을 유지하고 잔상만 이 포즈를 사용합니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage")
-	TArray<FTerGuardAfterimagePose> AfterimagePoses;
-
-	/** 잔상 수명과 외형입니다. 비우면 잔상 컴포넌트 기본 설정을 사용합니다. */
+	/** 재생 중인 퍼가를 다음 퍼가로 교체할 때 남길 잔상의 수명과 외형입니다. 비우면 컴포넌트 기본값을 사용합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage")
 	TObjectPtr<UTerAfterimagePreset> PerfectGuardAfterimagePreset;
+
+	/** 켜면 교체되는 이전 몽타주의 ChainStart 포즈를 추출합니다. 끄거나 섹션이 없으면 현재 표시용 포즈를 캡처합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage")
+	bool bPerfectGuardAfterimageUseChainStart = false;
+
+	/** 플레이어 로컬 기준 원 중심 위치입니다. X: 앞, Y: 오른쪽, Z: 위. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage", meta=(Units="cm"))
+	FVector PerfectGuardAfterimageOffset = FVector::ZeroVector;
+
+	/** 원 중심에서 수평 원 내부에 무작위 배치할 반경입니다. 높이는 변하지 않으며, 0이면 중심에 생성합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Afterimage", meta=(ClampMin="0.0", Units="cm"))
+	float PerfectGuardAfterimageRandomRadius = 0.0f;
 
 	/** 가드 시작 시 재생하는 몽타주입니다. 방어 판정은 즉시 켜지며, 이 애니메이션이 끝나기를 기다리지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
@@ -70,15 +66,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
 	TObjectPtr<UAnimMontage> EndMontage = nullptr;
 
-	/** 퍼펙트 가드 성공 시 재생할 몽타주 목록입니다. 여러 개면 직전에 사용한 몽타주를 제외하고 무작위로 선택합니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
-	TArray<TObjectPtr<UAnimMontage>> PerfectGuardMontages;
+	/** 정지 시 또는 이동 패링 비허용 공격에 사용하는 전신 모션입니다. 새 연속 퍼가는 Left부터 시작합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard")
+	TArray<TObjectPtr<UAnimMontage>> PerfectGuardLeftMontages;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard")
+	TArray<TObjectPtr<UAnimMontage>> PerfectGuardRightMontages;
+
+	/** 좌·우 각 구간의 실제 시간 길이입니다. 첫 퍼가부터 Left/Right 구간을 반복하며 전신·상체가 시간을 공유합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard", meta=(ClampMin="0.001", Units="s"))
+	float PerfectGuardSideHoldDuration = 0.3f;
+
+	/** 이동 패링 허용 공격을 이동 중 막을 때 사용하는 상체 모션입니다. 전신 모션과 좌우 순서를 공유합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Moving Parry")
+	TArray<TObjectPtr<UAnimMontage>> MovingPerfectGuardLeftMontages;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Moving Parry")
+	TArray<TObjectPtr<UAnimMontage>> MovingPerfectGuardRightMontages;
 
 	/** 일반 가드 성공 시 무작위로 재생할 몽타주 목록입니다. 재생 중에는 가드 경직이 유지됩니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
 	TArray<TObjectPtr<UAnimMontage>> GuardHitMontages;
 
-	/** Light 일반 가드와 퍼펙트 가드의 상체 반응입니다. 경직과 밀림 없이 재생하며, 비우면 기존 동작을 사용합니다. */
+	/** Light 일반 가드의 상체 반응입니다. 경직과 밀림 없이 재생하며, 퍼펙트 가드는 별도의 좌우 그룹을 사용합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Light")
 	TArray<TObjectPtr<UAnimMontage>> LightGuardHitMontages;
 
@@ -94,12 +104,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Perfect Guard Slow Motion")
 	FRuntimeFloatCurve PerfectGuardSlowMotionCurve;
 
-	/** Light 공격의 퍼펙트 가드에만 적용합니다. 0이면 Light 퍼가 슬로우를 사용하지 않습니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Light|Perfect Guard Slow Motion", meta=(ClampMin="0.0", Units="s"))
-	float LightPerfectGuardSlowMotionDuration = 0.35f;
+	/** 이동 패링 허용 공격의 퍼가에 적용합니다. 정지/이동과 무관하며, 0이면 슬로우를 사용하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Moving Parry|Slow Motion", meta=(ClampMin="0.0", Units="s"))
+	float MovingPerfectGuardSlowMotionDuration = 0.35f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Light|Perfect Guard Slow Motion")
-	FRuntimeFloatCurve LightPerfectGuardSlowMotionCurve;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Moving Parry|Slow Motion")
+	FRuntimeFloatCurve MovingPerfectGuardSlowMotionCurve;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s", ToolTip="가드가 실제로 켜진 직후 공격 시작을 막는 시간입니다. 가드 판정과 퍼펙트 가드는 즉시 유지되며, 가드를 놓아도 남은 제한은 유지됩니다. 제한 중 공격 입력은 예약하지 않습니다. 0이면 제한하지 않습니다."))
 	float AttackBlockDurationAfterGuard = 0.1f;

@@ -59,7 +59,6 @@ private:
 	void SetGuarding(bool bEnable);
 	void OpenPerfectGuardWindow();
 	void ClosePerfectGuardWindow();
-	void PreparePerfectGuardMontage();
 	void PrepareGuardHitMontage();
 	void PlayLightGuardHitMontage();
 	void StopLightGuardHitMontage();
@@ -100,13 +99,9 @@ private:
 	FTerScreenEffectHandle ActiveHeavyGuardScreenEffect;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> HeavyGuardDustComponents;
 
-	TWeakObjectPtr<UAnimMontage> PreparedPerfectGuardMontage;
-	// Keep the last played montage across guard activations and weapon changes.
-	TWeakObjectPtr<UAnimMontage> LastPerfectGuardMontage;
-	TWeakObjectPtr<const UTerGuardMotionData> LastAfterimageGuardMotion;
-	int32 LastAfterimagePoseIndex = INDEX_NONE;
 	TWeakObjectPtr<UAnimMontage> LastLightGuardHitMontage;
 	TWeakObjectPtr<UAnimMontage> ActiveLightGuardHitMontage;
+	int32 LightGuardHitMontageInstanceId = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UTerGuardMotionData> ActiveGuardMotion;

@@ -4,7 +4,7 @@
 #include "Player/Combat/Data/TerGuardMotionData.h"
 
 void UTerGuardEffectComponent::PlayGuardEffect(const UTerGuardMotionData* GuardMotion, const bool bPerfectGuard,
-	const FRotator& FacingRotation, const bool bLightAttack)
+	const FRotator& FacingRotation, const bool bMovingParryAttack)
 {
 	if (!GuardMotion)
 	{
@@ -13,8 +13,8 @@ void UTerGuardEffectComponent::PlayGuardEffect(const UTerGuardMotionData* GuardM
 	UNiagaraSystem* Effect = GuardMotion->GuardHitEffect.Get();
 	if (bPerfectGuard)
 	{
-		Effect = bLightAttack && GuardMotion->LightPerfectGuardEffect
-			? GuardMotion->LightPerfectGuardEffect.Get() : GuardMotion->PerfectGuardEffect.Get();
+		Effect = bMovingParryAttack && GuardMotion->MovingPerfectGuardEffect
+			? GuardMotion->MovingPerfectGuardEffect.Get() : GuardMotion->PerfectGuardEffect.Get();
 	}
 	PlayEffect(Effect, FacingRotation);
 }
