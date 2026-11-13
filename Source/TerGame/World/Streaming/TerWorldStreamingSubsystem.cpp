@@ -24,6 +24,7 @@
 namespace TerWorldStreamingSubsystemPrivate
 {
 	constexpr double SettlementTimeoutSeconds = 60.0;
+	constexpr float PlacementTimeoutSeconds = 60.0f;
 	constexpr double RestorationTimeoutSeconds = 60.0;
 	constexpr float PollIntervalSeconds = 0.05f;
 
@@ -175,6 +176,12 @@ bool UTerWorldStreamingSubsystem::IsTransitionHeld() const
 bool UTerWorldStreamingSubsystem::SetTransitionDestination(
 	UObject* Owner, APlayerController* ViewPlayer, const FVector& ViewLocation, FText& Error)
 {
+	return SetVolumeDestination(Owner, ViewPlayer, ViewLocation, true, Error);
+}
+
+bool UTerWorldStreamingSubsystem::SetVolumeDestination(
+	UObject* Owner, APlayerController* ViewPlayer, const FVector& ViewLocation, bool bDeferStreamingGC, FText& Error)
+{
 	UWorld* World = GetWorld();
 
 	const bool bValidViewpoint = IsValid(ViewPlayer)
@@ -186,7 +193,7 @@ bool UTerWorldStreamingSubsystem::SetTransitionDestination(
 		return false;
 	}
 
-	if (!GCDeferral.AcquireLease())
+	if (bDeferStreamingGC && !GCDeferral.AcquireLease())
 	{
 		Error = FText::FromString(TEXT("Could not suspend per-level streaming GC for the transition."));
 		return false;
@@ -641,7 +648,9 @@ bool UTerWorldStreamingSubsystem::ResolveTargets(FTerWorldStreamingRequest& Requ
 			return false;
 		}
 		const FSoftObjectPath DefinitionPath(Definition);
-		if (Request.bActivation && !RestorationDefinitions.Contains(DefinitionPath))
+		// A covered placement already targets the place the player returns to, so it needs no separate baseline.
+		const bool bNeedsBaseline = Request.bActivation && Definition != PlacementDefinition;
+		if (bNeedsBaseline && !RestorationDefinitions.Contains(DefinitionPath))
 		{
 			AActor* BaselineSource = CreateSource(Definition->RestorationLocation, Definition->StreamingRadius, true);
 			if (!BaselineSource)
@@ -886,23 +895,134 @@ bool UTerWorldStreamingSubsystem::CommitTransition(FGuid RequestId)
 			ViewPlayer->GetPlayerViewPoint(ViewLocation, Rotation);
 		}
 
-		FText Error;
-		if (!SetTransitionDestination(TransitionOwner.Get(), ViewPlayer, ViewLocation, Error)
-			|| !Volumes.AreTargetsReady(Error))
+		if (!BeginVolumeCommit(ViewLocation, true))
 		{
 			return false;
 		}
-
-		Volumes.BeginCommit();
 	}
 
-	Request->bCommit = true;
-	Request->EarliestFrame = GFrameCounter + TerWorldStreamingSubsystemPrivate::ReadinessGraceFrames;
-	Request->Status = ETerWorldStreamingStatus::Pending;
-	Request->bNotify = false;
-	ApplyActivationDeadline(*Request);
-	Wake();
+	MarkRequestCommitting(*Request);
 	return true;
+}
+
+bool UTerWorldStreamingSubsystem::BeginVolumeCommit(const FVector& ViewLocation, bool bDeferStreamingGC)
+{
+	FText Error;
+	if (!SetVolumeDestination(TransitionOwner.Get(), Volumes.GetViewPlayer(), ViewLocation, bDeferStreamingGC, Error)
+		|| !Volumes.AreTargetsReady(Error))
+	{
+		return false;
+	}
+
+	Volumes.BeginCommit();
+	return true;
+}
+
+void UTerWorldStreamingSubsystem::MarkRequestCommitting(FTerWorldStreamingRequest& Request)
+{
+	Request.bCommit = true;
+	Request.EarliestFrame = GFrameCounter + TerWorldStreamingSubsystemPrivate::ReadinessGraceFrames;
+	Request.Status = ETerWorldStreamingStatus::Pending;
+	Request.bNotify = false;
+	ApplyActivationDeadline(Request);
+	Wake();
+}
+
+FGuid UTerWorldStreamingSubsystem::BeginPlacement(
+	UObject* Owner, APlayerController* ViewPlayer, const FVector& Location, FText& Error)
+{
+	UWorld* World = GetWorld();
+	if (!IsValid(ViewPlayer) || ViewPlayer->GetWorld() != World || Location.ContainsNaN())
+	{
+		Error = FText::FromString(TEXT("Player placement requires a player controller of this world and a finite location."));
+		return FGuid();
+	}
+
+	const FGuid PlacementTransitionId = FGuid::NewGuid();
+	if (!TryAcquireTransition(Owner, PlacementTransitionId))
+	{
+		Error = FText::FromString(TEXT("Player placement cannot start: a transition is held, or world restoration is in progress or failed."));
+		return FGuid();
+	}
+
+	// World Partition follows the streaming source of the request instead of streaming volumes.
+	const bool bPartitionedWorld = World->IsPartitionedWorld();
+	if (!bPartitionedWorld && !SetVolumeDestination(Owner, ViewPlayer, Location, false, Error))
+	{
+		ReleaseTransition(Owner, PlacementTransitionId);
+		return FGuid();
+	}
+
+	if (!PlacementDefinition)
+	{
+		PlacementDefinition = NewObject<UTerWorldStreamingDefinition>(this, NAME_None, RF_Transient);
+	}
+
+	PlacementDefinition->Mode = bPartitionedWorld ? ETerWorldStreamingMode::WorldPartition : ETerWorldStreamingMode::Sublevel;
+	PlacementDefinition->StreamingLocation = Location;
+	PlacementDefinition->RestorationLocation = Location;
+	PlacementDefinition->LoadTimeout = TerWorldStreamingSubsystemPrivate::PlacementTimeoutSeconds;
+	PlacementDefinition->ActivationTimeout = TerWorldStreamingSubsystemPrivate::PlacementTimeoutSeconds;
+
+	// The placement activates directly: the screen is covered, so there is nothing to hide with a separate preload.
+	// StartRequest always returns the id it created. A request it refuses stays in the list as Failed, so the
+	// caller sees the failure through GetRequestStatus and releases the lock with EndPlacement.
+	PlacementRequestId = StartRequest(Owner, PlacementTransitionId, PlacementDefinition, true);
+	return PlacementRequestId;
+}
+
+bool UTerWorldStreamingSubsystem::CommitPlacement(UObject* Owner, FGuid RequestId)
+{
+	FTerWorldStreamingRequest* Request = Requests.Find(RequestId);
+	if (!Request
+		|| !RequestId.IsValid()
+		|| PlacementRequestId != RequestId
+		|| TransitionOwner != Owner
+		|| Request->Status != ETerWorldStreamingStatus::Ready
+		|| bRestoring)
+	{
+		return false;
+	}
+
+	if (IsCurrentVolumeRequest(*Request))
+	{
+		// The player now stands at the placement location. Nothing may return to the departure state anymore.
+		Volumes.SetMovementStarted(true);
+
+		// The camera has not followed the placed pawn yet, so commit at the placement location.
+		if (!BeginVolumeCommit(Volumes.GetDestinationViewLocation(), false))
+		{
+			return false;
+		}
+	}
+
+	MarkRequestCommitting(*Request);
+	return true;
+}
+
+void UTerWorldStreamingSubsystem::EndPlacement(UObject* Owner, FGuid RequestId, bool bPlayerPlaced)
+{
+	if (!RequestId.IsValid() || PlacementRequestId != RequestId)
+	{
+		return;
+	}
+
+	PlacementRequestId.Invalidate();
+
+	const bool bHoldsTransition = TransitionOwner == Owner && TransitionId.IsValid();
+	if (bHoldsTransition && bPlayerPlaced)
+	{
+		// Cancelling an uncommitted request restores the departure state unless movement has started.
+		// A placed player must keep the levels under their feet, whatever happened to the commit.
+		Volumes.SetMovementStarted(true);
+	}
+
+	CancelRequest(RequestId);
+
+	if (bHoldsTransition)
+	{
+		ReleaseTransition(Owner, TransitionId);
+	}
 }
 
 FText UTerWorldStreamingSubsystem::DescribeBlockedTargets(const FTerWorldStreamingRequest& Request) const
@@ -1098,6 +1218,7 @@ void UTerWorldStreamingSubsystem::HandleReset(FGameplayTag Channel, const FTerWo
 	}
 	TransitionOwner.Reset();
 	TransitionId.Invalidate();
+	PlacementRequestId.Invalidate();
 	// Volume levels have no authored reset baseline: return them to the engine at its live viewpoint.
 	EndVolumeControl(true);
 	DestroySource(ActiveAreaSource);

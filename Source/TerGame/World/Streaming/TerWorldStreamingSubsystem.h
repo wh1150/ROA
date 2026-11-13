@@ -156,6 +156,29 @@ public:
 	/** Not a pure query: each call advances the deferred collection. Stays true once it became true. */
 	bool IsTransitionGarbageCollectionReady(FGuid RequestId);
 
+	// ---- Covered player placement (respawn, save load): shares the transition lock ----
+	//
+	//  1. BeginPlacement      -> Ready: the space around Location is loaded and visible
+	//  2. place the player at Location
+	//  3. CommitPlacement     -> Completed: space only the previous location needed is released
+	//  4. EndPlacement        engine volume evaluation resumes at the live camera
+	//
+	// Follow the returned id with GetRequestStatus or OnRequestFinished.
+	// The camera follows a placed pawn one frame late. Call EndPlacement a frame or more after placing the
+	// player, otherwise the engine evaluates its volumes at the old viewpoint.
+
+	/** Returns an invalid id and an Error when the placement cannot start (lock held, restoration running or failed). */
+	FGuid BeginPlacement(UObject* Owner, APlayerController* ViewPlayer, const FVector& Location, FText& Error);
+
+	/** Accepted only while the placement is Ready. Evaluates volumes at Location, not at the live camera. */
+	bool CommitPlacement(UObject* Owner, FGuid RequestId);
+
+	/**
+	 * Ends the placement in any state. With bPlayerPlaced the departure space is never restored, so the
+	 * levels under the placed player stay even if the commit was refused or never requested.
+	 */
+	void EndPlacement(UObject* Owner, FGuid RequestId, bool bPlayerPlaced);
+
 	// ---- State queries and world reset restoration ----
 
 	bool IsTransitionHeld() const;
@@ -189,6 +212,11 @@ private:
 
 	// Transition volumes and GC
 	bool IsCurrentVolumeRequest(const FTerWorldStreamingRequest& Request) const;
+	/** An area transition defers streaming GC to one collection; a covered placement lets the engine collect per level. */
+	bool SetVolumeDestination(
+		UObject* Owner, APlayerController* ViewPlayer, const FVector& ViewLocation, bool bDeferStreamingGC, FText& Error);
+	bool BeginVolumeCommit(const FVector& ViewLocation, bool bDeferStreamingGC);
+	void MarkRequestCommitting(FTerWorldStreamingRequest& Request);
 	void ApplyVolumeTargets();
 	void MarkSourceReleaseStarted(FName LevelKey);
 	void RestoreVolumeTargets();
@@ -223,12 +251,17 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> RestorationSources;
 
+	/** Reused by every covered placement: no authored targets, only the placement location and timeouts. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTerWorldStreamingDefinition> PlacementDefinition;
+
 	TSet<FSoftObjectPath> RestorationDefinitions;
 	TMap<FName, FTerStreamingGoal> InitialLevels;
 	FTerStreamingVolumeControl Volumes;
 	FTerStreamingGCDeferral GCDeferral;
 	TWeakObjectPtr<UObject> TransitionOwner;
 	FGuid TransitionId;
+	FGuid PlacementRequestId;
 	FGuid RestorationId;
 	FGameplayMessageListenerHandle ResetListener;
 	FTimerHandle PollTimer;
