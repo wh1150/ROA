@@ -203,6 +203,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 	}
 	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
 	{
+		Combat->HandlePerfectGuardMovementInput();
 		// Moving after a guard reaction's CanMove cuts the rest of that montage.
 		Combat->StopCanMoveReactionMontage();
 		Combat->StopHitRecoveryMontage();
@@ -227,6 +228,7 @@ void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 	}
 	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
 	{
+		Combat->HandlePerfectGuardMovementInput();
 		Combat->StopCanMoveReactionMontage();
 		Combat->StopHitRecoveryMontage();
 	}

@@ -238,9 +238,10 @@ public:
 
 	/**
 	 * 손으로 이동이 끝난 실제 Action 무기만 반환합니다. 잔상은 소켓 목록 대신 이 메시의 월드 Transform을 저장합니다.
-	 * Stowed/부유 중인 무기, 이동 연출 중인 무기, 기존 전환 Ghost는 포함하지 않습니다.
+	 * 기본적으로 Stowed/부유/이동 중인 무기와 전환 Ghost는 제외합니다.
+	 * bIncludeTransitioning은 지정 포즈 잔상용으로, 손으로 전환 중인 실제 Action 무기도 포함합니다.
 	 */
-	void GetHandPresentedMeshes(TArray<TObjectPtr<UMeshComponent>>& OutMeshes) const;
+	void GetHandPresentedMeshes(TArray<TObjectPtr<UMeshComponent>>& OutMeshes, bool bIncludeTransitioning = false) const;
 
 	/** Identifies real equipped meshes, so an explicit component selection cannot bypass the hand-only rule. */
 	bool IsPresentedMesh(const UMeshComponent* Mesh) const;
