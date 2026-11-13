@@ -5,6 +5,8 @@
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimNotifyQueue.h"
 #include "Character/TerPresentationMesh.h"
+#include "Character/BodyPart/TerTailSheathComponent.h"
+#include "Character/BodyPart/TerWingMountComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -44,6 +46,19 @@ namespace TerWeaponPresentationComponentPrivate
 		uint64 Serial = 0;
 		TStrongObjectPtr<UTerPresentationTransitionEffect> KeepAlive;
 	};
+
+	const UTerPresentationTransitionEffect_Dissolve* FindRealDissolve(const TArray<TObjectPtr<UTerPresentationTransitionEffect>>& Templates)
+	{
+		for (const UTerPresentationTransitionEffect* Template : Templates)
+		{
+			const UTerPresentationTransitionEffect_Dissolve* Dissolve = Cast<UTerPresentationTransitionEffect_Dissolve>(Template);
+			if (Dissolve && Dissolve->GetEffectTarget() == ETerPresentationEffectTarget::Real && !Dissolve->ParameterName.IsNone())
+			{
+				return Dissolve;
+			}
+		}
+		return nullptr;
+	}
 
 	void GatherTargetMeshes(const AActor* PresentationActor, UMeshComponent* FallbackMesh, TArray<TObjectPtr<UMeshComponent>>& OutMeshes)
 	{
@@ -631,23 +646,16 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 
 	if (PresentationState == ETerWeaponPresentationState::Stowed)
 	{
-		USkeletalMeshComponent* AttachMesh = TerPresentationMesh::FindWithSocket(Owner, Entry->StowedTargetSocketName);
-		USceneComponent* StowedTargetComponent = AttachMesh ? AttachMesh : Owner->GetRootComponent();
-		if (!Entry->FollowComponent->ConfigureFollow(
-			StowedTargetComponent,
-			Entry->StowedTargetSocketName,
-			Entry->StowedTargetTransform,
-			Entry->FollowSettings) ||
-			!Entry->FollowComponent->SnapToTarget())
+		if (USceneComponent* SheathAnchor = FindStowAnchor(Owner, Entry->StowedTargetSocketName))
+		{
+			SeatOnSheath(*Entry, SheathAnchor);
+		}
+		else if (!ReturnToFloatingAnchor(*Entry, true))
 		{
 			return false;
 		}
-
-		Entry->FloatingMotionComponent->AttachToComponent(Entry->FollowComponent, FAttachmentTransformRules::KeepRelativeTransform);
-		Entry->FloatingMotionComponent->SetRelativeTransform(FTransform::Identity);
-		Entry->FloatingMotionComponent->ConfigureFloatingMotion(Entry->FloatingMotionSettings);
-		Entry->FollowComponent->SetFollowEnabled(true);
-		Entry->FloatingMotionComponent->SetFloatingMotionEnabled(true);
+		Entry->FollowComponent->SetFollowEnabled(!Entry->bSheathed);
+		Entry->FloatingMotionComponent->SetFloatingMotionEnabled(!Entry->bSheathed);
 		TransitionTargetComponent = Entry->FloatingMotionComponent;
 	}
 	else
@@ -800,7 +808,9 @@ bool UTerWeaponPresentationComponent::StartTransitionEffects(
 		return Template && Template->GetEffectTarget() == ETerPresentationEffectTarget::Ghost;
 	});
 
-	if (bHasGhostUnit && RealVisibility > UE_KINDA_SMALL_NUMBER)
+	// A weapon drawn out of a dissolved tail sheath leaves no visible ghost there (SetSheathVisibility).
+	const float GhostVisibility = InitialEntry.bSheathDissolveApplied ? FMath::Min(RealVisibility, SheathVisibility) : RealVisibility;
+	if (bHasGhostUnit && GhostVisibility > UE_KINDA_SMALL_NUMBER)
 	{
 		ATerPresentationActor* Ghost = SpawnGhost(InitialEntry, GhostTransform, GhostAnchor, GhostAnchorSocketName);
 		FTerPresentedMeshEntry* Entry = CurrentEntry();
@@ -831,7 +841,7 @@ bool UTerWeaponPresentationComponent::StartTransitionEffects(
 			FTerPresentationTransitionContext GhostContext = BaseContext;
 			GhostContext.PresentationActor = Ghost;
 			GatherTargetMeshes(Ghost, nullptr, GhostContext.Meshes);
-			GhostContext.InitialVisibility = RealVisibility;
+			GhostContext.InitialVisibility = GhostVisibility;
 			for (int32 EffectIndex = 0; EffectIndex < Effects.Num(); ++EffectIndex)
 			{
 				const FEffectSnapshot& Snapshot = Effects[EffectIndex];
@@ -1467,8 +1477,222 @@ void UTerWeaponPresentationComponent::TickTransitionEffects(const FTerEquipmentS
 	}
 }
 
+void UTerWeaponPresentationComponent::SeatOnSheath(FTerPresentedMeshEntry& Entry, USceneComponent* SheathAnchor) const
+{
+	// Floating hangs straight off the anchor, whose frame is the weapon frame (the sheath places the blade); the item's
+	// stowed transform is for the floating spot and is not used. Follow is parked: its target would fall back to the root.
+	Entry.bSheathed = true;
+	Entry.FollowComponent->SetFollowEnabled(false);
+	Entry.FollowComponent->SetAvoidanceActive(false);
+	Entry.FloatingMotionComponent->SetFloatingMotionEnabled(false);
+	Entry.FloatingMotionComponent->AttachToComponent(SheathAnchor, FAttachmentTransformRules::KeepRelativeTransform);
+	Entry.FloatingMotionComponent->SetRelativeTransform(FTransform::Identity);
+	FTerFloatingMotionSettings Still = Entry.FloatingMotionSettings;
+	Still.Amplitude = 0.0f;
+	Entry.FloatingMotionComponent->ConfigureFloatingMotion(Still);
+}
+
+bool UTerWeaponPresentationComponent::ReturnToFloatingAnchor(FTerPresentedMeshEntry& Entry, const bool bSnap) const
+{
+	AActor* Owner = GetOwner();
+	USkeletalMeshComponent* AttachMesh = TerPresentationMesh::FindWithSocket(Owner, Entry.StowedTargetSocketName);
+	USceneComponent* StowedTargetComponent = AttachMesh ? AttachMesh : (Owner ? Owner->GetRootComponent() : nullptr);
+	Entry.bSheathed = false;
+	if (!Entry.FollowComponent->ConfigureFollow(
+		StowedTargetComponent,
+		Entry.StowedTargetSocketName,
+		Entry.StowedTargetTransform,
+		Entry.FollowSettings) ||
+		(bSnap && !Entry.FollowComponent->SnapToTarget()))
+	{
+		return false;
+	}
+	Entry.FloatingMotionComponent->AttachToComponent(Entry.FollowComponent, FAttachmentTransformRules::KeepRelativeTransform);
+	Entry.FloatingMotionComponent->SetRelativeTransform(FTransform::Identity);
+	Entry.FloatingMotionComponent->ConfigureFloatingMotion(Entry.FloatingMotionSettings);
+	return true;
+}
+
+bool UTerWeaponPresentationComponent::IsSeatedOnSheath(const FTerPresentedMeshEntry& Entry) const
+{
+	return Entry.bSheathed && !Entry.bRemoving && Entry.PresentationState == ETerWeaponPresentationState::Stowed &&
+		Entry.TransitionComponent && Entry.FloatingMotionComponent &&
+		Entry.TransitionComponent->GetAttachParent() == Entry.FloatingMotionComponent;
+}
+
+void UTerWeaponPresentationComponent::ApplySheathDissolve(FTerPresentedMeshEntry& Entry, const float Visibility) const
+{
+	using namespace TerWeaponPresentationComponentPrivate;
+	const UTerPresentationTransitionEffect_Dissolve* Dissolve = FindRealDissolve(Entry.TransitionEffects);
+	if (!Dissolve)
+	{
+		if (Visibility < 1.0f && !Entry.bSheathDissolveApplied)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Weapon presentation on '%s': '%s' has no Real Dissolve effect; it stays visible on a dissolved tail sheath."),
+				*GetNameSafe(GetOwner()), *GetNameSafe(Entry.PresentationActor));
+		}
+		return;
+	}
+	TArray<TObjectPtr<UMeshComponent>> Meshes;
+	GatherTargetMeshes(Entry.PresentationActor, Entry.MeshComponent, Meshes);
+	const float Value = FMath::Lerp(Dissolve->HiddenValue, Dissolve->VisibleValue, FMath::Clamp(Visibility, 0.0f, 1.0f));
+	for (UMeshComponent* Mesh : Meshes)
+	{
+		if (!Mesh)
+		{
+			continue;
+		}
+		// Same direction parameter as the weapon's own dissolve (set when the sheath dissolve starts on this weapon).
+		if (!Entry.bSheathDissolveApplied && !Dissolve->DirectionParameterName.IsNone())
+		{
+			if (Dissolve->DirectionParameterType == ETerDissolveDirectionParameterType::Scalar)
+			{
+				Mesh->SetScalarParameterValueOnMaterials(Dissolve->DirectionParameterName, Dissolve->DirectionScalarValue);
+			}
+			else
+			{
+				const FLinearColor& Direction = Dissolve->DirectionVectorValue;
+				Mesh->SetVectorParameterValueOnMaterials(Dissolve->DirectionParameterName, FVector(Direction.R, Direction.G, Direction.B));
+			}
+		}
+		Mesh->SetScalarParameterValueOnMaterials(Dissolve->ParameterName, Value);
+	}
+}
+
+void UTerWeaponPresentationComponent::SetSheathVisibility(const float Visibility)
+{
+	SheathVisibility = FMath::Clamp(Visibility, 0.0f, 1.0f);
+	for (TPair<FTerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+	{
+		FTerPresentedMeshEntry& Entry = Pair.Value;
+		if (Entry.bRemoving)
+		{
+			continue;
+		}
+		if (IsSeatedOnSheath(Entry))
+		{
+			// Composite with the weapon's own running dissolve; at 1 write the weapon's own value once and hand back.
+			if (SheathVisibility < 1.0f || Entry.bSheathDissolveApplied)
+			{
+				ApplySheathDissolve(Entry, FMath::Min(GetRealVisibility(Entry), SheathVisibility));
+				Entry.bSheathDissolveApplied = SheathVisibility < 1.0f;
+			}
+		}
+		else if (Entry.bSheathDissolveApplied)
+		{
+			// Left the sheath while dissolved (drawn, snapped, returned to floating): restore its own value.
+			ApplySheathDissolve(Entry, GetRealVisibility(Entry));
+			Entry.bSheathDissolveApplied = false;
+		}
+	}
+}
+
+const UTerPresentationTransitionEffect_Dissolve* UTerWeaponPresentationComponent::FindSheathDissolveTemplate() const
+{
+	using namespace TerWeaponPresentationComponentPrivate;
+	const UTerPresentationTransitionEffect_Dissolve* Fallback = nullptr;
+	for (const TPair<FTerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+	{
+		const UTerPresentationTransitionEffect_Dissolve* Dissolve = Pair.Value.bRemoving ? nullptr : FindRealDissolve(Pair.Value.TransitionEffects);
+		if (!Dissolve)
+		{
+			continue;
+		}
+		if (Pair.Value.bSheathed)
+		{
+			return Dissolve;
+		}
+		Fallback = Fallback ? Fallback : Dissolve;
+	}
+	return Fallback;
+}
+
+bool UTerWeaponPresentationComponent::GetSheathDissolveTimes(float& OutShortest, float& OutLongest) const
+{
+	using namespace TerWeaponPresentationComponentPrivate;
+	bool bFound = false;
+	for (const TPair<FTerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+	{
+		const UTerPresentationTransitionEffect_Dissolve* Dissolve = Pair.Value.bRemoving || !Pair.Value.bSheathed ? nullptr
+			: FindRealDissolve(Pair.Value.TransitionEffects);
+		if (!Dissolve)
+		{
+			continue;
+		}
+		OutShortest = bFound ? FMath::Min(OutShortest, Dissolve->Duration) : Dissolve->Duration;
+		OutLongest = bFound ? FMath::Max(OutLongest, Dissolve->Duration) : Dissolve->Duration;
+		bFound = true;
+	}
+	return bFound;
+}
+
+USceneComponent* UTerWeaponPresentationComponent::FindStowAnchor(const AActor* Owner, const FName StowedTargetSocketName)
+{
+	if (USceneComponent* WingAnchor = UTerWingMountComponent::FindAnchor(Owner, StowedTargetSocketName))
+	{
+		return WingAnchor;
+	}
+	return UTerTailSheathComponent::FindAnchor(Owner, StowedTargetSocketName);
+}
+
+bool UTerWeaponPresentationComponent::IsStowedTargetDrawn(const FName StowedTargetSocketName) const
+{
+	for (const TPair<FTerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+	{
+		const FTerPresentedMeshEntry& Entry = Pair.Value;
+		if (!Entry.bRemoving && Entry.StowedTargetSocketName == StowedTargetSocketName &&
+			Entry.PresentationState == ETerWeaponPresentationState::Action)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UTerWeaponPresentationComponent::RefreshStowedTargets()
+{
+	const AActor* Owner = GetOwner();
+	for (TPair<FTerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+	{
+		FTerPresentedMeshEntry& Entry = Pair.Value;
+		if (Entry.bRemoving || !Entry.FollowComponent || !Entry.FloatingMotionComponent)
+		{
+			continue;
+		}
+		USceneComponent* SheathAnchor = FindStowAnchor(Owner, Entry.StowedTargetSocketName);
+		if (SheathAnchor && (!Entry.bSheathed || Entry.FloatingMotionComponent->GetAttachParent() != SheathAnchor))
+		{
+			SeatOnSheath(Entry, SheathAnchor);
+		}
+		else if (!SheathAnchor && Entry.bSheathed)
+		{
+			// The sheath is going away: snap Follow to the floating spot first so nothing is left at a dead anchor.
+			ReturnToFloatingAnchor(Entry, true);
+		}
+		else
+		{
+			continue;
+		}
+		// Transitions in flight target FloatingMotionComponent, so moving its parent also redirects them.
+		RefreshStowedAnchorMotion(Entry);
+	}
+}
+
 void UTerWeaponPresentationComponent::RefreshStowedAnchorMotion(FTerPresentedMeshEntry& Entry) const
 {
+	if (Entry.bSheathed)
+	{
+		if (Entry.FollowComponent)
+		{
+			Entry.FollowComponent->SetFollowEnabled(false);
+			Entry.FollowComponent->SetAvoidanceActive(false);
+		}
+		if (Entry.FloatingMotionComponent)
+		{
+			Entry.FloatingMotionComponent->SetFloatingMotionEnabled(false);
+		}
+		return;
+	}
 	const bool bStowed = Entry.PresentationState == ETerWeaponPresentationState::Stowed;
 	const bool bAnchorInUse = bStowed ||
 		Entry.GhostRuns.ContainsByPredicate([](const FTerPresentationGhostRun& Run) { return Run.bOnStowedAnchor; });
