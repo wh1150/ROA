@@ -102,6 +102,8 @@ namespace TerUIKeyIcons
 			const FString Name = FString::Printf(TEXT("keyboard_%c"), Key);
 			OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), *Name));
 		}
+		// Default dash key; shown by the QTE prompt through the action icon lookup.
+		OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_shift")));
 		const TCHAR* TriggerFolders[] = {TEXT("Xbox_Series"), TEXT("PlayStation_Series"), TEXT("Nintendo_Switch")};
 		const TCHAR* Triggers[][2] = {{TEXT("xbox_lt"), TEXT("xbox_rt")},
 			{TEXT("playstation_trigger_l2"), TEXT("playstation_trigger_r2")},
@@ -284,6 +286,7 @@ FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FStr
 		else if (Key == EKeys::SpaceBar) Name = TEXT("keyboard_space");
 		else if (Key == EKeys::Enter) Name = TEXT("keyboard_enter");
 		else if (Key == EKeys::Escape) Name = TEXT("keyboard_escape");
+		else if (Key == EKeys::LeftShift || Key == EKeys::RightShift) Name = TEXT("keyboard_shift");
 	}
 	else
 	{

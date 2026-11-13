@@ -24,6 +24,18 @@ struct TERGAME_API FTerQTECueMessage
 	TObjectPtr<UAnimSequenceBase> Animation = nullptr;
 };
 
+/** Why a QTE gate stopped showing its prompt. */
+UENUM(BlueprintType)
+enum class ETerQTEPromptEndReason : uint8
+{
+	/** The prompt is being shown. */
+	None,
+	/** The awaited input arrived. */
+	Input,
+	/** The owner cancelled the gate before the input. */
+	Cancelled
+};
+
 /** Broadcast on TerQTETags::UI_Prompt. The UI owns presentation; PromptId identifies UI-owned content. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerQTEPromptMessage
@@ -42,4 +54,8 @@ struct TERGAME_API FTerQTEPromptMessage
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|QTE")
 	bool bVisible = false;
+
+	/** Set on the hide message; None while bVisible is true. */
+	UPROPERTY(BlueprintReadOnly, Category="Ter|QTE")
+	ETerQTEPromptEndReason EndReason = ETerQTEPromptEndReason::None;
 };

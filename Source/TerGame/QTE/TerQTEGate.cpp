@@ -68,7 +68,7 @@ bool UTerQTEGate::Start(const FTerQTEGateParams& Params, FSimpleDelegate OnInput
 	FRichCurve Curve;
 	Curve.AddKey(0.0f, Params.TimeMultiplier);
 	SlowMotionHandle = TimeControl->RequestSlowMotion(Curve, TerQTEGatePrivate::HoldDuration, Params.Priority);
-	PublishPrompt(true);
+	PublishPrompt(true, ETerQTEPromptEndReason::None);
 	return true;
 }
 
@@ -80,17 +80,17 @@ void UTerQTEGate::HandleInputTagChanged(const FGameplayTag Tag, int32 NewCount)
 	}
 	const TStrongObjectPtr<UTerQTEGate> KeepAlive(this);
 	FSimpleDelegate Callback = MoveTemp(OnInputDelegate);
-	Restore(true);
+	Restore(ETerQTEPromptEndReason::Input, true);
 	Callback.ExecuteIfBound();
 }
 
 void UTerQTEGate::Cancel()
 {
 	OnInputDelegate.Unbind();
-	Restore(true);
+	Restore(ETerQTEPromptEndReason::Cancelled, true);
 }
 
-void UTerQTEGate::Restore(bool bPublishPrompt)
+void UTerQTEGate::Restore(ETerQTEPromptEndReason Reason, bool bPublishPrompt)
 {
 	if (!bActive)
 	{
@@ -125,14 +125,14 @@ void UTerQTEGate::Restore(bool bPublishPrompt)
 	FrozenMontages.Reset();
 	if (bPublishPrompt)
 	{
-		PublishPrompt(false);
+		PublishPrompt(false, Reason);
 	}
 	PlayerASC.Reset();
 	PromptPlayer.Reset();
 	GateWorld.Reset();
 }
 
-void UTerQTEGate::PublishPrompt(bool bVisible) const
+void UTerQTEGate::PublishPrompt(bool bVisible, ETerQTEPromptEndReason Reason) const
 {
 	UWorld* World = GateWorld.Get();
 	if (!World || !UGameplayMessageSubsystem::HasInstance(World))
@@ -144,6 +144,7 @@ void UTerQTEGate::PublishPrompt(bool bVisible) const
 	Message.GateId = GateId;
 	Message.PromptId = PromptId;
 	Message.bVisible = bVisible;
+	Message.EndReason = bVisible ? ETerQTEPromptEndReason::None : Reason;
 	UGameplayMessageSubsystem::Get(World).BroadcastMessage(TerQTETags::UI_Prompt, Message);
 }
 
@@ -161,6 +162,6 @@ void UTerQTEGate::BeginDestroy()
 {
 	// Safety net only; owners cancel explicitly. Do not broadcast from garbage collection.
 	OnInputDelegate.Unbind();
-	Restore(false);
+	Restore(ETerQTEPromptEndReason::Cancelled, false);
 	Super::BeginDestroy();
 }

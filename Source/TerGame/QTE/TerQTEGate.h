@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "QTE/TerQTETypes.h"
 #include "UObject/Object.h"
 #include "TerQTEGate.generated.h"
 
@@ -54,8 +55,8 @@ private:
 	};
 
 	void HandleInputTagChanged(const FGameplayTag Tag, int32 NewCount);
-	void Restore(bool bPublishPrompt);
-	void PublishPrompt(bool bVisible) const;
+	void Restore(ETerQTEPromptEndReason Reason, bool bPublishPrompt);
+	void PublishPrompt(bool bVisible, ETerQTEPromptEndReason Reason) const;
 
 	TWeakObjectPtr<UWorld> GateWorld;
 	TWeakObjectPtr<UAbilitySystemComponent> PlayerASC;
