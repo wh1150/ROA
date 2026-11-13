@@ -490,7 +490,14 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 		KeyIcon->SetBrushFromTexture(Texture, false);
 		KeyIcon->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
-	UCommonTextBlock* FallbackText = KeyText ? KeyText.Get() : (!PlayerMappingName.IsNone() ? KeyLabel.Get() : nullptr);
+	// --- 설명 문구는 키 아이콘 로딩과 관계없이 유지하고, 빈 라벨만 키 이름 대체 표시에 쓴다.
+	if (KeyLabel && !Label.IsEmpty())
+	{
+		KeyLabel->SetText(Label);
+		KeyLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	UCommonTextBlock* FallbackText = KeyText ? KeyText.Get()
+		: (Label.IsEmpty() && !PlayerMappingName.IsNone() ? KeyLabel.Get() : nullptr);
 	if (FallbackText)
 	{
 		FallbackText->SetText(Key.IsValid() ? FText::FromString(FString::Printf(TEXT("[%s]"), *Key.GetDisplayName().ToString()))

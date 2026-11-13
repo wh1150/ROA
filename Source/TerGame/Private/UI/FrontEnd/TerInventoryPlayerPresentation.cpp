@@ -192,13 +192,19 @@ void UTerInventoryPlayerWidget::BindModuleInputs()
             Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::RefreshModulePhaseIcons);
         }
     }
-    if (InventoryPreviousModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryPreviousModuleHint.Get(), InventoryModuleLeft.Get()})
     {
-        InventoryPreviousModuleHint->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectPreviousModules);
+        if (Hint)
+        {
+            Hint->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectPreviousModules);
+        }
     }
-    if (InventoryNextModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryNextModuleHint.Get(), InventoryModuleRight.Get()})
     {
-        InventoryNextModuleHint->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectNextModules);
+        if (Hint)
+        {
+            Hint->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectNextModules);
+        }
     }
     for (UListView* List : {ModuleSocketList.Get(), CharacterModulePreviewList.Get(),
         BurstModulePreviewList.Get(), SugetModulePreviewList.Get()})
@@ -261,13 +267,19 @@ void UTerInventoryPlayerWidget::UnbindModuleInputs()
             Button->OnUnhovered.RemoveDynamic(this, &ThisClass::RefreshModulePhaseIcons);
         }
     }
-    if (InventoryPreviousModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryPreviousModuleHint.Get(), InventoryModuleLeft.Get()})
     {
-        InventoryPreviousModuleHint->OnClicked.RemoveDynamic(this, &ThisClass::SelectPreviousModules);
+        if (Hint)
+        {
+            Hint->OnClicked.RemoveDynamic(this, &ThisClass::SelectPreviousModules);
+        }
     }
-    if (InventoryNextModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryNextModuleHint.Get(), InventoryModuleRight.Get()})
     {
-        InventoryNextModuleHint->OnClicked.RemoveDynamic(this, &ThisClass::SelectNextModules);
+        if (Hint)
+        {
+            Hint->OnClicked.RemoveDynamic(this, &ThisClass::SelectNextModules);
+        }
     }
     for (UListView* List : {ModuleSocketList.Get(), CharacterModulePreviewList.Get(),
         BurstModulePreviewList.Get(), SugetModulePreviewList.Get()})

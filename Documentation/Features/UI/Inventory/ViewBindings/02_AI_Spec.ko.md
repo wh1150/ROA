@@ -1,8 +1,20 @@
+## 2026-11-13 · KeyHint 설명 문구 숨김 수정
+
+기준: develop / d1ec829fa + 미커밋 변경.
+
+사용자가 수정한 InventoryModuleLeft/Right의 Label 이전/다음을 보존한다. UTerKeyHintWidget::ApplyIcon에서 KeyText가 없는 경우 KeyLabel을 키 이름 폴백으로 사용하면서 텍스처 로드 시 Collapsed로 숨기던 원인을 수정했다. Label이 있으면 KeyLabel은 설명 표시를 유지하고, Label이 비어 있을 때만 기존 폴백을 사용한다. WBP 레이아웃/문구/매핑은 변경하지 않는다. 새 로딩·Tick·객체 생성은 없다. 빌드 및 PIE 확인 진행 중.
+
+## 2026-11-13 · 새 이전/다음 부위 KeyHint 연결
+
+기준: develop / d1ec829fa + 미커밋 변경.
+
+InventoryModuleLeft/Right를 BindWidgetOptional로 연결했다. 기존 InventoryPreviousModule/InventoryNextModule 사용자 키 매핑을 공유하여 기본 Q/E, 패드 L1/R1 및 사용자 재매핑을 표시한다. OnClicked는 기존 SelectPreviousModules/SelectNextModules에 연결하며 생성 시 중복 등록 방지, 종료 시 해제를 수행한다. 기존 ModuleTabRow의 버튼도 유지한다. WBP_InventoryWidget의 두 새 KeyHint에 이전 부위/다음 부위 문구와 TabPrevious/TabNext 유형을 도구로 저장했다. 공용 WBP_KeyHint 구조와 MVVM은 변경하지 않았다. 필수 수동 에디터 작업은 없다. WBP 컴파일 오류0 및 저장, TerGameEditor 빌드 성공. PIE에서 새 위젯의 이전 부위/다음 부위 문구, keyboard_q/keyboard_e 텍스처와 버튼 클릭 경로를 확인했다. 오른쪽 클릭으로 None→Character, 왼쪽 클릭으로 Character→Suget, 오른쪽으로 Suget→Character 전환을 확인했다. 실제 패드 입력 및 옵션 재매핑 조작은 이번에 실행하지 않았으며 기존 연결을 공유한다.
+
 ## 2026-11-13 · 동일 전력 복귀 프리뷰 수정
 
 기준: develop / c35e48fa9 + 미커밋 변경.
 
-실제 사용량과 목표 예상량이 같아져도 표시 예상량의 보간이 끝날 때까지 프리뷰를 유지한다. 실제 바는 UsedPower에 고정하고, PowerPreviewColor는 전력 차이가 0인 재목표에서 갱신하지 않아 기존 회색/초록색을 유지한다. 이동 종료 시 PreviewPercent=-1로 복귀한다. 기존 인벤토리 레이아웃과 MVVM 연결은 유지하며 새 Tick/로딩은 없다. 이전 렌더링 문제는 전용 머티리얼의 Size/Gap/Preview/DeltaColor 입력 누락을 확인하여 복구하고 저장했다. 이전 파라미터 수치 검증은 화면 렌더링 검증과 다르다. 빌드 성공, PIE 재현 검증 진행 중.
+실제 사용량과 목표 예상량이 같아져도 표시 예상량의 보간이 끝날 때까지 프리뷰를 유지한다. 실제 바는 UsedPower에 고정하고, PowerPreviewColor는 전력 차이가 0인 재목표에서 갱신하지 않아 기존 회색/초록색을 유지한다. 이동 종료 시 PreviewPercent=-1로 복귀한다. 기존 인벤토리 레이아웃과 MVVM 연결은 유지하며 새 Tick/로딩은 없다. 이전 렌더링 문제는 전용 머티리얼의 Size/Gap/Preview/DeltaColor 입력 누락을 확인하여 복구하고 저장했다. 이전 파라미터 수치 검증은 화면 렌더링 검증과 다르다. 빌드 성공. PIE 재현 프레임 기록(Saved/PowerPreviewReturnVerification.json)에서 실제 fill0.35 고정, preview0.7→0.35 중간값·단조감소·회색유지·종료시 비활성 5항목 통과했다. 화면 캡처 도구가 UMG를 포함하지 않아 렌더링 화면 확인은 미완료다. 카메라 연결 요청으로 작업을 전환했다.
 
 ## 2026-11-13 · 교체 예상 전력과 상태 색상
 

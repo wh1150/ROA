@@ -119,13 +119,19 @@ void UTerInventoryPlayerWidget::HandleMenuActivated()
     {
         return;
     }
-    if (InventoryPreviousModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryPreviousModuleHint.Get(), InventoryModuleLeft.Get()})
     {
-        InventoryPreviousModuleHint->SetPlayerMappingName(TerInventoryNavigation::PreviousMapping);
+        if (Hint)
+        {
+            Hint->SetPlayerMappingName(TerInventoryNavigation::PreviousMapping);
+        }
     }
-    if (InventoryNextModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryNextModuleHint.Get(), InventoryModuleRight.Get()})
     {
-        InventoryNextModuleHint->SetPlayerMappingName(TerInventoryNavigation::NextMapping);
+        if (Hint)
+        {
+            Hint->SetPlayerMappingName(TerInventoryNavigation::NextMapping);
+        }
     }
     BeginBodyOutline();
 }

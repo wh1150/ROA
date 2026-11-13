@@ -1,3 +1,9 @@
+## 2026-11-13 · Head–Arm / Torso–Leg 직접 전환
+
+기준: develop / d1ec829fa + 미커밋 변경.
+
+완료: 두 전환의 양방향 4개를 DA_UISequenceCamera에 저장(총22개), 원래18개 동일 확인. C++에서 정확한 소켓 쌍 전환 우선순위와 중간 역전 재생 처리. 사용자 시퀀스는 수정하지 않았다. 검증 완료: TerGameEditor 빌드 성공, 카탈로그 VALID/오류0/경고0. PIE에서 Head→Arm 정방향, Arm→Head 역방향, Torso→Leg 정방향, Leg→Torso 역방향의 해당 시퀀스 재생 및 도착 후 HeadToLeg 정지 유지가 모두 기록됐다. 대조군 Head→Torso도 기존 경로로 재생/정지했다. 근거는 Saved/Backups/InventoryDirectPairs-20261113/runtime.json이며 에디터 Python에서 최신 결과 5개 모두 played/settled=true를 조회했다. 재생 도중 방향 반전 분기는 정적 검토했으며 별도 실행 표본은 없다. 테스트 PIE 종료, 에디터 유지.
+
 # 인벤토리 시퀀스 진행 현황
 
 기준: `develop` / `6722f3dfa` + 기존 미커밋 변경 포함. 갱신: 2026-11-12 KST.

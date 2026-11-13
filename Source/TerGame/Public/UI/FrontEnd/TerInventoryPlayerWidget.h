@@ -395,6 +395,12 @@ protected:
     TObjectPtr<UTerKeyHintWidget> InventoryNextModuleHint;
 
     UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UTerKeyHintWidget> InventoryModuleLeft;
+
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UTerKeyHintWidget> InventoryModuleRight;
+
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTerKeyHintWidget> InventoryItemDirectionKeyHint;
 
     UPROPERTY(meta=(BindWidgetOptional))

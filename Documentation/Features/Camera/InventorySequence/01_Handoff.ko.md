@@ -1,3 +1,11 @@
+## 2026-11-13 · Head–Arm / Torso–Leg 직접 전환
+
+기준: develop / d1ec829fa + 미커밋 변경.
+
+검증 완료: TerGameEditor 빌드 성공, 카탈로그 VALID/오류0/경고0. PIE에서 Head→Arm 정방향, Arm→Head 역방향, Torso→Leg 정방향, Leg→Torso 역방향의 해당 시퀀스 재생 및 도착 후 HeadToLeg 정지 유지가 모두 기록됐다. 대조군 Head→Torso도 기존 경로로 재생/정지했다. 근거는 Saved/Backups/InventoryDirectPairs-20261113/runtime.json이며 에디터 Python에서 최신 결과 5개 모두 played/settled=true를 조회했다. 재생 도중 방향 반전 분기는 정적 검토했으며 별도 실행 표본은 없다. 테스트 PIE 종료, 에디터 유지.
+
+Head→Arm은 SC_UI_Inventory_HeadToArm 정방향, Arm→Head는 동일 시퀀스 역방향이다. Torso→Leg는 SC_UI_Inventory_TorsoToLeg 정방향, Leg→Torso는 역방향이다. 기존 소켓 선택 UI와 태그를 사용한다. DA_UISequenceCamera의 Transitions 4개를 추가했고 나머지 18개는 보존했다. 시퀀스 원본 키/커브/범위는 변경하지 않았다. 테스트: 머리↔팔, 가슴↔다리를 선택하여 해당 경로와 끝점 정지, 재생 도중 반대 소켓 선택을 확인한다.
+
 # 인벤토리 시퀀스와 엘리 부위 카메라
 
 기준: `develop` / `6722f3dfa` + 기존 미커밋 변경 포함. 갱신: 2026-11-12 KST.
