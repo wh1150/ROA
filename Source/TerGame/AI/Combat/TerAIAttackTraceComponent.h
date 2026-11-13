@@ -55,6 +55,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")
 	FGameplayTag GetActiveAttackTag() const { return ActiveAttackTag; }
 	const FTerHitVFXRequest& GetHitVFX() const { return ActiveHitVFX; }
+	// Damage overrides of the active trace notify; unset inherits the attack default. Read inside OnTraceHit.
+	TOptional<float> GetActiveDamageOverride() const { return ActiveDamageOverride; }
+	TOptional<float> GetActivePoiseDamageOverride() const { return ActivePoiseDamageOverride; }
 
 	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")
 	bool IsCurrentTraceGuardable() const { return bTracing && TraceData && TraceData->bCanBeGuarded; }
@@ -110,6 +113,8 @@ private:
 	FName ActiveHitId;
 	FGameplayTag ActiveReactionStageOverride;
 	FGameplayTag ActiveAttackTag;
+	TOptional<float> ActiveDamageOverride;
+	TOptional<float> ActivePoiseDamageOverride;
 	UPROPERTY(Transient)
 	FTerHitVFXRequest ActiveHitVFX;
 	FVector BaseOffset = FVector::ZeroVector;

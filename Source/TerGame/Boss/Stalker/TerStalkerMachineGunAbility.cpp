@@ -14,9 +14,10 @@ void UStalkerMachineGunAbility::ActivateAbility(const FGameplayAbilitySpecHandle
 	const FGameplayAbilitySpec* Spec = ActorInfo && ActorInfo->AbilitySystemComponent.IsValid()
 		? ActorInfo->AbilitySystemComponent->FindAbilitySpecFromHandle(Handle) : nullptr;
 	const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
-	if (UBossGunComponent* Gun = Avatar ? Avatar->FindComponentByClass<UBossGunComponent>() : nullptr; Gun && Pattern)
+	if (UBossGunComponent* Gun = Avatar ? Avatar->FindComponentByClass<UBossGunComponent>() : nullptr)
 	{
-		Gun->SetDamageOverride(Pattern->Damage, Pattern->PoiseDamage);
+		if (Pattern) { Gun->SetDamageOverride(Pattern->Damage, Pattern->PoiseDamage); }
+		Gun->SetSweepMirror(bRandomSweepSide && FMath::RandBool());
 	}
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 }
@@ -30,6 +31,7 @@ void UStalkerMachineGunAbility::EndAbility(const FGameplayAbilitySpecHandle Hand
 	{
 		Gun->StopFiring();
 		Gun->SetDamageOverride(-1.0f, -1.0f);
+		Gun->SetSweepMirror(false);
 	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

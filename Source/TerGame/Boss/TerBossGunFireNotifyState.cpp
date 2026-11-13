@@ -17,12 +17,26 @@ void UBossGunFireNotifyState::NotifyBegin(USkeletalMeshComponent* MeshComp, UAni
 	const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
-	if (UBossGunComponent* Gun = BossGunFireNotifyPrivate::FindGun(MeshComp)) { Gun->StartFiring(Settings); }
+	if (UBossGunComponent* Gun = BossGunFireNotifyPrivate::FindGun(MeshComp)) { Gun->StartFiring(Settings, TotalDuration, this); }
 }
 
 void UBossGunFireNotifyState::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 	const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyEnd(MeshComp, Animation, EventReference);
-	if (UBossGunComponent* Gun = BossGunFireNotifyPrivate::FindGun(MeshComp)) { Gun->StopFiring(); }
+	if (UBossGunComponent* Gun = BossGunFireNotifyPrivate::FindGun(MeshComp)) { Gun->StopFiringFrom(this); }
+}
+
+void UBossGunOverheatNotifyState::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration,
+	const FAnimNotifyEventReference& EventReference)
+{
+	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
+	if (UBossGunComponent* Gun = BossGunFireNotifyPrivate::FindGun(MeshComp)) { Gun->SetOverheated(true); }
+}
+
+void UBossGunOverheatNotifyState::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+	const FAnimNotifyEventReference& EventReference)
+{
+	Super::NotifyEnd(MeshComp, Animation, EventReference);
+	if (UBossGunComponent* Gun = BossGunFireNotifyPrivate::FindGun(MeshComp)) { Gun->SetOverheated(false); }
 }
