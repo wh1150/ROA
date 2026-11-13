@@ -1,0 +1,167 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Tutorial.Tutorial_Training",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.PerfectGuard.Popup"
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Popup",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_PerfectGuard"
+			},
+			"next": "Node.PerfectGuard.Demo"
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Demo",
+			"type": "Action",
+			"actionId": "None",
+			"executionFailureTarget": "Node.PerfectGuard.Retry",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.TrainingDemo",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"DummyRole":
+				{
+					"key": "Dummy"
+				},
+				"AttackId": "Attack_1",
+				"CueTag":
+				{
+					"tagName": "Ter.QTE.Cue.Training"
+				},
+				"InputTag":
+				{
+					"tagName": "Ter.Player.State.Action.Guard"
+				},
+				"ExpectedResult": "PerfectGuard",
+				"PromptId": "Guard",
+				"MaxAttempts": 3
+			},
+			"next": "Node.JustDodge.Popup"
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Retry",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_PerfectGuard_Retry"
+			},
+			"next": "Node.PerfectGuard.Demo"
+		},
+		{
+			"nodeId": "Node.JustDodge.Popup",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_JustDodge"
+			},
+			"next": "Node.JustDodge.Demo"
+		},
+		{
+			"nodeId": "Node.JustDodge.Demo",
+			"type": "Action",
+			"actionId": "None",
+			"executionFailureTarget": "Node.JustDodge.Retry",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.TrainingDemo",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"DummyRole":
+				{
+					"key": "Dummy"
+				},
+				"AttackId": "Slash",
+				"CueTag":
+				{
+					"tagName": "Ter.QTE.Cue.Training"
+				},
+				"InputTag":
+				{
+					"tagName": "Ter.Player.State.Action.Dash"
+				},
+				"ExpectedResult": "Dodged",
+				"PromptId": "Dodge",
+				"MaxAttempts": 3
+			},
+			"next": "Node.Complete.Popup"
+		},
+		{
+			"nodeId": "Node.JustDodge.Retry",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_JustDodge_Retry"
+			},
+			"next": "Node.JustDodge.Demo"
+		},
+		{
+			"nodeId": "Node.Complete.Popup",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_Complete"
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		}
+	]
+}

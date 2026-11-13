@@ -1,0 +1,51 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Tutorial.Tutorial_Training",
+	"nodes": [
+		{
+			"nodeId": "Node.Complete.Popup",
+			"x": 5968,
+			"y": 32
+		},
+		{
+			"nodeId": "Node.End",
+			"x": 6400,
+			"y": 48
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 3888,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.JustDodge.Demo",
+			"x": 5440,
+			"y": 48
+		},
+		{
+			"nodeId": "Node.JustDodge.Popup",
+			"x": 5088,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.JustDodge.Retry",
+			"x": 5680,
+			"y": -112
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Demo",
+			"x": 4488,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Popup",
+			"x": 4188,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Retry",
+			"x": 4608,
+			"y": -192
+		}
+	]
+}
