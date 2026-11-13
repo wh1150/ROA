@@ -1,6 +1,8 @@
 #include "Character/BodyPart/TerTailAnimInstance.h"
 
 #include "AnimationRuntime.h"
+#include "Animation/AnimClassInterface.h"
+#include "BoneControllers/AnimNode_RigidBody.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
@@ -42,6 +44,17 @@ namespace TerTail
 	}
 
 	float AzimuthDeg(const FVector& D) { return FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)); }
+
+	// 하중 a에서의 한계: 역수 공간 보간(부분 하중도 의미 있게 줄어든다). 원래값보다 커지지 않는다.
+	float BlendLimit(float Base, float Loaded, float A)
+	{
+		if (Base <= 0.f || Loaded <= 0.f || A <= 0.f)
+		{
+			return Base;
+		}
+		const float Target = FMath::Min(Loaded, Base);
+		return 1.f / FMath::Lerp(1.f / Base, 1.f / Target, FMath::Clamp(A, 0.f, 1.f));
+	}
 	float ElevationDeg(const FVector& D) { return FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(D.Z, -1.0, 1.0))); }
 }
 
@@ -54,6 +67,8 @@ void UTerTailAnimInstance::InitFromDefinition(const UTerBodyPartDefinition* Defi
 		ChainPrefix = Definition->ChainPrefix;
 		KinematicCount = Definition->KinematicCount;
 		ParentBone = Definition->ParentBone;
+		DroopDeg = Definition->DroopDeg;
+		SourceDefinition = Definition;
 	}
 	if (InBody)
 	{
@@ -61,6 +76,58 @@ void UTerTailAnimInstance::InitFromDefinition(const UTerBodyPartDefinition* Defi
 	}
 	ComputeNeutral();
 	bFilterInit = false;
+}
+
+void UTerTailAnimInstance::SetSheathLoad(const float Alpha, const FTerTailLoadResponse& Response)
+{
+	PendingLoad = FMath::Clamp(Alpha, 0.f, 1.f);
+	PendingResponse = Response;
+}
+
+void UTerTailAnimInstance::ApplyLoadToRigidBody()
+{
+	if (!bRbCached)
+	{
+		// 원래값은 클래스 기본 객체(ABP에 저작된 값)에서 한 번만 읽는다. 살아 있는 노드 값은 이미 바뀌었을 수 있다.
+		bRbCached = true;
+		const IAnimClassInterface* AnimClass = IAnimClassInterface::GetFromClass(GetClass());
+		const UObject* Defaults = GetClass()->GetDefaultObject();
+		if (AnimClass && Defaults)
+		{
+			for (const FStructProperty* Property : AnimClass->GetAnimNodeProperties())
+			{
+				if (Property && Property->Struct && Property->Struct->IsChildOf(FAnimNode_RigidBody::StaticStruct()))
+				{
+					const FAnimNode_RigidBody* Default = Property->ContainerPtrToValuePtr<FAnimNode_RigidBody>(Defaults);
+					RbNodes.Add(Property->ContainerPtrToValuePtr<FAnimNode_RigidBody>(this));
+					RbBase.Add(FVector(Default->SimSpaceSettings.MaxAngularVelocity, Default->SimSpaceSettings.MaxAngularAcceleration,
+						Default->SimSpaceSettings.MaxLinearAcceleration));
+				}
+			}
+		}
+		RbNodeCount = RbNodes.Num();
+		RbBaseMaxAngularVelocity = RbBase.Num() > 0 ? RbBase[0].X : 0.f;
+		if (RbNodes.IsEmpty())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("TerTailAnimInstance %s: no RigidBody node, sheath load only slows the front."), *GetNameSafe(GetClass()));
+		}
+	}
+	const float A = PendingLoad;
+	for (int32 Index = 0; Index < RbNodes.Num(); ++Index)
+	{
+		FSimSpaceSettings& Settings = RbNodes[Index]->SimSpaceSettings;
+		if (Index == 0)
+		{
+			RbReadBack = Settings.MaxAngularVelocity;  // 지난 업데이트·평가 뒤의 값: 그래프가 덮어쓰지 않았으면 RbWritten과 같다
+		}
+		Settings.MaxAngularVelocity = TerTail::BlendLimit(RbBase[Index].X, PendingResponse.MaxAngularVelocity, A);
+		Settings.MaxAngularAcceleration = TerTail::BlendLimit(RbBase[Index].Y, PendingResponse.MaxAngularAcceleration, A);
+		Settings.MaxLinearAcceleration = TerTail::BlendLimit(RbBase[Index].Z, PendingResponse.MaxLinearAcceleration, A);
+		if (Index == 0)
+		{
+			RbWritten = Settings.MaxAngularVelocity;
+		}
+	}
 }
 
 void UTerTailAnimInstance::NativeInitializeAnimation()
@@ -119,6 +186,11 @@ void UTerTailAnimInstance::ComputeNeutral()
 void UTerTailAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
+	// 칼집 하중: 아래의 조기 반환보다 먼저(물리 한계가 마지막 값에 묶여 남지 않게).
+	ApplyLoadToRigidBody();
+	WorkerLoad = PendingLoad;
+	WorkerResponse = PendingResponse;
+	SheathLoad = PendingLoad;
 	const UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
 	if (LastGameUpdateTime >= 0.0 && Now - LastGameUpdateTime > TerTail::MaxUpdateGap)
@@ -130,6 +202,10 @@ void UTerTailAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		bRequestPhysicsReset = false;
 		ResetDynamics(ETeleportType::ResetPhysics);
+	}
+	if (const UTerBodyPartDefinition* Definition = SourceDefinition.Get())
+	{
+		DroopDeg = Definition->DroopDeg;  // live: the worker reads it after this game-thread update
 	}
 	USkeletalMeshComponent* B = Body.Get();
 	if (!B || !bHaveNeutral)
@@ -296,13 +372,30 @@ void UTerTailAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 			PitchDev *= S;
 			YawDev *= S;
 		}
-		const float OutAlpha = TerTail::Alpha(Dt, Balance.OutputFilterTime);
+		// 칼집 하중: 필터를 늦추고, 방향 변화 속도를 (pitch, yaw) 벡터로 제한한다(원뿔 안의 두 점 사이 직선이라 원뿔을 벗어나지 않음).
+		const float PrevPitch = PitchFiltered;
+		const float PrevYaw = YawFiltered;
+		const float OutAlpha = TerTail::Alpha(Dt, Balance.OutputFilterTime + WorkerLoad * WorkerResponse.ExtraOutputFilterTime);
 		PitchFiltered += (PitchDev - PitchFiltered) * OutAlpha;
 		YawFiltered += (YawDev - YawFiltered) * OutAlpha;
+		FVector2D Step(PitchFiltered - PrevPitch, YawFiltered - PrevYaw);
+		if (WorkerLoad > 0.001f && WorkerResponse.MaxFrontRateDeg > 0.f)
+		{
+			const float MaxStep = WorkerResponse.MaxFrontRateDeg / WorkerLoad * Dt;
+			const float Size = Step.Size();
+			if (Size > MaxStep)
+			{
+				Step *= MaxStep / Size;
+				PitchFiltered = PrevPitch + Step.X;
+				YawFiltered = PrevYaw + Step.Y;
+			}
+		}
+		FrontRateDeg = Step.Size() / Dt;
 	}
 	OutPitch = PitchFiltered;
 	OutYaw = YawFiltered;
-	const FVector DFinal = TerTail::Apply(DFollow, YawFiltered, PitchFiltered, RightCS).GetSafeNormal();
+	// droop θ: a constant pitch on top of the balance result (outside the Limits cone, which bounds the balance only)
+	const FVector DFinal = TerTail::Apply(DFollow, YawFiltered, PitchFiltered - DroopDeg, RightCS).GetSafeNormal();
 	NeutralDirection = DAbs;
 	FollowDirection = DFollow;
 	TargetDirection = DFinal;

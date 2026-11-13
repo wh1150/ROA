@@ -5,6 +5,36 @@
 #include "TerTailAnimInstance.generated.h"
 
 class USkeletalMeshComponent;
+struct FAnimNode_RigidBody;
+
+/**
+ * 꼬리 끝 칼집의 무게(사용자 2026-11-13: 칼집이 붙어 있으면 무게를 반영해 꼬리가 급격히 움직이지 않게, 몸 뚫림 방지).
+ * 값은 전부 하중 1(두 칼이 다 꽂히고 칼집이 다 보임) 기준이다. 하중 0이면 효과가 없다.
+ */
+USTRUCT(BlueprintType)
+struct FTerTailLoadResponse
+{
+	GENERATED_BODY()
+
+	// 꼬리 앞부분 출력 필터에 더하는 시정수(초): OutputFilterTime + 이 값 * 하중.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Load", meta=(ClampMin="0.0"))
+	float ExtraOutputFilterTime = 0.15f;
+
+	// 꼬리 앞부분 방향이 바뀌는 최대 속도(도/초, pitch·yaw 합친 벡터). 하중 a에서는 이 값 / a. 0 = 제한 없음.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Load", meta=(ClampMin="0.0"))
+	float MaxFrontRateDeg = 180.0f;
+
+	// RigidBody 노드 Sim Space Settings의 한계(하중 1일 때). 몸이 급히 돌거나 출발·정지할 때 꼬리에 들어가는 관성을 줄인다.
+	// 하중 a에서는 1 / Lerp(1/원래값, 1/이 값, a). 원래값보다 커지지는 않는다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Load", meta=(ClampMin="0.0"))
+	float MaxAngularVelocity = 6.0f;  // rad/s
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Load", meta=(ClampMin="0.0"))
+	float MaxAngularAcceleration = 60.0f;  // rad/s^2
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Load", meta=(ClampMin="0.0"))
+	float MaxLinearAcceleration = 1500.0f;  // cm/s^2
+};
 
 /**
  * 꼬리 파츠의 균형 신호(시각 전용). 게임 스레드는 몸 메시 값만 복사하고, 워커 스레드가 진행 방향 좌표계에서
@@ -24,6 +54,9 @@ public:
 	// 장착 때 UTerBodyPartComponent가 부른다: 설정 복사, 몸 메시 지정, 중립 방향 계산.
 	void InitFromDefinition(const UTerBodyPartDefinition* Definition, USkeletalMeshComponent* InBody);
 
+	// 칼집 하중(0..1)과 반응. UTerTailSheathComponent가 게임 스레드에서 매 틱 부른다(다음 애니메이션 업데이트에 반영).
+	void SetSheathLoad(float Alpha, const FTerTailLoadResponse& Response);
+
 	// 컨트롤 리그 입력: 컴포넌트 공간 회전 벡터(단위 축 * 도).
 	UPROPERTY(BlueprintReadOnly, Category="Tail")
 	FVector FrontRotation = FVector::ZeroVector;
@@ -33,6 +66,11 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
 	FTerTailLimits Limits;
+
+	// 꼬리 처짐 θ(도, + = 아래). 장착한 DA의 DroopDeg를 매 프레임 복사한다(PIE 중 DA 수정이 바로 보이게).
+	// 여기서 바꾸지 말고 DA(DA_Ellie_Tail<V>)의 DroopDeg를 바꾼다.
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Tail")
+	float DroopDeg = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
 	FString ChainPrefix = TEXT("tailA_");
@@ -98,6 +136,26 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="Tail|Debug")
 	int32 ResetCount = 0;
 
+	// 칼집 하중(0..1)과 앞부분 방향 변화 속도(도/초, 제한 후).
+	UPROPERTY(BlueprintReadOnly, Category="Tail|Load")
+	float SheathLoad = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tail|Load")
+	float FrontRateDeg = 0.f;
+
+	// RigidBody 노드 확인값(첫 노드): 찾은 노드 수, 원래 MaxAngularVelocity, 마지막에 쓴 값, 쓰기 전에 다시 읽은 값.
+	UPROPERTY(BlueprintReadOnly, Category="Tail|Load")
+	int32 RbNodeCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tail|Load")
+	float RbBaseMaxAngularVelocity = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tail|Load")
+	float RbWritten = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tail|Load")
+	float RbReadBack = 0.f;
+
 	UPROPERTY(BlueprintReadOnly, Category="Tail|Debug")
 	int32 UpdateCount = 0;
 
@@ -109,8 +167,19 @@ protected:
 private:
 	void ComputeNeutral();
 	void ResetFilters();
+	void ApplyLoadToRigidBody();
+
+	// 칼집 하중: 칼집 컴포넌트가 쓰고(Pending), 게임 스레드 업데이트가 워커용으로 복사한다.
+	float PendingLoad = 0.f;
+	FTerTailLoadResponse PendingResponse;
+	float WorkerLoad = 0.f;
+	FTerTailLoadResponse WorkerResponse;
+	bool bRbCached = false;
+	TArray<FAnimNode_RigidBody*> RbNodes;
+	TArray<FVector> RbBase;  // CDO 값: X MaxAngularVelocity, Y MaxAngularAcceleration, Z MaxLinearAcceleration
 
 	TWeakObjectPtr<USkeletalMeshComponent> Body;
+	TWeakObjectPtr<const UTerBodyPartDefinition> SourceDefinition;
 
 	// game-thread copies (read by the worker)
 	bool bHaveInput = false;

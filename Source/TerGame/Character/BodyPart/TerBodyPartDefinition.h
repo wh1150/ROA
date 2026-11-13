@@ -149,6 +149,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
 	int32 KinematicCount = 3;
 
+	// 꼬리 처짐 θ(도): 꼬리 전체를 뿌리(앞부분 kinematic 본) 기준으로 아래로 내린다. + = 아래로 처짐, - = 위로 듦.
+	// 균형 보정과 Limits 원뿔은 이 자세를 기준으로 더해진다. PIE 중에 바꿔도 다음 프레임에 반영된다.
+	// 크게 내리면 꼬리 뿌리가 몸·치마에 묻힐 수 있다(앞부분은 몸 충돌을 보지 않음).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail", meta=(UIMin="-45", UIMax="60", ClampMin="-80", ClampMax="80"))
+	float DroopDeg = 0.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
 	FTerTailBalanceSettings Balance;
 
