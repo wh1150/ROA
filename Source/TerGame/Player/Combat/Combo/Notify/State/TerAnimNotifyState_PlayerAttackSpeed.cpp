@@ -1,11 +1,11 @@
-#include "TerAnimNotifyState_AttackSpeed.h"
+#include "TerAnimNotifyState_PlayerAttackSpeed.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 
-void UTerAnimNotifyState_AttackSpeed::NotifyBegin(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAttackSpeed::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 	UAbilitySystemComponent* AbilitySystem = MeshComp
@@ -17,7 +17,7 @@ void UTerAnimNotifyState_AttackSpeed::NotifyBegin(USkeletalMeshComponent* MeshCo
 	}
 }
 
-void UTerAnimNotifyState_AttackSpeed::NotifyEnd(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAttackSpeed::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	UAbilitySystemComponent* AbilitySystem = MeshComp

@@ -1,15 +1,15 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
-#include "TerAnimNotifyState_CanDash.generated.h"
+#include "TerAnimNotifyState_PlayerAttackRotation.generated.h"
 
-UCLASS(meta=(DisplayName="Ter Can Dash Window"))
-class TERGAME_API UTerAnimNotifyState_CanDash : public UAnimNotifyState
+UCLASS(meta=(DisplayName="Ter Attack Rotation Window"))
+class TERGAME_API UTerAnimNotifyState_PlayerAttackRotation : public UAnimNotifyState
 {
 	GENERATED_BODY()
 
 public:
-	UTerAnimNotifyState_CanDash();
+	UTerAnimNotifyState_PlayerAttackRotation();
 
 	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		float TotalDuration, const FAnimNotifyEventReference& EventReference) override;

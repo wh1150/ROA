@@ -1,19 +1,19 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
-#include "TerAnimNotifyState_WeaponScar.generated.h"
+#include "TerAnimNotifyState_PlayerWeaponScar.generated.h"
 
 class UMaterialInterface;
 class USceneComponent;
 class UTerWeaponScarComponent;
 
 UCLASS(meta=(DisplayName="Ter Weapon Scar"))
-class TERGAME_API UTerAnimNotifyState_WeaponScar : public UAnimNotifyState
+class TERGAME_API UTerAnimNotifyState_PlayerWeaponScar : public UAnimNotifyState
 {
 	GENERATED_BODY()
 
 public:
-	UTerAnimNotifyState_WeaponScar();
+	UTerAnimNotifyState_PlayerWeaponScar();
 
 	// Empty uses the current weapon's default MI. This state replaces attack scars in its animation.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar")

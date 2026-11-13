@@ -1,16 +1,16 @@
-#include "TerAnimNotifyState_AttackMovement.h"
+#include "TerAnimNotifyState_PlayerAttackMovement.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 
-UTerAnimNotifyState_AttackMovement::UTerAnimNotifyState_AttackMovement()
+UTerAnimNotifyState_PlayerAttackMovement::UTerAnimNotifyState_PlayerAttackMovement()
 {
 	bIsNativeBranchingPoint = true;
 }
 
-void UTerAnimNotifyState_AttackMovement::NotifyBegin(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAttackMovement::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 	UAbilitySystemComponent* AbilitySystem = MeshComp
@@ -22,7 +22,7 @@ void UTerAnimNotifyState_AttackMovement::NotifyBegin(USkeletalMeshComponent* Mes
 	}
 }
 
-void UTerAnimNotifyState_AttackMovement::NotifyEnd(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAttackMovement::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	UAbilitySystemComponent* AbilitySystem = MeshComp

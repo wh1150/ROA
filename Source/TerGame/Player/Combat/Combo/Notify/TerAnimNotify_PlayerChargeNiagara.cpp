@@ -1,11 +1,11 @@
-#include "TerAnimNotify_ChargeNiagara.h"
+#include "TerAnimNotify_PlayerChargeNiagara.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "NiagaraSystem.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "VFX/BulletTime/TerBulletTimeNiagaraComponent.h"
 
-void UTerAnimNotify_ChargeNiagara::Notify(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotify_PlayerChargeNiagara::Notify(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	if (!MeshComp)
@@ -22,7 +22,7 @@ void UTerAnimNotify_ChargeNiagara::Notify(USkeletalMeshComponent* MeshComp,
 	Super::Notify(MeshComp, Animation, EventReference);
 }
 
-UFXSystemComponent* UTerAnimNotify_ChargeNiagara::SpawnEffect(
+UFXSystemComponent* UTerAnimNotify_PlayerChargeNiagara::SpawnEffect(
 	USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation)
 {
 	if (!MeshComp || !Template || Template->IsLooping())

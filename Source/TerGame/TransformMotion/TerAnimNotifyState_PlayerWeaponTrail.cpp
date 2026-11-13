@@ -1,4 +1,4 @@
-#include "TransformMotion/TerAnimNotifyState_WeaponTrail.h"
+#include "TransformMotion/TerAnimNotifyState_PlayerWeaponTrail.h"
 
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
@@ -11,14 +11,14 @@
 #include "TransformMotion/TerWeaponTrailPreviewComponent.h"
 #endif
 
-UTerAnimNotifyState_WeaponTrail::UTerAnimNotifyState_WeaponTrail()
+UTerAnimNotifyState_PlayerWeaponTrail::UTerAnimNotifyState_PlayerWeaponTrail()
 {
 #if WITH_EDITORONLY_DATA
 	bShouldFireInEditor = true;
 #endif
 }
 
-void UTerAnimNotifyState_WeaponTrail::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*,
+void UTerAnimNotifyState_PlayerWeaponTrail::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*,
 	float, const FAnimNotifyEventReference& EventReference)
 {
 #if WITH_EDITOR
@@ -46,7 +46,7 @@ void UTerAnimNotifyState_WeaponTrail::NotifyBegin(USkeletalMeshComponent* MeshCo
 	}
 }
 
-void UTerAnimNotifyState_WeaponTrail::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*,
+void UTerAnimNotifyState_PlayerWeaponTrail::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*,
 	float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
 #if WITH_EDITOR
@@ -69,7 +69,7 @@ void UTerAnimNotifyState_WeaponTrail::NotifyTick(USkeletalMeshComponent* MeshCom
 	}
 }
 
-void UTerAnimNotifyState_WeaponTrail::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*,
+void UTerAnimNotifyState_PlayerWeaponTrail::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*,
 	const FAnimNotifyEventReference& EventReference)
 {
 #if WITH_EDITOR
@@ -92,7 +92,7 @@ void UTerAnimNotifyState_WeaponTrail::NotifyEnd(USkeletalMeshComponent* MeshComp
 	}
 }
 
-void UTerAnimNotifyState_WeaponTrail::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& Payload)
+void UTerAnimNotifyState_PlayerWeaponTrail::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& Payload)
 {
 	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
 	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
@@ -100,21 +100,21 @@ void UTerAnimNotifyState_WeaponTrail::BranchingPointNotifyBegin(FBranchingPointN
 		Payload.NotifyEvent ? Payload.NotifyEvent->GetDuration() : 0.0f, Reference);
 }
 
-void UTerAnimNotifyState_WeaponTrail::BranchingPointNotifyTick(FBranchingPointNotifyPayload& Payload, float FrameDeltaTime)
+void UTerAnimNotifyState_PlayerWeaponTrail::BranchingPointNotifyTick(FBranchingPointNotifyPayload& Payload, float FrameDeltaTime)
 {
 	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
 	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
 	NotifyTick(Payload.SkelMeshComponent, Payload.SequenceAsset, FrameDeltaTime, Reference);
 }
 
-void UTerAnimNotifyState_WeaponTrail::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Payload)
+void UTerAnimNotifyState_PlayerWeaponTrail::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Payload)
 {
 	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
 	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
 	NotifyEnd(Payload.SkelMeshComponent, Payload.SequenceAsset, Reference);
 }
 
-FString UTerAnimNotifyState_WeaponTrail::GetNotifyName_Implementation() const
+FString UTerAnimNotifyState_PlayerWeaponTrail::GetNotifyName_Implementation() const
 {
 	return TEXT("Ter Weapon Trail");
 }

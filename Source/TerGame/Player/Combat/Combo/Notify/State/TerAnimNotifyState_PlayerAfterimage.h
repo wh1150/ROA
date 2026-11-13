@@ -2,19 +2,19 @@
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "VFX/TerAfterimageTypes.h"
-#include "TerAnimNotifyState_Afterimage.generated.h"
+#include "TerAnimNotifyState_PlayerAfterimage.generated.h"
 
 class UMaterialInterface;
 class UNiagaraSystem;
 class UTerAfterimagePreset;
 
 UCLASS(meta=(DisplayName="Ter Player Afterimage"))
-class TERGAME_API UTerAnimNotifyState_Afterimage : public UAnimNotifyState
+class TERGAME_API UTerAnimNotifyState_PlayerAfterimage : public UAnimNotifyState
 {
 	GENERATED_BODY()
 
 public:
-	UTerAnimNotifyState_Afterimage();
+	UTerAnimNotifyState_PlayerAfterimage();
 
 	/** 지정하면 프리셋 값을 씁니다. 비우면 아래에 직접 넣은 값을 씁니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage")

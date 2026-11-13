@@ -6,7 +6,7 @@
 #include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h"
 #include "Items/TerItemDefinition.h"
-#include "Player/Combat/SwordWave/TerAnimNotify_SwordWave.h"
+#include "Player/Combat/SwordWave/TerAnimNotify_PlayerSwordWave.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Combat/SwordWave/TerSwordWaveActor.h"
 #include "Player/Combat/SwordWave/TerSwordWaveModuleData.h"
@@ -41,7 +41,7 @@ void UTerGameplayAbility_SwordWave::HandleScriptEvent(FGameplayTag EventTag, con
 	{
 		return;
 	}
-	const auto* Notify = Cast<UTerAnimNotify_SwordWave>(Payload.OptionalObject.Get());
+	const auto* Notify = Cast<UTerAnimNotify_PlayerSwordWave>(Payload.OptionalObject.Get());
 	ACharacter* Character = Cast<ACharacter>(GetScriptAvatar());
 	UWorld* World = GetWorld();
 	const UAbilitySystemComponent* ASC = GetScriptASC();

@@ -1,15 +1,15 @@
-#include "TerAnimNotifyState_AttackRotation.h"
+#include "TerAnimNotifyState_PlayerAttackRotation.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 
-UTerAnimNotifyState_AttackRotation::UTerAnimNotifyState_AttackRotation()
+UTerAnimNotifyState_PlayerAttackRotation::UTerAnimNotifyState_PlayerAttackRotation()
 {
 	bIsNativeBranchingPoint = true;
 }
 
-void UTerAnimNotifyState_AttackRotation::NotifyBegin(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAttackRotation::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
@@ -19,7 +19,7 @@ void UTerAnimNotifyState_AttackRotation::NotifyBegin(USkeletalMeshComponent* Mes
 	}
 }
 
-void UTerAnimNotifyState_AttackRotation::NotifyEnd(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAttackRotation::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;

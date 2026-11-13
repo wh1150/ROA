@@ -29,8 +29,8 @@
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
-#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_AttackMovement.h"
-#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_AttackSpeed.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_PlayerAttackMovement.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_PlayerAttackSpeed.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #include "Player/Combat/Data/TerAttackChargeData.h"
@@ -752,7 +752,7 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	PlayAttackMontage();
 }
 
-void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source)
+void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_PlayerAttackSpeed* Source)
 {
 	if (!IsActive() || !Source || AttackSpeedWindow.IsValid() ||
 		(bJumpAttackLanded && AttackContext.AttackTag != TerItemTags::Equipment_GreatSword_JumpStrongAttack))
@@ -786,7 +786,7 @@ void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_Atta
 		Source->BlendInDuration);
 }
 
-void UTerGameplayAbility_Attack::EndAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source)
+void UTerGameplayAbility_Attack::EndAttackSpeed(const UTerAnimNotifyState_PlayerAttackSpeed* Source)
 {
 	if (!Source || AttackSpeedWindow.Get() != Source)
 	{
@@ -876,7 +876,7 @@ void UTerGameplayAbility_Attack::ResetAttackSpeed()
 	AttackSpeedMontageInstanceId = INDEX_NONE;
 }
 
-void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration)
+void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source, float TotalDuration)
 {
 	if (!IsActive() || !Source || MovementState.Window.IsValid() || TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
 	{
@@ -923,7 +923,7 @@ void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_A
 	MovementState.Task->ReadyForActivation();
 }
 
-void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source)
+void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source)
 {
 	if (!MovementState.Window.IsValid() || MovementState.Window.Get() != Source)
 	{

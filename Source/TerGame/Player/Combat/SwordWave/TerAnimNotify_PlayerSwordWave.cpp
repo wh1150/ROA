@@ -1,4 +1,4 @@
-#include "TerAnimNotify_SwordWave.h"
+#include "TerAnimNotify_PlayerSwordWave.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -25,7 +25,7 @@ namespace TerSwordWaveNotifyVersion
 	static FCustomVersionRegistration Registration(GUID, NotifyControlsScars, TEXT("TerSwordWaveNotifyVersion"));
 }
 
-UTerAnimNotify_SwordWave::UTerAnimNotify_SwordWave()
+UTerAnimNotify_PlayerSwordWave::UTerAnimNotify_PlayerSwordWave()
 {
 	SwordWaveTag = TerSwordWaveTags::Slash_Medium;
 #if WITH_EDITORONLY_DATA
@@ -35,7 +35,7 @@ UTerAnimNotify_SwordWave::UTerAnimNotify_SwordWave()
 #endif
 }
 
-void UTerAnimNotify_SwordWave::Serialize(FArchive& Ar)
+void UTerAnimNotify_PlayerSwordWave::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(TerSwordWaveNotifyVersion::GUID);
 	Super::Serialize(Ar);
@@ -66,7 +66,7 @@ void UTerAnimNotify_SwordWave::Serialize(FArchive& Ar)
 	}
 }
 
-void UTerAnimNotify_SwordWave::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+void UTerAnimNotify_PlayerSwordWave::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 	const FAnimNotifyEventReference& EventReference)
 {
 	Super::Notify(MeshComp, Animation, EventReference);
@@ -119,7 +119,7 @@ void UTerAnimNotify_SwordWave::Notify(USkeletalMeshComponent* MeshComp, UAnimSeq
 	}
 }
 
-FString UTerAnimNotify_SwordWave::GetNotifyName_Implementation() const
+FString UTerAnimNotify_PlayerSwordWave::GetNotifyName_Implementation() const
 {
 	return FString::Printf(TEXT("Sword Wave: %s"), *SwordWaveTag.ToString());
 }

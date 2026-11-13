@@ -1,4 +1,4 @@
-#include "TransformMotion/TerAnimNotifyState_WeaponScar.h"
+#include "TransformMotion/TerAnimNotifyState_PlayerWeaponScar.h"
 
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimNotifyEndDataContext.h"
@@ -8,14 +8,14 @@
 #include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "TransformMotion/TerWeaponScarComponent.h"
 
-UTerAnimNotifyState_WeaponScar::UTerAnimNotifyState_WeaponScar()
+UTerAnimNotifyState_PlayerWeaponScar::UTerAnimNotifyState_PlayerWeaponScar()
 {
 #if WITH_EDITORONLY_DATA
 	bShouldFireInEditor = false;
 #endif
 }
 
-UTerWeaponScarComponent* UTerAnimNotifyState_WeaponScar::FindScarComponent(
+UTerWeaponScarComponent* UTerAnimNotifyState_PlayerWeaponScar::FindScarComponent(
 	USkeletalMeshComponent* MeshComp, USceneComponent*& WeaponMesh) const
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
@@ -26,7 +26,7 @@ UTerWeaponScarComponent* UTerAnimNotifyState_WeaponScar::FindScarComponent(
 	return Weapon ? Weapon->FindComponentByClass<UTerWeaponScarComponent>() : nullptr;
 }
 
-void UTerAnimNotifyState_WeaponScar::NotifyBegin(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerWeaponScar::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase*, float, const FAnimNotifyEventReference& EventReference)
 {
 	USceneComponent* WeaponMesh = nullptr;
@@ -36,7 +36,7 @@ void UTerAnimNotifyState_WeaponScar::NotifyBegin(USkeletalMeshComponent* MeshCom
 	}
 }
 
-void UTerAnimNotifyState_WeaponScar::NotifyTick(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerWeaponScar::NotifyTick(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase*, float, const FAnimNotifyEventReference& EventReference)
 {
 	USceneComponent* WeaponMesh = nullptr;
@@ -46,7 +46,7 @@ void UTerAnimNotifyState_WeaponScar::NotifyTick(USkeletalMeshComponent* MeshComp
 	}
 }
 
-void UTerAnimNotifyState_WeaponScar::NotifyEnd(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerWeaponScar::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase*, const FAnimNotifyEventReference& EventReference)
 {
 	USceneComponent* WeaponMesh = nullptr;
@@ -56,7 +56,7 @@ void UTerAnimNotifyState_WeaponScar::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	}
 }
 
-void UTerAnimNotifyState_WeaponScar::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& Payload)
+void UTerAnimNotifyState_PlayerWeaponScar::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& Payload)
 {
 	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
 	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
@@ -64,14 +64,14 @@ void UTerAnimNotifyState_WeaponScar::BranchingPointNotifyBegin(FBranchingPointNo
 		Payload.NotifyEvent ? Payload.NotifyEvent->GetDuration() : 0.0f, Reference);
 }
 
-void UTerAnimNotifyState_WeaponScar::BranchingPointNotifyTick(FBranchingPointNotifyPayload& Payload, float FrameDeltaTime)
+void UTerAnimNotifyState_PlayerWeaponScar::BranchingPointNotifyTick(FBranchingPointNotifyPayload& Payload, float FrameDeltaTime)
 {
 	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
 	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
 	NotifyTick(Payload.SkelMeshComponent, Payload.SequenceAsset, FrameDeltaTime, Reference);
 }
 
-void UTerAnimNotifyState_WeaponScar::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Payload)
+void UTerAnimNotifyState_PlayerWeaponScar::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Payload)
 {
 	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
 	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);

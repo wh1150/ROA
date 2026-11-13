@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
-#include "TerAnimNotifyState_AttackMovement.generated.h"
+#include "TerAnimNotifyState_PlayerAttackMovement.generated.h"
 
 UENUM(BlueprintType)
 enum class ETerAttackMovementType : uint8
@@ -11,12 +11,12 @@ enum class ETerAttackMovementType : uint8
 };
 
 UCLASS(meta=(DisplayName="Ter Attack Movement"))
-class TERGAME_API UTerAnimNotifyState_AttackMovement : public UAnimNotifyState
+class TERGAME_API UTerAnimNotifyState_PlayerAttackMovement : public UAnimNotifyState
 {
 	GENERATED_BODY()
 
 public:
-	UTerAnimNotifyState_AttackMovement();
+	UTerAnimNotifyState_PlayerAttackMovement();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Movement")
 	ETerAttackMovementType MovementType = ETerAttackMovementType::Airborne;

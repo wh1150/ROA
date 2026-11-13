@@ -1,18 +1,18 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
-#include "TerAnimNotifyState_WeaponTrail.generated.h"
+#include "TerAnimNotifyState_PlayerWeaponTrail.generated.h"
 
 class UNiagaraSystem;
 class ATerPresentationActor;
 
 UCLASS(meta=(DisplayName="Ter Weapon Trail"))
-class TERGAME_API UTerAnimNotifyState_WeaponTrail : public UAnimNotifyState
+class TERGAME_API UTerAnimNotifyState_PlayerWeaponTrail : public UAnimNotifyState
 {
 	GENERATED_BODY()
 
 public:
-	UTerAnimNotifyState_WeaponTrail();
+	UTerAnimNotifyState_PlayerWeaponTrail();
 
 	/** Unset uses the weapon's TrailSystem. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trail")

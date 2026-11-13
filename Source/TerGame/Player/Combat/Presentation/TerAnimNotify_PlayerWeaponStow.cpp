@@ -1,4 +1,4 @@
-#include "Player/Combat/Presentation/TerAnimNotify_WeaponStow.h"
+#include "Player/Combat/Presentation/TerAnimNotify_PlayerWeaponStow.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
@@ -6,9 +6,9 @@
 #include "Player/TerPlayerAttackMessage.h"
 #include "Player/TerPlayerTags.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(TerAnimNotify_WeaponStow)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TerAnimNotify_PlayerWeaponStow)
 
-void UTerAnimNotify_WeaponStow::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+void UTerAnimNotify_PlayerWeaponStow::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 	const FAnimNotifyEventReference& EventReference)
 {
 	Super::Notify(MeshComp, Animation, EventReference);
@@ -23,7 +23,7 @@ void UTerAnimNotify_WeaponStow::Notify(USkeletalMeshComponent* MeshComp, UAnimSe
 	}
 }
 
-FString UTerAnimNotify_WeaponStow::GetNotifyName_Implementation() const
+FString UTerAnimNotify_PlayerWeaponStow::GetNotifyName_Implementation() const
 {
 	return TEXT("Weapon Stow");
 }

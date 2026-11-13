@@ -25,7 +25,7 @@
 #include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
-#include "TransformMotion/TerAnimNotifyState_WeaponScar.h"
+#include "TransformMotion/TerAnimNotifyState_PlayerWeaponScar.h"
 
 namespace TerWeaponScarPrivate
 {
@@ -195,7 +195,7 @@ void UTerWeaponScarComponent::EndScar(int32 Handle)
 	ResetAttackScarDirection();
 }
 
-bool UTerWeaponScarComponent::MatchesScarNotify(const UTerAnimNotifyState_WeaponScar* Source,
+bool UTerWeaponScarComponent::MatchesScarNotify(const UTerAnimNotifyState_PlayerWeaponScar* Source,
 	const FAnimNotifyEventReference& EventReference) const
 {
 	const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
@@ -203,7 +203,7 @@ bool UTerWeaponScarComponent::MatchesScarNotify(const UTerAnimNotifyState_Weapon
 		ScarNotifyMontageId == (Context ? Context->MontageInstanceID : INDEX_NONE);
 }
 
-void UTerWeaponScarComponent::BeginNotifyScar(UTerAnimNotifyState_WeaponScar* Source,
+void UTerWeaponScarComponent::BeginNotifyScar(UTerAnimNotifyState_PlayerWeaponScar* Source,
 	USkeletalMeshComponent* Mesh, USceneComponent* WeaponMesh, const FAnimNotifyEventReference& EventReference)
 {
 	if (!Source || !Mesh || !WeaponMesh || !bEnabled || GetNetMode() == NM_DedicatedServer)
@@ -223,7 +223,7 @@ void UTerWeaponScarComponent::BeginNotifyScar(UTerAnimNotifyState_WeaponScar* So
 	SetComponentTickEnabled(true);
 }
 
-void UTerWeaponScarComponent::UpdateNotifyScar(const UTerAnimNotifyState_WeaponScar* Source,
+void UTerWeaponScarComponent::UpdateNotifyScar(const UTerAnimNotifyState_PlayerWeaponScar* Source,
 	const FAnimNotifyEventReference& EventReference)
 {
 	if (MatchesScarNotify(Source, EventReference))
@@ -232,7 +232,7 @@ void UTerWeaponScarComponent::UpdateNotifyScar(const UTerAnimNotifyState_WeaponS
 	}
 }
 
-void UTerWeaponScarComponent::EndNotifyScar(const UTerAnimNotifyState_WeaponScar* Source,
+void UTerWeaponScarComponent::EndNotifyScar(const UTerAnimNotifyState_PlayerWeaponScar* Source,
 	const FAnimNotifyEventReference& EventReference)
 {
 	if (!MatchesScarNotify(Source, EventReference))
@@ -252,7 +252,7 @@ void UTerWeaponScarComponent::SampleNotifyScar()
 	{
 		return;
 	}
-	const UTerAnimNotifyState_WeaponScar* Source = ScarNotifySource.Get();
+	const UTerAnimNotifyState_PlayerWeaponScar* Source = ScarNotifySource.Get();
 	USceneComponent* WeaponMesh = ScarNotifyWeaponMesh.Get();
 	USkeletalMeshComponent* Mesh = ScarNotifyMesh.Get();
 	AActor* Owner = Mesh ? Mesh->GetOwner() : nullptr;

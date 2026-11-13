@@ -1,10 +1,10 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
-#include "TerAnimNotifyState_AttackSpeed.generated.h"
+#include "TerAnimNotifyState_PlayerAttackSpeed.generated.h"
 
 UCLASS(meta=(DisplayName="Ter Attack Speed"))
-class TERGAME_API UTerAnimNotifyState_AttackSpeed : public UAnimNotifyState
+class TERGAME_API UTerAnimNotifyState_PlayerAttackSpeed : public UAnimNotifyState
 {
 	GENERATED_BODY()
 

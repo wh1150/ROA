@@ -21,8 +21,8 @@ class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimMontage;
 class UAudioComponent;
-class UTerAnimNotifyState_AttackMovement;
-class UTerAnimNotifyState_AttackSpeed;
+class UTerAnimNotifyState_PlayerAttackMovement;
+class UTerAnimNotifyState_PlayerAttackSpeed;
 class UTerAbilityTask_AttackSpeed;
 
 /** Per-hit values resolved from the attack that actually plays. */
@@ -69,7 +69,7 @@ struct FTerAttackMovementState
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> Task;
-	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> Window;
+	TWeakObjectPtr<const UTerAnimNotifyState_PlayerAttackMovement> Window;
 	TWeakObjectPtr<UTerPlayerCombatComponent> Combat;
 };
 
@@ -85,10 +85,10 @@ public:
 	const UTerBurstSlotUpgradeModuleData* GetActiveBurstSlotUpgradeModule() const { return ActiveBurstSlotUpgradeModule; }
 	FGameplayEventData MakeAttackEventData() const;
 
-	void BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration);
-	void EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source);
-	void BeginAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source);
-	void EndAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source);
+	void BeginAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source, float TotalDuration);
+	void EndAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source);
+	void BeginAttackSpeed(const UTerAnimNotifyState_PlayerAttackSpeed* Source);
+	void EndAttackSpeed(const UTerAnimNotifyState_PlayerAttackSpeed* Source);
 	bool UpdateAttackSpeed(float DeltaTime);
 
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -121,7 +121,7 @@ private:
 
 	void BlendAttackSpeed(float TargetRate, float Duration);
 	void ResetAttackSpeed();
-	TWeakObjectPtr<const UTerAnimNotifyState_AttackSpeed> AttackSpeedWindow;
+	TWeakObjectPtr<const UTerAnimNotifyState_PlayerAttackSpeed> AttackSpeedWindow;
 	TWeakObjectPtr<UAnimMontage> AttackSpeedMontage;
 	int32 AttackSpeedMontageInstanceId = INDEX_NONE;
 	float AttackSpeedBaseRate = 1.0f;

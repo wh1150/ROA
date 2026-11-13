@@ -3,17 +3,17 @@
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Player/Combat/SwordWave/TerSwordWaveTypes.h"
 #include "UObject/SoftObjectPtr.h"
-#include "TerAnimNotify_SwordWave.generated.h"
+#include "TerAnimNotify_PlayerSwordWave.generated.h"
 
 class UTerSwordWaveModuleData;
 
 UCLASS(meta=(DisplayName="Ter Sword Wave"))
-class TERGAME_API UTerAnimNotify_SwordWave : public UAnimNotify
+class TERGAME_API UTerAnimNotify_PlayerSwordWave : public UAnimNotify
 {
 	GENERATED_BODY()
 
 public:
-	UTerAnimNotify_SwordWave();
+	UTerAnimNotify_PlayerSwordWave();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sword Wave", meta=(Categories="Ter.Combat.SwordWave"))
 	FGameplayTag SwordWaveTag;

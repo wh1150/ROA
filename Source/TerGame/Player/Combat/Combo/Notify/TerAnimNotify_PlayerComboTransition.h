@@ -1,15 +1,15 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotify.h"
-#include "TerAnimNotify_CanDash.generated.h"
+#include "TerAnimNotify_PlayerComboTransition.generated.h"
 
-UCLASS(meta=(DisplayName="Ter Can Dash"))
-class TERGAME_API UTerAnimNotify_CanDash : public UAnimNotify
+UCLASS(meta=(DisplayName="Ter Combo Transition"))
+class TERGAME_API UTerAnimNotify_PlayerComboTransition : public UAnimNotify
 {
 	GENERATED_BODY()
 
 public:
-	UTerAnimNotify_CanDash();
+	UTerAnimNotify_PlayerComboTransition();
 
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		const FAnimNotifyEventReference& EventReference) override;

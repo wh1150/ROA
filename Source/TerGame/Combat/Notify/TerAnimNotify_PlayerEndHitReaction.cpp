@@ -1,11 +1,11 @@
-#include "Combat/Notify/TerAnimNotify_EndHitReaction.h"
+#include "Combat/Notify/TerAnimNotify_PlayerEndHitReaction.h"
 
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 
-UTerAnimNotify_EndHitReaction::UTerAnimNotify_EndHitReaction()
+UTerAnimNotify_PlayerEndHitReaction::UTerAnimNotify_PlayerEndHitReaction()
 {
 	bIsNativeBranchingPoint = true;
 #if WITH_EDITORONLY_DATA
@@ -13,7 +13,7 @@ UTerAnimNotify_EndHitReaction::UTerAnimNotify_EndHitReaction()
 #endif
 }
 
-void UTerAnimNotify_EndHitReaction::Notify(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotify_PlayerEndHitReaction::Notify(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
@@ -25,7 +25,7 @@ void UTerAnimNotify_EndHitReaction::Notify(USkeletalMeshComponent* MeshComp,
 	}
 }
 
-void UTerAnimNotify_EndHitReaction::BranchingPointNotify(FBranchingPointNotifyPayload& Payload)
+void UTerAnimNotify_PlayerEndHitReaction::BranchingPointNotify(FBranchingPointNotifyPayload& Payload)
 {
 	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
 	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);

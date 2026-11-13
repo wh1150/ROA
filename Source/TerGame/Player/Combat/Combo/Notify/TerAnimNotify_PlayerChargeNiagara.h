@@ -1,10 +1,10 @@
 #pragma once
 
 #include "AnimNotify_PlayNiagaraEffect.h"
-#include "TerAnimNotify_ChargeNiagara.generated.h"
+#include "TerAnimNotify_PlayerChargeNiagara.generated.h"
 
 UCLASS(meta=(DisplayName="Ter Charge Niagara"))
-class TERGAME_API UTerAnimNotify_ChargeNiagara : public UAnimNotify_PlayNiagaraEffect
+class TERGAME_API UTerAnimNotify_PlayerChargeNiagara : public UAnimNotify_PlayNiagaraEffect
 {
 	GENERATED_BODY()
 

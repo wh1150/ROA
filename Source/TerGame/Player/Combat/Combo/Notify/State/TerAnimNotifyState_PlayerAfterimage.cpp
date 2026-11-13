@@ -1,4 +1,4 @@
-#include "TerAnimNotifyState_Afterimage.h"
+#include "TerAnimNotifyState_PlayerAfterimage.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -7,7 +7,7 @@
 #include "VFX/TerAfterimagePreset.h"
 #include "VFX/TerPlayerAfterimageComponent.h"
 
-UTerAnimNotifyState_Afterimage::UTerAnimNotifyState_Afterimage()
+UTerAnimNotifyState_PlayerAfterimage::UTerAnimNotifyState_PlayerAfterimage()
 {
 #if WITH_EDITORONLY_DATA
 	bShouldFireInEditor = true;
@@ -15,7 +15,7 @@ UTerAnimNotifyState_Afterimage::UTerAnimNotifyState_Afterimage()
 	bIsNativeBranchingPoint = true;
 }
 
-FTerAfterimageSettings UTerAnimNotifyState_Afterimage::GetSettings() const
+FTerAfterimageSettings UTerAnimNotifyState_PlayerAfterimage::GetSettings() const
 {
 	if (Preset)
 	{
@@ -32,7 +32,7 @@ FTerAfterimageSettings UTerAnimNotifyState_Afterimage::GetSettings() const
 	return Settings;
 }
 
-void UTerAnimNotifyState_Afterimage::NotifyBegin(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAfterimage::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 #if WITH_EDITOR
@@ -50,13 +50,13 @@ void UTerAnimNotifyState_Afterimage::NotifyBegin(USkeletalMeshComponent* MeshCom
 }
 
 #if WITH_EDITOR
-void UTerAnimNotifyState_Afterimage::NotifyTick(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAfterimage::NotifyTick(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
 	UpdatePreview(MeshComp);
 }
 
-void UTerAnimNotifyState_Afterimage::UpdatePreview(USkeletalMeshComponent* MeshComp)
+void UTerAnimNotifyState_PlayerAfterimage::UpdatePreview(USkeletalMeshComponent* MeshComp)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
 	if (!Owner || !MeshComp->GetWorld() || MeshComp->GetWorld()->WorldType != EWorldType::EditorPreview)
@@ -73,7 +73,7 @@ void UTerAnimNotifyState_Afterimage::UpdatePreview(USkeletalMeshComponent* MeshC
 }
 #endif
 
-void UTerAnimNotifyState_Afterimage::NotifyEnd(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotifyState_PlayerAfterimage::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;

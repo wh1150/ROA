@@ -1,15 +1,15 @@
-#include "TerAnimNotify_ComboInput.h"
+#include "TerAnimNotify_PlayerComboInput.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 
-UTerAnimNotify_ComboInput::UTerAnimNotify_ComboInput()
+UTerAnimNotify_PlayerComboInput::UTerAnimNotify_PlayerComboInput()
 {
 	bIsNativeBranchingPoint = true;
 }
 
-void UTerAnimNotify_ComboInput::Notify(USkeletalMeshComponent* MeshComp,
+void UTerAnimNotify_PlayerComboInput::Notify(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
