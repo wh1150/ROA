@@ -12,11 +12,15 @@
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Physics/TerPhysics.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 ATerAssaultRifleWalkerCharacter::ATerAssaultRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	DisplayName = NSLOCTEXT("TerEnemy", "AssaultRifleWalker", "Assault Rifle Walker");
+	GetCharacterMovement()->RotationRate = FRotator(0.f, DefaultTurnRate, 0.f);
 }
 
 bool ATerAssaultRifleWalkerCharacter::StartAttack()
@@ -28,7 +32,17 @@ bool ATerAssaultRifleWalkerCharacter::StartAttack()
 bool ATerAssaultRifleWalkerCharacter::CanDodge() const
 {
 	// 피격 모션과 넉백을 회피 요청으로 끊지 않는다.
-	return !CombatComponent->IsReacting();
+	// Dodge 쿨타임 적용.
+	return IsValid(CombatComponent) && !CombatComponent->IsReacting() 
+		&& GetWorld()->GetTimeSeconds() >= NextAllowedDodgeTime;
+}
+
+bool ATerAssaultRifleWalkerCharacter::StartDodge()
+{
+	if (!Super::StartDodge()) return false;
+
+	NextAllowedDodgeTime = GetWorld()->GetTimeSeconds() + DodgeCoolTime;
+	return true;
 }
 
 bool ATerAssaultRifleWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
@@ -43,13 +57,27 @@ bool ATerAssaultRifleWalkerCharacter::ReceiveCombatHit(const FTerCombatHitReques
 	return Super::ReceiveCombatHit(Request);
 }
 
-void ATerAssaultRifleWalkerCharacter::UpdateAimOffset()
+void ATerAssaultRifleWalkerCharacter::UpdateAimOffset(float DeltaTime)
 {
 	const float ActorYaw = GetActorRotation().Yaw;
 	const float RawAimYaw = FMath::FindDeltaAngleDegrees(ActorYaw, AimWorldRotation.Yaw);
-	const float AimYawDelta = FMath::FindDeltaAngleDegrees(ContinuousAimYaw, RawAimYaw);
-	const float MaxAimYaw = bStanding ? 180.f : 120.f;
-	ContinuousAimYaw = FMath::Clamp(ContinuousAimYaw + AimYawDelta, -MaxAimYaw, MaxAimYaw);
+	const float MaxAimYaw = bStanding ? MaxAimTwist : 120.f;
+	const float TargetAimYaw = FMath::Clamp(RawAimYaw, -MaxAimYaw, MaxAimYaw);
+	
+	// 각도에 따라 회전 속도 보간
+	float TurnRate = DefaultTurnRate;
+	if (bEaseAimOnStrafeEntry)
+	{
+		const float RemainingYaw = FMath::Abs(TargetAimYaw - ContinuousAimYaw);
+		TurnRate = FMath::Clamp(RemainingYaw * 8.f, 200.f, 420.f);
+	}
+
+	ContinuousAimYaw = FMath::FInterpConstantTo(ContinuousAimYaw, TargetAimYaw, DeltaTime, TurnRate);
+
+	if (bEaseAimOnStrafeEntry && FMath::IsNearlyEqual(ContinuousAimYaw, TargetAimYaw, 1.f))
+	{
+		bEaseAimOnStrafeEntry = false;
+	}
 }
 
 void ATerAssaultRifleWalkerCharacter::InitializeAimReference(const FVector& MuzzleStart, const FVector& MuzzleDirection)
@@ -110,7 +138,10 @@ void ATerAssaultRifleWalkerCharacter::UpdateAimFeedback(const FVector& MuzzleSta
 	// 오차가 커도 건너뛰지 않고 한 번에 반영하는 양만 제한한다. 건너뛰면 보정값이 한도 근처에 묶인 채 다시 풀리지 않는다.
 	const float YawStep = FMath::Clamp(YawError, -MaxAimFeedbackAngle, MaxAimFeedbackAngle);
 	const float PitchStep = FMath::Clamp(PitchError, -MaxAimFeedbackAngle, MaxAimFeedbackAngle);
-	AimFeedbackYaw = FMath::Clamp(AimFeedbackYaw + AimFeedbackGain * YawStep, -MaxAimFeedbackAngle, MaxAimFeedbackAngle);
+	if (!bEaseAimOnStrafeEntry)
+	{
+		AimFeedbackYaw = FMath::Clamp(AimFeedbackYaw + AimFeedbackGain * YawStep, -MaxAimFeedbackAngle, MaxAimFeedbackAngle);
+	}
 	AimFeedbackPitch = FMath::Clamp(AimFeedbackPitch + AimFeedbackGain * PitchStep, -MaxAimFeedbackAngle, MaxAimFeedbackAngle);
 }
 
@@ -139,13 +170,21 @@ void ATerAssaultRifleWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 void ATerAssaultRifleWalkerCharacter::UpdateCombatAim()
 {
 	FVector PlayerAimLocation;
-	if (bPlayerDead || CombatComponent->IsDead() || !IsValid(AIController)
-		|| AIController->TargetPlayer != TargetPlayer || !GetPlayerAimLocation(PlayerAimLocation))
+	const ATerAssaultRifleWalkerAIController* RifleController = GetAssaultRifleWalkerAIController();
+	if (bPlayerDead || CombatComponent->IsDead() || !IsValid(RifleController)
+		|| RifleController->TargetPlayer != TargetPlayer || !IsValid(TargetPlayer))
 	{
 		bAimOffsetEnabled = false;
 		GetWorldTimerManager().ClearTimer(CombatAimTimerHandle);
 		return;
 	}
+	
+	if (RifleController->IsMovingToAttackPosition())
+	{
+		bAimOffsetEnabled = false;
+		return;
+	}
+	if (!GetPlayerAimLocation(PlayerAimLocation)) return;
 
 	FVector MuzzleStart;
 	FVector MuzzleDirection;
@@ -171,12 +210,17 @@ void ATerAssaultRifleWalkerCharacter::UpdateCombatAim()
 	AimDirection.Pitch = FMath::Clamp(AimDirection.Pitch, -MaxAimPitch, MaxAimPitch);
 	AimTargetWorldLocation = AimOrigin + AimDirection.Vector() * FMath::Max(ToPlayer.Size(), MinAimDistance);
 	AimWorldRotation = GetAimPoseRotation(AimTargetWorldLocation, ReferenceYaw);
-	UpdateAimOffset();
+	bAimOffsetEnabled = true;
 	
 	if (UTerGA_AssaultRifleWalkerAttack* Attack = GetActiveAssaultRifleAttackGA())
 	{
 		Attack->TryRepositionPerfectFire();
 	}
+}
+
+ATerAssaultRifleWalkerAIController* ATerAssaultRifleWalkerCharacter::GetAssaultRifleWalkerAIController() const
+{
+	return Cast<ATerAssaultRifleWalkerAIController>(AIController);
 }
 
 bool ATerAssaultRifleWalkerCharacter::GetPlayerAimLocation(FVector& OutLocation) const
@@ -185,21 +229,6 @@ bool ATerAssaultRifleWalkerCharacter::GetPlayerAimLocation(FVector& OutLocation)
 
 	const USkeletalMeshComponent* PlayerMesh = TargetPlayer->GetMesh();
 	OutLocation = IsValid(PlayerMesh) && PlayerMesh->DoesSocketExist(TargetAimBone) ? PlayerMesh->GetSocketLocation(TargetAimBone) : TargetPlayer->GetActorLocation();
-	return true;
-}
-
-bool ATerAssaultRifleWalkerCharacter::GetMuzzleRay(FVector& OutStart, FVector& OutDirection) const
-{
-	OutStart = FVector::ZeroVector;
-	OutDirection = FVector::ZeroVector;
-	if (!IsValid(RifleMesh)) return false;
-	static const FName MuzzleSocket(TEXT("Muzzle"));
-	if (!RifleMesh->DoesSocketExist(MuzzleSocket)) return false;
-
-	// Muzzle의 +X는 에셋에서 확인한 실제 총열의 전방 축이다.
-	const FTransform MuzzleTransform = RifleMesh->GetSocketTransform(MuzzleSocket, RTS_World);
-	OutStart = MuzzleTransform.GetLocation();
-	OutDirection = MuzzleTransform.GetUnitAxis(EAxis::X);
 	return true;
 }
 
@@ -222,44 +251,6 @@ UAnimMontage* ATerAssaultRifleWalkerCharacter::GetSitDownMontage() const
 UAnimMontage* ATerAssaultRifleWalkerCharacter::GetStandUpMontage() const
 {
 	return IsValid(MontageData) ? MontageData->StandUpMontage.Get() : nullptr;
-}
-
-void ATerAssaultRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, const FVector& ShotEnd, const FVector& ShotDirection)
-{
-	const FRotator ShotRotation = ShotDirection.Rotation();
-	if (!MuzzleFlashSystems.IsEmpty())
-	{
-		NextMuzzleFlashIndex %= MuzzleFlashSystems.Num();
-		if (UNiagaraSystem* System = MuzzleFlashSystems[NextMuzzleFlashIndex].Get())
-		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System, ShotStart, ShotRotation, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
-		}
-		NextMuzzleFlashIndex = (NextMuzzleFlashIndex + 1) % MuzzleFlashSystems.Num();
-	}
-
-	if (!IsValid(BulletVFX)) return;
-	if (UNiagaraComponent* Bullet = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, BulletVFX, ShotStart, ShotRotation, FVector::OneVector, true, false, ENCPoolMethod::AutoRelease))
-	{
-		static const FName TraceEndParameter(TEXT("User.TraceEnd"));
-		Bullet->SetVariablePosition(TraceEndParameter, ShotEnd);
-		Bullet->Activate(true);
-	}
-}
-
-void ATerAssaultRifleWalkerCharacter::PlayPerfectFireWarningLightVFX()
-{
-	if (IsValid(PerfectFireWarningLightComponent))
-	{
-		PerfectFireWarningLightComponent->Activate(true);
-	}
-}
-
-void ATerAssaultRifleWalkerCharacter::StopPerfectFireWarningLightVFX()
-{
-	if (IsValid(PerfectFireWarningLightComponent))
-	{
-		PerfectFireWarningLightComponent->DeactivateImmediate();
-	}
 }
 
 UTerGA_AssaultRifleWalkerAttack* ATerAssaultRifleWalkerCharacter::GetActiveAssaultRifleAttackGA() const
@@ -295,28 +286,6 @@ void ATerAssaultRifleWalkerCharacter::InitAbilitySystemComponent()
 		{
 			EnemyAttackGA->SetAttackDamage(Values->WeakDamage, Values->WeakPoiseDamage);
 		}
-	}
-}
-
-void ATerAssaultRifleWalkerCharacter::BeginPlay()
-{
-	Super::BeginPlay();
-	
-	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
-	for (UStaticMeshComponent* Component : StaticMeshes)
-	{
-		if (!Component->ComponentHasTag(TEXT("Rifle"))) continue;
-
-		RifleMesh = Component;
-		break;
-	}
-	
-	static const FName WarningEyeSocket(TEXT("EyeWarning"));
-	USkeletalMeshComponent* BodyMesh = GetMesh();
-
-	if (IsValid(PerfectFireWarningLightSystem) && IsValid(BodyMesh) && BodyMesh->DoesSocketExist(WarningEyeSocket))
-	{
-		PerfectFireWarningLightComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(PerfectFireWarningLightSystem, BodyMesh, WarningEyeSocket, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, false, false, ENCPoolMethod::None, false);
 	}
 }
 

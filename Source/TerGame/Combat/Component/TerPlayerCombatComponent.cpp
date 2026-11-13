@@ -1223,3 +1223,29 @@ void UTerPlayerCombatComponent::ClearArmorRecoveryTimers()
 		World->GetTimerManager().ClearTimer(BrokenArmorRecoveryTimerHandle);
 	}
 }
+
+bool UTerPlayerCombatComponent::TryConfirmWarningJustDodge(AActor* Attacker, const FVector& AttackDirection)
+{
+	if (!IsValid(Attacker) || !GetOwner() || !GetOwner()->HasAuthority()
+		|| !GetInitializedAbilitySystem() || IsDead() || IsHeavyReacting())
+	{
+		return false;
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (CheatMode == 2) return false;
+#endif
+
+	if (bDodgeSucceeded) return true;
+
+	FTerGameplayEffectContext EffectContext;
+	EffectContext.AddInstigator(Attacker, Attacker);
+
+	FTerCombatHitData HitData;
+	HitData.SetAttackDirection(AttackDirection);
+
+	FTerDamageResolution Resolution;
+	Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
+	HandleDamageResolved(EffectContext, HitData, Resolution);
+	return bDodgeSucceeded;
+}

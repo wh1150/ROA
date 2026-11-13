@@ -39,12 +39,15 @@ private:
 	void FireOnce();
 	void FinishAttack();
 	void ResumeAfterLightReaction();
-	bool TraceCombatLine(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& Start, const FVector& End, FHitResult& OutHit) const;
+	bool TraceCombatLine(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor = nullptr) const;
 
 	void PlaySitDown();
 	void PlayStandUp();
 	void OnSitDownMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 	void OnStandUpMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+	void OnSitDownMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void OnStandUpMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void OnStandingFireMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	void StartPerfectFireWarning();
 	void StopPostureMontage();
@@ -69,6 +72,8 @@ private:
 	bool bResumeStrafeAfterReaction = false;
 	bool bPausedByLightReaction = false;
 	bool bSendCompletionEvent = true;
+	bool bPerfectBurstDodged = false;
+	double AimWaitDeadline = 0.0;
 	int32 ShotsFired = 0;
 	int32 ShotsPerBurst = 3;
 	int32 CurrentNormalFireCount = 0;

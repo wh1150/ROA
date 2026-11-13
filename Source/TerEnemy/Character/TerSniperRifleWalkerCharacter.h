@@ -3,14 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "TerWalkerCharacter.h"
+#include "TerRifleWalkerCharacter.h"
 #include "TerSniperRifleWalkerCharacter.generated.h"
 
 class UTerRifleEnemyMontageData;
 class UNiagaraSystem;
 class UNiagaraComponent;
 class UTerGA_SniperWalkerAttack;
-class ATerSniperWalkerBullet;
 
 /**
  * 배치된 자리에서 이동하지 않는 저격 Walker.
@@ -18,7 +17,7 @@ class ATerSniperWalkerBullet;
  * 레이저는 항상 표시하며 캐릭터가 소유한다.
  */
 UCLASS()
-class TERENEMY_API ATerSniperRifleWalkerCharacter : public ATerWalkerCharacter {
+class TERENEMY_API ATerSniperRifleWalkerCharacter : public ATerRifleWalkerCharacter {
 	GENERATED_BODY()
 
 public:
@@ -41,9 +40,7 @@ public:
 	FVector GetAimReferenceLocation(float AimYaw) const;
 	void UpdateAimFeedback(const FVector& MuzzleStart, const FVector& MuzzleDirection);
 	bool GetPlayerAimLocation(FVector& OutLocation) const;
-	bool GetMuzzleRay(FVector& OutStart, FVector& OutDirection) const;
 	UAnimMontage* GetFireMontage() const;
-	void PlayMuzzleFlash(const FVector& ShotDirection);
 
 	// --------- 감지 ---------
 	bool IsTargetInDetectRange() const;
@@ -73,13 +70,10 @@ public:
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
-	TArray<TObjectPtr<UNiagaraSystem>> MuzzleFlashSystems;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
 	TObjectPtr<UNiagaraSystem> LaserVFX;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sniper")
-	TSubclassOf<ATerSniperWalkerBullet> BulletClass;
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sniper", meta = (Units = "cm", ClampMin = "0.0"))
+	float FireRange = 6000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sniper", meta = (Units = "cm", ClampMin = "0.0"))
 	float DetectRadius = 5000.f;
@@ -98,11 +92,7 @@ public:
 	// 레이저와 에임이 닿아 있을 때 경고 진행도가 0→1 로 오르는 시간
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sniper", meta = (Units = "s", ClampMin = "0.01"))
 	float WarningDuration = 2.f;
-
-	// 경고 진행도가 1 이 된 뒤 레이저를 켜고 끄는 간격. 켜짐·꺼짐을 3회 반복하고 4번째로 켜질 때 격발한다.
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sniper", meta = (Units = "s", ClampMin = "0.01"))
-	float WarningBlinkInterval = 0.2f;
-
+	
 	// 플레이어가 Sprint 를 시작한 뒤 조준 추적을 멈추는 시간. 이후에는 Sprint 중에도 따라간다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sniper", meta = (Units = "s", ClampMin = "0.0"))
 	float SprintSuspendDuration = 1.f;
@@ -131,6 +121,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sniper", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
 	float MinHomeTurnAngle = 10.f;
 
+	// 사격 후 레이저가 다시 켜질 때까지 시간
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sniper", meta = (Units = "s", ClampMin = "0.0"))
+	float LaserRestoreDelay = 1.f;
+	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Search", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
 	float SearchYawRange = 45.f;
 
@@ -201,6 +195,7 @@ public:
 	bool bLaserBlockedByWorld = false;
 	bool bLaserHitTarget = false;
 	float LaserWarningProgress = 0.f;
+	
 protected:
 	virtual void InitAbilitySystemComponent() override;
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const override;
@@ -217,8 +212,9 @@ private:
 	void UpdateLaser();
 	void DestroyLaser();
 	void PickSearchYaw();
-
-	int32 NextMuzzleFlashIndex = 0;
+	void RestoreLaserAfterFire();
+	
+	FTimerHandle LaserRestoreTimerHandle;
 	FVector AimReferenceOffset = FVector::ZeroVector;
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity; // 메시 기준 총구, 갱신 안 된 포즈의 반복 누적 방지
 	bool bHasAimFeedbackSample = false;
@@ -228,9 +224,6 @@ private:
 	float SearchTargetYawOffset = 0.f; // 배치 정면 기준 미발견 조준 각도
 	double NextSearchPickTime = 0.0;
 	double LastFireTime = -1.0e9;
-
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> RifleMesh;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> LaserComponent;

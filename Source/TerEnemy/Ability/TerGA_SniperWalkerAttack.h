@@ -31,14 +31,15 @@ protected:
 private:
 	void TickAttack();
 	void ScheduleTick();
-	void UpdateAim(ATerSniperRifleWalkerCharacter& Enemy, const FVector& PlayerAimLocation, float DeltaTime);
+	void UpdateAim(ATerSniperRifleWalkerCharacter& Enemy, float DeltaTime);
 	bool IsTrackingSuspended(const ATerSniperRifleWalkerCharacter& Enemy, double Now);
 	bool UpdateWarning(ATerSniperRifleWalkerCharacter& Enemy, bool bCharging, float DeltaTime);
-	void FireOnce(ATerSniperRifleWalkerCharacter& Enemy, const FVector& PlayerAimLocation);
+	void FireOnce(bool bWarningDodged);
 	void FinishLostTarget();
 	void ResetAimAcquire();
 	void ResumeAfterLightReaction();
-
+	void CancelFireWarning(ATerSniperRifleWalkerCharacter* Enemy);
+	
 	UFUNCTION()
 	void HandleReactionFinished(FTerCombatReactionResult Result);
 
@@ -51,22 +52,23 @@ private:
 	
 	FTimerHandle TickTimerHandle;
 	FTimerHandle ResumeAfterReactionTimerHandle;
+	bool bAimReferenceCaptured = false;
+	bool bAimLocked = false;          // 조준이 플레이어 방향 오차 안에 들어와 있는지
+	bool bAimErrorValid = false;      // false 면 다음 조준 갱신에서 현재 조준으로 남은 오차를 다시 잡는다(재조준 시작)
+	bool bOccludedTrackingDone = false; // 가려진 뒤 레이저가 장애물에 막혀 추적을 멈췄는지
+	bool bPausedByLightReaction = false;
+	bool bSendCompletionEvent = true;
+	bool bLostTarget = false;
 	float Damage = 0.f;
 	float PoiseDamage = 0.f;
 	float WarningProgress = 0.f;
 	double LastTickTime = 0.0;
 	double HiddenStartTime = -1.0;    // 플레이어가 가려지거나 범위를 벗어난 시각. 보이면 -1
 	double SprintStartTime = -1.0;    // 플레이어가 Sprint 를 시작한 시각. Sprint 가 아니면 -1
-	double BlinkStartTime = -1.0;     // 경고 진행도가 1 이 되어 레이저 깜빡임을 시작한 시각. 아니면 -1
 	double AimPoseReadyTime = 0.0;    // AO 블렌드가 끝나 총열 오차를 보정값에 반영해도 되는 시각
 	double AimPoseBlendInTime = 0.2;
+	double FireWarningEndTime = -1.0;
 	FVector CurrentAimDirection = FVector::ZeroVector; // 논리 조준 방향
-	bool bAimReferenceCaptured = false;
-	bool bAimLocked = false;          // 조준이 플레이어 방향 오차 안에 들어와 있는지
-	bool bAimErrorValid = false;      // false 면 다음 조준 갱신에서 현재 조준으로 남은 오차를 다시 잡는다(재조준 시작)
+	FVector CurrentPlayerAimLocation = FVector::ZeroVector;
 	FRotator AimError = FRotator::ZeroRotator; // 플레이어 방향 대비 남은 조준 오차. 0 으로 보간한다.
-	bool bOccludedTrackingDone = false; // 가려진 뒤 레이저가 장애물에 막혀 추적을 멈췄는지
-	bool bPausedByLightReaction = false;
-	bool bSendCompletionEvent = true;
-	bool bLostTarget = false;
 };

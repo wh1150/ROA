@@ -81,6 +81,9 @@ public:
 	/** 억제 상태가 모두 해제되면 몽타주 루트모션을 허용합니다. */
 	void SetRootMotionSuppressed(ETerPlayerRootMotionSuppression Reason, bool bSuppressed);
 	
+	// rifle walker 확정 저스트 회피 판정에 사용
+	bool TryConfirmWarningJustDodge(AActor* Attacker, const FVector& AttackDirection);
+	
 #if !UE_BUILD_SHIPPING
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
 	bool SetCheatMode(int32 Mode);

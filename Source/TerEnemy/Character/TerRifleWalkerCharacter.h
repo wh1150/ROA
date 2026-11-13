@@ -1,0 +1,67 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "TerWalkerCharacter.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "TerRifleWalkerCharacter.generated.h"
+
+struct FTerPlayerActionStateMessage;
+class UNiagaraComponent;
+class UNiagaraSystem;
+class UStaticMeshComponent;
+
+UCLASS(Abstract)
+class TERENEMY_API ATerRifleWalkerCharacter : public ATerWalkerCharacter
+{
+	GENERATED_BODY()
+
+public:
+	ATerRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	
+	bool GetMuzzleRay(FVector& OutStart, FVector& OutDirection) const;
+	void PlayMuzzleFlash(const FVector& ShotStart, const FVector& ShotDirection);
+	void PlayWarningEyeLightVFX();
+	void StopWarningEyeLightVFX();
+	void BeginFireWarning(ATerCharacter* Player);
+	bool EndFireWarning(const ATerCharacter* ShotTarget = nullptr);
+	bool TraceCombatLine(const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor = nullptr) const;
+	void PlayShotVFX(const FVector& ShotStart, const FVector& TraceEnd, const FVector& ShotDirection, const FHitResult& ShotVFXHit);
+	
+protected:
+	static const FName MuzzleSocket;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> RifleMesh;
+
+private:
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
+	TObjectPtr<UNiagaraSystem> BulletVFX;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
+	TObjectPtr<UNiagaraSystem> ShellEjectionVFX;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
+	TObjectPtr<UNiagaraSystem> ObstacleImpactVFX;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1.0"))
+	float BulletSpeed = 6000.f;
+	
+	void HandleWarningDash(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
+	TObjectPtr<UNiagaraSystem> WarningEyeLightSystem;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
+	TArray<TObjectPtr<UNiagaraSystem>> MuzzleFlashSystems;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> WarningEyeLightComponent;
+
+	FGameplayMessageListenerHandle WarningDashListener;
+	TWeakObjectPtr<ATerCharacter> WarningTarget;
+	bool bWarningDodged = false;
+	int32 NextMuzzleFlashIndex = 0;
+};
