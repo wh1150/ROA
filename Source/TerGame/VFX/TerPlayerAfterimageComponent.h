@@ -146,8 +146,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Afterimage")
 	bool PlayAfterimagesWithSettings(float Duration, bool bUseRealTime, const FTerAfterimageSettings& Settings);
 
-	/** Captures one frozen pose with a real-time lifetime, without changing the player animation. Requires a non-additive, single-slot montage. */
-	bool CaptureMontageAfterimage(UAnimMontage* Montage, float Position, const FTerAfterimageSettings& Settings);
+	/** Captures one frozen pose with a real-time lifetime and optional world-space translation. Requires a non-additive, single-slot montage. */
+	bool CaptureMontageAfterimage(UAnimMontage* Montage, float Position, const FTerAfterimageSettings& Settings,
+		const FVector& WorldOffset = FVector::ZeroVector);
+
+	/** Captures the evaluated pose and visible hand weapon with optional world-space translation. Uses real-time lifetime. */
+	bool CaptureCurrentAfterimage(const UObject* Requester, const FTerAfterimageSettings& Settings,
+		const FVector& WorldOffset = FVector::ZeroVector);
 
 	/** Stops only the timed request; existing snapshots keep their remaining lifetime. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Afterimage")
@@ -256,11 +261,13 @@ private:
 	void HandleWeaponPresentationStateChanged(FTerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
 	void ResetAfterimages();
 	double GetAfterimageTime() const;
-	bool CaptureAfterimage(double Now, const FTerAfterimageWindow& Window, const FTerAfterimagePose* Pose = nullptr);
+	bool CaptureAfterimage(double Now, const FTerAfterimageWindow& Window, const FTerAfterimagePose* Pose = nullptr,
+		bool bIncludeTransitioningWeapons = false, const FVector& WorldOffset = FVector::ZeroVector);
 	bool CapturePart(FTerAfterimagePart& Part, UMeshComponent* Source, USkeletalMesh* SkeletalAsset,
 		UNiagaraSystem* NiagaraSystem, double Now, const FTerAfterimageWindow& Window,
 		const FVector& FeetPosition, const FVector& ProjectionAxis, UTerAfterimageSamplingData* SamplingData = nullptr,
-		const FTerAfterimagePose* CapturedPose = nullptr, UMeshComponent* SnapshotBody = nullptr);
+		const FTerAfterimagePose* CapturedPose = nullptr, UMeshComponent* SnapshotBody = nullptr,
+		const FVector& WorldOffset = FVector::ZeroVector);
 	bool UpdatePart(FTerAfterimagePart& Part, const FTerAfterimageSlot& Slot, double Now, double RealNow);
 	UNiagaraComponent* SpawnSnapshotNiagara(UMeshComponent& Mesh, const UPrimitiveComponent& Source,
 		UNiagaraSystem* NiagaraSystem, UTerAfterimageSamplingData* SamplingData, float HoldTime, bool bUseRealTime,

@@ -331,7 +331,7 @@ void UTerPlayerAfterimageComponent::StopAfterimages()
 }
 
 bool UTerPlayerAfterimageComponent::CaptureMontageAfterimage(UAnimMontage* Montage, float Position,
-	const FTerAfterimageSettings& Settings)
+	const FTerAfterimageSettings& Settings, const FVector& WorldOffset)
 {
 	const USkeletalMeshComponent* PresentationMesh = TerPresentationMesh::Find(GetOwner());
 	USkeletalMesh* MeshAsset = PresentationMesh ? PresentationMesh->GetSkeletalMeshAsset() : nullptr;
@@ -376,7 +376,19 @@ bool UTerPlayerAfterimageComponent::CaptureMontageAfterimage(UAnimMontage* Monta
 	}
 	FTerAfterimageWindow Window = Windows.Pop();
 	Window.bUseRealTime = true;
-	return CaptureAfterimage(GetAfterimageTime(), Window, &CapturedPose);
+	return CaptureAfterimage(GetAfterimageTime(), Window, &CapturedPose, false, WorldOffset);
+}
+
+bool UTerPlayerAfterimageComponent::CaptureCurrentAfterimage(const UObject* Requester,
+	const FTerAfterimageSettings& Settings, const FVector& WorldOffset)
+{
+	if (!BeginSettingsWindow(Requester, Settings))
+	{
+		return false;
+	}
+	FTerAfterimageWindow Window = Windows.Pop();
+	Window.bUseRealTime = true;
+	return CaptureAfterimage(GetAfterimageTime(), Window, nullptr, true, WorldOffset);
 }
 
 void UTerPlayerAfterimageComponent::RefreshAfterimageSources()
@@ -602,7 +614,7 @@ bool UTerPlayerAfterimageComponent::UpdatePart(
 }
 
 bool UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfterimageWindow& Window,
-	const FTerAfterimagePose* Pose)
+	const FTerAfterimagePose* Pose, const bool bIncludeTransitioningWeapons, const FVector& WorldOffset)
 {
 	UNiagaraSystem* NiagaraSystem = Window.NiagaraOverride ? Window.NiagaraOverride.Get() : AfterimageNiagaraSystem.Get();
 	if (Window.Type == ETerAfterimageType::Niagara && !NiagaraSystem)
@@ -644,13 +656,14 @@ bool UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfte
 	static const FName HeadBone(TEXT("head"));
 	static const FName LeftFootBone(TEXT("foot_l"));
 	static const FName RightFootBone(TEXT("foot_r"));
-	const FVector FeetPosition = (Source->GetBoneLocation(LeftFootBone) + Source->GetBoneLocation(RightFootBone)) * 0.5;
-	const FVector FeetToHead = Source->GetBoneLocation(HeadBone) - FeetPosition;
+	const FVector FeetPosition = (Source->GetBoneLocation(LeftFootBone) + Source->GetBoneLocation(RightFootBone)) * 0.5 + WorldOffset;
+	const FVector FeetToHead = Source->GetBoneLocation(HeadBone) + WorldOffset - FeetPosition;
 	const FVector ProjectionAxis = FeetToHead / FMath::Max(FeetToHead.SizeSquared(), 1.0);
 	// Kept for the dissolve Niagara spawned when this mesh snapshot expires.
 	SelectedSlot->FeetPosition = FeetPosition;
 	SelectedSlot->ProjectionAxis = ProjectionAxis;
-	if (!CapturePart(SelectedSlot->Body, Source, AfterimageMesh.Get(), NiagaraSystem, Now, Window, FeetPosition, ProjectionAxis, BodySamplingData, Pose))
+	if (!CapturePart(SelectedSlot->Body, Source, AfterimageMesh.Get(), NiagaraSystem, Now, Window,
+		FeetPosition, ProjectionAxis, BodySamplingData, Pose, nullptr, WorldOffset))
 	{
 		return false;
 	}
@@ -658,7 +671,7 @@ bool UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfte
 	WeaponSources.Reset();
 	if (bIncludeWeapons && WeaponPresentation.IsValid())
 	{
-		WeaponPresentation->GetHandPresentedMeshes(WeaponSources, Pose != nullptr);
+		WeaponPresentation->GetHandPresentedMeshes(WeaponSources, Pose != nullptr || bIncludeTransitioningWeapons);
 	}
 	const int32 RequiredParts = AdditionalSources.Num() + WeaponSources.Num();
 	while (SelectedSlot->Parts.Num() < RequiredParts)
@@ -691,7 +704,7 @@ bool UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfte
 		UNiagaraSystem* PartSystem = Cast<UStaticMeshComponent>(PartSource)
 			? WeaponStaticNiagaraSystem.Get() : AdditionalSkeletalNiagaraSystem.Get();
 		CapturePart(SelectedSlot->Parts[Index], PartSource, nullptr, PartSystem, Now, Window, FeetPosition, ProjectionAxis,
-			nullptr, Pose, SelectedSlot->Body.Mesh);
+			nullptr, Pose, SelectedSlot->Body.Mesh, WorldOffset);
 	}
 	WeaponSources.Reset();
 	SelectedSlot->SpawnTime = GetWorld()->GetRealTimeSeconds();
@@ -893,7 +906,7 @@ void UTerPlayerAfterimageComponent::BeginMeshDissolve(FTerAfterimageSlot& Slot)
 bool UTerPlayerAfterimageComponent::CapturePart(FTerAfterimagePart& Part, UMeshComponent* Source,
 	USkeletalMesh* SkeletalAsset, UNiagaraSystem* NiagaraSystem, double Now, const FTerAfterimageWindow& Window,
 	const FVector& FeetPosition, const FVector& ProjectionAxis, UTerAfterimageSamplingData* SamplingData,
-	const FTerAfterimagePose* CapturedPose, UMeshComponent* SnapshotBody)
+	const FTerAfterimagePose* CapturedPose, UMeshComponent* SnapshotBody, const FVector& WorldOffset)
 {
 	if (!IsValid(Source) || !Source->IsRegistered() || (Window.Type == ETerAfterimageType::Niagara && !NiagaraSystem))
 	{
@@ -924,7 +937,9 @@ bool UTerPlayerAfterimageComponent::CapturePart(FTerAfterimagePart& Part, UMeshC
 	UPoseableMeshComponent* Pose = Cast<UPoseableMeshComponent>(Part.Mesh);
 	UMeshComponent* Mesh = Part.Mesh;
 	const bool bWeaponPose = CapturedPose && WeaponSources.Contains(Source);
-	Mesh->SetWorldTransform(Source->GetComponentTransform());
+	FTransform SnapshotTransform = Source->GetComponentTransform();
+	SnapshotTransform.AddToTranslation(WorldOffset);
+	Mesh->SetWorldTransform(SnapshotTransform);
 	// The visible source, not the leader pose mesh: hidden leaders are never stencil-masked.
 	CopyCustomDepth(*Source, *Mesh);
 	if (Pose)
