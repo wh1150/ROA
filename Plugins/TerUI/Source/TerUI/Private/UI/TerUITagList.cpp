@@ -23,6 +23,16 @@ namespace UITags
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_TopLeft, "Ter.UI.Extension.HUD.TopLeft");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_TopRight, "Ter.UI.Extension.HUD.TopRight");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_TopCenter, "Ter.UI.Extension.HUD.TopCenter");
+	// HUD Combat: 전투 HUD 자동 페이드(HUDOpacity)를 받는 슬롯. 일반 HUD 슬롯은 페이드하지 않는다.
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_BottomLeft, "Ter.UI.Extension.HUD.Combat.BottomLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_BottomRight, "Ter.UI.Extension.HUD.Combat.BottomRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_BottomCenter, "Ter.UI.Extension.HUD.Combat.BottomCenter");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_MiddleLeft, "Ter.UI.Extension.HUD.Combat.MiddleLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_MiddleRight, "Ter.UI.Extension.HUD.Combat.MiddleRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_MiddleCenter, "Ter.UI.Extension.HUD.Combat.MiddleCenter");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_TopLeft, "Ter.UI.Extension.HUD.Combat.TopLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_TopRight, "Ter.UI.Extension.HUD.Combat.TopRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Combat_TopCenter, "Ter.UI.Extension.HUD.Combat.TopCenter");
 
 	// Main Menu (Front End)
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_Full, "Ter.UI.Extension.MainMenu.Full");
