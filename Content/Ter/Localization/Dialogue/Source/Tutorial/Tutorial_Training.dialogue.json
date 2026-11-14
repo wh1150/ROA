@@ -13,7 +13,7 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.PerfectGuard.Popup"
+			"next": "Node.GB0BAB6F24F06F77E9F9889BEFB0C86BA"
 		},
 		{
 			"nodeId": "Node.PerfectGuard.Popup",
@@ -61,7 +61,7 @@
 				"PromptId": "Guard",
 				"MaxAttempts": 3
 			},
-			"next": "Node.JustDodge.Popup"
+			"next": "Node.G765A747F477248E430660EBDCA100A0C"
 		},
 		{
 			"nodeId": "Node.PerfectGuard.Retry",
@@ -125,7 +125,7 @@
 				"PromptId": "Dodge",
 				"MaxAttempts": 3
 			},
-			"next": "Node.Complete.Popup"
+			"next": "Node.G05C3CFD94C4AEF4FE0699B8D01383022"
 		},
 		{
 			"nodeId": "Node.JustDodge.Retry",
@@ -162,6 +162,107 @@
 		{
 			"nodeId": "Node.End",
 			"type": "End"
+		},
+		{
+			"nodeId": "Node.G842C98074DD319B8CE196EBC26D44108",
+			"type": "Action",
+			"actionId": "None",
+			"executionFailureTarget": "Node.PerfectGuard.Retry",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.TrackObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Signal":
+				{
+					"source": "GameplayEvent",
+					"tag":
+					{
+						"tagName": "Ter.Player.Event.Attack.Ended.Completed.Weak"
+					},
+					"defenseResult": "None",
+					"attackType": "Weak"
+				},
+				"TargetCount": 5,
+				"DisplayName": "공격",
+				"ObjectiveKey": "None"
+			},
+			"next": "Node.G2090CAE94C3142A2CD481BB6AEF5C192"
+		},
+		{
+			"nodeId": "Node.G69026B26463F9CC731F5DFA960AEC7C0",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.TrackObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Signal":
+				{
+					"source": "GameplayEvent",
+					"tag":
+					{
+						"tagName": "Ter.Player.Event.Guard.Ended"
+					},
+					"defenseResult": "Dodged",
+					"attackType": "Weak"
+				},
+				"TargetCount": 3,
+				"DisplayName": "",
+				"ObjectiveKey": "None"
+			},
+			"next": "Node.PerfectGuard.Popup"
+		},
+		{
+			"nodeId": "Node.G2090CAE94C3142A2CD481BB6AEF5C192",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_dash"
+			},
+			"next": "Node.G69026B26463F9CC731F5DFA960AEC7C0"
+		},
+		{
+			"nodeId": "Node.GB0BAB6F24F06F77E9F9889BEFB0C86BA",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Example"
+			},
+			"next": "Node.G842C98074DD319B8CE196EBC26D44108"
+		},
+		{
+			"nodeId": "Node.G765A747F477248E430660EBDCA100A0C",
+			"type": "Delay",
+			"seconds": 2,
+			"next": "Node.JustDodge.Popup"
+		},
+		{
+			"nodeId": "Node.G05C3CFD94C4AEF4FE0699B8D01383022",
+			"type": "Delay",
+			"seconds": 2,
+			"next": "Node.Complete.Popup"
 		}
 	]
 }
