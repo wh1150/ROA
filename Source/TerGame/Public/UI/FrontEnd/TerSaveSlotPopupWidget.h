@@ -66,6 +66,8 @@ protected:
 
 private:
 	void RebuildSlots();
+	UFUNCTION()
+	void HandleKeyHintConfirm();
 	void RequestSlotAction(int32 SlotIndex);
 	void ExecuteSlotAction(int32 SlotIndex);
 	void HandleSaveMessage(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);

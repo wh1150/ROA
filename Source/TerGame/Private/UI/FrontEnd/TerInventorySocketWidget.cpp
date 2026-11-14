@@ -1,8 +1,8 @@
 #include "UI/FrontEnd/TerInventorySocketWidget.h"
 
+#include "Components/Border.h"
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 #include "InputCoreTypes.h"
 #include "UI/FrontEnd/TerInventoryItemEntryWidget.h"
@@ -13,58 +13,44 @@ void UTerInventorySocketWidget::SetCardBackgrounds(const FLinearColor& EquippedB
 {
     EquippedCardBackground = EquippedBackground;
     SelectedCardBackground = SelectedBackground;
-    AppliedEquippedColor.Reset();
+    AppliedCardAccent.Reset();
     RefreshCardColors();
 }
 
 void UTerInventorySocketWidget::RefreshCardColors()
 {
-    if (!ModuleHeader || !EquippedCardBackground.IsSet())
+    if (!ModuleHeader || !EquippedCardBackground.IsSet() || !bHasPendingPresentation)
     {
         return;
     }
-    const bool bUseEquippedColor = !SelectedCardBackground.IsSet() || PendingPresentation.bEquipped;
-    if (AppliedEquippedColor.IsSet() && AppliedEquippedColor.GetValue() == bUseEquippedColor)
-    {
-        return;
-    }
-    UImage* HeaderImage = Cast<UImage>(ModuleHeader->GetWidgetFromName(TEXT("SocketBarBackground")));
-    if (!HeaderImage)
+    const bool bEquipped = PendingPresentation.bEquipped;
+    const bool bEquippable = PendingPresentation.bEquippable;
+    const FLinearColor Accent = ModuleHeader->GetItemStateAccent(bEquipped, bEquippable);
+    if (AppliedCardAccent.IsSet() && AppliedCardAccent.GetValue() == Accent)
     {
         return;
     }
 
-    // --- 공통 엔트리의 BP 색을 본문에도 사용한다.
-    static const FName FillColor(TEXT("Fill Color"));
-    static const FName DotColor(TEXT("Dot Color"));
-    static const FName TextureColor(TEXT("Texture Color"));
-    static const FName CRTCenterColor(TEXT("CRT Center Color"));
-    static const FName CRTSweepColor(TEXT("CRT Sweep Color"));
-    ModuleHeader->SetItemDisplayState(!bUseEquippedColor, bUseEquippedColor);
-    UMaterialInstanceDynamic* HeaderMaterial = HeaderImage->GetDynamicMaterial();
-    if (!HeaderMaterial)
+    ModuleHeader->SetItemDisplayState(!bEquipped && bEquippable, bEquipped);
+    TOptional<FLinearColor> Background;
+    if (bEquipped)
     {
-        return;
+        Background = EquippedCardBackground;
     }
-    const FLinearColor Accent = HeaderMaterial->K2_GetVectorParameterValue(DotColor);
-    const FLinearColor& Background = bUseEquippedColor
-        ? EquippedCardBackground.GetValue() : SelectedCardBackground.GetValue();
-    HeaderMaterial->SetVectorParameterValue(FillColor, Background);
-    HeaderMaterial->SetVectorParameterValue(TextureColor, Accent);
-    HeaderMaterial->SetVectorParameterValue(CRTCenterColor, Background);
-    HeaderMaterial->SetVectorParameterValue(CRTSweepColor, Accent);
-    if (UImage* Image = Cast<UImage>(GetWidgetFromName(TEXT("InfoBackground"))))
+    else if (bEquippable)
     {
-        if (UMaterialInstanceDynamic* Material = Image->GetDynamicMaterial())
-        {
-            Material->SetVectorParameterValue(FillColor, Background);
-            Material->SetVectorParameterValue(DotColor, Accent);
-            Material->SetVectorParameterValue(TextureColor, Accent);
-            Material->SetVectorParameterValue(CRTCenterColor, Background);
-            Material->SetVectorParameterValue(CRTSweepColor, Accent);
-        }
+        Background = SelectedCardBackground;
     }
-    AppliedEquippedColor = bUseEquippedColor;
+    UTerInventoryItemEntryWidget::ApplyItemStateMaterial(
+        Cast<UImage>(ModuleHeader->GetWidgetFromName(TEXT("SocketBarBackground"))), Accent, Background);
+    UTerInventoryItemEntryWidget::ApplyItemStateMaterial(
+        Cast<UImage>(GetWidgetFromName(TEXT("InfoBackground"))), Accent, Background);
+    ModuleHeader->ApplyItemBackgroundAccent(Accent);
+    if (InfoGridBorder)
+    {
+        InfoGridBorder->SetBrushColor(DefaultInfoGridTint * Accent);
+    }
+    AppliedCardAccent = Accent;
 }
 
 void UTerInventorySocketWidget::NativeOnInitialized()
@@ -73,6 +59,14 @@ void UTerInventorySocketWidget::NativeOnInitialized()
     {
         ModuleScanInfo = Cast<UTerInventoryModuleInfoWidget>(
             GetWidgetFromName(TEXT("WBP_InventoryModuleScanInfoWidget")));
+    }
+    if (ModuleScanInfo)
+    {
+        InfoGridBorder = Cast<UBorder>(ModuleScanInfo->GetWidgetFromName(TEXT("Border_322")));
+        if (InfoGridBorder)
+        {
+            DefaultInfoGridTint = InfoGridBorder->GetBrushColor();
+        }
     }
     if (!ModuleNameText)
     {
@@ -225,7 +219,7 @@ void UTerInventorySocketWidget::ApplyModulePresentation(const FTerInventoryModul
         && ModuleDescription.EqualTo(Presentation.Description) && ModuleStats.EqualTo(Presentation.Stats);
     const bool bStatusChanged = ModuleScanInfo
         && ModuleScanInfo->SetModuleStatus(Presentation.EquipmentStatus, Presentation.SetBonusStatus,
-            Presentation.SetEffectHeading, Presentation.SetEffects, Presentation.SetEffectLines);
+            Presentation.SetEffectHeading, Presentation.SetEffects, Presentation.SetEffectLines, Presentation.bEquipped);
     if (ModuleGrade && !ModuleGrade->GetText().EqualTo(Presentation.ModuleKind))
     {
         ModuleGrade->SetText(Presentation.ModuleKind);

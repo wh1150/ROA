@@ -8,7 +8,8 @@
 #include "TerComboComponent.generated.h"
 
 class UAbilitySystemComponent;
-class UTerAnimNotifyState_CanDash;
+class UTerAnimNotifyState_PlayerCanDash;
+struct FHitResult;
 
 UENUM(BlueprintType)
 enum class ETerComboState : uint8
@@ -64,15 +65,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	virtual void ResetCombo();
 
-	void BeginAttack(ETerAttackInput AttackInput);
+	void BeginAttack(ETerAttackInput AttackInput, bool bAirAttack = false);
+	void EndAirCombo();
 	virtual FGameplayAbilitySpecHandle FinishAttack(bool bWasCancelled);
 	void QueueAttack(FGameplayAbilitySpecHandle AbilityHandle);
 	void OpenInputBuffer();
 	virtual void OpenTransition();
 	virtual void EnterCanMove();
 	void OpenDash();
-	void BeginDashWindow(const UTerAnimNotifyState_CanDash* Source);
-	void EndDashWindow(const UTerAnimNotifyState_CanDash* Source);
+	void BeginDashWindow(const UTerAnimNotifyState_PlayerCanDash* Source);
+	void EndDashWindow(const UTerAnimNotifyState_PlayerCanDash* Source);
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	virtual bool RequestMovement();
@@ -85,14 +87,19 @@ public:
 	FSimpleMulticastDelegate OnMovementRequested;
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnComboGraceExpired();
 	bool IsComboGraceActive() const;
 	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
+	bool bCurrentAttackAirborne = false;
 
 private:
+	UFUNCTION()
+	void OnLanded(const FHitResult& Hit);
+
 	UPROPERTY(VisibleInstanceOnly, Category="Combat|Combo")
 	FGameplayTag ActionState;
 
@@ -101,9 +108,10 @@ private:
 
 	void UpdateDashWindow();
 	FTimerHandle ComboGraceTimer;
+	int32 NextAirAttackIndex = 0;
 	
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
-	TSet<const UTerAnimNotifyState_CanDash*> ActiveDashWindows;
+	TSet<const UTerAnimNotifyState_PlayerCanDash*> ActiveDashWindows;
 	bool bDashAllowedUntilAttackEnd = false;
 };

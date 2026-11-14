@@ -23,6 +23,8 @@ void UTerConfirmDialogWidget::NativeConstruct()
 	CancelButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCancel);
 	ConfirmHint->SetHint(ETerUIKeyHint::Confirm);
 	CancelHint->SetHint(ETerUIKeyHint::Back);
+	ConfirmHint->SetClickTarget(ConfirmButton);
+	CancelHint->SetClickTarget(CancelButton);
 }
 
 void UTerConfirmDialogWidget::SetupDialog(const FTerUIDialogDescriptor& Descriptor)

@@ -80,6 +80,8 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack4, "Ter.Item.Equipment.Katana.Attack4");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_SprintAttack, "Ter.Item.Equipment.Katana.SprintAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_JumpAttack, "Ter.Item.Equipment.Katana.JumpAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_JumpAttack2, "Ter.Item.Equipment.Katana.JumpAttack2");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_JumpStrongAttack, "Ter.Item.Equipment.GreatSword.JumpStrongAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Attack1, "Ter.Item.Equipment.GreatSword.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst1, "Ter.Item.Equipment.GreatSword.Burst1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst2, "Ter.Item.Equipment.GreatSword.Burst2");

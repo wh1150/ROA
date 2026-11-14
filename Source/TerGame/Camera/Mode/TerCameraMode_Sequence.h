@@ -2,6 +2,7 @@
 
 #include "Camera/Mode/TerCameraMode.h"
 #include "GameplayTagContainer.h"
+#include "Misc/FrameTime.h"
 #include "TerCameraMode_Sequence.generated.h"
 
 class ACharacter;
@@ -11,6 +12,8 @@ class UDefaultLevelSequenceInstanceData;
 class ULevelSequence;
 class ULevelSequencePlayer;
 class UTerSequenceCameraData;
+class ATerSequenceCameraRail;
+struct FTerSequenceCameraPath;
 
 /**
  * Adapts authored Level Sequences to the Ter camera stack.
@@ -47,6 +50,7 @@ private:
 		Entry,
 		Transition,
 		Idle,
+		ProfilePath,
 		Exit
 	};
 
@@ -63,6 +67,10 @@ private:
 	void BeginClose();
 	void StartIdle();
 	void AdvanceFinishedSequence();
+	bool PlayProfilePath(const FTerSequenceCameraPath& Path, int32 EntryStopIndex = 0);
+	bool ReturnToPathAnchor();
+	void AdvanceProfilePath();
+	void PlayPathTo(FFrameTime Frame);
 
 	bool PlaySequence(ULevelSequence* Sequence, EPlaybackPhase NewPhase, bool bLoop,
 		bool bBindCharacter, bool bReverse = false);
@@ -75,6 +83,7 @@ private:
 	ACharacter* ResolveSequenceCharacter() const;
 	void UpdateTargetLocationOffset();
 	void ReadSequenceCameraView(float DeltaTime);
+	ATerSequenceCameraRail* ResolveFramingRail();
 	void BeginInternalBlend(float Duration);
 
 	FRequestContext RequestContext;
@@ -88,6 +97,20 @@ private:
 	FRotator CapturedControlRotation = FRotator::ZeroRotator;
 	EPlaybackPhase PlaybackPhase = EPlaybackPhase::None;
 	bool bUseSequenceCameraView = false;
+	TWeakObjectPtr<ATerSequenceCameraRail> FramingRail;
+	bool bSequenceHasFramingRail = false;
+	// --- 구간 이동은 같은 플레이어를 유지해 빠른 역방향 선택에서도 현재 프레임을 보존한다.
+	TWeakObjectPtr<ULevelSequence> ProfilePathSequence;
+	FGameplayTag ProfilePathAnchor;
+	FGameplayTag PathEntryProfileTag;
+	FFrameTime ProfilePathStart;
+	FFrameTime ProfilePathEnd;
+	FFrameTime ProfilePathTarget;
+	FFrameTime ProfilePathSegmentEnd;
+	bool bProfilePathSegmentPending = false;
+	bool bProfilePathWrapPending = false;
+	bool bProfilePathReverse = false;
+	bool bProfileChangeAfterPath = false;
 
 	FTerCameraModeView InternalBlendFromView;
 	float InternalBlendElapsed = 0.0f;

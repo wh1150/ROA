@@ -5,6 +5,7 @@
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/Equipment/TerEquipmentSetDefinition.h"
+#include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/TerItemActionDisplayData.h"
@@ -379,6 +380,13 @@ void UTerEquipmentViewModel::RefreshSelection()
 {
     UTerEquipmentSlotViewModel* View = bHasSelectedSlot ? FindSlot(SelectedSlot) : nullptr;
     UE_MVVM_SET_PROPERTY_VALUE(SelectedEquippedItem, View ? View->EquippedItem.Get() : nullptr);
+    for (const auto& Pair : EntryCache)
+    {
+        if (UTerItemEntryViewModel* Entry = Pair.Value.Get())
+        {
+            Entry->SetSelectedSocketEquipped(Entry == SelectedEquippedItem);
+        }
+    }
     TArray<TObjectPtr<UTerItemEntryViewModel>> NewCandidates;
     if (View)
     {
@@ -416,6 +424,81 @@ void UTerEquipmentViewModel::RefreshPower()
     const float NewMaxPower = ASC && ASC->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute())
         ? ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute()) : 0.0f;
     UE_MVVM_SET_PROPERTY_VALUE(MaxPower, NewMaxPower);
+    RefreshPowerPreview();
+}
+
+// --- 장착 검증과 동일하게 대상 칸과 이동 전 칸을 각각 한 번만 제외한다. -----------------------------
+void UTerEquipmentViewModel::RefreshPowerPreview()
+{
+    ATerPlayerState* PlayerState = GetSourcePlayerState();
+    const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
+    const UTerItemInstance* Item = SelectedInventoryItem ? SelectedInventoryItem->ItemInstance.Get() : nullptr;
+    const UTerItemDefinition* Definition = Item ? Item->GetDefinition() : nullptr;
+    const UTerItemFragment_Equippable* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
+    float Cost = 0.0f;
+    FString Error;
+    const bool bPreview = Equipment && bHasSelectedSlot && FindSlot(SelectedSlot) && Fragment
+        && TerEquipmentSlotCompatibility::CanEquip(Fragment->SlotType, SelectedSlot.SlotType)
+        && Fragment->GetPowerCost(*Definition, Cost, Error);
+    float Expected = UsedPower;
+    if (bPreview && Equipment->GetEquippedItem(SelectedSlot) != Item)
+    {
+        Expected += Cost;
+        for (const UTerEquipmentSlotViewModel* View : Slots)
+        {
+            const UTerEquipmentInstance* Instance = Equipment->GetEquipmentInstance(View->Slot);
+            if (Instance && (View->Slot == SelectedSlot || Instance->GetSourceItemInstance() == Item))
+            {
+                Expected -= Instance->GetAppliedPowerCost();
+            }
+        }
+    }
+    UE_MVVM_SET_PROPERTY_VALUE(bHasPowerPreview, bPreview);
+    UE_MVVM_SET_PROPERTY_VALUE(PreviewPower, FMath::Max(Expected, 0.0f));
+    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetPowerTextColor);
+    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetPowerBudgetColor);
+}
+
+void UTerEquipmentViewModel::SetDisplayedPower(float Value)
+{
+    if (!FMath::IsNearlyEqual(DisplayedPower, Value))
+    {
+        DisplayedPower = Value;
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetDisplayedPowerText);
+    }
+}
+
+FText UTerEquipmentViewModel::GetDisplayedPowerText() const
+{
+    return FText::AsNumber(FMath::RoundToInt(DisplayedPower));
+}
+
+FLinearColor UTerEquipmentViewModel::GetPowerColor(float Value) const
+{
+    if (Value > MaxPower)
+    {
+        return PowerOverBudgetColor;
+    }
+    return MaxPower > 0.0f && Value >= MaxPower * PowerWarningRatio ? PowerWarningColor : PowerNormalColor;
+}
+
+FLinearColor UTerEquipmentViewModel::GetPowerFillColor() const
+{
+    return bHasPowerPreview && PreviewPower > MaxPower ? PowerOverBudgetColor : GetPowerColor(UsedPower);
+}
+
+FSlateColor UTerEquipmentViewModel::GetPowerBudgetColor() const
+{
+    return FSlateColor(GetPowerColor(bHasPowerPreview ? PreviewPower : UsedPower));
+}
+
+FSlateColor UTerEquipmentViewModel::GetPowerTextColor() const
+{
+    if (bHasPowerPreview && PreviewPower <= MaxPower && !FMath::IsNearlyEqual(PreviewPower, UsedPower))
+    {
+        return FSlateColor(PreviewPower > UsedPower ? PowerIncreaseColor : PowerDecreaseColor);
+    }
+    return GetPowerBudgetColor();
 }
 
 bool UTerEquipmentViewModel::Equip(FTerEquipmentSlot Key, UTerItemInstance* ItemInstance)
@@ -567,6 +650,8 @@ FTerInventoryModulePresentation UTerEquipmentViewModel::MakeModulePresentation(
     Result.Icon = Item ? Item->Icon : TSoftObjectPtr<UTexture2D>();
     Result.Name = Item ? Item->DisplayName : EmptyModuleName;
     Result.Description = Item ? Item->Description : EmptyModuleDescription;
+    const UTerItemDefinition* Definition = Item && Item->ItemInstance ? Item->ItemInstance->GetDefinition() : nullptr;
+    Result.bEquippable = Definition && Definition->FindFragment<UTerItemFragment_Equippable>();
     if (Item)
     {
         Result.bEquipped = Item->bEquipped;
@@ -590,7 +675,6 @@ FTerInventoryModulePresentation UTerEquipmentViewModel::MakeModulePresentation(
     {
         Result.Description = FText::GetEmpty();
     }
-    const UTerItemDefinition* Definition = Item->ItemInstance ? Item->ItemInstance->GetDefinition() : nullptr;
     const UTerItemFragment_EquipmentEffects* Effects = Definition
         ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
     const UTerEquipmentSetDefinition* Set = Effects ? Effects->SetDefinition.Get() : nullptr;
@@ -672,6 +756,7 @@ FTerInventoryModulePresentation UTerEquipmentViewModel::GetSelectedModulePresent
 
 void UTerEquipmentViewModel::NotifyModulePresentation()
 {
+    RefreshPowerPreview();
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetEquippedModulePresentation);
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetSelectedModulePresentation);
 }

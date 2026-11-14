@@ -23,6 +23,14 @@ UTerPauseMenuWidget::UTerPauseMenuWidget(const FObjectInitializer& ObjectInitial
 void UTerPauseMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (BackHint)
+	{
+		BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseMenu);
+	}
+	if (ConfirmHint)
+	{
+		ConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	}
 	InventoryButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenInventory);
 	SystemButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSystemMenu);
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
@@ -31,6 +39,14 @@ void UTerPauseMenuWidget::NativeConstruct()
 
 void UTerPauseMenuWidget::NativeDestruct()
 {
+	if (BackHint)
+	{
+		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::CloseMenu);
+	}
+	if (ConfirmHint)
+	{
+		ConfirmHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	}
 	if (SystemMenu)
 	{
 		if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()))
@@ -179,6 +195,19 @@ void UTerPauseMenuWidget::HandleSystemMenuClosed()
 	}
 	SystemMenu = nullptr;
 	SystemButton->SetUserFocus(GetOwningPlayer());
+}
+
+// --- 키 안내 클릭은 현재 선택된 메뉴 버튼의 동작을 실행한다.
+void UTerPauseMenuWidget::HandleKeyHintConfirm()
+{
+	if (!IsActivated() || SystemMenu)
+	{
+		return;
+	}
+	if (UButton* Button = Cast<UButton>(NativeGetDesiredFocusTarget()); Button && Button->GetIsEnabled())
+	{
+		Button->OnClicked.Broadcast();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

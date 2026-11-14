@@ -38,9 +38,12 @@ namespace TerEnemyNativeGameplayTags
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_MoveToAttackPositionRequested);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_MoveToAttackPositionFinished);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_MoveToAttackPositionFailed);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_TargetSpotted);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_TargetLost);
 	
 	// Sound
-	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_RifleWalker_Fire);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_AssaultRifleWalker_Fire);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SniperWalker_Fire);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_Walker_Footstep);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SwordWalker_WeakAttack);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SwordWalker_StrongAttack);
@@ -48,5 +51,6 @@ namespace TerEnemyNativeGameplayTags
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SpearWalker_StrongAttack);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SpearWalker_ChargeAttack);
 	
-	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_RifleWalkerAttack);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_AssaultRifleWalkerAttack);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_SniperWalkerAttack);
 }

@@ -310,6 +310,14 @@ void UTerSettingsWidget::NativeConstruct()
 	ResetHint->SetHint(ETerUIKeyHint::Reset); ResetHint->SetLabel(LOCTEXT("ResetCategoryHint", "카테고리 초기화"));
 	ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("ConfirmHint", "결정"));
 	BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("BackHint", "뒤로"));
+	ResetAllHint->SetClickTarget(ResetAllButton);
+	ResetHint->SetClickTarget(ResetButton);
+	ConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	BackHint->SetClickTarget(BackButton);
+	if (RebindCancelHint)
+	{
+		RebindCancelHint->OnClicked.AddUniqueDynamic(this, &ThisClass::CancelRebind);
+	}
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
 		if (UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer))
@@ -1372,6 +1380,40 @@ void UTerSettingsWidget::TickConfirmation()
 	if (--SecondsRemaining <= 0) { RevertDisplay(); return; }
 	StatusText->SetText(FText::Format(LOCTEXT("DisplayCountdown", "화면 변경을 유지할까요? {0}초 후 되돌립니다."), SecondsRemaining));
 }
+// --- 하단 결정 버튼은 화면 확인 또는 현재 포커스 항목의 선택을 실행한다.
+void UTerSettingsWidget::HandleKeyHintConfirm()
+{
+	if (!IsActivated() || bAwaitingRebind || ResetDialog)
+	{
+		return;
+	}
+	if (bAwaitingConfirmation)
+	{
+		ConfirmDisplay();
+		return;
+	}
+	if (!IsChoicePopupOpen() && FocusColumn == EFocusColumn::Categories)
+	{
+		FocusItems();
+		return;
+	}
+	UWidget* Target = IsChoicePopupOpen() ? FocusedWidget.Get() : NativeGetDesiredFocusTarget();
+	if (!Target || !Target->GetIsEnabled())
+	{
+		return;
+	}
+	if (UButton* Button = Cast<UButton>(Target))
+	{
+		Button->OnClicked.Broadcast();
+	}
+	else if (UCheckBox* Toggle = Cast<UCheckBox>(Target))
+	{
+		const bool bChecked = !Toggle->IsChecked();
+		Toggle->SetIsChecked(bChecked);
+		Toggle->OnCheckStateChanged.Broadcast(bChecked);
+	}
+}
+
 void UTerSettingsWidget::ConfirmDisplay()
 {
 	if (!bAwaitingConfirmation) { return; }
@@ -1403,6 +1445,11 @@ void UTerSettingsWidget::CloseSettings()
 }
 void UTerSettingsWidget::NativeDestruct()
 {
+	ConfirmHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	if (RebindCancelHint)
+	{
+		RebindCancelHint->OnClicked.RemoveDynamic(this, &ThisClass::CancelRebind);
+	}
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
 		if (UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer))

@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Misc/Optional.h"
+#include "Styling/SlateColor.h"
 #include "UI/Foundation/TerUIEffectTypes.h"
 #include "UI/Viewmodel/TerItemEntryViewModel.h"
 #include "TerInventoryModuleInfoWidget.generated.h"
@@ -22,7 +24,7 @@ public:
     // --- 장착/세트 상태 원문을 준비한다. 본문과 함께 갱신한 뒤 호출자가 복호화를 재생한다.
     bool SetModuleStatus(const FText& EquipmentStatus, const FText& SetBonusStatus,
         const FText& SetEffectHeading, const FText& SetEffects,
-        const TArray<FTerInventorySetEffectLine>& SetEffectLines);
+        const TArray<FTerInventorySetEffectLine>& SetEffectLines, bool bEquipped);
 
     // --- 현재 정보로 생성·복호화·완료 점멸을 다시 실행한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Info")
@@ -72,9 +74,13 @@ public:
         meta=(DisplayName="Set Heading Color"))
     FLinearColor ActiveSetEffectColor = FLinearColor(0.18f, 0.55f, 1.0f);
 
-    // --- 요구 수가 미충족인 세트 단계와 효과의 색상이다.
+    // --- 활성화되지 않은 세트 효과 설명의 색상이다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Colors")
     FLinearColor InactiveSetEffectColor = FLinearColor(0.55f, 0.55f, 0.55f);
+
+    // --- 미충족 세트 단계와 미장착 상태 문구의 색상이다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Colors")
+    FLinearColor UnmetStatusColor = FLinearColor(0.18f, 0.78f, 0.34f);
 
 protected:
     // --- 필요한 효과 행 생성은 WBP의 Dynamic Entry Box 그래프가 담당한다.
@@ -131,6 +137,8 @@ private:
     FText SetEffectsText;
     TArray<FTerInventorySetEffectLine> CachedSetEffectLines;
     bool bModuleStatusInitialized = false;
+    bool bEquipmentStatusEquipped = false;
+    TOptional<FSlateColor> DefaultEquipmentStatusColor;
 
     // --- 고정된 Designer 계층은 한 번만 읽고, 재생 중인 원문·색상은 시작 전에 복원한다.
     void CacheRevealWidgets();
