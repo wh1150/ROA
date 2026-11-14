@@ -25,7 +25,7 @@
 			"actionId": "None",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.PlayCinematic",
+			"actionTag": "Ter.Dialogue.Action.Event.Cinematic.PlayCinematic",
 			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
@@ -34,7 +34,7 @@
 				"Sequence": "/Game/Ter/ShinDain/LS_LevelTransition_Test.LS_LevelTransition_Test",
 				"OriginRole":
 				{
-					"key": "None"
+					"key": "CinematicOrigin"
 				},
 				"ReturnFadeDuration": 0.20000000298023224,
 				"LoadingTargets": "/Game/Ter/ShinDain/DA_ToCrunch.DA_ToCrunch"
@@ -47,7 +47,7 @@
 			"actionId": "None",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.TransitionArea",
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.TransitionArea",
 			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,

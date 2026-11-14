@@ -37,7 +37,7 @@ struct TERGAME_API FTerEventTrackObjectivePayload
 	FName ObjectiveKey;
 };
 
-/** v1 payload of Ter.Dialogue.Action.Event.ShowObjective: shows a session objective and completes immediately. */
+/** v1 payload of Ter.Dialogue.Action.Event.Objective.ShowObjective: shows a session objective and completes immediately. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEventShowObjectivePayload
 {
@@ -51,7 +51,7 @@ struct TERGAME_API FTerEventShowObjectivePayload
 	FString DisplayName;
 };
 
-/** v1 payload of Ter.Dialogue.Action.Event.CompleteObjective. Fails when the key is not shown in this session. */
+/** v1 payload of Ter.Dialogue.Action.Event.Objective.CompleteObjective. Fails when the key is not shown in this session. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEventCompleteObjectivePayload
 {

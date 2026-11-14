@@ -25,7 +25,7 @@
 			"actionId": "MovePlayer",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.MovePlayer",
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.MovePlayer",
 			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
@@ -33,7 +33,7 @@
 			{
 				"TargetRole":
 				{
-					"key": "None"
+					"key": "Destination"
 				}
 			},
 			"next": "Node.End"

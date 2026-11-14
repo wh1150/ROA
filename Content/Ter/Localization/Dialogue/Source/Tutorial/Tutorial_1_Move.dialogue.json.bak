@@ -1,5 +1,6 @@
 {
 	"schemaVersion": 11,
+	"executionMode": "Dialogue",
 	"dialogueId": "Tutorial.Tutorial_1_Move",
 	"entryNodeId": "Node.Entry",
 	"presentation":
