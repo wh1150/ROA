@@ -125,6 +125,9 @@ public:
     FText GetDisplayedPowerText() const;
 
     UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Power")
+    FText GetMaxPowerText() const;
+
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Power")
     FSlateColor GetPowerTextColor() const;
 
     UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Power")

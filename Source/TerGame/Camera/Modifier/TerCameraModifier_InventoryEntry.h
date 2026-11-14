@@ -23,7 +23,16 @@ public:
     void ReleaseBodyMask();
     virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
+protected:
+    virtual void BeginDestroy() override;
+
 private:
+    void MaskActor(AActor* Actor);
+    void HandleActorSpawned(AActor* Actor);
+    void UnbindActorSpawned();
+    TWeakObjectPtr<APawn> MaskPawn;
+    FDelegateHandle ActorSpawnedHandle;
+
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> EntryMaterial;
 

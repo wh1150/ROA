@@ -66,23 +66,37 @@ namespace TerEquipmentViewModelPrivate
         return FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Label, Row.Value);
     }
 
+    bool AreEffectDescriptionsEqual(const TArray<FText>& A, const TArray<FText>& B)
+    {
+        if (A.Num() != B.Num())
+        {
+            return false;
+        }
+        for (int32 Index = 0; Index < A.Num(); ++Index)
+        {
+            if (!A[Index].EqualTo(B[Index]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool AreEquipmentStagesEqual(const FTerEquipmentSetStageSummary& A, const FTerEquipmentSetStageSummary& B)
+    {
+        return A.RequiredCount == B.RequiredCount && A.bEligible == B.bEligible
+            && A.bActive == B.bActive && AreEffectDescriptionsEqual(A.EffectDescriptions, B.EffectDescriptions);
+    }
+
+    bool AreEquipmentSetSummariesEqual(const FTerEquipmentSetSummary& A, const FTerEquipmentSetSummary& B)
+    {
+        return A.SetTag == B.SetTag && A.DisplayName.EqualTo(B.DisplayName)
+            && A.EquippedCount == B.EquippedCount && Algo::Compare(A.Stages, B.Stages, AreEquipmentStagesEqual);
+    }
+
     bool AreEquipmentSetsEqual(const TArray<FTerEquipmentSetSummary>& A, const TArray<FTerEquipmentSetSummary>& B)
     {
-        return Algo::Compare(A, B, [](const FTerEquipmentSetSummary& Left, const FTerEquipmentSetSummary& Right)
-        {
-            return Left.SetTag == Right.SetTag && Left.DisplayName.EqualTo(Right.DisplayName) &&
-                Left.EquippedCount == Right.EquippedCount &&
-                Algo::Compare(Left.Stages, Right.Stages,
-                    [](const FTerEquipmentSetStageSummary& L, const FTerEquipmentSetStageSummary& R)
-                    {
-                        return L.RequiredCount == R.RequiredCount && L.bEligible == R.bEligible &&
-                            L.bActive == R.bActive && Algo::Compare(L.EffectDescriptions, R.EffectDescriptions,
-                                [](const FText& X, const FText& Y)
-                                {
-                                    return X.EqualTo(Y);
-                                });
-                    });
-        });
+        return Algo::Compare(A, B, AreEquipmentSetSummariesEqual);
     }
 }
 
@@ -423,7 +437,10 @@ void UTerEquipmentViewModel::RefreshPower()
     UE_MVVM_SET_PROPERTY_VALUE(UsedPower, Equipment ? Equipment->GetUsedPower() : 0.0f);
     const float NewMaxPower = ASC && ASC->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute())
         ? ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute()) : 0.0f;
-    UE_MVVM_SET_PROPERTY_VALUE(MaxPower, NewMaxPower);
+    if (UE_MVVM_SET_PROPERTY_VALUE(MaxPower, NewMaxPower))
+    {
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetMaxPowerText);
+    }
     RefreshPowerPreview();
 }
 
@@ -471,6 +488,11 @@ void UTerEquipmentViewModel::SetDisplayedPower(float Value)
 FText UTerEquipmentViewModel::GetDisplayedPowerText() const
 {
     return FText::AsNumber(FMath::RoundToInt(DisplayedPower));
+}
+
+FText UTerEquipmentViewModel::GetMaxPowerText() const
+{
+    return FText::AsNumber(FMath::RoundToInt(MaxPower));
 }
 
 FLinearColor UTerEquipmentViewModel::GetPowerColor(float Value) const

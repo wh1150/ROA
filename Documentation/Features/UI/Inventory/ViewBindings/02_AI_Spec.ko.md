@@ -1,3 +1,9 @@
+## 2026-11-14 · 분리 전력 위젯 연결
+
+기준: develop / a15a9fbf3 + 미커밋 변경.
+
+승인 범위: 사용자 분리 전력 WBP 및 인벤 부모의 C++/View Binding/BP 연결 복구. 새 TerElectronicGaugeWidget은 WBP 내부 PowerUsageBar를 BindWidget으로 보유하며 Manual 장비 VM을 MVVMView에 주입/해제한다. NativeConstruct 이전 주입도 캐시하여 재적용한다. 부모의 기존 FieldNotify 구독·전력 보간은 유지하고 직접 위젯 이름 검색을 제거한다. 모델 해제 시 보간 상태를 초기화하여 재오픈 동일 사용량에도 갱신한다. VM GetMaxPowerText를 추가하여 이전 부모 BP의 FloatToText 변환 그래프에 의존하지 않는다. 레이아웃/머티리얼/게임플레이 장착 규칙은 변경하지 않는다. 새 Tick/동기 로딩/에셋 경로 하드코딩은 없다. 백업: Saved/Backups/ElectronicGaugeSplit-20261114.
+
 ## 2026-11-13 · KeyHint 설명 문구 숨김 수정
 
 기준: develop / d1ec829fa + 미커밋 변경.

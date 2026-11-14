@@ -1,14 +1,11 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 #include "Animation/WidgetAnimation.h"
 #include "Components/ListView.h"
-#include "Components/Image.h"
-#include "Components/PanelWidget.h"
-#include "Curves/CurveFloat.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/TerItemInstance.h"
 #include "UI/FrontEnd/TerInventoryItemEntryWidget.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
-#include "UI/FrontEnd/TerStepSlider.h"
+#include "UI/FrontEnd/TerElectronicGaugeWidget.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 #include "UI/Viewmodel/TerItemEntryViewModel.h"
 
@@ -26,9 +23,17 @@ void UTerInventoryPlayerWidget::SetEquipmentViewModel(UTerEquipmentViewModel* Ne
         EquipmentViewModel->RemoveAllFieldValueChangedDelegates(this);
     }
     EquipmentViewModel = NewViewModel;
+    if (WBP_ElectronicGauge)
+    {
+        WBP_ElectronicGauge->SetEquipmentViewModel(NewViewModel);
+    }
     if (!EquipmentViewModel)
     {
         PowerFillCurrent = 0.0f;
+        PowerFillStart = 0.0f;
+        PowerFillTarget = 0.0f;
+        PowerFillElapsed = 0.0f;
+        PowerPreviewColor = FLinearColor::White;
         bPowerFillMoving = false;
     }
     if (EquipmentViewModel)
@@ -56,87 +61,6 @@ void UTerInventoryPlayerWidget::SetEquipmentViewModel(UTerEquipmentViewModel* Ne
         else if (bSocketListOpenRequested && ModuleSocketList)
         {
             ModuleSocketList->SetListItems(BuildModuleSocketItems(CurrentModulePhase));
-        }
-    }
-}
-
-void UTerInventoryPlayerWidget::HandleEquipmentPowerChanged(UObject*, UE::FieldNotification::FFieldId)
-{
-    RefreshEquipmentPowerGauge();
-}
-
-void UTerInventoryPlayerWidget::RefreshEquipmentPowerGauge()
-{
-    static const FName GaugeName(TEXT("PowerUsageBar"));
-    if (UTerStepSlider* Gauge = Cast<UTerStepSlider>(GetWidgetFromName(GaugeName)))
-    {
-        const float MaxPower = EquipmentViewModel ? EquipmentViewModel->MaxPower : 0.0f;
-        const float UsedPower = EquipmentViewModel ? EquipmentViewModel->UsedPower : 0.0f;
-        const bool bPreview = EquipmentViewModel && EquipmentViewModel->bHasPowerPreview
-            && (!FMath::IsNearlyEqual(EquipmentViewModel->PreviewPower, UsedPower)
-                || !FMath::IsNearlyEqual(PowerFillCurrent, EquipmentViewModel->PreviewPower));
-        const float TargetPower = bPreview ? EquipmentViewModel->PreviewPower : UsedPower;
-        Gauge->NumSteps = FMath::CeilToInt(FMath::Clamp(MaxPower / FMath::Max(PowerPerSegment, 0.01f), 1.0f, 100.0f));
-        const float Ratio = MaxPower > 0.0f ? FMath::Clamp(UsedPower / MaxPower, 0.0f, 1.0f) : 0.0f;
-        if (TargetPower != PowerFillTarget || !EquipmentViewModel)
-        {
-            PowerFillStart = PowerFillCurrent;
-            PowerFillTarget = TargetPower;
-            PowerFillElapsed = 0.0f;
-            bPowerFillMoving = PowerFillDuration > 0.0f && !FMath::IsNearlyEqual(PowerFillCurrent, TargetPower);
-            if (!bPowerFillMoving)
-            {
-                PowerFillCurrent = TargetPower;
-            }
-        }
-        Gauge->SetStep(Gauge->ValueToStep(FMath::Lerp(Gauge->MinValue, Gauge->MaxValue, Ratio)));
-        Gauge->SetDisplayPercent(MaxPower > 0.0f ? (bPreview ? Ratio : PowerFillCurrent / MaxPower) : 0.0f);
-        if (EquipmentViewModel)
-        {
-            EquipmentViewModel->SetDisplayedPower(PowerFillCurrent);
-            // --- 동일 전력으로 돌아오는 동안에는 이전 프리뷰 색상을 유지한다.
-            if (!FMath::IsNearlyEqual(TargetPower, UsedPower))
-            {
-                PowerPreviewColor = TargetPower > UsedPower
-                    ? EquipmentViewModel->PowerIncreaseColor : EquipmentViewModel->PowerDecreaseColor;
-            }
-            Gauge->SetGaugePreview(bPreview && MaxPower > 0.0f ? PowerFillCurrent / MaxPower : -1.0f,
-                EquipmentViewModel->GetPowerFillColor(), PowerPreviewColor,
-                TargetPower > MaxPower);
-        }
-        else
-        {
-            Gauge->SetGaugePreview(-1.0f, FLinearColor::White, FLinearColor::White, false);
-        }
-    }
-}
-
-void UTerInventoryPlayerWidget::UpdateEquipmentPowerGauge(float DeltaTime)
-{
-    if (!bPowerFillMoving)
-    {
-        return;
-    }
-    PowerFillElapsed += FMath::Max(0.0f, DeltaTime);
-    const float Progress = PowerFillDuration > 0.0f ? FMath::Min(PowerFillElapsed / PowerFillDuration, 1.0f) : 1.0f;
-    const float Alpha = Progress >= 1.0f ? 1.0f : (PowerFillCurve
-        ? PowerFillCurve->GetFloatValue(Progress) : FMath::InterpEaseInOut(0.0f, 1.0f, Progress, 2.0f));
-    PowerFillCurrent = FMath::Max(FMath::Lerp(PowerFillStart, PowerFillTarget, Alpha), 0.0f);
-    bPowerFillMoving = Progress < 1.0f;
-    if (UTerStepSlider* Gauge = Cast<UTerStepSlider>(GetWidgetFromName(TEXT("PowerUsageBar"))))
-    {
-        const float MaxPower = EquipmentViewModel ? EquipmentViewModel->MaxPower : 0.0f;
-        const bool bPreview = EquipmentViewModel && EquipmentViewModel->bHasPowerPreview
-            && (!FMath::IsNearlyEqual(EquipmentViewModel->PreviewPower, EquipmentViewModel->UsedPower)
-                || !FMath::IsNearlyEqual(PowerFillCurrent, EquipmentViewModel->PreviewPower));
-        Gauge->SetDisplayPercent(MaxPower > 0.0f
-            ? (bPreview ? EquipmentViewModel->UsedPower : PowerFillCurrent) / MaxPower : 0.0f);
-        if (EquipmentViewModel)
-        {
-            EquipmentViewModel->SetDisplayedPower(PowerFillCurrent);
-            Gauge->SetGaugePreview(bPreview && MaxPower > 0.0f ? PowerFillCurrent / MaxPower : -1.0f,
-                EquipmentViewModel->GetPowerFillColor(), PowerPreviewColor,
-                PowerFillTarget > MaxPower);
         }
     }
 }
@@ -330,219 +254,6 @@ void UTerInventoryPlayerWidget::HandleInventoryItemClicked(UObject* Item)
     {
         EquipmentViewModel->SelectInventoryItem(Candidate->ItemInstance);
     }
-}
-
-// --- 목록을 가린 상태에서 새 모듈의 선택과 행 생성이 끝날 때까지 기다린다.
-void UTerInventoryPlayerWidget::RequestInventoryItemsEntrance()
-{
-    if (!InventoryList || PendingInventoryListOpacity.IsSet())
-    {
-        return;
-    }
-    PendingInventoryListOpacity = InventoryList->GetRenderOpacity();
-    InventoryList->SetRenderOpacity(0.0f);
-}
-
-void UTerInventoryPlayerWidget::UpdateInventoryItemsEntrance()
-{
-    if (!InventoryList || InventoryList->IsRefreshPending()
-        || PendingDockPhase != ETerInventoryModulePhase::None
-        || (ModuleDockStage != EModuleDockStage::Overview && ModuleDockStage != EModuleDockStage::Focused))
-    {
-        return;
-    }
-    if (ModuleDockStage == EModuleDockStage::Focused && ShouldShowModuleSockets() && ModuleSocketList
-        && (!bSocketListOpenRequested
-            || (SelectedModuleSocketIndex == INDEX_NONE && ModuleSocketList->GetNumItems() > 0)))
-    {
-        return;
-    }
-    const TArray<UUserWidget*>& DisplayedEntries = InventoryList->GetDisplayedEntryWidgets();
-    if (DisplayedEntries.IsEmpty() && InventoryList->GetNumItems() > 0)
-    {
-        return;
-    }
-
-    TArray<TPair<int32, UTerInventoryItemEntryWidget*>, TInlineAllocator<16>> OrderedEntries;
-    for (UUserWidget* Widget : DisplayedEntries)
-    {
-        if (UTerInventoryItemEntryWidget* Entry = Cast<UTerInventoryItemEntryWidget>(Widget))
-        {
-            const int32 ItemIndex = InventoryList->GetIndexForItem(Entry->GetListItem());
-            if (ItemIndex != INDEX_NONE)
-            {
-                OrderedEntries.Emplace(ItemIndex, Entry);
-            }
-        }
-    }
-    OrderedEntries.Sort();
-    for (int32 Index = 0; Index < OrderedEntries.Num(); ++Index)
-    {
-        OrderedEntries[Index].Value->PlayStaggeredItemEntrance(Index);
-    }
-    RestoreInventoryListOpacity();
-}
-
-void UTerInventoryPlayerWidget::RestoreInventoryListOpacity()
-{
-    if (InventoryList && PendingInventoryListOpacity.IsSet())
-    {
-        InventoryList->SetRenderOpacity(PendingInventoryListOpacity.GetValue());
-    }
-    PendingInventoryListOpacity.Reset();
-}
-
-void UTerInventoryPlayerWidget::ClearInventorySelection()
-{
-    // --- 모듈 화면을 떠날 때 목록의 선택 표시와 정보 데이터도 함께 해제한다.
-    if (InventoryList)
-    {
-        InventoryList->ClearSelection();
-    }
-    HandleInventoryBarSelectionChanged(nullptr);
-    if (EquipmentViewModel && EquipmentViewModel->SelectedInventoryItem)
-    {
-        EquipmentViewModel->SelectInventoryItem(nullptr);
-    }
-}
-
-// --- 목록 위의 선택 바 하나를 현재 선택 행에 맞춘다.
-void UTerInventoryPlayerWidget::HandleInventoryBarSelectionChanged(UObject* Item)
-{
-    if (InventorySelectionBarItem.Get() == Item)
-    {
-        return;
-    }
-
-    const TOptional<FVector2D> PreviousPosition = InventorySelectionBarPosition;
-    if (!Item && PreviousPosition.IsSet() && WGA_SelectionBar_Disappear)
-    {
-        InventorySelectionBarItem.Reset();
-        InventorySelectionBarBlinkElapsed = 0.0f;
-        bInventorySelectionBarAppearing = false;
-        bInventorySelectionBarDisappearing = true;
-        return;
-    }
-    ResetInventorySelectionBar();
-    InventorySelectionBarItem = Item;
-    if (Item)
-    {
-        InventorySelectionBarStart = PreviousPosition;
-        InventorySelectionBarPosition = PreviousPosition;
-        bInventorySelectionBarAppearing = !PreviousPosition.IsSet() && WGA_SelectionBar_Appear;
-    }
-}
-
-void UTerInventoryPlayerWidget::HandleInventoryBarEntryReleased(UUserWidget& Entry)
-{
-    if (InventorySelectionBarEntry.Get() == &Entry && !bInventorySelectionBarDisappearing)
-    {
-        UObject* SelectedItem = InventorySelectionBarItem.Get();
-        ResetInventorySelectionBar();
-        InventorySelectionBarItem = SelectedItem;
-    }
-}
-
-void UTerInventoryPlayerWidget::UpdateInventorySelectionBar(float DeltaTime)
-{
-    if (!InventorySelectionIndicator || !InventoryList)
-    {
-        return;
-    }
-    if (bInventorySelectionBarDisappearing)
-    {
-        InventorySelectionBarBlinkElapsed += DeltaTime;
-        if (!WGA_SelectionBar_Disappear || InventorySelectionBarBlinkElapsed
-            >= WGA_SelectionBar_Disappear->GetEndTime() - WGA_SelectionBar_Disappear->GetStartTime())
-        {
-            ResetInventorySelectionBar();
-        }
-        else
-        {
-            InventorySelectionIndicator->SetRenderOpacity(InventoryList->GetRenderOpacity() * GetInventorySelectionBlinkOpacity());
-        }
-        return;
-    }
-    if (!InventorySelectionBarItem.IsValid())
-    {
-        return;
-    }
-
-    UTerInventoryItemEntryWidget* Entry = InventoryList->GetEntryWidgetFromItem<UTerInventoryItemEntryWidget>(
-        InventorySelectionBarItem.Get());
-    const UWidget* Anchor = Entry ? Entry->GetSelectionAnchor() : nullptr;
-    const UPanelWidget* Overlay = InventorySelectionIndicator->GetParent();
-    if (!Anchor || !Overlay || Anchor->GetCachedGeometry().GetLocalSize().IsNearlyZero()
-        || Overlay->GetCachedGeometry().GetLocalSize().IsNearlyZero())
-    {
-        InventorySelectionIndicator->SetVisibility(ESlateVisibility::Hidden);
-        return;
-    }
-
-    InventorySelectionBarEntry = Entry;
-    const FGeometry& OverlayGeometry = Overlay->GetCachedGeometry();
-    const FGeometry& AnchorGeometry = Anchor->GetCachedGeometry();
-    const FVector2D AnchorSize = AnchorGeometry.GetLocalSize();
-    const FVector2D Top = OverlayGeometry.AbsoluteToLocal(AnchorGeometry.LocalToAbsolute(FVector2D::ZeroVector));
-    const FVector2D Bottom = OverlayGeometry.AbsoluteToLocal(AnchorGeometry.LocalToAbsolute(AnchorSize));
-    if (Bottom.Y <= 0.0 || Top.Y >= OverlayGeometry.GetLocalSize().Y)
-    {
-        InventorySelectionIndicator->SetVisibility(ESlateVisibility::Hidden);
-        return;
-    }
-
-    // --- 프레임의 세로 중심을 바의 중심에 맞춘다. 목록 왼쪽 여백은 유지한다.
-    const FVector2D AnchorCenter = OverlayGeometry.AbsoluteToLocal(
-        AnchorGeometry.LocalToAbsolute(FVector2D(0.0, AnchorSize.Y * 0.5)));
-    const FVector2D Target(0.0, AnchorCenter.Y - InventorySelectionIndicator->GetDesiredSize().Y * 0.5);
-    const bool bWasVisible = InventorySelectionIndicator->IsVisible();
-    FVector2D Position = Target;
-    if (InventorySelectionBarStart.IsSet() && InventorySelectionBarElapsed < InventorySelectionMoveDuration)
-    {
-        const float Progress = InventorySelectionBarElapsed / InventorySelectionMoveDuration;
-        const UCurveFloat* MoveCurve = InventorySelectionMoveCurve ? InventorySelectionMoveCurve.Get() : SocketSelectionMoveCurve.Get();
-        const float Alpha = Progress <= 0.0f ? 0.0f : (MoveCurve
-            ? MoveCurve->GetFloatValue(Progress) : FMath::InterpEaseOut(0.0f, 1.0f, Progress, 3.0f));
-        Position = FMath::Lerp(InventorySelectionBarStart.GetValue(), Target, Alpha);
-        InventorySelectionBarElapsed = FMath::Min(InventorySelectionBarElapsed + DeltaTime, InventorySelectionMoveDuration);
-    }
-    if (bWasVisible && bInventorySelectionBarAppearing && WGA_SelectionBar_Appear)
-    {
-        InventorySelectionBarBlinkElapsed += DeltaTime;
-        bInventorySelectionBarAppearing = InventorySelectionBarBlinkElapsed
-            < WGA_SelectionBar_Appear->GetEndTime() - WGA_SelectionBar_Appear->GetStartTime();
-    }
-
-    InventorySelectionBarPosition = Position;
-    if (InventorySelectionIndicator->GetRenderTransform().Translation != Position)
-    {
-        InventorySelectionIndicator->SetRenderTranslation(Position);
-    }
-    const float Opacity = InventoryList->GetRenderOpacity() * Entry->GetRenderOpacity() * GetInventorySelectionBlinkOpacity();
-    if (InventorySelectionIndicator->GetRenderOpacity() != Opacity)
-    {
-        InventorySelectionIndicator->SetRenderOpacity(Opacity);
-    }
-    if (!bWasVisible)
-    {
-        InventorySelectionIndicator->SetVisibility(ESlateVisibility::HitTestInvisible);
-    }
-}
-
-void UTerInventoryPlayerWidget::ResetInventorySelectionBar()
-{
-    if (InventorySelectionIndicator)
-    {
-        InventorySelectionIndicator->SetVisibility(ESlateVisibility::Hidden);
-    }
-    InventorySelectionBarEntry.Reset();
-    InventorySelectionBarItem.Reset();
-    InventorySelectionBarPosition.Reset();
-    InventorySelectionBarStart.Reset();
-    InventorySelectionBarElapsed = 0.0f;
-    InventorySelectionBarBlinkElapsed = 0.0f;
-    bInventorySelectionBarAppearing = false;
-    bInventorySelectionBarDisappearing = false;
 }
 
 void UTerInventoryPlayerWidget::ResetSocketSelection()
