@@ -1,3 +1,9 @@
+## 2026-11-14 · 분리 전력 위젯 연결
+
+기준: develop / a15a9fbf3 + 미커밋 변경.
+
+확인: 자식 전력 WBP에 복사 원본 TerItemEntryViewModel/아이템 스타일 이벤트가 남아 있고, 부모에 제거된 Power 텍스트 바인딩 5개가 남아 있었다. C++ 전용 위젯과 중첩 참조/동일 장비 VM 전달을 구현했고 TerGameEditor 빌드 성공. WBP 재부모화·노드·바인딩 반영과 PIE 검증 진행 중.
+
 ## 2026-11-13 · KeyHint 설명 문구 숨김 수정
 
 기준: develop / d1ec829fa + 미커밋 변경.

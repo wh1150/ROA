@@ -23,6 +23,7 @@ class UTerEquipmentViewModel;
 class UTerInventorySocketWidget;
 class UTerItemEntryViewModel;
 class UTerKeyHintWidget;
+class UTerElectronicGaugeWidget;
 
 struct FTerInventoryOutlineMeshState
 {
@@ -388,6 +389,10 @@ protected:
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTerKeyHintWidget> InventoryBackHint;
 
+    // --- 사용자 분리 위젯. 내부 텍스트는 장비 ViewModel의 View Binding으로 갱신한다.
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UTerElectronicGaugeWidget> WBP_ElectronicGauge;
+
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTerKeyHintWidget> InventoryPreviousModuleHint;
 
@@ -456,6 +461,8 @@ private:
     void HandleEquipmentPowerChanged(UObject* Source, UE::FieldNotification::FFieldId Field);
     void RefreshEquipmentPowerGauge();
     void UpdateEquipmentPowerGauge(float DeltaTime);
+    bool HasEquipmentPowerPreview() const;
+    void ApplyEquipmentPowerDisplay(bool bPreview);
     void RefreshModuleSocketList();
     void SelectInitialModuleSocket();
     void PrepareModuleSocketLayout();

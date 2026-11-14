@@ -1,3 +1,9 @@
+## 2026-11-14 · 분리 전력 위젯 연결
+
+기준: develop / a15a9fbf3 + 미커밋 변경.
+
+분리한 /Game/Ter/UI/FrontEnd/Inventory/WBP_ElectronicGauge를 전력 전용 UTerElectronicGaugeWidget에 연결한다. 인벤토리는 WBP_ElectronicGauge 참조로 내부 PowerUsageBar에 접근하고 같은 TerEquipmentViewModel을 수동 주입한다. 전력 텍스트와 색상은 자식 WBP의 단방향 View Binding으로 표시한다. 기존 인벤토리 PowerPerSegment/PowerFillDuration/PowerFillCurve 설정은 유지한다. 사용자는 기존처럼 인벤토리를 열고 소켓/아이템을 선택하면 된다. 필수 추가 수동 설정은 도구 적용 후 없다. 테스트: 첫 진입의 실제 전력, 아이템 선택 프리뷰, 동일 전력 복귀, 해제/재장착, 닫고 다시 열기를 확인한다.
+
 ## 2026-11-13 · KeyHint 설명 문구 숨김 수정
 
 기준: develop / d1ec829fa + 미커밋 변경.
