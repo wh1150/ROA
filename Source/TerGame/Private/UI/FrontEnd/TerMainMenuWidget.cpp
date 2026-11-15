@@ -22,6 +22,7 @@
 #include "Components/Overlay.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -127,7 +128,23 @@ void UTerSettingsChoiceButton::CommitSelection(const int32 Index)
 
 void UTerSettingsChoiceButton::RefreshValueText()
 {
-	if (UTextBlock* Value = Cast<UTextBlock>(GetContent())) { Value->SetText(FText::FromString(GetSelectedOption())); }
+	// The value text may sit anywhere inside the button (wrapped in size boxes, overlays...): prefer the one named
+	// ChoiceText, otherwise the first text block found.
+	UTextBlock* Value = nullptr;
+	TFunction<void(UWidget*)> Find = [&Value, &Find](UWidget* Widget)
+	{
+		if (!Widget || (Value && Value->GetFName() == TEXT("ChoiceText"))) { return; }
+		if (UTextBlock* Text = Cast<UTextBlock>(Widget))
+		{
+			if (!Value || Text->GetFName() == TEXT("ChoiceText")) { Value = Text; }
+		}
+		else if (const UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+		{
+			for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index) { Find(Panel->GetChildAt(Index)); }
+		}
+	};
+	Find(GetContent());
+	if (Value) { Value->SetText(FText::FromString(GetSelectedOption())); }
 }
 
 UTerSettingsPopupOption::UTerSettingsPopupOption(const FObjectInitializer& ObjectInitializer)
