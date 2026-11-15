@@ -5,6 +5,8 @@
 #include "World/Objective/TerObjectiveSignal.h"
 #include "TerObjectiveTypes.generated.h"
 
+class USceneComponent;
+
 UENUM(BlueprintType)
 enum class ETerObjectiveLayer : uint8
 {
@@ -45,6 +47,32 @@ struct TERGAME_API FTerObjectiveSubDefinition
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Objective")
 	bool bShowMarker = false;
+
+	/** Shared by target-based conditions and the optional world marker. Multiple actors may share an ID. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Objective")
+	FName TargetId;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerObjectiveMarker
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	FGuid RequestId;
+
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	FName SubObjectiveKey;
+
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	FName TargetId;
+
+	/** Weak reference lets the UI follow moving targets without retaining streamed level actors. */
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	TWeakObjectPtr<USceneComponent> Target;
+
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	FVector WorldLocation = FVector::ZeroVector;
 };
 
 /** RowName is the stable ObjectiveId used by Actions and saves. */

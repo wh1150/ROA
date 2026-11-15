@@ -66,6 +66,9 @@ struct TERGAME_API FTerObjectiveChangedMessage
 	TArray<FTerObjectiveSubSnapshot> SubObjectives;
 
 	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	TArray<FTerObjectiveMarker> Markers;
+
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
 	bool bVisible = true;
 
 	/** Fade belongs to this group, never to the entire player's HUD. */

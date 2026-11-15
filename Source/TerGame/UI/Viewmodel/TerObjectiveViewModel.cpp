@@ -25,7 +25,9 @@ void UTerObjectiveViewModel::StopListening()
 	ChangedListener.Unregister();
 	Player.Reset();
 	Objectives.Reset();
+	Markers.Reset();
 	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Objectives);
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Markers);
 }
 
 void UTerObjectiveViewModel::BeginDestroy()
@@ -34,6 +36,7 @@ void UTerObjectiveViewModel::BeginDestroy()
 	ChangedListener.Unregister();
 	Player.Reset();
 	Objectives.Reset();
+	Markers.Reset();
 	Super::BeginDestroy();
 }
 
@@ -65,5 +68,11 @@ void UTerObjectiveViewModel::HandleChanged(FGameplayTag Channel, const FTerObjec
 	{
 		Objectives[Index] = Message;
 	}
+	Markers.Reset();
+	for (const FTerObjectiveChangedMessage& Objective : Objectives)
+	{
+		Markers.Append(Objective.Markers);
+	}
 	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Objectives);
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Markers);
 }

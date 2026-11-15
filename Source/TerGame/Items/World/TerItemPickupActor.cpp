@@ -13,6 +13,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
 #include "TerLogChannels.h"
+#include "World/Objective/TerObjectiveTargetComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemPickupActor)
 
@@ -121,8 +122,13 @@ void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
 
 void ATerItemPickupActor::NotifyCollected(ATerCharacter* Interactor)
 {
-	if (!HasAuthority() || !bPickupAvailable) return;
+	if (!HasAuthority() || !bPickupAvailable)
+	{
+		return;
+	}
+	const TArray<FName> TargetIds = UTerObjectiveTargetComponent::GetTargetIds(this);
 	SetPickupAvailable(false);
+	UTerObjectiveTargetComponent::NotifyInteractionCompleted(Interactor, TargetIds);
 	OnCollected(Interactor);
 }
 

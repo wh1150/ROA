@@ -78,6 +78,8 @@ private:
 	void UpdateState(FTerTrackedObjective& Entry);
 	void RemoveEntry(FGuid InstanceId);
 	void Publish(FTerObjectiveChangedMessage Snapshot);
+	void PopulateMarkers(FTerObjectiveChangedMessage& Snapshot) const;
+	void HandleTargetsChanged();
 	void HandleSnapshotRequest(FGameplayTag Channel, const FTerObjectiveRequestMessage& Request);
 	void HandleReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 	void HandleDeath(FGameplayTag Tag, int32 Count);
@@ -109,6 +111,7 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> DeathASC;
 	FDelegateHandle DeathHandle;
 	FDelegateHandle SectionsAppliedHandle;
+	FDelegateHandle TargetsChangedHandle;
 	FGameplayMessageListenerHandle SnapshotListener;
 	FGameplayMessageListenerHandle ResetListener;
 	bool bHasPreparedData = false;

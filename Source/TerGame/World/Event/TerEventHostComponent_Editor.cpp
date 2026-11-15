@@ -51,7 +51,7 @@ namespace TerEventHostComponent_EditorPrivate
 		bool bConditionWait = false;
 	};
 
-	/** Resident compiled data only; validation must never introduce a blocking asset load. */
+	/** Compiled Scripts must be resident; only editor validation loads the Objective DT. */
 	void GatherScriptRoles(
 		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
 		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr,
@@ -60,6 +60,8 @@ namespace TerEventHostComponent_EditorPrivate
 	{
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
+		const UDataTable* ObjectiveTable = nullptr;
+		bool bValidatedObjectiveTable = false;
 		Pending.Add(Root);
 		while (!Pending.IsEmpty())
 		{
@@ -100,16 +102,25 @@ namespace TerEventHostComponent_EditorPrivate
 					}
 					if (Validation && bObjectiveAction)
 					{
+						if (!bValidatedObjectiveTable)
+						{
+							bValidatedObjectiveTable = true;
+							ObjectiveTable = GetDefault<UTerObjectiveSettings>()->ObjectiveTable.LoadSynchronous();
+							if (!ObjectiveTable)
+							{
+								Validation->AddWarning(FText::FromString(TEXT("Configure a loadable Objective DT to validate ObjectiveId.")));
+							}
+						}
+
 						const FTerEventObjectiveSubPayload* Sub = Node.ActionPayload.GetPtr<FTerEventObjectiveSubPayload>();
 						const FTerEventObjectivePayload* Objective = Sub ? static_cast<const FTerEventObjectivePayload*>(Sub)
 							: Node.ActionPayload.GetPtr<FTerEventObjectivePayload>();
-						const UDataTable* Table = GetDefault<UTerObjectiveSettings>()->ObjectiveTable.Get();
-						const bool bKnownId = Objective && Table && Table->GetRowStruct() == FTerObjectiveRow::StaticStruct()
-							&& Table->FindRow<FTerObjectiveRow>(Objective->ObjectiveId, TEXT("Objective validation"), false);
-						if (!bKnownId)
+						const bool bKnownId = Objective && ObjectiveTable && ObjectiveTable->GetRowStruct() == FTerObjectiveRow::StaticStruct()
+							&& ObjectiveTable->FindRow<FTerObjectiveRow>(Objective->ObjectiveId, TEXT("Objective validation"), false);
+						if (ObjectiveTable && !bKnownId)
 						{
 							Validation->AddWarning(FText::FromString(FString::Printf(
-								TEXT("Script '%s' node '%s': ObjectiveId '%s' cannot be found. Configure/open the Objective DT and check the row name."),
+								TEXT("Script '%s' node '%s': ObjectiveId '%s' cannot be found. Check the Objective DT row name."),
 								*Path.ToString(), *Node.NodeId.ToString(), Objective ? *Objective->ObjectiveId.ToString() : TEXT("None"))));
 						}
 						if ((Node.ActionTag == TerEventTags::Action_WaitObjectiveSatisfied || Node.ActionTag == TerEventTags::Action_FinishObjective)

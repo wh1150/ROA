@@ -14,6 +14,8 @@
 #include "Save/TerSaveSectionSerialization.h"
 #include "TerLogChannels.h"
 #include "World/Objective/TerObjectiveSettings.h"
+#include "World/Objective/TerObjectiveTargetComponent.h"
+#include "World/Objective/TerObjectiveTargetRegistry.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
 
@@ -51,10 +53,17 @@ void UTerObjectiveTrackerComponent::BeginPlay()
 	UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
 	SnapshotListener = Messages.RegisterListener(TerPlayerTags::UI_Objective_Request, this, &ThisClass::HandleSnapshotRequest);
 	ResetListener = Messages.RegisterListener(TerWorldResetTags::Message_Reset, this, &ThisClass::HandleReset);
+	TargetsChangedHandle = GetWorld()->GetSubsystem<UTerObjectiveTargetRegistry>()->OnTargetsChanged.AddUObject(
+		this, &ThisClass::HandleTargetsChanged);
 
-	UTerSaveGameSubsystem* Save = GetWorld()->GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
-	Save->RegisterSaveSectionParticipant(this);
-	SectionsAppliedHandle = Save->OnSaveSectionsApplied.AddUObject(this, &ThisClass::HandleSectionsApplied);
+	if (UGameInstance* Instance = GetWorld()->GetGameInstance())
+	{
+		if (UTerSaveGameSubsystem* Save = Instance->GetSubsystem<UTerSaveGameSubsystem>())
+		{
+			Save->RegisterSaveSectionParticipant(this);
+			SectionsAppliedHandle = Save->OnSaveSectionsApplied.AddUObject(this, &ThisClass::HandleSectionsApplied);
+		}
+	}
 
 	const TSoftObjectPtr<UDataTable>& Table = GetDefault<UTerObjectiveSettings>()->ObjectiveTable;
 	if (!Table.IsNull())
@@ -72,6 +81,10 @@ void UTerObjectiveTrackerComponent::BeginPlay()
 void UTerObjectiveTrackerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
+	if (UTerObjectiveTargetRegistry* Registry = GetWorld()->GetSubsystem<UTerObjectiveTargetRegistry>())
+	{
+		Registry->OnTargetsChanged.Remove(TargetsChangedHandle);
+	}
 	if (APlayerController* Player = GetPlayer())
 	{
 		Player->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandlePossessedPawnChanged);
@@ -94,9 +107,11 @@ void UTerObjectiveTrackerComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 	}
 	if (UGameInstance* Instance = GetWorld()->GetGameInstance())
 	{
-		UTerSaveGameSubsystem* Save = Instance->GetSubsystem<UTerSaveGameSubsystem>();
-		Save->OnSaveSectionsApplied.Remove(SectionsAppliedHandle);
-		Save->UnregisterSaveSectionParticipant(this);
+		if (UTerSaveGameSubsystem* Save = Instance->GetSubsystem<UTerSaveGameSubsystem>())
+		{
+			Save->OnSaveSectionsApplied.Remove(SectionsAppliedHandle);
+			Save->UnregisterSaveSectionParticipant(this);
+		}
 	}
 
 	TArray<FGuid> Ids;
@@ -390,6 +405,7 @@ bool UTerObjectiveTrackerComponent::GetSnapshot(FName ObjectiveId, ETerObjective
 	if (const FTerTrackedObjective* Entry = Entries.Find(FindInstance(ObjectiveId, Layer, SessionId)))
 	{
 		OutSnapshot = Entry->Snapshot;
+		PopulateMarkers(OutSnapshot);
 		return true;
 	}
 	return false;
@@ -481,7 +497,7 @@ void UTerObjectiveTrackerComponent::RebindObservers()
 			UTerObjectiveSignalObserver* Observer = NewObject<UTerObjectiveSignalObserver>(this);
 			Entry.Observers.Add(Definition.Key, Observer);
 			if (!Observer->Start(Player, Definition.Condition,
-				FSimpleDelegate::CreateUObject(this, &ThisClass::CountSignal, Pair.Key, Definition.Key)))
+				FSimpleDelegate::CreateUObject(this, &ThisClass::CountSignal, Pair.Key, Definition.Key), Definition.TargetId))
 			{
 				Entry.Observers.Remove(Definition.Key);
 				UE_LOG(LogTer, Warning, TEXT("Objective '%s/%s' could not bind its signal."),
@@ -534,9 +550,66 @@ void UTerObjectiveTrackerComponent::HandlePossessedPawnChanged(APawn* OldPawn, A
 void UTerObjectiveTrackerComponent::Publish(FTerObjectiveChangedMessage Snapshot)
 {
 	Snapshot.PlayerController = GetPlayer();
+	PopulateMarkers(Snapshot);
 	if (Snapshot.PlayerController && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Objective_Changed, Snapshot);
+	}
+}
+
+void UTerObjectiveTrackerComponent::PopulateMarkers(FTerObjectiveChangedMessage& Snapshot) const
+{
+	Snapshot.Markers.Reset();
+	if (!Snapshot.bVisible || Snapshot.State == ETerObjectiveState::Completed)
+	{
+		return;
+	}
+	const FTerObjectiveRow* Row = FindRow(Snapshot.ObjectiveId);
+	const UTerObjectiveTargetRegistry* Registry = GetWorld()->GetSubsystem<UTerObjectiveTargetRegistry>();
+	if (!Row || !Registry)
+	{
+		return;
+	}
+	for (const FTerObjectiveSubSnapshot& Sub : Snapshot.SubObjectives)
+	{
+		if (!Sub.bShowMarker || Sub.bSatisfied)
+		{
+			continue;
+		}
+		const FTerObjectiveSubDefinition* Definition = Row->SubObjectives.FindByPredicate([&Sub](const FTerObjectiveSubDefinition& Value)
+		{
+			return Value.Key == Sub.Key;
+		});
+		if (!Definition)
+		{
+			continue;
+		}
+		for (UTerObjectiveTargetComponent* Target : Registry->FindTargets(Definition->TargetId))
+		{
+			FTerObjectiveMarker& Marker = Snapshot.Markers.AddDefaulted_GetRef();
+			Marker.RequestId = Snapshot.RequestId;
+			Marker.SubObjectiveKey = Sub.Key;
+			Marker.TargetId = Definition->TargetId;
+			Marker.Target = Target;
+			Marker.WorldLocation = Target->GetComponentLocation();
+		}
+	}
+}
+
+void UTerObjectiveTrackerComponent::HandleTargetsChanged()
+{
+	if (bEndingPlay)
+	{
+		return;
+	}
+	TArray<FGuid> Ids;
+	Entries.GetKeys(Ids);
+	for (FGuid Id : Ids)
+	{
+		if (const FTerTrackedObjective* Entry = Entries.Find(Id))
+		{
+			Publish(Entry->Snapshot);
+		}
 	}
 }
 
@@ -639,7 +712,10 @@ TArray<FGuid> UTerObjectiveTrackerComponent::BeginCompletionPresentation(FGuid I
 			{
 				return {};
 			}
-			Ids.Add(Pair.Key);
+			if (!Snapshot.bFadingOut)
+			{
+				Ids.Add(Pair.Key);
+			}
 		}
 	}
 	for (FGuid Id : Ids)

@@ -15,10 +15,14 @@ bool FTerObjectiveRow::Validate(FString& OutError) const
 	TSet<FName> Keys;
 	for (const FTerObjectiveSubDefinition& Sub : SubObjectives)
 	{
+		const ETerObjectiveSignalSource Source = Sub.Condition.Source;
+		const bool bTargetCondition = Sub.bHasCondition
+			&& (Source == ETerObjectiveSignalSource::TargetReached || Source == ETerObjectiveSignalSource::InteractionCompleted
+				|| Source == ETerObjectiveSignalSource::TargetKilled || Source == ETerObjectiveSignalSource::SpawnedEnemyDefeated);
 		if (Sub.Key.IsNone() || Keys.Contains(Sub.Key) || Sub.TargetCount < 0
-			|| (Sub.bHasCondition && !Sub.Condition.IsValid()))
+			|| (Sub.bHasCondition && !Sub.Condition.IsValid()) || ((Sub.bShowMarker || bTargetCondition) && Sub.TargetId.IsNone()))
 		{
-			OutError = FString::Printf(TEXT("Invalid or duplicate sub-objective '%s': check key, count and condition."), *Sub.Key.ToString());
+			OutError = FString::Printf(TEXT("Invalid or duplicate sub-objective '%s': check key, count, condition and target ID."), *Sub.Key.ToString());
 			return false;
 		}
 		Keys.Add(Sub.Key);

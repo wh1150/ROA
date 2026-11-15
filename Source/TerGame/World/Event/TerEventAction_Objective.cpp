@@ -24,10 +24,10 @@ namespace TerEventAction_ObjectivePrivate
 #if WITH_EDITOR
 	void ValidateId(FName Id, FName SubKey, FDataValidationContext& Context)
 	{
-		const UDataTable* Table = GetDefault<UTerObjectiveSettings>()->ObjectiveTable.Get();
+		const UDataTable* Table = GetDefault<UTerObjectiveSettings>()->ObjectiveTable.LoadSynchronous();
 		if (!Table)
 		{
-			Context.AddWarning(FText::FromString(TEXT("Configure/open the Objective DT to validate ObjectiveId.")));
+			Context.AddWarning(FText::FromString(TEXT("Configure a loadable Objective DT to validate ObjectiveId.")));
 			return;
 		}
 		const FTerObjectiveRow* Row = Table->GetRowStruct() == FTerObjectiveRow::StaticStruct()
@@ -50,6 +50,12 @@ namespace TerEventAction_ObjectivePrivate
 bool UTerEventAction_IssueObjective::Execute_Implementation(const FTerEventExecutionContext& Context)
 {
 	UTerObjectiveTrackerComponent* Tracker = TerEventAction_ObjectivePrivate::FindTracker(Context);
+	if (Tracker && Tracker->IsTableLoading())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Issue Main Objective '%s' failed: objective table still loading."), *ObjectiveId.ToString());
+		return false;
+	}
+
 	FString Error;
 	if (!Tracker || !Tracker->Issue(ObjectiveId, ETerObjectiveLayer::Main, {}, Error))
 	{
@@ -62,6 +68,13 @@ bool UTerEventAction_IssueObjective::Execute_Implementation(const FTerEventExecu
 bool UTerEventAction_SatisfySubObjective::Execute_Implementation(const FTerEventExecutionContext& Context)
 {
 	UTerObjectiveTrackerComponent* Tracker = TerEventAction_ObjectivePrivate::FindTracker(Context);
+	if (Tracker && Tracker->IsTableLoading())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Satisfy Main Sub-Objective '%s/%s' failed: objective table still loading."),
+			*ObjectiveId.ToString(), *SubObjectiveKey.ToString());
+		return false;
+	}
+
 	FString Error;
 	if (!Tracker || !Tracker->SatisfySubObjective(ObjectiveId, ETerObjectiveLayer::Main, {}, SubObjectiveKey, Error))
 	{

@@ -21,6 +21,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Objective")
 	TArray<FTerObjectiveChangedMessage> Objectives;
 
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Objective")
+	TArray<FTerObjectiveMarker> Markers;
+
 protected:
 	virtual void BeginDestroy() override;
 
