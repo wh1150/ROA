@@ -5,7 +5,7 @@
 #include "Player/TerPopupObjectiveMessages.h"
 #include "TerObjectiveViewModel.generated.h"
 
-/** Player-scoped snapshots keyed by RequestId, including parallel objectives. */
+/** Player snapshots include layer, session and nested progress; RequestId identifies a publication. */
 UCLASS(BlueprintType, Blueprintable)
 class TERGAME_API UTerObjectiveViewModel : public UMVVMViewModelBase
 {

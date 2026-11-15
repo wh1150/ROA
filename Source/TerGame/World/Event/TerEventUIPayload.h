@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "World/Objective/TerObjectiveSignal.h"
+#include "World/Objective/TerObjectiveTypes.h"
 #include "TerEventUIPayload.generated.h"
 
 USTRUCT(BlueprintType)
@@ -14,49 +14,25 @@ struct TERGAME_API FTerEventShowPopupPayload
 	FName PopupId;
 };
 
+/** Scalar-only identity shared by every new Objective Action. */
 USTRUCT(BlueprintType)
-struct TERGAME_API FTerEventTrackObjectivePayload
+struct TERGAME_API FTerEventObjectivePayload
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
-	FTerObjectiveSignal Signal;
+	FName ObjectiveId;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action", meta=(ClampMin="1"))
-	int32 TargetCount = 1;
-
-	/** Dialogue's payload codec supports FString, not FText. Converted only for presentation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
-	FString DisplayName;
-
-	/**
-	 * Optional. Counts into the session objective with this key (ShowObjective) and completes it on reaching TargetCount.
-	 * When no such objective exists, one is created with this key and DisplayName. None = own objective entry.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
-	FName ObjectiveKey;
+	ETerObjectiveLayer Layer = ETerObjectiveLayer::Main;
 };
 
-/** v1 payload of Ter.Dialogue.Action.Event.Objective.ShowObjective: shows a session objective and completes immediately. */
+/** None waits for the whole objective; a key waits for that sub-objective. */
 USTRUCT(BlueprintType)
-struct TERGAME_API FTerEventShowObjectivePayload
-{
-	GENERATED_BODY()
-
-	/** Session-unique key used by CompleteObjective and TrackObjective. Showing an existing key replaces its text and reopens it. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
-	FName ObjectiveKey;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
-	FString DisplayName;
-};
-
-/** v1 payload of Ter.Dialogue.Action.Event.Objective.CompleteObjective. Fails when the key is not shown in this session. */
-USTRUCT(BlueprintType)
-struct TERGAME_API FTerEventCompleteObjectivePayload
+struct TERGAME_API FTerEventObjectiveSubPayload : public FTerEventObjectivePayload
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective Action")
-	FName ObjectiveKey;
+	FName SubObjectiveKey;
 };

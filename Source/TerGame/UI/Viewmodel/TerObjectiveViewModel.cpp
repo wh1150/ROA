@@ -46,7 +46,8 @@ void UTerObjectiveViewModel::HandleChanged(FGameplayTag Channel, const FTerObjec
 	}
 	const int32 Index = Objectives.IndexOfByPredicate([&Message](const FTerObjectiveChangedMessage& Existing)
 	{
-		return Existing.RequestId == Message.RequestId && Existing.SessionId == Message.SessionId;
+		return Existing.RequestId == Message.RequestId && Existing.Layer == Message.Layer
+			&& Existing.SessionId == Message.SessionId && Existing.ObjectiveId == Message.ObjectiveId;
 	});
 	if (!Message.bVisible)
 	{

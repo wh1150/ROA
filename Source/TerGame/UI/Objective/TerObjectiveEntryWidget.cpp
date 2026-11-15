@@ -1,51 +1,44 @@
 #include "UI/Objective/TerObjectiveEntryWidget.h"
 
 #include "CommonTextBlock.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(TerObjectiveEntryWidget)
-
-#define LOCTEXT_NAMESPACE "Ter.ObjectiveEntry"
+#include "Components/DynamicEntryBox.h"
+#include "Engine/World.h"
+#include "UI/Objective/TerObjectiveSubEntryWidget.h"
 
 void UTerObjectiveEntryWidget::SetObjective(const FTerObjectiveChangedMessage& Objective)
 {
+	if (Snapshot.RequestId != Objective.RequestId)
+	{
+		// DynamicEntryBox can reuse a removed entry from its widget pool.
+		StopAllAnimations();
+		SetRenderOpacity(1.f);
+		bFadingOut = false;
+	}
+	Snapshot = Objective;
 	if (TitleText)
 	{
-		TitleText->SetText(Objective.Title);
+		TitleText->SetText(Snapshot.Title);
 	}
-	OnCompletedStyleChanged(Objective.bCompleted);
-
-	if (!CountText)
+	if (SubObjectiveEntries)
 	{
-		return;
-	}
-
-	// ShowObjective 항목(목표 횟수 0)은 문구만 표시한다.
-	const bool bShowCount = Objective.TargetCount > 0;
-	CountText->SetVisibility(bShowCount ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	if (!bShowCount)
-	{
-		return;
-	}
-
-	if (Objective.bCompleted)
-	{
-		CountText->SetText(LOCTEXT("Completed", "완료"));
-		if (CompletedCountStyle)
+		SubObjectiveEntries->Reset();
+		for (const FTerObjectiveSubSnapshot& Sub : Snapshot.SubObjectives)
 		{
-			CountText->SetStyle(CompletedCountStyle);
+			if (UTerObjectiveSubEntryWidget* Entry = SubObjectiveEntries->CreateEntry<UTerObjectiveSubEntryWidget>())
+			{
+				Entry->SetSubObjective(Sub);
+			}
 		}
 	}
-	else
+	OnCompletedStyleChanged(Snapshot.State == ETerObjectiveState::Completed);
+	OnObjectiveUpdated(Snapshot);
+	if (Snapshot.bFadingOut && !bFadingOut)
 	{
-		CountText->SetText(FText::Format(
-			LOCTEXT("Count", "{0} / {1}"),
-			FText::AsNumber(Objective.CurrentCount),
-			FText::AsNumber(Objective.TargetCount)));
-		if (InProgressCountStyle)
-		{
-			CountText->SetStyle(InProgressCountStyle);
-		}
+		bFadingOut = true;
+		const float Elapsed = FMath::Max(0.0, GetWorld()->GetTimeSeconds() - Snapshot.FadeStartedAt);
+		const float RemainingHold = FMath::Max(0.f, Snapshot.CompletedHoldSeconds - Elapsed);
+		const float RemainingFade = FMath::Max(0.f,
+			Snapshot.FadeOutSeconds - FMath::Max(0.f, Elapsed - Snapshot.CompletedHoldSeconds));
+		OnObjectiveFadeOutStarted(RemainingHold, RemainingFade);
 	}
 }
-
-#undef LOCTEXT_NAMESPACE

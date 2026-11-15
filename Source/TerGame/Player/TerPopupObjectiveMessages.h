@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "World/Objective/TerObjectiveTypes.h"
 #include "TerPopupObjectiveMessages.generated.h"
 
 class APlayerController;
@@ -33,47 +34,53 @@ struct TERGAME_API FTerPopupPresentationMessage : public FTerPopupResponseMessag
 	bool bVisible = false;
 };
 
+/** Complete objective snapshot. RequestId identifies a publication, not a Dialogue Action. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerObjectiveChangedMessage
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
 	TObjectPtr<APlayerController> PlayerController = nullptr;
 
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	/** Invalid for Main; Event is scoped to the publishing session. */
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
 	FGuid SessionId;
 
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
 	FGuid RequestId;
 
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
-	bool bVisible = false;
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	FName ObjectiveId;
 
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	ETerObjectiveLayer Layer = ETerObjectiveLayer::Main;
+
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	ETerObjectiveState State = ETerObjectiveState::InProgress;
+
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
 	FText Title;
 
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
-	int32 CurrentCount = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	TArray<FTerObjectiveSubSnapshot> SubObjectives;
 
-	/** 0 = text-only objective (ShowObjective); the count is not shown. */
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
-	int32 TargetCount = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	bool bVisible = true;
 
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
-	bool bCompleted = false;
-
-	/** Every shown objective of this session completed: the panel holds, fades out, then the entries are hidden (D127). */
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	/** Fade belongs to this group, never to the entire player's HUD. */
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
 	bool bFadingOut = false;
 
-	/** Valid while bFadingOut: completed look stays this long before the fade starts. */
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
 	float CompletedHoldSeconds = 0.f;
 
-	/** Valid while bFadingOut: fade duration; entries are hidden after hold + fade. */
-	UPROPERTY(BlueprintReadWrite, Category="Objective")
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
 	float FadeOutSeconds = 0.f;
+
+	/** Lets widgets created during a fade resume its remaining duration. */
+	UPROPERTY(BlueprintReadOnly, Category="Objective")
+	double FadeStartedAt = 0.0;
 };
 
 USTRUCT(BlueprintType)
@@ -84,7 +91,7 @@ struct TERGAME_API FTerObjectiveRequestMessage
 	UPROPERTY(BlueprintReadWrite, Category="Objective")
 	TObjectPtr<APlayerController> PlayerController = nullptr;
 
-	/** Invalid requests all snapshots for this player; a valid ID requests one objective. */
+	/** Invalid requests all snapshots for this player. */
 	UPROPERTY(BlueprintReadWrite, Category="Objective")
 	FGuid RequestId;
 };
