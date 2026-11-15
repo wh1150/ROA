@@ -1,3 +1,17 @@
+## 2026-11-14 23:19 KST · MarkerNameText_4 오류 해결
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 완료: WBP_ModuleInfo의 이전 Construct 색상 경로와 getter 5개 제거, WBP 컴파일 BS_UP_TO_DATE 및 저장. 확인: L_HUDTest 실제 PIE에서 인벤토리·엘리 진입, 두 정보 카드 생성과 MVVM View 존재, 닫기·재진입 후 카드 2개 존재, 해당 MarkerNameText 런타임 오류 0건. PIE 종료. C++ 변경 및 재빌드는 이번 범위에 없음. 독립적인 Crunch_AnimBlueprint의 Divide by zero 경고는 관측했으나 이번 범위에서 수정하지 않음. 현재 이 오류의 미완료 항목은 없음.
+
+## 2026-11-14 · 관련 코드 정리 완료
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 효과 행의 문구색/아이콘색/표시 상태 갱신을 UpdateAppearance로 통합하고, 기존 카드 경로의 불필요한 분기와 현재 동적 카드에서 수행하던 이전 위젯 이름 조회를 정리했다. 소켓 종료 시 예약 연출 취소와 슬롯 FieldNotify 해제를 보강했다. PIE 종료 로그에서 Undo가 런타임 소켓 데이터로 이전 GameInstance를 유지하는 경로를 확인하여 관련 런타임 참조를 NonTransactional로 지정했다.
+
+검증 완료. TerGameEditor 빌드 성공, 관련 WBP 6개 컴파일 성공, diff 공백 검사 통과. 최신 PIE의 실제 4개 소켓에서 선택·장착·빈 소켓 배경이 사용자가 편집한 BP 설정값과 일치하고 아이콘이 흰색인 것을 확인했다. 실제 세트 정보에서 활성 파랑, 미충족 단계 초록, 비활성 효과의 초록 아이콘/회색 텍스트, 단계 아이콘 숨김을 확인했다. 정리 후 PIE 종료·재실행 로그에 앞선 종료 오류가 재현되지 않았다. 기록은 Saved/InventorySocketCleanupVerification.json이다. 주황 특수효과가 있는 실제 아이템 조합은 미검증이며, 현재 사용자가 편집 중인 WBP_ModuleSocketEntry 색상은 에디터에서 미저장 상태다.
+
+## 2026-11-14 · 새 레이아웃 연결 및 효과 스타일
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 새 소켓 이름 연결과 효과 행 재사용, ModuleInfoData/EffectLine View Binding 구성 완료. 앞선 PIE에서 35W가 WattInfo에 나타나고 이름에서 전력이 제거되며 효과 행 데이터가 양쪽 카드에 표시됨을 확인했다. 후속 요청의 일반/세트/특수 분류와 텍스트·아이콘 독립 색상, 특수효과명 UI 속성을 구현했다. 최신 검증 상태는 문서 최상단을 따른다. 과거 섹션은 작업 이력이다.
+
 ## 2026-11-14 · 분리 전력 위젯 연결
 
 기준: develop / a15a9fbf3 + 미커밋 변경.
