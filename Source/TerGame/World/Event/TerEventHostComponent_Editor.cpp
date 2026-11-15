@@ -12,14 +12,10 @@
 #include "World/Event/TerEventCinematicReceiverComponent.h"
 #include "World/Event/TerEventReceiverComponent.h"
 #include "World/Event/TerEventUIReceiverComponent.h"
-#include "World/Event/TerEventObjectiveReceiverComponent.h"
 #include "World/Event/TerEventTrainingReceiverComponent.h"
 #include "World/Event/TerEventTransitionDefinition.h"
 #include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventTags.h"
-#include "World/Event/TerEventUIPayload.h"
-#include "World/Objective/TerObjectiveSettings.h"
-#include "World/Objective/TerObjectiveTypes.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "UObject/UnrealType.h"
 
@@ -43,25 +39,13 @@ namespace TerEventHostComponent_EditorPrivate
 		}
 	}
 
-	/** Condition waits need player time; Finish waits need hold + fade time. */
-	struct FObjectiveWaitNode
-	{
-		FString Label;
-		float TimeoutSeconds = 0.f;
-		bool bConditionWait = false;
-	};
-
-	/** Compiled Scripts must be resident; only editor validation loads the Objective DT. */
 	void GatherScriptRoles(
 		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
 		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr,
-		bool* bNeedsUI = nullptr, bool* bNeedsObjective = nullptr, bool* bNeedsTraining = nullptr,
-		TArray<FObjectiveWaitNode>* ObjectiveWaitNodes = nullptr)
+		bool* bNeedsUI = nullptr, bool* bNeedsTraining = nullptr)
 	{
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
-		const UDataTable* ObjectiveTable = nullptr;
-		bool bValidatedObjectiveTable = false;
 		Pending.Add(Root);
 		while (!Pending.IsEmpty())
 		{
@@ -85,49 +69,6 @@ namespace TerEventHostComponent_EditorPrivate
 					if (bNeedsUI && Node.ActionTag == TerEventTags::Action_ShowPopup)
 					{
 						*bNeedsUI = true;
-					}
-					const bool bObjectiveAction = Node.ActionTag == TerEventTags::Action_IssueObjective
-						|| Node.ActionTag == TerEventTags::Action_WaitObjectiveSatisfied
-						|| Node.ActionTag == TerEventTags::Action_SatisfySubObjective
-						|| Node.ActionTag == TerEventTags::Action_FinishObjective;
-					if (bNeedsObjective && bObjectiveAction)
-					{
-						*bNeedsObjective = true;
-					}
-					if (ObjectiveWaitNodes && Node.ActionWaitPolicy == ETerDialogueActionWaitPolicy::WaitForCompletion
-						&& (Node.ActionTag == TerEventTags::Action_WaitObjectiveSatisfied || Node.ActionTag == TerEventTags::Action_FinishObjective))
-					{
-						ObjectiveWaitNodes->Add({FString::Printf(TEXT("Script '%s' node '%s'"), *Path.ToString(), *Node.NodeId.ToString()),
-							Node.ActionTimeoutSeconds, Node.ActionTag == TerEventTags::Action_WaitObjectiveSatisfied});
-					}
-					if (Validation && bObjectiveAction)
-					{
-						if (!bValidatedObjectiveTable)
-						{
-							bValidatedObjectiveTable = true;
-							ObjectiveTable = GetDefault<UTerObjectiveSettings>()->ObjectiveTable.LoadSynchronous();
-							if (!ObjectiveTable)
-							{
-								Validation->AddWarning(FText::FromString(TEXT("Configure a loadable Objective DT to validate ObjectiveId.")));
-							}
-						}
-
-						const FTerEventObjectiveSubPayload* Sub = Node.ActionPayload.GetPtr<FTerEventObjectiveSubPayload>();
-						const FTerEventObjectivePayload* Objective = Sub ? static_cast<const FTerEventObjectivePayload*>(Sub)
-							: Node.ActionPayload.GetPtr<FTerEventObjectivePayload>();
-						const bool bKnownId = Objective && ObjectiveTable && ObjectiveTable->GetRowStruct() == FTerObjectiveRow::StaticStruct()
-							&& ObjectiveTable->FindRow<FTerObjectiveRow>(Objective->ObjectiveId, TEXT("Objective validation"), false);
-						if (ObjectiveTable && !bKnownId)
-						{
-							Validation->AddWarning(FText::FromString(FString::Printf(
-								TEXT("Script '%s' node '%s': ObjectiveId '%s' cannot be found. Check the Objective DT row name."),
-								*Path.ToString(), *Node.NodeId.ToString(), Objective ? *Objective->ObjectiveId.ToString() : TEXT("None"))));
-						}
-						if ((Node.ActionTag == TerEventTags::Action_WaitObjectiveSatisfied || Node.ActionTag == TerEventTags::Action_FinishObjective)
-							&& Node.ActionWaitPolicy != ETerDialogueActionWaitPolicy::WaitForCompletion)
-						{
-							Validation->AddWarning(FText::FromString(TEXT("Objective Wait/Finish requires WaitForCompletion.")));
-						}
 					}
 					if (bNeedsTraining && Node.ActionTag == TerEventTags::Action_TrainingDemo)
 					{
@@ -221,11 +162,10 @@ namespace TerEventHostComponent_EditorPrivate
 		}
 		const TInlineComponentArray<UTerEventTransitionReceiverComponent*> TransitionReceivers(Owner);
 		const TInlineComponentArray<UTerEventUIReceiverComponent*> UIReceivers(Owner);
-		const TInlineComponentArray<UTerEventObjectiveReceiverComponent*> ObjectiveReceivers(Owner);
 		const TInlineComponentArray<UTerEventTrainingReceiverComponent*> TrainingReceivers(Owner);
-		if (UIReceivers.Num() > 1 || ObjectiveReceivers.Num() > 1 || TrainingReceivers.Num() > 1)
+		if (UIReceivers.Num() > 1 || TrainingReceivers.Num() > 1)
 		{
-			Context.AddError(FText::FromString(TEXT("An event host may have at most one UI Receiver, one Objective Receiver and one Training Receiver.")));
+			Context.AddError(FText::FromString(TEXT("An event host may have at most one UI Receiver and one Training Receiver.")));
 		}
 		if (TransitionReceivers.Num() > 1)
 		{
@@ -289,42 +229,13 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 	TSet<FSoftObjectPath> MissingScripts;
 	bool bNeedsTransition = false;
 	bool bNeedsUI = false;
-	bool bNeedsObjective = false;
 	bool bNeedsTraining = false;
-	TArray<TerEventHostComponent_EditorPrivate::FObjectiveWaitNode> ObjectiveWaitNodes;
 	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts,
-		&Context, &bNeedsTransition, &bNeedsUI, &bNeedsObjective, &bNeedsTraining, &ObjectiveWaitNodes);
+		&Context, &bNeedsTransition, &bNeedsUI, &bNeedsTraining);
 	if (bNeedsUI && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
 	{
 		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup; add a UI Receiver to its host actor.")));
 		Result = EDataValidationResult::Invalid;
-	}
-	const UTerEventObjectiveReceiverComponent* FoundObjectiveReceiver = IsValid(Owner)
-		? Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>() : nullptr;
-	if (bNeedsObjective && IsValid(Owner) && !FoundObjectiveReceiver)
-	{
-		Context.AddError(FText::FromString(TEXT("This Script uses Objective Actions; add an Objective Receiver to its host actor.")));
-		Result = EDataValidationResult::Invalid;
-	}
-	if (FoundObjectiveReceiver)
-	{
-		// Completing the last objective adds hold + fade inside the Action timeout (D127).
-		const float CompletionWait = FoundObjectiveReceiver->GetCompletionWaitSeconds();
-		for (const TerEventHostComponent_EditorPrivate::FObjectiveWaitNode& WaitNode : ObjectiveWaitNodes)
-		{
-			if (WaitNode.bConditionWait && WaitNode.TimeoutSeconds <= CompletionWait)
-			{
-				Context.AddWarning(FText::FromString(FString::Printf(
-					TEXT("%s: satisfaction timeout %.2fs must allow enough time for the player's objective conditions."),
-					*WaitNode.Label, WaitNode.TimeoutSeconds)));
-			}
-			else if (!WaitNode.bConditionWait && WaitNode.TimeoutSeconds <= CompletionWait)
-			{
-				Context.AddWarning(FText::FromString(FString::Printf(
-					TEXT("%s: timeout %.2fs must exceed the objective completion wait %.2fs (hold + fade)."),
-					*WaitNode.Label, WaitNode.TimeoutSeconds, CompletionWait)));
-			}
-		}
 	}
 	if (bNeedsTraining && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTrainingReceiverComponent>())
 	{

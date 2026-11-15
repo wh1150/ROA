@@ -7,8 +7,6 @@
 #include "Interaction/TerInteractable.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Interaction/Action/TerInteractionAction_Portal.h"
-#include "Interaction/Action/TerInteractionAction_Pickup.h"
-#include "World/Objective/TerObjectiveTargetComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
 #include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
 #include "Player/Event/TerPlayerEventTags.h"
@@ -122,16 +120,7 @@ bool UTerGameplayAbility_Interact::ExecuteSnapshot()
 		return false;
 	}
 
-	// Snapshot before execution: pickup, event and Blueprint callbacks may destroy the target.
-	const TArray<FName> TargetIds = UTerObjectiveTargetComponent::GetTargetIds(Target);
-	const bool bNotifyObjective = !Cast<UTerInteractionAction_Pickup>(ActiveOption.Action)
-		&& !Cast<UTerInteractionAction_Rest>(ActiveOption.Action)
-		&& !Cast<UTerInteractionAction_Portal>(ActiveOption.Action);
 	bApplied = ITerInteractable::Execute_ExecuteInteractionOption(Target, Character, ActiveOption);
-	if (bApplied && bNotifyObjective)
-	{
-		UTerObjectiveTargetComponent::NotifyInteractionCompleted(Character, TargetIds);
-	}
 	return bApplied;
 }
 

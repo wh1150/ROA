@@ -20,7 +20,6 @@
 #include "Player/TerPlayerUIMessages.h"
 #include "GameFramework/PlayerController.h"
 #include "Save/TerSaveGameSubsystem.h"
-#include "World/Objective/TerObjectiveTrackerComponent.h"
 #include "TerLogChannels.h"
 
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
@@ -34,7 +33,6 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	EquipmentManagerComponent = CreateDefaultSubobject<UTerEquipmentManagerComponent>(TEXT("EquipmentManagerComponent"));
 	InventoryManagerComponent = CreateDefaultSubobject<UTerInventoryManagerComponent>(TEXT("InventoryManagerComponent"));
 	QuickBarComponent = CreateDefaultSubobject<UTerQuickBarComponent>(TEXT("QuickBarComponent"));
-	ObjectiveTracker = CreateDefaultSubobject<UTerObjectiveTrackerComponent>(TEXT("ObjectiveTracker"));
 }
 
 UAbilitySystemComponent* ATerPlayerState::GetAbilitySystemComponent() const
@@ -143,17 +141,15 @@ void ATerPlayerState::BeginPlay()
 		}
 	}
     StartHealthMessages();
-	ObjectiveTracker->OnChanged.AddUObject(this, &ThisClass::UpdateSaveSectionBundleReady);
 	UpdateSaveSectionBundleReady();
-	if (HasAuthority() && !bSaveSectionBundleReady && !ObjectiveTracker->IsTableLoading())
+	if (HasAuthority() && !bSaveSectionBundleReady)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: PlayerState '%s' began play before its Inventory, Equipment, QuickBar and Objectives save sections were ready."), *GetNameSafe(this));
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: PlayerState '%s' began play before its Inventory, Equipment, and QuickBar save sections were ready."), *GetNameSafe(this));
 	}
 }
 
 void ATerPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	ObjectiveTracker->OnChanged.RemoveAll(this);
     StopHealthMessages();
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
 	{
@@ -166,7 +162,7 @@ void ATerPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ATerPlayerState::UpdateSaveSectionBundleReady()
 {
 	if (bSaveSectionBundleReady || !HasAuthority() || !InventoryManagerComponent
-		|| !EquipmentManagerComponent || !QuickBarComponent || !ObjectiveTracker || ObjectiveTracker->IsTableLoading())
+		|| !EquipmentManagerComponent || !QuickBarComponent)
 	{
 		return;
 	}
@@ -175,8 +171,7 @@ void ATerPlayerState::UpdateSaveSectionBundleReady()
 	UTerSaveGameSubsystem* SaveSubsystem = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
 	if (!SaveSubsystem || !SaveSubsystem->IsSaveSectionParticipantRegistered(InventoryManagerComponent)
 		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(EquipmentManagerComponent)
-		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(QuickBarComponent)
-		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(ObjectiveTracker))
+		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(QuickBarComponent))
 	{
 		return;
 	}

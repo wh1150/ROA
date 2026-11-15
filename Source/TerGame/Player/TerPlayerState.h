@@ -15,7 +15,6 @@ class UTerPlayerAttributeDefaults;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
 class UTerQuickBarComponent;
-class UTerObjectiveTrackerComponent;
 class UTerItemDefinition;
 class ATerPlayerState;
 struct FOnAttributeChangeData;
@@ -110,9 +109,6 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|QuickBar")
 	TObjectPtr<UTerQuickBarComponent> QuickBarComponent;
-
-	UPROPERTY(VisibleAnywhere, Category="Ter|Objective")
-	TObjectPtr<UTerObjectiveTrackerComponent> ObjectiveTracker;
 
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")

@@ -16,7 +16,6 @@ class UTerEventReceiverComponent;
 class UTerEventCinematicReceiverComponent;
 class UTerEventTransitionReceiverComponent;
 class UTerEventUIReceiverComponent;
-class UTerEventObjectiveReceiverComponent;
 class UTerEventTrainingReceiverComponent;
 class UTerWorldProgressComponent;
 enum class ETerDialoguePlaybackState : uint8;
@@ -125,9 +124,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerEventUIReceiverComponent> UIReceiver;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTerEventObjectiveReceiverComponent> ObjectiveReceiver;
 
 	/** Optional; required by TrainingDemo Scripts (bundled by ATerTrainingEventHostActor). */
 	UPROPERTY(Transient)
