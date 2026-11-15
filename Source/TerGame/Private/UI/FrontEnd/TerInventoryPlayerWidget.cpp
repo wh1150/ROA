@@ -2,6 +2,7 @@
 #include "Animation/WidgetAnimation.h"
 #include "Camera/TerCameraTags.h"
 #include "Components/TextBlock.h"
+#include "Components/ListView.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
@@ -23,6 +24,15 @@ UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& O
 void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    // --- 기존 위젯 바인딩을 유지하면서 새 디자이너의 상세 소켓 목록을 연결한다.
+    if (!ModuleSocketList)
+    {
+        ModuleSocketList = Cast<UListView>(GetWidgetFromName(TEXT("SocketList")));
+    }
+    if (!ModuleSocketListBounds)
+    {
+        ModuleSocketListBounds = GetWidgetFromName(TEXT("SocketListBounds"));
+    }
     if (WBP_ElectronicGauge)
     {
         WBP_ElectronicGauge->SetEquipmentViewModel(EquipmentViewModel);

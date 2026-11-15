@@ -8,6 +8,7 @@
 #include "UI/FrontEnd/TerInventoryModuleLinkWidget.h"
 #include "UI/FrontEnd/TerInventoryModuleSocketItem.h"
 #include "UI/Foundation/TerUITextRevealExtension.h"
+#include "UI/Foundation/TerWidgetOpacityTrack.h"
 #include "TerInventoryPlayerWidget.generated.h"
 
 class UTerInventoryScreen;
@@ -574,6 +575,7 @@ private:
     TOptional<FVector2D> InventorySelectionBarStart;
     float InventorySelectionBarElapsed = 0.0f;
     float InventorySelectionBarBlinkElapsed = 0.0f;
+    FTerWidgetOpacityTrack InventorySelectionBlinkTrack;
     bool bInventorySelectionBarAppearing = false;
     bool bInventorySelectionBarDisappearing = false;
     float PowerFillCurrent = 0.0f;
@@ -605,7 +607,7 @@ private:
     float DockOpacity = 1.0f;
     bool bModuleSwitchCloseFinished = false;
 
-    UPROPERTY(Transient)
+    UPROPERTY(Transient, NonTransactional)
     TArray<TObjectPtr<UTerInventoryModuleSocketItem>> ModuleSocketItems;
 
     // 음수면 대기 없음. 재호출 시 마지막 Close 기준으로 갱신한다.

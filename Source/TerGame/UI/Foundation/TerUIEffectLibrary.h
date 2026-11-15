@@ -7,6 +7,7 @@
 #include "TerUIEffectLibrary.generated.h"
 
 class FSlateWindowElementList;
+class UWidget;
 struct FGeometry;
 struct FSlateFontInfo;
 
@@ -37,6 +38,9 @@ public:
     // --- 켜짐/꺼짐 점멸 파형. bStartVisible=false는 같은 파형의 밝기를 반전한다.
     UFUNCTION(BlueprintPure, Category="UI|Effects|Blink")
     static float GetToggleBlink(float Progress, int32 Count = 3, bool bStartVisible = true);
+
+    // --- 같은 불투명도가 이어지는 점멸 구간에서는 위젯을 다시 갱신하지 않는다.
+    static void ApplyOpacity(UWidget* Widget, float Opacity);
 
     // --- 생성 점멸 알파. 시작 전 0, 완료 후 1. 텍스트·Image·Border 등 RenderOpacity에 사용한다.
     UFUNCTION(BlueprintPure, Category="UI|Effects|Blink")

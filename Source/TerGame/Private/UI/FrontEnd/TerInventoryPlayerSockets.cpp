@@ -55,7 +55,7 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
         for (int32 Index = 0; Index < SlotTypes.Num(); ++Index)
         {
             const FTerEquipmentSlot EquipmentSlot(SlotTypes[Index]);
-            const UTerEquipmentSlotViewModel* View = EquipmentViewModel->FindSlot(EquipmentSlot);
+            UTerEquipmentSlotViewModel* View = EquipmentViewModel->FindSlot(EquipmentSlot);
             if (!View)
             {
                 continue;
@@ -68,6 +68,7 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
             Item->Definition.Label = Phase == ETerInventoryModulePhase::Burst
                 ? NumberedSlotLabels[Index] : View->DisplayName;
             Item->EquipmentSlot = View->Slot;
+            Item->SlotViewModel = View;
             Item->SocketIndex = Result.Num();
             ModuleSocketItems.Add(Item);
             Result.Add(Item);
