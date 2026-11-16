@@ -52,8 +52,17 @@ protected:
 	/** 폭발이 플레이어에게 주는 데미지. 맞는 플레이어의 실드 상태(가득/일부/없음)에 따라 정한다. */
 	float GetPlayerExplosionDamage(const AActor* Victim) const;
 
+	/** 플레이어의 현재 실드(RegenerativeArmor). 실드 속성이 없으면 -1. OutMaxShield에 최대치를 돌려준다. */
+	float GetPlayerShield(const AActor* Victim, float* OutMaxShield = nullptr) const;
+
 	/** 맞고 쓰러진 뒤 KnockFuseTime 동안 몸체가 달아오르다가 피해 없는 작은 폭발로 사라진다. 이미 시작했으면 무시한다. */
 	void StartKnockFuse();
+
+	/**
+	 * FuseTime 동안 몸체가 달아오르다가 터진다. 이미 시작했으면 무시한다.
+	 * bDamagePlayer면 제자리에서 플레이어에게 피해를 주는 폭발(ExplosionFX), 아니면 굴러간 몸통 위치에서 피해 없는 작은 폭발(KnockExplosionFX).
+	 */
+	void StartHeatFuse(float FuseTime, bool bDamagePlayer);
 
 	void SetState(ETerSilkTrapState NewState);
 	/** 바닥에 묻힌 상태: 이동·피격 판정 끄고, 감지만 느린 틱으로 돈다. */
@@ -99,16 +108,17 @@ protected:
 	/**
 	 * 폭발에 맞은 플레이어의 실드 상태별 데미지. 플레이어는 실드가 남아 있으면 데미지의 70%를 실드, 30%를 HP로 받고
 	 * 실드가 없으면 전부 HP로 받는다(TerPlayerDamageReceiverComponent의 UnguardedArmorDamageRatio 0.7 기준).
-	 * HP 감소가 소수점 한 자리로 떨어지도록 값을 정했다.
-	 * 실드 가득(50): 71.6667 → 실드 몫 50.17로 전부 깨짐, HP -21.5
-	 * (HP를 -21.4로 맞추면 실드 몫이 49.93이라 실드가 조금 남는다)
+	 * HP 감소가 자연수로 떨어지도록 값을 정했다. 플레이어가 HP 몫을 데미지 × (1 - 0.7)로 float 계산하므로
+	 * 그 곱이 float로 정확히 정수가 되는 값을 쓴다(예: 73.3333은 HP -21.99999가 된다).
+	 * 실드 가득(50): 73.333328 → 실드 몫 51.3으로 전부 깨짐, HP -22
+	 * (70으로 HP -21을 맞추면 실드 몫이 49라 실드가 1 남는다)
 	 */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
-	float FullShieldExplosionDamage = 71.6667f;
+	float FullShieldExplosionDamage = 73.333328f;
 
-	/** 실드 일부 남음: 133.3333 → 실드 전부 깨짐, HP -40 */
+	/** 실드 일부 남음: 133.33333 → 실드 전부 깨짐, HP -40 */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
-	float PartialShieldExplosionDamage = 133.3333f;
+	float PartialShieldExplosionDamage = 133.33333f;
 
 	/** 실드 깨짐(0): 60 → HP -60 */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
@@ -156,6 +166,9 @@ protected:
 
 	/** 마지막으로 이 지뢰를 친 액터. 쳐낸 지뢰 폭발의 피해 출처로 쓴다. */
 	TWeakObjectPtr<AActor> LastAttacker;
+
+	/** HandleCombatHit 중에만 유효: 이번 피격이 플레이어 퍼펙트 가드(패링)의 반격인지. */
+	bool bHitByPerfectGuardCounter = false;
 
 private:
 	void Shutdown();

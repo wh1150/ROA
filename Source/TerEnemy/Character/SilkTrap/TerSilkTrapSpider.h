@@ -5,7 +5,9 @@
 #include "TerSilkTrapSpider.generated.h"
 
 /**
- * 거미: 플레이어에게 기어가 근접 공격을 한다. 플레이어 공격에 맞으면 플레이어에게 뛰어들어 폭발한다.
+ * 거미: 플레이어에게 기어가 근접 공격을 한다. 플레이어 공격에 맞으면 스파이더마인처럼 그 자리에서 뒤로 넘어져
+ * 달아오르다가 피해 없이 터진다. 공격이 퍼펙트 가드(패링)당하면 선 채로 바로 달아오르다가 제자리에서 터져 플레이어에게 피해를 준다.
+ * 공격 애니메이션마다 판정 시점이 달라도 판정 전까지 재생 속도를 늦춰 가장 느린 공격과 같은 시점에 판정한다.
  */
 UCLASS()
 class TERENEMY_API ATerSilkTrapSpider : public ATerSilkTrap
@@ -19,7 +21,6 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void TickTrap(float DeltaSeconds, APawn* Player) override;
 	virtual bool HandleCombatHit(const FVector& HitDirection, AActor* Attacker) override;
-	virtual void Landed(const FHitResult& Hit) override;
 
 	/** 이 거리 안의 플레이어를 쫓는다. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
@@ -46,23 +47,23 @@ protected:
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
 	float AttackRadius = 80.0f;
 
+	/**
+	 * 플레이어에게 실드가 남아 있을 때의 근접 공격 데미지. 실드가 데미지의 70%를 받고 HP는 30%를 받는다: 23.333332 → HP -7.
+	 * (HP 몫 = 데미지 × (1 - 0.7)이 float로 정확히 7이 되는 값이다. 23.3333이면 6.99999가 된다.)
+	 */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
-	float MeleeDamage = 25.0f;
+	float MeleeDamage = 23.333332f;
+
+	/** 플레이어 실드가 깨져 있을 때의 근접 공격 데미지. 전부 HP로 받는다: 25 → HP -25. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
+	float MeleeNoShieldDamage = 25.0f;
 
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
 	float MeleePoiseDamage = 15.0f;
 
-	/** 맞은 뒤 뛰어들기까지 예비 동작 시간. 플레이어가 피할 틈이다. */
+	/** 패링당한 뒤 몸이 달아오르다가 터지기까지의 시간. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
-	float LeapWindup = 0.3f;
-
-	/** 포물선 높이(0~1, 클수록 낮고 빠르게). SuggestProjectileVelocity_CustomArc의 ArcParam. */
-	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0.05", ClampMax="0.95"))
-	float LeapArc = 0.6f;
-
-	/** 뛰어드는 중 플레이어와 이 거리 안이면 폭발한다. */
-	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
-	float LeapExplodeDistance = 150.0f;
+	float ParryFuseTime = 0.4f;
 
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
 	TObjectPtr<UAnimSequence> MoveAnim;
@@ -70,20 +71,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
 	TArray<TObjectPtr<UAnimSequence>> AttackAnims;
 
-	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
-	TObjectPtr<UAnimSequence> LeapAnim;
-
 private:
 	void StartAttack();
 	void AttackHitCheck();
 	void EndAttack();
-	void StartLeap();
-	void Launch();
 
 	bool bAttacking = false;
-	bool bLeapLaunched = false;
+	/** 맞아서(넘어짐 또는 패링) 터질 때까지 기다리는 중. */
+	bool bDying = false;
 	double NextAttackTime = 0.0;
+	FTimerHandle KnockTimer;
 	FTimerHandle AttackHitTimer;
 	FTimerHandle AttackEndTimer;
-	FTimerHandle LeapTimer;
 };

@@ -3,16 +3,22 @@
 #include "Animation/AnimSequence.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
 ATerSilkTrapSpider::ATerSilkTrapSpider(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	ExplosionHitId = TEXT("SilkTrapSpiderLeap");
+	ExplosionHitId = TEXT("SilkTrapSpiderParry");
+	// 거미는 패링당해 터질 때만 플레이어에게 폭발 피해를 준다. 스파이더마인의 절반쯤이고, HP 감소가 자연수로 떨어지게 맞췄다.
+	// 실드 가득: 36.666664 → HP -11 / 실드 일부: 66.666664 → HP -20 / 실드 없음: 30 → HP -30
+	// (HP 몫 = 데미지 × (1 - 0.7)이 float로 정확히 정수가 되는 값이다.)
+	FullShieldExplosionDamage = 36.666664f;
+	PartialShieldExplosionDamage = 66.666664f;
+	NoShieldExplosionDamage = 30.0f;
 }
 
 void ATerSilkTrapSpider::BeginPlay()
@@ -24,16 +30,10 @@ void ATerSilkTrapSpider::BeginPlay()
 
 void ATerSilkTrapSpider::TickTrap(const float DeltaSeconds, APawn* Player)
 {
-	if (!Player) return;
+	if (!Player || bDying) return;
 	const FVector PlayerLocation = Player->GetActorLocation();
 	const float Distance = FVector::Dist(PlayerLocation, GetActorLocation());
 
-	if (GetTrapState() == ETerSilkTrapState::Airborne)
-	{
-		if (bLeapLaunched && Distance <= LeapExplodeDistance) Explode(true, false);
-		else if (!bLeapLaunched) FaceTowards(PlayerLocation, DeltaSeconds, 12.0f);
-		return;
-	}
 	if (GetTrapState() != ETerSilkTrapState::Active) return;
 
 	if (bAttacking)
@@ -66,14 +66,24 @@ void ATerSilkTrapSpider::StartAttack()
 
 	bAttacking = true;
 	GetCharacterMovement()->StopMovementImmediately();
-	PlayAnim(Anim, false);
+
+	// 판정까지의 선딜레이는 공격마다 같게 맞춘다: 가장 늦게 판정하는 공격(양손)에 맞춰 빠른 공격(한손)은 판정 전까지 느리게 재생한다.
 	const float Length = Anim->GetPlayLength();
-	GetWorldTimerManager().SetTimer(AttackHitTimer, this, &ThisClass::AttackHitCheck, FMath::Max(Length * AttackHitTimeRatio, 0.01f), false);
-	GetWorldTimerManager().SetTimer(AttackEndTimer, this, &ThisClass::EndAttack, Length, false);
+	const float HitAnimTime = Length * AttackHitTimeRatio;
+	float HitTime = FMath::Max(HitAnimTime, 0.01f);
+	for (const UAnimSequence* Other : AttackAnims)
+	{
+		if (Other) HitTime = FMath::Max(HitTime, Other->GetPlayLength() * AttackHitTimeRatio);
+	}
+	PlayAnim(Anim, false, HitAnimTime > 0.0f ? HitAnimTime / HitTime : 1.0f);
+	GetWorldTimerManager().SetTimer(AttackHitTimer, this, &ThisClass::AttackHitCheck, HitTime, false);
+	GetWorldTimerManager().SetTimer(AttackEndTimer, this, &ThisClass::EndAttack, HitTime + (Length - HitAnimTime), false);
 }
 
 void ATerSilkTrapSpider::AttackHitCheck()
 {
+	// 판정 이후는 원래 속도로 재생한다.
+	GetMesh()->SetPlayRate(1.0f);
 	UWorld* World = GetWorld();
 	if (!World) return;
 
@@ -105,7 +115,7 @@ void ATerSilkTrapSpider::AttackHitCheck()
 		HitParams.HitId = TEXT("SilkTrapSpiderMelee");
 		HitParams.AttackDirection = (Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal();
 		HitParams.bCanBeGuarded = true;
-		HitParams.FixedDamage = MeleeDamage;
+		HitParams.FixedDamage = GetPlayerShield(Victim) > 0.0f ? MeleeDamage : MeleeNoShieldDamage;
 		HitParams.PoiseDamage = MeleePoiseDamage;
 		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Light;
 		FTerCombatHitDispatcher::Dispatch(HitParams);
@@ -121,46 +131,25 @@ void ATerSilkTrapSpider::EndAttack()
 
 bool ATerSilkTrapSpider::HandleCombatHit(const FVector& HitDirection, AActor* Attacker)
 {
-	if (GetTrapState() != ETerSilkTrapState::Active) return false;
-	StartLeap();
-	return true;
-}
+	if (GetTrapState() != ETerSilkTrapState::Active || bDying) return false;
 
-void ATerSilkTrapSpider::StartLeap()
-{
-	// 공격을 끊고 예비 동작 후 뛰어든다. 이후의 피격은 무시한다(Airborne).
+	// 어느 쪽이든 공격을 끊고 그 자리에 멈춘다. 이후의 피격은 무시한다.
+	bDying = true;
 	GetWorldTimerManager().ClearTimer(AttackHitTimer);
 	GetWorldTimerManager().ClearTimer(AttackEndTimer);
 	bAttacking = false;
-	SetState(ETerSilkTrapState::Airborne);
 	GetCharacterMovement()->StopMovementImmediately();
-	PlayAnim(LeapAnim, false);
-	if (LeapWindup > 0.0f) GetWorldTimerManager().SetTimer(LeapTimer, this, &ThisClass::Launch, LeapWindup, false);
-	else Launch();
-}
 
-void ATerSilkTrapSpider::Launch()
-{
-	const APawn* Player = GetTargetPlayer();
-	if (!Player)
+	if (bHitByPerfectGuardCounter)
 	{
-		Explode(true, false);
-		return;
+		// 공격을 패링당하면 선 채로 바로 달아오르다가 ParryFuseTime 뒤 제자리에서 플레이어에게 피해를 주며 터진다.
+		PlayAnim(IdleAnim, true);
+		StartHeatFuse(ParryFuseTime, true);
+		return true;
 	}
 
-	// 플레이어의 현재 위치를 향해 포물선으로 뛰어든다. 플레이어와 부딪히지 않게 캡슐 충돌을 끈다.
-	SetBlocksCharacters(false);
-	FVector LaunchVelocity;
-	const bool bSolved = UGameplayStatics::SuggestProjectileVelocity_CustomArc(this, LaunchVelocity, GetActorLocation(),
-		Player->GetActorLocation(), GetCharacterMovement()->GetGravityZ(), LeapArc);
-	if (!bSolved) LaunchVelocity = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal() * 1200.0f + FVector(0.0, 0.0, 400.0);
-	bLeapLaunched = true;
-	LaunchCharacter(LaunchVelocity, true, true);
-}
-
-void ATerSilkTrapSpider::Landed(const FHitResult& Hit)
-{
-	Super::Landed(Hit);
-	// 추격 중 턱에서 떨어진 착지는 무시한다. 뛰어든 착지만 폭발한다.
-	if (GetTrapState() == ETerSilkTrapState::Airborne && bLeapLaunched) Explode(true, false);
+	// 그 외의 공격에 맞으면 스파이더마인처럼 그 자리에서 뒤로 넘어져 달아오르다가 피해 없이 터진다.
+	PlayAnim(KnockAnim, false);
+	GetWorldTimerManager().SetTimer(KnockTimer, this, &ThisClass::StartKnockFuse, KnockAnimLandTime, false);
+	return true;
 }

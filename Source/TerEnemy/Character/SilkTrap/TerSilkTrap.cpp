@@ -85,6 +85,7 @@ bool ATerSilkTrap::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 	const FGameplayEffectSpecHandle& Spec = Request.DamageSpec.IsValid() ? Request.DamageSpec : Request.PoiseDamageSpec;
 	AActor* Attacker = nullptr;
 	FVector Direction = FVector::ZeroVector;
+	bHitByPerfectGuardCounter = false;
 	if (Spec.IsValid())
 	{
 		// 플레이어 ASC는 PlayerState 소유라 Instigator가 PlayerState다. 때린 폰을 찾아 쓴다.
@@ -98,7 +99,11 @@ bool ATerSilkTrap::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 
 		if (const FTerGameplayEffectContext* TerContext = FTerGameplayEffectContext::Extract(Context))
 		{
-			if (const FTerCombatHitData* HitData = TerContext->GetCombatHitData()) Direction = HitData->GetAttackDirection().GetSafeNormal2D();
+			if (const FTerCombatHitData* HitData = TerContext->GetCombatHitData())
+			{
+				Direction = HitData->GetAttackDirection().GetSafeNormal2D();
+				bHitByPerfectGuardCounter = HitData->GetHitId() == TerCombatGameplayTags::Attack_PerfectGuardCounter.GetTag().GetTagName();
+			}
 		}
 	}
 	if (Direction.IsNearlyZero() && Attacker) Direction = (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
@@ -222,24 +227,35 @@ void ATerSilkTrap::Kill()
 
 float ATerSilkTrap::GetPlayerExplosionDamage(const AActor* Victim) const
 {
+	float MaxShield = 0.0f;
+	const float Shield = GetPlayerShield(Victim, &MaxShield);
+	if (Shield <= 0.0f) return NoShieldExplosionDamage;
+	return Shield >= MaxShield - 0.01f ? FullShieldExplosionDamage : PartialShieldExplosionDamage;
+}
+
+float ATerSilkTrap::GetPlayerShield(const AActor* Victim, float* OutMaxShield) const
+{
 	// 플레이어 ASC는 PlayerState에 있을 수 있으므로 폰에서 못 찾으면 PlayerState에서 찾는다.
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim);
 	if (!ASC)
 	{
 		if (const APawn* Pawn = Cast<APawn>(Victim)) ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn->GetPlayerState());
 	}
-	if (!ASC || !ASC->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())) return NoShieldExplosionDamage;
+	if (!ASC || !ASC->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())) return -1.0f;
 
-	const float Shield = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	const float MaxShield = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
-	if (Shield <= 0.0f) return NoShieldExplosionDamage;
-	return Shield >= MaxShield - 0.01f ? FullShieldExplosionDamage : PartialShieldExplosionDamage;
+	if (OutMaxShield) *OutMaxShield = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
+	return ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 }
 
 void ATerSilkTrap::StartKnockFuse()
 {
+	StartHeatFuse(KnockFuseTime, false);
+}
+
+void ATerSilkTrap::StartHeatFuse(const float InFuseTime, const bool bDamagePlayer)
+{
 	if (State == ETerSilkTrapState::Dead || GetWorldTimerManager().IsTimerActive(KnockFuseTimer)) return;
-	const float FuseTime = FMath::Max(KnockFuseTime, 0.01f);
+	const float FuseTime = FMath::Max(InFuseTime, 0.01f);
 	// 폭발까지 몸체가 안에서부터 달아오른다. 진행은 머티리얼이 시작 시각과 길이로 계산한다.
 	if (HeatOverlayMaterial)
 	{
@@ -248,8 +264,13 @@ void ATerSilkTrap::StartKnockFuse()
 		HeatMID->SetScalarParameterValue(TEXT("HeatDuration"), FuseTime);
 		GetMesh()->SetOverlayMaterial(HeatMID);
 	}
-	GetWorldTimerManager().SetTimer(KnockFuseTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	GetWorldTimerManager().SetTimer(KnockFuseTimer, FTimerDelegate::CreateWeakLambda(this, [this, bDamagePlayer]()
 	{
+		if (bDamagePlayer)
+		{
+			Explode(true, false);
+			return;
+		}
 		// 애니메이션으로 굴러간 몸통이 실제로 보이는 곳에서 터뜨린다.
 		FVector At = GetActorLocation();
 		if (GetMesh()->DoesSocketExist(TEXT("body")))
