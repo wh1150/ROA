@@ -9,6 +9,7 @@
 class UAbilitySystemComponent;
 class UAIHurtboxComponent;
 class UAnimSequence;
+class UMaterialInterface;
 class UNiagaraSystem;
 
 UENUM(BlueprintType)
@@ -48,8 +49,11 @@ protected:
 	/** 플레이어 공격에 맞았을 때. HitDirection은 공격자에서 지뢰 쪽 수평 방향. 처리했으면 true. */
 	virtual bool HandleCombatHit(const FVector& HitDirection, AActor* Attacker) { return false; }
 
-	/** 폭발이 플레이어에게 주는 데미지. 기본은 ExplosionDamage이고, 맞는 쪽 상태에 따라 바꾸려면 재정의한다. */
-	virtual float GetPlayerExplosionDamage(const AActor* Victim) const { return ExplosionDamage; }
+	/** 폭발이 플레이어에게 주는 데미지. 맞는 플레이어의 실드 상태(가득/일부/없음)에 따라 정한다. */
+	float GetPlayerExplosionDamage(const AActor* Victim) const;
+
+	/** 맞고 쓰러진 뒤 KnockFuseTime 동안 몸체가 달아오르다가 피해 없는 작은 폭발로 사라진다. 이미 시작했으면 무시한다. */
+	void StartKnockFuse();
 
 	void SetState(ETerSilkTrapState NewState);
 	/** 바닥에 묻힌 상태: 이동·피격 판정 끄고, 감지만 느린 틱으로 돈다. */
@@ -92,9 +96,23 @@ protected:
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
 	float ExplosionRadius = 250.0f;
 
-	/** 플레이어가 받는 폭발 피해. */
+	/**
+	 * 폭발에 맞은 플레이어의 실드 상태별 데미지. 플레이어는 실드가 남아 있으면 데미지의 70%를 실드, 30%를 HP로 받고
+	 * 실드가 없으면 전부 HP로 받는다(TerPlayerDamageReceiverComponent의 UnguardedArmorDamageRatio 0.7 기준).
+	 * HP 감소가 소수점 한 자리로 떨어지도록 값을 정했다.
+	 * 실드 가득(50): 71.6667 → 실드 몫 50.17로 전부 깨짐, HP -21.5
+	 * (HP를 -21.4로 맞추면 실드 몫이 49.93이라 실드가 조금 남는다)
+	 */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
-	float ExplosionDamage = 60.0f;
+	float FullShieldExplosionDamage = 71.6667f;
+
+	/** 실드 일부 남음: 133.3333 → 실드 전부 깨짐, HP -40 */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
+	float PartialShieldExplosionDamage = 133.3333f;
+
+	/** 실드 깨짐(0): 60 → HP -60 */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
+	float NoShieldExplosionDamage = 60.0f;
 
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
 	float ExplosionPoiseDamage = 30.0f;
@@ -108,6 +126,26 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion")
 	FName ExplosionHitId = TEXT("SilkTrapExplosion");
+
+	/** 맞고 쓰러졌을 때 재생하는 애니메이션(Anim_RecieveDamage_FallBack). */
+	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
+	TObjectPtr<UAnimSequence> KnockAnim;
+
+	/** KnockAnim에서 몸통이 뒤집혀 바닥에 닿는 시점(초). KnockAnim에 맞춘 값이다. */
+	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation", meta=(ClampMin="0.01"))
+	float KnockAnimLandTime = 0.33f;
+
+	/** 맞고 쓰러진 뒤 몸체에 덧씌워 폭발까지 점점 달아오르게 하는 오버레이 머티리얼(M_SilkTrap_HeatOverlay). */
+	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Knock")
+	TObjectPtr<UMaterialInterface> HeatOverlayMaterial;
+
+	/** 맞고 쓰러진 뒤 터질 때 쓰는 작은 폭발 이펙트. 비우면 ExplosionFX를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Knock")
+	TObjectPtr<UNiagaraSystem> KnockExplosionFX;
+
+	/** 맞고 쓰러져 바닥에 닿은 뒤 폭발까지의 시간. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|Knock", meta=(ClampMin="0"))
+	float KnockFuseTime = 0.5f;
 
 	/** 폭발 없이 쓰러진 뒤 사라지기까지의 시간. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap", meta=(ClampMin="0.1"))
@@ -124,6 +162,7 @@ private:
 	void DamageInRadius(const FVector& Location, bool bPlayerSide);
 
 	ETerSilkTrapState State = ETerSilkTrapState::Active;
+	FTimerHandle KnockFuseTimer;
 	/** 비교용. 수명은 애니메이션 UPROPERTY들이 잡고 있다. */
 	const UAnimSequence* CurrentLoopAnim = nullptr;
 };

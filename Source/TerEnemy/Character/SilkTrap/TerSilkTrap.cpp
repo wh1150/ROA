@@ -1,5 +1,6 @@
 #include "Character/SilkTrap/TerSilkTrap.h"
 
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AIController.h"
@@ -15,6 +16,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Physics/TerPhysics.h"
@@ -216,6 +218,49 @@ void ATerSilkTrap::Kill()
 	Shutdown();
 	PlayAnim(DeathAnim, false);
 	SetLifeSpan(DeathLifeSpan);
+}
+
+float ATerSilkTrap::GetPlayerExplosionDamage(const AActor* Victim) const
+{
+	// 플레이어 ASC는 PlayerState에 있을 수 있으므로 폰에서 못 찾으면 PlayerState에서 찾는다.
+	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim);
+	if (!ASC)
+	{
+		if (const APawn* Pawn = Cast<APawn>(Victim)) ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn->GetPlayerState());
+	}
+	if (!ASC || !ASC->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())) return NoShieldExplosionDamage;
+
+	const float Shield = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	const float MaxShield = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
+	if (Shield <= 0.0f) return NoShieldExplosionDamage;
+	return Shield >= MaxShield - 0.01f ? FullShieldExplosionDamage : PartialShieldExplosionDamage;
+}
+
+void ATerSilkTrap::StartKnockFuse()
+{
+	if (State == ETerSilkTrapState::Dead || GetWorldTimerManager().IsTimerActive(KnockFuseTimer)) return;
+	const float FuseTime = FMath::Max(KnockFuseTime, 0.01f);
+	// 폭발까지 몸체가 안에서부터 달아오른다. 진행은 머티리얼이 시작 시각과 길이로 계산한다.
+	if (HeatOverlayMaterial)
+	{
+		UMaterialInstanceDynamic* HeatMID = UMaterialInstanceDynamic::Create(HeatOverlayMaterial, this);
+		HeatMID->SetScalarParameterValue(TEXT("HeatStartTime"), GetWorld()->GetTimeSeconds());
+		HeatMID->SetScalarParameterValue(TEXT("HeatDuration"), FuseTime);
+		GetMesh()->SetOverlayMaterial(HeatMID);
+	}
+	GetWorldTimerManager().SetTimer(KnockFuseTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		// 애니메이션으로 굴러간 몸통이 실제로 보이는 곳에서 터뜨린다.
+		FVector At = GetActorLocation();
+		if (GetMesh()->DoesSocketExist(TEXT("body")))
+		{
+			const FVector Body = GetMesh()->GetSocketLocation(TEXT("body"));
+			At.X = Body.X;
+			At.Y = Body.Y;
+		}
+		// 제대로 기폭한 게 아니라 충격으로 오작동해 터지는 사망 연출이다. 작은 폭발만 보이고 아무도 맞지 않는다.
+		Explode(false, false, &At, KnockExplosionFX);
+	}), FuseTime, false);
 }
 
 void ATerSilkTrap::DamageInRadius(const FVector& Location, const bool bPlayerSide)

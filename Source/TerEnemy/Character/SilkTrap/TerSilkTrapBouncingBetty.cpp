@@ -1,16 +1,11 @@
 #include "Character/SilkTrap/TerSilkTrapBouncingBetty.h"
 
-#include "AbilitySystem/TerPlayerAttributeSet.h"
-#include "AbilitySystemComponent.h"
-#include "AbilitySystemGlobals.h"
 #include "Animation/AnimSequence.h"
-#include "GameFramework/PlayerState.h"
 #include "Components/CapsuleComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
 
 ATerSilkTrapBouncingBetty::ATerSilkTrapBouncingBetty(const FObjectInitializer& ObjectInitializer)
@@ -164,22 +159,6 @@ void ATerSilkTrapBouncingBetty::TickPopCurve(const float DeltaSeconds)
 	}
 }
 
-float ATerSilkTrapBouncingBetty::GetPlayerExplosionDamage(const AActor* Victim) const
-{
-	// 플레이어 ASC는 PlayerState에 있을 수 있으므로 폰에서 못 찾으면 PlayerState에서 찾는다.
-	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim);
-	if (!ASC)
-	{
-		if (const APawn* Pawn = Cast<APawn>(Victim)) ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn->GetPlayerState());
-	}
-	if (!ASC || !ASC->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())) return NoShieldExplosionDamage;
-
-	const float Shield = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	const float MaxShield = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
-	if (Shield <= 0.0f) return NoShieldExplosionDamage;
-	return Shield >= MaxShield - 0.01f ? FullShieldExplosionDamage : PartialShieldExplosionDamage;
-}
-
 void ATerSilkTrapBouncingBetty::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
@@ -188,31 +167,7 @@ void ATerSilkTrapBouncingBetty::Landed(const FHitResult& Hit)
 	{
 		// 쳐내진 경우 바닥에 떨어진 뒤 잠시 있다가 터진다. 피해 없는 사망 연출이다.
 		GetCharacterMovement()->StopMovementImmediately();
-		if (!GetWorldTimerManager().IsTimerActive(KnockFuseTimer))
-		{
-			const float FuseTime = FMath::Max(KnockFuseTime, 0.01f);
-			// 폭발까지 몸체가 안에서부터 달아오른다. 진행은 머티리얼이 시작 시각과 길이로 계산한다.
-			if (HeatOverlayMaterial)
-			{
-				UMaterialInstanceDynamic* HeatMID = UMaterialInstanceDynamic::Create(HeatOverlayMaterial, this);
-				HeatMID->SetScalarParameterValue(TEXT("HeatStartTime"), GetWorld()->GetTimeSeconds());
-				HeatMID->SetScalarParameterValue(TEXT("HeatDuration"), FuseTime);
-				GetMesh()->SetOverlayMaterial(HeatMID);
-			}
-			GetWorldTimerManager().SetTimer(KnockFuseTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
-			{
-				// 애니메이션으로 굴러간 몸통이 실제로 보이는 곳에서 터뜨린다.
-				FVector At = GetActorLocation();
-				if (GetMesh()->DoesSocketExist(TEXT("body")))
-				{
-					const FVector Body = GetMesh()->GetSocketLocation(TEXT("body"));
-					At.X = Body.X;
-					At.Y = Body.Y;
-				}
-				// 제대로 기폭한 게 아니라 충격으로 오작동해 터지는 사망 연출이다. 작은 폭발만 보이고 아무도 맞지 않는다.
-				Explode(false, false, &At, KnockExplosionFX);
-			}), FuseTime, false);
-		}
+		StartKnockFuse();
 		return;
 	}
 	// 폭발 높이에 닿기 전에 바닥에 떨어진 경우(경사·플레이어가 높이 있음)에도 터뜨린다.
