@@ -13,6 +13,9 @@
 #include "World/Event/TerEventReceiverComponent.h"
 #include "World/Event/TerEventUIReceiverComponent.h"
 #include "World/Event/TerEventTrainingReceiverComponent.h"
+#include "World/Event/TerEventObjectivePayload.h"
+#include "World/Event/TerEventObjectiveReceiverComponent.h"
+#include "World/Objective/TerObjectiveSettings.h"
 #include "World/Event/TerEventTransitionDefinition.h"
 #include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventTags.h"
@@ -42,8 +45,9 @@ namespace TerEventHostComponent_EditorPrivate
 	void GatherScriptRoles(
 		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
 		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr,
-		bool* bNeedsUI = nullptr, bool* bNeedsTraining = nullptr)
+		bool* bNeedsUI = nullptr, bool* bNeedsTraining = nullptr, bool* bNeedsObjective = nullptr)
 	{
+		const UDataTable* ObjectiveTable = Validation ? GetDefault<UTerObjectiveSettings>()->ObjectiveTable.LoadSynchronous() : nullptr;
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
 		Pending.Add(Root);
@@ -66,6 +70,35 @@ namespace TerEventHostComponent_EditorPrivate
 			{
 				if (Node.Type == ETerDialogueNodeType::Action)
 				{
+					const bool bObjectiveAction = Node.ActionTag == TerEventTags::Action_IssueObjective
+						|| Node.ActionTag == TerEventTags::Action_CheckObjective
+						|| Node.ActionTag == TerEventTags::Action_CompleteObjective;
+					if (bNeedsObjective && bObjectiveAction)
+					{
+						*bNeedsObjective = true;
+					}
+					if (Validation && ObjectiveTable && bObjectiveAction)
+					{
+						FName ObjectiveId;
+						if (const FTerEventIssueObjectivePayload* IssuePayload = Node.ActionPayload.GetPtr<FTerEventIssueObjectivePayload>())
+						{
+							ObjectiveId = IssuePayload->ObjectiveId;
+						}
+						else if (const FTerEventCheckObjectivePayload* CheckPayload = Node.ActionPayload.GetPtr<FTerEventCheckObjectivePayload>())
+						{
+							ObjectiveId = CheckPayload->ObjectiveId;
+						}
+						else if (const FTerEventCompleteObjectivePayload* CompletePayload = Node.ActionPayload.GetPtr<FTerEventCompleteObjectivePayload>())
+						{
+							ObjectiveId = CompletePayload->ObjectiveId;
+						}
+						if (!ObjectiveTable->GetRowMap().Contains(ObjectiveId))
+						{
+							Validation->AddWarning(FText::FromString(FString::Printf(
+								TEXT("Script '%s' node '%s': ObjectiveId '%s' is absent from the objective table."),
+								*Path.ToString(), *Node.NodeId.ToString(), *ObjectiveId.ToString())));
+						}
+					}
 					if (bNeedsUI && Node.ActionTag == TerEventTags::Action_ShowPopup)
 					{
 						*bNeedsUI = true;
@@ -230,8 +263,14 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 	bool bNeedsTransition = false;
 	bool bNeedsUI = false;
 	bool bNeedsTraining = false;
+	bool bNeedsObjective = false;
 	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts,
-		&Context, &bNeedsTransition, &bNeedsUI, &bNeedsTraining);
+		&Context, &bNeedsTransition, &bNeedsUI, &bNeedsTraining, &bNeedsObjective);
+	if (bNeedsObjective && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>())
+	{
+		Context.AddError(FText::FromString(TEXT("This Script uses Objective Actions; add an Objective Receiver to its host actor.")));
+		Result = EDataValidationResult::Invalid;
+	}
 	if (bNeedsUI && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
 	{
 		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup; add a UI Receiver to its host actor.")));

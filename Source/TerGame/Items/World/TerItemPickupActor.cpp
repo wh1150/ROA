@@ -1,4 +1,6 @@
 #include "Items/World/TerItemPickupActor.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 
 #include "Character/TerCharacter.h"
 #include "Components/StaticMeshComponent.h"
@@ -126,6 +128,10 @@ void ATerItemPickupActor::NotifyCollected(ATerCharacter* Interactor)
 		return;
 	}
 	SetPickupAvailable(false);
+	FGameplayEventData Event;
+	Event.Target = this;
+	Event.Instigator = Interactor;
+	UTerPlayerEventLibrary::SendPlayerGameplayEvent(Interactor, TerPlayerEventTags::Item_PickedUp, Event);
 	OnCollected(Interactor);
 }
 

@@ -2,6 +2,11 @@
 
 namespace TerEventTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Action_IssueObjective, "Ter.Dialogue.Action.Event.Objective.IssueObjective");
+	UE_DEFINE_GAMEPLAY_TAG(Action_CheckObjective, "Ter.Dialogue.Action.Event.Objective.CheckObjective");
+	UE_DEFINE_GAMEPLAY_TAG(Action_CompleteObjective, "Ter.Dialogue.Action.Event.Objective.CompleteObjective");
+	UE_DEFINE_GAMEPLAY_TAG(Outcome_Objective_Completed, "Ter.Dialogue.Result.Objective.Completed");
+	UE_DEFINE_GAMEPLAY_TAG(Outcome_Objective_Incomplete, "Ter.Dialogue.Result.Objective.Incomplete");
 	UE_DEFINE_GAMEPLAY_TAG(Action_SetActive, "Ter.Dialogue.Action.Event.World.SetActive");
 	UE_DEFINE_GAMEPLAY_TAG(Action_Spawn, "Ter.Dialogue.Action.Event.World.Spawn");
 	UE_DEFINE_GAMEPLAY_TAG(Action_WaitDefeated, "Ter.Dialogue.Action.Event.Combat.WaitDefeated");

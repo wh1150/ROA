@@ -20,6 +20,7 @@
 #include "Player/TerPlayerUIMessages.h"
 #include "GameFramework/PlayerController.h"
 #include "Save/TerSaveGameSubsystem.h"
+#include "World/Objective/TerObjectiveTrackerComponent.h"
 #include "TerLogChannels.h"
 
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
@@ -33,6 +34,7 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	EquipmentManagerComponent = CreateDefaultSubobject<UTerEquipmentManagerComponent>(TEXT("EquipmentManagerComponent"));
 	InventoryManagerComponent = CreateDefaultSubobject<UTerInventoryManagerComponent>(TEXT("InventoryManagerComponent"));
 	QuickBarComponent = CreateDefaultSubobject<UTerQuickBarComponent>(TEXT("QuickBarComponent"));
+	ObjectiveTrackerComponent = CreateDefaultSubobject<UTerObjectiveTrackerComponent>(TEXT("ObjectiveTrackerComponent"));
 }
 
 UAbilitySystemComponent* ATerPlayerState::GetAbilitySystemComponent() const

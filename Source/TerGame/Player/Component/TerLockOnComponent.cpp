@@ -1,4 +1,6 @@
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 
 #include "Camera/Mode/TerCameraMode_LockOn.h"
 #include "Camera/TerCameraTags.h"
@@ -565,6 +567,17 @@ void UTerLockOnComponent::SetLockOnSelection(AActor* NewTarget, FName PointId)
 	for (auto It = CompletedLockOnTargets.CreateIterator(); It; ++It)
 	{
 		if (!It->IsValid()) It.RemoveCurrent();
+	}
+	if (IsValid(NewTarget))
+	{
+		FGameplayEventData Event;
+		Event.Target = NewTarget;
+		Event.Instigator = GetOwner();
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(GetOwner(), TerPlayerEventTags::LockOn_Started, Event);
+		if (LockOnTarget.Get() != NewTarget)
+		{
+			return;
+		}
 	}
 	BroadcastTargetChanged(PresentationPlayerController.Get(), NewTarget);
 	if (LockOnTarget.Get() == NewTarget && HasCompletedLockOnEntry(NewTarget))
