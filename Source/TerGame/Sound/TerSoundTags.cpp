@@ -36,6 +36,10 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Player_Heal, "Ter.Sound.Player.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Break, "Ter.Sound.Player.Shield.Break");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing, "Ter.Sound.Weapon.Swing");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing_Katana, "Ter.Sound.Weapon.Swing.Katana");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing_GreatSword, "Ter.Sound.Weapon.Swing.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit, "Ter.Sound.Weapon.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit_Katana, "Ter.Sound.Weapon.Hit.Katana");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit_GreatSword, "Ter.Sound.Weapon.Hit.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Music_Boss_Crunch, "Ter.Sound.Boss.Crunch.BGM");
 }
