@@ -16,8 +16,8 @@
 #include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventReceiverComponent.h"
 #include "World/Event/TerEventUIReceiverComponent.h"
-#include "World/Event/TerEventObjectiveReceiverComponent.h"
 #include "World/Event/TerEventTrainingReceiverComponent.h"
+#include "World/Event/TerEventObjectiveReceiverComponent.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
@@ -64,8 +64,8 @@ void UTerEventHostComponent::BeginPlay()
 	CinematicReceiver = Owner->FindComponentByClass<UTerEventCinematicReceiverComponent>();
 	TransitionReceiver = Owner->FindComponentByClass<UTerEventTransitionReceiverComponent>();
 	UIReceiver = Owner->FindComponentByClass<UTerEventUIReceiverComponent>();
-	ObjectiveReceiver = Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>();
 	TrainingReceiver = Owner->FindComponentByClass<UTerEventTrainingReceiverComponent>();
+	ObjectiveReceiver = Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>();
 	if (!IsValid(EventReceiver) || !IsValid(CinematicReceiver))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Event host %s: the actor needs an Event Receiver and a Cinematic Receiver component; runtime initialization skipped."),
@@ -164,13 +164,13 @@ void UTerEventHostComponent::ShutdownHost()
 	{
 		UIReceiver->ShutdownReceiver();
 	}
-	if (IsValid(ObjectiveReceiver))
-	{
-		ObjectiveReceiver->ShutdownReceiver();
-	}
 	if (IsValid(TrainingReceiver))
 	{
 		TrainingReceiver->ShutdownReceiver();
+	}
+	if (IsValid(ObjectiveReceiver))
+	{
+		ObjectiveReceiver->ShutdownReceiver();
 	}
 	ResetListener.Unregister();
 	if (IsValid(WorldProgress))
@@ -204,8 +204,8 @@ bool UTerEventHostComponent::CanStartEvent() const
 		|| !IsValid(CinematicReceiver) || !CinematicReceiver->IsReceiverReady()
 		|| (IsValid(TransitionReceiver) && !TransitionReceiver->IsReceiverReady())
 		|| (IsValid(UIReceiver) && !UIReceiver->IsReceiverReady())
-		|| (IsValid(ObjectiveReceiver) && !ObjectiveReceiver->IsReceiverReady())
-		|| (IsValid(TrainingReceiver) && !TrainingReceiver->IsReceiverReady()))
+		|| (IsValid(TrainingReceiver) && !TrainingReceiver->IsReceiverReady())
+		|| (IsValid(ObjectiveReceiver) && !ObjectiveReceiver->IsReceiverReady()))
 	{
 		return false;
 	}
@@ -518,12 +518,12 @@ void UTerEventHostComponent::TryAutoStart()
 		&& TransitionReceiver->HasBegunPlay() && !TransitionReceiver->IsReceiverReady();
 	const bool bUIReceiverFailed = IsValid(UIReceiver)
 		&& UIReceiver->HasBegunPlay() && !UIReceiver->IsReceiverReady();
-	const bool bObjectiveReceiverFailed = IsValid(ObjectiveReceiver)
-		&& ObjectiveReceiver->HasBegunPlay() && !ObjectiveReceiver->IsReceiverReady();
 	const bool bTrainingReceiverFailed = IsValid(TrainingReceiver)
 		&& TrainingReceiver->HasBegunPlay() && !TrainingReceiver->IsReceiverReady();
+	const bool bObjectiveReceiverFailed = IsValid(ObjectiveReceiver)
+		&& ObjectiveReceiver->HasBegunPlay() && !ObjectiveReceiver->IsReceiverReady();
 	if (bEventReceiverFailed || bCinematicReceiverFailed || bTransitionReceiverFailed
-		|| bUIReceiverFailed || bObjectiveReceiverFailed || bTrainingReceiverFailed)
+		|| bUIReceiverFailed || bTrainingReceiverFailed || bObjectiveReceiverFailed)
 	{
 		bAutoStartStopped = true;
 		Timers.ClearTimer(AutoStartTimer);

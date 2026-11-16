@@ -4,22 +4,15 @@
 #include "UI/Objective/TerObjectiveEntryWidget.h"
 #include "UI/Viewmodel/TerObjectiveViewModel.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(TerObjectivePanelWidget)
-
 void UTerObjectivePanelWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-
-	// TerInteractionWidget과 같이 위젯 수명 동안 ViewModel을 직접 소유한다.
 	ObjectiveViewModel = NewObject<UTerObjectiveViewModel>(this);
 	ObjectiveViewModel->AddFieldValueChangedDelegate(
-		UTerObjectiveViewModel::FFieldNotificationClassDescriptor::Objectives,
-		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleObjectivesChanged));
-
-	// StartListening은 현재 진행도 전체를 요청하므로 늦게 생성된 패널도 진행 중인 목표를 복원한다.
-	bFadingOut = false;
+		UTerObjectiveViewModel::FFieldNotificationClassDescriptor::Entries,
+		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleEntriesChanged));
 	ObjectiveViewModel->StartListening(GetOwningPlayer());
-	RefreshObjectives();
+	RefreshEntries();
 }
 
 void UTerObjectivePanelWidget::NativeDestruct()
@@ -30,67 +23,54 @@ void UTerObjectivePanelWidget::NativeDestruct()
 		ObjectiveViewModel->StopListening();
 		ObjectiveViewModel = nullptr;
 	}
-
+	EntryWidgets.Reset();
 	if (ObjectiveEntries)
 	{
 		ObjectiveEntries->Reset();
 	}
-
 	Super::NativeDestruct();
 }
 
-void UTerObjectivePanelWidget::HandleObjectivesChanged(UObject* ViewModel, UE::FieldNotification::FFieldId FieldId)
+void UTerObjectivePanelWidget::HandleEntriesChanged(UObject* ViewModel, UE::FieldNotification::FFieldId FieldId)
 {
-	RefreshObjectives();
+	RefreshEntries();
 }
 
-void UTerObjectivePanelWidget::RefreshObjectives()
+void UTerObjectivePanelWidget::RefreshEntries()
 {
-	const bool bHasObjectives = ObjectiveViewModel && !ObjectiveViewModel->Objectives.IsEmpty();
-	SetVisibility(bHasObjectives ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-
-	bool bAllFading = bHasObjectives;
-	float HoldSeconds = 0.f;
-	float FadeSeconds = 0.f;
-	if (bHasObjectives)
-	{
-		for (const FTerObjectiveChangedMessage& Objective : ObjectiveViewModel->Objectives)
-		{
-			bAllFading &= Objective.bFadingOut;
-			HoldSeconds = FMath::Max(HoldSeconds, Objective.CompletedHoldSeconds);
-			FadeSeconds = FMath::Max(FadeSeconds, Objective.FadeOutSeconds);
-		}
-	}
-	if (bAllFading != bFadingOut)
-	{
-		bFadingOut = bAllFading;
-		if (bAllFading)
-		{
-			OnObjectivesFadeOutStarted(HoldSeconds, FadeSeconds);
-		}
-		else
-		{
-			OnObjectivesFadeOutReset();
-		}
-	}
-
-	if (!ObjectiveEntries)
+	if (!ObjectiveEntries || !ObjectiveViewModel)
 	{
 		return;
 	}
-
-	// 진행도는 몇 개뿐이고 횟수가 바뀔 때만 갱신되므로 매번 다시 만든다.
-	ObjectiveEntries->Reset();
-	if (!bHasObjectives)
+	const TArray<FTerObjectiveViewEntry> Snapshot = ObjectiveViewModel->Entries;
+	SetVisibility(Snapshot.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	TSet<FName> Visible;
+	for (const FTerObjectiveViewEntry& Entry : Snapshot)
 	{
-		return;
+		Visible.Add(Entry.ObjectiveId);
 	}
-
-	for (const FTerObjectiveChangedMessage& Objective : ObjectiveViewModel->Objectives)
+	for (auto It = EntryWidgets.CreateIterator(); It; ++It)
 	{
-		if (UTerObjectiveEntryWidget* Entry = ObjectiveEntries->CreateEntry<UTerObjectiveEntryWidget>())
+		if (!Visible.Contains(It.Key()))
 		{
-			Entry->SetObjective(Objective);
+			ObjectiveEntries->RemoveEntry(It.Value());
+			It.RemoveCurrent();
+		}
+	}
+	for (const FTerObjectiveViewEntry& Entry : Snapshot)
+	{
+		UTerObjectiveEntryWidget* Widget = EntryWidgets.FindRef(Entry.ObjectiveId);
+		if (!Widget)
+		{
+			Widget = ObjectiveEntries->CreateEntry<UTerObjectiveEntryWidget>();
+			if (Widget)
+			{
+				EntryWidgets.Add(Entry.ObjectiveId, Widget);
+			}
+		}
+		if (Widget)
+		{
+			Widget->SetEntry(Entry, ObjectiveViewModel);
 		}
 	}
 }

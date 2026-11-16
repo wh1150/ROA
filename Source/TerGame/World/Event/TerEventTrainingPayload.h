@@ -6,7 +6,7 @@
 #include "World/Event/TerEventRole.h"
 #include "TerEventTrainingPayload.generated.h"
 
-/** v1 payload of Ter.Dialogue.Action.Event.TrainingDemo. Requires WaitForCompletion. */
+/** v1 payload of Ter.Dialogue.Action.Event.Combat.TrainingDemo. Requires WaitForCompletion. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEventTrainingDemoPayload
 {

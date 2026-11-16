@@ -3,13 +3,28 @@
 	"dialogueId": "Tutorial.Tutorial_1_Move",
 	"nodes": [
 		{
-			"nodeId": "Node.End",
-			"x": 960,
+			"nodeId": "Node.Check",
+			"x": 496,
 			"y": 0
 		},
 		{
+			"nodeId": "Node.End",
+			"x": 1136,
+			"y": -16
+		},
+		{
 			"nodeId": "Node.Entry",
-			"x": 0,
+			"x": -128,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.GE1C932C0433F2E95210E0E815B824205",
+			"x": 816,
+			"y": -48
+		},
+		{
+			"nodeId": "Node.Training_Move",
+			"x": 208,
 			"y": 0
 		}
 	]

@@ -3,7 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "Dialogue/TerDialogueActionReceiver.h"
 #include "Dialogue/TerDialogueRunner.h"
-#include "Player/TerPopupObjectiveMessages.h"
+#include "Player/TerPopupMessages.h"
 #include "TerEventUIReceiverComponent.generated.h"
 
 class UTerEventHostComponent;

@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagContainer.h"
-#include "Player/TerPopupObjectiveMessages.h"
+#include "Player/TerPopupMessages.h"
 #include "TerPopupPresenterComponent.generated.h"
 
 class APlayerController;

@@ -22,10 +22,10 @@
 		{
 			"nodeId": "Node.GADBF45B34C51C7613209419D1457B282",
 			"type": "Action",
-			"actionId": "MovePlayer",
+			"actionId": "None",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.MovePlayer",
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.MovePlayer",
 			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,

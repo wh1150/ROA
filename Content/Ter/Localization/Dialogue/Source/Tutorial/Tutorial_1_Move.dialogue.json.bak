@@ -1,5 +1,6 @@
 {
 	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
 	"dialogueId": "Tutorial.Tutorial_1_Move",
 	"entryNodeId": "Node.Entry",
 	"presentation":
@@ -12,11 +13,28 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.End"
+			"next": "Node.Training_Move"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
+		},
+		{
+			"nodeId": "Node.Training_Move",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Move",
+				"bResetProgress": false
+			},
+			"next": "Node.End"
 		}
 	]
 }
