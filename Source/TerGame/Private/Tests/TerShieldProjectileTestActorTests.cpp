@@ -91,10 +91,6 @@ bool FTerShieldProjectilePoolTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("All ten impacts use combat resolution"), Emitter->GetResolvedHitCount(), 10);
 	TestTrue(TEXT("Combat receives contact from player collision"), ResolvedContact.GetActor() == Player
 		&& ResolvedContact.GetComponent() != nullptr);
-	if (!VFX->SurfaceOverlayMaterial)
-	{
-		TestTrue(TEXT("Legacy sphere shield hit VFX emitted"), VFX->GetActiveShieldEffectCount() > 0);
-	}
 	TestFalse(TEXT("Idle emitter stops ticking"), Emitter->IsActorTickEnabled());
 	Emitter->SpawnRadius = 150;
 	Emitter->SpheresPerBurst = 2;

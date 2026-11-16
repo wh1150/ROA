@@ -5,10 +5,9 @@
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerPlayerShieldVFXComponent.generated.h"
 
+class ACharacter;
 class UAbilitySystemComponent;
-class UTerShieldHitVFXProfile;
 class UMaterialInstanceDynamic;
-class UNiagaraComponent;
 class UNiagaraSystem;
 class UMaterialInterface;
 class UCurveFloat;
@@ -26,23 +25,6 @@ enum class ETerShieldVisualEvent : uint8
 	Impact,
 	Break,
 	Restore
-};
-
-USTRUCT()
-struct FTerActiveShieldVisual
-{
-	GENERATED_BODY()
-
-	UPROPERTY(Transient)
-	TObjectPtr<UNiagaraComponent> Component;
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> Material;
-	FVector Direction = FVector::ForwardVector;
-	FVector Origin = FVector::ZeroVector;
-	float Age = 0.0f;
-	float Duration = 0.0f;
-	float Radius = 130.0f;
-	ETerShieldVisualEvent Event = ETerShieldVisualEvent::Impact;
 };
 
 /** Event-driven regenerative shield presentation. No persistent visible shell or collision changes. */
@@ -66,32 +48,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Surface")
 	FName GuardOriginBone = TEXT("hand_r");
 
+	/** Socket or bone on the character mesh that emits the restoration wave. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Surface")
+	FName RestoreOriginSocket = TEXT("spine_03");
+
 	/** Guard hits originate from the sword hand, regardless of the supplied location. */
 	UFUNCTION(BlueprintCallable, Category="Shield VFX|Preview")
 	void PlaySurfaceShieldHit(FVector HitLocation, bool bGuard = false);
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
-	TSoftObjectPtr<UNiagaraSystem> ReactionSystem;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
-	TSoftObjectPtr<UNiagaraSystem> ImpactSystem;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
-	TSoftObjectPtr<UNiagaraSystem> RestoreSystem;
-
-	/** Break chips in surface overlay mode, or the contact shockwave in sphere mode. */
+	/** Niagara system for chips released from the shielded armor. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
 	TObjectPtr<UNiagaraSystem> ShockwaveSystem;
-
-	FTransform GetImpactTransform(const FTerGameplayEffectContext& Context, const FTerCombatHitData& Hit) const;
-
-	/** Impact presentation by attack tag / attack type (e.g. Hit_Radius scale). Empty keeps the authored MI values. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
-	TObjectPtr<UTerShieldHitVFXProfile> HitProfile;
-
-	/**
-	 * On break, the shatter uses the normal impact Hit_Radius (impact MI x HitProfile scale),
-	 * and the impact shell played with it uses that radius times this multiplier.
-	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Hit", meta=(ClampMin="0.0"))
-	float BreakImpactHitRadiusMultiplier = 1.3f;
 
 	// --- 카메라 전환: 생성/파괴 외형은 공통 MI, 시간과 커브는 방향별 BP 설정을 사용한다.
 	// --- 소유 플레이어 카메라에 적용할 포스트 프로세스 MI. 비우면 카메라 효과만 생략한다.
@@ -130,53 +96,67 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Shield VFX|Preview")
 	void PreviewShieldEffect(ETerShieldVisualEvent Event, FVector HitDirection,
 		ETerAttackType AttackType = ETerAttackType::Weak, FGameplayTag AttackTag = FGameplayTag());
-	UFUNCTION(BlueprintPure, Category="Shield VFX")
-	int32 GetActiveShieldEffectCount() const { return ActiveVisuals.Num(); }
-
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void InitializeSurfaceOverlay();
+	void UpdateSurfaceShieldGaugeRatio();
+	void SetSurfaceOverlayActive(bool bActive);
 	void PlaySurfaceShieldContact(FVector HitLocation, bool bGuard, bool bBreak,
 		const FVector& AttackDirection = FVector::ZeroVector);
 	void SpawnSurfaceBreakChips(const FVector& Origin, const FVector& AttackDirection);
 	FVector ResolveHeadShieldImpact(const FHitResult& Hit) const;
-	void UpdateSurfaceOrigin();
+	void UpdateSurfaceOrigin(int32 Index);
+	void ClearSurfaceContact(int32 Index);
 	void PlaySurfaceShieldRestore();
-	void UpdateSurfaceRestoreBounds();
+	void InitializeSurfaceRadialOrigin(const ACharacter& Character);
+	FVector GetSurfaceRadialOrigin() const;
+	void UpdateSurfaceRadialOrigin();
 	void ResetSurfaceOverlay();
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SurfaceMaterial;
-	TArray<TWeakObjectPtr<USkeletalMeshComponent>> SurfaceMeshes;
+	struct FSurfaceOverlaySlot
+	{
+		int32 Index; // INDEX_NONE is the mesh-wide overlay.
+		bool bComponentOverride;
+		bool bHasAssetDefault;
+	};
+	struct FSurfaceMesh
+	{
+		TWeakObjectPtr<USkeletalMeshComponent> Mesh;
+		TArray<FSurfaceOverlaySlot, TInlineAllocator<2>> Slots;
+	};
+	TArray<FSurfaceMesh> SurfaceMeshes;
 	TWeakObjectPtr<USkeletalMeshComponent> SurfaceAnchorMesh;
-	FName SurfaceAnchorBone;
-	FVector SurfaceAnchorOffset = FVector::ZeroVector;
-	double SurfaceEndTime = 0.0;
+	struct FSurfaceContact
+	{
+		FName Bone;
+		FVector BoneOffset = FVector::ZeroVector;
+		double EndTime = 0.0;
+		uint64 Order = 0;
+	};
+	static constexpr int32 MaxSurfaceContacts = 3;
+	FSurfaceContact SurfaceContacts[MaxSurfaceContacts];
+	uint64 SurfaceContactOrder = 0;
+	int32 SurfaceContactCapacity = 1;
+	bool bSurfaceBreaking = false;
 	double SurfaceRestoreEndTime = 0.0;
+	UPROPERTY(Transient)
+	TWeakObjectPtr<USkeletalMeshComponent> ActiveSurfaceRadialMesh;
+	FName ActiveSurfaceRadialSocket;
+	float SurfaceRadialRadius = 1.0f;
+	bool bSurfaceOverlayActive = false;
 	void PlayTransition(ETerShieldVisualEvent Event);
 	// --- 카메라 등록 여부는 매 요청 시 재확인한다. 완료된 Modifier의 GC 지연과 구분한다.
 	TWeakObjectPtr<UTerCameraModifier_ShieldTransition> TransitionModifier;
 	void HandleCombatResolved(const FTerGameplayEffectContext& Context, const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution);
 	void HandleArmorChanged(const FOnAttributeChangeData& Change);
-	void SpawnVisual(ETerShieldVisualEvent Event, const FVector& Direction, ETerAttackType AttackType,
-		const FGameplayTag& AttackTag, float ImpactHitRadiusMultiplier = 1.0f,
-		const FVector& IncomingDirection = FVector::ZeroVector, float DurationOverride = 0.0f);
-	/** Normal impact Hit_Radius for this attack: impact MI value x HitProfile scale. */
-	bool GetImpactHitRadius(const FGameplayTag& AttackTag, ETerAttackType AttackType, float& OutHitRadius) const;
-	void UpdateVisual(FTerActiveShieldVisual& Visual);
-	void ReleaseVisual(int32 Index);
 	FVector GetShieldCenter() const;
 	FVector GetImpactDirection(const FTerGameplayEffectContext& Context, const FTerCombatHitData& Hit) const;
-	float CachedShieldRadius = 130.0f;
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
 	TWeakObjectPtr<UTerDamageReceiverComponent> Receiver;
 	FDelegateHandle ArmorChangedHandle;
 	FDelegateHandle CombatResolvedHandle;
 	bool bAwaitingRestore = false;
-	UPROPERTY(Transient)
-	TArray<FTerActiveShieldVisual> ActiveVisuals;
-	// Retain up to six inactive component/MID pairs across hit, break and restore.
-	UPROPERTY(Transient)
-	TArray<FTerActiveShieldVisual> InactiveVisuals;
 };
