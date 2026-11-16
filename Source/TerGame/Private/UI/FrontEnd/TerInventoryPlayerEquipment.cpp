@@ -71,17 +71,17 @@ void UTerInventoryPlayerWidget::RefreshWeaponSelection()
     {
         return;
     }
-    if (WeaponModuleLink)
+    int32 ActiveIndex = INDEX_NONE;
+    const TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> Links = GetModuleLinks(ETerInventoryModulePhase::Weapon);
+    for (int32 Index = 0; Index < Links.Num(); ++Index)
     {
-        WeaponModuleLink->SetSelected(ActiveWeaponSlot == WeaponModuleLink->WeaponSlot);
-    }
-    if (GreatSwordModuleLink)
-    {
-        GreatSwordModuleLink->SetSelected(ActiveWeaponSlot == GreatSwordModuleLink->WeaponSlot);
+        const bool bActive = ActiveWeaponSlot == Links[Index]->WeaponSlot;
+        Links[Index]->SetSelected(bActive);
+        ActiveIndex = bActive ? Index : ActiveIndex;
     }
     if (EquipmentViewModel && EquipmentViewModel->SelectSlot(ActiveWeaponSlot))
     {
-        SelectedModuleSocketIndex = ActiveWeaponSlot == TerEquipmentSlots::Katana ? 0 : 1;
+        SelectedModuleSocketIndex = FMath::Max(0, ActiveIndex);
         bSelectingInventoryItem = true;
     }
 }
@@ -192,12 +192,11 @@ bool UTerInventoryPlayerWidget::MoveOverviewModuleSelection(int32 Direction)
         return true;
     }
 
-    TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<5>> Links;
+    TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> Links;
     int32 CurrentIndex = INDEX_NONE;
-    for (UTerInventoryModuleLinkWidget* Link : {CharacterModuleLink.Get(), WeaponModuleLink.Get(),
-        GreatSwordModuleLink.Get(), BurstModuleLink.Get(), SugetModuleLink.Get()})
+    for (UTerInventoryModuleLinkWidget* Link : GetModuleLinks())
     {
-        UWidget* Target = Link ? Link->GetNavigationFocusTarget() : nullptr;
+        UWidget* Target = Link->GetNavigationFocusTarget();
         if (Target && Target->IsVisible() && Target->GetIsEnabled())
         {
             if (Target->HasUserFocus(Player))
@@ -296,8 +295,12 @@ UWidget* UTerInventoryPlayerWidget::GetNavigationFocusTarget() const
     {
         return ModuleSocketList;
     }
-    return CurrentModulePhase == ETerInventoryModulePhase::None && CharacterModuleLink
-        ? CharacterModuleLink->GetNavigationFocusTarget() : nullptr;
+    if (CurrentModulePhase != ETerInventoryModulePhase::None)
+    {
+        return nullptr;
+    }
+    const TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> Links = GetModuleLinks();
+    return Links.IsEmpty() ? nullptr : Links[0]->GetNavigationFocusTarget();
 }
 
 void UTerInventoryPlayerWidget::RequestNavigationFocus()
@@ -309,8 +312,7 @@ void UTerInventoryPlayerWidget::FocusSocketList()
 {
     if (CurrentModulePhase == ETerInventoryModulePhase::Weapon)
     {
-        const UTerInventoryModuleLinkWidget* Link = ActiveWeaponSlot == TerEquipmentSlots::Katana
-            ? WeaponModuleLink.Get() : GreatSwordModuleLink.Get();
+        const UTerInventoryModuleLinkWidget* Link = FindWeaponLink(0);
         if (Link && Link->GetNavigationFocusTarget())
         {
             Link->GetNavigationFocusTarget()->SetUserFocus(GetOwningPlayer());

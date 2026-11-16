@@ -24,15 +24,7 @@ UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& O
 void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
-    // --- 기존 위젯 바인딩을 유지하면서 새 디자이너의 상세 소켓 목록을 연결한다.
-    if (!ModuleSocketList)
-    {
-        ModuleSocketList = Cast<UListView>(GetWidgetFromName(TEXT("SocketList")));
-    }
-    if (!ModuleSocketListBounds)
-    {
-        ModuleSocketListBounds = GetWidgetFromName(TEXT("SocketListBounds"));
-    }
+    GatherModuleWidgets();
     if (WBP_ElectronicGauge)
     {
         WBP_ElectronicGauge->SetEquipmentViewModel(EquipmentViewModel);
@@ -120,7 +112,18 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
 {
     Super::NativeTick(Geometry, DeltaTime);
     UpdateModuleDock(DeltaTime);
-    if (ModuleDockStage == EModuleDockStage::Focused)
+    if (!Geometry.GetLocalSize().Equals(ModulePlacementSize))
+    {
+        ModulePlacementSize = Geometry.GetLocalSize();
+        bModulePlacementPending = true;
+    }
+    if (bModulePlacementPending)
+    {
+        // --- 앵커 레이아웃이 준비된 뒤 또는 화면 크기 변경 후 모든 그룹 위치를 다시 맞춘다.
+        bModulePlacementPending = false;
+        UpdateModuleLinkFrames(false);
+    }
+    else if (ModuleDockStage == EModuleDockStage::Focused)
     {
         // --- 목록이 열린 뒤 레이아웃이 재배치돼도 도킹 앵커를 따라간다.
         UpdateModuleLinkFrames(true);
