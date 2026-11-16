@@ -170,7 +170,8 @@ int32 UTerObjectiveMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeom
 			Points.Add(Position + FVector2D(6.0, 0.0));
 			Points.Add(Position + FVector2D(0.0, 6.0));
 			Points.Add(Position + FVector2D(-6.0, 0.0));
-			Points.Add(Points[0]);
+			const FVector2D First = Points[0];
+			Points.Add(First);
 		}
 		else
 		{

@@ -4,7 +4,7 @@
 #include "Engine/DataTable.h"
 #include "TerObjectiveSettings.generated.h"
 
-UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Objectives"))
+UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Ter Objectives"))
 class TERGAME_API UTerObjectiveSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
