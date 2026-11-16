@@ -41,6 +41,8 @@ public:
 
 private:
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
+	/** ShowHint is fire and forget: send the hint message and complete at once (both wait policies). */
+	void HandleShowHint(const FTerDialogueActionRequest& Request);
 	void HandleAcknowledged(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
 	void HandleClosed(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
 	void HandleReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
@@ -59,6 +61,7 @@ private:
 	TMap<FGuid, FTerEventPopupOperation> Operations;
 
 	FGameplayMessageListenerHandle ActionListener;
+	FGameplayMessageListenerHandle HintActionListener;
 	FGameplayMessageListenerHandle AckListener;
 	FGameplayMessageListenerHandle ClosedListener;
 	FGameplayMessageListenerHandle ResetListener;

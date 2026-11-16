@@ -136,6 +136,11 @@ namespace TerUIKeyIcons
 		}
 		// Default dash key; shown by the QTE prompt through the action icon lookup.
 		OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_shift")));
+		// Modifier and mouse keys shown by control hints.
+		for (const TCHAR* Name : {TEXT("keyboard_ctrl"), TEXT("mouse_left"), TEXT("mouse_right"), TEXT("mouse_scroll")})
+		{
+			OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), Name));
+		}
 		const TCHAR* TriggerFolders[] = {TEXT("Xbox_Series"), TEXT("PlayStation_Series"), TEXT("Nintendo_Switch")};
 		const TCHAR* Triggers[][2] = {{TEXT("xbox_lt"), TEXT("xbox_rt")},
 			{TEXT("playstation_trigger_l2"), TEXT("playstation_trigger_r2")},
@@ -422,6 +427,10 @@ FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FStr
 		else if (Key == EKeys::Enter) Name = TEXT("keyboard_enter");
 		else if (Key == EKeys::Escape) Name = TEXT("keyboard_escape");
 		else if (Key == EKeys::LeftShift || Key == EKeys::RightShift) Name = TEXT("keyboard_shift");
+		else if (Key == EKeys::LeftControl || Key == EKeys::RightControl) Name = TEXT("keyboard_ctrl");
+		else if (Key == EKeys::LeftMouseButton) Name = TEXT("mouse_left");
+		else if (Key == EKeys::RightMouseButton) Name = TEXT("mouse_right");
+		else if (Key == EKeys::MiddleMouseButton) Name = TEXT("mouse_scroll");
 	}
 	else
 	{

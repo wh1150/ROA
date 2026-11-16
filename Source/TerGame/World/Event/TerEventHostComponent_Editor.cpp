@@ -99,7 +99,7 @@ namespace TerEventHostComponent_EditorPrivate
 								*Path.ToString(), *Node.NodeId.ToString(), *ObjectiveId.ToString())));
 						}
 					}
-					if (bNeedsUI && Node.ActionTag == TerEventTags::Action_ShowPopup)
+					if (bNeedsUI && (Node.ActionTag == TerEventTags::Action_ShowPopup || Node.ActionTag == TerEventTags::Action_ShowHint))
 					{
 						*bNeedsUI = true;
 					}
@@ -273,7 +273,7 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 	}
 	if (bNeedsUI && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
 	{
-		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup; add a UI Receiver to its host actor.")));
+		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup or ShowHint; add a UI Receiver to its host actor.")));
 		Result = EDataValidationResult::Invalid;
 	}
 	if (bNeedsTraining && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTrainingReceiverComponent>())

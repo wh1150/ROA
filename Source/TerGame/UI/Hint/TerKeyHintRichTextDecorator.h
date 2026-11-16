@@ -1,0 +1,32 @@
+#pragma once
+
+#include "Components/RichTextBlockDecorator.h"
+#include "CoreMinimal.h"
+#include "TerKeyHintRichTextDecorator.generated.h"
+
+class UInputAction;
+class UTerKeyHintWidget;
+
+/**
+ * Rich text decorator for <key id="Guard"/>: puts a key hint widget showing the current binding of the mapped
+ * InputAction into the text line. Unknown ids show "[id]". Make a Blueprint subclass, fill Actions, and add it to
+ * the rich text block's decorator classes.
+ */
+UCLASS(Blueprintable)
+class TERGAME_API UTerKeyHintRichTextDecorator : public URichTextBlockDecorator
+{
+	GENERATED_BODY()
+
+public:
+	UTerKeyHintRichTextDecorator(const FObjectInitializer& ObjectInitializer);
+
+	virtual TSharedPtr<ITextDecorator> CreateDecorator(URichTextBlock* InOwner) override;
+
+	/** Key widget placed in the line (for example WBP_KeyHint). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint")
+	TSubclassOf<UTerKeyHintWidget> KeyHintClass;
+
+	/** Markup id → input whose bound key is shown. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint")
+	TMap<FName, TObjectPtr<UInputAction>> Actions;
+};

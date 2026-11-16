@@ -3,6 +3,7 @@
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Engine/World.h"
+#include "Player/TerControlHintMessage.h"
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
@@ -33,15 +34,18 @@ void UTerEventUIReceiverComponent::BeginPlay()
 	}
 	UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
 	ActionListener = Messages.RegisterListener(TerEventTags::Action_ShowPopup, this, &ThisClass::HandleAction);
+	HintActionListener = Messages.RegisterListener(TerEventTags::Action_ShowHint, this, &ThisClass::HandleAction);
 	AckListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Acknowledged, this, &ThisClass::HandleAcknowledged);
 	ClosedListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Closed, this, &ThisClass::HandleClosed);
 	ResetListener = Messages.RegisterListener(TerWorldResetTags::Message_Reset, this, &ThisClass::HandleReset);
 	FGameplayTagContainer Tags;
 	Tags.AddTag(TerEventTags::Action_ShowPopup);
+	Tags.AddTag(TerEventTags::Action_ShowHint);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
 		ActionListener.Unregister();
+		HintActionListener.Unregister();
 		AckListener.Unregister();
 		ClosedListener.Unregister();
 		ResetListener.Unregister();
@@ -79,6 +83,7 @@ void UTerEventUIReceiverComponent::ShutdownReceiver()
 	}
 	bRegistered = false;
 	ActionListener.Unregister();
+	HintActionListener.Unregister();
 	AckListener.Unregister();
 	ClosedListener.Unregister();
 	ResetListener.Unregister();
@@ -97,6 +102,11 @@ void UTerEventUIReceiverComponent::HandleAction(FGameplayTag Channel, const FTer
 		return;
 	}
 	const FTerDialogueActionRequest Copy = Request;
+	if (Channel == TerEventTags::Action_ShowHint)
+	{
+		HandleShowHint(Copy);
+		return;
+	}
 	const FTerEventShowPopupPayload* Payload = Copy.Payload.GetPtr<FTerEventShowPopupPayload>();
 	ATerPlayerController* Player = Cast<ATerPlayerController>(Host->GetSessionPlayerController(Copy.SessionId));
 	if (Copy.PayloadVersion != 1 || !Payload || Payload->PopupId.IsNone()
@@ -143,6 +153,26 @@ void UTerEventUIReceiverComponent::HandleAction(FGameplayTag Channel, const FTer
 	{
 		Player->ReleasePopupPause(Copy.RequestId);
 	}
+}
+
+void UTerEventUIReceiverComponent::HandleShowHint(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventShowHintPayload* Payload = Request.Payload.GetPtr<FTerEventShowHintPayload>();
+	APlayerController* Player = Host->GetSessionPlayerController(Request.SessionId);
+	if (Request.PayloadVersion != 1 || !Payload || !FMath::IsFinite(Payload->Duration)
+		|| !IsValid(Player) || !Player->IsLocalController())
+	{
+		Finish(Request, false, FText::FromString(TEXT("ShowHint requires version 1, a finite Duration and a local player.")));
+		return;
+	}
+
+	// The hint widget answers nothing; a missing widget only drops the hint.
+	FTerControlHintMessage Message;
+	Message.PlayerController = Player;
+	Message.HintId = Payload->HintId;
+	Message.Duration = Payload->Duration;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_ControlHint, Message);
+	Finish(Request, true);
 }
 
 bool UTerEventUIReceiverComponent::Matches(const FTerPopupResponseMessage& Message) const
@@ -213,7 +243,7 @@ void UTerEventUIReceiverComponent::Finish(FTerDialogueActionRequest Request, boo
 	Cleanup(Request.RequestId);
 	if (!bSuccess)
 	{
-		UE_LOG(LogTer, Warning, TEXT("ShowPopup request %s: %s"), *Request.RequestId.ToString(), *Error.ToString());
+		UE_LOG(LogTer, Warning, TEXT("UI action request %s: %s"), *Request.RequestId.ToString(), *Error.ToString());
 	}
 	FTerDialogueActionCompletion Completion;
 	Completion.SessionId = Request.SessionId;
