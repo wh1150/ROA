@@ -216,11 +216,7 @@ float UTerInventoryModuleLinkWidget::GetIconOpacity(float AnimationTime) const
 
 void UTerInventoryModuleLinkWidget::UpdateIconReveal()
 {
-    const float Opacity = GetIconOpacity(RevealElapsed);
-    if (PhaseIcon && PhaseIcon->GetRenderOpacity() != Opacity)
-    {
-        PhaseIcon->SetRenderOpacity(Opacity);
-    }
+    UTerUIEffectLibrary::ApplyOpacity(PhaseIcon, GetIconOpacity(RevealElapsed));
 }
 
 USceneComponent* UTerInventoryModuleLinkWidget::ResolveTarget() const

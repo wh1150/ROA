@@ -14,8 +14,6 @@ void UTerUIStyleSettings::GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths) con
 	AddPath(ButtonSkinClass.ToSoftObjectPath());
 	AddPath(RowSkinClass.ToSoftObjectPath());
 	AddPath(PanelFrameClass.ToSoftObjectPath());
-	AddPath(ToggleFrameMaterial.ToSoftObjectPath());
-	AddPath(ToggleCheckMaterial.ToSoftObjectPath());
 	AddPath(UISoundClass.ToSoftObjectPath());
 	AddPath(CategoryTabStyle.ToSoftObjectPath());
 	AddPath(OptionRowStyle.ToSoftObjectPath());

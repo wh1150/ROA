@@ -6,36 +6,43 @@
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Components/DynamicEntryBox.h"
+#include "MVVMSubsystem.h"
+#include "View/MVVMView.h"
+#include "UI/Viewmodel/TerModuleInfoViewModel.h"
 
 void UTerInventoryModuleInfoWidget::NativeOnInitialized()
 {
-    // 현재 인벤토리 BP의 텍스트를 연결한다. 기존 Scan Info 이름은 아래에서 계속 지원한다.
-    if (!ModuleNameText)
+    // --- 이전 텍스트형 카드에서만 기존 위젯 이름을 조회한다.
+    if (!NormalEffectEntries || !SpecialEffectEntries)
     {
-        ModuleNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("ModuleName")));
-    }
-    if (!ModuleDescriptionText)
-    {
-        ModuleDescriptionText = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description_1")));
-    }
-    if (!ModuleStatsText)
-    {
-        ModuleStatsText = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description_2")));
-    }
-    // 복제한 Scan Info의 기존 Designer 이름도 지원하여 원본 위젯을 변경하지 않는다.
-    if (!ModuleNameText)
-    {
-        ModuleNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("EnemyName")));
-    }
-    if (!ModuleDescriptionText)
-    {
-        ModuleDescriptionText = Cast<UTextBlock>(GetWidgetFromName(TEXT("EnemyHP")));
-    }
-    if (!ModuleStatsText)
-    {
-        ModuleStatsText = Cast<UTextBlock>(GetWidgetFromName(TEXT("ShieldInfo")));
+        if (!ModuleNameText)
+        {
+            ModuleNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("ModuleName")));
+        }
+        if (!ModuleDescriptionText)
+        {
+            ModuleDescriptionText = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description_1")));
+        }
+        if (!ModuleStatsText)
+        {
+            ModuleStatsText = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description_2")));
+        }
+        if (!ModuleNameText)
+        {
+            ModuleNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("EnemyName")));
+        }
+        if (!ModuleDescriptionText)
+        {
+            ModuleDescriptionText = Cast<UTextBlock>(GetWidgetFromName(TEXT("EnemyHP")));
+        }
+        if (!ModuleStatsText)
+        {
+            ModuleStatsText = Cast<UTextBlock>(GetWidgetFromName(TEXT("ShieldInfo")));
+        }
     }
     InitializeEffectColumns();
+    InfoViewModel = NewObject<UTerModuleInfoViewModel>(this);
+    InfoViewModel->UpdateHeaderColors(NormalHeaderColor, SetHeaderColor, SpecialHeaderColor, WattTextColor);
     CacheRevealWidgets();
     Super::NativeOnInitialized();
 }
@@ -43,11 +50,79 @@ void UTerInventoryModuleInfoWidget::NativeOnInitialized()
 void UTerInventoryModuleInfoWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(this))
+    {
+        TScriptInterface<INotifyFieldValueChanged> Source;
+        Source.SetObject(InfoViewModel);
+        Source.SetInterface(InfoViewModel);
+        View->SetViewModel(InfoViewModelName, Source);
+    }
     ApplyEffectTextColors();
+}
+
+void UTerInventoryModuleInfoWidget::NativeDestruct()
+{
+    RestoreRevealContent();
+    bRevealing = false;
+    if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(this))
+    {
+        View->SetViewModel(InfoViewModelName, {});
+    }
+    Super::NativeDestruct();
+}
+
+void UTerInventoryModuleInfoWidget::SetPowerInfo(const FText& PowerText)
+{
+    if (InfoViewModel)
+    {
+        InfoViewModel->UpdatePower(PowerText);
+    }
+}
+
+bool UTerInventoryModuleInfoWidget::SetSpecialEffectInfo(const FText& Heading, const TArray<FText>& Effects)
+{
+    bool bUnchanged = SpecialEffectHeadingText.EqualTo(Heading) && SpecialEffectTexts.Num() == Effects.Num();
+    for (int32 Index = 0; bUnchanged && Index < Effects.Num(); ++Index)
+    {
+        bUnchanged = SpecialEffectTexts[Index].EqualTo(Effects[Index]);
+    }
+    if (bUnchanged)
+    {
+        return false;
+    }
+    RestoreRevealContent();
+    SpecialEffectHeadingText = Heading;
+    SpecialEffectTexts = Effects;
+    InfoViewModel->UpdateSpecialHeading(Heading);
+    if (UniqueEffectEntries)
+    {
+        UpdateEffectEntries(*UniqueEffectEntries, Effects, UniqueEffectRows, UniqueEffectViewModels, 3);
+    }
+    if (UniqueEffectLayoutWidget)
+    {
+        UniqueEffectLayoutWidget->SetVisibility(Effects.IsEmpty()
+            ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+    }
+    ApplyEffectTextColors();
+    return true;
 }
 
 void UTerInventoryModuleInfoWidget::InitializeEffectColumns()
 {
+    if (NormalEffectEntries && SpecialEffectEntries)
+    {
+        NormalEffectLayoutWidget = GetWidgetFromName(TEXT("NormalEffectLayout"));
+        SpecialEffectLayoutWidget = GetWidgetFromName(TEXT("SpecialEffectLayout"));
+        DescriptionLayoutWidget = GetWidgetFromName(TEXT("DescriptionLayout"));
+        UniqueEffectLayoutWidget = GetWidgetFromName(TEXT("UniqueEffectLayout"));
+        if (UniqueEffectLayoutWidget)
+        {
+            UniqueEffectLayoutWidget->SetVisibility(ESlateVisibility::Collapsed);
+        }
+        ModuleDescriptionText = Cast<UTextBlock>(GetWidgetFromName(TEXT("Discription")));
+        SetEffectHeadingWidget = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description_Special")));
+        return;
+    }
     SetEffectHeadingWidget = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description")));
     SetEffectsWidget = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description_3")));
     if (!SetEffectHeadingWidget || !SetEffectsWidget)
@@ -86,9 +161,70 @@ void UTerInventoryModuleInfoWidget::InitializeEffectColumns()
     }
 }
 
+void UTerInventoryModuleInfoWidget::UpdateEffectEntries(UDynamicEntryBox& Box,
+    const TArray<FText>& Texts, TArray<TObjectPtr<UTextBlock>>& Rows,
+    TArray<TObjectPtr<UTerModuleEffectLineViewModel>>& ViewModels, int32 RevealRow)
+{
+    // --- 사용량이 줄면 기존 행을 접고, 늘어날 때만 행을 추가한다.
+    while (Rows.Num() < Texts.Num())
+    {
+        UUserWidget* Entry = Box.CreateEntry();
+        UTextBlock* Text = Entry ? Cast<UTextBlock>(Entry->GetWidgetFromName(TEXT("EffectText"))) : nullptr;
+        if (!Text)
+        {
+            if (Entry)
+            {
+                Box.RemoveEntry(Entry);
+            }
+            break;
+        }
+        Rows.Add(Text);
+        UTerModuleEffectLineViewModel* Model = NewObject<UTerModuleEffectLineViewModel>(this);
+        ViewModels.Add(Model);
+        if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(Entry))
+        {
+            TScriptInterface<INotifyFieldValueChanged> Source;
+            Source.SetObject(Model);
+            Source.SetInterface(Model);
+            View->SetViewModel(EffectLineViewModelName, Source);
+        }
+        FTerTargetTextLine& Line = Lines.AddDefaulted_GetRef();
+        Line.Widget = Text;
+        Line.Row = RevealRow;
+        LineStartTimes.Add(0.0f);
+    }
+    const TArray<UUserWidget*>& Entries = Box.GetAllEntries();
+    for (int32 Index = 0; Index < Rows.Num(); ++Index)
+    {
+        const bool bHasText = Texts.IsValidIndex(Index);
+        ViewModels[Index]->UpdateText(bHasText ? Texts[Index] : FText::GetEmpty());
+        Entries[Index]->SetVisibility(bHasText ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+    }
+}
+
 void UTerInventoryModuleInfoWidget::UpdateSetEffectRows(
     const FText& Fallback, const TArray<FTerInventorySetEffectLine>& EffectLines)
 {
+    if (NormalEffectEntries && SpecialEffectEntries)
+    {
+        TArray<FText> Texts;
+        Texts.Reserve(EffectLines.Num());
+        for (const FTerInventorySetEffectLine& EffectLine : EffectLines)
+        {
+            Texts.Add(EffectLine.Text);
+        }
+        if (Texts.IsEmpty() && !Fallback.IsEmpty())
+        {
+            Texts.Add(Fallback);
+        }
+        UpdateEffectEntries(*SpecialEffectEntries, Texts, SetEffectRows, SetEffectViewModels, 3);
+        if (SpecialEffectLayoutWidget)
+        {
+            SpecialEffectLayoutWidget->SetVisibility(!Texts.IsEmpty() || !SetEffectHeadingText.IsEmpty()
+                ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+        }
+        return;
+    }
     const int32 RowCount = EffectLines.IsEmpty() && !Fallback.IsEmpty() ? 1 : EffectLines.Num();
     if (SetEffectEntries)
     {
@@ -123,6 +259,32 @@ void UTerInventoryModuleInfoWidget::UpdateSetEffectRows(
 
 void UTerInventoryModuleInfoWidget::ApplyEffectTextColors()
 {
+    if (NormalEffectEntries && SpecialEffectEntries && InfoViewModel)
+    {
+        InfoViewModel->UpdateHeaderColors(NormalHeaderColor, SetHeaderColor, SpecialHeaderColor, WattTextColor);
+        for (UTerModuleEffectLineViewModel* Model : NormalEffectViewModels)
+        {
+            Model->UpdateAppearance(NormalEffectStyle.TextColor, NormalEffectStyle.IconColor, true);
+        }
+        for (int32 Index = 0; Index < SetEffectViewModels.Num(); ++Index)
+        {
+            if (!CachedSetEffectLines.IsValidIndex(Index))
+            {
+                continue;
+            }
+            const FTerInventorySetEffectLine& EffectLine = CachedSetEffectLines[Index];
+            const FTerModuleInfoLineStyle& Style = EffectLine.bActive
+                ? ActiveSetEffectStyle : ProgressSetEffectStyle;
+            const FLinearColor TextColor = !EffectLine.bIsEffect && !EffectLine.bActive
+                ? ProgressSetStageTextColor : Style.TextColor;
+            SetEffectViewModels[Index]->UpdateAppearance(TextColor, Style.IconColor, EffectLine.bIsEffect);
+        }
+        for (UTerModuleEffectLineViewModel* Model : UniqueEffectViewModels)
+        {
+            Model->UpdateAppearance(SpecialEffectStyle.TextColor, SpecialEffectStyle.IconColor, true);
+        }
+        return;
+    }
     UTextBlock* StatusWidget = EquipmentStatusWidget ? EquipmentStatusWidget.Get() : MarkerNameText_3.Get();
     if (StatusWidget)
     {
@@ -165,6 +327,31 @@ void UTerInventoryModuleInfoWidget::SetModuleInfo(
     if (ModuleNameText)
     {
         ModuleNameText->SetText(Name);
+    }
+    if (NormalEffectEntries && SpecialEffectEntries)
+    {
+        TArray<FString> StatLines;
+        Stats.ToString().ParseIntoArrayLines(StatLines, true);
+        TArray<FText> Texts;
+        Texts.Reserve(StatLines.Num());
+        for (FString& StatLine : StatLines)
+        {
+            Texts.Add(FText::AsCultureInvariant(MoveTemp(StatLine)));
+        }
+        UpdateEffectEntries(*NormalEffectEntries, Texts, NormalEffectRows, NormalEffectViewModels, 2);
+        if (NormalEffectLayoutWidget)
+        {
+            NormalEffectLayoutWidget->SetVisibility(Texts.IsEmpty()
+                ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+        }
+        InfoViewModel->UpdateDescription(Description);
+        if (DescriptionLayoutWidget)
+        {
+            DescriptionLayoutWidget->SetVisibility(Description.IsEmpty()
+                ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+        }
+        StartReveal();
+        return;
     }
     if (ModuleDescriptionText)
     {
@@ -396,6 +583,7 @@ bool UTerInventoryModuleInfoWidget::SetModuleStatus(
     SetEffectHeadingText = SetEffectHeading;
     SetEffectsText = SetEffects;
     CachedSetEffectLines = SetEffectLines;
+    InfoViewModel->UpdateSetHeading(SetEffectHeading);
     if (EquipmentStatusWidget)
     {
         EquipmentStatusWidget->SetText(EquipmentStatus);
@@ -411,7 +599,7 @@ bool UTerInventoryModuleInfoWidget::SetModuleStatus(
             MarkerNameText_4->SetText(SetBonusStatus);
         }
     }
-    if (SetEffectsWidget)
+    if (SetEffectHeadingWidget)
     {
         SetEffectHeadingWidget->SetText(SetEffectHeading);
         SetEffectHeadingWidget->SetVisibility(SetEffectHeading.IsEmpty()

@@ -7,6 +7,7 @@
 #include "Player/TerPlayerTags.h"
 #include "UI/FrontEnd/TerConfirmDialogWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/FrontEnd/TerMenuTabWidget.h"
 #include "UI/FrontEnd/TerMainMenuWidget.h"
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
@@ -37,11 +38,11 @@ void UTerSystemMenuWidget::NativeConstruct()
 	LeaveGameStateListener.Unregister();
 	LeaveGameStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 		TerPlayerTags::Message_LeaveGame_StateChanged, this, &ThisClass::HandleLeaveGameStateChanged);
-	SaveButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSave);
-	LoadButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenLoad);
-	OptionsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenOptions);
-	TitleButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ReturnToTitle);
-	QuitButton->OnClicked.AddUniqueDynamic(this, &ThisClass::QuitGame);
+	SaveButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSave);
+	LoadButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenLoad);
+	OptionsButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenOptions);
+	TitleButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::ReturnToTitle);
+	QuitButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::QuitGame);
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Back", "뒤로")); }
 	if (ConfirmHint) { ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
 	RefreshLeaveGameState();
@@ -95,7 +96,7 @@ void UTerSystemMenuWidget::RefreshLeaveGameState()
 	const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer());
 	const ETerLeaveGameState State = PlayerController ? PlayerController->GetLeaveGameState() : ETerLeaveGameState::Idle;
 	const bool bEnabled = State == ETerLeaveGameState::Idle;
-	for (UButton* Button : {SaveButton.Get(), LoadButton.Get(), OptionsButton.Get(), TitleButton.Get(), QuitButton.Get()})
+	for (UButton* Button : {SaveButton->GetButton(), LoadButton->GetButton(), OptionsButton->GetButton(), TitleButton->GetButton(), QuitButton->GetButton()})
 	{
 		if (Button)
 		{
@@ -121,12 +122,12 @@ UWidget* UTerSystemMenuWidget::NativeGetDesiredFocusTarget() const
 	// Keep the focused button when CommonUI refocuses on an input method change (see UTerPauseMenuWidget).
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		for (UButton* Button : {SaveButton.Get(), LoadButton.Get(), OptionsButton.Get(), TitleButton.Get(), QuitButton.Get()})
+		for (UButton* Button : {SaveButton->GetButton(), LoadButton->GetButton(), OptionsButton->GetButton(), TitleButton->GetButton(), QuitButton->GetButton()})
 		{
 			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
 		}
 	}
-	return LastFocusedButton.IsValid() ? LastFocusedButton.Get() : SaveButton.Get();
+	return LastFocusedButton.IsValid() ? LastFocusedButton.Get() : SaveButton->GetButton();
 }
 
 FReply UTerSystemMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
@@ -211,7 +212,7 @@ void UTerSystemMenuWidget::OpenOptions()
 	}
 	UTerUIManagerSubsystem* Manager = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
 	if (!SettingsWidgetClass || SettingsPanel || !Manager) { return; }
-	LastFocusedButton = OptionsButton;
+	LastFocusedButton = OptionsButton->GetButton();
 	SettingsPanel = Cast<UTerSettingsWidget>(Manager->PushWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, SettingsWidgetClass));
 	if (SettingsPanel) { SettingsPanel->OnClosed.AddUniqueDynamic(this, &ThisClass::HandleSettingsClosed); }
 }
@@ -231,7 +232,7 @@ void UTerSystemMenuWidget::OpenSlotPopup(const bool bSaveMode)
 	}
 	UTerUIManagerSubsystem* Manager = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
 	if (!SaveSlotPopupClass || SlotPopup || !Manager) { return; }
-	LastFocusedButton = bSaveMode ? SaveButton.Get() : LoadButton.Get();
+	LastFocusedButton = bSaveMode ? SaveButton->GetButton() : LoadButton->GetButton();
 	SlotPopup = Cast<UTerSaveSlotPopupWidget>(Manager->PushWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Modal, SaveSlotPopupClass));
 	if (!SlotPopup) { return; }
 	SlotPopup->OnClosed.AddUniqueDynamic(this, &ThisClass::HandleSlotPopupClosed);
@@ -255,7 +256,7 @@ void UTerSystemMenuWidget::RequestConfirmation(const EPendingAction Action)
 	const bool bShouldSave = bSaveBeforeLeaving && PlayerController && PlayerController->SupportsSaveBeforeLeaving();
 	UTerUIManagerSubsystem* Manager = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
 	if (PendingDialog || !Manager || !ConfirmDialogClass) { return; }
-	LastFocusedButton = Action == EPendingAction::Quit ? QuitButton.Get() : TitleButton.Get();
+	LastFocusedButton = Action == EPendingAction::Quit ? QuitButton->GetButton() : TitleButton->GetButton();
 	PendingDialog = Cast<UTerConfirmDialogWidget>(Manager->PushWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Modal, ConfirmDialogClass));
 	if (!PendingDialog) { return; }
 	PendingAction = Action;

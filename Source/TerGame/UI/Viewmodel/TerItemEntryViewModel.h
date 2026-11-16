@@ -56,6 +56,15 @@ struct TERGAME_API FTerInventoryModulePresentation
     FText Stats;
 
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText PowerText;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText SpecialEffectHeading;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    TArray<FText> SpecialEffects;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
     FText EquipmentStatus;
 
     UPROPERTY(BlueprintReadOnly, Category="Inventory")

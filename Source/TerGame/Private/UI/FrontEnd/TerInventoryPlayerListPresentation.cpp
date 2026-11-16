@@ -1,61 +1,20 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 
 #include "Animation/WidgetAnimation.h"
-#include "Channels/MovieSceneChannelProxy.h"
-#include "Channels/MovieSceneFloatChannel.h"
 #include "Components/Image.h"
 #include "Components/ListView.h"
 #include "Components/PanelWidget.h"
 #include "Curves/CurveFloat.h"
-#include "MovieScene.h"
-#include "MovieSceneSection.h"
-#include "MovieSceneTrack.h"
 #include "UI/FrontEnd/TerInventoryItemEntryWidget.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 
 // --- 목록 등장과 공용 선택 바 -----------------------------
 
 float UTerInventoryPlayerWidget::GetInventorySelectionBlinkOpacity() const
 {
-    const UWidgetAnimation* Animation = bInventorySelectionBarDisappearing ? WGA_SelectionBar_Disappear.Get()
-        : (bInventorySelectionBarAppearing ? WGA_SelectionBar_Appear.Get() : nullptr);
-    const UMovieScene* Scene = Animation ? Animation->GetMovieScene() : nullptr;
-    if (!Scene || !SocketSelectionIndicator)
-    {
-        return 1.0f;
-    }
-
-    static const FName OpacityTrack(TEXT("RenderOpacity"));
-    const FFrameTime Time = Scene->GetTickResolution().AsFrameTime(
-        Animation->GetStartTime() + InventorySelectionBarBlinkElapsed);
-    for (const FWidgetAnimationBinding& Binding : Animation->GetBindings())
-    {
-        if (Binding.WidgetName != SocketSelectionIndicator->GetFName())
-        {
-            continue;
-        }
-        if (const FMovieSceneBinding* SceneBinding = Scene->FindBinding(Binding.AnimationGuid))
-        {
-            for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
-            {
-                if (!Track || Track->GetTrackName() != OpacityTrack)
-                {
-                    continue;
-                }
-                for (const UMovieSceneSection* Section : Track->GetAllSections())
-                {
-                    const FMovieSceneFloatChannel* Channel = Section
-                        ? Section->GetChannelProxy().GetChannel<FMovieSceneFloatChannel>(0) : nullptr;
-                    float Opacity = 1.0f;
-                    if (Channel && Channel->Evaluate(Time, Opacity))
-                    {
-                        return FMath::Clamp(Opacity, 0.0f, 1.0f);
-                    }
-                }
-            }
-        }
-    }
-    return 1.0f;
+    return bInventorySelectionBarAppearing || bInventorySelectionBarDisappearing
+        ? InventorySelectionBlinkTrack.Evaluate(InventorySelectionBarBlinkElapsed) : 1.0f;
 }
 
 // --- 목록을 가린 상태에서 새 모듈의 선택과 행 생성이 끝날 때까지 기다린다.
@@ -147,6 +106,8 @@ void UTerInventoryPlayerWidget::HandleInventoryBarSelectionChanged(UObject* Item
         InventorySelectionBarBlinkElapsed = 0.0f;
         bInventorySelectionBarAppearing = false;
         bInventorySelectionBarDisappearing = true;
+        InventorySelectionBlinkTrack.Bind(WGA_SelectionBar_Disappear,
+            SocketSelectionIndicator ? SocketSelectionIndicator->GetFName() : NAME_None);
         return;
     }
     ResetInventorySelectionBar();
@@ -156,6 +117,11 @@ void UTerInventoryPlayerWidget::HandleInventoryBarSelectionChanged(UObject* Item
         InventorySelectionBarStart = PreviousPosition;
         InventorySelectionBarPosition = PreviousPosition;
         bInventorySelectionBarAppearing = !PreviousPosition.IsSet() && WGA_SelectionBar_Appear;
+        if (bInventorySelectionBarAppearing)
+        {
+            InventorySelectionBlinkTrack.Bind(WGA_SelectionBar_Appear,
+                SocketSelectionIndicator ? SocketSelectionIndicator->GetFName() : NAME_None);
+        }
     }
 }
 
@@ -185,7 +151,8 @@ void UTerInventoryPlayerWidget::UpdateInventorySelectionBar(float DeltaTime)
         }
         else
         {
-            InventorySelectionIndicator->SetRenderOpacity(InventoryList->GetRenderOpacity() * GetInventorySelectionBlinkOpacity());
+            UTerUIEffectLibrary::ApplyOpacity(InventorySelectionIndicator,
+                InventoryList->GetRenderOpacity() * GetInventorySelectionBlinkOpacity());
         }
         return;
     }
@@ -237,6 +204,10 @@ void UTerInventoryPlayerWidget::UpdateInventorySelectionBar(float DeltaTime)
         InventorySelectionBarBlinkElapsed += DeltaTime;
         bInventorySelectionBarAppearing = InventorySelectionBarBlinkElapsed
             < WGA_SelectionBar_Appear->GetEndTime() - WGA_SelectionBar_Appear->GetStartTime();
+        if (!bInventorySelectionBarAppearing)
+        {
+            InventorySelectionBlinkTrack.Reset();
+        }
     }
 
     InventorySelectionBarPosition = Position;
@@ -245,10 +216,7 @@ void UTerInventoryPlayerWidget::UpdateInventorySelectionBar(float DeltaTime)
         InventorySelectionIndicator->SetRenderTranslation(Position);
     }
     const float Opacity = InventoryList->GetRenderOpacity() * Entry->GetRenderOpacity() * GetInventorySelectionBlinkOpacity();
-    if (InventorySelectionIndicator->GetRenderOpacity() != Opacity)
-    {
-        InventorySelectionIndicator->SetRenderOpacity(Opacity);
-    }
+    UTerUIEffectLibrary::ApplyOpacity(InventorySelectionIndicator, Opacity);
     if (!bWasVisible)
     {
         InventorySelectionIndicator->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -267,6 +235,7 @@ void UTerInventoryPlayerWidget::ResetInventorySelectionBar()
     InventorySelectionBarStart.Reset();
     InventorySelectionBarElapsed = 0.0f;
     InventorySelectionBarBlinkElapsed = 0.0f;
+    InventorySelectionBlinkTrack.Reset();
     bInventorySelectionBarAppearing = false;
     bInventorySelectionBarDisappearing = false;
 }

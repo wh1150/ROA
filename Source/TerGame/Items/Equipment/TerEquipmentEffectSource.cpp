@@ -425,21 +425,25 @@ void FTerEquipmentEffectSource::GetInfoRows(TArray<FTerItemInfoRow>& OutRows) co
 		if (!EffectRegistry || !EffectRegistry->Effects.Contains(Entry.EffectTag)) continue;
 		FTerItemInfoRow& Info = OutRows.AddDefaulted_GetRef();
 		Info.KeyTag = Entry.EffectTag;
+		const FTerEquipmentEffectRegistration* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
+		UClass* EffectClass = Entry.ResolvedEffectClass.Get();
+		if (!EffectClass && Registration)
+		{
+			EffectClass = Registration->EffectClass.Get();
+		}
+		const UGameplayEffect* Effect = EffectClass ? EffectClass->GetDefaultObject<UGameplayEffect>() : nullptr;
+		Info.bIsAttributeEffect = Entry.Timing == ETerEquipmentEffectTiming::Persistent
+			&& Effect && !Effect->Modifiers.IsEmpty();
+		Info.Label = EffectRegistry->GetEffectDisplayName(Entry.EffectTag);
+		Info.Value = Registration ? Registration->FormatValue(Entry.Magnitude) : FText::AsNumber(Entry.Magnitude);
 		Info.bUseDescription = !Entry.Description.IsEmpty();
 		if (Info.bUseDescription)
 		{
 			Info.Description = TerEquipmentEffectSourcePrivate::FormatDescription(Entry.Description,
 				TerEquipmentEffectSourcePrivate::GetDescriptionArguments(Entry, *EffectRegistry));
-			const auto* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
 			if (!Info.Description.IsEmpty() && Registration && !Registration->DisplayName.IsEmpty()) Info.Description = FText::Format(
 				NSLOCTEXT("TerItemInfo", "NamedEffectDescription", "{0}: {1}"),
 				Registration->DisplayName, Info.Description);
-		}
-		else
-		{
-			Info.Label = EffectRegistry->GetEffectDisplayName(Entry.EffectTag);
-			const auto* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
-			Info.Value = Registration ? Registration->FormatValue(Entry.Magnitude) : FText::AsNumber(Entry.Magnitude);
 		}
 	}
 }

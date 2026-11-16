@@ -4,6 +4,81 @@
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
 #include "Animation/WidgetAnimation.h"
+#include "MVVMSubsystem.h"
+#include "View/MVVMView.h"
+#include "UI/Viewmodel/TerEquipmentSlotViewModel.h"
+
+void UTerInventorySocketStyleViewModel::UpdateBackground(const FLinearColor& Color)
+{
+    UE_MVVM_SET_PROPERTY_VALUE(BackgroundColor, Color);
+}
+
+void UTerInventoryModuleSocketEntryWidget::NativeOnInitialized()
+{
+    SocketStyleViewModel = NewObject<UTerInventorySocketStyleViewModel>(this);
+    Super::NativeOnInitialized();
+}
+
+void UTerInventoryModuleSocketEntryWidget::NativeConstruct()
+{
+    Super::NativeConstruct();
+    if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(this))
+    {
+        TScriptInterface<INotifyFieldValueChanged> Source;
+        Source.SetObject(SocketStyleViewModel);
+        Source.SetInterface(SocketStyleViewModel);
+        View->SetViewModel(SocketStyleViewModelName, Source);
+    }
+    BindSlotViewModel(CurrentSocketItem ? CurrentSocketItem->SlotViewModel.Get() : nullptr);
+    RefreshBackgroundColor();
+}
+
+void UTerInventoryModuleSocketEntryWidget::NativeDestruct()
+{
+    CancelSocketPresentation();
+    BindSlotViewModel(nullptr);
+    if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(this))
+    {
+        View->SetViewModel(SocketStyleViewModelName, {});
+    }
+    Super::NativeDestruct();
+}
+
+void UTerInventoryModuleSocketEntryWidget::BindSlotViewModel(UTerEquipmentSlotViewModel* SlotModel)
+{
+    if (BoundSlotViewModel.Get() == SlotModel)
+    {
+        return;
+    }
+    if (BoundSlotViewModel.IsValid())
+    {
+        BoundSlotViewModel->RemoveAllFieldValueChangedDelegates(this);
+    }
+    BoundSlotViewModel = SlotModel;
+    if (SlotModel)
+    {
+        SlotModel->AddFieldValueChangedDelegate(
+            UTerEquipmentSlotViewModel::FFieldNotificationClassDescriptor::EquippedItem,
+            INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
+                this, &ThisClass::HandleEquippedItemChanged));
+    }
+}
+
+void UTerInventoryModuleSocketEntryWidget::RefreshBackgroundColor()
+{
+    if (SocketStyleViewModel)
+    {
+        const bool bEquipped = BoundSlotViewModel.IsValid() && BoundSlotViewModel->EquippedItem;
+        SocketStyleViewModel->UpdateBackground(bSocketSelected ? SelectedBackgroundColor
+            : bEquipped ? EquippedBackgroundColor : EmptyBackgroundColor);
+    }
+}
+
+void UTerInventoryModuleSocketEntryWidget::HandleEquippedItemChanged(
+    UObject* Source, UE::FieldNotification::FFieldId Field)
+{
+    RefreshBackgroundColor();
+}
 
 UWidget* UTerInventoryModuleSocketEntryWidget::GetSelectionAnchor() const
 {
@@ -34,14 +109,22 @@ void UTerInventoryModuleSocketEntryWidget::NativeOnListItemObjectSet(UObject* Li
     CancelSocketPresentation();
     IUserObjectListEntry::NativeOnListItemObjectSet(ListItemObject);
     UTerInventoryModuleSocketItem* Item = Cast<UTerInventoryModuleSocketItem>(ListItemObject);
+    CurrentSocketItem = Item;
+    bSocketSelected = IsListItemSelected();
+    BindSlotViewModel(Item ? Item->SlotViewModel.Get() : nullptr);
     SocketIndex = Item ? FMath::Max(Item->SocketIndex, 0) : 0;
     PresentSocketItem(Item);
+    RefreshBackgroundColor();
     PlaySocketOpen();
 }
 
 void UTerInventoryModuleSocketEntryWidget::NativeOnEntryReleased()
 {
     CancelSocketPresentation();
+    BindSlotViewModel(nullptr);
+    CurrentSocketItem = nullptr;
+    bSocketSelected = false;
+    RefreshBackgroundColor();
     IUserListEntry::NativeOnEntryReleased();
 }
 
@@ -67,6 +150,8 @@ void UTerInventoryModuleSocketEntryWidget::NativeOnItemSelectionChanged(bool bIs
 {
     IUserListEntry::NativeOnItemSelectionChanged(bIsSelected);
     PresentSocketSelection(bIsSelected);
+    bSocketSelected = bIsSelected;
+    RefreshBackgroundColor();
 }
 
 void UTerInventoryModuleSocketEntryWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)

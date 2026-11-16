@@ -1,3 +1,17 @@
+## 2026-11-14 · RGB 프레임 마스크
+
+모듈 카드 상태색 보완. 기존 상태 처리에서 외곽선과 구형 그리드만 착색하는 것을 확인했고, 디자이너의 새 마스크 배경에 상태색을 연결했다. Live Coding 성공 후 L_HUDTest PIE의 실제 카드에서 미장착 선택 초록과 장착 파랑, 빈 소켓 흰색의 이미지 색을 읽어 확인했다. PIE 화면 캡처는 해당 UI 레이어를 담지 않아 화면 픽셀은 미검증이다. 기준 develop / 3af4e63d8 및 미커밋 변경, 2026-11-14 18:06 KST.
+
+모듈 정보 카드 정렬 완료. `MI_BG_ModuleMasked` 저장 및 외곽선 MI와 보정값 동일 확인, 셰이더 통계 조회 성공. Designer 544×421 캡처에서 하단과 모서리 윤곽을 확인했다. PIE와 다른 크기 조합은 미실행. 기존 사용자 미저장 WBP 두 개와 Tile_Chamfer 텍스처는 그대로 두었다. 근거는 Saved/Backups/ModuleMaskAlignment-20261114/verified.json 및 Saved/Screenshots/MCP/capture_widget_designer_result_20261114_174510_813.png. 기준 develop / 3af4e63d8 및 미커밋 변경, 2026-11-14 KST.
+
+기준: develop / 3af4e63d8 + 기존 미커밋 변경. 갱신: 2026-11-14 KST.
+
+완료: 마스터 최종 Opacity에 선택 마스크 추가, 09 Frame Mask 그룹·RGB 선택·같은 프레임 UV 보정 파라미터 노출, 예제 MI 생성/저장. 기본 Use Frame Mask=false, 예제 Use Frame Mask/Use Fill=true, Blue만 true. 기존 Emissive 연결과 활성 Composite 보존, 기존 MI 설정 변경 없음.
+
+검증: 셰이더 컴파일과 저장 완료. 에디터 250×250 프리뷰에서 B 내부/ R 선/ G 장식 영역이 각각 표시되고 B 내부에만 점 패턴이 잘리는 것을 확인했다. 테스트한 예제 MI는 B+흰 Fill 상태로 복원했다. 기본 마스터 셰이더 통계 수정 전후 동일. 스크린샷 Saved/Screenshots/MCP_20261114_164749.png(B), 164832.png(R), 164855.png(G), 164944.png(Dots). 적용 내역 Saved/Backups/LayeredBackground-Mask-20261114/applied.json.
+
+미검증: PIE, 14종 모든 해상도/비율/UMG 틴트 조합, 실제 GPU 비용. C++ 변경이 없어 UBT 빌드는 실행하지 않았고 관련 머티리얼 셰이더를 컴파일했다. WBP_Panel_Frame/MI_BG_ModalPanel 사용자 미저장 상태는 유지한다. 프레임 마스크 원본, 실제 UI 배치, 기존 MI는 이번 변경 대상이 아니다.
+
 # UI 레이어 배경 머테리얼 — 진행도
 
 ## 2026-11-13 · 패턴 그라디언트

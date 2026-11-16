@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Player/TerPlayerController.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/FrontEnd/TerMenuTabWidget.h"
 #include "UI/FrontEnd/TerSystemMenuWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
@@ -31,8 +32,8 @@ void UTerPauseMenuWidget::NativeConstruct()
 	{
 		ConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
 	}
-	InventoryButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenInventory);
-	SystemButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSystemMenu);
+	InventoryButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenInventory);
+	SystemButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSystemMenu);
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
 	if (ConfirmHint) { ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
 }
@@ -83,12 +84,12 @@ UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
 	// button being pressed, which cancelled mouse clicks and made gamepad A press Inventory.
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		for (UButton* Button : {InventoryButton.Get(), SystemButton.Get()})
+		for (UButton* Button : {InventoryButton->GetButton(), SystemButton->GetButton()})
 		{
 			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
 		}
 	}
-	return SystemMenu ? static_cast<UWidget*>(SystemButton.Get()) : static_cast<UWidget*>(InventoryButton.Get());
+	return SystemMenu ? static_cast<UWidget*>(SystemButton->GetButton()) : static_cast<UWidget*>(InventoryButton->GetButton());
 }
 
 FReply UTerPauseMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
@@ -194,7 +195,7 @@ void UTerPauseMenuWidget::HandleSystemMenuClosed()
 		SystemMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandleSystemMenuClosed);
 	}
 	SystemMenu = nullptr;
-	SystemButton->SetUserFocus(GetOwningPlayer());
+	SystemButton->GetButton()->SetUserFocus(GetOwningPlayer());
 }
 
 // --- 키 안내 클릭은 현재 선택된 메뉴 버튼의 동작을 실행한다.
