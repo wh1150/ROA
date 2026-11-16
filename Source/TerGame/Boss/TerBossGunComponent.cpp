@@ -72,6 +72,8 @@ void UBossGunComponent::StartFiring(const FBossGunFireSettings& Settings, float 
 		const AActor* Target = GetAimTarget();
 		// 박음질 구간이 이어지는 동안은 예측 속도를 이어 쓴다(구간 경계에서 포탑이 튀지 않게).
 		if (!bWasStitching && Target) { SmoothedLeadVelocity = Target->GetVelocity(); }
+		// 새 박음질의 첫 조준은 바로 맞추고, 그 뒤로는 StitchTurnSpeed로만 돈다.
+		if (!bWasStitching) { bSnapStitchYaw = true; }
 		StitchBaseDistance = Target && GetOwner()
 			? static_cast<float>(FVector::Dist2D(Target->GetActorLocation(), GetOwner()->GetActorLocation())) : 1500.0f;
 	}
@@ -159,7 +161,11 @@ void UBossGunComponent::UpdateSweep(float DeltaTime)
 				? FMath::VInterpTo(SmoothedLeadVelocity, Target->GetVelocity(), DeltaTime, StitchLeadSmoothing)
 				: Target->GetVelocity();
 			const FVector Aim = Offset + SmoothedLeadVelocity * LeadTime;
-			SweepYaw = FMath::FindDeltaAngleDegrees(Owner->GetActorRotation().Yaw, Aim.Rotation().Yaw);
+			const float DesiredYaw = FMath::FindDeltaAngleDegrees(Owner->GetActorRotation().Yaw, Aim.Rotation().Yaw);
+			const float MaxStep = StitchTurnSpeed * DeltaTime;
+			SweepYaw = bSnapStitchYaw || StitchTurnSpeed <= 0.0f
+				? DesiredYaw : SweepYaw + FMath::Clamp(FMath::FindDeltaAngleDegrees(SweepYaw, DesiredYaw), -MaxStep, MaxStep);
+			bSnapStitchYaw = false;
 		}
 		return;
 	}

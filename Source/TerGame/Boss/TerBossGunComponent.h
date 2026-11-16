@@ -102,6 +102,8 @@ public:
 
 	// -1이면 Sweep 각도를 좌우 반전한다(패턴이 활성화마다 정한다).
 	void SetSweepMirror(bool bMirror) { SweepSign = bMirror ? -1.0f : 1.0f; }
+	// Stitch 중 포탑이 몸 기준으로 돌 수 있는 최대 속도(도/초). 0이면 제한 없음. 값은 GA(StitchTurnSpeed)가 정한다.
+	void SetStitchTurnSpeed(float DegreesPerSecond) { StitchTurnSpeed = FMath::Max(0.0f, DegreesPerSecond); }
 
 	// 패턴 시트 값으로 탄 피해를 바꿀 때. 음수면 기본값(BulletDamage/BulletPoiseDamage)을 쓴다.
 	void SetDamageOverride(float Damage, float PoiseDamage) { DamageOverride = Damage; PoiseDamageOverride = PoiseDamage; }
@@ -237,6 +239,8 @@ private:
 	float SweepSign = 1.0f;
 	float StitchBaseDistance = 0.0f;
 	FVector SmoothedLeadVelocity = FVector::ZeroVector;
+	bool bSnapStitchYaw = false;
+	float StitchTurnSpeed = 0.0f;
 	TWeakObjectPtr<const UObject> FireSource;
 	TWeakObjectPtr<UNiagaraComponent> Lasers[2];
 	TWeakObjectPtr<UNiagaraComponent> OverheatSmoke[2];
