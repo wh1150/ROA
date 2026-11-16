@@ -126,8 +126,6 @@ int32 UTerObjectiveMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeom
 	Player->GetPlayerViewPoint(CameraLocation, CameraRotation);
 	const FRotationMatrix CameraBasis(CameraRotation);
 	const FGeometry ScreenGeometry = UWidgetLayoutLibrary::GetPlayerScreenWidgetGeometry(Player);
-	TArray<FVector2D> Points;
-	Points.Reserve(5);
 	for (const TWeakObjectPtr<UTerObjectiveTargetComponent>& TargetPtr : Targets)
 	{
 		const UTerObjectiveTargetComponent* Target = TargetPtr.Get();
@@ -163,25 +161,23 @@ int32 UTerObjectiveMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeom
 			const double EdgeScale = 1.0 / FMath::Max(FMath::Abs(Direction.X) / Half.X, FMath::Abs(Direction.Y) / Half.Y);
 			Position = Center + Direction * EdgeScale;
 		}
-		Points.Reset();
+		// The images and their tint come from the WBP class defaults.
+		const FSlateBrush& Brush = bInside ? OnScreenBrush : EdgeArrowBrush;
+		const FVector2D IconSize = FVector2D(Brush.GetImageSize());
+		const FPaintGeometry IconGeometry = Geometry.ToPaintGeometry(IconSize, FSlateLayoutTransform(Position - IconSize * 0.5));
+		const FLinearColor Tint = Brush.GetTint(Style) * Style.GetColorAndOpacityTint();
+
 		if (bInside)
 		{
-			Points.Add(Position + FVector2D(0.0, -6.0));
-			Points.Add(Position + FVector2D(6.0, 0.0));
-			Points.Add(Position + FVector2D(0.0, 6.0));
-			Points.Add(Position + FVector2D(-6.0, 0.0));
-			const FVector2D First = Points[0];
-			Points.Add(First);
+			FSlateDrawElement::MakeBox(DrawElements, Layer, IconGeometry, &Brush, ESlateDrawEffect::None, Tint);
 		}
 		else
 		{
-			const FVector2D Side(-Direction.Y, Direction.X);
-			Points.Add(Position - Direction * 7.0 + Side * 5.0);
-			Points.Add(Position + Direction * 5.0);
-			Points.Add(Position - Direction * 7.0 - Side * 5.0);
+			// The arrow image points up; rotate it from up toward the target direction (Slate Y is down).
+			const float Angle = static_cast<float>(FMath::Atan2(Direction.Y, Direction.X) + UE_HALF_PI);
+			FSlateDrawElement::MakeRotatedBox(DrawElements, Layer, IconGeometry, &Brush, ESlateDrawEffect::None,
+				Angle, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, Tint);
 		}
-		FSlateDrawElement::MakeLines(DrawElements, Layer, Geometry.ToPaintGeometry(), Points,
-			ESlateDrawEffect::None, MarkerColor * Style.GetColorAndOpacityTint(), true, 2.f);
 	}
 	return Layer;
 }

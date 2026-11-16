@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FieldNotificationId.h"
+#include "Styling/SlateBrush.h"
 #include "UI/TerUIUserWidget.h"
 #include "TerObjectiveMarkerWidget.generated.h"
 
@@ -24,8 +25,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective", meta=(ClampMin="8"))
 	float EdgePadding = 48.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Objective")
-	FLinearColor MarkerColor = FLinearColor(1.f, 0.8f, 0.2f);
+	/** Icon drawn centered on a target that is on screen. Image, size and tint are set in the WBP. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Objective")
+	FSlateBrush OnScreenBrush;
+
+	/** Arrow drawn at the screen edge for an off-screen target. The image must point up; it is rotated toward the target. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Objective")
+	FSlateBrush EdgeArrowBrush;
 
 private:
 	void HandleEntriesChanged(UObject* ViewModel, UE::FieldNotification::FFieldId FieldId);
