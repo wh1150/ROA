@@ -34,7 +34,7 @@
 				"Sequence": "/Game/Ter/ShinDain/LS_LevelTransition_Test.LS_LevelTransition_Test",
 				"OriginRole":
 				{
-					"key": "None"
+					"key": "CinematicOrigin"
 				},
 				"ReturnFadeDuration": 0.20000000298023224,
 				"LoadingTargets": "/Game/Ter/ShinDain/DA_ToHome.DA_ToHome"

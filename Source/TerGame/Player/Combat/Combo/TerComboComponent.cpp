@@ -295,7 +295,7 @@ void UTerComboComponent::OpenDash()
 	}
 }
 
-void UTerComboComponent::BeginDashWindow(const UTerAnimNotifyState_CanDash* Source)
+void UTerComboComponent::BeginDashWindow(const UTerAnimNotifyState_PlayerCanDash* Source)
 {
 	if (IsAttacking() && Source)
 	{
@@ -304,7 +304,7 @@ void UTerComboComponent::BeginDashWindow(const UTerAnimNotifyState_CanDash* Sour
 	}
 }
 
-void UTerComboComponent::EndDashWindow(const UTerAnimNotifyState_CanDash* Source)
+void UTerComboComponent::EndDashWindow(const UTerAnimNotifyState_PlayerCanDash* Source)
 {
 	if (ActiveDashWindows.Remove(Source) > 0)
 	{

@@ -9,8 +9,8 @@ Designer의 최상위 `MenuRoot` Overlay는 Visibility를 `Visible`로 두어 �
 자식 버튼은 기존처럼 클릭 가능하며 레이아웃/애니메이션/C++ 입력 모드는 변경하지 않았다.
 이 설정은 빈 클릭으로 포커스를 잃은 뒤의 기본 복귀 대상이며 마지막 선택 항목을 별도 저장하지 않는다.
 
-- 메인: `/Game/Ter/UI/FrontEnd/WBP_MainMenu`
-- 옵션: `/Game/Ter/UI/FrontEnd/WBP_Options`
+- 메인: `/Game/Ter/UI/FrontEnd/PauseMenu/WBP_MainMenu`
+- 옵션: `/Game/Ter/UI/FrontEnd/PauseMenu/WBP_Options`
 - UI 전용 테스트 맵: `/Game/Ter/UI/L_UITest`
 - 테스트 Experience: `/Game/Ter/Experiences/B_UITestExperience`
 - 테스트 Policy: `/Game/Ter/UI/Tests/BP_TerUITestPolicy`
@@ -66,7 +66,7 @@ Designer의 최상위 `MenuRoot` Overlay는 Visibility를 `Visible`로 두어 �
 
 ## 사운드 연결
 
-`/Game/Ter/Audio/UserSettings`의 `SC_TerMusic`, `SC_TerEffects`, `SC_TerDialogue`에 음악/효과음/대사 사운드를 분류하세요. 세 클래스는 프로젝트의 `SC_TerMaster` 아래에 연결되어 있습니다. 신규 기본 사운드는 Effects 클래스를 사용하며 Dialogue Runner의 음성 컴포넌트는 Dialogue 클래스로 재생합니다. 전체 볼륨은 게임 월드의 오디오 장치에 적용되어 별도 Sound Class도 포함합니다. 기존 외부 플러그인의 Sound Class는 재분류하지 않았으므로 카테고리 볼륨에 포함하려면 명시적으로 연결해야 합니다.
+`/Game/Ter/Audio/UserSettings`의 `SC_TerMusic`, `SC_TerEffects`, `SC_TerDialogue`에 음악/효과음/대사 사운드를 분류하세요. 세 클래스는 프로젝트의 `SC_TerMaster` 아래에 연결되어 있습니다. 신규 기본 사운드는 Effects 클래스를 사용하며 Dialogue Runner의 음성 컴포넌트는 Dialogue 클래스로 재생합니다. 전체 볼륨(옵션의 `MasterVolume` 행, 0~10단계)은 사용자 Sound Mix로 `SC_TerMaster`에 적용되고 하위 세 클래스에 곱해집니다. `SC_TerMaster` 아래에 없는 Sound Class(엔진 기본 Master 등)는 전체 볼륨의 영향을 받지 않습니다. 기존 외부 플러그인의 Sound Class는 재분류하지 않았으므로 카테고리 볼륨에 포함하려면 명시적으로 연결해야 합니다.
 
 볼륨은 `SM_TerUserSettings` 믹스의 해당 Sound Class override로 적용되고, 월드 이동 후 `TerAudioSettingsSubsystem`이 재적용합니다. 다른 믹스를 기본 믹스로 교체하는 게임 코드는 이 사용자 믹스와 함께 동작하도록 연결해야 합니다.
 

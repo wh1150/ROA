@@ -8,7 +8,7 @@
 #include "TerComboComponent.generated.h"
 
 class UAbilitySystemComponent;
-class UTerAnimNotifyState_CanDash;
+class UTerAnimNotifyState_PlayerCanDash;
 struct FHitResult;
 
 UENUM(BlueprintType)
@@ -73,8 +73,8 @@ public:
 	virtual void OpenTransition();
 	virtual void EnterCanMove();
 	void OpenDash();
-	void BeginDashWindow(const UTerAnimNotifyState_CanDash* Source);
-	void EndDashWindow(const UTerAnimNotifyState_CanDash* Source);
+	void BeginDashWindow(const UTerAnimNotifyState_PlayerCanDash* Source);
+	void EndDashWindow(const UTerAnimNotifyState_PlayerCanDash* Source);
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	virtual bool RequestMovement();
@@ -112,6 +112,6 @@ private:
 	
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
-	TSet<const UTerAnimNotifyState_CanDash*> ActiveDashWindows;
+	TSet<const UTerAnimNotifyState_PlayerCanDash*> ActiveDashWindows;
 	bool bDashAllowedUntilAttackEnd = false;
 };

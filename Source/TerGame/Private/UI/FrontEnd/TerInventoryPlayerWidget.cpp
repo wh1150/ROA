@@ -1,12 +1,14 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
-#include "CommonInputSubsystem.h"
+#include "Animation/WidgetAnimation.h"
 #include "Camera/TerCameraTags.h"
 #include "Components/TextBlock.h"
+#include "Components/ListView.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerInventorySocketWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/FrontEnd/TerElectronicGaugeWidget.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
 // --- 위젯 수명과 화면 갱신 -----------------------------
@@ -22,22 +24,31 @@ UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& O
 void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
-    if (EquipedSocketInfo)
+    // --- 기존 위젯 바인딩을 유지하면서 새 디자이너의 상세 소켓 목록을 연결한다.
+    if (!ModuleSocketList)
     {
-        EquipedSocketInfo->SetCardBackgrounds(EquippedCardBackground);
+        ModuleSocketList = Cast<UListView>(GetWidgetFromName(TEXT("SocketList")));
     }
-    if (SelectedSocketInfo)
+    if (!ModuleSocketListBounds)
     {
-        SelectedSocketInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
+        ModuleSocketListBounds = GetWidgetFromName(TEXT("SocketListBounds"));
+    }
+    if (WBP_ElectronicGauge)
+    {
+        WBP_ElectronicGauge->SetEquipmentViewModel(EquipmentViewModel);
+    }
+    if (EquippedModuleInfo)
+    {
+        EquippedModuleInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
+    }
+    if (SelectedModuleInfo)
+    {
+        SelectedModuleInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
     }
     MenuOwner = GetTypedOuter<UTerInventoryScreen>();
     UnbindModuleInputs();
     BindModuleInputs();
-    if (UCommonInputSubsystem* Input = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
-    {
-        Input->OnInputMethodChangedNative.AddUObject(this, &ThisClass::UpdateInventoryDirectionGlyphs);
-        UpdateInventoryDirectionGlyphs(Input->GetCurrentInputType());
-    }
+    UpdateInventoryKeyHints(CurrentModulePhase);
     if (MenuOwner.IsValid())
     {
         MenuOwner->OnActivated().AddUObject(this, &ThisClass::HandleMenuActivated);
@@ -51,10 +62,6 @@ void UTerInventoryPlayerWidget::NativeConstruct()
 
 void UTerInventoryPlayerWidget::NativeDestruct()
 {
-    if (UCommonInputSubsystem* Input = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
-    {
-        Input->OnInputMethodChangedNative.RemoveAll(this);
-    }
     RestoreInventoryListOpacity();
     ClearModuleHover();
     bNavigationFocusPending = false;
@@ -79,13 +86,19 @@ void UTerInventoryPlayerWidget::HandleMenuActivated()
     {
         return;
     }
-    if (InventoryPreviousModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryPreviousModuleHint.Get(), InventoryModuleLeft.Get()})
     {
-        InventoryPreviousModuleHint->SetPlayerMappingName(TerInventoryNavigation::PreviousMapping);
+        if (Hint)
+        {
+            Hint->SetPlayerMappingName(TerInventoryNavigation::PreviousMapping);
+        }
     }
-    if (InventoryNextModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryNextModuleHint.Get(), InventoryModuleRight.Get()})
     {
-        InventoryNextModuleHint->SetPlayerMappingName(TerInventoryNavigation::NextMapping);
+        if (Hint)
+        {
+            Hint->SetPlayerMappingName(TerInventoryNavigation::NextMapping);
+        }
     }
     BeginBodyOutline();
 }
@@ -115,6 +128,8 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
     UpdateModuleHover(DeltaTime);
     UpdateModuleSocketClose(DeltaTime);
     UpdateSelectionIndicator(DeltaTime);
+    UpdateInventorySelectionBar(DeltaTime);
+    UpdateEquipmentPowerGauge(DeltaTime);
     UpdatePendingSocketFocus();
     if (PendingInventoryListOpacity.IsSet())
     {

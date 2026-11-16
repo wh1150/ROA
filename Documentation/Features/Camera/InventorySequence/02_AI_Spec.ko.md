@@ -1,3 +1,11 @@
+## 2026-11-13 · Head–Arm / Torso–Leg 직접 전환
+
+기준: develop / d1ec829fa + 미커밋 변경.
+
+검증 완료: TerGameEditor 빌드 성공, 카탈로그 VALID/오류0/경고0. PIE에서 Head→Arm 정방향, Arm→Head 역방향, Torso→Leg 정방향, Leg→Torso 역방향의 해당 시퀀스 재생 및 도착 후 HeadToLeg 정지 유지가 모두 기록됐다. 대조군 Head→Torso도 기존 경로로 재생/정지했다. 근거는 Saved/Backups/InventoryDirectPairs-20261113/runtime.json이며 에디터 Python에서 최신 결과 5개 모두 played/settled=true를 조회했다. 재생 도중 방향 반전 분기는 정적 검토했으며 별도 실행 표본은 없다. 테스트 PIE 종료, 에디터 유지.
+
+승인 범위는 두 개 사용자 시퀀스와 인벤 소켓 경로 연결이다. ChangeProfile에서 같은 ProfilePath 내부의 정확한 태그 쌍 Transition을 PlayProfilePath보다 우선한다. 재생 중 같은 전환의 역방향 요청은 현재 시간에서 방향만 바꾸고 PathEntryProfileTag를 갱신한다. 종료 후 StartIdle은 도착 소켓의 기존 HeadToLeg 마커에서 유지한다. 다른 쌍은 기존 경로를 사용한다. 카탈로그 태그는 Elly↔Equipment.Arm1, Equipment.Torso1↔Equipment.Leg1이며 별도 하드코딩이나 로딩/Tick 추가는 없다. 카메라 재바인딩용 TerSequenceCamera 태그가 두 원본에 존재함을 확인했다. 백업 및 연결 전후 목록: Saved/Backups/InventoryDirectPairs-20261113.
+
 # 인벤토리 시퀀스 끝점 AI 인수인계
 
 기준: `develop` / `6722f3dfa` + 기존 미커밋 변경 포함. 갱신: 2026-11-12 KST.

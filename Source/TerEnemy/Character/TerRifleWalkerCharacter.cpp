@@ -1,0 +1,245 @@
+#include "TerRifleWalkerCharacter.h"
+#include "Engine/World.h"
+#include "Physics/TerPhysics.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "Character/TerCharacter.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
+#include "Combat/TerEnemyCombatComponent.h"
+#include "Player/TerPlayerActionStateMessage.h"
+#include "Player/TerPlayerTags.h"
+#include "TimerManager.h"
+
+const FName ATerRifleWalkerCharacter::MuzzleSocket(TEXT("Muzzle"));
+
+ATerRifleWalkerCharacter::ATerRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+void ATerRifleWalkerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	static const FName RifleTag(TEXT("Rifle"));
+	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
+	for (UStaticMeshComponent* Component : StaticMeshes)
+	{
+		if (!Component->ComponentHasTag(RifleTag)) continue;
+
+		RifleMesh = Component;
+		break;
+	}
+
+	static const FName WarningEyeSocket(TEXT("EyeWarning"));
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	if (IsValid(WarningEyeLightSystem) && IsValid(BodyMesh) && BodyMesh->DoesSocketExist(WarningEyeSocket))
+	{
+		WarningEyeLightComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(WarningEyeLightSystem, BodyMesh, WarningEyeSocket, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, false, false, ENCPoolMethod::None, false);
+	}
+}
+
+bool ATerRifleWalkerCharacter::GetMuzzleRay(FVector& OutStart, FVector& OutDirection) const
+{
+	OutStart = FVector::ZeroVector;
+	OutDirection = FVector::ZeroVector;
+	if (!IsValid(RifleMesh) || !RifleMesh->DoesSocketExist(MuzzleSocket)) return false;
+
+	// Muzzle의 +X는 실제 총열의 전방 축이다.
+	const FTransform MuzzleTransform = RifleMesh->GetSocketTransform(MuzzleSocket, RTS_World);
+	OutStart = MuzzleTransform.GetLocation();
+	OutDirection = MuzzleTransform.GetUnitAxis(EAxis::X);
+	return true;
+}
+
+void ATerRifleWalkerCharacter::PlayMuzzleFlash(const FVector& ShotStart, const FVector& ShotDirection)
+{
+	if (MuzzleFlashSystems.IsEmpty()) return;
+
+	NextMuzzleFlashIndex %= MuzzleFlashSystems.Num();
+	UNiagaraSystem* System = MuzzleFlashSystems[NextMuzzleFlashIndex].Get();
+	NextMuzzleFlashIndex = (NextMuzzleFlashIndex + 1) % MuzzleFlashSystems.Num();
+	if (!IsValid(System)) return;
+
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System, ShotStart, ShotDirection.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+}
+
+void ATerRifleWalkerCharacter::PlayWarningEyeLightVFX()
+{
+	if (IsValid(WarningEyeLightComponent))
+	{
+		WarningEyeLightComponent->Activate(true);
+	}
+}
+
+void ATerRifleWalkerCharacter::StopWarningEyeLightVFX()
+{
+	if (IsValid(WarningEyeLightComponent))
+	{
+		WarningEyeLightComponent->DeactivateImmediate();
+	}
+}
+
+void ATerRifleWalkerCharacter::BeginFireWarning(ATerCharacter* Player)
+{
+	EndFireWarning();
+
+	if (!IsValid(Player) || !IsValid(WarningEyeLightComponent)) return;
+
+	WarningTarget = Player;
+	WarningEyeLightComponent->Activate(true);
+
+	if (HasAuthority() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		WarningDashListener = UGameplayMessageSubsystem::Get(this).RegisterListener(TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::HandleWarningDash);
+	}
+}
+
+bool ATerRifleWalkerCharacter::EndFireWarning(const ATerCharacter* ShotTarget)
+{
+	const bool bDodged = bWarningDodged && IsValid(ShotTarget) && WarningTarget.Get() == ShotTarget;
+
+	WarningDashListener.Unregister();
+	WarningTarget.Reset();
+	bWarningDodged = false;
+
+	if (IsValid(WarningEyeLightComponent))
+	{
+		WarningEyeLightComponent->DeactivateImmediate();
+	}
+
+	return bDodged;
+}
+
+bool ATerRifleWalkerCharacter::TraceCombatLine(const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor) const
+{
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RifleWalkerShot), false, this);
+	if (IgnoredActor) QueryParams.AddIgnoredActor(IgnoredActor);
+
+	while (GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, TerTraceChannel::Combat, QueryParams))
+	{
+		const ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(OutHit.GetActor());
+		if (!Walker) return true;
+
+		QueryParams.AddIgnoredActor(Walker);
+	}
+
+	return false;
+}
+
+void ATerRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, const FVector& TraceEnd, const FVector& ShotDirection, const FHitResult& ShotVFXHit)
+{
+	PlayMuzzleFlash(ShotStart, ShotDirection);
+
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	// 탄피 배출 VFX 재생
+	static const FName EjectionSocket(TEXT("Ejection"));
+	if (IsValid(ShellEjectionVFX) && IsValid(RifleMesh) && RifleMesh->DoesSocketExist(EjectionSocket))
+	{
+		const FTransform EjectionTransform = RifleMesh->GetSocketTransform(EjectionSocket, RTS_World);
+		if (UNiagaraComponent* Shells = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ShellEjectionVFX, EjectionTransform.GetLocation(), EjectionTransform.Rotator(), FVector::OneVector, true, false, ENCPoolMethod::AutoRelease))
+		{
+			static const FName ShellScaleParameter(TEXT("User.Bullet Scale"));
+			static const FName ShellCountParameter(TEXT("User.Bullet Spawn Multiplier"));
+			Shells->SetVariableFloat(ShellScaleParameter, 2.f);
+			Shells->SetVariableInt(ShellCountParameter, 1);
+			Shells->Activate(true);
+		}
+	}
+
+	// 총알 트레일 VFX 재생
+	const FVector ShotEnd = ShotVFXHit.bBlockingHit ? ShotVFXHit.ImpactPoint : TraceEnd;
+	const FVector ShotPath = ShotEnd - ShotStart;
+	const float ShotDistance = static_cast<float>(ShotPath.Size());
+	constexpr float TrailStartOffset = 50.f;
+	const FVector TrailStart = ShotStart + ShotPath.GetSafeNormal() * TrailStartOffset;
+	
+	// 근거리에서도 위치 이벤트가 트레일을 그릴 시간을 확보한다.
+	const float TravelTime = FMath::Clamp(ShotDistance / BulletSpeed, 0.08f, 0.5f);
+
+	UNiagaraComponent* Trail = nullptr;
+	if (IsValid(BulletVFX) && !ShotPath.IsNearlyZero())
+	{
+		Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletVFX, TrailStart, ShotPath.Rotation(), FVector::OneVector, true, false, ENCPoolMethod::None);
+		if (IsValid(Trail))
+		{
+			static const FName ShotStartParameter(TEXT("User.ShotStart"));
+			static const FName ShotEndParameter(TEXT("User.ShotEnd"));
+			static const FName TravelTimeParameter(TEXT("User.TravelTime"));
+			static const FName TrailScaleParameter(TEXT("User.BulletScaleFactor"));
+			Trail->SetVariablePosition(ShotStartParameter, TrailStart);
+			Trail->SetVariablePosition(ShotEndParameter, ShotEnd);
+			Trail->SetVariableFloat(TravelTimeParameter, TravelTime);
+			Trail->SetVariableFloat(TrailScaleParameter, 1.f);
+			Trail->Activate(true);
+		}
+	}
+
+	// WorldStatic, WorldDynamic, Obstacle 오브젝트 타입에 콘크리트 착탄 VFX 적용
+	const UPrimitiveComponent* HitComponent = ShotVFXHit.GetComponent();
+	UNiagaraSystem* ImpactSystem = nullptr;
+	if (ShotVFXHit.bBlockingHit && IsValid(HitComponent))
+	{
+	    const ECollisionChannel ObjectType = HitComponent->GetCollisionObjectType();
+	    if (ObjectType == ECC_WorldStatic || ObjectType == ECC_WorldDynamic || ObjectType == TerObjectType::Obstacle)
+	    {
+	        ImpactSystem = ObstacleImpactVFX.Get();
+	    }
+	}
+
+	const TWeakObjectPtr<UNiagaraSystem> WeakImpactSystem(ImpactSystem);
+	const FVector ImpactPoint = ShotVFXHit.ImpactPoint;
+	const FRotator ImpactRotation = ShotVFXHit.ImpactNormal.Rotation();
+
+	const auto FinishShotVFX = [World, WeakImpactSystem, ImpactPoint, ImpactRotation]()
+	{
+	    if (UNiagaraSystem* System = WeakImpactSystem.Get())
+	    {
+	        UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, ImpactPoint, ImpactRotation, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	    }
+	};
+
+	if (IsValid(Trail))
+	{
+	    FTimerHandle TrailTimerHandle;
+	    World->GetTimerManager().SetTimer(TrailTimerHandle, FTimerDelegate::CreateWeakLambda(World, FinishShotVFX), TravelTime, false);
+	}
+	else if (IsValid(ImpactSystem))
+	{
+	    FinishShotVFX();
+	}
+}
+
+void ATerRifleWalkerCharacter::HandleWarningDash(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)
+{
+	ATerCharacter* Player = WarningTarget.Get();
+	if (bWarningDodged || !IsValid(Player) || TargetPlayer != Player
+		|| Message.Character.Get() != Player || Message.State != TerPlayerTags::State_Action_Dash)
+	{
+		return;
+	}
+
+	if (bPlayerDead || CombatComponent->IsDead() || CombatComponent->IsReacting()) return;
+
+	if (UTerPlayerCombatComponent* PlayerCombat = Player->GetPlayerCombatComponent())
+	{
+		FVector MuzzleStart;
+		FVector AttackDirection;
+		if (!GetMuzzleRay(MuzzleStart, AttackDirection))
+		{
+			AttackDirection = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal();
+		}
+
+		bWarningDodged = PlayerCombat->TryConfirmWarningJustDodge(this, AttackDirection);
+	}
+}
+
+void ATerRifleWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	EndFireWarning();
+	Super::EndPlay(EndPlayReason);
+}

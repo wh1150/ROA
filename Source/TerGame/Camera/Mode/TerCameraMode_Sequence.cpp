@@ -151,13 +151,42 @@ void UTerCameraMode_Sequence::ChangeProfile(const FGameplayTag& PreviousProfileT
 
 	FTerSequenceCameraPath NewPath;
 	const bool bNewPath = SequenceData->ResolveProfilePath(NewProfileTag, NewPath);
+	FTerSequenceCameraPath PreviousPath;
+	const bool bPreviousPath = SequenceData->ResolveProfilePath(PreviousProfileTag, PreviousPath);
+	// --- 같은 소켓 경로 안에서도 명시한 전환을 순환 경로보다 우선한다.
+	const FTerSequenceCameraTransition* SocketTransition = bNewPath && bPreviousPath
+		&& PreviousPath.Sequence == NewPath.Sequence
+		? SequenceData->FindTransition(PreviousProfileTag, NewProfileTag) : nullptr;
+	if (SocketTransition && SocketTransition->Sequence)
+	{
+		if (SequencePlayer && SequencePlayer->GetSequence() == SocketTransition->Sequence
+			&& PlaybackPhase == EPlaybackPhase::Transition && SequencePlayer->IsPlaying())
+		{
+			if (SocketTransition->bPlayReverse)
+			{
+				SequencePlayer->PlayReverse();
+			}
+			else
+			{
+				SequencePlayer->Play();
+			}
+			PathEntryProfileTag = NewProfileTag;
+		}
+		else
+		{
+			BeginInternalBlend(SocketTransition->BlendInTime);
+			if (PlaySequence(SocketTransition->Sequence, EPlaybackPhase::Transition, false, true, SocketTransition->bPlayReverse))
+			{
+				PathEntryProfileTag = NewProfileTag;
+			}
+		}
+		return;
+	}
 	if (bNewPath && ProfilePathSequence.Get() == NewPath.Sequence)
 	{
 		PlayProfilePath(NewPath);
 		return;
 	}
-	FTerSequenceCameraPath PreviousPath;
-	const bool bPreviousPath = SequenceData->ResolveProfilePath(PreviousProfileTag, PreviousPath);
 	if (bNewPath && bPreviousPath && PreviousPath.Sequence == NewPath.Sequence
 		&& (PlaybackPhase == EPlaybackPhase::Entry || PlaybackPhase == EPlaybackPhase::Transition))
 	{

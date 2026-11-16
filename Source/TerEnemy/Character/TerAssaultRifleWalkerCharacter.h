@@ -3,40 +3,36 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "TerWalkerCharacter.h"
+#include "TerRifleWalkerCharacter.h"
 #include "TerAssaultRifleWalkerCharacter.generated.h"
 
+class ATerAssaultRifleWalkerAIController;
 class UNiagaraComponent;
 class UTerGA_AssaultRifleWalkerAttack;
 class UNiagaraSystem;
 class UTerRifleEnemyMontageData;
 
 UCLASS()
-class TERENEMY_API ATerAssaultRifleWalkerCharacter : public ATerWalkerCharacter {
+class TERENEMY_API ATerAssaultRifleWalkerCharacter : public ATerRifleWalkerCharacter {
 	GENERATED_BODY()
 
 public:
 	ATerAssaultRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnSquadEngaged(ATerCharacter* Player) override;
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool StartAttack() override;
 	virtual bool CanDodge() const override;
+	virtual bool StartDodge() override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	
-	void UpdateAimOffset();
+	void UpdateAimOffset(float DeltaTime);
 	void InitializeAimReference(const FVector& MuzzleStart, const FVector& MuzzleDirection);
 	FRotator GetAimPoseRotation(const FVector& AimPoint, float AimYaw) const;
 	FVector GetAimReferenceLocation(float AimYaw) const;
 	void UpdateAimFeedback(const FVector& MuzzleStart, const FVector& MuzzleDirection);
 	bool GetPlayerAimLocation(FVector& OutLocation) const;
-	bool GetMuzzleRay(FVector& OutStart, FVector& OutDirection) const;
-	
-	void PlayShotVFX(const FVector& ShotStart, const FVector& ShotEnd, const FVector& ShotDirection);
-	void PlayPerfectFireWarningLightVFX();
-	void StopPerfectFireWarningLightVFX();
 	
 	UAnimMontage* GetFireMontage() const;
 	UAnimMontage* GetSitDownMontage() const;
@@ -44,12 +40,6 @@ public:
 	
 	UTerGA_AssaultRifleWalkerAttack* GetActiveAssaultRifleAttackGA() const;
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
-	TArray<TObjectPtr<UNiagaraSystem>> MuzzleFlashSystems;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
-	TObjectPtr<UNiagaraSystem> BulletVFX;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float LoseSightDistance = 1800.f;
@@ -101,6 +91,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
 	float MaxAimPitch = 45.f;
 	
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Aim", meta = (ClampMin = "0.0"))
+	float DefaultTurnRate = 200.f;
+	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	float AimFeedbackYaw = 0.f;
 
@@ -108,7 +101,7 @@ public:
 	float AimFeedbackPitch = 0.f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
-	float ContinuousAimYaw = 0.f; // 뒤쪽 경계에서도 좌우 분기를 유지하는 몸 기준 조준 각도
+	float ContinuousAimYaw = 0.f; // 몸 기준으로 보간한 조준 각도
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat")
 	float FireRange = 3000.f;
@@ -125,20 +118,23 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
 	float PerfectBulletSpreadRadius = 2.f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0"))
+	float DodgeCoolTime = 30.f;
+	
 	// 거리 별 명중률 - near, far
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet Spread")
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
 	FVector2D BulletSpreadDistanceRange = FVector2D(300.0, 1800.0);
 
 	// 거리 별 명중률 가중치 - near, far
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet Spread")
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
 	FVector2D BulletSpreadDistanceMultiplierRange = FVector2D(0.5, 1.5);
 
 	// 플레이어 이동 속도별 명중률 - near, far
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet Spread")
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
 	FVector2D BulletSpreadMovementSpeedRange = FVector2D(10.0, 600.0);
 
 	// 플레이어 이동 속도별 명중률 가중치 - near, far
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet Spread")
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
 	FVector2D BulletSpreadMovementMultiplierRange = FVector2D(1.0, 1.5);
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
@@ -159,10 +155,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float MaxStrafeDuration = 7.f;
 	
+	bool bEaseAimOnStrafeEntry = false;
 	bool bRetryPerfectFire = false;
-	float DefaultTurnRate = 270.f;
 	int32 NormalFireCount = 0;
-	
+
 protected:
 	virtual void InitAbilitySystemComponent() override;
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const override;
@@ -171,22 +167,14 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerRifleEnemyMontageData> MontageData;
 	
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
-	TObjectPtr<UNiagaraSystem> PerfectFireWarningLightSystem;
-	
-	UPROPERTY(Transient)
-	TObjectPtr<UNiagaraComponent> PerfectFireWarningLightComponent;
-	
 	void UpdateCombatAim();
+	ATerAssaultRifleWalkerAIController* GetAssaultRifleWalkerAIController() const;
 
 	FTimerHandle CombatAimTimerHandle;
 	bool bHasAimFeedbackSample = false;
 	bool bAimReferenceCaptured = false;
-	int32 NextMuzzleFlashIndex = 0;
 	double AimReferenceReadyTime = 0.0;
+	double NextAllowedDodgeTime = 0.0;
 	FVector AimReferenceOffset = FVector::ZeroVector;
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity; // 메시 기준 총구, 갱신 안 된 포즈의 반복 누적 방지
-	
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> RifleMesh;
 };

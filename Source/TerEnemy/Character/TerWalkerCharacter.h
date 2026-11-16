@@ -54,7 +54,7 @@ public:
 	virtual bool CanDodge() const { return true; }
 	/** Draw 를 쓰는 Walker 가 아직 칼을 뽑지 않은 상태인지. Draw 몽타주가 없는 Walker 는 항상 false. */
 	
-	bool StartDodge();
+	virtual bool StartDodge();
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	bool RequestDodge();

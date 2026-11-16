@@ -29,8 +29,8 @@
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
-#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_AttackMovement.h"
-#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_AttackSpeed.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_PlayerAttackMovement.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_PlayerAttackSpeed.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #include "Player/Combat/Data/TerAttackChargeData.h"
@@ -210,6 +210,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	bBurstExecutionStarted = false;
 	bBurstEndEventSent = false;
 	bHasReachedBurstCanMove = false;
+	bAttackEndEventPending = false;
 	ActiveBurstModifiers = FTerBurstModifiers();
 	LastFollowUpEventStage = 0;
 	AActor* Avatar = ActorInfo->AvatarActor.Get();
@@ -752,7 +753,7 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	PlayAttackMontage();
 }
 
-void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source)
+void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_PlayerAttackSpeed* Source)
 {
 	if (!IsActive() || !Source || AttackSpeedWindow.IsValid() ||
 		(bJumpAttackLanded && AttackContext.AttackTag != TerItemTags::Equipment_GreatSword_JumpStrongAttack))
@@ -786,7 +787,7 @@ void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_Atta
 		Source->BlendInDuration);
 }
 
-void UTerGameplayAbility_Attack::EndAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source)
+void UTerGameplayAbility_Attack::EndAttackSpeed(const UTerAnimNotifyState_PlayerAttackSpeed* Source)
 {
 	if (!Source || AttackSpeedWindow.Get() != Source)
 	{
@@ -876,7 +877,7 @@ void UTerGameplayAbility_Attack::ResetAttackSpeed()
 	AttackSpeedMontageInstanceId = INDEX_NONE;
 }
 
-void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration)
+void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source, float TotalDuration)
 {
 	if (!IsActive() || !Source || MovementState.Window.IsValid() || TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
 	{
@@ -923,7 +924,7 @@ void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_A
 	MovementState.Task->ReadyForActivation();
 }
 
-void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source)
+void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source)
 {
 	if (!MovementState.Window.IsValid() || MovementState.Window.Get() != Source)
 	{
@@ -978,9 +979,16 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 
 	const bool bSendBurstEnd = bBurstExecutionStarted && !bBurstEndEventSent;
-	const bool bBurstCompleted = bHasReachedBurstCanMove || !bWasCancelled;
+	const bool bBurstCompleted = IsAttackEndCompleted(bHasReachedBurstCanMove, bWasCancelled);
 	bBurstEndEventSent = true;
 	const FGameplayEventData BurstEndEvent = bSendBurstEnd ? MakeAttackEventData() : FGameplayEventData();
+	// Attack end events (D124/D125) use the same classification; capture the type before the context resets below.
+	const bool bSendAttackEnd = bAttackEndEventPending;
+	bAttackEndEventPending = false;
+	const FGameplayEventData AttackEndEvent = bSendAttackEnd ? MakeAttackEventData() : FGameplayEventData();
+	const UTerAttackMotionData* EndedAttackData = AttackContext.AttackData.Get();
+	const FGameplayTag AttackEndTag = bSendAttackEnd ? GetAttackEndEventTag(bBurstCompleted,
+		EndedAttackData ? EndedAttackData->AttackType : ETerAttackType::Weak) : FGameplayTag();
 	AActor* EventOwner = GetOwningActorFromActorInfo();
 	const FTerEquipmentSlot EquipmentSlot = AttackContext.EquipmentSlot;
 	ResetAttackSpeed();
@@ -1055,6 +1063,10 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		UTerPlayerEventLibrary::SendPlayerGameplayEvent(EventOwner,
 			TerPlayerBurstEvents::GetNumberedTag(bBurstCompleted ? TerPlayerEventTags::Burst_Ended_Completed.GetTag() :
 				TerPlayerEventTags::Burst_Ended_Cancelled.GetTag(), static_cast<int32>(BurstEndEvent.EventMagnitude)), BurstEndEvent);
+	}
+	if (bSendAttackEnd)
+	{
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(EventOwner, AttackEndTag, AttackEndEvent);
 	}
 	const FGameplayAbilitySpecHandle NextAbility = Combo ? Combo->FinishAttack(bWasCancelled) : FGameplayAbilitySpecHandle();
 	const bool bHandoffSucceeded = Combo && AbilitySystem && NextAbility.IsValid() &&

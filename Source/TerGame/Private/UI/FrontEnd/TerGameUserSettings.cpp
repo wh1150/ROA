@@ -157,6 +157,7 @@ void UTerGameUserSettings::GetAudioPreloadPaths(TArray<FSoftObjectPath>& OutPath
 		if (!Asset.IsNull() && !Asset.IsValid()) { OutPaths.AddUnique(Asset.ToSoftObjectPath()); }
 	};
 	AddIfNeeded(UserSoundMix);
+	AddIfNeeded(MasterSoundClass);
 	AddIfNeeded(MusicSoundClass);
 	AddIfNeeded(EffectsSoundClass);
 	AddIfNeeded(DialogueSoundClass);
@@ -165,6 +166,7 @@ void UTerGameUserSettings::GetAudioPreloadPaths(TArray<FSoftObjectPath>& OutPath
 void UTerGameUserSettings::CacheAudioAssets()
 {
 	CachedUserSoundMix = UserSoundMix.Get();
+	CachedMasterSoundClass = MasterSoundClass.Get();
 	CachedMusicSoundClass = MusicSoundClass.Get();
 	CachedEffectsSoundClass = EffectsSoundClass.Get();
 	CachedDialogueSoundClass = DialogueSoundClass.Get();
@@ -173,7 +175,6 @@ void UTerGameUserSettings::CacheAudioAssets()
 void UTerGameUserSettings::ApplyAudioSettings(UWorld* World)
 {
 	if (!World || World->GetNetMode() == NM_DedicatedServer) { return; }
-	if (auto Device = World->GetAudioDevice()) { Device->SetTransientPrimaryVolume(ValidVolume(MasterVolume)); }
 	CacheAudioAssets();
 	USoundMix* Mix = CachedUserSoundMix;
 	if (!Mix) { return; }
@@ -183,6 +184,8 @@ void UTerGameUserSettings::ApplyAudioSettings(UWorld* World)
 		if (SoundClass)
 		{ UGameplayStatics::SetSoundMixClassOverride(World, Mix, SoundClass, ValidVolume(Volume), 1.f, 0.f, true); }
 	};
+	// Master applies to SC_TerMaster and its children; class overrides multiply, so music = master x music.
+	Apply(CachedMasterSoundClass, MasterVolume);
 	Apply(CachedMusicSoundClass, MusicVolume);
 	Apply(CachedEffectsSoundClass, EffectsVolume);
 	Apply(CachedDialogueSoundClass, DialogueVolume);

@@ -100,6 +100,7 @@ void UTerAssetManager::StartInitialLoading()
 	TArray<FSoftObjectPath> Paths;
 	for (const FSoftObjectPath& Path : {
 		AudioSettings->UserSoundMix.ToSoftObjectPath(),
+		AudioSettings->MasterSoundClass.ToSoftObjectPath(),
 		AudioSettings->MusicSoundClass.ToSoftObjectPath(),
 		AudioSettings->EffectsSoundClass.ToSoftObjectPath(),
 		AudioSettings->DialogueSoundClass.ToSoftObjectPath() })

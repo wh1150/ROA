@@ -18,21 +18,21 @@ public:
 	virtual void CancelCombatMovement() override;
 	virtual void UpdateControlRotation(float DeltaTime, bool bUpdatePawn = true) override;
 	
-	ATerAssaultRifleWalkerCharacter* GetAssaultRifleEnemy() const;
+	ATerAssaultRifleWalkerCharacter* GetAssaultRifleWalkerCharacter() const;
 	bool StartMoveToAttackPosition();
 	void StopMoveToAttackPosition();
 	bool StartAttackStrafe();
 	bool IsAimBlockedByWorld(const FVector& Start, const FVector& End, const ATerAssaultRifleWalkerCharacter& Enemy, const ATerCharacter& Player) const;
+	bool IsMovingToAttackPosition() const { return MoveToAttackPositionRequestID.IsValid(); }
 	
 protected:
 	virtual void HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 	
 private:
 	bool CanStartCombatMovement() const;
-	bool StartAttackPositionApproach();
+	bool StartMoveToPlayer();
 	bool TryFinishMoveToAttackPosition();
 	void CheckAttackPositionSight();
-	FPathFollowingRequestResult MoveTowardsPlayerPosition();
 	bool RequestAttackStrafeMove();
 	void CheckAttackStrafeSight();
 	

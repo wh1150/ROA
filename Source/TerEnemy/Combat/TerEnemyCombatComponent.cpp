@@ -186,14 +186,14 @@ UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatR
 	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!IsValid(Enemy)) return nullptr;
 	
-	// 사망 몽타주 덮어쓰기(장갑 VFX 프로필 등)는 칼을 뽑은 자세용이므로, 칼을 뽑지 않은 상태에서는 칼집 자세 목록을 쓴다.
-	if (const ATerMeleeWalkerCharacter* MeleeEnemy = Cast<ATerMeleeWalkerCharacter>(GetOwner()))
-	{
-		if (Result.Reaction == ETerCombatReaction::Death && !MeleeEnemy->IsWeaponSheathed())
-			if (const auto* Override = ReactionMontageOverrides.Find(Result.Reaction)) return Override->Get();
-		if (MeleeEnemy->bDrawn) return Super::ResolveReactionMontage(Result, AttackDirection);
-	}
+	// Melee walker가 아니면 부모 함수가 BP의 ReactionMontages를 읽도록 한다.
+	const ATerMeleeWalkerCharacter* MeleeEnemy = Cast<ATerMeleeWalkerCharacter>(Enemy);
+	if (!MeleeEnemy) return Super::ResolveReactionMontage(Result, AttackDirection);
 	
+	// Sword walker용 몽타주 선택. drawn 상태에 따라 다름.
+	if (Result.Reaction == ETerCombatReaction::Death && !MeleeEnemy->IsWeaponSheathed())
+		if (const auto* Override = ReactionMontageOverrides.Find(Result.Reaction)) return Override->Get();
+	if (MeleeEnemy->bDrawn) return Super::ResolveReactionMontage(Result, AttackDirection);
 	if (Result.Reaction == ETerCombatReaction::PoiseBroken)
 	{
 		return ResolveStageReactionMontage(DrawnFalseReactionStageMontages, Result.ReactionStage, AttackDirection);

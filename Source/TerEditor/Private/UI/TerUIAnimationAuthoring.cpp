@@ -127,6 +127,29 @@ bool UTerUIAnimationAuthoring::RemoveAnimation(UWidgetBlueprint* Blueprint, cons
 	return true;
 }
 
+int32 UTerUIAnimationAuthoring::RemoveMissingWidgetBindings(UWidgetBlueprint* Blueprint)
+{
+	if (!Blueprint || !Blueprint->WidgetTree) { return 0; }
+	int32 Removed = 0;
+	for (UWidgetAnimation* Animation : Blueprint->Animations)
+	{
+		if (!Animation || !Animation->MovieScene) { continue; }
+		for (int32 Index = Animation->AnimationBindings.Num() - 1; Index >= 0; --Index)
+		{
+			const FWidgetAnimationBinding& Binding = Animation->AnimationBindings[Index];
+			if (Binding.bIsRootWidget || Blueprint->WidgetTree->FindWidget(Binding.WidgetName)) { continue; }
+			Blueprint->Modify();
+			Animation->Modify();
+			Animation->MovieScene->Modify();
+			if (!Animation->MovieScene->RemovePossessable(Binding.AnimationGuid)) { Animation->MovieScene->RemoveSpawnable(Binding.AnimationGuid); }
+			Animation->AnimationBindings.RemoveAt(Index);
+			++Removed;
+		}
+	}
+	if (Removed > 0) { FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint); }
+	return Removed;
+}
+
 bool UTerUIAnimationAuthoring::SetRootWidget(UWidgetBlueprint* Blueprint, const TSubclassOf<UWidget> WidgetClass, const FName WidgetName)
 {
 	if (!Blueprint || !Blueprint->WidgetTree || !WidgetClass || Blueprint->WidgetTree->RootWidget) { return false; }

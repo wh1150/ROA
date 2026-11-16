@@ -4,9 +4,11 @@
 #include "Blueprint/UserWidget.h"
 #include "GameplayTagContainer.h"
 #include "FieldNotificationId.h"
+#include "Types/SlateEnums.h"
 #include "UI/FrontEnd/TerInventoryModuleLinkWidget.h"
 #include "UI/FrontEnd/TerInventoryModuleSocketItem.h"
 #include "UI/Foundation/TerUITextRevealExtension.h"
+#include "UI/Foundation/TerWidgetOpacityTrack.h"
 #include "TerInventoryPlayerWidget.generated.h"
 
 class UTerInventoryScreen;
@@ -22,8 +24,7 @@ class UTerEquipmentViewModel;
 class UTerInventorySocketWidget;
 class UTerItemEntryViewModel;
 class UTerKeyHintWidget;
-class UWidgetSwitcher;
-enum class ECommonInputType : uint8;
+class UTerElectronicGaugeWidget;
 
 struct FTerInventoryOutlineMeshState
 {
@@ -154,6 +155,32 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Inventory|Socket Selection",
         meta=(ClampMin="0"))
     float SelectionIndicatorInterpSpeed = 14.0f;
+
+    // --- 커브의 입력과 출력은 이동 진행도 0~1이다. 비워 두면 기존 소켓 보간을 사용한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Socket Selection")
+    TObjectPtr<UCurveFloat> SocketSelectionMoveCurve;
+
+    // --- 커브를 지정했을 때 소켓 바가 이동하는 시간이다. 0초는 즉시 이동한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Socket Selection", meta=(ClampMin="0", Units="s"))
+    float SocketSelectionMoveDuration = 0.18f;
+
+    // --- 목록 바의 이동 진행도를 0~1 커브로 편집한다. 비우면 소켓 커브 또는 Cubic Out을 사용한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item Selection")
+    TObjectPtr<UCurveFloat> InventorySelectionMoveCurve;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Item Selection", meta=(ClampMin="0", Units="s"))
+    float InventorySelectionMoveDuration = 0.18f;
+
+    // --- 한 칸에 해당하는 전력. 최대 전력에 맞춰 1~100칸으로 표시한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Power", meta=(ClampMin="0.01", ToolTip="한 칸당 전력. 기본값 10. 표시 칸 수는 최대 100개입니다."))
+    float PowerPerSegment = 10.0f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Power", meta=(ClampMin="0",Units="s"))
+    float PowerFillDuration = 0.35f;
+
+    // --- 정규화 시간 0~1에서 전력 표시 진행도를 계산한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Power")
+    TObjectPtr<UCurveFloat> PowerFillCurve;
 
     // --- 선택한 모듈 칸의 시각 영역 기준 정렬점. (0,0)은 좌상단, (0.5,1)은 하단 중앙이다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Inventory|Socket Selection")
@@ -308,13 +335,6 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UButton> SugetPhaseButton;
 
-    // --- 기존 Designer 이름을 유지한 이전/다음 탐색 버튼.
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UButton> Button_105;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UButton> Button_1;
-
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UImage> CharacterPhaseIcon;
 
@@ -328,7 +348,7 @@ protected:
     TObjectPtr<UImage> SugetPhaseIcon;
 
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UWidget> ModuleSocketOverlay;
+    TObjectPtr<UWidget> ModuleSocketLayout;
 
     // --- 목록이 닫혀 있어도 도킹 위치를 제공하는 디자이너 앵커.
     UPROPERTY(meta=(BindWidgetOptional))
@@ -343,6 +363,9 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UWidget> SocketSelectionIndicator;
 
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UImage> InventorySelectionIndicator;
+
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UListView> ModuleSocketList;
 
@@ -351,14 +374,14 @@ protected:
     TObjectPtr<UListView> CharacterModulePreviewList;
 
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UListView> BurstModuleSocketList;
+    TObjectPtr<UListView> BurstModulePreviewList;
 
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UListView> SugetModulePreviewList;
 
     // --- BP가 배치한 보유 아이템 목록. 엔트리는 기존 ItemInstance 표시를 사용한다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UListView> CommonListView_88;
+    TObjectPtr<UListView> InventoryList;
 
     // --- 메인 메뉴와 같은 확인/뒤로 아이콘을 사용하는 하단 안내다.
     UPROPERTY(meta=(BindWidgetOptional))
@@ -367,6 +390,10 @@ protected:
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTerKeyHintWidget> InventoryBackHint;
 
+    // --- 사용자 분리 위젯. 내부 텍스트는 장비 ViewModel의 View Binding으로 갱신한다.
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UTerElectronicGaugeWidget> WBP_ElectronicGauge;
+
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTerKeyHintWidget> InventoryPreviousModuleHint;
 
@@ -374,41 +401,29 @@ protected:
     TObjectPtr<UTerKeyHintWidget> InventoryNextModuleHint;
 
     UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UWidget> InventorySocketMoveHint;
+    TObjectPtr<UTerKeyHintWidget> InventoryModuleLeft;
 
     UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UWidgetSwitcher> InventorySocketMoveGlyph;
+    TObjectPtr<UTerKeyHintWidget> InventoryModuleRight;
 
     UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UWidgetSwitcher> InventoryItemMoveGlyph;
+    TObjectPtr<UTerKeyHintWidget> InventoryItemDirectionKeyHint;
 
     UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UTextBlock> InventoryItemMoveHintLabel;
+    TObjectPtr<UTerKeyHintWidget> InventorySocketDirectionKeyHint;
 
-    // --- 키 그림의 클릭 영역은 WBP에서 배치한다. 입력 포커스는 기존 선택에 유지한다.
+    // --- 이전 BP의 외부 확인·뒤로가기 버튼을 지원한다.
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UButton> InventoryConfirmButton;
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UButton> InventoryBackButton;
-    UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UButton> InventorySocketPreviousButton;
-    UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UButton> InventorySocketNextButton;
-    UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UButton> InventoryMoveUpButton;
-    UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UButton> InventoryMoveDownButton;
-    UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UButton> InventoryMoveLeftButton;
-    UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UButton> InventoryMoveRightButton;
 
     // --- Designer가 배치한 현재 장착/인벤 선택 정보 패널. 레이아웃은 BP가 소유한다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UTerInventorySocketWidget> EquipedSocketInfo;
+    TObjectPtr<UTerInventorySocketWidget> EquippedModuleInfo;
 
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UTerInventorySocketWidget> SelectedSocketInfo;
+    TObjectPtr<UTerInventorySocketWidget> SelectedModuleInfo;
 
     UPROPERTY(Transient, BlueprintReadOnly, Category="Inventory|Equipment")
     TObjectPtr<UTerEquipmentViewModel> EquipmentViewModel;
@@ -436,13 +451,7 @@ private:
     UFUNCTION()
     void HandleKeyHintBack();
     UFUNCTION()
-    void HandleKeyHintLeft();
-    UFUNCTION()
-    void HandleKeyHintRight();
-    UFUNCTION()
-    void HandleKeyHintUp();
-    UFUNCTION()
-    void HandleKeyHintDown();
+    void HandleKeyHintDirection(EUINavigation Direction);
     void ApplyModuleLinkFrame(UTerInventoryModuleLinkWidget* Link, ETerInventoryModulePhase Phase);
     void UpdateModuleLinkFrames(bool bOnlyDocked);
     void ApplyModuleSelection(UTerInventoryModuleLinkWidget* Link, bool bSelected);
@@ -450,7 +459,11 @@ private:
     UFUNCTION()
     void RefreshModulePhaseIcons();
     void UpdateInventoryKeyHints(ETerInventoryModulePhase Phase);
-    void UpdateInventoryDirectionGlyphs(ECommonInputType InputType);
+    void HandleEquipmentPowerChanged(UObject* Source, UE::FieldNotification::FFieldId Field);
+    void RefreshEquipmentPowerGauge();
+    void UpdateEquipmentPowerGauge(float DeltaTime);
+    bool HasEquipmentPowerPreview() const;
+    void ApplyEquipmentPowerDisplay(bool bPreview);
     void RefreshModuleSocketList();
     void SelectInitialModuleSocket();
     void PrepareModuleSocketLayout();
@@ -476,6 +489,11 @@ private:
     void HandleModuleLinkHovered(UTerInventoryModuleLinkWidget* Link, bool bHovered);
     void ResetSocketSelection();
     void UpdateSelectionIndicator(float DeltaTime);
+    void HandleInventoryBarSelectionChanged(UObject* Item);
+    void HandleInventoryBarEntryReleased(UUserWidget& Entry);
+    float GetInventorySelectionBlinkOpacity() const;
+    void UpdateInventorySelectionBar(float DeltaTime);
+    void ResetInventorySelectionBar();
     void HandleInventoryItemClicked(UObject* Item);
     const UTerItemEntryViewModel* FindInventoryCandidate(UObject* Item) const;
     void UpdatePendingSocketFocus();
@@ -546,7 +564,26 @@ private:
     bool bSelectionIndicatorTargetPending = false;
     bool bSelectionIndicatorPresented = false;
     FVector2D SelectionIndicatorTarget = FVector2D::ZeroVector;
+    FVector2D SocketSelectionMoveStart = FVector2D::ZeroVector;
+    float SocketSelectionMoveElapsed = 0.0f;
     TWeakObjectPtr<UTerInventoryModuleSocketEntryWidget> SelectedSocketEntry;
+
+    // --- 가상화된 목록 행은 재사용되므로 현재 아이템과 일치할 때만 위치를 갱신한다.
+    TWeakObjectPtr<UObject> InventorySelectionBarItem;
+    TWeakObjectPtr<UUserWidget> InventorySelectionBarEntry;
+    TOptional<FVector2D> InventorySelectionBarPosition;
+    TOptional<FVector2D> InventorySelectionBarStart;
+    float InventorySelectionBarElapsed = 0.0f;
+    float InventorySelectionBarBlinkElapsed = 0.0f;
+    FTerWidgetOpacityTrack InventorySelectionBlinkTrack;
+    bool bInventorySelectionBarAppearing = false;
+    bool bInventorySelectionBarDisappearing = false;
+    float PowerFillCurrent = 0.0f;
+    FLinearColor PowerPreviewColor = FLinearColor::White;
+    float PowerFillStart = 0.0f;
+    float PowerFillTarget = 0.0f;
+    float PowerFillElapsed = 0.0f;
+    bool bPowerFillMoving = false;
 
     // --- 모듈 전환 상태 -----------------------------
     bool bModulePhaseInitialized = false;
@@ -570,7 +607,7 @@ private:
     float DockOpacity = 1.0f;
     bool bModuleSwitchCloseFinished = false;
 
-    UPROPERTY(Transient)
+    UPROPERTY(Transient, NonTransactional)
     TArray<TObjectPtr<UTerInventoryModuleSocketItem>> ModuleSocketItems;
 
     // 음수면 대기 없음. 재호출 시 마지막 Close 기준으로 갱신한다.

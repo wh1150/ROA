@@ -61,4 +61,8 @@ public:
 	/** Removes an animation from the blueprint (used before re-authoring it from scratch). */
 	UFUNCTION(BlueprintCallable, Category="Ter|UI Authoring")
 	static bool RemoveAnimation(UWidgetBlueprint* Blueprint, FName AnimationName);
+
+	/** Removes animation bindings (and their tracks) to widgets no longer in the tree. Returns the number removed. */
+	UFUNCTION(BlueprintCallable, Category="Ter|UI Authoring")
+	static int32 RemoveMissingWidgetBindings(UWidgetBlueprint* Blueprint);
 };

@@ -55,6 +55,18 @@ namespace TerPlayerEventTags
 	UE_DEFINE_GAMEPLAY_TAG(PoiseBroken, "Ter.Player.Event.PoiseBroken");
 	UE_DEFINE_GAMEPLAY_TAG(Dash_Started, "Ter.Player.Event.Dash.Started");
 	UE_DEFINE_GAMEPLAY_TAG(Dash_Perfect, "Ter.Player.Event.Dash.Perfect");
+	UE_DEFINE_GAMEPLAY_TAG(Dash_Ended_Completed, "Ter.Player.Event.Dash.Ended.Completed");
+	UE_DEFINE_GAMEPLAY_TAG(Dash_Ended_Cancelled, "Ter.Player.Event.Dash.Ended.Cancelled");
+	UE_DEFINE_GAMEPLAY_TAG(Guard_Ended_Completed, "Ter.Player.Event.Guard.Ended.Completed");
+	UE_DEFINE_GAMEPLAY_TAG(Guard_Ended_Cancelled, "Ter.Player.Event.Guard.Ended.Cancelled");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_Ended_Completed, "Ter.Player.Event.Attack.Ended.Completed");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_Ended_Completed_Weak, "Ter.Player.Event.Attack.Ended.Completed.Weak");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_Ended_Completed_Strong, "Ter.Player.Event.Attack.Ended.Completed.Strong");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_Ended_Completed_Burst, "Ter.Player.Event.Attack.Ended.Completed.Burst");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_Ended_Cancelled, "Ter.Player.Event.Attack.Ended.Cancelled");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_Ended_Cancelled_Weak, "Ter.Player.Event.Attack.Ended.Cancelled.Weak");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_Ended_Cancelled_Strong, "Ter.Player.Event.Attack.Ended.Cancelled.Strong");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_Ended_Cancelled_Burst, "Ter.Player.Event.Attack.Ended.Cancelled.Burst");
 	UE_DEFINE_GAMEPLAY_TAG(Item_Used, "Ter.Player.Event.Item.Used");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Activated, "Ter.Player.Event.Ability.Activated");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Committed, "Ter.Player.Event.Ability.Committed");

@@ -4,7 +4,7 @@
 #include "Abilities/GameplayAbility.h"
 #include "GameplayAbilitySpec.h"
 #include "Items/TerItemTags.h"
-#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_CanDash.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_PlayerCanDash.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/TerPlayerTags.h"
 
@@ -238,8 +238,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FTerComboDashWindowTest::RunTest(const FString& Parameters)
 {
 	UTerComboComponent* Combo = NewObject<UTerComboComponent>();
-	UTerAnimNotifyState_CanDash* FirstWindow = NewObject<UTerAnimNotifyState_CanDash>();
-	UTerAnimNotifyState_CanDash* SecondWindow = NewObject<UTerAnimNotifyState_CanDash>();
+	UTerAnimNotifyState_PlayerCanDash* FirstWindow = NewObject<UTerAnimNotifyState_PlayerCanDash>();
+	UTerAnimNotifyState_PlayerCanDash* SecondWindow = NewObject<UTerAnimNotifyState_PlayerCanDash>();
 	Combo->OnMovementRequested.AddLambda([Combo]() { Combo->FinishAttack(true); });
 
 	Combo->BeginAttack(ETerAttackInput::Weak);

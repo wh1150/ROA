@@ -117,6 +117,8 @@ void AMyReceiver::OnAction(FGameplayTag, const FTerDialogueActionRequest& R)
 
 ## 4. Wait / Forget와 완료
 
+World Event R6의 `ShowPopup`은 UI Receiver가 처리하는 Wait 전용 Action이며 정확한 플레이어/SessionId/RequestId의 동기 위젯 ACK가 있을 때만 일시정지한다. Closed는 타이머 없이 요청별 정리 후 완료한다. `TrackObjective`는 Objective Receiver의 재사용 신호 설정과 Changed/Request snapshot을 사용한다. 장착은 기존 Event Receiver와 트리거가 같은 EquipItem 호출 경로를 공유하며 완료는 기존 장비 API의 요청 수락 기준이다. 메시지 계약과 사용자 저작은 `Documentation/Features/WorldEvent/R6_PopupObjectiveEquipment.ko.md`를 따른다. Dialogue 코어 계약은 변경하지 않는다.
+
 `WaitForCompletion`은 실제 완료까지 NEXT로 진행하지 않는다. timeout에는 Receiver의 로드 시간도 포함된다. `FireAndForget`은 발행 직후 NEXT로 진행하지만 Receiver는 독립 작업의 수명과 정리를 관리한다.
 
 결과 없는 일반 연출:

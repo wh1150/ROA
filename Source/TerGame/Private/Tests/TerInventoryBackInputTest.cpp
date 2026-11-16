@@ -104,8 +104,12 @@ public:
             APlayerController* Player = Screen->GetOwningPlayer();
             FSlateApplication& Slate = FSlateApplication::Get();
             const int32 User = Slate.GetUserIndexForController(Player->GetLocalPlayer()->GetControllerId());
-            UWidget* FocusTarget = Case == 0 ? Panel->GetNavigationFocusTarget()
-                : Panel->GetWidgetFromName(Case == 1 ? TEXT("CommonListView_88") : TEXT("Button_105"));
+            UWidget* FocusTarget = Case == 0 ? Panel->GetNavigationFocusTarget() : Panel->GetWidgetFromName(TEXT("InventoryList"));
+            if (Case == 2)
+            {
+                const UUserWidget* PreviousHint = Cast<UUserWidget>(Panel->GetWidgetFromName(TEXT("InventoryPreviousModuleHint")));
+                FocusTarget = PreviousHint ? PreviousHint->GetWidgetFromName(TEXT("KeyHintButton")) : nullptr;
+            }
             if (Case == 3)
             {
                 Slate.SetUserFocus(User, Player->GetLocalPlayer()->ViewportClient->GetGameViewportWidget(),

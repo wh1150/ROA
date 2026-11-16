@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/MeshComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Player/TerPlayerController.h"
@@ -47,6 +48,10 @@ void UTerCameraModifier_InventoryEntry::Initialize(
     }
     if (!OwnedStencil) return;
 
+    MaskPawn = Pawn;
+    ActorSpawnedHandle = Pawn->GetWorld()->AddOnActorSpawnedHandler(
+        FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::HandleActorSpawned));
+
     // 무기 PresentationActor는 Pawn에 부착된다. 활성 스겟도 같은 마스크에 포함한다.
     TArray<AActor*> Actors;
     Actors.Add(Pawn);
@@ -57,23 +62,61 @@ void UTerCameraModifier_InventoryEntry::Initialize(
         Actors.Add(Suget);
         Suget->GetAttachedActors(Actors, false, true);
     }
+    // --- 이기어검 비트처럼 부착 없이 소유 관계로만 연결된 플레이어 장비도 포함한다.
+    // 진입 시 한 번만 수집하며, 다른 플레이어나 적의 장비는 제외한다.
+    for (TActorIterator<AActor> It(Pawn->GetWorld()); It; ++It)
+    {
+        if (It->IsOwnedBy(Pawn))
+        {
+            Actors.Add(*It);
+        }
+    }
     TSet<AActor*> VisitedActors;
     for (AActor* Actor : Actors)
     {
         if (!IsValid(Actor) || VisitedActors.Contains(Actor)) continue;
         VisitedActors.Add(Actor);
-        TInlineComponentArray<UMeshComponent*> Meshes(Actor);
-        for (UMeshComponent* Mesh : Meshes)
-        {
-            if (!Mesh->IsVisible() || Mesh->bHiddenInGame || !Mesh->bRenderInMainPass) continue;
-            FMeshMaskState& State = MeshMasks.AddDefaulted_GetRef();
-            State.Mesh = Mesh;
-            State.bRenderCustomDepth = Mesh->bRenderCustomDepth;
-            State.Stencil = Mesh->CustomDepthStencilValue;
-            Mesh->SetRenderCustomDepth(true);
-            Mesh->SetCustomDepthStencilValue(OwnedStencil);
-        }
+        MaskActor(Actor);
     }
+}
+
+void UTerCameraModifier_InventoryEntry::MaskActor(AActor* Actor)
+{
+    TInlineComponentArray<UMeshComponent*> Meshes(Actor);
+    for (UMeshComponent* Mesh : Meshes)
+    {
+        if (!Mesh->IsVisible() || Mesh->bHiddenInGame || !Mesh->bRenderInMainPass) continue;
+        FMeshMaskState& State = MeshMasks.AddDefaulted_GetRef();
+        State.Mesh = Mesh;
+        State.bRenderCustomDepth = Mesh->bRenderCustomDepth;
+        State.Stencil = Mesh->CustomDepthStencilValue;
+        Mesh->SetRenderCustomDepth(true);
+        Mesh->SetCustomDepthStencilValue(OwnedStencil);
+    }
+}
+
+void UTerCameraModifier_InventoryEntry::HandleActorSpawned(AActor* Actor)
+{
+    if (OwnedStencil && MaskPawn.IsValid() && IsValid(Actor) && Actor->IsOwnedBy(MaskPawn.Get()))
+    {
+        MaskActor(Actor);
+    }
+}
+
+void UTerCameraModifier_InventoryEntry::UnbindActorSpawned()
+{
+    if (UWorld* World = GetWorld(); World && ActorSpawnedHandle.IsValid())
+    {
+        World->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
+    }
+    ActorSpawnedHandle.Reset();
+    MaskPawn.Reset();
+}
+
+void UTerCameraModifier_InventoryEntry::BeginDestroy()
+{
+    UnbindActorSpawned();
+    Super::BeginDestroy();
 }
 
 void UTerCameraModifier_InventoryEntry::BeginExit()
@@ -113,6 +156,7 @@ void UTerCameraModifier_InventoryEntry::FinishEffect()
 
 void UTerCameraModifier_InventoryEntry::ReleaseBodyMask()
 {
+    UnbindActorSpawned();
     for (const FMeshMaskState& State : MeshMasks)
     {
         if (UMeshComponent* Mesh = State.Mesh.Get(); Mesh && Mesh->CustomDepthStencilValue == OwnedStencil)
