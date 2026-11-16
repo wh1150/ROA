@@ -165,22 +165,33 @@ const FTerObjectiveRow* UTerObjectiveTrackerComponent::FindRow(FName Id) const
 
 void UTerObjectiveTrackerComponent::HandlePlayerEvent(FGameplayTag EventTag, const FGameplayEventData* Payload)
 {
-	if (!ObjectiveTable || !Payload || !GetOwner()->HasAuthority())
+	if (Active.IsEmpty() || !ObjectiveTable || !Payload || !GetOwner()->HasAuthority())
 	{
 		return;
 	}
 	TSet<FName> TargetIds;
-	UTerObjectiveTargetComponent::GatherTargetIds(Payload->Target.Get(), TargetIds);
+	bool bTargetIdsGathered = false;
 	TArray<FName> NewlyCompleted;
 	bool bChanged = false;
 	// No callbacks during traversal. Newly issued objectives cannot consume this event.
 	for (FTerObjectiveProgress& Progress : Active)
 	{
 		const FTerObjectiveRow* Row = FindRow(Progress.ObjectiveId);
-		if (!Row || !Row->EventTag.IsValid() || !EventTag.MatchesTag(Row->EventTag)
-			|| (!Row->TargetId.IsNone() && !TargetIds.Contains(Row->TargetId)))
+		if (!Row || !Row->EventTag.IsValid() || !EventTag.MatchesTag(Row->EventTag))
 		{
 			continue;
+		}
+		if (!Row->TargetId.IsNone())
+		{
+			if (!bTargetIdsGathered)
+			{
+				UTerObjectiveTargetComponent::GatherTargetIds(Payload->Target.Get(), TargetIds);
+				bTargetIdsGathered = true;
+			}
+			if (!TargetIds.Contains(Row->TargetId))
+			{
+				continue;
+			}
 		}
 		const int32 RequiredCount = FMath::Max(1, Row->RequiredCount);
 		Progress.Count = FMath::Min(Progress.Count, RequiredCount - 1) + 1;

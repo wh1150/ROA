@@ -1,6 +1,4 @@
 #include "Player/Component/TerLockOnComponent.h"
-#include "Player/Event/TerPlayerEventLibrary.h"
-#include "Player/Event/TerPlayerEventTags.h"
 
 #include "Camera/Mode/TerCameraMode_LockOn.h"
 #include "Camera/TerCameraTags.h"
@@ -15,6 +13,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnTarget.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerController.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"

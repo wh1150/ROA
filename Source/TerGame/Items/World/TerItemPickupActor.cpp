@@ -1,6 +1,4 @@
 #include "Items/World/TerItemPickupActor.h"
-#include "Player/Event/TerPlayerEventLibrary.h"
-#include "Player/Event/TerPlayerEventTags.h"
 
 #include "Character/TerCharacter.h"
 #include "Components/StaticMeshComponent.h"
@@ -14,6 +12,8 @@
 #include "Items/TerItemDefinition.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemPickupActor)
