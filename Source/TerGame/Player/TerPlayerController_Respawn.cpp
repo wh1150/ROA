@@ -152,6 +152,11 @@ void ATerPlayerController::SetTransitionInputBlocked(bool bBlocked)
 	if (!bBlocked) RefreshDeathPresentation();
 }
 
+bool ATerPlayerController::HasCinematicOwner() const
+{
+	return CinematicOwner.IsValid();
+}
+
 void ATerPlayerController::UpdateTransitionInputBlocker()
 {
 	if (bLoadingInputBlocked || bTransitionInputBlocked || IsScreenFadeActive() || ScreenFadeAlpha > 0.0f)

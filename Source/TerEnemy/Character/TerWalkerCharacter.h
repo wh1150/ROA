@@ -10,6 +10,7 @@
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "TerWalkerCharacter.generated.h"
 
+class UTerCommonEnemyMontageData;
 class UTerSoundCatalogComponent;
 class ATerCharacter;
 class UTerAbilitySet;
@@ -21,7 +22,6 @@ class UTerEnemyAttributeSet;
 class UTerAbilitySystemComponent;
 class ATerWalkerAIController;
 class UMotionWarpingComponent;
-class UTerEnemyMontageData;
 class UAIHurtboxComponent;
 
 UCLASS()
@@ -50,23 +50,21 @@ public:
 
 	virtual bool StartAttack() { return true; }
 	
-	bool StartDraw();
 	bool StartTurn(const float TargetYaw);
-	virtual bool CanDodge() const;
+	virtual bool CanDodge() const { return true; }
 	/** Draw 를 쓰는 Walker 가 아직 칼을 뽑지 않은 상태인지. Draw 몽타주가 없는 Walker 는 항상 false. */
-	bool IsWeaponSheathed() const;
-	bool StartDodge();
-	bool StartSheathe();
+	
+	virtual bool StartDodge();
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	bool RequestDodge();
-	
-	virtual bool IsAttackActive() const;
-	virtual void CancelCombatAbilities();
 
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	bool bDrawn = false;
+	virtual bool IsAttackActive() const { return false; };
+	virtual void CancelCombatAbilities() {};
+	/** 거리 기반 스쿼드 편성 대상인지. 독자적으로 감지하는 Walker 는 false. */
+	virtual bool ShouldJoinSquad() const { return true; }
 	
+	bool bIsDodging = false;
 	bool bTurnMontageEnded = false;
 	bool bTurnMontageInterrupted = false; 
 	bool bPlayerDead = false;
@@ -82,8 +80,6 @@ public:
 	UPROPERTY()
 	TObjectPtr<ATerWalkerAIController> AIController;
 	
-	UPROPERTY(BlueprintReadOnly, Category="Combat")
-	bool bCombatPose = false;
 
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AvoidanceProbability = 0.1f;
@@ -146,12 +142,11 @@ public:
 protected:
 	virtual void InitAbilitySystemComponent();
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const { return true; }
-	
-	UPROPERTY(EditDefaultsOnly, Category="Animation")
-	TObjectPtr<UTerEnemyMontageData> MontageData;
 
 private:
-
+	UPROPERTY(EditDefaultsOnly, Category="Animation")
+	TObjectPtr<UTerCommonEnemyMontageData> CommonMontageData;
+	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	float DodgeDistance = 200.f;
 	
@@ -164,16 +159,5 @@ private:
 	UFUNCTION()
 	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 
-	void OnDrawMontageBlendedIn(UAnimMontage* Montage);
-	void OnDrawMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
-	void OnDrawMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-	
 	void OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-	
-	void OnSheatheMontageBlendedIn(UAnimMontage* Montage);
-	void OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-	
-	void EndDodgeInvulnerability();
-	
-	FGuid DodgeInvulnerabilityHandle;
 };

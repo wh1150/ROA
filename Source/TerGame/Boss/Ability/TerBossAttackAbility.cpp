@@ -364,6 +364,16 @@ void UBossAttackAbility::UpdateChaseWarp(float DeltaSeconds)
 	Boss->MotionWarping->AddOrUpdateWarpTargetFromLocation(ChaseWarpTargetName, FVector(Goal.X, Goal.Y, BossLocation.Z));
 }
 
+void UBossAttackAbility::ResetWindupApproach()
+{
+	bWindupApproachFinished = false;
+	WindupApproachTravelled = 0.0f;
+	if (const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		LastWindupApproachLocation = Boss->GetActorLocation();
+	}
+}
+
 void UBossAttackAbility::StopWindupApproach()
 {
 	bWindupApproachFinished = true;
@@ -546,7 +556,8 @@ void UBossAttackAbility::StartAttackMontage()
 
 void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
-	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery && Hit.GetActor())
+	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery && Hit.GetActor()
+		&& ShouldProcessAttackTraceHit(Hit, HitId))
 	{
 		// Capture before BP runs; BP may end the trace and clear the active tag.
 		const ABossBaseCharacter* TraceOwner = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
@@ -554,6 +565,10 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 			? TraceOwner->AttackTrace->GetActiveAttackTag() : FGameplayTag();
 		const FTerHitVFXRequest HitVFX = TraceOwner && TraceOwner->AttackTrace
 			? TraceOwner->AttackTrace->GetHitVFX() : FTerHitVFXRequest();
+		const TOptional<float> DamageOverride = TraceOwner && TraceOwner->AttackTrace
+			? TraceOwner->AttackTrace->GetActiveDamageOverride() : TOptional<float>();
+		const TOptional<float> PoiseDamageOverride = TraceOwner && TraceOwner->AttackTrace
+			? TraceOwner->AttackTrace->GetActivePoiseDamageOverride() : TOptional<float>();
 		OnAttackTraceHit(Hit, HitId, bCanBeGuarded, ReactionStageOverride);
 		// BP may cancel the attack while resolving contact.
 		if (!IsActive() || bEndingAttack) { return; }
@@ -569,8 +584,8 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 			Params.HitId = HitId;
 			Params.AttackDirection = Boss ? Hit.GetActor()->GetActorLocation() - Boss->GetActorLocation() : FVector::ZeroVector;
 			Params.bCanBeGuarded = bCanBeGuarded;
-			Params.FixedDamage = Pattern->Damage;
-			Params.PoiseDamage = Pattern->PoiseDamage;
+			Params.FixedDamage = DamageOverride.Get(Pattern->Damage);
+			Params.PoiseDamage = PoiseDamageOverride.Get(Pattern->PoiseDamage);
 			Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, Pattern->ReactionStage);
 			Params.AttackTag = AttackTag;
 			Params.HitVFX = HitVFX;

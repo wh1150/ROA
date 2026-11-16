@@ -99,7 +99,7 @@ public:
 
 	bool CanPrepareAtDistance(float Distance) const;
 	bool CanWindupApproachAtDistance(const UBossPatternData* Pattern, float Distance) const;
-	void UpdateWindupApproach(float DeltaSeconds);
+	virtual void UpdateWindupApproach(float DeltaSeconds);
 	// ChaseWarpTargetName이 있으면 타겟 앞(ChaseWarpStrikeDistance) 지점을 Motion Warping 목표로 갱신한다.
 	void UpdateChaseWarp(float DeltaSeconds);
 	virtual void UpdateMovementSafety(float DeltaSeconds);
@@ -161,9 +161,14 @@ protected:
 	// 방향 확정은 공통 처리하고, 특수 이동은 확정 후 추적 재개를 차단한다.
 	void LockAttackDirection();
 	virtual bool CanTrackAttackTarget() const;
+	// 한 몽타주 안에서 공격을 다시 시작하는 파생 Ability용: 선딜 접근 이동량을 지금 위치에서 새로 센다.
+	void ResetWindupApproach();
 
 	// C++ 파생 Ability용 이벤트 연결점. BP의 OnAttackEvent보다 먼저 호출된다.
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
+
+	// 파생 Ability가 판정 접촉을 걸러낼 때 쓴다. false면 이 접촉은 피해/BP 이벤트 없이 무시된다.
+	virtual bool ShouldProcessAttackTraceHit(const FHitResult& Hit, FName HitId) { return true; }
 
 	// 본 공격으로 재생할 Montage. TargetAngle은 보스 정면 기준 타겟 각도(+는 오른쪽).
 	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const;

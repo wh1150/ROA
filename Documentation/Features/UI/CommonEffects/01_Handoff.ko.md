@@ -1,3 +1,9 @@
+## 2026-11-14 · 메뉴와 HUD 공통 연출 갱신
+
+기준은 develop / 3af4e63d8 및 기존 미커밋 변경이다. 갱신 2026-11-14 KST.
+
+퍼스메뉴의 강조는 기존 공용 스킨 WBP의 Anim_Highlight에서 편집한다. 인벤토리 선택 바의 점멸은 WBP_InventoryWidget의 WGA_SelectionBar_Appear/Disappear에서 편집한다. 선택 바 이동은 기존 커브와 현재 목록 행 좌표를 따른다. HUD 및 TargetInfo는 기존 월드 시간 기준을 사용한다. 새 BP 작업이나 View Binding 변경은 필요 없다.
+
 # 공통 UI 연출 — 사용 안내
 
 `TerUIEffectLibrary`는 타겟·아머·인벤토리에서 공유하는 계산 함수 모음이다.

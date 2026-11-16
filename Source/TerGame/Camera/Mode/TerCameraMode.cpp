@@ -86,6 +86,12 @@ void UTerCameraMode::OnActivation()
 	bResetInterpolation = true;
 }
 
+void UTerCameraMode::ResetAfterTeleport()
+{
+	bResetInterpolation = true;
+	CollisionState = FTerCameraCollisionState();
+}
+
 FVector UTerCameraMode::GetPivotLocation() const
 {
 	const AActor* TargetActor = GetTargetActor();
@@ -327,6 +333,18 @@ bool UTerCameraModeStack::EvaluateStack(float DeltaTime, FTerCameraModeView& Out
 	return true;
 }
 
+void UTerCameraModeStack::ResetAfterTeleport()
+{
+	for (UTerCameraMode* Mode : CameraModeInstances)
+	{
+		Mode->ResetAfterTeleport();
+	}
+	if (!CameraModeStack.IsEmpty())
+	{
+		CameraModeStack[0]->SetBlendWeight(1.0f);
+	}
+}
+
 void UTerCameraModeStack::DeactivateAll()
 {
 	for (UTerCameraMode* CameraMode : CameraModeStack)
@@ -432,4 +450,24 @@ void UTerCameraModeStack::DrawDebug(UCanvas* Canvas) const
 
 	DisplayDebugManager.SetDrawColor(FColor::Green);
 	DisplayDebugManager.DrawString(TEXT("   --- Camera Modes (End) ---"));
+}
+
+void FTerCameraModeView::ApplySpatialTransition(const FTransform& Transform)
+{
+	Location = Transform.TransformPosition(Location);
+	Rotation = (Transform.GetRotation() * Rotation.Quaternion()).Rotator();
+	ControlRotation.Yaw = FRotator::NormalizeAxis(ControlRotation.Yaw + Transform.Rotator().Yaw);
+}
+
+void UTerCameraMode::ApplySpatialTransition(const FTransform& Transform)
+{
+	View.ApplySpatialTransition(Transform);
+}
+
+void UTerCameraModeStack::ApplySpatialTransition(const FTransform& Transform)
+{
+	for (UTerCameraMode* Mode : CameraModeInstances)
+	{
+		Mode->ApplySpatialTransition(Transform);
+	}
 }

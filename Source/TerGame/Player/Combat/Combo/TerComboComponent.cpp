@@ -22,6 +22,23 @@ UTerComboComponent::UTerComboComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
+void UTerComboComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
+	{
+		Character->LandedDelegate.AddUniqueDynamic(this, &ThisClass::OnLanded);
+	}
+}
+
+void UTerComboComponent::OnLanded(const FHitResult& Hit)
+{
+	if (bCurrentAttackAirborne)
+	{
+		EndAirCombo();
+	}
+}
+
 UTerComboComponent* UTerComboComponent::FindActiveCombo(const AActor* Actor)
 {
 	if (!Actor)
@@ -37,13 +54,13 @@ UTerComboComponent* UTerComboComponent::FindActiveCombo(const AActor* Actor)
 
 FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) const
 {
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	if (Input == ETerAttackInput::Weak)
 	{
-		const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-		const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 		if (Movement && Movement->IsFalling())
 		{
-			return TerItemTags::Equipment_Katana_JumpAttack;
+			return NextAirAttackIndex == 0 ? TerItemTags::Equipment_Katana_JumpAttack : TerItemTags::Equipment_Katana_JumpAttack2;
 		}
 		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
 		if (Movement && Movement->IsMovingOnGround() &&
@@ -59,6 +76,10 @@ FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) cons
 		case 3: return TerItemTags::Equipment_Katana_Attack4;
 		default: return TerItemTags::Equipment_Katana_Attack1;
 		}
+	}
+	if (Movement && Movement->IsFalling())
+	{
+		return TerItemTags::Equipment_GreatSword_JumpStrongAttack;
 	}
 	switch (AttackHistory.Num())
 	{
@@ -99,8 +120,14 @@ ETerComboState UTerComboComponent::GetComboState() const
 	return IsInputBufferOpen() ? ETerComboState::InputBuffer : ETerComboState::Attacking;
 }
 
-void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput)
+void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput, const bool bAirAttack)
 {
+	if (bAirAttack || bCurrentAttackAirborne)
+	{
+		AttackHistory.Reset();
+	}
+	bCurrentAttackAirborne = bAirAttack;
+	NextAirAttackIndex = bAirAttack && AttackInput == ETerAttackInput::Weak ? 1 - NextAirAttackIndex : 0;
 	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
 	{
 		Character->GetTerCharacterMovement()->ConsumeDashAttack();
@@ -142,7 +169,7 @@ FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 	const FGameplayAbilitySpecHandle NextAbility = PendingAbility;
 	PendingAbility = FGameplayAbilitySpecHandle();
 	// CanMove already recorded the attack or expired its history.
-	if (CurrentAttackInput == ETerAttackInput::Weak &&
+	if (!bCurrentAttackAirborne && CurrentAttackInput == ETerAttackInput::Weak &&
 		!ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
 	{
 		AttackHistory.Add(CurrentAttackInput);
@@ -162,6 +189,11 @@ FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 
 void UTerComboComponent::QueueAttack(FGameplayAbilitySpecHandle AbilityHandle)
 {
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	if (bCurrentAttackAirborne && (!Character || !Character->GetTerCharacterMovement()->CanStartJumpAttack()))
+	{
+		return;
+	}
 	if (IsInputBufferOpen())
 	{
 		PendingAbility = AbilityHandle;
@@ -210,7 +242,10 @@ void UTerComboComponent::EnterCanMove()
 	}
 	if (UWorld* World = GetWorld(); World && ComboGraceTime > 0.0f && CurrentAttackInput == ETerAttackInput::Weak)
 	{
-		AttackHistory.Add(CurrentAttackInput);
+		if (!bCurrentAttackAirborne)
+		{
+			AttackHistory.Add(CurrentAttackInput);
+		}
 		World->GetTimerManager().SetTimer(ComboGraceTimer, this, &ThisClass::OnComboGraceExpired, ComboGraceTime, false);
 	}
 	else
@@ -260,7 +295,7 @@ void UTerComboComponent::OpenDash()
 	}
 }
 
-void UTerComboComponent::BeginDashWindow(const UTerAnimNotifyState_CanDash* Source)
+void UTerComboComponent::BeginDashWindow(const UTerAnimNotifyState_PlayerCanDash* Source)
 {
 	if (IsAttacking() && Source)
 	{
@@ -269,7 +304,7 @@ void UTerComboComponent::BeginDashWindow(const UTerAnimNotifyState_CanDash* Sour
 	}
 }
 
-void UTerComboComponent::EndDashWindow(const UTerAnimNotifyState_CanDash* Source)
+void UTerComboComponent::EndDashWindow(const UTerAnimNotifyState_PlayerCanDash* Source)
 {
 	if (ActiveDashWindows.Remove(Source) > 0)
 	{
@@ -360,8 +395,21 @@ void UTerComboComponent::OnComboGraceExpired()
 	}
 }
 
+void UTerComboComponent::EndAirCombo()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ComboGraceTimer);
+	}
+	NextAirAttackIndex = 0;
+	AttackHistory.Reset();
+	PendingAbility = FGameplayAbilitySpecHandle();
+}
+
 void UTerComboComponent::ResetCombo()
 {
+	NextAirAttackIndex = 0;
+	bCurrentAttackAirborne = false;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ComboGraceTimer);
@@ -419,6 +467,10 @@ void UTerComboComponent::SetActionState(FGameplayTag State, const FGameplayTagCo
 
 void UTerComboComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
+	{
+		Character->LandedDelegate.RemoveDynamic(this, &ThisClass::OnLanded);
+	}
 	ResetCombo();
 	Super::EndPlay(EndPlayReason);
 }

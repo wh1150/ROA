@@ -2,6 +2,11 @@
 
 namespace TerPlayerTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Message_Popup_Presentation, "Ter.Player.Message.Popup.Presentation");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Popup_Acknowledged, "Ter.Player.Message.Popup.Acknowledged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Popup_Closed, "Ter.Player.Message.Popup.Closed");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Objective_Changed, "Ter.Player.UI.Objective.Changed");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Objective_Request, "Ter.Player.UI.Objective.Request");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Background, "Ter.UI.Extension.HUD.Background");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Respawn, "Ter.Player.Input.Respawn");
 	UE_DEFINE_GAMEPLAY_TAG(Input_CinematicSkip, "Ter.Player.Input.CinematicSkip");

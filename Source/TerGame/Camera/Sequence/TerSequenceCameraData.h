@@ -2,9 +2,19 @@
 
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
+#include "Misc/FrameTime.h"
 #include "TerSequenceCameraData.generated.h"
 
 class ULevelSequence;
+
+// --- 프로필 태그 마커로 연결한 순환 경로. 마지막 마커는 첫 구도를 한 바퀴 뒤에서 반복한다.
+struct FTerSequenceCameraPath
+{
+	ULevelSequence* Sequence = nullptr;
+	FGameplayTag AnchorProfile;
+	TArray<FFrameTime> Stops;
+	int32 TargetIndex = INDEX_NONE;
+};
 
 /** Authored sequence set for one camera request profile. */
 USTRUCT(BlueprintType)
@@ -16,9 +26,14 @@ struct FTerSequenceCameraProfile
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sequence")
 	TObjectPtr<ULevelSequence> EntrySequence;
 
-	/** Repeats after Entry or a profile transition completes. */
+	/** 기본은 반복 재생. Use Profile Path가 켜져 있으면 선택한 프로필 마커까지 구간 재생한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sequence")
 	TObjectPtr<ULevelSequence> IdleSequence;
+
+	// --- 순환 경로는 전체 반복 대신 선택한 프로필 마커에서 정지한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sequence",
+		meta=(ToolTip="활성화하면 Idle Sequence를 순환 카메라 경로로 사용합니다. 경로 설정이 잘못되어도 전체 루프를 재생하지 않습니다."))
+	bool bUseProfilePath = false;
 
 	/** Optional camera-only sequence played while the mode blends out. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sequence")
@@ -60,6 +75,7 @@ class TERGAME_API UTerSequenceCameraData : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	bool ResolveProfilePath(FGameplayTag ProfileTag, FTerSequenceCameraPath& OutPath) const;
 	const FTerSequenceCameraProfile* FindProfile(const FGameplayTag& ProfileTag) const;
 	const FTerSequenceCameraTransition* FindTransition(
 		const FGameplayTag& FromProfileTag,

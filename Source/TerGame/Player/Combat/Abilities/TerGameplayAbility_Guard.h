@@ -25,6 +25,8 @@ class TERGAME_API UTerGameplayAbility_Guard : public UTerGameplayAbility
 
 public:
 	UTerGameplayAbility_Guard();
+	/** 활성 가드의 퍼펙트 패링 반응·해제 후딜을 드론 탑승으로 끊을 수 있는가. */
+	bool CanCancelIntoRide() const;
 
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr,
@@ -44,6 +46,8 @@ protected:
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) override;
 
 private:
+	friend class FTerDroneParryMountTest;
+	bool bPerfectGuardRideCancel = false;
 	/** The last attacked weapon guards first, Katana before any attack; the other weapon is the fallback. */
 	static const UTerGuardMotionData* ResolveGuardMotion(
 		const FGameplayAbilityActorInfo* ActorInfo,
@@ -55,8 +59,9 @@ private:
 	void SetGuarding(bool bEnable);
 	void OpenPerfectGuardWindow();
 	void ClosePerfectGuardWindow();
-	void PreparePerfectGuardMontage();
 	void PrepareGuardHitMontage();
+	void PlayLightGuardHitMontage();
+	void StopLightGuardHitMontage();
 	void ApplyGuardImpact(bool bPerfectGuard, const FVector& AttackDirection);
 	/** Fixed-distance pushback for a normal guard against a Heavy attack; the montage moves to its end section afterwards. */
 	void ApplyHeavyGuardImpact(const FVector& AttackDirection);
@@ -93,11 +98,10 @@ private:
 	FTimerHandle HeavyGuardEndTimer;
 	FTerScreenEffectHandle ActiveHeavyGuardScreenEffect;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> HeavyGuardDustComponents;
-	FTimerHandle HeavyGuardDustLoopTimer;
 
-	TWeakObjectPtr<UAnimMontage> PreparedPerfectGuardMontage;
-	// Keep the last played montage across guard activations and weapon changes.
-	TWeakObjectPtr<UAnimMontage> LastPerfectGuardMontage;
+	TWeakObjectPtr<UAnimMontage> LastLightGuardHitMontage;
+	TWeakObjectPtr<UAnimMontage> ActiveLightGuardHitMontage;
+	int32 LightGuardHitMontageInstanceId = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UTerGuardMotionData> ActiveGuardMotion;

@@ -1,0 +1,268 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Tutorial.Tutorial_Training",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.GB0BAB6F24F06F77E9F9889BEFB0C86BA"
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Popup",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_PerfectGuard"
+			},
+			"next": "Node.PerfectGuard.Demo"
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Demo",
+			"type": "Action",
+			"actionId": "None",
+			"executionFailureTarget": "Node.PerfectGuard.Retry",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.TrainingDemo",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"DummyRole":
+				{
+					"key": "Dummy"
+				},
+				"AttackId": "Attack_1",
+				"CueTag":
+				{
+					"tagName": "Ter.QTE.Cue.Training"
+				},
+				"InputTag":
+				{
+					"tagName": "Ter.Player.State.Action.Guard"
+				},
+				"ExpectedResult": "PerfectGuard",
+				"PromptId": "Guard",
+				"MaxAttempts": 3
+			},
+			"next": "Node.G765A747F477248E430660EBDCA100A0C"
+		},
+		{
+			"nodeId": "Node.PerfectGuard.Retry",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_PerfectGuard_Retry"
+			},
+			"next": "Node.PerfectGuard.Demo"
+		},
+		{
+			"nodeId": "Node.JustDodge.Popup",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_JustDodge"
+			},
+			"next": "Node.JustDodge.Demo"
+		},
+		{
+			"nodeId": "Node.JustDodge.Demo",
+			"type": "Action",
+			"actionId": "None",
+			"executionFailureTarget": "Node.JustDodge.Retry",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.TrainingDemo",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"DummyRole":
+				{
+					"key": "Dummy"
+				},
+				"AttackId": "Attack_1",
+				"CueTag":
+				{
+					"tagName": "Ter.QTE.Cue.Training"
+				},
+				"InputTag":
+				{
+					"tagName": "Ter.Player.State.Action.Dash"
+				},
+				"ExpectedResult": "Dodged",
+				"PromptId": "Dodge",
+				"MaxAttempts": 3
+			},
+			"next": "Node.G05C3CFD94C4AEF4FE0699B8D01383022"
+		},
+		{
+			"nodeId": "Node.JustDodge.Retry",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_JustDodge_Retry"
+			},
+			"next": "Node.JustDodge.Demo"
+		},
+		{
+			"nodeId": "Node.Complete.Popup",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_Complete"
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G842C98074DD319B8CE196EBC26D44108",
+			"type": "Action",
+			"actionId": "None",
+			"executionFailureTarget": "Node.PerfectGuard.Retry",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.TrackObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Signal":
+				{
+					"source": "GameplayEvent",
+					"tag":
+					{
+						"tagName": "Ter.Player.Event.Attack.Ended.Completed.Weak"
+					},
+					"defenseResult": "None",
+					"attackType": "Weak"
+				},
+				"TargetCount": 5,
+				"DisplayName": "공격",
+				"ObjectiveKey": "None"
+			},
+			"next": "Node.G2090CAE94C3142A2CD481BB6AEF5C192"
+		},
+		{
+			"nodeId": "Node.G69026B26463F9CC731F5DFA960AEC7C0",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.TrackObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Signal":
+				{
+					"source": "GameplayEvent",
+					"tag":
+					{
+						"tagName": "Ter.Player.Event.Guard.Ended"
+					},
+					"defenseResult": "Dodged",
+					"attackType": "Weak"
+				},
+				"TargetCount": 3,
+				"DisplayName": "",
+				"ObjectiveKey": "None"
+			},
+			"next": "Node.PerfectGuard.Popup"
+		},
+		{
+			"nodeId": "Node.G2090CAE94C3142A2CD481BB6AEF5C192",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Tut_dash"
+			},
+			"next": "Node.G69026B26463F9CC731F5DFA960AEC7C0"
+		},
+		{
+			"nodeId": "Node.GB0BAB6F24F06F77E9F9889BEFB0C86BA",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Example"
+			},
+			"next": "Node.G842C98074DD319B8CE196EBC26D44108"
+		},
+		{
+			"nodeId": "Node.G765A747F477248E430660EBDCA100A0C",
+			"type": "Delay",
+			"seconds": 2,
+			"next": "Node.JustDodge.Popup"
+		},
+		{
+			"nodeId": "Node.G05C3CFD94C4AEF4FE0699B8D01383022",
+			"type": "Delay",
+			"seconds": 2,
+			"next": "Node.Complete.Popup"
+		}
+	]
+}

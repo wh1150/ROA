@@ -62,6 +62,7 @@ void ABossAIController::EndCombat()
 	StateTreeComponent->StopLogic(TEXT("Boss combat ended"));
 	StopMovement();
 	ClearFocus(EAIFocusPriority::Gameplay);
+	bIdleTurning = false;
 	TargetActor = nullptr;
 	DistanceToTarget = 0.0f;
 	AngleToTarget = 0.0f;
@@ -94,6 +95,26 @@ void ABossAIController::UpdateCombatContext()
 		if (RearTargetSince < 0.0) { RearTargetSince = GetWorld()->GetTimeSeconds(); }
 	}
 	else { RearTargetSince = -1.0; }
+}
+
+bool ABossAIController::ShouldTurnBodyToTarget()
+{
+	if (IdleTurnStartAngle <= 0.0f) { return true; }
+	const float Angle = FMath::Abs(AngleToTarget);
+	if (Angle >= IdleTurnStartAngle) { bIdleTurning = true; }
+	else if (Angle <= IdleTurnStopAngle) { bIdleTurning = false; }
+	return bIdleTurning;
+}
+
+void ABossAIController::UpdateControlRotation(float DeltaTime, bool bUpdatePawn)
+{
+	Super::UpdateControlRotation(DeltaTime, bUpdatePawn);
+	// 서 있을 때 시작 각도 안이면 포커스가 몸을 돌리지 않게 컨트롤 회전을 몸 방향에 맞춘다.
+	const APawn* Boss = GetPawn();
+	if (bCombatActive && Boss && Boss->GetVelocity().SizeSquared2D() < FMath::Square(10.0f) && !ShouldTurnBodyToTarget())
+	{
+		SetControlRotation(Boss->GetActorRotation());
+	}
 }
 
 void ABossAIController::Tick(float DeltaSeconds)
@@ -183,10 +204,31 @@ float ABossAIController::GetPendingFacingTolerance() const
 		? PendingPattern->StartFacingTolerance : AttackFacingTolerance;
 }
 
+float ABossAIController::GetBackOffDistance() const
+{
+	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn());
+	if (!Boss || !IsValid(TargetActor)) { return 0.0f; }
+	float Nearest = 0.0f;
+	for (const UBossPatternData* Pattern : Boss->PatternSelector->Patterns)
+	{
+		if (!Pattern || Pattern->Purpose != EBossPatternPurpose::Attack) { continue; }
+		// 지금 거리에서 쓸 수 있는 패턴(준비 이동/선딜 접근 포함)이 하나라도 있으면 물러나지 않는다.
+		if (Boss->PatternSelector->IsPatternAvailable(Pattern, DistanceToTarget, false)) { return 0.0f; }
+		const float MinDistance = Pattern->bUseHardRange ? Pattern->HardMinDistance
+			: FMath::Max(0.0f, Pattern->IdealMinDistance - Pattern->DistanceFalloff);
+		if (DistanceToTarget < MinDistance && Boss->PatternSelector->IsPatternAvailable(Pattern, MinDistance + 1.0f, false))
+		{
+			Nearest = Nearest > 0.0f ? FMath::Min(Nearest, MinDistance) : MinDistance;
+		}
+	}
+	return Nearest > 0.0f ? Nearest + BackOffMargin : 0.0f;
+}
+
 float ABossAIController::GetSpacingDistance(float Margin) const
 {
 	if (!PendingPattern)
 	{
+		if (const float BackOff = GetBackOffDistance(); BackOff > 0.0f) { return BackOff; }
 		float ReadyDistance = 0.0f;
 		if (const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn()))
 		{
@@ -259,8 +301,11 @@ void ABossAIController::DecideNextAction(bool bForce)
 	}
 	if (!PendingPattern)
 	{
-		DesiredAction = DistanceToTarget > GetSpacingDistance(0.0f) ? EBossAction::Approach : EBossAction::Inactive;
-		DecisionReason = DesiredAction == EBossAction::Approach ? TEXT("Closing combat distance") : TEXT("No ready pattern: waiting");
+		// 준비된 패턴이 모두 더 먼 거리용이면 간격 이동(Spacing)으로 그 거리까지 물러난다.
+		const bool bBackOff = GetBackOffDistance() > 0.0f;
+		DesiredAction = bBackOff || DistanceToTarget > GetSpacingDistance(0.0f) ? EBossAction::Approach : EBossAction::Inactive;
+		DecisionReason = bBackOff ? TEXT("Too close for every ready pattern: backing off")
+			: DesiredAction == EBossAction::Approach ? TEXT("Closing combat distance") : TEXT("No ready pattern: waiting");
 		return;
 	}
 	const UBossAttackAbility* PendingAttack = Cast<UBossAttackAbility>(PendingPattern->AbilityClass->GetDefaultObject());

@@ -4,7 +4,9 @@
 #include "Camera/Modifier/TerCameraModifier_InventoryEntry.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
+#include "CommonInputSubsystem.h"
 #include "Engine/World.h"
+#include "EnhancedInputSubsystems.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
@@ -12,6 +14,157 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
+#include "UnrealClient.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
+
+namespace TerInventoryNavigation
+{
+    const FName PreviousMapping(TEXT("InventoryPreviousModule"));
+    const FName NextMapping(TEXT("InventoryNextModule"));
+}
+
+namespace TerInventoryScreenPrivate
+{
+    // --- Slate가 소비하기 전에 활성 인벤토리의 뒤로 가기와 모듈 이동을 처리한다.
+    class FMenuInputProcessor : public IInputProcessor
+    {
+    public:
+        explicit FMenuInputProcessor(UTerInventoryScreen* InScreen) : Screen(InScreen)
+        {
+        }
+
+        virtual void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override
+        {
+        }
+
+        virtual bool HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event) override
+        {
+            UTerInventoryScreen* Owner = Screen.Get();
+            if (!Owner || !Owner->IsActivated())
+            {
+                return false;
+            }
+            APlayerController* Player = Owner->GetOwningPlayer();
+            const ULocalPlayer* LocalPlayer = Player ? Player->GetLocalPlayer() : nullptr;
+            if (!LocalPlayer || Slate.GetUserIndexForController(LocalPlayer->GetControllerId()) != Event.GetUserIndex())
+            {
+                return false;
+            }
+            const UGameViewportClient* Viewport = LocalPlayer->ViewportClient;
+            // --- 에디터의 다른 패널 입력은 가로채지 않는다.
+            if (GIsEditor && !Owner->HasUserFocus(Player) && !Owner->HasUserFocusedDescendants(Player)
+                && (!Viewport || !Viewport->Viewport || !Viewport->Viewport->HasFocus()))
+            {
+                return false;
+            }
+            if (Event.GetKey() != EKeys::Escape && Event.GetKey() != EKeys::Gamepad_FaceButton_Right)
+            {
+                return Owner->HandleModuleNavigationKey(*LocalPlayer, Event);
+            }
+            if (!Event.IsRepeat())
+            {
+                Owner->RequestInventoryBack();
+            }
+            return true;
+        }
+
+    private:
+        TWeakObjectPtr<UTerInventoryScreen> Screen;
+    };
+
+    bool MatchesMapping(const UEnhancedPlayerMappableKeyProfile& Profile, FName MappingName, const FKey& Key)
+    {
+        if (const FKeyMappingRow* Row = Profile.FindKeyMappingRow(MappingName))
+        {
+            for (const FPlayerKeyMapping& Mapping : Row->Mappings)
+            {
+                const FKey& CurrentKey = Mapping.GetCurrentKey();
+                if (Key == (CurrentKey.IsValid() ? CurrentKey : Mapping.GetDefaultKey()))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void UpdateCapturedInputType(const ULocalPlayer& LocalPlayer, const FKey& Key)
+    {
+        // --- Slate에서 먼저 소비한 입력도 공통 안내의 입력 장치에 반영한다.
+        if (UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(&LocalPlayer))
+        {
+            Input->SetCurrentInputType(Key.IsGamepadKey() ? ECommonInputType::Gamepad : ECommonInputType::MouseAndKeyboard);
+        }
+    }
+}
+
+bool UTerInventoryScreen::HandleModuleNavigationKey(const ULocalPlayer& LocalPlayer, const FKeyEvent& Event)
+{
+    if (!bModuleNavigationReady || !PlayerPanel)
+    {
+        return false;
+    }
+    const FKey& Key = Event.GetKey();
+    const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
+    const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
+    const bool bLeft = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left;
+    const bool bRight = Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right;
+    if ((bUp || bDown || bLeft || bRight)
+        && PlayerPanel->MoveOverviewModuleSelection(bUp || bLeft ? -1 : 1))
+    {
+        TerInventoryScreenPrivate::UpdateCapturedInputType(LocalPlayer, Key);
+        return true;
+    }
+    if (((bUp || bDown) && PlayerPanel->MoveInventorySelection(bUp ? -1 : 1))
+        || ((bLeft || bRight) && PlayerPanel->MoveSocketSelection(bLeft ? -1 : 1)))
+    {
+        TerInventoryScreenPrivate::UpdateCapturedInputType(LocalPlayer, Key);
+        return true;
+    }
+    const UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer.GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+    const UEnhancedInputUserSettings* Settings = Subsystem ? Subsystem->GetUserSettings() : nullptr;
+    const UEnhancedPlayerMappableKeyProfile* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
+    if (!Profile)
+    {
+        return false;
+    }
+
+    // --- IMC_InventoryNavigation의 사용자 매핑 식별자다. 기본 키와 변경된 키는 프로필이 소유한다.
+    const bool bPrevious = TerInventoryScreenPrivate::MatchesMapping(*Profile, TerInventoryNavigation::PreviousMapping, Key);
+    if (!bPrevious && !TerInventoryScreenPrivate::MatchesMapping(*Profile, TerInventoryNavigation::NextMapping, Key))
+    {
+        return false;
+    }
+    if (!Event.IsRepeat())
+    {
+        PlayerPanel->CycleModulePhase(bPrevious ? -1 : 1);
+        TerInventoryScreenPrivate::UpdateCapturedInputType(LocalPlayer, Key);
+    }
+    return true;
+}
+
+void UTerInventoryScreen::RegisterMenuInput()
+{
+    if (!MenuInputProcessor && FSlateApplication::IsInitialized())
+    {
+        MenuInputProcessor = MakeShared<TerInventoryScreenPrivate::FMenuInputProcessor>(this);
+        FSlateApplication::Get().RegisterInputPreProcessor(MenuInputProcessor, EInputPreProcessorType::PreEngine);
+    }
+}
+
+void UTerInventoryScreen::UnregisterMenuInput()
+{
+    if (MenuInputProcessor && FSlateApplication::IsInitialized())
+    {
+        FSlateApplication::Get().UnregisterInputPreProcessor(MenuInputProcessor);
+    }
+    MenuInputProcessor.Reset();
+    bModuleNavigationReady = false;
+}
 
 UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -40,6 +193,7 @@ void UTerInventoryScreen::NativeOnActivated()
     }
     // BP의 OnActivated 초기화부터 전신/소켓 프로필을 변경할 수 있게 요청을 먼저 만든다.
     Super::NativeOnActivated();
+    RegisterMenuInput();
     if (PlayerPanel)
     {
         PlayerPanel->RequestNavigationFocus();
@@ -55,8 +209,10 @@ void UTerInventoryScreen::StartPlayerPresentation()
     if (PlayerPanel)
     {
         PlayerPanel->InitializeModulePhases();
+        bModuleNavigationReady = true;
         PlayerPanel->ReplayModuleLinks();
         PlayerPanel->ReplayInventoryText();
+        PlayerPanel->RequestInventoryItemsEntrance();
         PlayerPanel->RequestNavigationFocus();
         RequestRefreshFocus();
     }
@@ -64,6 +220,7 @@ void UTerInventoryScreen::StartPlayerPresentation()
 
 void UTerInventoryScreen::NativeOnDeactivated()
 {
+    UnregisterMenuInput();
     if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
     {
         Controller->UnregisterInventoryScreen(this);
@@ -81,6 +238,7 @@ void UTerInventoryScreen::NativeOnDeactivated()
 
 void UTerInventoryScreen::NativeDestruct()
 {
+    UnregisterMenuInput();
     if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
     {
         Controller->UnregisterInventoryScreen(this);
@@ -177,10 +335,7 @@ UWidget* UTerInventoryScreen::NativeGetDesiredFocusTarget() const
 
 void UTerInventoryScreen::RequestInventoryBack_Implementation()
 {
-    if (PlayerPanel && PlayerPanel->ReturnToSocketSelection())
-    {
-        return;
-    }
+    // --- 목록 포커스와 관계없이 소켓 상세에서 전신 모듈링크 선택으로 복귀한다.
     if (PlayerPanel && PlayerPanel->CurrentModulePhase != ETerInventoryModulePhase::None)
     {
         PlayerPanel->SelectModulePhase(ETerInventoryModulePhase::None);
@@ -209,6 +364,12 @@ FReply UTerInventoryScreen::NativeOnPreviewKeyDown(const FGeometry& Geometry,
         {
             RequestInventoryBack();
         }
+        return FReply::Handled();
+    }
+    if (bModuleNavigationReady && PlayerPanel
+        && FSlateApplication::Get().GetNavigationActionFromKey(Event) == EUINavigationAction::Accept
+        && PlayerPanel->HandleInventoryItemConfirm(Event.IsRepeat()))
+    {
         return FReply::Handled();
     }
     return Super::NativeOnPreviewKeyDown(Geometry, Event);

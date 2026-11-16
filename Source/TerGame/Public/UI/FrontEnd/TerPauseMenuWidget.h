@@ -10,6 +10,7 @@
 class UButton;
 class UTextBlock;
 class UTerKeyHintWidget;
+class UTerMenuTabWidget;
 class UTerSystemMenuWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerPauseMenuClosed);
@@ -50,13 +51,15 @@ protected:
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual bool NativeOnHandleBackAction() override;
 
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> InventoryButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> SystemButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> InventoryButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SystemButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> BackHint;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
 
 private:
+	UFUNCTION()
+	void HandleKeyHintConfirm();
 	UFUNCTION() void OpenInventory();
 	UFUNCTION() void OpenSystemMenu();
 	UFUNCTION() void HandleSystemMenuClosed();

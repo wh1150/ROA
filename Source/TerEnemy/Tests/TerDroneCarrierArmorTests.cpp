@@ -6,6 +6,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "TimerManager.h"
@@ -41,6 +42,7 @@ bool FTerDroneCarrierArmorTest::RunTest(const FString& Parameters)
 	Armor->RegisterComponent();
 	if (!TestTrue(TEXT("Prebuild full shell"), Armor->PrepareArmorPieces())) return false;
 	TestEqual(TEXT("Fine shell and panels cover the entire body"), Armor->Chunks.Num() + Armor->Panels.Num(), 74);
+	TestEqual(TEXT("Every outer armor piece has an inner armor layer beneath it"), Armor->InnerChunks.Num(), 74);
 	const FVector Point = Armor->Panels[0]->Bounds.Origin;
 	const FVector Direction = (Armor->GetCenter() - Point).GetSafeNormal();
 	FHitResult DroneHit;
@@ -76,10 +78,74 @@ bool FTerDroneCarrierArmorTest::RunTest(const FString& Parameters)
 	for (int32 Hit = 0; Hit < 5; ++Hit) Armor->ReceiveRideMinigunHit(TopPoint, TopDirection);
 	TestEqual(TEXT("Fine shell at the top also breaks after five hits"), Armor->HoleLocal.Num(), 3);
 	TestTrue(TEXT("Fine shell was actually ejected"), Armor->Chunks.Last()->IsSimulatingPhysics());
+	TestFalse(TEXT("Stripping outer armor never releases the inner armor"),
+		Armor->InnerChunks.ContainsByPredicate([&Armor](const UStaticMeshComponent* Piece) { return Armor->IsReleased(Piece); }));
+	UStaticMeshComponent* Landed = Armor->Chunks.Last();
+	FTerDroneDebrisFall* Fall = Armor->FallingDebris.FindByPredicate([Landed](const FTerDroneDebrisFall& Entry) { return Entry.Piece.Get() == Landed; });
+	if (!TestNotNull(TEXT("Ejected shell is tracked until it lands"), Fall)) return false;
+	Fall->LastVelocity = FVector(300.0, 0.0, -1200.0);
+	FHitResult Wall;
+	Wall.ImpactNormal = FVector::ForwardVector;
+	Armor->HandleDebrisHit(Landed, nullptr, nullptr, FVector::ZeroVector, Wall);
+	TestTrue(TEXT("Grazing a wall does not stop the debris"), Landed->IsSimulatingPhysics());
+	const FVector Before = Landed->GetComponentLocation();
+	AActor* Terrain = World->SpawnActor<AActor>();
+	UStaticMeshComponent* TerrainMesh = NewObject<UStaticMeshComponent>(Terrain);
+	Terrain->SetRootComponent(TerrainMesh);
+	TerrainMesh->RegisterComponent();
+	AActor* Robot = World->SpawnActor<APawn>();
+	FHitResult Ground;
+	Ground.ImpactNormal = FVector::UpVector;
+	Ground.ImpactPoint = Landed->Bounds.Origin - FVector(0.0, 0.0, 20.0);
+	Armor->DebrisEmbedTime = 0.0f;
+	Armor->HandleDebrisHit(Landed, Robot, TerrainMesh, FVector::ZeroVector, Ground);
+	TestTrue(TEXT("Landing on a robot or drone does not freeze the debris mid-air"), Landed->IsSimulatingPhysics());
+	FHitResult Above = Ground;
+	Above.ImpactPoint = Landed->Bounds.Origin + FVector(0.0, 0.0, 20.0);
+	Armor->HandleDebrisHit(Landed, Terrain, TerrainMesh, FVector::ZeroVector, Above);
+	TestTrue(TEXT("Touching something above the piece is not a landing"), Landed->IsSimulatingPhysics());
+	Armor->HandleDebrisHit(Landed, Terrain, TerrainMesh, FVector::ZeroVector, Ground);
+	Armor->UpdateFallingDebris();
+	TestFalse(TEXT("Heavy debris stops on the ground instead of bouncing or rocking"), Landed->IsSimulatingPhysics());
+	TestTrue(TEXT("Debris digs into the ground along its fall"), Landed->GetComponentLocation().Z < Before.Z - Armor->DebrisEmbedDepthMin + 0.1);
+	TestTrue(TEXT("Embedded debris still counts as released armor"), Armor->IsReleased(Landed));
 	const int32 PreparedCount = Armor->Chunks.Num() + Armor->Panels.Num();
 	TestTrue(TEXT("Death reuses the damaged shell"), Armor->BeginDeath(Direction));
 	TestEqual(TEXT("Death does not duplicate pieces"), Armor->Chunks.Num() + Armor->Panels.Num(), PreparedCount);
 	TestFalse(TEXT("Death stops the live spark timer"), World->GetTimerManager().IsTimerActive(Armor->ArmorSparkTimer));
+	UStaticMeshComponent* PowerCore = Armor->PowerCore;
+	if (!TestTrue(TEXT("Interior chamber is built from deck shards and the power core"), Armor->DeckPieces.Num() >= 8 && PowerCore)) return false;
+	const double CoreZ = PowerCore->Bounds.Origin.Z;
+	TestTrue(TEXT("Shards form a floor below the power core and a ceiling above it"),
+		Armor->DeckPieces.ContainsByPredicate([CoreZ](const UStaticMeshComponent* Piece) { return Piece->Bounds.Origin.Z < CoreZ; })
+		&& Armor->DeckPieces.ContainsByPredicate([CoreZ](const UStaticMeshComponent* Piece) { return Piece->Bounds.Origin.Z > CoreZ; }));
+	TestTrue(TEXT("Chamber is seen through the shell instead of the core sphere"),
+		!Armor->DeckPieces.ContainsByPredicate([](const UStaticMeshComponent* Piece) { return !Piece->IsVisible(); })
+		&& PowerCore->IsVisible() && !Armor->Core->IsVisible());
+	Armor->Explode(Armor->GetCenter() - FVector(0.0, 0.0, Armor->BodyRadius));
+	TestFalse(TEXT("Explosion does not relaunch debris already embedded in the ground"), Landed->IsSimulatingPhysics());
+	TestTrue(TEXT("Floor and ceiling shatter and fly off with the shell"),
+		!Armor->DeckPieces.ContainsByPredicate([](const UStaticMeshComponent* Piece) { return !Piece->IsSimulatingPhysics() || !Piece->IsVisible(); }));
+	TestTrue(TEXT("Inner armor breaks apart only when the sphere explodes"),
+		!Armor->InnerChunks.ContainsByPredicate([&Armor](const UStaticMeshComponent* Piece) { return !Armor->IsReleased(Piece); }));
+	const FVector Spin = PowerCore->GetPhysicsAngularVelocityInDegrees();
+	TestTrue(TEXT("Power core flies free and tips over sideways (roll)"),
+		PowerCore->IsSimulatingPhysics() && PowerCore->IsVisible() && Spin.Size2D() > 20.0 && FMath::Abs(Spin.Z) < 1.0);
+
+	// 동력 코어는 처음 바닥에 닿으면 한 번 튀어 오르고, 다음 접촉에서 박힌다.
+	FTerDroneDebrisFall* CoreFall = Armor->FallingDebris.FindByPredicate([PowerCore](const FTerDroneDebrisFall& Entry) { return Entry.Piece.Get() == PowerCore; });
+	if (!TestNotNull(TEXT("Power core is tracked until it lands"), CoreFall)) return true;
+	CoreFall->LastVelocity = FVector(200.0, 0.0, -900.0);
+	FHitResult CoreGround = Ground;
+	CoreGround.ImpactPoint = PowerCore->Bounds.Origin - FVector(0.0, 0.0, 30.0);
+	Armor->HandleDebrisHit(PowerCore, Terrain, TerrainMesh, FVector::ZeroVector, CoreGround);
+	TestTrue(TEXT("The first landing bounces the core back up"), PowerCore->IsSimulatingPhysics() && PowerCore->GetPhysicsLinearVelocity().Z > 100.0);
+	Armor->HandleDebrisHit(PowerCore, Terrain, TerrainMesh, FVector::ZeroVector, CoreGround);
+	TestTrue(TEXT("The same contact right after the bounce is not a second landing"), PowerCore->IsSimulatingPhysics());
+	CoreFall = Armor->FallingDebris.FindByPredicate([PowerCore](const FTerDroneDebrisFall& Entry) { return Entry.Piece.Get() == PowerCore; });
+	if (CoreFall) CoreFall->IgnoreHitsUntil = 0.0f;
+	Armor->HandleDebrisHit(PowerCore, Terrain, TerrainMesh, FVector::ZeroVector, CoreGround);
+	TestFalse(TEXT("After one bounce the heavy core embeds like the rest of the wreck"), PowerCore->IsSimulatingPhysics());
 	return true;
 }
 

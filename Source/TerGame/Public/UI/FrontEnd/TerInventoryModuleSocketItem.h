@@ -6,7 +6,23 @@
 #include "Styling/SlateBrush.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "UI/Foundation/TerUITextRevealExtension.h"
+#include "MVVMViewModelBase.h"
 #include "TerInventoryModuleSocketItem.generated.h"
+
+class UTerEquipmentSlotViewModel;
+
+// --- 소켓 배경 전용 ViewModel이다. 아이콘에는 적용하지 않는다. -----------------------------
+UCLASS(BlueprintType)
+class TERGAME_API UTerInventorySocketStyleViewModel : public UMVVMViewModelBase
+{
+    GENERATED_BODY()
+
+public:
+    void UpdateBackground(const FLinearColor& Color);
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Socket|Colors")
+    FLinearColor BackgroundColor = FLinearColor::White;
+};
 
 // --- BP가 작성하는 표시용 소켓. 실제 장착 데이터와 구분하며 위젯 배치는 포함하지 않는다.
 USTRUCT(BlueprintType)
@@ -51,6 +67,10 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Socket")
     FTerEquipmentSlot EquipmentSlot;
 
+    // --- 기존 장비 슬롯의 FieldNotify를 구독해 장착 변경을 반영한다.
+    UPROPERTY(Transient, NonTransactional, BlueprintReadOnly, Category="Socket")
+    TObjectPtr<UTerEquipmentSlotViewModel> SlotViewModel;
+
     UPROPERTY(BlueprintReadOnly, Category="Socket")
     TArray<TObjectPtr<UObject>> AdditionalSlots;
 };
@@ -77,7 +97,26 @@ public:
     // --- 선택 표시가 따라갈 BP 모듈 칸. 크기와 배치는 Designer 값 그대로 읽는다.
     UWidget* GetSelectionAnchor() const;
 
+    // --- 목록이 닫히거나 엔트리가 재사용될 때 이전 표시를 종료한다.
+    void CancelSocketPresentation();
+
 protected:
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Socket|Colors",
+        meta=(ToolTip="선택 중인 소켓의 배경색입니다. 장착 여부보다 우선합니다."))
+    FLinearColor SelectedBackgroundColor = FLinearColor(0.18f, 0.78f, 0.34f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Socket|Colors",
+        meta=(ToolTip="아이템이 장착된 소켓의 배경색입니다."))
+    FLinearColor EquippedBackgroundColor = FLinearColor(0.18f, 0.55f, 1.0f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Socket|Colors",
+        meta=(ToolTip="아이템이 없는 소켓의 배경색입니다."))
+    FLinearColor EmptyBackgroundColor = FLinearColor::White;
+
+    UPROPERTY(EditDefaultsOnly, Category="Socket|Binding",
+        meta=(ToolTip="소켓 WBP에 배치한 Manual ViewModel 소스 이름입니다."))
+    FName SocketStyleViewModelName = TEXT("SocketStyle");
+
     // --- 소켓 라벨 복호화. 행별 생성 지연은 StaggerInterval을 함께 사용한다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Socket|Text Reveal")
     FTerUITextRevealSettings TextReveal;
@@ -99,6 +138,10 @@ protected:
     TObjectPtr<UWidgetAnimation> WGA_Close;
 
     virtual void NativeOnListItemObjectSet(UObject* ListItemObject) override;
+    virtual void NativeOnInitialized() override;
+    virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
+    virtual void NativeOnEntryReleased() override;
     virtual void NativeOnItemSelectionChanged(bool bIsSelected) override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 
@@ -109,6 +152,19 @@ protected:
     void PresentSocketSelection(bool bIsSelected);
 
 private:
+    void BindSlotViewModel(UTerEquipmentSlotViewModel* SlotModel);
+    void RefreshBackgroundColor();
+    void HandleEquippedItemChanged(UObject* Source, UE::FieldNotification::FFieldId Field);
+
+    UPROPERTY(Transient, NonTransactional)
+    TObjectPtr<UTerInventorySocketStyleViewModel> SocketStyleViewModel;
+
+    UPROPERTY(Transient, NonTransactional)
+    TObjectPtr<UTerInventoryModuleSocketItem> CurrentSocketItem;
+
+    TWeakObjectPtr<UTerEquipmentSlotViewModel> BoundSlotViewModel;
+    bool bSocketSelected = false;
+
     void PlaySocketAnimation(UWidgetAnimation* Animation, UWidgetAnimation* Interrupted);
     float GetSocketAnimationDelay() const;
 

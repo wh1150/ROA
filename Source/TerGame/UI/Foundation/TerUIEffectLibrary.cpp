@@ -162,6 +162,14 @@ float UTerUIEffectLibrary::GetToggleBlink(float Progress, int32 Count, bool bSta
     return (bStartVisible ? bLit : !bLit) ? 1.0f : 0.0f;
 }
 
+void UTerUIEffectLibrary::ApplyOpacity(UWidget* Widget, float Opacity)
+{
+    if (Widget && Widget->GetRenderOpacity() != Opacity)
+    {
+        Widget->SetRenderOpacity(Opacity);
+    }
+}
+
 FTerUIInnerDotFrame UTerUIEffectLibrary::EvaluateInnerDots(
     float Time, const FTerUIInnerDotSettings& Settings)
 {

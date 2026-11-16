@@ -359,6 +359,17 @@ void ATerWalkerAIController::HandleWalkerDeath()
 	}
 }
 
+void ATerWalkerAIController::ClearCombatTarget()
+{
+	GetWorld()->GetTimerManager().ClearTimer(PlayerDeathReturnHomeTimerHandle);
+	ClearFocus(EAIFocusPriority::Gameplay);
+	SetActorTickEnabled(false);
+	PlayerAttackListener.Unregister();
+	ClearPlayerDeathSubscription();
+	TargetPlayer = nullptr;
+	if (IsValid(ControlledEnemy)) ControlledEnemy->TargetPlayer = nullptr;
+}
+
 void ATerWalkerAIController::HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
 }

@@ -21,6 +21,7 @@ class USkeletalMesh;
 class USkeletalMeshComponent;
 class UTerAttackMotionData;
 class UTerFloatingMotionComponent;
+class UTerPresentationTransitionEffect_Dissolve;
 class UTerSmearEffectPreset;
 class UTerTransformFollowComponent;
 class UTerTransformTransitionComponent;
@@ -146,6 +147,10 @@ struct FTerPresentedMeshEntry
 	FTransform StowedFromTransform;
 	/** Ghost that stow left in the hand. */
 	TWeakObjectPtr<ATerPresentationActor> StowedFromGhost;
+	/** Stowed anchor is a tail sheath (UTerTailSheathComponent): Floating sits on it directly, no follow lag or float. */
+	bool bSheathed = false;
+	/** The tail sheath dissolve (SetSheathVisibility) last wrote this weapon's dissolve parameter. */
+	bool bSheathDissolveApplied = false;
 };
 
 /** Character-owned runtime presentation for equipped weapons. */
@@ -184,6 +189,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool ClearEquipmentVisual(FTerEquipmentSlot EquipmentSlot);
 
+	/**
+	 * Re-resolves every entry's stowed anchor after a tail sheath appeared or went away. Only the stowed parent moves
+	 * (Floating onto the sheath anchor, or back onto Follow), so running effects and the quick-draw take-back survive.
+	 */
+	void RefreshStowedTargets();
+
+	/**
+	 * Tail sheath dissolve (UTerTailSheathComponent): how visible the weapons seated on the sheath are (0 = gone, 1 = as is).
+	 * Combined with the weapon's own draw/stow dissolve (min) and written with that weapon's own Dissolve effect unit (parameter,
+	 * values, direction). A weapon that leaves the sheath (drawn, returned to floating) gets its own value back. Safe to call
+	 * every tick; call it after this component's tick so it is the frame's last write.
+	 */
+	void SetSheathVisibility(float Visibility);
+
+	/** Dissolve unit the sheath reuses: the Real Dissolve unit of a weapon seated on the sheath (else of any weapon), or null. */
+	const UTerPresentationTransitionEffect_Dissolve* FindSheathDissolveTemplate() const;
+
+	/** Shortest and longest Real Dissolve Duration among the weapons seated on the sheath (s). False when there is none. */
+	bool GetSheathDissolveTimes(float& OutShortest, float& OutLongest) const;
+
+	/** True while a weapon whose stowed target is this socket name is drawn (Action state). The wings open per weapon. */
+	bool IsStowedTargetDrawn(FName StowedTargetSocketName) const;
+
+	/** Seat anchor for a stowed socket name: a wing mount seat first, then a tail sheath seat (null: float as before). */
+	static USceneComponent* FindStowAnchor(const AActor* Owner, FName StowedTargetSocketName);
+
 	/** Only one weapon may be in Action state. Transitioning one stows the previous Action weapon. */
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool SetWeaponPresentationState(FTerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState,
@@ -207,9 +238,10 @@ public:
 
 	/**
 	 * 손으로 이동이 끝난 실제 Action 무기만 반환합니다. 잔상은 소켓 목록 대신 이 메시의 월드 Transform을 저장합니다.
-	 * Stowed/부유 중인 무기, 이동 연출 중인 무기, 기존 전환 Ghost는 포함하지 않습니다.
+	 * 기본적으로 Stowed/부유/이동 중인 무기와 전환 Ghost는 제외합니다.
+	 * bIncludeTransitioning은 지정 포즈 잔상용으로, 손으로 전환 중인 실제 Action 무기도 포함합니다.
 	 */
-	void GetHandPresentedMeshes(TArray<TObjectPtr<UMeshComponent>>& OutMeshes) const;
+	void GetHandPresentedMeshes(TArray<TObjectPtr<UMeshComponent>>& OutMeshes, bool bIncludeTransitioning = false) const;
 
 	/** Identifies real equipped meshes, so an explicit component selection cannot bypass the hand-only rule. */
 	bool IsPresentedMesh(const UMeshComponent* Mesh) const;
@@ -227,7 +259,8 @@ public:
 		UNiagaraSystem* OverrideSystem);
 	void UpdateNotifyTrail(USkeletalMeshComponent* MeshComponent, const UAnimNotifyState* NotifyState,
 		const FAnimNotifyEventReference& EventReference, float DeltaSeconds);
-	void EndNotifyTrail(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
+	void EndNotifyTrail(USkeletalMeshComponent* MeshComponent, const UAnimNotifyState* NotifyState,
+		const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;
@@ -319,6 +352,14 @@ private:
 	 * while the Stowed weapon actually sits on the anchor, not while a unit still carries it there.
 	 */
 	void RefreshStowedAnchorMotion(FTerPresentedMeshEntry& Entry) const;
+	/** Seats Floating on a tail sheath anchor (no follow, no float). */
+	void SeatOnSheath(FTerPresentedMeshEntry& Entry, USceneComponent* SheathAnchor) const;
+	/** The weapon actually rests on the sheath anchor (stowed, transition attached to Floating, Floating on the sheath). */
+	bool IsSeatedOnSheath(const FTerPresentedMeshEntry& Entry) const;
+	void ApplySheathDissolve(FTerPresentedMeshEntry& Entry, float Visibility) const;
+	float SheathVisibility = 1.0f;
+	/** Floating back under Follow at the item's stowed target. False when the follow target cannot be resolved. */
+	bool ReturnToFloatingAnchor(FTerPresentedMeshEntry& Entry, bool bSnap) const;
 	void UpdateTransitionEffectTick();
 
 	UPROPERTY(Transient)

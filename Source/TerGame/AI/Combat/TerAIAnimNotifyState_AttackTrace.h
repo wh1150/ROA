@@ -37,6 +37,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(Categories="Ter.Attack"))
 	FGameplayTag AttackTag;
 
+	// Override the pattern's damage for this notify interval (e.g. an explosion inside a punch pattern). Unchecked inherits.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(InlineEditConditionToggle))
+	bool bOverrideDamage = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(EditCondition="bOverrideDamage", ClampMin="0"))
+	float DamageOverride = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(InlineEditConditionToggle))
+	bool bOverridePoiseDamage = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(EditCondition="bOverridePoiseDamage", ClampMin="0"))
+	float PoiseDamageOverride = 0.0f;
+
 	// Legacy notify offsets are added to every part. New profiles should put offsets in Parts.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category="Attack Trace|Offsets", meta=(Units="cm"))
 	FVector BaseOffset = FVector::ZeroVector;

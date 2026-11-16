@@ -10,6 +10,7 @@ class UButton;
 class UTextBlock;
 class UTerConfirmDialogWidget;
 class UTerKeyHintWidget;
+class UTerMenuTabWidget;
 class UTerSaveSlotPopupWidget;
 class UTerSettingsWidget;
 struct FTerLeaveGameStateMessage;
@@ -60,16 +61,18 @@ protected:
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual bool NativeOnHandleBackAction() override;
 
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> SaveButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> LoadButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> OptionsButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> TitleButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> QuitButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SaveButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> LoadButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> OptionsButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> TitleButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> QuitButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> BackHint;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
 
 private:
+	UFUNCTION()
+	void HandleKeyHintConfirm();
 	enum class EPendingAction : uint8 { None, ReturnToTitle, Quit };
 
 	void OpenSlotPopup(bool bSaveMode);

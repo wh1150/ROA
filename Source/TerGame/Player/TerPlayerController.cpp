@@ -40,17 +40,20 @@
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
+#include "UI/Popup/TerPopupPresenterComponent.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "Save/TerSaveTags.h"
 #include "LoadingScreenManager.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "UObject/ConstructorHelpers.h"
+#include "World/Streaming/TerWorldStreamingSubsystem.h"
 
 ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
+	PopupPresenter = CreateDefaultSubobject<UTerPopupPresenterComponent>(TEXT("PopupPresenter"));
 	SugetCommandLabels = {
 		NSLOCTEXT("SugetCommandWheel", "Slot1", "1번"),
 		NSLOCTEXT("SugetCommandWheel", "Slot2", "2번"),
@@ -233,6 +236,15 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 	if (IsLocalController() && Params.Event == IE_Pressed)
 	{
+		// --- UI 밖으로 포커스가 이동해도 같은 인벤토리 뒤로 가기 경로를 사용한다.
+		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right)
+		{
+			if (UTerInventoryScreen* InventoryScreen = ActiveInventoryScreen.Get())
+			{
+				InventoryScreen->RequestInventoryBack();
+				return true;
+			}
+		}
 		// Esc/Start opens the pause menu. Once open, Esc/B step back inside the menu widgets and Start closes everything.
 		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right)
 		{
@@ -344,6 +356,15 @@ bool ATerPlayerController::TogglePauseMenu()
 		return true;
 	}
 
+	// An area transition polls streaming on world timers against real-time deadlines.
+	// Pausing in the middle would stall it until those deadlines fail, so the menu cannot open until it ends.
+	const UWorld* World = GetWorld();
+	const UTerWorldStreamingSubsystem* Streaming = World ? World->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr;
+	if (Streaming && Streaming->IsTransitionHeld())
+	{
+		return false;
+	}
+
 	UTerUIManagerSubsystem* Manager = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
 		: nullptr;
@@ -403,6 +424,30 @@ void ATerPlayerController::WatchRuntimeLoad(const int32 SlotIndex, TSubclassOf<U
 		TerSaveTags::Message_LoadCompleted, this, &ThisClass::HandleRuntimeLoadCompleted);
 }
 
+bool ATerPlayerController::AcquirePopupPause(FGuid RequestId)
+{
+	if (!RequestId.IsValid() || !IsLocalController() || !HasAuthority() || IsActorBeingDestroyed())
+	{
+		return false;
+	}
+	PopupPauseRequests.Add(RequestId);
+	if (!IsPaused() && !SetPause(true))
+	{
+		PopupPauseRequests.Remove(RequestId);
+		return false;
+	}
+	return PopupPauseRequests.Contains(RequestId);
+}
+
+void ATerPlayerController::ReleasePopupPause(FGuid RequestId)
+{
+	if (PopupPauseRequests.Remove(RequestId) > 0 && PopupPauseRequests.IsEmpty()
+		&& !IsPauseMenuOpen() && !bRuntimeLoadHoldsPause && !LoadFailurePopup)
+	{
+		SetPause(false);
+	}
+}
+
 void ATerPlayerController::HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message)
 {
 	// Rejections belong to a different request made while the accepted load is pending.
@@ -456,19 +501,28 @@ void ATerPlayerController::ReleaseRuntimeLoadPause()
 {
 	const bool bHeldPause = bRuntimeLoadHoldsPause;
 	bRuntimeLoadHoldsPause = false;
-	if (bHeldPause && !IsPauseMenuOpen() && !LoadFailurePopup) SetPause(false);
+	if (bHeldPause && !IsPauseMenuOpen() && !LoadFailurePopup && PopupPauseRequests.IsEmpty())
+	{
+		SetPause(false);
+	}
 }
 
 void ATerPlayerController::HandleLoadFailurePopupClosed()
 {
 	if (LoadFailurePopup) LoadFailurePopup->OnClosed.RemoveDynamic(this, &ThisClass::HandleLoadFailurePopupClosed);
 	LoadFailurePopup = nullptr;
-	if (!IsPauseMenuOpen() && !bRuntimeLoadHoldsPause) SetPause(false);
+	if (!IsPauseMenuOpen() && !bRuntimeLoadHoldsPause && PopupPauseRequests.IsEmpty())
+	{
+		SetPause(false);
+	}
 }
 
 void ATerPlayerController::HandlePauseMenuClosed()
 {
-	if (!bRuntimeLoadHoldsPause) SetPause(false);
+	if (!bRuntimeLoadHoldsPause && PopupPauseRequests.IsEmpty())
+	{
+		SetPause(false);
+	}
 	UpdateSugetMarkerVisibility();
 }
 

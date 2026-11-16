@@ -2100,7 +2100,7 @@ void UTerTargetInfoWidget::UpdateToggleAnimation(float DeltaTime)
     const float Progress = LeaderBlinkDuration > 0.0f
         ? FMath::Clamp((ToggleElapsed - ToggleDelay) / LeaderBlinkDuration, 0.0f, 1.0f) : 1.0f;
     const float Pulse = GetBlinkPulse(Progress);
-    SetRenderOpacity(ToggleStartOpacity * (1.0f - Progress) * Pulse);
+    UTerUIEffectLibrary::ApplyOpacity(this, ToggleStartOpacity * (1.0f - Progress) * Pulse);
     if (Progress >= 1.0f)
     {
         // 지연된 아머 숨김이 끝날 때까지 부모 HUD의 Tick을 유지한다.

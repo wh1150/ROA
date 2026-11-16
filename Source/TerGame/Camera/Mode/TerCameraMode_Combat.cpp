@@ -553,3 +553,25 @@ void UTerCameraMode_Combat::DrawDebug(UCanvas* Canvas) const
 	}
 #endif
 }
+
+void UTerCameraMode_Combat::ApplySpatialTransition(const FTransform& Transform)
+{
+	Super::ApplySpatialTransition(Transform);
+	const double Yaw = Transform.Rotator().Yaw;
+	ManualRotation.Yaw = FRotator::NormalizeAxis(ManualRotation.Yaw + Yaw);
+	TargetEvaluationRotation.Yaw = FRotator::NormalizeAxis(TargetEvaluationRotation.Yaw + Yaw);
+	CurrentCentroidOffset = Transform.TransformVectorNoScale(CurrentCentroidOffset);
+	for (FVector& Point : FramingPoints)
+	{
+		Point = Transform.TransformPosition(Point);
+	}
+	for (FTargetEvaluation& Evaluation : TargetEvaluations)
+	{
+		Evaluation.Point = Transform.TransformPosition(Evaluation.Point);
+	}
+#if !UE_BUILD_SHIPPING
+	DebugDesiredCentroid = Transform.TransformPosition(DebugDesiredCentroid);
+	DebugPlayerPivot = Transform.TransformPosition(DebugPlayerPivot);
+	DebugCandidateCameraLocation = Transform.TransformPosition(DebugCandidateCameraLocation);
+#endif
+}

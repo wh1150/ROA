@@ -33,6 +33,7 @@ namespace TerCombatGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Guarding, "Ter.Combat.State.Guarding");
 	UE_DEFINE_GAMEPLAY_TAG(State_PerfectGuard, "Ter.Combat.State.PerfectGuard");
 	UE_DEFINE_GAMEPLAY_TAG(State_DodgeInvulnerable, "Ter.Combat.State.DodgeInvulnerable");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_JustDodge, "Ter.Combat.State.JustDodge", "Just dodge slow-motion reward window is active.");
 	UE_DEFINE_GAMEPLAY_TAG(State_GuardRecovery, "Ter.Combat.State.GuardRecovery");
 	UE_DEFINE_GAMEPLAY_TAG(State_GuardStun, "Ter.Combat.State.GuardStun");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HeavyGuard, "Ter.Combat.State.HeavyGuard", "A normal guard is playing the Heavy guard hit montage.");

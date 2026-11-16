@@ -11,6 +11,11 @@
 #include "World/Event/TerEventCinematicPayload.h"
 #include "World/Event/TerEventCinematicReceiverComponent.h"
 #include "World/Event/TerEventReceiverComponent.h"
+#include "World/Event/TerEventUIReceiverComponent.h"
+#include "World/Event/TerEventObjectiveReceiverComponent.h"
+#include "World/Event/TerEventTrainingReceiverComponent.h"
+#include "World/Event/TerEventTransitionDefinition.h"
+#include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "UObject/UnrealType.h"
@@ -35,10 +40,19 @@ namespace TerEventHostComponent_EditorPrivate
 		}
 	}
 
+	/** A waiting TrackObjective/CompleteObjective node; its timeout must exceed the objective completion wait. */
+	struct FObjectiveWaitNode
+	{
+		FString Label;
+		float TimeoutSeconds = 0.f;
+	};
+
 	/** Resident compiled data only; validation must never introduce a blocking asset load. */
 	void GatherScriptRoles(
 		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
-		FDataValidationContext* Validation = nullptr)
+		FDataValidationContext* Validation = nullptr, bool* bNeedsTransition = nullptr,
+		bool* bNeedsUI = nullptr, bool* bNeedsObjective = nullptr, bool* bNeedsTraining = nullptr,
+		TArray<FObjectiveWaitNode>* ObjectiveWaitNodes = nullptr)
 	{
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
@@ -60,6 +74,35 @@ namespace TerEventHostComponent_EditorPrivate
 
 			for (const FTerDialogueNodeData& Node : LoadedScript->Nodes)
 			{
+				if (Node.Type == ETerDialogueNodeType::Action)
+				{
+					if (bNeedsUI && Node.ActionTag == TerEventTags::Action_ShowPopup)
+					{
+						*bNeedsUI = true;
+					}
+					const bool bObjectiveAction = Node.ActionTag == TerEventTags::Action_TrackObjective
+						|| Node.ActionTag == TerEventTags::Action_ShowObjective
+						|| Node.ActionTag == TerEventTags::Action_CompleteObjective;
+					if (bNeedsObjective && bObjectiveAction)
+					{
+						*bNeedsObjective = true;
+					}
+					if (ObjectiveWaitNodes && Node.ActionWaitPolicy == ETerDialogueActionWaitPolicy::WaitForCompletion
+						&& (Node.ActionTag == TerEventTags::Action_TrackObjective || Node.ActionTag == TerEventTags::Action_CompleteObjective))
+					{
+						ObjectiveWaitNodes->Add({FString::Printf(TEXT("Script '%s' node '%s'"), *Path.ToString(), *Node.NodeId.ToString()),
+							Node.ActionTimeoutSeconds});
+					}
+					if (bNeedsTraining && Node.ActionTag == TerEventTags::Action_TrainingDemo)
+					{
+						*bNeedsTraining = true;
+					}
+				}
+				if (bNeedsTransition && Node.Type == ETerDialogueNodeType::Action
+					&& (Node.ActionTag == TerEventTags::Action_TransitionArea || Node.ActionTag == TerEventTags::Action_MovePlayer))
+				{
+					*bNeedsTransition = true;
+				}
 				if (Validation && Node.Type == ETerDialogueNodeType::Action
 					&& Node.ActionTag == TerEventTags::Action_PlayCinematic)
 				{
@@ -76,6 +119,14 @@ namespace TerEventHostComponent_EditorPrivate
 							*Path.ToString(), *Node.NodeId.ToString())));
 					}
 				}
+				if (Validation && Node.Type == ETerDialogueNodeType::Action
+					&& Node.ActionTag == TerEventTags::Action_TrainingDemo
+					&& Node.ActionWaitPolicy != ETerDialogueActionWaitPolicy::WaitForCompletion)
+				{
+					Validation->AddWarning(FText::FromString(FString::Printf(
+						TEXT("Script '%s' node '%s': TrainingDemo supports WaitForCompletion only."),
+						*Path.ToString(), *Node.NodeId.ToString())));
+				}
 				if (Node.Type == ETerDialogueNodeType::Action && Node.ActionPayload.IsValid())
 				{
 					const FTerEventCinematicPayload* Cinematic = Node.ActionPayload.GetPtr<FTerEventCinematicPayload>();
@@ -85,6 +136,13 @@ namespace TerEventHostComponent_EditorPrivate
 						if (!Cinematic->OriginRole.Key.IsNone())
 						{
 							OutKeys.Add(Cinematic->OriginRole.Key);
+						}
+					}
+					else if (const FTerEventTransitionPayload* Transition = Node.ActionPayload.GetPtr<FTerEventTransitionPayload>())
+					{
+						if (!Transition->MoveTargetRole.Key.IsNone())
+						{
+							OutKeys.Add(Transition->MoveTargetRole.Key);
 						}
 					}
 					else
@@ -124,6 +182,18 @@ namespace TerEventHostComponent_EditorPrivate
 			Context.AddError(FText::FromString(FString::Printf(
 				TEXT("Actor '%s' needs exactly one Cinematic Receiver component for its event host (found %d)."),
 				*Owner->GetName(), CinematicReceivers.Num())));
+		}
+		const TInlineComponentArray<UTerEventTransitionReceiverComponent*> TransitionReceivers(Owner);
+		const TInlineComponentArray<UTerEventUIReceiverComponent*> UIReceivers(Owner);
+		const TInlineComponentArray<UTerEventObjectiveReceiverComponent*> ObjectiveReceivers(Owner);
+		const TInlineComponentArray<UTerEventTrainingReceiverComponent*> TrainingReceivers(Owner);
+		if (UIReceivers.Num() > 1 || ObjectiveReceivers.Num() > 1 || TrainingReceivers.Num() > 1)
+		{
+			Context.AddError(FText::FromString(TEXT("An event host may have at most one UI Receiver, one Objective Receiver and one Training Receiver.")));
+		}
+		if (TransitionReceivers.Num() > 1)
+		{
+			Context.AddError(FText::FromString(TEXT("An event host may have only one Transition Receiver.")));
 		}
 
 		if (bRecordCompletion)
@@ -181,7 +251,49 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 
 	TSet<FName> UsedRoles;
 	TSet<FSoftObjectPath> MissingScripts;
-	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context);
+	bool bNeedsTransition = false;
+	bool bNeedsUI = false;
+	bool bNeedsObjective = false;
+	bool bNeedsTraining = false;
+	TArray<TerEventHostComponent_EditorPrivate::FObjectiveWaitNode> ObjectiveWaitNodes;
+	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts,
+		&Context, &bNeedsTransition, &bNeedsUI, &bNeedsObjective, &bNeedsTraining, &ObjectiveWaitNodes);
+	if (bNeedsUI && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
+	{
+		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup; add a UI Receiver to its host actor.")));
+		Result = EDataValidationResult::Invalid;
+	}
+	const UTerEventObjectiveReceiverComponent* FoundObjectiveReceiver = IsValid(Owner)
+		? Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>() : nullptr;
+	if (bNeedsObjective && IsValid(Owner) && !FoundObjectiveReceiver)
+	{
+		Context.AddError(FText::FromString(TEXT("This Script uses TrackObjective/ShowObjective/CompleteObjective; add an Objective Receiver to its host actor.")));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (FoundObjectiveReceiver)
+	{
+		// Completing the last objective adds hold + fade inside the Action timeout (D127).
+		const float CompletionWait = FoundObjectiveReceiver->GetCompletionWaitSeconds();
+		for (const TerEventHostComponent_EditorPrivate::FObjectiveWaitNode& WaitNode : ObjectiveWaitNodes)
+		{
+			if (WaitNode.TimeoutSeconds <= CompletionWait)
+			{
+				Context.AddWarning(FText::FromString(FString::Printf(
+					TEXT("%s: timeout %.2fs must exceed the objective completion wait %.2fs (hold + fade) plus the player's time."),
+					*WaitNode.Label, WaitNode.TimeoutSeconds, CompletionWait)));
+			}
+		}
+	}
+	if (bNeedsTraining && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTrainingReceiverComponent>())
+	{
+		Context.AddError(FText::FromString(TEXT("This Script uses TrainingDemo; add a Training Receiver (or use the Training Event Host actor).")));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (bNeedsTransition && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTransitionReceiverComponent>())
+	{
+		Context.AddError(FText::FromString(TEXT("This Script uses TransitionArea/MovePlayer; add a Transition Receiver to its host actor.")));
+		Result = EDataValidationResult::Invalid;
+	}
 	if (!bPlacedInstance)
 	{
 		// RoleBindings is EditInstanceOnly, so role checks only make sense on placed level instances.

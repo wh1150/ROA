@@ -9,6 +9,7 @@ class AAIController;
 class AController;
 class APawn;
 class UAbilitySystemComponent;
+class UMaterialInterface;
 class UTerEnemySpawnPreviewComponent;
 class UTerExperienceDefinition;
 class UTerWorldProgressComponent;
@@ -120,6 +121,13 @@ private:
 
 	UFUNCTION()
 	void HandleEnemyControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
+
+	/** Appearance handed over by a spawn hold release (area transition), used by the spawn that release started. */
+	TWeakObjectPtr<UMaterialInterface> AppearanceMaterial;
+	FVector AppearanceOrigin = FVector::ZeroVector;
+	float AppearanceSpeed = 0.0f;
+	float AppearanceBand = 0.0f;
+	void ApplyReleaseAppearance(APawn* Enemy);
 
 	TWeakObjectPtr<UAbilitySystemComponent> EnemyAbilitySystem;
 	FDelegateHandle EnemyDeathHandle;

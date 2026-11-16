@@ -10,6 +10,7 @@ class UButton;
 class UCurveFloat;
 class UImage;
 class USceneComponent;
+class UTerInventoryModuleLinkWidget;
 
 // --- 화면 페이즈의 식별자. 장착 슬롯이나 실제 모듈 데이터를 대체하지 않는다.
 UENUM(BlueprintType)
@@ -18,11 +19,16 @@ enum class ETerInventoryModulePhase : uint8
     Character,
     Weapon,
     Suget,
-    None UMETA(DisplayName="Overview (No Selection)")
+    None UMETA(DisplayName="Overview (No Selection)"),
+    Burst
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInventoryModulePhaseRequested,
     ETerInventoryModulePhase, Phase);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerInventoryModuleLinkHovered,
+    UTerInventoryModuleLinkWidget*, Link, bool, bHovered);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInventoryModuleLinkClicked,
+    UTerInventoryModuleLinkWidget*, Link);
 
 // --- BP 표시 입력. C++은 진행도만 제공하며 실제 Transform/가시성 적용은 BP에서 수행한다.
 USTRUCT(BlueprintType)
@@ -44,6 +50,8 @@ struct FTerInventoryModuleDockFrame
 
     UPROPERTY(BlueprintReadOnly, Category="Dock")
     bool bDecorationsVisible = true;
+
+    FVector2D DestinationOffset = FVector2D::ZeroVector;
 };
 
 // --- BP가 배치한 아이콘에 리드라인과 시계방향 코너스캔을 그린다. 레이아웃은 변경하지 않는다.
@@ -84,6 +92,12 @@ public:
     UPROPERTY(BlueprintAssignable, Category="Module Link|Selection")
     FTerInventoryModulePhaseRequested OnPhaseRequested;
 
+    UPROPERTY(BlueprintAssignable, Category="Module Link|Selection")
+    FTerInventoryModuleLinkHovered OnLinkHovered;
+
+    UPROPERTY(BlueprintAssignable, Category="Module Link|Selection")
+    FTerInventoryModuleLinkClicked OnLinkClicked;
+
     // --- 같은 선택 상태를 다시 적용해도 연출을 재시작하지 않는다.
     UFUNCTION(BlueprintCallable, Category="Module Link|Selection")
     void SetSelected(bool bSelected);
@@ -91,7 +105,10 @@ public:
     // --- 전신샷 탐색은 링크의 실제 버튼을 사용한다. 외부 컨테이너에는 포커스를 주지 않는다.
     UWidget* GetNavigationFocusTarget() const;
 
-    // --- 선택 변화만 BP로 알린다. 아이콘 MID의 Selected 해칭 파라미터는 BP에서 적용한다.
+    // --- 전신샷에서 방향키로 고른 링크의 해칭을 표시한다.
+    void SetNavigationHighlighted(bool bHighlighted);
+
+    // --- 선택 또는 호버의 해칭 표시를 BP로 알린다. 클릭 가능 여부는 선택 상태로 결정한다.
     UFUNCTION(BlueprintImplementableEvent, Category="Module Link|Selection")
     void OnSelectionChanged(bool bIsSelected);
 
@@ -212,6 +229,12 @@ private:
     UFUNCTION()
     void HandlePhaseClicked();
 
+    UFUNCTION()
+    void HandlePhaseHovered();
+
+    UFUNCTION()
+    void HandlePhaseUnhovered();
+
     USceneComponent* ResolveTarget() const;
     bool ProjectTarget(FVector2D& AbsolutePosition) const;
     float GetRevealDuration() const;
@@ -227,6 +250,8 @@ private:
     bool bBlinkOnlyReveal = false;
     bool bHasProjectedTarget = false;
     bool bSelected = false;
+    bool bIconHovered = false;
+    bool bNavigationHighlighted = false;
     bool bDecorationsVisible = true;
     FWidgetTransform HomeRenderTransform;
     bool bHomeTransformCaptured = false;

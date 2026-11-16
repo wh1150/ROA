@@ -18,7 +18,7 @@
 #include "Player/Event/TerPlayerEventTags.h"
 #include "TerPlayerAttackComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceData.h"
-#include "TransformMotion/TerAnimNotifyState_WeaponScar.h"
+#include "TransformMotion/TerAnimNotifyState_PlayerWeaponScar.h"
 
 UTerAnimNotifyState_PlayerAttack::UTerAnimNotifyState_PlayerAttack()
 {
@@ -84,7 +84,7 @@ void UTerAnimNotifyState_PlayerAttack::NotifyBegin(USkeletalMeshComponent* MeshC
 		if (!Asset) return false;
 		for (const FAnimNotifyEvent& Event : Asset->Notifies)
 		{
-			if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UTerAnimNotifyState_WeaponScar>()) return true;
+			if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UTerAnimNotifyState_PlayerWeaponScar>()) return true;
 		}
 		return false;
 	};

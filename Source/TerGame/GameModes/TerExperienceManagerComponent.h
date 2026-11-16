@@ -16,7 +16,7 @@ namespace UE::GameFeatures { struct FResult; }
 class UTerExperienceDefinition;
 class UNiagaraComponent;
 class UNiagaraSystem;
-class UStaticMeshComponent;
+class UPrimitiveComponent;
 class UMaterialInterface;
 class FTerExperienceActionActivationBarrier;
 
@@ -239,7 +239,7 @@ private:
 	int32 RemainingNiagaraWarmupCount = 0;
 	double NiagaraWarmupStartTime = 0.0;
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UStaticMeshComponent>> EffectWarmupComponents;
+	TArray<TObjectPtr<UPrimitiveComponent>> EffectWarmupComponents;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> EffectWarmupMaterials;
 	FGraphEventArray EffectWarmupEvents;

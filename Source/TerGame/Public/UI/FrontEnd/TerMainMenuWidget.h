@@ -9,6 +9,7 @@
 #include "AudioMixerBlueprintLibrary.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "UI/TerUIDialogBase.h"
+#include "UI/Style/TerUISkinWidget.h"
 #include "TerMainMenuWidget.generated.h"
 
 class UCheckBox;
@@ -19,6 +20,7 @@ class UTextBlock;
 class UTerConfirmDialogWidget;
 class UTerControllerDiagramWidget;
 class UTerKeyHintWidget;
+class UTerMenuTabWidget;
 class UTerStepSlider;
 class UTerUIRowSkin;
 class UVerticalBox;
@@ -120,6 +122,39 @@ struct FTerKeyBindingRowWidgets
 	TArray<TWeakObjectPtr<UTerSettingsKeyBindButton>> Buttons;
 };
 
+// --- 옵션 행의 컨트롤과 값 표시 -----------------------------
+UCLASS(Abstract, Blueprintable)
+class TERGAME_API UTerSettingsOptionRow : public UTerUIRowSkin
+{
+    GENERATED_BODY()
+
+public:
+    UWidget* GetControl() const { return Control; }
+    UTextBlock* GetValueText() const { return ValueText; }
+    void SetValueText(const FText& Text);
+
+protected:
+    virtual void NativePreConstruct() override;
+    virtual void ApplyVisuals() override;
+    virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
+    virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+
+    // --- 포커스와 활성 상태 색상 -----------------------------
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Options|Focus")
+    FLinearColor FocusColor = FLinearColor(0.06f, 0.68f, 0.92f);
+
+
+    UPROPERTY(meta=(BindWidget))
+    TObjectPtr<UWidget> Control;
+
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UTextBlock> ValueText;
+
+private:
+    void ActivateAppearance();
+    TWeakObjectPtr<UMaterialInstanceDynamic> FocusColorMaterial;
+};
+
 /**
  * Designer-authored settings panel in three columns: categories, the selected category's items, and a description.
  * Focus moves category <-> items <-> option popup and wraps inside each column. Every change is applied and saved
@@ -148,6 +183,7 @@ public:
 	/** One back step: rebind prompt, option popup, display confirmation, items -> categories, then the panel itself. */
 	bool HandleBackStep();
 	bool IsChoicePopupOpen() const;
+	void SelectOptionRow(UTerSettingsOptionRow* Row);
 	/** Key capture while waiting for a new binding; runs ahead of CommonUI so gamepad Accept can be assigned. */
 	bool HandleRebindKeyDown(const FKeyEvent& Event);
 	bool HandleRebindKeyUp(const FKeyEvent& Event);
@@ -168,13 +204,14 @@ protected:
 	virtual bool NativeOnHandleBackAction() override;
 
 	// Left column. Category buttons take focus; Up/Down wraps, Accept/Right enters the items.
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> TabLanguage;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> TabGameplay;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> TabCamera;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> TabScreen;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> TabAudio;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> TabMisc;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> TabControls;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> TabLanguage;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> TabGameplay;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> TabCamera;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> TabScreen;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> TabAudio;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> TabMisc;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> TabControls;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UUserWidget> CategoryTabs;
 	// Center column
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidgetSwitcher> SettingsPages;
 	/** Shared WBP_Panel_Frame around the three columns (intro on open, row boot on category change). */
@@ -188,55 +225,58 @@ protected:
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UScrollBox> SettingsScroll;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> PageTitle;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> StatusText;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> PlaceholderText;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> PlaceholderText;
 	// Right column
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> DescriptionTitle;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> DescriptionText;
 
 	// Language
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerSettingsChoiceButton> Language;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerSettingsChoiceButton> Language;
 
 	// Camera. Distances and zoom speed are stored only; the camera does not read them yet.
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UCheckBox> InvertLookX;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UCheckBox> InvertLookY;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> LookSpeedX;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> LookSpeedY;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> CameraDefaultDistance;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> CameraCombatDistance;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> CameraZoomSpeed;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> InvertLookX;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> InvertLookY;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> LookSpeedX;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> LookSpeedY;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> CameraDefaultDistance;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> CameraCombatDistance;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> CameraZoomSpeed;
 
 	// Screen
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> Brightness;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> Brightness;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> BrightnessPanel;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerSettingsChoiceButton> GraphicsMode;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerSettingsChoiceButton> WindowMode;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerSettingsChoiceButton> Resolution;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerSettingsChoiceButton> Monitor;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UCheckBox> VSync;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> WindowModeBounds;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> ResolutionBounds;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> MonitorBounds;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> VSyncBounds;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerSettingsChoiceButton> GraphicsMode;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerSettingsChoiceButton> WindowMode;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerSettingsChoiceButton> Resolution;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerSettingsChoiceButton> Monitor;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> VSync;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> WindowModeBounds;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> ResolutionBounds;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> MonitorBounds;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> VSyncBounds;
 
 	// Audio
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> MusicVolume;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> EffectsVolume;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> DialogueVolume;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerSettingsChoiceButton> AudioOutput;
+	/** Optional: the audio page works without a master row. */
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> MasterVolume;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> MusicVolume;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> EffectsVolume;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> DialogueVolume;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerSettingsChoiceButton> AudioOutput;
 
 	// Controls. Keyboard shows the KeyBindingsList rows; a gamepad shows the controller diagram instead.
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> MouseSensitivity;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> GamepadSensitivity;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> GamepadDeadZone;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UCheckBox> VibrationEnabled;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerStepSlider> VibrationIntensity;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UVerticalBox> KeyBindingsList;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> KeyBindingsHeader;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> ControlsDeviceTitle;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerControllerDiagramWidget> ControllerDiagram;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> MouseSensitivity;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadSensitivity;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadDeadZone;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> VibrationEnabled;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> VibrationIntensity;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UVerticalBox> KeyBindingsList;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> KeyBindingsHeader;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ControlsDeviceTitle;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerControllerDiagramWidget> ControllerDiagram;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> RebindModal;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> RebindModalPrompt;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> RebindModalError;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> RebindCancelHint;
 
 	// Option popup replacing dropdown lists
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> ChoicePopup;
@@ -249,14 +289,17 @@ protected:
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerKeyHintWidget> ResetHint;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerKeyHintWidget> BackHint;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> ResetAllButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> ResetButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> BackButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> ConfirmButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> RevertButton;
 private:
 	enum class EFocusColumn : uint8 { Categories, Items, Popup };
 
+	// --- 분리된 WBP의 참조 연결 -----------------------------
+	bool BindOptionWidgets();
+	UTerSettingsOptionRow* FindOptionRow(const UWidget* Control) const;
+	FName GetOptionName(const UWidget* Control) const;
+	FText GetOptionLabel(const UWidget* Control) const;
+	UWidget* FindOptionWidget(FName Name) const;
 	void LoadValues();
 	void LoadLanguageOptions();
 	void LoadMonitorOptions();
@@ -288,7 +331,10 @@ private:
 	void ShowBrightnessPanel(bool bVisible);
 	void HandleSliderInteraction(UTerStepSlider* Slider, bool bActive);
 	void BeginRebind(FName MappingName, int32 MappingSlot, bool bLocked, UWidget* ReturnFocus);
+	UFUNCTION()
 	void CancelRebind();
+	UFUNCTION()
+	void HandleKeyHintConfirm();
 	void EndRebindCapture();
 	FReply CommitRebind(FKey NewKey);
 	void UpdateRebindPrompt();
@@ -324,6 +370,9 @@ private:
 	TArray<FString> AudioOutputDeviceIds;
 	FString SystemDefaultAudioDeviceId;
 	TArray<TObjectPtr<UButton>> Tabs;
+	TArray<TObjectPtr<UTerMenuTabWidget>> CategoryTabWidgets;
+	bool bOptionWidgetsBound = false;
+	TWeakObjectPtr<UTerSettingsOptionRow> SelectedOptionRow;
 	FName CurrentTab = TEXT("Language");
 	EFocusColumn FocusColumn = EFocusColumn::Categories;
 	FTimerHandle ConfirmationTimer;
@@ -371,11 +420,10 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UOverlay> MenuRoot;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UWidget> MainContent;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> StartButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> SettingsButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> ExitButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UOverlay> Root;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> StartButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SettingsButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> ExitButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> MenuStatus;
 private:
 	UFUNCTION() void StartGame();

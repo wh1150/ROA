@@ -8,6 +8,7 @@
 #include "UI/Style/TerUISkinWidget.h"
 #include "UI/Style/TerUIStyleSettings.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/FrontEnd/TerMenuTabWidget.h"
 #include "UI/FrontEnd/TerStepSlider.h"
 #include "CommonInputSubsystem.h"
 #include "Components/Border.h"
@@ -17,9 +18,11 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/NamedSlot.h"
 #include "Components/Overlay.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -46,6 +49,7 @@
 #include "Kismet/KismetInternationalizationLibrary.h"
 #include "NKMLocalizationSettings.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "HAL/PlatformProperties.h"
 #include "Player/TerPlayerController.h"
 #include "Player/Input/TerInputConfig.h"
@@ -124,7 +128,23 @@ void UTerSettingsChoiceButton::CommitSelection(const int32 Index)
 
 void UTerSettingsChoiceButton::RefreshValueText()
 {
-	if (UTextBlock* Value = Cast<UTextBlock>(GetContent())) { Value->SetText(FText::FromString(GetSelectedOption())); }
+	// The value text may sit anywhere inside the button (wrapped in size boxes, overlays...): prefer the one named
+	// ChoiceText, otherwise the first text block found.
+	UTextBlock* Value = nullptr;
+	TFunction<void(UWidget*)> Find = [&Value, &Find](UWidget* Widget)
+	{
+		if (!Widget || (Value && Value->GetFName() == TEXT("ChoiceText"))) { return; }
+		if (UTextBlock* Text = Cast<UTextBlock>(Widget))
+		{
+			if (!Value || Text->GetFName() == TEXT("ChoiceText")) { Value = Text; }
+		}
+		else if (const UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+		{
+			for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index) { Find(Panel->GetChildAt(Index)); }
+		}
+	};
+	Find(GetContent());
+	if (Value) { Value->SetText(FText::FromString(GetSelectedOption())); }
 }
 
 UTerSettingsPopupOption::UTerSettingsPopupOption(const FObjectInitializer& ObjectInitializer)
@@ -213,6 +233,7 @@ namespace
 			{TEXT("Monitor"), LOCTEXT("MonitorDesc", "게임을 표시할 모니터를 선택합니다.")},
 			{TEXT("VSync"), LOCTEXT("VSyncDesc", "프레임을 모니터 주사율에 맞춰 화면 찢어짐을 줄입니다.")},
 			{TEXT("GraphicsMode"), LOCTEXT("GraphicsModeDesc", "그래픽 품질을 선택합니다. 높을수록 화질이 좋아지지만 성능 부담이 커집니다.")},
+			{TEXT("MasterVolume"), LOCTEXT("MasterVolumeDesc", "전체 음량을 조절합니다. 배경음악, 효과음, 대사 음량에 함께 적용됩니다.")},
 			{TEXT("MusicVolume"), LOCTEXT("MusicVolumeDesc", "배경음악 음량을 조절합니다.")},
 			{TEXT("EffectsVolume"), LOCTEXT("EffectsVolumeDesc", "효과음 음량을 조절합니다.")},
 			{TEXT("DialogueVolume"), LOCTEXT("DialogueVolumeDesc", "대사 음량을 조절합니다.")},
@@ -241,8 +262,10 @@ UTerGameUserSettings* UTerSettingsWidget::GetSettings() const
 
 TArray<UTerStepSlider*> UTerSettingsWidget::GetSliders() const
 {
-	return {LookSpeedX, LookSpeedY, CameraDefaultDistance, CameraCombatDistance, CameraZoomSpeed, Brightness,
+	TArray<UTerStepSlider*> Sliders{LookSpeedX, LookSpeedY, CameraDefaultDistance, CameraCombatDistance, CameraZoomSpeed, Brightness,
 		MusicVolume, EffectsVolume, DialogueVolume, MouseSensitivity, GamepadSensitivity, GamepadDeadZone, VibrationIntensity};
+	if (MasterVolume) { Sliders.Add(MasterVolume); }
+	return Sliders;
 }
 
 TArray<UTerSettingsChoiceButton*> UTerSettingsWidget::GetChoices() const
@@ -263,23 +286,212 @@ void UTerSettingsWidget::ConfigureSliders()
 	for (UTerStepSlider* Slider : {CameraDefaultDistance.Get(), CameraCombatDistance.Get(), CameraZoomSpeed.Get()}) { Configure(Slider, 0.5f, 1.5f); }
 	Configure(Brightness, 1.7f, 2.7f);
 	Configure(GamepadDeadZone, 0.f, 0.5f);
+	if (MasterVolume) { Configure(MasterVolume, 0.f, 1.f); }
+}
+
+void UTerSettingsOptionRow::NativePreConstruct()
+{
+	if (Slot_Controller && Slot_Controller->GetContent() && !GetRowContent())
+	{
+		SetRowContent(Slot_Controller->GetContent());
+	}
+	Super::NativePreConstruct();
+}
+
+void UTerSettingsOptionRow::SetValueText(const FText& Text)
+{
+	if (ValueText)
+	{
+		ValueText->SetText(Text);
+	}
+}
+
+void UTerSettingsOptionRow::ApplyVisuals()
+{
+	Super::ApplyVisuals();
+	if (BaseMaterial && FocusColorMaterial.Get() != BaseMaterial.Get())
+	{
+		BaseMaterial->SetVectorParameterValue(TEXT("FocusColor"), FocusColor);
+		FocusColorMaterial = BaseMaterial.Get();
+	}
+}
+
+void UTerSettingsOptionRow::ActivateAppearance()
+{
+	if (UTerSettingsWidget* Options = GetTypedOuter<UTerSettingsWidget>())
+	{
+		Options->SelectOptionRow(this);
+	}
+}
+
+FReply UTerSettingsOptionRow::NativeOnPreviewMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && Control && Control->GetIsEnabled())
+	{
+		ActivateAppearance();
+	}
+	return Super::NativeOnPreviewMouseButtonDown(Geometry, Event);
+}
+
+FReply UTerSettingsOptionRow::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	const FKey Key = Event.GetKey();
+	const bool bConfirm = Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom;
+	const bool bAdjustSlider = Cast<UTerStepSlider>(Control) &&
+		(Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right);
+	if ((bConfirm || bAdjustSlider) && Control && Control->GetIsEnabled())
+	{
+		ActivateAppearance();
+	}
+	return Super::NativeOnPreviewKeyDown(Geometry, Event);
+}
+
+void UTerSettingsWidget::SelectOptionRow(UTerSettingsOptionRow* Row)
+{
+	// --- 값을 바꾼 행을 기록만 한다. 선택·반전(텍스트가 어두워지는) 연출은 쓰지 않는다.
+	SelectedOptionRow = Row;
+}
+
+UWidget* UTerSettingsWidget::FindOptionWidget(const FName Name) const
+{
+	for (const UWidget* Container : {static_cast<UWidget*>(CategoryTabs.Get()), LanguagePage.Get(), CameraPage.Get(), ScreenPage.Get(),
+		AudioPage.Get(), ControlsPage.Get(), PlaceholderPage.Get()})
+	{
+		if (const UUserWidget* Section = Cast<UUserWidget>(Container))
+		{
+			if (UWidget* Widget = Section->GetWidgetFromName(Name))
+			{
+				return Widget;
+			}
+		}
+	}
+	return GetWidgetFromName(Name);
+}
+
+bool UTerSettingsWidget::BindOptionWidgets()
+{
+	const auto Bind = [this](auto& Target, const FName Name)
+	{
+		if (Target)
+		{
+			return;
+		}
+		using FWidgetType = std::remove_pointer_t<decltype(Target.Get())>;
+		UWidget* Widget = FindOptionWidget(Name);
+		if (const UTerSettingsOptionRow* Row = Cast<UTerSettingsOptionRow>(Widget))
+		{
+			Widget = Row->GetControl();
+		}
+		Target = Cast<FWidgetType>(Widget);
+	};
+	Bind(TabLanguage, GET_MEMBER_NAME_CHECKED(ThisClass, TabLanguage));
+	Bind(TabGameplay, GET_MEMBER_NAME_CHECKED(ThisClass, TabGameplay));
+	Bind(TabCamera, GET_MEMBER_NAME_CHECKED(ThisClass, TabCamera));
+	Bind(TabScreen, GET_MEMBER_NAME_CHECKED(ThisClass, TabScreen));
+	Bind(TabAudio, GET_MEMBER_NAME_CHECKED(ThisClass, TabAudio));
+	Bind(TabMisc, GET_MEMBER_NAME_CHECKED(ThisClass, TabMisc));
+	Bind(TabControls, GET_MEMBER_NAME_CHECKED(ThisClass, TabControls));
+	Bind(Language, GET_MEMBER_NAME_CHECKED(ThisClass, Language));
+	Bind(InvertLookX, GET_MEMBER_NAME_CHECKED(ThisClass, InvertLookX));
+	Bind(InvertLookY, GET_MEMBER_NAME_CHECKED(ThisClass, InvertLookY));
+	Bind(LookSpeedX, GET_MEMBER_NAME_CHECKED(ThisClass, LookSpeedX));
+	Bind(LookSpeedY, GET_MEMBER_NAME_CHECKED(ThisClass, LookSpeedY));
+	Bind(CameraDefaultDistance, GET_MEMBER_NAME_CHECKED(ThisClass, CameraDefaultDistance));
+	Bind(CameraCombatDistance, GET_MEMBER_NAME_CHECKED(ThisClass, CameraCombatDistance));
+	Bind(CameraZoomSpeed, GET_MEMBER_NAME_CHECKED(ThisClass, CameraZoomSpeed));
+	Bind(Brightness, GET_MEMBER_NAME_CHECKED(ThisClass, Brightness));
+	Bind(GraphicsMode, GET_MEMBER_NAME_CHECKED(ThisClass, GraphicsMode));
+	Bind(WindowMode, GET_MEMBER_NAME_CHECKED(ThisClass, WindowMode));
+	Bind(Resolution, GET_MEMBER_NAME_CHECKED(ThisClass, Resolution));
+	Bind(Monitor, GET_MEMBER_NAME_CHECKED(ThisClass, Monitor));
+	Bind(VSync, GET_MEMBER_NAME_CHECKED(ThisClass, VSync));
+	Bind(MasterVolume, GET_MEMBER_NAME_CHECKED(ThisClass, MasterVolume));
+	Bind(MusicVolume, GET_MEMBER_NAME_CHECKED(ThisClass, MusicVolume));
+	Bind(EffectsVolume, GET_MEMBER_NAME_CHECKED(ThisClass, EffectsVolume));
+	Bind(DialogueVolume, GET_MEMBER_NAME_CHECKED(ThisClass, DialogueVolume));
+	Bind(AudioOutput, GET_MEMBER_NAME_CHECKED(ThisClass, AudioOutput));
+	Bind(MouseSensitivity, GET_MEMBER_NAME_CHECKED(ThisClass, MouseSensitivity));
+	Bind(GamepadSensitivity, GET_MEMBER_NAME_CHECKED(ThisClass, GamepadSensitivity));
+	Bind(GamepadDeadZone, GET_MEMBER_NAME_CHECKED(ThisClass, GamepadDeadZone));
+	Bind(VibrationEnabled, GET_MEMBER_NAME_CHECKED(ThisClass, VibrationEnabled));
+	Bind(VibrationIntensity, GET_MEMBER_NAME_CHECKED(ThisClass, VibrationIntensity));
+	Bind(KeyBindingsList, GET_MEMBER_NAME_CHECKED(ThisClass, KeyBindingsList));
+	Bind(KeyBindingsHeader, GET_MEMBER_NAME_CHECKED(ThisClass, KeyBindingsHeader));
+	Bind(ControlsDeviceTitle, GET_MEMBER_NAME_CHECKED(ThisClass, ControlsDeviceTitle));
+	Bind(ControllerDiagram, GET_MEMBER_NAME_CHECKED(ThisClass, ControllerDiagram));
+	Bind(PlaceholderText, GET_MEMBER_NAME_CHECKED(ThisClass, PlaceholderText));
+	Bind(WindowModeBounds, GET_MEMBER_NAME_CHECKED(ThisClass, WindowModeBounds));
+	Bind(ResolutionBounds, GET_MEMBER_NAME_CHECKED(ThisClass, ResolutionBounds));
+	Bind(MonitorBounds, GET_MEMBER_NAME_CHECKED(ThisClass, MonitorBounds));
+	Bind(VSyncBounds, GET_MEMBER_NAME_CHECKED(ThisClass, VSyncBounds));
+	// --- 행 위젯으로 바뀐 화면 페이지에는 별도 Bounds가 없으므로 각 컨트롤의 행을 표시 단위로 쓴다.
+	if (!WindowModeBounds) { WindowModeBounds = Cast<UTerSettingsOptionRow>(FindOptionWidget(GET_MEMBER_NAME_CHECKED(ThisClass, WindowMode))); }
+	if (!ResolutionBounds) { ResolutionBounds = Cast<UTerSettingsOptionRow>(FindOptionWidget(GET_MEMBER_NAME_CHECKED(ThisClass, Resolution))); }
+	if (!MonitorBounds) { MonitorBounds = Cast<UTerSettingsOptionRow>(FindOptionWidget(GET_MEMBER_NAME_CHECKED(ThisClass, Monitor))); }
+	if (!VSyncBounds) { VSyncBounds = Cast<UTerSettingsOptionRow>(FindOptionWidget(GET_MEMBER_NAME_CHECKED(ThisClass, VSync))); }
+
+	return TabLanguage && TabGameplay && TabCamera && TabScreen && TabAudio
+		&& TabMisc && TabControls && Language && InvertLookX && InvertLookY
+		&& LookSpeedX && LookSpeedY && CameraDefaultDistance && CameraCombatDistance && CameraZoomSpeed
+		&& Brightness && GraphicsMode && WindowMode && Resolution && Monitor
+		&& VSync && WindowModeBounds && ResolutionBounds && MonitorBounds && VSyncBounds
+		&& MusicVolume && EffectsVolume && DialogueVolume && AudioOutput && MouseSensitivity
+		&& GamepadSensitivity && GamepadDeadZone && VibrationEnabled && VibrationIntensity && KeyBindingsList
+		&& KeyBindingsHeader && ControlsDeviceTitle && ControllerDiagram && PlaceholderText;
+}
+
+UTerSettingsOptionRow* UTerSettingsWidget::FindOptionRow(const UWidget* Control) const
+{
+	return Control ? Control->GetTypedOuter<UTerSettingsOptionRow>() : nullptr;
+}
+
+FName UTerSettingsWidget::GetOptionName(const UWidget* Control) const
+{
+	if (const UTerSettingsOptionRow* Row = FindOptionRow(Control))
+	{
+		return Row->GetFName();
+	}
+	return Control ? Control->GetFName() : NAME_None;
+}
+
+FText UTerSettingsWidget::GetOptionLabel(const UWidget* Control) const
+{
+	if (const UTerSettingsOptionRow* Row = FindOptionRow(Control))
+	{
+		return Row->LabelText;
+	}
+	if (Control)
+	{
+		const FName LabelName = FName(*(Control->GetName() + TEXT("Label")));
+		if (const UTextBlock* Label = Cast<UTextBlock>(GetWidgetFromName(LabelName)))
+		{
+			return Label->GetText();
+		}
+	}
+	return FText();
 }
 
 void UTerSettingsWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	Tabs = {TabLanguage, TabGameplay, TabCamera, TabScreen, TabAudio, TabMisc, TabControls};
-	TabLanguage->OnClicked.AddUniqueDynamic(this, &ThisClass::OnLanguageTab); TabGameplay->OnClicked.AddUniqueDynamic(this, &ThisClass::OnGameplayTab);
-	TabCamera->OnClicked.AddUniqueDynamic(this, &ThisClass::OnCameraTab); TabScreen->OnClicked.AddUniqueDynamic(this, &ThisClass::OnScreenTab);
-	TabAudio->OnClicked.AddUniqueDynamic(this, &ThisClass::OnAudioTab); TabMisc->OnClicked.AddUniqueDynamic(this, &ThisClass::OnMiscTab);
-	TabControls->OnClicked.AddUniqueDynamic(this, &ThisClass::OnControlsTab);
-	BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnBackClicked);
-	ResetAllButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnResetAllClicked);
-	ResetButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnResetCategoryClicked);
+	bOptionWidgetsBound = BindOptionWidgets();
+	if (!ensureMsgf(bOptionWidgetsBound, TEXT("Options widget has missing controls."))) { return; }
+	CategoryTabWidgets = {TabLanguage, TabGameplay, TabCamera, TabScreen, TabAudio, TabMisc, TabControls};
+	Tabs.Reset(CategoryTabWidgets.Num());
+	for (UTerMenuTabWidget* CategoryTab : CategoryTabWidgets)
+	{
+		// --- 카테고리 탭은 포커스가 곧 페이지 선택이므로 호버만으로 포커스를 옮기지 않는다.
+		CategoryTab->SetFocusOnHover(false);
+		Tabs.Add(CategoryTab->GetButton());
+	}
+	TabLanguage->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnLanguageTab); TabGameplay->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnGameplayTab);
+	TabCamera->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnCameraTab); TabScreen->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnScreenTab);
+	TabAudio->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnAudioTab); TabMisc->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnMiscTab);
+	TabControls->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnControlsTab);
 	ConfirmButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ConfirmDisplay);
 	RevertButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RevertDisplay);
 	UTerUISkinStyle* ActionStyle = UTerUIStyleSettings::Get().ActionStyle.Get();
-	for (UButton* ActionButton : {ResetAllButton.Get(), ResetButton.Get(), BackButton.Get(), ConfirmButton.Get(), RevertButton.Get()})
+	for (UButton* ActionButton : {ConfirmButton.Get(), RevertButton.Get()})
 	{
 		// Footer and display-confirmation actions use the shared action skin (placed in the WBP; wrapped here if missing).
 		UTerUIButtonSkin::Wrap(ActionButton, ActionStyle);
@@ -288,13 +500,11 @@ void UTerSettingsWidget::NativeConstruct()
 	{
 		Choice->OnSelectionChanged.RemoveAll(this); Choice->OnSelectionChanged.AddUObject(this, &ThisClass::HandleChoiceChanged);
 		Choice->OnPopupRequested.RemoveAll(this); Choice->OnPopupRequested.AddUObject(this, &ThisClass::OpenChoicePopup);
-		// The row skin around the choice draws its highlight and inverts the value text.
-		TerUIPalette::ClearButtonStyle(Choice);
+		// --- 콤보 박스 외형은 WBP_OptionsChoiceRow의 버튼 스타일을 그대로 쓴다.
 	}
 	for (auto* Toggle : {VSync.Get(), InvertLookX.Get(), InvertLookY.Get(), VibrationEnabled.Get()})
 	{
 		Toggle->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::OnToggle);
-		TerUIPalette::StyleCheckBox(Toggle);
 	}
 	ConfigureSliders();
 	for (UTerStepSlider* Slider : GetSliders())
@@ -310,6 +520,14 @@ void UTerSettingsWidget::NativeConstruct()
 	ResetHint->SetHint(ETerUIKeyHint::Reset); ResetHint->SetLabel(LOCTEXT("ResetCategoryHint", "카테고리 초기화"));
 	ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("ConfirmHint", "결정"));
 	BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("BackHint", "뒤로"));
+	ResetAllHint->OnClicked.AddUniqueDynamic(this, &ThisClass::OnResetAllClicked);
+	ResetHint->OnClicked.AddUniqueDynamic(this, &ThisClass::OnResetCategoryClicked);
+	ConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::OnBackClicked);
+	if (RebindCancelHint)
+	{
+		RebindCancelHint->OnClicked.AddUniqueDynamic(this, &ThisClass::CancelRebind);
+	}
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
 		if (UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer))
@@ -420,6 +638,7 @@ void UTerSettingsWidget::LoadValues()
 	LoadMonitorOptions();
 	VSync->SetIsChecked(Settings->IsVSyncEnabled());
 	Brightness->SetValue(Settings->Brightness);
+	if (MasterVolume) { MasterVolume->SetValue(Settings->MasterVolume); }
 	MusicVolume->SetValue(Settings->MusicVolume); EffectsVolume->SetValue(Settings->EffectsVolume); DialogueVolume->SetValue(Settings->DialogueVolume);
 	RequestAudioOutputDevices();
 	LookSpeedX->SetValue(Settings->LookSpeedX); LookSpeedY->SetValue(Settings->LookSpeedY);
@@ -442,19 +661,21 @@ void UTerSettingsWidget::LoadValues()
 void UTerSettingsWidget::SelectTab(FName Tab)
 {
 	const int32 Index = GetTabNames().IndexOfByKey(Tab); if (Index == INDEX_NONE) { return; }
+	if (Tab != CurrentTab) { SelectOptionRow(nullptr); }
 	if (Tab != CurrentTab && !bAwaitingConfirmation) { StatusText->SetText(FText()); }
 	CurrentTab = Tab;
 	UWidget* Page = Tab == TEXT("Language") ? LanguagePage.Get() : Tab == TEXT("Camera") ? CameraPage.Get() : Tab == TEXT("Screen") ? ScreenPage.Get()
 		: Tab == TEXT("Audio") ? AudioPage.Get() : Tab == TEXT("Controls") ? ControlsPage.Get() : PlaceholderPage.Get();
 	SettingsPages->SetActiveWidget(Page);
-	if (const UTerUIButtonSkin* TabSkin = Tabs.IsValidIndex(Index) ? UTerUIButtonSkin::FindIn(Tabs[Index]) : nullptr) { PageTitle->SetText(TabSkin->GetLabelText()); }
+	if (CategoryTabWidgets.IsValidIndex(Index))
+	{
+		PageTitle->SetText(CategoryTabWidgets[Index]->Label);
+	}
 	PlaceholderText->SetText(LOCTEXT("Placeholder", "아직 없음"));
 	if (Tab != TEXT("Screen")) { ShowBrightnessPanel(false); }
 	SettingsScroll->ScrollToStart();
 	LastFocusedItem.Reset();
 	if (Tab == TEXT("Controls")) { SyncKeyBindingRows(); }
-	// The page's rows boot in one after another (phase 3 of the panel intro).
-	if (OptionsFrame) { OptionsFrame->PlayBoot(Page); }
 	RefreshNavigation();
 	StyleCategories();
 	if (FocusColumn == EFocusColumn::Categories) { ShowCategoryDescription(); }
@@ -462,17 +683,15 @@ void UTerSettingsWidget::SelectTab(FName Tab)
 
 UButton* UTerSettingsWidget::GetTabButton(const FName Tab) const
 {
-	const UButton* const Buttons[] = {TabLanguage, TabGameplay, TabCamera, TabScreen, TabAudio, TabMisc, TabControls};
 	const int32 Index = GetTabNames().IndexOfByKey(Tab);
-	return Index != INDEX_NONE ? const_cast<UButton*>(Buttons[Index]) : nullptr;
+	return Tabs.IsValidIndex(Index) ? Tabs[Index].Get() : nullptr;
 }
 
 void UTerSettingsWidget::StyleCategories()
 {
-	// Focus and hover are drawn by each tab's skin; only the open category is marked here.
-	for (int32 Index = 0; Index < Tabs.Num(); ++Index)
+	for (int32 Index = 0; Index < CategoryTabWidgets.Num(); ++Index)
 	{
-		if (UTerUIButtonSkin* Skin = UTerUIButtonSkin::FindIn(Tabs[Index])) { Skin->SetSelected(GetTabNames()[Index] == CurrentTab); }
+		CategoryTabWidgets[Index]->SetSelected(GetTabNames()[Index] == CurrentTab);
 	}
 }
 
@@ -492,6 +711,11 @@ void UTerSettingsWidget::UpdateSliderLabels()
 		{TEXT("DialogueVolume"), TEXT("DialogueValue")}};
 	for (UTerStepSlider* Slider : GetSliders())
 	{
+		if (UTerSettingsOptionRow* Row = FindOptionRow(Slider))
+		{
+			Row->SetValueText(FText::AsNumber(Slider->GetStep()));
+			continue;
+		}
 		const FName* Legacy = LegacyLabels.Find(Slider->GetFName());
 		const FName LabelName = Legacy ? *Legacy : FName(*(Slider->GetName() + TEXT("Value")));
 		if (UTextBlock* Label = Cast<UTextBlock>(WidgetTree->FindWidget(LabelName))) { Label->SetText(FText::AsNumber(Slider->GetStep())); }
@@ -854,11 +1078,16 @@ void UTerSettingsWidget::UpdateDevicePresentation()
 	if (UWidget* DiagramBounds = ControllerDiagram->GetParent()) { DiagramBounds->SetVisibility(GamepadOnly); }
 	KeyBindingsHeader->SetVisibility(KeyboardOnly);
 	KeyBindingsList->SetVisibility(KeyboardOnly);
-	if (UWidget* MouseBounds = WidgetTree->FindWidget(TEXT("MouseSensitivityBounds"))) { MouseBounds->SetVisibility(KeyboardOnly); }
-	for (const FName Name : {FName(TEXT("GamepadSensitivityBounds")), FName(TEXT("GamepadDeadZoneBounds")),
-		FName(TEXT("VibrationEnabledBounds")), FName(TEXT("VibrationIntensityBounds"))})
+	const auto SetOptionVisibility = [this](UWidget* Control, const ESlateVisibility RowVisibility)
 	{
-		if (UWidget* Bounds = WidgetTree->FindWidget(Name)) { Bounds->SetVisibility(GamepadOnly); }
+		UWidget* Bounds = FindOptionWidget(FName(*(GetOptionName(Control).ToString() + TEXT("Bounds"))));
+		if (Bounds) { Bounds->SetVisibility(RowVisibility); }
+	};
+	SetOptionVisibility(MouseSensitivity, KeyboardOnly);
+	for (UWidget* Control : {static_cast<UWidget*>(GamepadSensitivity.Get()), static_cast<UWidget*>(GamepadDeadZone.Get()),
+		static_cast<UWidget*>(VibrationEnabled.Get()), static_cast<UWidget*>(VibrationIntensity.Get())})
+	{
+		SetOptionVisibility(Control, GamepadOnly);
 	}
 	RefreshNavigation();
 }
@@ -887,8 +1116,7 @@ void UTerSettingsWidget::ShowItemDescription(UWidget* Item)
 		HandleDiagramSelected(ControllerDiagram->GetSelectedIndex());
 		return;
 	}
-	const UTextBlock* Label = Item ? Cast<UTextBlock>(WidgetTree->FindWidget(FName(*(Item->GetName() + TEXT("Label"))))) : nullptr;
-	ShowDescription(Label ? Label->GetText() : FText(), Item ? ItemDescription(Item->GetFName()) : FText());
+	ShowDescription(GetOptionLabel(Item), Item ? ItemDescription(GetOptionName(Item)) : FText());
 }
 
 void UTerSettingsWidget::UpdateBindingDescription(const FText& ActionLabel, const FName MappingName, const bool bLocked)
@@ -938,7 +1166,12 @@ TArray<UWidget*> UTerSettingsWidget::GetFocusWidgetsForTab(const FName Tab) cons
 	if (Tab == TEXT("Language")) { return {Language}; }
 	if (Tab == TEXT("Camera")) { return {InvertLookX, InvertLookY, LookSpeedX, LookSpeedY, CameraDefaultDistance, CameraCombatDistance, CameraZoomSpeed}; }
 	if (Tab == TEXT("Screen")) { return {Brightness, Resolution, WindowMode, Monitor, VSync, GraphicsMode}; }
-	if (Tab == TEXT("Audio")) { return {MusicVolume, EffectsVolume, DialogueVolume, AudioOutput}; }
+	if (Tab == TEXT("Audio"))
+	{
+		TArray<UWidget*> Items{MusicVolume, EffectsVolume, DialogueVolume, AudioOutput};
+		if (MasterVolume) { Items.Insert(MasterVolume, 0); }
+		return Items;
+	}
 	if (Tab == TEXT("Controls")) { return TArray<UWidget*>(ScrollFocusWidgets); }
 	return {};
 }
@@ -1078,8 +1311,7 @@ void UTerSettingsWidget::OpenChoicePopup(UTerSettingsChoiceButton* Owner)
 	PopupOwner = Owner;
 	ChoicePopupList->ClearChildren();
 	PopupOptions.Reset();
-	const UTextBlock* OwnerLabel = Cast<UTextBlock>(WidgetTree->FindWidget(FName(*(Owner->GetName() + TEXT("Label")))));
-	ChoicePopupTitle->SetText(OwnerLabel ? OwnerLabel->GetText() : FText());
+	ChoicePopupTitle->SetText(GetOptionLabel(Owner));
 	FSlateFontInfo OptionFont = PageTitle->GetFont(); OptionFont.Size = 20;
 	UTerUISkinStyle* OptionRowStyle = UTerUIStyleSettings::Get().OptionRowStyle.Get();
 	for (int32 Index = 0; Index < Owner->GetOptionCount(); ++Index)
@@ -1183,6 +1415,7 @@ void UTerSettingsWidget::ResetToDefaults(const bool bAllCategories)
 		if (Includes(TEXT("Audio")))
 		{
 			for (auto* Slider : {MusicVolume.Get(), EffectsVolume.Get(), DialogueVolume.Get()}) { Slider->SetValue(1.f); }
+			if (MasterVolume) { MasterVolume->SetValue(1.f); }
 			AudioOutput->SetSelectedIndex(0);
 		}
 		if (Includes(TEXT("Controls")))
@@ -1308,6 +1541,7 @@ void UTerSettingsWidget::ApplyChanges()
 	// Only sliders the player moved overwrite their setting, so unaligned saved values are not snapped to a step.
 	const auto Commit = [](const UTerStepSlider* Slider, float& Target) { if (Slider->ValueToStep(Target) != Slider->GetStep()) { Target = Slider->GetValue(); } };
 	Commit(Brightness, Settings->Brightness);
+	if (MasterVolume) { Commit(MasterVolume, Settings->MasterVolume); }
 	Commit(MusicVolume, Settings->MusicVolume); Commit(EffectsVolume, Settings->EffectsVolume); Commit(DialogueVolume, Settings->DialogueVolume);
 	Commit(LookSpeedX, Settings->LookSpeedX); Commit(LookSpeedY, Settings->LookSpeedY);
 	Commit(CameraDefaultDistance, Settings->CameraDefaultDistance); Commit(CameraCombatDistance, Settings->CameraCombatDistance);
@@ -1364,7 +1598,7 @@ void UTerSettingsWidget::ShowConfirmation(bool bVisible)
 	if (auto* Bounds = ConfirmButton->GetParent()) { Bounds->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed); }
 	if (auto* Bounds = RevertButton->GetParent()) { Bounds->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed); }
 	SettingsPages->SetIsEnabled(!bVisible);
-	for (UButton* Button : {ResetAllButton.Get(), ResetButton.Get()}) { Button->SetIsEnabled(!bVisible); }
+	for (UTerKeyHintWidget* Hint : {ResetAllHint.Get(), ResetHint.Get()}) { Hint->SetIsEnabled(!bVisible); }
 	for (UButton* Tab : Tabs) { Tab->SetIsEnabled(!bVisible); }
 }
 void UTerSettingsWidget::TickConfirmation()
@@ -1372,6 +1606,44 @@ void UTerSettingsWidget::TickConfirmation()
 	if (--SecondsRemaining <= 0) { RevertDisplay(); return; }
 	StatusText->SetText(FText::Format(LOCTEXT("DisplayCountdown", "화면 변경을 유지할까요? {0}초 후 되돌립니다."), SecondsRemaining));
 }
+// --- 하단 결정 버튼은 화면 확인 또는 현재 포커스 항목의 선택을 실행한다.
+void UTerSettingsWidget::HandleKeyHintConfirm()
+{
+	if (!IsActivated() || bAwaitingRebind || ResetDialog)
+	{
+		return;
+	}
+	if (bAwaitingConfirmation)
+	{
+		ConfirmDisplay();
+		return;
+	}
+	if (!IsChoicePopupOpen() && FocusColumn == EFocusColumn::Categories)
+	{
+		FocusItems();
+		return;
+	}
+	UWidget* Target = IsChoicePopupOpen() ? FocusedWidget.Get() : NativeGetDesiredFocusTarget();
+	if (!Target || !Target->GetIsEnabled())
+	{
+		return;
+	}
+	if (UTerSettingsOptionRow* Row = FindOptionRow(Target))
+	{
+		SelectOptionRow(Row);
+	}
+	if (UButton* Button = Cast<UButton>(Target))
+	{
+		Button->OnClicked.Broadcast();
+	}
+	else if (UCheckBox* Toggle = Cast<UCheckBox>(Target))
+	{
+		const bool bChecked = !Toggle->IsChecked();
+		Toggle->SetIsChecked(bChecked);
+		Toggle->OnCheckStateChanged.Broadcast(bChecked);
+	}
+}
+
 void UTerSettingsWidget::ConfirmDisplay()
 {
 	if (!bAwaitingConfirmation) { return; }
@@ -1403,6 +1675,20 @@ void UTerSettingsWidget::CloseSettings()
 }
 void UTerSettingsWidget::NativeDestruct()
 {
+	if (!bOptionWidgetsBound)
+	{
+		Super::NativeDestruct();
+		return;
+	}
+	SelectOptionRow(nullptr);
+	ResetAllHint->OnClicked.RemoveDynamic(this, &ThisClass::OnResetAllClicked);
+	ResetHint->OnClicked.RemoveDynamic(this, &ThisClass::OnResetCategoryClicked);
+	BackHint->OnClicked.RemoveDynamic(this, &ThisClass::OnBackClicked);
+	ConfirmHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	if (RebindCancelHint)
+	{
+		RebindCancelHint->OnClicked.RemoveDynamic(this, &ThisClass::CancelRebind);
+	}
 	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 	{
 		if (UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer))
@@ -1422,7 +1708,7 @@ void UTerSettingsWidget::NativeDestruct()
 void UTerSettingsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	TrackFocus();
+	if (bOptionWidgetsBound) { TrackFocus(); }
 }
 UWidget* UTerSettingsWidget::NativeGetDesiredFocusTarget() const
 {
@@ -1587,23 +1873,23 @@ UTerMainMenuWidget::UTerMainMenuWidget(const FObjectInitializer& ObjectInitializ
 void UTerMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	StartButton->OnClicked.AddUniqueDynamic(this, &ThisClass::StartGame); SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
-	ExitButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ExitGame);
+	StartButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::StartGame); SettingsButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
+	ExitButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::ExitGame);
 	// Focus wraps between the first and last menu entry, like the options categories.
-	StartButton->SetNavigationRuleExplicit(EUINavigation::Up, ExitButton);
-	ExitButton->SetNavigationRuleExplicit(EUINavigation::Down, StartButton);
+	StartButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ExitButton->GetButton());
+	ExitButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, StartButton->GetButton());
 }
 UWidget* UTerMainMenuWidget::NativeGetDesiredFocusTarget() const
 {
 	// Keep the focused entry when CommonUI refocuses on an input method change (see UTerPauseMenuWidget).
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		for (UButton* Button : {StartButton.Get(), SettingsButton.Get(), ExitButton.Get()})
+		for (UButton* Button : {StartButton->GetButton(), SettingsButton->GetButton(), ExitButton->GetButton()})
 		{
 			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
 		}
 	}
-	return StartButton;
+	return StartButton->GetButton();
 }
 void UTerMainMenuWidget::OpenSettings()
 {

@@ -9,7 +9,7 @@ struct FStreamableHandle;
 
 /** Loads and retains spawner classes through the existing Experience activation barrier. */
 UCLASS(DisplayName="Preload Enemy Classes", EditInlineNew)
-class TERGAME_API UTerGameFeatureAction_PreloadEnemyClasses final : public UTerExperienceActionAsync
+class TERGAME_API UTerGameFeatureAction_PreloadEnemyClasses : public UTerExperienceActionAsync
 {
 	GENERATED_BODY()
 
@@ -24,6 +24,9 @@ public:
 #if WITH_EDITORONLY_DATA
 	virtual void AddAdditionalAssetBundleData(FAssetBundleData& AssetBundleData) override;
 #endif
+
+protected:
+	const TArray<TSoftClassPtr<APawn>>& GetEnemyClasses() const { return EnemyClasses; }
 
 private:
 	UPROPERTY(EditAnywhere, Category="Enemy Preload")

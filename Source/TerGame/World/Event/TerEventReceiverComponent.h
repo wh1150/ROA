@@ -7,6 +7,7 @@
 
 class UTerEventHostComponent;
 class ATerEnemySpawner;
+class UTerEventEquipItemOperation;
 struct FTerWorldResetMessage;
 enum class ETerDialogueActionStatus : uint8;
 
@@ -29,6 +30,7 @@ public:
 private:
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	void HandleSetActive(FTerDialogueActionRequest Request);
+	void HandleEquipItem(FTerDialogueActionRequest Request);
 	void HandleSpawnerAction(FTerDialogueActionRequest Request);
 	void HandleStartBossCombat(FTerDialogueActionRequest Request, const TArray<ATerEnemySpawner*>& Spawners);
 	void HandleSpawnStateChanged(ATerEnemySpawner* Spawner, FGuid RequestId);
@@ -36,6 +38,7 @@ private:
 	void ClearSpawnerRequest(FGuid RequestId);
 	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 	void ClearAllRequests();
+	void ClearEquipItemRequest(FGuid RequestId);
 	void FinishRequest(const FTerDialogueActionRequest& Request, ETerDialogueActionStatus Status, FText Error);
 
 	struct FSpawnerObservation
@@ -52,6 +55,9 @@ private:
 
 	TMap<FGuid, FSpawnerWait> SpawnerWaits;
 
+	UPROPERTY(Transient)
+	TMap<FGuid, TObjectPtr<UTerEventEquipItemOperation>> EquipItemOperations;
+
 	/** Event host component on the same actor; the owning actor is the registered TargetActor. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTerEventHostComponent> Host;
@@ -61,6 +67,7 @@ private:
 	TMap<FGuid, FTerDialogueActionRequest> ActiveRequests;
 
 	FGameplayMessageListenerHandle SetActiveListener;
+	FGameplayMessageListenerHandle EquipItemListener;
 	FGameplayMessageListenerHandle SpawnListener;
 	FGameplayMessageListenerHandle WaitDefeatedListener;
 	FGameplayMessageListenerHandle StartBossCombatListener;

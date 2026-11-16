@@ -122,6 +122,10 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerItemDefinition> AdditionalDefaultWeaponItemDefinition;
 
+	/** Grant both starting weapons even when automatic equip is disabled. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment", meta=(AllowPrivateAccess="true"))
+	bool bAutoEquipDefaultWeapons = true;
+
 	/** Optional test potion, granted to Inventory and assigned to QuickBar slot 1 (index 0) at BeginPlay. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Inventory")
 	TObjectPtr<UTerItemDefinition> DefaultRechargeableItemDefinition;
