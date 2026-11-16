@@ -23,6 +23,21 @@ AStalkerBossCharacter::AStalkerBossCharacter(const FObjectInitializer& ObjectIni
 	// pelvis/turrete는 로컬 Y가 위, 로컬 Z가 뒤쪽이다.
 	AddHurtbox(TEXT("Hurtbox_Body"), EAIHitRegion::Body, TEXT("pelvis"), FVector(110, 60, 140), FVector(0, 20, 0));
 	AddHurtbox(TEXT("Hurtbox_Turret"), EAIHitRegion::Head, TEXT("turrete"), FVector(60, 50, 110), FVector(0, 40, 0));
+	// 머리/집게팔(2026-11-16 추가 메시). 이 뼈들은 로컬 -Y로 뻗는다. 크기는 메시 정점 범위에서 쟀다.
+	// 오른쪽 뼈는 로컬 X가 왼쪽과 반대라 X 오프셋만 부호가 바뀐다.
+	AddHurtbox(TEXT("Hurtbox_Head"), EAIHitRegion::Head, TEXT("head"), FVector(50, 43, 36), FVector(0, -32, 16));
+	for (const TCHAR* Suffix : { TEXT("l"), TEXT("r") })
+	{
+		const bool bLeft = Suffix[0] == TEXT('l');
+		const EAIHitRegion Region = bLeft ? EAIHitRegion::LeftArm : EAIHitRegion::RightArm;
+		const float Side = bLeft ? 1.0f : -1.0f;
+		AddHurtbox(*FString::Printf(TEXT("Hurtbox_ClawArm_%s"), Suffix), Region, *FString::Printf(TEXT("claw_upper_%s"), Suffix),
+			FVector(26, 73, 30), FVector(Side * -2, -73, 3));
+		AddHurtbox(*FString::Printf(TEXT("Hurtbox_ClawOuter_%s"), Suffix), Region, *FString::Printf(TEXT("claw_outer_%s"), Suffix),
+			FVector(28, 90, 16), FVector(Side * -2, -80, 3));
+		AddHurtbox(*FString::Printf(TEXT("Hurtbox_ClawInner_%s"), Suffix), Region, *FString::Printf(TEXT("claw_inner_%s"), Suffix),
+			FVector(25, 82, 11), FVector(Side * -1, -77, -4));
+	}
 	for (const TCHAR* Suffix : LegSuffixes)
 	{
 		const bool bLeft = Suffix[0] == TEXT('l');
