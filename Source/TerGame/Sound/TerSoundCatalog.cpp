@@ -34,6 +34,16 @@ EDataValidationResult UTerSoundCatalog::IsDataValid(FDataValidationContext& Cont
 			Result = EDataValidationResult::Invalid;
 		}
 	}
+	for (const auto& Pair : FoleyEventTags)
+	{
+		if (!Pair.Key.IsValid() || !Pair.Value.IsValid() || !Sounds.Contains(Pair.Value))
+		{
+			Context.AddError(FText::Format(NSLOCTEXT("TerSound", "InvalidFoleyBinding",
+				"Foley event '{0}' must map to a valid sound tag present in Sounds."),
+				FText::FromName(Pair.Key.GetTagName())));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
 	return Result;
 }
 #endif
