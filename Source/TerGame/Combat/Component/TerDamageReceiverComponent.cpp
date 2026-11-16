@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerCombatComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Data/TerHitEffectProfile.h"
 #include "VFX/Hit/TerHitVFXComponent.h"
@@ -75,6 +76,10 @@ bool UTerDamageReceiverComponent::ReceiveCombatHit(const FTerCombatHitRequest& R
 		return false;
 	}
 	if (const UTerCombatComponent* Combat = CombatComponent.Get(); Combat && Combat->IsDead())
+	{
+		return false;
+	}
+	if (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
 	{
 		return false;
 	}

@@ -153,6 +153,11 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 
 void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return;
+	}
+
 	if (!IsValid(Player) || !IsValid(AIController)) return;
 
 	TargetPlayer = Player;
