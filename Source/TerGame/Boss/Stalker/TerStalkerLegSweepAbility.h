@@ -6,12 +6,16 @@
 // 스토커 앞다리 쓸기. 선딜 추적 구간(Tracking.Begin ~ Commit) 동안 타겟이 StrikePoint(다리가 내려찍는 지점)에
 // 오도록 앞뒤좌우로 걷는다(몸 회전은 추적이 맡는다). 확정 뒤 판정 구간은 제자리.
 // 애니는 선딜 동안 받침 다리 5개를 절차적 걸음(AnimLeg 0)으로 두어 걸을 때 발이 미끄러지지 않는다.
+// 기본은 앞왼다리가 오른쪽 앞에 찍고 왼쪽으로 쓴다. 타겟이 오른쪽으로 갈 것 같으면(위치 + 속도 예측) 좌우 반전 몽타주
+// (앞오른다리, 왼쪽 앞에 찍고 오른쪽으로 쓴다)를 쓴다. 빙빙 도는 플레이어가 쓸기 반대쪽으로 빠지지 못하게 한다.
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API UStalkerLegSweepAbility : public UBossAttackAbility
 {
 	GENERATED_BODY()
 
 public:
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void UpdateWindupApproach(float DeltaSeconds) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
@@ -28,6 +32,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm"))
 	float AlignTolerance = 30.0f;
 
+	// 좌우 반전 몽타주(오른쪽으로 쓴다). 비어 있으면 늘 AttackMontage. StrikePoint의 Y도 반전해 쓴다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep")
+	TObjectPtr<UAnimMontage> MirrorMontage;
+
+	// 쓸 방향을 정할 때 타겟 속도로 내다보는 시간(초). 0이면 지금 위치만 본다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="s"))
+	float SidePredictTime = 1.0f;
+
+protected:
+	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const override;
+
 private:
 	bool bAligning = false;
+	bool bMirror = false;
 };

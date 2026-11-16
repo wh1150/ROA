@@ -1,9 +1,31 @@
 #include "Boss/Stalker/TerStalkerLegSweepAbility.h"
 
+#include "Animation/AnimMontage.h"
 #include "Boss/TerBossAIController.h"
 #include "Boss/TerBossBaseCharacter.h"
 #include "Boss/TerBossMovementSafety.h"
 #include "GameFramework/CharacterMovementComponent.h"
+
+void UStalkerLegSweepAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
+{
+	// 쓸기가 끝날 무렵 타겟이 몸 오른쪽에 있을 것 같으면 오른쪽으로 쓰는 반전판을 쓴다.
+	bMirror = false;
+	const AActor* Boss = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	const APawn* BossPawn = Cast<APawn>(Boss);
+	const ABossAIController* AI = BossPawn ? Cast<ABossAIController>(BossPawn->GetController()) : nullptr;
+	if (MirrorMontage && AI && IsValid(AI->TargetActor))
+	{
+		const FVector Predicted = AI->TargetActor->GetActorLocation() + AI->TargetActor->GetVelocity() * SidePredictTime;
+		bMirror = FVector::DotProduct(Predicted - Boss->GetActorLocation(), Boss->GetActorRightVector()) > 0.0;
+	}
+	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+}
+
+UAnimMontage* UStalkerLegSweepAbility::SelectAttackMontage(float TargetAngle) const
+{
+	return bMirror && MirrorMontage ? MirrorMontage.Get() : Super::SelectAttackMontage(TargetAngle);
+}
 
 void UStalkerLegSweepAbility::UpdateWindupApproach(float DeltaSeconds)
 {
@@ -21,7 +43,7 @@ void UStalkerLegSweepAbility::UpdateWindupApproach(float DeltaSeconds)
 	}
 	const FVector Location = Boss->GetActorLocation();
 	FVector Delta = AI->TargetActor->GetActorLocation()
-		- Boss->GetActorForwardVector() * StrikePoint.X - Boss->GetActorRightVector() * StrikePoint.Y - Location;
+		- Boss->GetActorForwardVector() * StrikePoint.X - Boss->GetActorRightVector() * (bMirror ? -StrikePoint.Y : StrikePoint.Y) - Location;
 	Delta.Z = 0.0f;
 	const float Distance = static_cast<float>(Delta.Size());
 	if (Distance <= AlignTolerance) { return; }
