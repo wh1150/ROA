@@ -11,6 +11,11 @@ EDataValidationResult UTerSpawnAppearanceDefinition::IsDataValid(FDataValidation
 		Context.AddError(NSLOCTEXT("TerSpawnAppearance", "InvalidMaxDuration", "MaxDuration must be greater than zero."));
 		return EDataValidationResult::Invalid;
 	}
+	if (!FMath::IsFinite(RevealDuration) || RevealDuration < 0.0f)
+	{
+		Context.AddError(NSLOCTEXT("TerSpawnAppearance", "InvalidRevealDuration", "RevealDuration must be finite and at least zero."));
+		return EDataValidationResult::Invalid;
+	}
 	return CombineDataValidationResults(Result, EDataValidationResult::Valid);
 }
 #endif

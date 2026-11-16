@@ -18,6 +18,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="0.01", Units="s"))
 	float MaxDuration = 10.0f;
 
+	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="0", Units="s"))
+	float RevealDuration = 0.0f;
+
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
