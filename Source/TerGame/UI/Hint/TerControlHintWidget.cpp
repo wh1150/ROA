@@ -80,25 +80,23 @@ void UTerControlHintWidget::HandleHintMessage(FGameplayTag Channel, const FTerCo
 		return;
 	}
 
-	const float Duration = ResolveDuration(*Row, Message.Duration);
 	if (bShowing && Message.HintId == ShownHintId)
 	{
 		// The same hint again only restarts its time.
-		Remaining = Duration;
+		Remaining = FMath::Max(Row->Duration, 0.0f);
 		bHasPending = false;
 		return;
 	}
 
 	if (Phase == EPhase::Hidden)
 	{
-		ShowNow(Message.HintId, *Row, Duration);
+		ShowNow(Message.HintId, *Row);
 	}
 	else
 	{
 		// Fade the current hint out first (from its current opacity); the latest request wins.
 		bHasPending = true;
 		PendingHintId = Message.HintId;
-		PendingDuration = Duration;
 		Phase = EPhase::FadingOut;
 	}
 	AdvanceHint(0.0f);
@@ -114,20 +112,11 @@ const FTerControlHintRow* UTerControlHintWidget::FindRow(const FName HintId) con
 	return ContentTable->FindRow<FTerControlHintRow>(HintId, TEXT("TerControlHint"), false);
 }
 
-float UTerControlHintWidget::ResolveDuration(const FTerControlHintRow& Row, const float MessageDuration) const
-{
-	if (FMath::IsFinite(MessageDuration) && MessageDuration > 0.0f)
-	{
-		return MessageDuration;
-	}
-	return FMath::Max(Row.Duration, 0.0f);
-}
-
-void UTerControlHintWidget::ShowNow(const FName HintId, const FTerControlHintRow& Row, const float Duration)
+void UTerControlHintWidget::ShowNow(const FName HintId, const FTerControlHintRow& Row)
 {
 	bHasPending = false;
 	ShownHintId = HintId;
-	Remaining = Duration;
+	Remaining = FMath::Max(Row.Duration, 0.0f);
 	Phase = EPhase::FadingIn;
 	Opacity = 0.0f;
 	if (HintText)
@@ -146,7 +135,6 @@ void UTerControlHintWidget::ResetToHidden()
 	ShownHintId = NAME_None;
 	bHasPending = false;
 	PendingHintId = NAME_None;
-	PendingDuration = 0.0f;
 	if (HintText)
 	{
 		// Also releases the inline key widgets of the old text.
@@ -185,7 +173,7 @@ void UTerControlHintWidget::AdvanceHint(const float DeltaSeconds)
 			const FTerControlHintRow* Row = bHasPending ? FindRow(PendingHintId) : nullptr;
 			if (Row)
 			{
-				ShowNow(PendingHintId, *Row, PendingDuration);
+				ShowNow(PendingHintId, *Row);
 			}
 			else
 			{

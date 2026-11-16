@@ -159,10 +159,9 @@ void UTerEventUIReceiverComponent::HandleShowHint(const FTerDialogueActionReques
 {
 	const FTerEventShowHintPayload* Payload = Request.Payload.GetPtr<FTerEventShowHintPayload>();
 	APlayerController* Player = Host->GetSessionPlayerController(Request.SessionId);
-	if (Request.PayloadVersion != 1 || !Payload || !FMath::IsFinite(Payload->Duration)
-		|| !IsValid(Player) || !Player->IsLocalController())
+	if (Request.PayloadVersion != 1 || !Payload || !IsValid(Player) || !Player->IsLocalController())
 	{
-		Finish(Request, false, FText::FromString(TEXT("ShowHint requires version 1, a finite Duration and a local player.")));
+		Finish(Request, false, FText::FromString(TEXT("ShowHint requires version 1 and a local player.")));
 		return;
 	}
 
@@ -170,7 +169,6 @@ void UTerEventUIReceiverComponent::HandleShowHint(const FTerDialogueActionReques
 	FTerControlHintMessage Message;
 	Message.PlayerController = Player;
 	Message.HintId = Payload->HintId;
-	Message.Duration = Payload->Duration;
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_ControlHint, Message);
 	Finish(Request, true);
 }

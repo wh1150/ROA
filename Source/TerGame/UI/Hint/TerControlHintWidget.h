@@ -70,8 +70,7 @@ private:
 
 	void HandleHintMessage(FGameplayTag Channel, const FTerControlHintMessage& Message);
 	const FTerControlHintRow* FindRow(FName HintId) const;
-	float ResolveDuration(const FTerControlHintRow& Row, float MessageDuration) const;
-	void ShowNow(FName HintId, const FTerControlHintRow& Row, float Duration);
+	void ShowNow(FName HintId, const FTerControlHintRow& Row);
 	void ResetToHidden();
 	void AdvanceHint(float DeltaSeconds);
 	void ApplyOpacity();
@@ -84,5 +83,4 @@ private:
 
 	bool bHasPending = false;
 	FName PendingHintId;
-	float PendingDuration = 0.0f;
 };

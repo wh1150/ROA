@@ -17,11 +17,7 @@ struct TERGAME_API FTerControlHintMessage
 	UPROPERTY(BlueprintReadWrite, Category="Ter|ControlHint")
 	TObjectPtr<APlayerController> PlayerController = nullptr;
 
-	/** RowName in the hint widget's content table. None hides the current hint. */
+	/** RowName in the hint widget's content table; the row sets the text and how long it stays. None hides the current hint. */
 	UPROPERTY(BlueprintReadWrite, Category="Ter|ControlHint")
 	FName HintId;
-
-	/** Seconds to keep the hint shown. 0 or less uses the row's Duration. */
-	UPROPERTY(BlueprintReadWrite, Category="Ter|ControlHint")
-	float Duration = 0.0f;
 };

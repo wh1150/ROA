@@ -18,11 +18,7 @@ struct TERGAME_API FTerEventShowHintPayload
 {
 	GENERATED_BODY()
 
-	/** RowName in the control hint content table. None hides the current hint. */
+	/** RowName in the control hint content table (the row also sets how long it stays). None hides the current hint. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hint Action")
 	FName HintId;
-
-	/** Seconds to keep the hint shown. 0 or less uses the row's Duration. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hint Action", meta=(ClampMin="0.0", Units="s"))
-	float Duration = 0.0f;
 };
