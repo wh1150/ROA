@@ -34,6 +34,10 @@ void UTerPauseMenuWidget::NativeConstruct()
 	}
 	InventoryButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenInventory);
 	SystemButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSystemMenu);
+	if (SkillButton && SkillButton->GetButton())
+	{
+		SkillButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSkillScreen);
+	}
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
 	if (ConfirmHint) { ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
 }
@@ -84,7 +88,7 @@ UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
 	// button being pressed, which cancelled mouse clicks and made gamepad A press Inventory.
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		for (UButton* Button : {InventoryButton->GetButton(), SystemButton->GetButton()})
+		for (UButton* Button : {InventoryButton->GetButton(), SystemButton->GetButton(), SkillButton ? SkillButton->GetButton() : nullptr})
 		{
 			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
 		}
@@ -163,6 +167,26 @@ void UTerPauseMenuWidget::OpenInventory()
 	CloseMenu();
 	Manager->PushExtensionWidgetForPlayer(
 		GetOwningLocalPlayer(), UITags::UI_Layer_Menu, InventoryExtensionTag);
+}
+
+void UTerPauseMenuWidget::OpenSkillScreen()
+{
+	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
+	{
+		return;
+	}
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
+		: nullptr;
+	if (!SkillScreenClass || !Manager || !Manager->IsPolicyInitialized())
+	{
+		StatusText->SetText(LOCTEXT("NoSkillScreen", "스킬 화면을 열 수 없습니다."));
+		return;
+	}
+
+	// --- 인벤토리와 같은 순서: 메뉴를 닫아 Menu 레이어를 정리한 뒤 스킬 화면을 연다.
+	CloseMenu();
+	Manager->PushWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, SkillScreenClass);
 }
 
 void UTerPauseMenuWidget::OpenSystemMenu()
