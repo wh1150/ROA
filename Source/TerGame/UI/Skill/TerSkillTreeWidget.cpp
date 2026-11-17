@@ -1,5 +1,7 @@
 #include "UI/Skill/TerSkillTreeWidget.h"
 
+#include "Sound/TerSoundSubsystem.h"
+
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Blueprint/WidgetTree.h"
@@ -65,12 +67,17 @@ namespace TerSkillTreeWidgetPrivate
 UTerSkillTreeWidget::UTerSkillTreeWidget(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
 {
-    LearnedStyle.LineColor = FLinearColor(0.8f, 0.9f, 1.0f, 1.0f);
+    // --- 기본 색 체계: 배움 = 청록, 배울 수 있음 = 흰색, 잠김 = 회색. 카테고리 색은 배운 노드의 아이콘에만 쓴다.
+    LearnedStyle.OutlineColor = FLinearColor(0.25f, 0.85f, 1.0f, 1.0f);
+    LearnedStyle.FillColor = FLinearColor(0.02f, 0.09f, 0.11f, 0.9f);
+    LearnedStyle.LineColor = FLinearColor(0.25f, 0.85f, 1.0f, 1.0f);
     LearnedStyle.bTintIconWithCategory = true;
-    LearnedStyle.bOutlineUsesCategoryColor = true;
-    AvailableStyle.IconTint = FLinearColor(1.0f, 1.0f, 1.0f, 0.85f);
-    AvailableStyle.LineColor = FLinearColor(1.0f, 0.72f, 0.3f, 0.9f);
-    LockedStyle.CoverTint = FLinearColor(0.35f, 0.35f, 0.35f, 1.0f);
+    AvailableStyle.OutlineColor = FLinearColor(0.9f, 0.9f, 0.9f, 1.0f);
+    AvailableStyle.FillColor = FLinearColor(0.04f, 0.05f, 0.06f, 0.9f);
+    AvailableStyle.IconTint = FLinearColor(1.0f, 1.0f, 1.0f, 0.9f);
+    AvailableStyle.LineColor = FLinearColor(0.85f, 0.85f, 0.85f, 0.8f);
+    LockedStyle.OutlineColor = FLinearColor(0.35f, 0.35f, 0.35f, 1.0f);
+    LockedStyle.FillColor = FLinearColor(0.03f, 0.03f, 0.04f, 0.85f);
     LockedStyle.IconTint = FLinearColor(0.4f, 0.4f, 0.4f, 0.6f);
     LockedStyle.LineColor = FLinearColor(0.3f, 0.3f, 0.3f, 0.6f);
     // --- 스크롤로 밖에 나간 노드와 선을 잘라 낸다.
@@ -88,6 +95,52 @@ void UTerSkillTreeWidget::NativePreConstruct()
     }
     ApplyCanvasTransform();
     RebuildTree();
+}
+
+void TerSkillUI::PlaySound(const UObject* WorldContext, const FGameplayTag& SoundTag)
+{
+    if (SoundTag.IsValid())
+    {
+        if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(WorldContext))
+        {
+            Sound->PlayUI(SoundTag);
+        }
+    }
+}
+
+void UTerSkillTreeWidget::PlayNodeArrival(UTerSkillNodeWidget* Node, const ETerSkillNodeState NewState)
+{
+    if (!Node)
+    {
+        return;
+    }
+    Node->PlayStateArrivalAnimation(NewState);
+    uint64& LastFrame = NewState == ETerSkillNodeState::Learned ? LastLearnSoundFrame : LastUnlockSoundFrame;
+    if (LastFrame != GFrameCounter)
+    {
+        LastFrame = GFrameCounter;
+        TerSkillUI::PlaySound(this, NewState == ETerSkillNodeState::Learned ? NodeLearnSound : NodeUnlockSound);
+    }
+}
+
+void UTerSkillTreeWidget::ClearSlateCaches()
+{
+    PaintNodeWidgets.Reset();
+    PaintArrangedScratch.Reset();
+    PaintNodeGeometries.Reset();
+}
+
+void UTerSkillTreeWidget::NativeDestruct()
+{
+    ClearSlateCaches();
+    Super::NativeDestruct();
+}
+
+void UTerSkillTreeWidget::ReleaseSlateResources(bool bReleaseChildren)
+{
+    // --- 노드 Slate 위젯 참조를 끊어 이전 월드가 GC될 수 있게 한다.
+    ClearSlateCaches();
+    Super::ReleaseSlateResources(bReleaseChildren);
 }
 
 float UTerSkillTreeWidget::ClampZoom(const float Zoom) const
@@ -121,6 +174,10 @@ void UTerSkillTreeWidget::SetIdleZoom(float InZoom)
 
 void UTerSkillTreeWidget::SetViewMode(const ETerSkillTreeViewMode Mode, const bool bInstant)
 {
+    if (Mode != ViewMode && !bInstant && !IsDesignTime())
+    {
+        TerSkillUI::PlaySound(this, Mode == ETerSkillTreeViewMode::Focus ? FocusEnterSound : FocusExitSound);
+    }
     ViewMode = Mode;
     bOpenIntroPending = false;
     RequestViewUpdate(bInstant, TransitionDuration);
@@ -134,7 +191,7 @@ void UTerSkillTreeWidget::PlayOpenIntro()
     bOpenIntroPending = bIntro;
 }
 
-void UTerSkillTreeWidget::RequestViewUpdate(const bool bInstant, const float Duration)
+void UTerSkillTreeWidget::RequestViewUpdate(const bool bInstant, const float Duration, const bool bSpring)
 {
     if (IsDesignTime())
     {
@@ -143,6 +200,7 @@ void UTerSkillTreeWidget::RequestViewUpdate(const bool bInstant, const float Dur
     // --- 전환 도중 다시 요청하면 지금 보이는 위치에서 새 목표로 이어서 움직인다.
     bViewPending = true;
     bViewInstant = bInstant;
+    bViewSpring = bSpring && !bInstant;
     ActiveTransitionDuration = Duration;
     TransitionStartOffset = ScrollOffset;
     TransitionStartZoom = CurrentZoom;
@@ -364,10 +422,16 @@ void UTerSkillTreeWidget::SelectNode(UTerSkillNodeWidget* Node, bool bInstantScr
     if (SelectedNode)
     {
         SelectedNode->SetSelected(true);
+        // --- 사용자 이동으로 바뀐 선택만 소리를 낸다(화면 구성 시 첫 선택은 bInstantScroll로 들어온다).
+        if (!bInstantScroll && !IsDesignTime())
+        {
+            TerSkillUI::PlaySound(this, SelectSound);
+        }
         // --- Idle에서는 전체 보기를 유지하고 선택 표시만 옮긴다.
         if (ViewMode == ETerSkillTreeViewMode::Focus)
         {
-            RequestViewUpdate(bInstantScroll, SelectionMoveDuration);
+            // --- 노드 이동은 지금 속도를 이어받는 스프링으로 따라가 연속 이동해도 멈칫하지 않는다.
+            RequestViewUpdate(bInstantScroll, SelectionMoveDuration, true);
         }
     }
     OnSkillNodeSelected.Broadcast(SelectedNode);
@@ -441,6 +505,44 @@ bool UTerSkillTreeWidget::ComputeViewTarget(FVector2D& OutOffset, float& OutZoom
 void UTerSkillTreeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
     Super::NativeTick(MyGeometry, InDeltaTime);
+    if (!LineAnims.IsEmpty())
+    {
+        // --- 끝난 연출은 노드 상태를 바꾸고 이벤트를 보낸다. 뒤에서부터 지워 인덱스가 밀리지 않게 한다.
+        for (int32 Index = LineAnims.Num() - 1; Index >= 0; --Index)
+        {
+            FTerSkillLineAnim& Anim = LineAnims[Index];
+            Anim.Elapsed += InDeltaTime;
+            const float ArriveTime = Anim.Delay + Anim.Duration;
+            // --- 선이 화면상 Node Anim Trigger Ratio만큼 차오르면 도착 노드 애니메이션을 미리 재생한다.
+            if (!Anim.bNodeAnimPlayed && Entries.IsValidIndex(Anim.EntryIndex))
+            {
+                const float Progress = Anim.Duration > 0.0f
+                    ? FMath::Clamp((Anim.Elapsed - Anim.Delay) / Anim.Duration, 0.0f, 1.0f)
+                    : (Anim.Elapsed >= Anim.Delay ? 1.0f : 0.0f);
+                const float Shown = FMath::InterpEaseOut(0.0f, 1.0f, Progress, LearnLineEaseExponent);
+                if (Progress > 0.0f && Shown >= NodeAnimTriggerRatio)
+                {
+                    Anim.bNodeAnimPlayed = true;
+                    PlayNodeArrival(Entries[Anim.EntryIndex].Widget, Anim.ToState);
+                }
+            }
+            if (!Anim.bArrived && Anim.Elapsed >= ArriveTime)
+            {
+                ApplyLineArrival(Index);
+                // --- 도착 이벤트에서 연출 목록이 바뀌었을 수 있으므로 다시 확인한다.
+                if (!LineAnims.IsValidIndex(Index))
+                {
+                    continue;
+                }
+            }
+            // --- 도착 후 빛 퇴장 시간까지 남았다가 지운다.
+            if (LineAnims[Index].bArrived && LineAnims[Index].Elapsed >= ArriveTime + LineHeadFadeOutTime)
+            {
+                LineAnims.RemoveAt(Index);
+            }
+        }
+        Invalidate(EInvalidateWidgetReason::Paint);
+    }
     if (!bViewPending || !NodeCanvas)
     {
         return;
@@ -462,15 +564,42 @@ void UTerSkillTreeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
         TransitionStartOffset = Anchor - AnchorContent * TransitionStartZoom;
         TransitionElapsed = 0.0f;
     }
+    if (bViewSpring && InDeltaTime > 0.0f && SelectionMoveDuration > 0.0f)
+    {
+        // --- 임계 감쇠 스프링: 현재 속도를 유지한 채 새 목표로 휘어 들어간다.
+        // --- 스프링 시간 척도 = 이동 시간 / 2.5로 두면 Selection Move Duration 무렵 약 95% 도착해 표기값과 체감 시간이 맞는다.
+        const float SmoothingTime = FMath::Max(SelectionMoveDuration / 2.5f, 0.005f);
+        FMath::CriticallyDampedSmoothing(ScrollOffset, ScrollVelocity, TargetOffset, FVector2D::ZeroVector, InDeltaTime, SmoothingTime);
+        FMath::CriticallyDampedSmoothing(CurrentZoom, ZoomVelocity, TargetZoom, 0.0f, InDeltaTime, SmoothingTime);
+        if (ScrollOffset.Equals(TargetOffset, 0.5) && ScrollVelocity.SizeSquared() < 1.0
+            && FMath::IsNearlyEqual(CurrentZoom, TargetZoom, 0.001f) && FMath::Abs(ZoomVelocity) < 0.01f)
+        {
+            ScrollOffset = TargetOffset;
+            CurrentZoom = TargetZoom;
+            ScrollVelocity = FVector2D::ZeroVector;
+            ZoomVelocity = 0.0f;
+            bViewPending = false;
+        }
+        ApplyCanvasTransform();
+        return;
+    }
+    const FVector2D PreviousOffset = ScrollOffset;
+    const float PreviousZoom = CurrentZoom;
     TransitionElapsed += InDeltaTime;
     const float Alpha = (bViewInstant || ActiveTransitionDuration <= 0.0f)
         ? 1.0f : FMath::Clamp(TransitionElapsed / ActiveTransitionDuration, 0.0f, 1.0f);
     const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, TransitionEaseExponent);
     ScrollOffset = FMath::Lerp(TransitionStartOffset, TargetOffset, Eased);
     CurrentZoom = FMath::Lerp(TransitionStartZoom, TargetZoom, Eased);
+    // --- 시간 기반 전환 중의 속도를 기록해 두면 이어지는 노드 이동(스프링)이 끊기지 않는다.
+    const bool bTrackVelocity = !bViewInstant && InDeltaTime > 0.0f;
+    ScrollVelocity = bTrackVelocity ? (ScrollOffset - PreviousOffset) / InDeltaTime : FVector2D::ZeroVector;
+    ZoomVelocity = bTrackVelocity ? (CurrentZoom - PreviousZoom) / InDeltaTime : 0.0f;
     if (Alpha >= 1.0f)
     {
         bViewPending = false;
+        ScrollVelocity = FVector2D::ZeroVector;
+        ZoomVelocity = 0.0f;
     }
     ApplyCanvasTransform();
 }
@@ -506,8 +635,14 @@ void UTerSkillTreeWidget::PlaceNode(const TArray<UTerSkillNodeWidget*>& Nodes,
     }
 }
 
-void UTerSkillTreeWidget::RefreshSkillStates()
+void UTerSkillTreeWidget::RefreshSkillStates(const bool bAnimate)
 {
+    const bool bPlayAnimation = bAnimate && !IsDesignTime();
+    if (!bPlayAnimation)
+    {
+        // --- 즉시 갱신이면 진행 중인 연출은 버리고 최종 상태로 맞춘다.
+        LineAnims.Reset();
+    }
     FGameplayTagContainer OwnerTags;
     if (bReadOwnerSkillTags && !IsDesignTime())
     {
@@ -524,20 +659,80 @@ void UTerSkillTreeWidget::RefreshSkillStates()
     }
 
     // --- Entries는 부모가 먼저 오므로 한 번의 순회로 부모 상태를 참조할 수 있다.
-    for (FTerSkillTreeLayoutEntry& Entry : Entries)
+    // --- 연출 중에는 Entry.State가 화면에 보이는 이전 상태이므로 새 상태는 따로 계산한다.
+    TArray<ETerSkillNodeState, TInlineAllocator<32>> NewStates;
+    NewStates.SetNumUninitialized(Entries.Num());
+    for (int32 Index = 0; Index < Entries.Num(); ++Index)
     {
+        FTerSkillTreeLayoutEntry& Entry = Entries[Index];
         const FGameplayTag& Tag = Entry.Widget->SkillTag;
         // --- 게임 중에는 실제 습득 상태만 본다. 디자이너에는 스킬 컴포넌트가 없으므로 정의의 기본 습득 값으로 미리 보여 준다.
         const UTerSkillDefinition* Definition = Entry.Widget->GetSkillDefinition();
         const bool bPreviewDefault = IsDesignTime() && Definition && Definition->bLearnedByDefault;
         const bool bLearned = bPreviewDefault || LearnedSkillTags.HasTagExact(Tag) || OwnerTags.HasTagExact(Tag);
         const bool bParentLearned = !Entries.IsValidIndex(Entry.ParentIndex) ||
-            Entries[Entry.ParentIndex].State == ETerSkillNodeState::Learned;
-        Entry.State = bLearned ? ETerSkillNodeState::Learned
+            NewStates[Entry.ParentIndex] == ETerSkillNodeState::Learned;
+        const ETerSkillNodeState NewState = bLearned ? ETerSkillNodeState::Learned
             : bParentLearned ? ETerSkillNodeState::Available : ETerSkillNodeState::Locked;
-        Entry.Widget->ApplyState(Entry.State, GetStyle(Entry.State));
+        NewStates[Index] = NewState;
+
+        // --- 같은 노드에 이전 연출이 남아 있으면 새 결과로 대체한다.
+        LineAnims.RemoveAll([Index](const FTerSkillLineAnim& Anim) { return Anim.EntryIndex == Index; });
+        if (bPlayAnimation && NewState != Entry.State && Entries.IsValidIndex(Entry.ParentIndex))
+        {
+            // --- 배운 노드: 부모에서 선이 차오른다. 열린 자식: 부모의 차오름이 끝난 뒤 뻗어 나간다.
+            FTerSkillLineAnim& Anim = LineAnims.AddDefaulted_GetRef();
+            Anim.EntryIndex = Index;
+            Anim.ToState = NewState;
+            if (NewState == ETerSkillNodeState::Learned)
+            {
+                Anim.Duration = LearnFillDuration;
+            }
+            else
+            {
+                const FTerSkillLineAnim* ParentAnim = LineAnims.FindByPredicate(
+                    [&Entry](const FTerSkillLineAnim& Other) { return Other.EntryIndex == Entry.ParentIndex; });
+                Anim.Delay = (ParentAnim ? ParentAnim->Delay + ParentAnim->Duration : 0.0f) + LearnBranchDelay;
+                Anim.Duration = LearnBranchDuration;
+            }
+            continue;
+        }
+        const ETerSkillNodeState PreviousState = Entry.State;
+        Entry.State = NewState;
+        // --- 연출 중 바로 바뀌는 노드(부모 없는 루트 등)도 색은 천천히 바꾸고 도착 애니메이션을 재생한다.
+        const bool bAnimatedChange = bPlayAnimation && Entry.State != PreviousState;
+        Entry.Widget->ApplyState(Entry.State, GetStyle(Entry.State), bAnimatedChange);
+        if (bAnimatedChange)
+        {
+            PlayNodeArrival(Entry.Widget, Entry.State);
+        }
+    }
+    if (bPlayAnimation && !LineAnims.IsEmpty())
+    {
+        TerSkillUI::PlaySound(this, LineGrowSound);
     }
     Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+void UTerSkillTreeWidget::ApplyLineArrival(const int32 AnimIndex)
+{
+    FTerSkillLineAnim& Anim = LineAnims[AnimIndex];
+    Anim.bArrived = true;
+    if (!Entries.IsValidIndex(Anim.EntryIndex))
+    {
+        return;
+    }
+    FTerSkillTreeLayoutEntry& Entry = Entries[Anim.EntryIndex];
+    Entry.State = Anim.ToState;
+    // --- 선이 닿은 노드는 색이 천천히 바뀐다(노드의 State Blend Duration).
+    Entry.Widget->ApplyState(Entry.State, GetStyle(Entry.State), true);
+    // --- 진행도 기준으로 아직 재생하지 않았다면(비율 1 등) 닿는 순간 재생한다.
+    if (!Anim.bNodeAnimPlayed)
+    {
+        Anim.bNodeAnimPlayed = true;
+        PlayNodeArrival(Entry.Widget, Entry.State);
+    }
+    OnLineReachedNode.Broadcast(Entry.Widget);
 }
 
 ETerSkillNodeState UTerSkillTreeWidget::GetSkillState(FGameplayTag SkillTag) const
@@ -612,6 +807,109 @@ void UTerSkillTreeWidget::ApplyNavigationRules()
             Source->SetNavigationRuleCustom(Direction, DirectionalNavigation);
         }
     }
+}
+
+bool UTerSkillTreeWidget::GetSelectedNodeAbsoluteRect(FVector2D& OutMin, FVector2D& OutMax) const
+{
+    if (!SelectedNode || !IsNodeShown(SelectedNode))
+    {
+        return false;
+    }
+    const FGeometry& NodeGeometry = GetLatestNodeGeometry(SelectedNode);
+    if (NodeGeometry.GetLocalSize().X <= 0.0f)
+    {
+        return false;
+    }
+    OutMin = NodeGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector);
+    OutMax = NodeGeometry.GetAbsolutePositionAtCoordinates(FVector2D::UnitVector);
+    return true;
+}
+
+bool UTerSkillTreeWidget::BuildEdgePoints(const FGeometry& Geometry, const int32 EntryIndex, TArray<FVector2D>& OutPoints) const
+{
+    OutPoints.Reset();
+    if (!Entries.IsValidIndex(EntryIndex) || !Entries.IsValidIndex(Entries[EntryIndex].ParentIndex))
+    {
+        return false;
+    }
+    // --- 노드 위치는 이번 Paint의 배치 계산 결과다. 아직 배치되지 않았거나 숨겨진 노드는 건너뛴다.
+    FVector2D ParentCenter, ChildCenter;
+    float ParentRadius = 0.0f, ChildRadius = 0.0f;
+    if (!GetNodeCircle(Geometry, Entries[Entries[EntryIndex].ParentIndex].Widget, ParentCenter, ParentRadius)
+        || !GetNodeCircle(Geometry, Entries[EntryIndex].Widget, ChildCenter, ChildRadius))
+    {
+        return false;
+    }
+    // --- 선은 노드 테두리(모양별)에서 Line End Gap만큼 떨어져 시작·끝난다.
+    const float Gap = LineEndGap * CurrentZoom;
+    FVector2D Start, End;
+    if (LineStyle == ETerSkillLineStyle::Straight)
+    {
+        const FVector2D Direction = (ChildCenter - ParentCenter).GetSafeNormal();
+        Start = ParentCenter + Direction * (GetNodeEdgeDistance(ParentRadius, Direction) + Gap);
+        End = ChildCenter - Direction * (GetNodeEdgeDistance(ChildRadius, -Direction) + Gap);
+    }
+    else
+    {
+        Start = ParentCenter + FVector2D(GetNodeEdgeDistance(ParentRadius, FVector2D(1.0f, 0.0f)) + Gap, 0.0f);
+        End = ChildCenter - FVector2D(GetNodeEdgeDistance(ChildRadius, FVector2D(-1.0f, 0.0f)) + Gap, 0.0f);
+    }
+    OutPoints.Add(Start);
+    if (LineStyle == ETerSkillLineStyle::Orthogonal && !FMath::IsNearlyEqual(Start.Y, End.Y, 1.0))
+    {
+        // --- 분기: 두 노드 사이 중간에서 꺾어 내려간 뒤 자식 왼쪽으로 들어간다.
+        const double BusX = 0.5 * (Start.X + End.X);
+        OutPoints.Add(FVector2D(BusX, Start.Y));
+        OutPoints.Add(FVector2D(BusX, End.Y));
+    }
+    OutPoints.Add(End);
+    return true;
+}
+
+FVector2D UTerSkillTreeWidget::TrimPolyline(const TArray<FVector2D>& Points, const float Alpha, TArray<FVector2D>& OutPoints)
+{
+    OutPoints.Reset();
+    if (Points.IsEmpty())
+    {
+        return FVector2D::ZeroVector;
+    }
+    double Total = 0.0;
+    for (int32 Index = 1; Index < Points.Num(); ++Index)
+    {
+        Total += FVector2D::Distance(Points[Index - 1], Points[Index]);
+    }
+    double Remaining = Total * FMath::Clamp(Alpha, 0.0f, 1.0f);
+    OutPoints.Add(Points[0]);
+    for (int32 Index = 1; Index < Points.Num(); ++Index)
+    {
+        const double Length = FVector2D::Distance(Points[Index - 1], Points[Index]);
+        if (Remaining <= Length)
+        {
+            const FVector2D Head = Length > 0.0
+                ? FMath::Lerp(Points[Index - 1], Points[Index], Remaining / Length) : Points[Index];
+            OutPoints.Add(Head);
+            return Head;
+        }
+        Remaining -= Length;
+        OutPoints.Add(Points[Index]);
+    }
+    return Points.Last();
+}
+
+float UTerSkillTreeWidget::GetNodeEdgeDistance(const float Radius, const FVector2D& Direction) const
+{
+    if (NodeShape == ETerSkillNodeShape::Circle || Direction.IsNearlyZero())
+    {
+        return Radius;
+    }
+    // --- 정육각형: 변까지의 거리 = 내접원 반지름 / cos(방향과 가장 가까운 변 법선 사이 각).
+    // --- 위가 뾰족하면 변 법선이 0°·60°, 위가 평평하면 30°·90°에 있다(첫 사분면 기준).
+    const float Angle = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(Direction.Y), FMath::Abs(Direction.X))));
+    const float NormalAngle = NodeShape == ETerSkillNodeShape::HexagonPointy
+        ? (Angle < 30.0f ? 0.0f : 60.0f)
+        : (Angle < 60.0f ? 30.0f : 90.0f);
+    const float InRadius = Radius * 0.8660254f;
+    return InRadius / FMath::Cos(FMath::DegreesToRadians(Angle - NormalAngle));
 }
 
 const FGeometry& UTerSkillTreeWidget::GetLatestNodeGeometry(const UTerSkillNodeWidget* Node) const
@@ -758,6 +1056,7 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
     // --- 선 그리기와 시점 계산(ComputeViewTarget)이 함께 쓴다.
     PaintNodeWidgets.Reset();
     PaintArrangedScratch.Reset();
+    PaintNodeGeometries.Reset();
     for (const FTerSkillTreeLayoutEntry& Entry : Entries)
     {
         if (const TSharedPtr<SWidget> NodeWidget = Entry.Widget->GetCachedWidget())
@@ -769,12 +1068,11 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
     {
         TerSkillTreeWidgetPrivate::FindNodeGeometries(*TreeWidget, Geometry, PaintNodeWidgets, PaintArrangedScratch);
     }
-    PaintNodeGeometries.Reset();
+    // --- 결과는 노드 약한 참조 → FGeometry로 옮기고, Slate 위젯을 잡는 버퍼는 이번 Paint 안에서 비운다.
     for (const FTerSkillTreeLayoutEntry& Entry : Entries)
     {
-        const TSharedPtr<SWidget> Widget = Entry.Widget->GetCachedWidget();
-        const FArrangedWidget* Arranged = Widget ? PaintArrangedScratch.Find(Widget.ToSharedRef()) : nullptr;
-        if (Arranged)
+        const TSharedPtr<SWidget> NodeWidget = Entry.Widget->GetCachedWidget();
+        if (const FArrangedWidget* Arranged = NodeWidget ? PaintArrangedScratch.Find(NodeWidget.ToSharedRef()) : nullptr)
         {
             PaintNodeGeometries.Add(Entry.Widget.Get(), Arranged->Geometry);
         }
@@ -783,41 +1081,86 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
     PaintArrangedScratch.Reset();
     if (LineThickness > 0.0f)
     {
+        const FLinearColor Tint = Style.GetColorAndOpacityTint();
+        // --- 루트에서 선택 노드까지의 경로. 노드 i가 경로에 있으면 i로 들어오는 선이 경로 선이다.
+        TArray<bool, TInlineAllocator<32>> OnPath;
+        OnPath.Init(false, Entries.Num());
+        if (bHighlightSelectedPath && SelectedNode)
+        {
+            int32 PathIndex = Entries.IndexOfByPredicate(
+                [this](const FTerSkillTreeLayoutEntry& Entry) { return Entry.Widget == SelectedNode; });
+            while (Entries.IsValidIndex(PathIndex))
+            {
+                // --- 이미 배운 노드로 들어오는 선은 배움 색을 유지한다. 경로 강조는 아직 배우지 않은 구간에만 쓴다.
+                OnPath[PathIndex] = Entries[PathIndex].State != ETerSkillNodeState::Learned;
+                PathIndex = Entries[PathIndex].ParentIndex;
+            }
+        }
 
-        // --- 분기 선이 부모 쪽 구간을 공유하므로 밝은 상태가 위에 오도록 Locked부터 그린다.
+        // --- 분기 선이 부모 쪽 구간을 공유하므로 밝은 상태가 위에 오도록 Locked부터 그린다. 경로 선은 그 위에 따로 그린다.
         const ETerSkillNodeState DrawOrder[] = {
             ETerSkillNodeState::Locked, ETerSkillNodeState::Available, ETerSkillNodeState::Learned};
         for (const ETerSkillNodeState DrawState : DrawOrder)
         {
-            const FLinearColor Color = GetStyle(DrawState).LineColor * Style.GetColorAndOpacityTint();
-            for (const FTerSkillTreeLayoutEntry& Entry : Entries)
+            const FLinearColor Color = GetStyle(DrawState).LineColor * Tint;
+            for (int32 Index = 0; Index < Entries.Num(); ++Index)
             {
-                if (Entry.State != DrawState || !Entries.IsValidIndex(Entry.ParentIndex))
+                if (Entries[Index].State != DrawState || OnPath[Index] || !BuildEdgePoints(Geometry, Index, LinePoints))
                 {
                     continue;
                 }
-                // --- 노드 위치는 지난 레이아웃 결과다. 아직 배치되지 않았거나 숨겨진 노드는 건너뛴다.
-                FVector2D ParentCenter, ChildCenter;
-                float ParentRadius = 0.0f, ChildRadius = 0.0f;
-                if (!GetNodeCircle(Geometry, Entries[Entry.ParentIndex].Widget, ParentCenter, ParentRadius)
-                    || !GetNodeCircle(Geometry, Entry.Widget, ChildCenter, ChildRadius))
-                {
-                    continue;
-                }
-                const FVector2D Start = ParentCenter + FVector2D(ParentRadius, 0.0f);
-                const FVector2D End = ChildCenter - FVector2D(ChildRadius, 0.0f);
-                LinePoints.Reset();
-                LinePoints.Add(Start);
-                if (!FMath::IsNearlyEqual(Start.Y, End.Y, 1.0f))
-                {
-                    // --- 분기: 두 노드 사이 중간에서 꺾어 내려간 뒤 자식 원 왼쪽으로 들어간다.
-                    const float BusX = 0.5f * (Start.X + End.X);
-                    LinePoints.Add(FVector2D(BusX, Start.Y));
-                    LinePoints.Add(FVector2D(BusX, End.Y));
-                }
-                LinePoints.Add(End);
                 FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), LinePoints,
                     ESlateDrawEffect::None, Color, true, LineThickness);
+            }
+        }
+        const float PathThickness = SelectedPathThickness > 0.0f ? SelectedPathThickness : LineThickness;
+        for (int32 Index = 0; Index < Entries.Num(); ++Index)
+        {
+            if (OnPath[Index] && BuildEdgePoints(Geometry, Index, LinePoints))
+            {
+                FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), LinePoints,
+                    ESlateDrawEffect::None, SelectedPathColor * Tint, true, PathThickness);
+            }
+        }
+
+        // --- 습득 연출: 이전 상태 선 위에 새 상태 색 선을 진행도만큼 덧그리고, 끝에 빛을 둔다.
+        const bool bDrawHead = LineHeadBrush.GetResourceObject() != nullptr && LineHeadSize > 0.0f;
+        for (const FTerSkillLineAnim& Anim : LineAnims)
+        {
+            const float Progress = Anim.Duration > 0.0f
+                ? FMath::Clamp((Anim.Elapsed - Anim.Delay) / Anim.Duration, 0.0f, 1.0f)
+                : (Anim.Elapsed >= Anim.Delay ? 1.0f : 0.0f);
+            if (Progress <= 0.0f || !BuildEdgePoints(Geometry, Anim.EntryIndex, LinePoints))
+            {
+                continue;
+            }
+            const float Alpha = FMath::InterpEaseOut(0.0f, 1.0f, Progress, LearnLineEaseExponent);
+            const FVector2D Head = TrimPolyline(LinePoints, Alpha, TrimmedPoints);
+            const FLinearColor Color = GetStyle(Anim.ToState).LineColor * Tint;
+            const float Thickness = OnPath[Anim.EntryIndex] ? PathThickness : LineThickness;
+            FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), TrimmedPoints,
+                ESlateDrawEffect::None, Color, true, Thickness);
+            if (bDrawHead)
+            {
+                // --- 등장: 뻗기 시작부터 Fade In 동안 작고 투명한 상태에서 커지며 밝아진다.
+                // --- 퇴장: 노드에 닿은 뒤 Fade Out 동안 그 자리에서 퍼지며 사라진다.
+                const float Local = Anim.Elapsed - Anim.Delay;
+                const float FadeIn = LineHeadFadeInTime > 0.0f ? FMath::Clamp(Local / LineHeadFadeInTime, 0.0f, 1.0f) : 1.0f;
+                const float AfterArrive = Local - Anim.Duration;
+                const float FadeOut = AfterArrive <= 0.0f ? 0.0f
+                    : (LineHeadFadeOutTime > 0.0f ? FMath::Clamp(AfterArrive / LineHeadFadeOutTime, 0.0f, 1.0f) : 1.0f);
+                const float Opacity = FMath::InterpEaseOut(0.0f, 1.0f, FadeIn, 2.0f) * (1.0f - FMath::InterpEaseIn(0.0f, 1.0f, FadeOut, 2.0f));
+                if (Opacity > 0.0f)
+                {
+                    const float Scale = FMath::Lerp(LineHeadFadeScale, 1.0f, FMath::InterpEaseOut(0.0f, 1.0f, FadeIn, 2.0f))
+                        * FMath::Lerp(1.0f, LineHeadFadeOutScale, FMath::InterpEaseOut(0.0f, 1.0f, FadeOut, 2.0f));
+                    const FVector2D HeadSize(LineHeadSize * CurrentZoom * Scale);
+                    FLinearColor HeadColor = Color * LineHeadTint;
+                    HeadColor.A *= Opacity;
+                    FSlateDrawElement::MakeBox(DrawElements, LayerId,
+                        Geometry.ToPaintGeometry(HeadSize, FSlateLayoutTransform(Head - HeadSize * 0.5f)),
+                        &LineHeadBrush, ESlateDrawEffect::None, HeadColor);
+                }
             }
         }
     }
@@ -869,24 +1212,4 @@ void UTerSkillTreeWidget::HandleNodeHovered(UTerSkillNodeWidget* NodeWidget, boo
     {
         OnSkillNodeHovered.Broadcast(NodeWidget, bHovered);
     }
-}
-
-void UTerSkillTreeWidget::ClearSlateCaches()
-{
-    PaintNodeWidgets.Reset();
-    PaintArrangedScratch.Reset();
-    PaintNodeGeometries.Reset();
-}
-
-void UTerSkillTreeWidget::NativeDestruct()
-{
-    ClearSlateCaches();
-    Super::NativeDestruct();
-}
-
-void UTerSkillTreeWidget::ReleaseSlateResources(bool bReleaseChildren)
-{
-    // --- 노드 Slate 위젯 참조를 끊어 이전 월드가 GC될 수 있게 한다.
-    ClearSlateCaches();
-    Super::ReleaseSlateResources(bReleaseChildren);
 }

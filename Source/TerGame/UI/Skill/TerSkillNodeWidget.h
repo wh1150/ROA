@@ -9,6 +9,7 @@
 class UButton;
 class UImage;
 class UTextBlock;
+class UWidgetAnimation;
 class UTexture2D;
 class UTerSkillDefinition;
 class UTerSkillNodeWidget;
@@ -37,15 +38,23 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Skill", meta=(Categories="Ter.Skill"))
     TArray<FGameplayTag> ChildSkillTags;
 
-    // --- 선택했을 때 노드 위 가격표 문구. {0} = 가격.
+    // --- 켜면 아직 배우지 않은 노드에 가격(비용 숫자)을 항상 표시한다. 끄면 선택했을 때만 표시한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Price")
-    FText PriceFormat = NSLOCTEXT("TerSkillNode", "PriceFormat", "{0} N.U.X");
+    bool bAlwaysShowPrice = true;
+
+    // --- 노드 가격표 문구. {0} = 가격.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Price")
+    FText PriceFormat = NSLOCTEXT("TerSkillNode", "PriceFormat", "{0}");
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Price")
     FLinearColor PriceColor = FLinearColor::White;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Price")
     FLinearColor PriceUnaffordableColor = FLinearColor(1.0f, 0.3f, 0.25f, 1.0f);
+
+    // --- 습득 연출로 상태가 바뀔 때 프레임·테두리·아이콘 색이 바뀌는 시간(초). 0이면 즉시 바뀐다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. FX", meta=(ClampMin="0", Units="s"))
+    float StateBlendDuration = 0.35f;
 
     // --- SkillTag로 찾은 스킬 정의(아이콘·이름·설명·가격). 트리 위젯이 지정하며, 정의가 없으면 null이다.
     UFUNCTION(BlueprintPure, Category="Skill Node")
@@ -54,7 +63,11 @@ public:
     // --- 정의를 지정하고 아이콘을 갱신한다. IconImage 브러시가 머티리얼이면 Icon 텍스처 파라미터로 넣는다.
     void SetSkillDefinition(const UTerSkillDefinition* Definition);
 
-    void ApplyState(ETerSkillNodeState InState, const FTerSkillNodeStyle& Style);
+    // --- bBlend면 색을 State Blend Duration 동안 이전 색에서 새 색으로 바꾼다(습득 연출용).
+    void ApplyState(ETerSkillNodeState InState, const FTerSkillNodeStyle& Style, bool bBlend = false);
+
+    // --- 습득 연출에서 NewState로 바뀌는 노드의 애니메이션(Learn/Unlock Anim)을 재생한다. 트리가 선 진행도에 맞춰 호출한다.
+    void PlayStateArrivalAnimation(ETerSkillNodeState NewState);
 
     // --- 노드의 카테고리 색. 트리 위젯이 스킬 태그로 지정하며, 상태 스타일 옵션에 따라 테두리·아이콘에 쓰인다.
     void SetCategoryColor(const FLinearColor& Color);
@@ -105,6 +118,7 @@ protected:
     virtual void NativeOnInitialized() override;
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
+    virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
     virtual void NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent) override;
     virtual void NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent) override;
 
@@ -128,6 +142,20 @@ protected:
     // --- 크기는 WBP 슬롯 여백으로 정한다(음수 여백만큼 노드 밖으로 커진다). 세부 모양은 머티리얼 인스턴스 파라미터로 조절한다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UImage> FocusHalo;
+
+    // ===== 애니메이션(선택 사항): WBP에서 아래 이름으로 위젯 애니메이션을 만들면 자동 연결된다 =====
+    // --- 선택(패드·키보드 이동, 클릭) 시 정방향, 해제 시 역방향으로 재생한다. 재생 중 바뀌면 그 자리에서 방향만 바꾼다.
+    // --- 있으면 Focus Halo를 항상 켜 두고 보이기·숨기기를 이 애니메이션에 맡긴다(예: Focus Halo 투명도 0 → 1).
+    UPROPERTY(Transient, BlueprintReadOnly, meta=(BindWidgetAnimOptional), Category="Skill Node|Animation")
+    TObjectPtr<UWidgetAnimation> SelectAnim;
+
+    // --- 습득 연출로 선이 닿아 '배울 수 있음'이 될 때 한 번 재생한다.
+    UPROPERTY(Transient, BlueprintReadOnly, meta=(BindWidgetAnimOptional), Category="Skill Node|Animation")
+    TObjectPtr<UWidgetAnimation> UnlockAnim;
+
+    // --- 습득 연출로 선이 닿아 '배움'이 될 때 한 번 재생한다.
+    UPROPERTY(Transient, BlueprintReadOnly, meta=(BindWidgetAnimOptional), Category="Skill Node|Animation")
+    TObjectPtr<UWidgetAnimation> LearnAnim;
 
     // --- 선택 시 노드 위에 뜨는 가격표(선택 사항). 아직 배우지 않은 스킬을 선택했을 때만 보인다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
@@ -170,8 +198,10 @@ private:
     UFUNCTION()
     void HandleReleased();
 
-    // --- 현재 상태 스타일과 카테고리 색으로 아이콘 색과 테두리 색을 칠한다.
-    void ApplyColors();
+    // --- 현재 상태 스타일과 카테고리 색으로 목표 색을 정한다. bBlend면 지금 보이는 색에서 천천히 바뀐다.
+    void ApplyColors(bool bBlend = false);
+    // --- 지금 보이는 색(Shown*)을 아이콘·프레임에 반영한다.
+    void PushColors();
 
     UPROPERTY(Transient)
     TObjectPtr<const UTerSkillDefinition> SkillDefinition;
@@ -185,4 +215,12 @@ private:
     bool bHasState = false;
     bool bSelected = false;
     TSharedPtr<FStreamableHandle> IconLoadHandle;
+
+    // --- 색 전환: From → Target으로 Shown을 보간한다.
+    FLinearColor ShownIcon = FLinearColor::White, ShownFill = FLinearColor::Black, ShownOutline = FLinearColor::White;
+    FLinearColor FromIcon, FromFill, FromOutline;
+    FLinearColor TargetIcon, TargetFill, TargetOutline;
+    float BlendElapsed = 0.0f;
+    bool bBlending = false;
+    bool bHasShownColors = false;
 };

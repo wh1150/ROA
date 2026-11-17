@@ -51,6 +51,13 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(ClampMin="0.05", Units="s"))
     float HoldDuration = 0.8f;
 
+    // --- 길게 누르기를 시작할 때 / 다 채우기 전에 손을 뗐을 때(Ter.Sound 태그).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(Categories="Ter.Sound"))
+    FGameplayTag HoldStartSound;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(Categories="Ter.Sound"))
+    FGameplayTag HoldCancelSound;
+
     // --- 길게 누르기 진행 바(HoldProgress) 색.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Look")
     FLinearColor HoldFillColor = FLinearColor(1.0f, 0.82f, 0.25f, 0.55f);
@@ -135,6 +142,10 @@ protected:
     // --- 길게 누르기 진행 표시(선택 사항).
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UProgressBar> HoldProgress;
+
+    // --- 길게 눌러 습득 안내(선택 사항, 예: WBP_KeyHint Confirm). 지금 배울 수 있을 때만 보인다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UWidget> LearnHint;
 
 private:
     UFUNCTION()

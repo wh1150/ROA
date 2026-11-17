@@ -76,7 +76,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View", meta=(DisplayName="Mode Transition Duration", ClampMin="0", Units="s"))
     float TransitionDuration = 0.4f;
 
-    // --- Focus 상태에서 다른 노드를 선택했을 때 이동 시간(초). 0이면 즉시 이동한다.
+    // --- Focus 상태에서 다른 노드를 선택했을 때 이동 시간(초, 약 95% 도착 기준). 이동 중 다시 선택해도 속도를 이어받아 부드럽게 꺾인다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View", meta=(ClampMin="0", Units="s"))
     float SelectionMoveDuration = 0.25f;
 
@@ -120,11 +120,11 @@ public:
     // ===== 2. 노드·선 스타일 =========================================================================
     // --- 켜면 선택 후광을 노드의 카테고리 색으로 칠한다(카테고리 색이 없는 노드는 Focus Halo Color).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Style")
-    bool bFocusHaloUsesCategoryColor = true;
+    bool bFocusHaloUsesCategoryColor = false;
 
     // --- 선택 후광(링) 색. 알파는 후광 전체 진하기다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Style", meta=(DisplayName="Focus Halo Color"))
-    FLinearColor SelectionRingColor = FLinearColor(1.0f, 0.82f, 0.25f, 1.0f);
+    FLinearColor SelectionRingColor = FLinearColor(0.2f, 0.9f, 1.0f, 1.0f);
 
     // --- 스킬 태그 카테고리별 노드 테두리 색(예: Ter.Skill.Dash → 파랑).
     // --- 노드 태그가 키와 같거나 그 하위이면 적용되고, 여러 키가 맞으면 더 구체적인 키가 우선한다.
@@ -142,7 +142,19 @@ public:
 
     // --- 연결선 두께. 0이면 선을 그리지 않는다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Style", meta=(ClampMin="0"))
-    float LineThickness = 3.0f;
+    float LineThickness = 2.0f;
+
+    // --- 연결선 모양. Straight는 노드 중심끼리 잇고, Orthogonal은 가운데에서 직각으로 꺾는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Style")
+    ETerSkillLineStyle LineStyle = ETerSkillLineStyle::Straight;
+
+    // --- 노드 테두리 모양. 커버(프레임) 모양과 맞춰야 선이 테두리에서 정확히 시작한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Style")
+    ETerSkillNodeShape NodeShape = ETerSkillNodeShape::HexagonPointy;
+
+    // --- 선 끝과 노드 테두리 사이 간격(배치 단위, 줌에 따라 같이 커진다). 음수면 테두리 안으로 들어간다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Style")
+    float LineEndGap = 4.0f;
 
     // ===== 3. 가장자리 fade ==========================================================================
     // --- 왼쪽 가장자리 fade(FadeLeft 이미지) 색. 화면 배경색과 맞춘다.
@@ -205,14 +217,102 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|6. Navigation", meta=(ClampMin="0"))
     float NavigationMaxDistance = 400.0f;
 
+    // ===== 7. 선 연출 ================================================================================
+    // --- 켜면 루트에서 선택 노드까지의 연결선을 Selected Path Color로 그린다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX")
+    bool bHighlightSelectedPath = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(EditCondition="bHighlightSelectedPath"))
+    FLinearColor SelectedPathColor = FLinearColor(1.0f, 0.78f, 0.3f, 1.0f);
+
+    // --- 선택 경로 선 두께. 0이면 Line Thickness를 쓴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", EditCondition="bHighlightSelectedPath"))
+    float SelectedPathThickness = 3.0f;
+
+    // --- 습득 연출 1단계: 부모 → 배운 노드 선이 배움 색으로 차오르는 시간(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", Units="s"))
+    float LearnFillDuration = 0.35f;
+
+    // --- 습득 연출 2단계: 배운 노드 → 자식 노드로 선이 뻗어 나가는 시간(초). 자식들은 동시에 뻗는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", Units="s"))
+    float LearnBranchDuration = 0.45f;
+
+    // --- 1단계가 끝난 뒤 2단계를 시작하기까지의 지연(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", Units="s"))
+    float LearnBranchDelay = 0.05f;
+
+    // --- 선 진행 ease-out 강도. 1이면 등속, 클수록 끝에서 부드럽게 멈춘다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="1", ClampMax="8"))
+    float LearnLineEaseExponent = 4.0f;
+
+    // --- 선이 이만큼(화면에 보이는 길이 비율) 차오르면 도착할 노드의 Learn/Unlock Anim을 미리 재생한다. 1이면 닿을 때 재생한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", ClampMax="1"))
+    float NodeAnimTriggerRatio = 0.75f;
+
+    // ===== 8. 사운드(Ter.Sound 태그, 사운드 카탈로그에 등록) ==========================================
+    // --- 다른 노드로 선택이 옮겨질 때(패드·키보드 이동, 클릭).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
+    FGameplayTag SelectSound;
+
+    // --- Idle → Focus(줌인) 전환.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
+    FGameplayTag FocusEnterSound;
+
+    // --- Focus → Idle(줌아웃) 전환.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
+    FGameplayTag FocusExitSound;
+
+    // --- 습득 연출의 선이 차오르기 시작할 때(습득 1회당 한 번).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
+    FGameplayTag LineGrowSound;
+
+    // --- 선이 Node Anim Trigger Ratio에 도달해 노드가 '배움'으로 바뀔 때.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
+    FGameplayTag NodeLearnSound;
+
+    // --- 선이 Node Anim Trigger Ratio에 도달해 노드가 '배울 수 있음'으로 열릴 때. 같은 프레임에 여러 개가 열려도 한 번만 재생한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
+    FGameplayTag NodeUnlockSound;
+
+    // --- 진행 중인 선 끝에 그리는 빛(예: M_UI_SkillHalo). 비우면 그리지 않는다. 색은 새 상태의 선 색 × Line Head Tint.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX")
+    FSlateBrush LineHeadBrush;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0"))
+    float LineHeadSize = 32.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX")
+    FLinearColor LineHeadTint = FLinearColor::White;
+
+    // --- 선 끝 빛이 나타나는 시간(초). 선이 뻗기 시작할 때 투명·작은 상태에서 커지며 밝아진다. 0이면 바로 보인다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", Units="s"))
+    float LineHeadFadeInTime = 0.12f;
+
+    // --- 선이 노드에 닿은 뒤 빛이 노드 위에 남아 사라지는 시간(초). 0이면 닿는 순간 사라진다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", Units="s"))
+    float LineHeadFadeOutTime = 0.25f;
+
+    // --- 나타날 때 시작·사라질 때 끝 크기 배율(1이면 크기 변화 없이 밝기만 바뀐다).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0"))
+    float LineHeadFadeScale = 0.3f;
+
+    // --- 사라질 때 크기 배율(1 = 그대로, 1보다 크면 커지며 퍼지듯 사라진다).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0"))
+    float LineHeadFadeOutScale = 1.6f;
+
     // --- 캔버스의 노드를 다시 모아 연결·배치한다. Pre Construct에서 자동 호출된다.
     // --- 런타임에 노드의 태그나 Child Skill Tags를 바꿨다면 호출한다.
     UFUNCTION(BlueprintCallable, Category="Skill Tree")
     void RebuildTree();
 
     // --- 습득 태그를 다시 읽어 노드 상태와 선 색을 갱신한다. 스킬 습득 후 호출한다.
+    // --- bAnimate면 바뀐 노드로 들어가는 선이 차오른 뒤 노드 상태가 바뀐다(습득 연출). 아니면 즉시 바뀐다.
     UFUNCTION(BlueprintCallable, Category="Skill Tree")
-    void RefreshSkillStates();
+    void RefreshSkillStates(bool bAnimate = false);
+
+    // --- 습득 연출 중인 선이 있는지.
+    UFUNCTION(BlueprintPure, Category="Skill Tree")
+    bool IsLineAnimationPlaying() const { return !LineAnims.IsEmpty(); }
 
     UFUNCTION(BlueprintPure, Category="Skill Tree")
     ETerSkillNodeState GetSkillState(FGameplayTag SkillTag) const;
@@ -232,6 +332,9 @@ public:
     UFUNCTION(BlueprintPure, Category="Skill Tree")
     UTerSkillNodeWidget* GetSelectedNode() const { return SelectedNode; }
 
+    // --- 선택 노드의 현재 화면 영역(절대 좌표, 줌·스크롤 반영). 선택이 없거나 배치 전이면 false.
+    bool GetSelectedNodeAbsoluteRect(FVector2D& OutMin, FVector2D& OutMax) const;
+
     // --- 노드 클릭.
     UPROPERTY(BlueprintAssignable, Category="Skill Tree")
     FTerSkillTreeNodeClicked OnSkillNodeClicked;
@@ -250,6 +353,10 @@ public:
 
     UPROPERTY(BlueprintAssignable, Category="Skill Tree")
     FTerSkillTreeNodeEvent OnSkillNodeReleased;
+
+    // --- 습득 연출 선이 노드에 닿아 그 노드의 상태가 바뀌었다(노드 쪽은 On State Changed도 호출된다).
+    UPROPERTY(BlueprintAssignable, Category="Skill Tree")
+    FTerSkillTreeNodeEvent OnLineReachedNode;
 
 protected:
     virtual void NativePreConstruct() override;
@@ -284,6 +391,14 @@ private:
     void ApplyNavigationRules();
     // --- 지난 Paint에서 배치 계산한 노드 Geometry. 화면 밖으로 잘린 노드도 최신 위치다. 없으면 캐시 Geometry.
     const FGeometry& GetLatestNodeGeometry(const UTerSkillNodeWidget* Node) const;
+    // --- 노드 중심에서 Direction(단위 벡터) 방향으로 테두리까지의 거리. Radius는 외접원 반지름이다.
+    float GetNodeEdgeDistance(float Radius, const FVector2D& Direction) const;
+    // --- Entries[EntryIndex]로 들어오는 연결선의 점들(이 위젯 로컬 좌표). 노드가 배치 전이거나 숨겨지면 false.
+    bool BuildEdgePoints(const FGeometry& Geometry, int32 EntryIndex, TArray<FVector2D>& OutPoints) const;
+    // --- 꺾은선을 앞에서부터 Alpha(0~1) 길이만큼 잘라 OutPoints에 담고 끝점을 돌려준다.
+    static FVector2D TrimPolyline(const TArray<FVector2D>& Points, float Alpha, TArray<FVector2D>& OutPoints);
+    // --- 선이 노드에 닿았다: 노드 상태를 바꾸고 이벤트를 보낸다. 빛 퇴장이 끝날 때까지 연출 항목은 남는다.
+    void ApplyLineArrival(int32 AnimIndex);
 
     UFUNCTION()
     UWidget* HandleDirectionalNavigation(EUINavigation NavigationDirection);
@@ -306,9 +421,15 @@ private:
     // --- 현재 시점 상태의 NodeCanvas 목표 이동량과 배율. 레이아웃 전이면 false.
     bool ComputeViewTarget(FVector2D& OutOffset, float& OutZoom) const;
     // --- 지금 위치에서 목표 시점으로 Duration(초) 동안 전환을 시작한다. 목표는 매 Tick 다시 계산한다.
-    void RequestViewUpdate(bool bInstant, float Duration);
+    // --- bSpring이면 시간 대신 임계 감쇠 스프링으로 따라가며(현재 속도 유지), Duration은 따라가는 시간 척도다.
+    void RequestViewUpdate(bool bInstant, float Duration, bool bSpring = false);
     float ClampZoom(float Zoom) const;
+    // --- 노드 Slate 위젯을 잡고 있는 Paint 캐시를 비운다.
     void ClearSlateCaches();
+    // --- 노드 도착(열림·습득) 애니메이션과 사운드. 사운드는 같은 프레임에 같은 종류를 한 번만 낸다.
+    void PlayNodeArrival(UTerSkillNodeWidget* Node, ETerSkillNodeState NewState);
+    uint64 LastUnlockSoundFrame = 0;
+    uint64 LastLearnSoundFrame = 0;
     // --- 줌과 스크롤을 NodeCanvas 렌더 변환에 반영한다.
     void ApplyCanvasTransform();
     // --- fade 색·폭을 FadeLeft에 반영한다.
@@ -332,14 +453,33 @@ private:
     float TransitionStartZoom = 1.0f;
     float TransitionElapsed = 0.0f;
     float ActiveTransitionDuration = 0.0f;
+    bool bViewSpring = false;
+    FVector2D ScrollVelocity = FVector2D::ZeroVector;
+    float ZoomVelocity = 0.0f;
     // --- 열기 연출: 첫 목표를 계산할 수 있게 되면 확대된 시작 시점을 잡고 줌아웃한다.
     bool bOpenIntroPending = false;
 
     // --- Paint의 선 점 버퍼는 위젯이 소유하고 재사용한다.
     mutable TArray<FVector2D> LinePoints;
+    mutable TArray<FVector2D> TrimmedPoints;
+
+    // --- 습득 연출 중인 선 하나. EntryIndex 노드로 들어오는 선이 Delay 뒤 Duration 동안 ToState 색으로 차오른다.
+    struct FTerSkillLineAnim
+    {
+        int32 EntryIndex = INDEX_NONE;
+        ETerSkillNodeState ToState = ETerSkillNodeState::Locked;
+        float Delay = 0.0f;
+        float Duration = 0.0f;
+        float Elapsed = 0.0f;
+        bool bArrived = false;
+        bool bNodeAnimPlayed = false;
+    };
+    TArray<FTerSkillLineAnim> LineAnims;
 
     // --- Paint마다 노드 위치를 배치 계산으로 구한다. 잘려서 그려지지 않은 노드도 현재 위치를 얻기 위함이다.
+    // --- 아래 두 버퍼는 Paint 안에서만 쓰고 끝나기 전에 비운다(노드 Slate 위젯을 강하게 잡기 때문).
     mutable TSet<TSharedRef<SWidget>> PaintNodeWidgets;
     mutable TMap<TSharedRef<SWidget>, FArrangedWidget> PaintArrangedScratch;
+    // --- 프레임 사이에 남기는 결과는 노드 약한 참조와 FGeometry뿐이다(Slate 위젯·UObject를 붙잡지 않는다).
     mutable TMap<TWeakObjectPtr<const UTerSkillNodeWidget>, FGeometry> PaintNodeGeometries;
 };

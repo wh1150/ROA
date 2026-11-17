@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "Styling/SlateBrush.h"
 #include "TerSkillTreeTypes.generated.h"
 
@@ -19,6 +20,37 @@ enum class ETerSkillTreeViewMode : uint8
 {
     Idle UMETA(DisplayName="Idle (전체 보기)"),
     Focus UMETA(DisplayName="Focus (선택 노드 확대)")
+};
+
+// --- 스킬 UI 사운드: 태그가 비어 있으면 아무것도 하지 않는다. 일시정지 메뉴에서도 들리는 UI 채널로 재생한다.
+namespace TerSkillUI
+{
+    TERGAME_API void PlaySound(const UObject* WorldContext, const FGameplayTag& SoundTag);
+}
+
+// --- 스킬 화면 상세 패널 배치.
+UENUM(BlueprintType)
+enum class ETerSkillDetailPlacement : uint8
+{
+    Docked UMETA(DisplayName="Docked (화면 한쪽에 고정)"),
+    FollowNode UMETA(DisplayName="Follow Node (선택 노드 옆을 따라감)")
+};
+
+// --- 연결선 모양.
+UENUM(BlueprintType)
+enum class ETerSkillLineStyle : uint8
+{
+    Orthogonal UMETA(DisplayName="Orthogonal (직각으로 꺾임)"),
+    Straight UMETA(DisplayName="Straight (노드끼리 직선)")
+};
+
+// --- 노드 테두리 모양. 연결선이 이 테두리에서 시작·끝나도록 맞춘다.
+UENUM(BlueprintType)
+enum class ETerSkillNodeShape : uint8
+{
+    Circle UMETA(DisplayName="Circle (원)"),
+    HexagonPointy UMETA(DisplayName="Hexagon Pointy (위가 뾰족한 육각)"),
+    HexagonFlat UMETA(DisplayName="Hexagon Flat (위가 평평한 육각)")
 };
 
 // --- 상태별 외형. 트리 위젯이 소유하고 모든 노드에 같은 값을 적용한다.
@@ -48,6 +80,10 @@ struct FTerSkillNodeStyle
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill Node", meta=(EditCondition="!bOutlineUsesCategoryColor"))
     FLinearColor OutlineColor = FLinearColor(0.55f, 0.55f, 0.55f, 1.0f);
+
+    // --- 커버가 프레임 머티리얼(M_UI_SkillHexFrame처럼 Fill/Outline 파라미터가 있는 머티리얼)일 때 안쪽 채움 색. 알파는 채움 진하기다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill Node")
+    FLinearColor FillColor = FLinearColor(0.03f, 0.04f, 0.05f, 0.85f);
 
     // --- 이 상태의 노드로 들어오는 연결선 색.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill Node")

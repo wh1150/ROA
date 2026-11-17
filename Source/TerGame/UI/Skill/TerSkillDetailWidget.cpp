@@ -125,13 +125,17 @@ void UTerSkillDetailWidget::ApplyViewModel()
     }
     if (PriceText)
     {
-        PriceText->SetVisibility(ViewModel->bShowPrice ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        PriceText->SetVisibility(ViewModel->bShowPrice ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
         PriceText->SetText(ViewModel->PriceText);
         PriceText->SetColorAndOpacity(ViewModel->bAffordable ? CostColor : CostUnaffordableColor);
     }
     if (CostButton)
     {
         CostButton->SetIsEnabled(ViewModel->bCanLearn);
+    }
+    if (LearnHint)
+    {
+        LearnHint->SetVisibility(ViewModel->bCanLearn ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
     }
     ApplyHoldProgress();
 }
@@ -172,6 +176,7 @@ void UTerSkillDetailWidget::NativeConstruct()
 
 void UTerSkillDetailWidget::NativeDestruct()
 {
+    // --- 화면에서 빠질 때 진행 중이던 길게 누르기를 취소한다.
     EndHold();
     if (IconLoadHandle)
     {
@@ -199,6 +204,7 @@ void UTerSkillDetailWidget::BeginHold()
     bHolding = true;
     HoldElapsed = 0.0f;
     SetHoldProgress(0.0f);
+    TerSkillUI::PlaySound(this, HoldStartSound);
 }
 
 void UTerSkillDetailWidget::EndHold()
@@ -208,7 +214,9 @@ void UTerSkillDetailWidget::EndHold()
     HoldElapsed = 0.0f;
     if (bWasHolding)
     {
+        // --- 다 채워서 끝난 경우는 bHolding이 이미 false라 여기 오지 않는다(취소만 소리를 낸다).
         SetHoldProgress(0.0f);
+        TerSkillUI::PlaySound(this, HoldCancelSound);
     }
 }
 
@@ -225,14 +233,15 @@ void UTerSkillDetailWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
     if (Progress >= 1.0f)
     {
         // --- 다 채우면 한 번만 요청한다. 다시 배우려면 손을 뗐다가 다시 눌러야 한다.
-        bHolding = false;
-        HoldElapsed = 0.0f;
+        // --- 누르는 동안 재화·상태가 바뀌었을 수 있으므로 요청 직전에 다시 확인한다.
         Refresh();
         if (!CanLearn())
         {
             EndHold();
             return;
         }
+        bHolding = false;
+        HoldElapsed = 0.0f;
         OnLearnRequested.Broadcast(SkillNode);
     }
 }

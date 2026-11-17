@@ -1,5 +1,6 @@
 #include "UI/Skill/TerSkillNodeWidget.h"
 
+#include "Animation/WidgetAnimation.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -16,6 +17,9 @@ namespace TerSkillNodeWidgetPrivate
     const FName IconParameterName(TEXT("Icon"));
     // --- 후광 머티리얼의 색 파라미터 이름.
     const FName HaloColorParameterName(TEXT("Color"));
+    // --- 프레임 머티리얼의 채움·테두리 색 파라미터 이름.
+    const FName FrameFillParameterName(TEXT("Fill"));
+    const FName FrameOutlineParameterName(TEXT("Outline"));
 }
 
 void UTerSkillNodeWidget::NativeOnInitialized()
@@ -35,7 +39,8 @@ void UTerSkillNodeWidget::NativeOnInitialized()
     }
     if (FocusHalo)
     {
-        FocusHalo->SetVisibility(ESlateVisibility::Hidden);
+        // --- 선택 애니메이션이 있으면 후광 표시는 애니메이션이 맡는다.
+        FocusHalo->SetVisibility(SelectAnim ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
     }
     UpdatePriceTag();
 }
@@ -78,7 +83,7 @@ void UTerSkillNodeWidget::UpdatePriceTag()
     {
         return;
     }
-    const bool bShow = bSelected && SkillDefinition && State != ETerSkillNodeState::Learned;
+    const bool bShow = (bAlwaysShowPrice || bSelected) && SkillDefinition && State != ETerSkillNodeState::Learned;
     PriceTag->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     if (!bShow || !PriceText)
     {
@@ -122,7 +127,19 @@ void UTerSkillNodeWidget::SetSelected(bool bInSelected)
     {
         SelectionRing->SetVisibility(SelectionVisibility);
     }
-    if (FocusHalo)
+    if (SelectAnim)
+    {
+        // --- 재생 중이면 현재 지점에서 방향만 바꿔 이어서 재생한다.
+        if (bSelected)
+        {
+            PlayAnimationForward(SelectAnim);
+        }
+        else
+        {
+            PlayAnimationReverse(SelectAnim);
+        }
+    }
+    else if (FocusHalo)
     {
         FocusHalo->SetVisibility(SelectionVisibility);
     }
@@ -155,6 +172,25 @@ void UTerSkillNodeWidget::SetSkillDefinition(const UTerSkillDefinition* Definiti
     UpdatePriceTag();
 }
 
+void UTerSkillNodeWidget::ApplyIcon(UImage* Image, const TSoftObjectPtr<UTexture2D>& Icon, TSharedPtr<FStreamableHandle>& LoadHandle)
+{
+    // 선택이 바뀌면 이전 요청을 취소하여 늦게 도착한 아이콘이 새 선택을 덮어쓰지 않게 한다.
+    if (LoadHandle)
+    {
+        LoadHandle->CancelHandle();
+        LoadHandle.Reset();
+    }
+    ApplyIcon(Image, Icon.Get());
+    if (Image && Icon.IsPending())
+    {
+        LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Icon.ToSoftObjectPath(),
+            FStreamableDelegate::CreateWeakLambda(Image, [Image, Icon]()
+            {
+                ApplyIcon(Image, Icon.Get());
+            }));
+    }
+}
+
 void UTerSkillNodeWidget::ApplyIcon(UImage* Image, UTexture2D* Icon)
 {
     if (!Image)
@@ -180,7 +216,7 @@ void UTerSkillNodeWidget::ApplyIcon(UImage* Image, UTexture2D* Icon)
     Image->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 }
 
-void UTerSkillNodeWidget::ApplyState(ETerSkillNodeState InState, const FTerSkillNodeStyle& Style)
+void UTerSkillNodeWidget::ApplyState(ETerSkillNodeState InState, const FTerSkillNodeStyle& Style, const bool bBlend)
 {
     if (CoverImage)
     {
@@ -195,7 +231,7 @@ void UTerSkillNodeWidget::ApplyState(ETerSkillNodeState InState, const FTerSkill
     State = InState;
     bHasState = true;
     CurrentStyle = Style;
-    ApplyColors();
+    ApplyColors(bBlend);
     UpdatePriceTag();
     if (bChanged)
     {
@@ -212,27 +248,86 @@ void UTerSkillNodeWidget::SetCategoryColor(const FLinearColor& Color)
     }
 }
 
-void UTerSkillNodeWidget::ApplyColors()
+void UTerSkillNodeWidget::ApplyColors(const bool bBlend)
+{
+    const FLinearColor Category = CurrentStyle.bTintIconWithCategory ? CategoryColor.Get(FLinearColor::White) : FLinearColor::White;
+    TargetIcon = Category * CurrentStyle.IconTint;
+    TargetFill = CurrentStyle.FillColor;
+    const bool bMaterialFrame = CoverImage && Cast<UMaterialInterface>(CoverImage->GetBrush().GetResourceObject());
+    if (CoverImage && !bMaterialFrame && !BaseOutlineColor.IsSet())
+    {
+        BaseOutlineColor = CoverImage->GetBrush().OutlineSettings.Color.GetSpecifiedColor();
+    }
+    // --- 테두리에는 이미지 색(CoverTint)이 곱해지지 않으므로 여기서 직접 곱한다.
+    const FLinearColor OutlineBase = bMaterialFrame ? CurrentStyle.OutlineColor : BaseOutlineColor.Get(CurrentStyle.OutlineColor);
+    TargetOutline = (CurrentStyle.bOutlineUsesCategoryColor ? CategoryColor.Get(OutlineBase) : CurrentStyle.OutlineColor)
+        * CurrentStyle.CoverTint;
+
+    if (bBlend && bHasShownColors && StateBlendDuration > 0.0f && !IsDesignTime())
+    {
+        FromIcon = ShownIcon;
+        FromFill = ShownFill;
+        FromOutline = ShownOutline;
+        BlendElapsed = 0.0f;
+        bBlending = true;
+        return;
+    }
+    bBlending = false;
+    bHasShownColors = true;
+    ShownIcon = TargetIcon;
+    ShownFill = TargetFill;
+    ShownOutline = TargetOutline;
+    PushColors();
+}
+
+void UTerSkillNodeWidget::PlayStateArrivalAnimation(const ETerSkillNodeState NewState)
+{
+    UWidgetAnimation* ArrivalAnim = NewState == ETerSkillNodeState::Learned ? LearnAnim.Get()
+        : NewState == ETerSkillNodeState::Available ? UnlockAnim.Get() : nullptr;
+    if (ArrivalAnim)
+    {
+        PlayAnimation(ArrivalAnim);
+    }
+}
+
+void UTerSkillNodeWidget::PushColors()
 {
     if (IconImage)
     {
-        const FLinearColor Category = CurrentStyle.bTintIconWithCategory ? CategoryColor.Get(FLinearColor::White) : FLinearColor::White;
-        IconImage->SetColorAndOpacity(Category * CurrentStyle.IconTint);
+        IconImage->SetColorAndOpacity(ShownIcon);
     }
-    if (CoverImage)
+    if (CoverImage && Cast<UMaterialInterface>(CoverImage->GetBrush().GetResourceObject()))
+    {
+        // --- 프레임 머티리얼: 채움·테두리 색을 파라미터로 넣는다. 디자이너에서는 에셋 기본색으로 보인다.
+        if (UMaterialInstanceDynamic* Material = IsDesignTime() ? nullptr : CoverImage->GetDynamicMaterial())
+        {
+            Material->SetVectorParameterValue(TerSkillNodeWidgetPrivate::FrameFillParameterName, ShownFill);
+            Material->SetVectorParameterValue(TerSkillNodeWidgetPrivate::FrameOutlineParameterName, ShownOutline);
+        }
+    }
+    else if (CoverImage)
     {
         FSlateBrush Brush = CoverImage->GetBrush();
-        if (!BaseOutlineColor.IsSet())
-        {
-            BaseOutlineColor = Brush.OutlineSettings.Color.GetSpecifiedColor();
-        }
-        // --- 원형 브러시 외곽선에는 이미지 색(CoverTint)이 곱해지지 않으므로 여기서 직접 곱한다.
-        FLinearColor Outline = CurrentStyle.bOutlineUsesCategoryColor
-            ? CategoryColor.Get(BaseOutlineColor.GetValue()) : CurrentStyle.OutlineColor;
-        Outline *= CurrentStyle.CoverTint;
-        Brush.OutlineSettings.Color = Outline;
+        Brush.OutlineSettings.Color = ShownOutline;
         CoverImage->SetBrush(Brush);
     }
+}
+
+void UTerSkillNodeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+    Super::NativeTick(MyGeometry, InDeltaTime);
+    if (!bBlending)
+    {
+        return;
+    }
+    BlendElapsed += InDeltaTime;
+    const float Alpha = FMath::Clamp(BlendElapsed / FMath::Max(StateBlendDuration, 0.001f), 0.0f, 1.0f);
+    const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 2.0f);
+    ShownIcon = FMath::Lerp(FromIcon, TargetIcon, Eased);
+    ShownFill = FMath::Lerp(FromFill, TargetFill, Eased);
+    ShownOutline = FMath::Lerp(FromOutline, TargetOutline, Eased);
+    PushColors();
+    bBlending = Alpha < 1.0f;
 }
 
 void UTerSkillNodeWidget::HandleClicked()
@@ -258,23 +353,4 @@ void UTerSkillNodeWidget::HandlePressed()
 void UTerSkillNodeWidget::HandleReleased()
 {
     OnNodeReleased.Broadcast(this);
-}
-
-void UTerSkillNodeWidget::ApplyIcon(UImage* Image, const TSoftObjectPtr<UTexture2D>& Icon, TSharedPtr<FStreamableHandle>& LoadHandle)
-{
-    // 선택이 바뀌면 이전 요청을 취소하여 늦게 도착한 아이콘이 새 선택을 덮어쓰지 않게 한다.
-    if (LoadHandle)
-    {
-        LoadHandle->CancelHandle();
-        LoadHandle.Reset();
-    }
-    ApplyIcon(Image, Icon.Get());
-    if (Image && Icon.IsPending())
-    {
-        LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Icon.ToSoftObjectPath(),
-            FStreamableDelegate::CreateWeakLambda(Image, [Image, Icon]()
-            {
-                ApplyIcon(Image, Icon.Get());
-            }));
-    }
 }
