@@ -6,6 +6,7 @@
 #include "Components/TextBlock.h"
 #include "Currency/TerCurrencyComponent.h"
 #include "GameplayEffect.h"
+#include "Engine/StreamableManager.h"
 #include "Skill/TerSkillDefinition.h"
 #include "UI/Skill/TerSkillNodeWidget.h"
 #include "UI/Viewmodel/TerSkillDetailViewModel.h"
@@ -105,7 +106,7 @@ void UTerSkillDetailWidget::ApplyViewModel()
     {
         return;
     }
-    UTerSkillNodeWidget::ApplyIcon(IconImage, ViewModel->Icon);
+    UTerSkillNodeWidget::ApplyIcon(IconImage, ViewModel->Icon, IconLoadHandle);
     if (IconImage)
     {
         IconImage->SetColorAndOpacity(ViewModel->IconTint);
@@ -171,6 +172,11 @@ void UTerSkillDetailWidget::NativeConstruct()
 
 void UTerSkillDetailWidget::NativeDestruct()
 {
+    if (IconLoadHandle)
+    {
+        IconLoadHandle->CancelHandle();
+        IconLoadHandle.Reset();
+    }
     if (UTerCurrencyComponent* Currency = UTerCurrencyComponent::GetCurrency(this))
     {
         Currency->OnNuxChanged.RemoveDynamic(this, &ThisClass::HandleNuxChanged);

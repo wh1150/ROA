@@ -2,6 +2,8 @@
 
 #include "Parser/SheetParserUtils.h"
 #include "GameplayEffect.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Texture2D.h"
 #include "Skill/TerSkillDefinition.h"
 #include "Skill/TerSkillSet.h"
 
@@ -13,6 +15,7 @@ namespace TerSkillSheetParserPrivate
 UTerSkillSheetParser::UTerSkillSheetParser()
 {
 	DataAssetDirectory.Path = TEXT("/Game/Ter/UI/Skill/Data");
+	IconDirectory.Path = TEXT("/Game/Ter/UI/Skill/Icons");
 }
 
 bool UTerSkillSheetParser::OnParseComplete(FString& OutError)
@@ -32,7 +35,7 @@ bool UTerSkillSheetParser::OnParseComplete(FString& OutError)
 	}
 	const TArray<FString> SheetHeaders = GetHeaders();
 	for (const TCHAR* Header : {TEXT("RowName"), TEXT("SkillTag"), TEXT("DisplayName"), TEXT("Description"),
-		TEXT("Price"), TEXT("Effect"), TEXT("Parameters")})
+		TEXT("Price"), TEXT("Effect"), TEXT("Parameters"), TEXT("Icon")})
 	{
 		if (!SheetHeaders.Contains(Header))
 		{
@@ -50,6 +53,7 @@ bool UTerSkillSheetParser::OnParseComplete(FString& OutError)
 		int32 Price = 0;
 		TSubclassOf<UGameplayEffect> EffectClass;
 		TArray<float> ParameterValues;
+		TSoftObjectPtr<UTexture2D> Icon;
 	};
 	TArray<FParsedSkill> ParsedSkills;
 	TSet<FName> RowNames;
@@ -97,6 +101,40 @@ bool UTerSkillSheetParser::OnParseComplete(FString& OutError)
 		}
 		Skill.DisplayName = FText::FromString(SheetParserUtils::TrimCell(Row.FindRef(TEXT("DisplayName"))));
 		Skill.Description = FText::FromString(SheetParserUtils::TrimCell(Row.FindRef(TEXT("Description"))));
+		const FString IconString = SheetParserUtils::TrimCell(Row.FindRef(TEXT("Icon")));
+		if (!SheetParserUtils::IsUnsetValue(IconString))
+		{
+			// 이름만 적으면 설정 폴더와 조합한다. 전체 경로와 에디터의 참조 복사 형식도 허용한다.
+			FString IconPath = FPackageName::ExportTextPathToObjectPath(IconString);
+			if (!IconPath.StartsWith(TEXT("/")))
+			{
+				const FString IconFolder = SheetParserUtils::TrimCell(IconDirectory.Path);
+				if (!FPackageName::IsValidLongPackageName(IconFolder))
+				{
+					OutError = TEXT("Icon Folder Path must be a valid package path.");
+					return false;
+				}
+				IconPath = UPathDataLoadHelper::MakeAssetReferencePath(IconFolder, IconPath);
+			}
+			else if (FPackageName::IsValidLongPackageName(IconPath))
+			{
+				IconPath += TEXT(".") + FPackageName::GetShortName(IconPath);
+			}
+			if (!FPackageName::IsValidObjectPath(IconPath))
+			{
+				OutError = FString::Printf(TEXT("Row %s: invalid Icon path '%s'."), *RowNameString, *IconString);
+				return false;
+			}
+			const FSoftObjectPath SoftPath(IconPath);
+			const FAssetData IconAsset = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"))
+				.Get().GetAssetByObjectPath(SoftPath);
+			if (!IconAsset.IsValid() || !IconAsset.GetClass() || !IconAsset.GetClass()->IsChildOf(UTexture2D::StaticClass()))
+			{
+				OutError = FString::Printf(TEXT("Row %s: Icon '%s' must reference a Texture2D asset."), *RowNameString, *IconString);
+				return false;
+			}
+			Skill.Icon = TSoftObjectPtr<UTexture2D>(SoftPath);
+		}
 		const FString EffectString = SheetParserUtils::TrimCell(Row.FindRef(TEXT("Effect")));
 		if (!SheetParserUtils::IsUnsetValue(EffectString))
 		{
@@ -197,6 +235,7 @@ bool UTerSkillSheetParser::OnParseComplete(FString& OutError)
 		// 빈 셀도 반영하여 Effect와 파라미터의 기준을 시트로 통일한다.
 		Definition->EffectClass = Skill.EffectClass;
 		Definition->ParameterValues = Skill.ParameterValues;
+		Definition->Icon = Skill.Icon;
 		Definition->MarkPackageDirty();
 	}
 	TargetSkillSet->Modify();

@@ -2,6 +2,7 @@
 
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
+#include "UObject/SoftObjectPtr.h"
 #include "TerSkillDefinition.generated.h"
 
 class UGameplayEffect;
@@ -31,9 +32,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill")
 	bool bLearnedByDefault = false;
 
-	/** Skill tree node icon, looked up by SkillTag. */
+	/** 시트의 Icon 경로를 저장하며, UI에서 표시할 때 비동기로 불러온다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill")
-	TObjectPtr<UTexture2D> Icon;
+	TSoftObjectPtr<UTexture2D> Icon;
 
 	/** Empty while the skill is not implemented; such a skill can be shown but not learned. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill")

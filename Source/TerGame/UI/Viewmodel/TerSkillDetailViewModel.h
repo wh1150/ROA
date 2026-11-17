@@ -26,7 +26,7 @@ public:
     FGameplayTag SkillTag;
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Skill Detail")
-    TObjectPtr<UTexture2D> Icon;
+    TSoftObjectPtr<UTexture2D> Icon;
 
     // --- 아이콘 색(스킬 카테고리 색).
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Skill Detail")

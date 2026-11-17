@@ -9,7 +9,7 @@ void UTerSkillDetailViewModel::SetSkill(const UTerSkillDefinition* Definition, c
     const bool bValid = Definition != nullptr;
     UE_MVVM_SET_PROPERTY_VALUE(bHasSkill, bValid);
     UE_MVVM_SET_PROPERTY_VALUE(SkillTag, bValid ? Definition->SkillTag : FGameplayTag());
-    UE_MVVM_SET_PROPERTY_VALUE(Icon, bValid ? Definition->Icon.Get() : nullptr);
+    UE_MVVM_SET_PROPERTY_VALUE(Icon, bValid ? Definition->Icon : TSoftObjectPtr<UTexture2D>());
     UE_MVVM_SET_PROPERTY_VALUE(IconTint, InIconTint);
     SetTextField(DisplayName, bValid ? Definition->DisplayName : FText::GetEmpty(),
         FFieldNotificationClassDescriptor::DisplayName);

@@ -5,6 +5,8 @@
 #include "Components/TextBlock.h"
 #include "Currency/TerCurrencyComponent.h"
 #include "Engine/Texture2D.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Skill/TerSkillDefinition.h"
 
@@ -41,6 +43,10 @@ void UTerSkillNodeWidget::NativeOnInitialized()
 void UTerSkillNodeWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    if (SkillDefinition && !IconLoadHandle)
+    {
+        ApplyIcon(IconImage, SkillDefinition->Icon, IconLoadHandle);
+    }
     if (UTerCurrencyComponent* Currency = UTerCurrencyComponent::GetCurrency(this))
     {
         Currency->OnNuxChanged.AddUniqueDynamic(this, &ThisClass::HandleNuxChanged);
@@ -49,6 +55,11 @@ void UTerSkillNodeWidget::NativeConstruct()
 
 void UTerSkillNodeWidget::NativeDestruct()
 {
+    if (IconLoadHandle)
+    {
+        IconLoadHandle->CancelHandle();
+        IconLoadHandle.Reset();
+    }
     if (UTerCurrencyComponent* Currency = UTerCurrencyComponent::GetCurrency(this))
     {
         Currency->OnNuxChanged.RemoveDynamic(this, &ThisClass::HandleNuxChanged);
@@ -140,7 +151,7 @@ void UTerSkillNodeWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocu
 void UTerSkillNodeWidget::SetSkillDefinition(const UTerSkillDefinition* Definition)
 {
     SkillDefinition = Definition;
-    ApplyIcon(IconImage, SkillDefinition ? SkillDefinition->Icon.Get() : nullptr);
+    ApplyIcon(IconImage, SkillDefinition ? SkillDefinition->Icon : TSoftObjectPtr<UTexture2D>(), IconLoadHandle);
     UpdatePriceTag();
 }
 
@@ -247,4 +258,23 @@ void UTerSkillNodeWidget::HandlePressed()
 void UTerSkillNodeWidget::HandleReleased()
 {
     OnNodeReleased.Broadcast(this);
+}
+
+void UTerSkillNodeWidget::ApplyIcon(UImage* Image, const TSoftObjectPtr<UTexture2D>& Icon, TSharedPtr<FStreamableHandle>& LoadHandle)
+{
+    // 선택이 바뀌면 이전 요청을 취소하여 늦게 도착한 아이콘이 새 선택을 덮어쓰지 않게 한다.
+    if (LoadHandle)
+    {
+        LoadHandle->CancelHandle();
+        LoadHandle.Reset();
+    }
+    ApplyIcon(Image, Icon.Get());
+    if (Image && Icon.IsPending())
+    {
+        LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Icon.ToSoftObjectPath(),
+            FStreamableDelegate::CreateWeakLambda(Image, [Image, Icon]()
+            {
+                ApplyIcon(Image, Icon.Get());
+            }));
+    }
 }

@@ -12,6 +12,7 @@ class UTextBlock;
 class UTexture2D;
 class UTerSkillDefinition;
 class UTerSkillNodeWidget;
+struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSkillNodeWidgetClicked,
     UTerSkillNodeWidget*, NodeWidget);
@@ -81,6 +82,7 @@ public:
 
     // --- 이미지에 스킬 아이콘을 넣는다. 브러시가 머티리얼이면 Icon 텍스처 파라미터로 넣고, 없으면 숨긴다.
     static void ApplyIcon(UImage* Image, UTexture2D* Icon);
+    static void ApplyIcon(UImage* Image, const TSoftObjectPtr<UTexture2D>& Icon, TSharedPtr<FStreamableHandle>& LoadHandle);
 
     UPROPERTY(BlueprintAssignable, Category="Skill Node")
     FTerSkillNodeWidgetClicked OnNodeClicked;
@@ -182,4 +184,5 @@ private:
     ETerSkillNodeState State = ETerSkillNodeState::Locked;
     bool bHasState = false;
     bool bSelected = false;
+    TSharedPtr<FStreamableHandle> IconLoadHandle;
 };

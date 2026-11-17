@@ -11,6 +11,7 @@ class UProgressBar;
 class UTextBlock;
 class UTerSkillDetailViewModel;
 class UTerSkillNodeWidget;
+struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSkillDetailLearnRequested, UTerSkillNodeWidget*, Node);
 
@@ -163,4 +164,5 @@ private:
 
     float HoldElapsed = 0.0f;
     bool bHolding = false;
+    TSharedPtr<FStreamableHandle> IconLoadHandle;
 };
