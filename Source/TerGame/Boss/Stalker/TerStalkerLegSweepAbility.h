@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Boss/Ability/TerBossAttackAbility.h"
+#include "Boss/Stalker/TerStalkerAttackAbility.h"
 #include "TerStalkerLegSweepAbility.generated.h"
 
 // 스토커 앞다리 쓸기. 선딜 추적 구간(Tracking.Begin ~ Commit) 동안 타겟이 StrikePoint(다리가 내려찍는 지점)에
@@ -9,7 +9,7 @@
 // 기본은 앞왼다리가 오른쪽 앞에 찍고 왼쪽으로 쓴다. 타겟이 오른쪽으로 갈 것 같으면(위치 + 속도 예측) 좌우 반전 몽타주
 // (앞오른다리, 왼쪽 앞에 찍고 오른쪽으로 쓴다)를 쓴다. 빙빙 도는 플레이어가 쓸기 반대쪽으로 빠지지 못하게 한다.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API UStalkerLegSweepAbility : public UBossAttackAbility
+class TERGAME_API UStalkerLegSweepAbility : public UStalkerAttackAbility
 {
 	GENERATED_BODY()
 

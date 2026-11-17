@@ -1,13 +1,13 @@
 #pragma once
 
-#include "Boss/Ability/TerBossAttackAbility.h"
+#include "Boss/Stalker/TerStalkerAttackAbility.h"
 #include "TerStalkerMachineGunAbility.generated.h"
 
 // 스토커 기관총 패턴 공용 GA(MachineGun, GunSweep). MachineGun: 몸은 게처럼 옆으로 미끄러지고 포탑만 플레이어를 노린다. 사격은 몽타주의 Boss Gun Fire 구간,
 // 옆걸음은 Movement 구간(MovementSpeed)이 맡는다. 옆걸음 방향은 활성화마다 좌우 무작위.
 // 탄 피해/경직은 패턴 시트(Damage/PoiseDamage) 값을 발당 값으로 쓴다.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API UStalkerMachineGunAbility : public UBossAttackAbility
+class TERGAME_API UStalkerMachineGunAbility : public UStalkerAttackAbility
 {
 	GENERATED_BODY()
 

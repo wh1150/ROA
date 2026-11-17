@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Boss/Ability/TerBossAttackAbility.h"
+#include "Boss/Stalker/TerStalkerAttackAbility.h"
 #include "TerStalkerBodySlamAbility.generated.h"
 
 // 스토커 점프 바디슬램. 몽타주(루트 모션 없음)는 웅크림 -> 이륙 -> 공중 -> 몸통 착지 -> 회복을 담고,
@@ -9,7 +9,7 @@
 // 공중 궤적은 블렌더 미리보기와 같은 "중력 + 꼭대기 잠깐 머묾" 곡선(AirPower, ForwardEven)이다.
 // 착지 판정은 AttackWindow.Begin에서 보스 중심 반지름 HitRadius 한 번.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API UStalkerBodySlamAbility : public UBossAttackAbility
+class TERGAME_API UStalkerBodySlamAbility : public UStalkerAttackAbility
 {
 	GENERATED_BODY()
 
