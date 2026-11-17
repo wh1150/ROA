@@ -79,7 +79,8 @@ private:
 	void OnRep_Nux(int32 OldNux);
 
 	UPROPERTY(ReplicatedUsing=OnRep_Nux)
-	int32 Nux = 0;
+	// TODO : 테스트를 위해 임시로 NUX 300 지급
+	int32 Nux = 300;
 
 	TOptional<int32> PreparedNux;
 	FGameplayMessageListenerHandle EnemyDeathListener;

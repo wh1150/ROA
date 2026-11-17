@@ -129,6 +129,11 @@ bool UTerCurrencyComponent::PrepareSaveData(const FString& DataJson, const bool 
 	OutError.Reset();
 	DiscardPreparedSaveData();
 	FTerCurrencySaveData Data;
+	if (bResetToDefault)
+	{
+		// TODO : 테스트를 위해 임시로 NUX 300 지급
+		Data.Nux = 300;
+	}
 	if (!bResetToDefault && !FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerCurrencySaveData::StaticStruct(), &Data, OutError))
 	{
 		return false;
