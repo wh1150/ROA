@@ -1,0 +1,36 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Combat",
+	"nodes": [
+		{
+			"nodeId": "Node.CheckCombat",
+			"x": 752,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.End",
+			"x": 1264,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.IssueCombat",
+			"x": 512,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Popup_Success",
+			"x": 992,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.SpawnEnemies",
+			"x": 224,
+			"y": 0
+		}
+	]
+}

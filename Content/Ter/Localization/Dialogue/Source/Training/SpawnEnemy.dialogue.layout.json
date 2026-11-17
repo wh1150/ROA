@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.SpawnEnemy",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 784,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.SpawnEnemies",
+			"x": 288,
+			"y": 48
+		}
+	]
+}

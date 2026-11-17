@@ -1,0 +1,92 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Combat",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.SpawnEnemies"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.SpawnEnemies",
+			"type": "Action",
+			"actionId": "SpawnEnemies",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Enemies"
+				}
+			},
+			"next": "Node.IssueCombat"
+		},
+		{
+			"nodeId": "Node.IssueCombat",
+			"type": "Action",
+			"actionId": "IssueCombat",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat",
+				"bResetProgress": false
+			},
+			"next": "Node.CheckCombat"
+		},
+		{
+			"nodeId": "Node.CheckCombat",
+			"type": "Action",
+			"actionId": "CheckCombat",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 600000,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat",
+				"bWait": true
+			},
+			"next": "Node.Popup_Success"
+		},
+		{
+			"nodeId": "Node.Popup_Success",
+			"type": "Action",
+			"actionId": "Popup_Success",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Success"
+			},
+			"next": "Node.End"
+		}
+	]
+}
