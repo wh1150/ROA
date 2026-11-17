@@ -215,14 +215,15 @@ void UTerInventoryPlayerWidget::PrepareModuleSocketLayout()
     }
     PreparedSocketPhase = CurrentModulePhase;
     bDockLayoutPending = true;
+    bSocketListContinuesPreview = false;
     // --- 도킹 목록은 그룹의 호버 목록과 같은 위젯이다. 목록이 없는 그룹은 해칭 아이콘만 이동한다.
     ModuleSocketList = FindModulePreviewList(CurrentModulePhase);
     if (!ModuleSocketList)
     {
         return;
     }
-    const bool bContinuePreview = HoveredModulePhase == CurrentModulePhase && ModuleSocketList->GetNumItems() > 0;
-    if (bContinuePreview)
+    bSocketListContinuesPreview = HoveredModulePhase == CurrentModulePhase && ModuleSocketList->GetNumItems() > 0;
+    if (bSocketListContinuesPreview)
     {
         // --- 페이즈 선택에서 비운 소켓 목록을 표시 중인 호버 항목으로 다시 채운다.
         ModuleSocketItems.Reset();
@@ -258,10 +259,10 @@ void UTerInventoryPlayerWidget::RefreshModuleSocketList()
         PlayModuleSocketClose(ModuleSocketList);
         return;
     }
-    const bool bContinuePreview = HoveredModulePhase == CurrentModulePhase;
-    if (bContinuePreview)
+    const bool bContinuePreview = bSocketListContinuesPreview;
+    if (HoveredModulePhase == CurrentModulePhase)
     {
-        // --- 호버 목록이 그대로 도킹 목록이 된다. 목록은 유지하고 호버 상태만 해제하며 재등장을 생략한다.
+        // --- 호버 목록이 그대로 도킹 목록이 된다. 목록은 유지하고 호버 상태만 해제한다. 이어받은 항목이 있으면 재등장을 생략한다.
         HoveredModulePhase = ETerInventoryModulePhase::None;
         HoveredModuleLink.Reset();
         HoverCloseRemaining = -1.0f;

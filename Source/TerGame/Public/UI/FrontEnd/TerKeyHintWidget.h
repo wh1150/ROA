@@ -65,8 +65,6 @@ namespace TerUIKeyIcons
 	TERGAME_API FSoftObjectPath ResolveIconPath(ETerUIKeyHint Hint, ECommonInputType InputType, const FString& GamepadName);
 	/** Every icon path required by keyboard and the supported gamepad families. */
 	TERGAME_API void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths);
-	/** Finds an icon that the active UI Client bundle has already loaded. Never loads synchronously. */
-	TERGAME_API UTexture2D* FindLoadedIcon(ETerUIKeyHint Hint, ECommonInputType InputType, const FString& GamepadName);
 	TERGAME_API bool IsPlayStationGamepad(const FString& GamepadName);
 	TERGAME_API bool IsNintendoGamepad(const FString& GamepadName);
 	/** Current input type and gamepad name of a local player (Mouse & Keyboard when unknown). */
@@ -154,7 +152,10 @@ private:
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void ApplyIcon(ECommonInputType InputType, const FString& GamepadName);
 	void ApplyActionIcon(ECommonInputType InputType, const FString& GamepadName);
+public:
+	// --- 키보드·마우스 키 또는 연결된 패드 계열의 버튼 아이콘 경로. 아이콘이 없는 키는 빈 경로다.
 	static FSoftObjectPath ResolveActionIcon(const FKey& Key, const FString& GamepadName);
+private:
 	UFUNCTION()
 	void HandleMappingsRebuilt();
 	FName PlayerMappingName;

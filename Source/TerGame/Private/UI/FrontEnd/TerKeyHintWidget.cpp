@@ -181,11 +181,6 @@ namespace TerUIKeyIcons
 		}
 	}
 
-	UTexture2D* FindLoadedIcon(const ETerUIKeyHint Hint, const ECommonInputType InputType, const FString& GamepadName)
-	{
-		return Cast<UTexture2D>(ResolveIconPath(Hint, InputType, GamepadName).ResolveObject());
-	}
-
 	ECommonInputType GetInputType(const ULocalPlayer* LocalPlayer, FString* OutGamepadName)
 	{
 		const UCommonInputSubsystem* CommonInput = LocalPlayer ? UCommonInputSubsystem::Get(LocalPlayer) : nullptr;

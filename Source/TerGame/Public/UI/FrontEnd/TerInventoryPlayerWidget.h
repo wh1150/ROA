@@ -20,7 +20,6 @@ class USkeletalMeshComponent;
 class UListView;
 class UButton;
 class UImage;
-class UTextBlock;
 class UTerEquipmentViewModel;
 class UTerInventorySocketWidget;
 class UTerItemEntryViewModel;
@@ -204,7 +203,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Dock|Animation", meta=(ClampMin="1"))
     int32 DockBlinkCount = 3;
 
-    // --- 비활성 앵커에서 활성 앵커로 이동하는 시간(초). 0이면 블링크 후 즉시 도착한다.
+    // --- Preview 자리에서 OverviewTarget으로 이동하는 시간(초). 0이면 블링크 후 즉시 도착한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Dock|Animation",
         meta=(ClampMin="0", Units="s"))
     float DockMoveDuration = 0.35f;
@@ -331,7 +330,7 @@ protected:
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UImage> InventorySelectionIndicator;
 
-    // --- 현재 도킹된 모듈 그룹의 목록. 호버 목록과 같은 위젯이며 그룹 앵커 사이를 이동한다.
+    // --- 현재 도킹된 모듈 그룹의 목록. 호버 목록과 같은 위젯이며 연결된 Overview 목록 자리로 이동한다.
     UPROPERTY(Transient, BlueprintReadOnly, Category="Inventory|Module Sockets")
     TObjectPtr<UListView> ModuleSocketList;
 
@@ -502,12 +501,14 @@ private:
     bool bSelectingInventoryItem = false;
     bool bSocketListOpenRequested = false;
     ETerInventoryModulePhase PreparedSocketPhase = ETerInventoryModulePhase::None;
+    // --- 도킹 목록이 표시 중인 호버 항목을 그대로 이어받았는지. 이어받았으면 등장 연출을 생략한다.
+    bool bSocketListContinuesPreview = false;
     FTerEquipmentSlot ActiveWeaponSlot = TerEquipmentSlots::Katana;
     bool bDockLayoutPending = false;
     ETerInventoryModulePhase HoveredModulePhase = ETerInventoryModulePhase::None;
     TWeakObjectPtr<UTerInventoryModuleLinkWidget> HoveredModuleLink;
     int32 PendingHoverSocketIndex = INDEX_NONE;
-    // --- 앵커 레이아웃이 준비되지 않았거나 화면 크기가 바뀌면 다음 Tick에 배치를 다시 계산한다.
+    // --- Overview 대상 지오메트리가 준비되지 않았거나 화면 크기가 바뀌면 다음 Tick에 배치를 다시 계산한다.
     bool bModulePlacementPending = true;
     FVector2D ModulePlacementSize = FVector2D::ZeroVector;
 

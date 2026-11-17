@@ -762,7 +762,7 @@ void UTerInventoryPlayerWidget::ResetModulePreviewList(UListView* List)
     {
         return;
     }
-    // --- 접지 않고 투명하게 둔다. 레이아웃이 유지되어야 다음 표시 전에 앵커 배치를 끝낼 수 있다.
+    // --- 접지 않고 투명하게 둔다. 레이아웃이 유지되어야 다음 표시 전에 Overview 배치를 계산할 수 있다.
     List->SetVisibility(ESlateVisibility::HitTestInvisible);
     List->SetRenderOpacity(0.0f);
     for (UUserWidget* Widget : List->GetDisplayedEntryWidgets())

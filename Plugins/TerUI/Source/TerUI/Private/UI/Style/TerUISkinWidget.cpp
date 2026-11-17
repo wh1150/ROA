@@ -303,7 +303,12 @@ void UTerUIButtonSkin::NativeConstruct()
 	Super::NativeConstruct();
 	UButton* Button = GetOwningButton();
 	TerUIPalette::ClearButtonStyle(Button);
-	if (Button) { Button->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleButtonClicked); }
+	if (Button)
+	{
+		Button->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleButtonClicked);
+		// --- 바깥 버튼이 입력을 받는다. 스킨 안의 버튼이 클릭을 가로채면 바깥 버튼의 OnClicked가 오지 않는다.
+		SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
 	FillButtonSlot(this);
 	if (Txt_DefaultLabel)
 	{

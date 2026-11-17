@@ -31,7 +31,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerInventoryModuleLinkHovered,
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInventoryModuleLinkClicked,
     UTerInventoryModuleLinkWidget*, Link);
 
-// --- 모듈 그룹의 도킹 표시 상태. 위치는 그룹이 앵커 위젯 사이를 Progress로 보간한다.
+// --- 모듈 링크의 도킹 표시 상태. Progress는 Preview 자리(0)에서 OverviewTarget(1)까지의 보간 비율이다.
 USTRUCT(BlueprintType)
 struct FTerInventoryModuleDockFrame
 {
@@ -50,7 +50,7 @@ struct FTerInventoryModuleDockFrame
     bool bDecorationsVisible = true;
 };
 
-// --- BP가 배치한 아이콘에 리드라인과 시계방향 코너스캔을 그린다. 레이아웃은 변경하지 않는다.
+// --- BP가 배치한 아이콘에 리드라인과 시계방향 코너스캔을 그린다. 크기는 IconSize, 도킹 이동은 렌더 트랜스폼으로 처리한다.
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API UTerInventoryModuleLinkWidget : public UUserWidget
 {

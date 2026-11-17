@@ -3,7 +3,6 @@
 #include "Components/ListView.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/TerItemInstance.h"
-#include "UI/FrontEnd/TerInventoryItemEntryWidget.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerElectronicGaugeWidget.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
