@@ -100,9 +100,10 @@ void ATerPlayerState::PostInitializeComponents()
 				return;
 			}
 			const UTerItemFragment_Equippable* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
-			if (!Equippable || !FTerEquipmentSlot::IsValidSlotType(Equippable->SlotType))
+			const FGameplayTag SlotType = Equippable ? Equippable->GetSlotType(*ItemDefinition) : FGameplayTag();
+			if (!FTerEquipmentSlot::IsValidSlotType(SlotType))
 			{
-				UE_LOG(LogTer, Warning, TEXT("Cannot equip default item '%s': a valid Equippable SlotType is required."), *GetNameSafe(ItemDefinition));
+				UE_LOG(LogTer, Warning, TEXT("Cannot equip default item '%s': a valid Equippable.EquipmentTable.SlotType is required."), *GetNameSafe(ItemDefinition));
 				return;
 			}
 			if (InventoryManagerComponent->AddItemDefinition(ItemDefinition, 1) != 1)
@@ -112,7 +113,7 @@ void ATerPlayerState::PostInitializeComponents()
 			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(ItemDefinition);
 			if (bAutoEquipDefaultWeapons && !Items.IsEmpty())
 			{
-				EquipmentManagerComponent->EquipItem(Items.Last(), FTerEquipmentSlot(Equippable->SlotType, 0));
+				EquipmentManagerComponent->EquipItem(Items.Last(), FTerEquipmentSlot(SlotType, 0));
 			}
 		};
 		GrantAndEquipDefault(DefaultWeaponItemDefinition);

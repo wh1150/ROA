@@ -342,7 +342,8 @@ void UTerInventoryCheatExtension::TerInventoryEquipIndex(const FString& Inventor
 	TArray<FString> Args { InventoryIndex };
 	if (!Slot.IsEmpty()) Args.Add(Slot);
 	FTerEquipmentSlot EquipmentSlot;
-	if (!Equipment || !Equippable || !TerInventoryCheatExtensionPrivate::ParseDebugEquipmentSlot(Args, Equippable->SlotType, EquipmentSlot))
+	if (!Equipment || !Equippable ||
+		!TerInventoryCheatExtensionPrivate::ParseDebugEquipmentSlot(Args, Equippable->GetSlotType(*Definition), EquipmentSlot))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Usage: TerInventoryEquipIndex <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require a physical slot, e.g. Head[0] or Burst1[0]. CharacterModule.Head[0] and full Ter.Item.Equipment.Slot.* tags are accepted."));
 		return;

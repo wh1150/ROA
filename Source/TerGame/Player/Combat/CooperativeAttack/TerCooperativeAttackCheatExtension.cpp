@@ -70,7 +70,7 @@ void UTerCooperativeAttackCheatExtension::TestCoopAttack()
 			Controller->ClientMessage(FString::Printf(TEXT("Test-CoopAttack: cannot load equippable item %s."), ItemName));
 			continue;
 		}
-		const FTerEquipmentSlot Slot(Equippable->SlotType);
+		const FTerEquipmentSlot Slot(Equippable->GetSlotType(*Definition));
 		const UTerItemInstance* EquippedItem = Equipment->GetEquippedItem(Slot);
 		if (EquippedItem && EquippedItem->GetDefinition() == Definition)
 		{

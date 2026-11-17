@@ -73,9 +73,15 @@ namespace TerItemFragment_BurstSlotUpgradeModulePrivate
 		if (!Fragment.BurstModifierTable && !Fragment.Module)
 			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable / Module")), TEXT("배율 테이블과 강화 모듈 중 하나 이상을 지정해야 함")));
 		const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
-		if (!Equippable) Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.Equippable")), TEXT("Equippable Fragment가 없음")));
-		else if (TerEquipmentSlots::GetBurstNumber(Equippable->SlotType) == 0 && Equippable->SlotType != TerEquipmentSlotTags::BurstModule_Common)
-			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.Equippable.SlotType")), TEXT("버스트 모듈을 지원하지 않는 슬롯"), Equippable->SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot.BurstModule.1~4 / Ter.Item.Equipment.Slot.BurstModule.Common")));
+		const FGameplayTag SlotType = Equippable ? Equippable->GetSlotType(Definition) : FGameplayTag();
+		if (!Equippable)
+		{
+			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.Equippable")), TEXT("Equippable Fragment가 없음")));
+		}
+		else if (SlotType.IsValid() && TerEquipmentSlots::GetBurstNumber(SlotType) == 0 && SlotType != TerEquipmentSlotTags::BurstModule_Common)
+		{
+			Errors.Add(Message(Path(&Definition, TEXT("Equippable.EquipmentTable.SlotType")), TEXT("버스트 모듈을 지원하지 않는 슬롯"), SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot.BurstModule.1~4 / Ter.Item.Equipment.Slot.BurstModule.Common")));
+		}
 		if (Row)
 		{
 			for (const auto& Pair : {TPair<const TCHAR*, float>(TEXT("DamageMultiplier"), Row->DamageMultiplier), TPair<const TCHAR*, float>(TEXT("PoiseDamageMultiplier"), Row->PoiseDamageMultiplier)})

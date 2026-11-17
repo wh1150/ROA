@@ -311,7 +311,8 @@ bool UTerEquipmentManagerComponent::EquipItem(UTerItemInstance* ItemInstance, co
 	}
 	const UTerItemDefinition* ItemDefinition = ItemInstance->GetDefinition();
 	const UTerItemFragment_Equippable* Equippable = ItemDefinition ? ItemDefinition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
-	if (GetOwner()->HasAuthority() && IsValidSlot(EquipmentSlot) && Equippable && TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType) &&
+	if (GetOwner()->HasAuthority() && IsValidSlot(EquipmentSlot) && Equippable &&
+		TerEquipmentSlotCompatibility::CanEquip(Equippable->GetSlotType(*ItemDefinition), EquipmentSlot.SlotType) &&
 		GetEquippedItem(EquipmentSlot) == ItemInstance)
 	{
 		CancelPendingItem(ItemInstance);
@@ -398,9 +399,12 @@ bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* Ite
 	const UTerItemFragment_Equippable* Equippable = ItemDefinition
 		? ItemDefinition->FindFragment<UTerItemFragment_Equippable>()
 		: nullptr;
-	if (!IsValidSlot(EquipmentSlot) || !Equippable || !TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType))
+	if (!IsValidSlot(EquipmentSlot) || !Equippable ||
+		!TerEquipmentSlotCompatibility::CanEquip(Equippable->GetSlotType(*ItemDefinition), EquipmentSlot.SlotType))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot equip item '%s' in %s: invalid layout, slot index or incompatible slot type."), *GetNameSafe(ItemDefinition), *EquipmentSlot.ToString());
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(
+			TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.EquipmentTable.SlotType")),
+			TEXT("레이아웃, 장착 칸 또는 장비 슬롯 종류가 유효하지 않음"), EquipmentSlot.ToString()));
 		return false;
 	}
 	const FPrimaryAssetId ItemId = ItemDefinition->GetPrimaryAssetId();
@@ -1167,9 +1171,9 @@ bool UTerEquipmentManagerComponent::ResolveLoadedEquipmentItem(
 	}
 	FTerResolvedEquipmentItem Resolved;
 	const auto* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
-	if (!Equippable || !TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType))
+	if (!Equippable || !TerEquipmentSlotCompatibility::CanEquip(Equippable->GetSlotType(*ItemDefinition), EquipmentSlot.SlotType))
 	{
-		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.SlotType")), TEXT("Equippable이 없거나 장착 칸과 호환되지 않음"));
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.EquipmentTable.SlotType")), TEXT("Equippable이 없거나 장착 칸과 호환되지 않음"));
 		return false;
 	}
 	const auto* Presentation = ItemDefinition->FindFragment<UTerItemFragment_WeaponPresentation>();
