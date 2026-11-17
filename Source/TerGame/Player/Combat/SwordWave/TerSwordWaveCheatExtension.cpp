@@ -69,14 +69,13 @@ void UTerSwordWaveCheatExtension::TestSwordWave()
 		const auto* Definition = Cast<UTerItemDefinition>(ItemPath.TryLoad());
 		const auto* Equippable = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
 		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
-		const FGameplayTag SlotType = Equippable ? Equippable->GetSlotType(*Definition) : FGameplayTag();
-		if (!Equippable || TerEquipmentSlots::GetBurstNumber(SlotType) != Index + 1 ||
+		if (!Equippable ||
 			!Fragment || !Cast<UTerSwordWaveModuleData>(Fragment->Module.Get()))
 		{
-			Controller->ClientMessage(FString::Printf(TEXT("Test-SwordWave: %s must be a registered BurstModule.%d item with a Sword Wave Module."), ItemName, Index + 1));
+			Controller->ClientMessage(FString::Printf(TEXT("Test-SwordWave: %s must be a registered item with a Sword Wave Module."), ItemName));
 			continue;
 		}
-		const FTerEquipmentSlot Slot(SlotType);
+		const FTerEquipmentSlot Slot(TerEquipmentSlotTags::BurstModule, Index);
 		const UTerItemInstance* EquippedItem = Equipment->GetEquippedItem(Slot);
 		if (EquippedItem && EquippedItem->GetDefinition() == Definition)
 		{

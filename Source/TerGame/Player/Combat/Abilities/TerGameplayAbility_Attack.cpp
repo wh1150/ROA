@@ -285,8 +285,16 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		Character->GetTerCharacterMovement()->StopJumpAttackLandingSlide();
 	}
 	const UTerEquipmentManagerComponent* Equipment = PlayerState->GetEquipmentManagerComponent();
-	ActiveBurstSlotUpgradeModule = AttackData->AttackType == ETerAttackType::Burst && Equipment
-		? Equipment->GetBurstSlotUpgradeModule(TerPlayerBurstEvents::GetNumber(AttackTag)) : nullptr;
+	ActiveBurstSlotUpgradeModules.Reset();
+	if (AttackData->AttackType == ETerAttackType::Burst && Equipment)
+	{
+		TArray<UTerBurstSlotUpgradeModuleData*> Modules;
+		Equipment->GetBurstSlotUpgradeModules(Modules);
+		for (UTerBurstSlotUpgradeModuleData* Module : Modules)
+		{
+			ActiveBurstSlotUpgradeModules.Add(Module);
+		}
+	}
 	FollowUpState.Attacks.Reset();
 	FollowUpState.NextIndex = 0;
 	bBurstUseEventSent = false;
@@ -1042,7 +1050,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		}
 	}
 	AttackContext.AttackData.Reset();
-	ActiveBurstSlotUpgradeModule = nullptr;
+	ActiveBurstSlotUpgradeModules.Reset();
 	FollowUpState.Attacks.Reset();
 	FollowUpState.NextIndex = 0;
 	AttackMontageTask = nullptr;

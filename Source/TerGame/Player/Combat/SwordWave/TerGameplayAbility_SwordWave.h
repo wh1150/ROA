@@ -23,6 +23,4 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSwordWaveModuleData> Module;
-
-	int32 BurstNumber = 0;
 };

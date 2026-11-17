@@ -82,7 +82,10 @@ class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 public:
 	UTerGameplayAbility_Attack();
 
-	const UTerBurstSlotUpgradeModuleData* GetActiveBurstSlotUpgradeModule() const { return ActiveBurstSlotUpgradeModule; }
+	TConstArrayView<TObjectPtr<UTerBurstSlotUpgradeModuleData>> GetActiveBurstSlotUpgradeModules() const
+	{
+		return ActiveBurstSlotUpgradeModules;
+	}
 	FGameplayEventData MakeAttackEventData() const;
 
 	void BeginAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source, float TotalDuration);
@@ -197,7 +200,7 @@ private:
 	FTerHyperArmorHandle PoiseHandle;
 	FTerAttackExecutionContext AttackContext;
 	UPROPERTY()
-	TObjectPtr<UTerBurstSlotUpgradeModuleData> ActiveBurstSlotUpgradeModule;
+	TArray<TObjectPtr<UTerBurstSlotUpgradeModuleData>> ActiveBurstSlotUpgradeModules;
 	UPROPERTY(Transient)
 	FTerAttackFollowUpState FollowUpState;
 	UPROPERTY(Transient)

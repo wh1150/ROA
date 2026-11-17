@@ -109,12 +109,11 @@ void UTerAnimNotify_PlayerSwordWave::Notify(USkeletalMeshComponent* MeshComp, UA
 	const UAbilitySystemComponent* ASC = Owner
 		? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner) : nullptr;
 	const auto* Attack = ASC ? Cast<UTerGameplayAbility_Attack>(ASC->GetAnimatingAbility()) : nullptr;
-	if (Attack && Attack->IsActive() && Attack->GetActiveBurstSlotUpgradeModule())
+	if (Attack && Attack->IsActive() && !Attack->GetActiveBurstSlotUpgradeModules().IsEmpty())
 	{
 		FGameplayEventData Event = Attack->MakeAttackEventData();
 		// Shared notify data is read synchronously by the equipped module's passive ability.
 		Event.OptionalObject = this;
-		Event.OptionalObject2 = Attack->GetActiveBurstSlotUpgradeModule();
 		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner, TerPlayerEventTags::Attack_SwordWave, Event);
 	}
 }

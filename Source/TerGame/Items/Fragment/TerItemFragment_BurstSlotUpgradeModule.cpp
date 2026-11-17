@@ -78,9 +78,9 @@ namespace TerItemFragment_BurstSlotUpgradeModulePrivate
 		{
 			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.Equippable")), TEXT("Equippable Fragment가 없음")));
 		}
-		else if (SlotType.IsValid() && TerEquipmentSlots::GetBurstNumber(SlotType) == 0 && SlotType != TerEquipmentSlotTags::BurstModule_Common)
+		else if (SlotType.IsValid() && SlotType != TerEquipmentSlotTags::BurstModule_Common)
 		{
-			Errors.Add(Message(Path(&Definition, TEXT("Equippable.EquipmentTable.SlotType")), TEXT("버스트 모듈을 지원하지 않는 슬롯"), SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot.BurstModule.1~4 / Ter.Item.Equipment.Slot.BurstModule.Common")));
+			Errors.Add(Message(Path(&Definition, TEXT("Equippable.EquipmentTable.SlotType")), TEXT("버스트 모듈을 지원하지 않는 슬롯"), SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot.BurstModule.Common")));
 		}
 		if (Row)
 		{
