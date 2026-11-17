@@ -16,6 +16,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "TerLogChannels.h"
+#include "World/Objective/TerObjectiveTargetComponent.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressTags.h"
 #include "World/Reset/TerWorldResetTags.h"
@@ -341,6 +342,16 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	EnemyDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnemyDeath);
 	HandleEnemyDeath(TerCombatGameplayTags::State_Dead, ASC->GetTagCount(TerCombatGameplayTags::State_Dead));
+
+	if (!ObjectiveTargetId.IsNone())
+	{
+		UTerObjectiveTargetComponent* ObjectiveTarget = NewObject<UTerObjectiveTargetComponent>(Enemy);
+		ObjectiveTarget->TargetId = ObjectiveTargetId;
+		ObjectiveTarget->bDetectReach = false;
+		ObjectiveTarget->SetupAttachment(Enemy->GetRootComponent());
+		ObjectiveTarget->RegisterComponent();
+	}
+
 	BeginSpawnAppearance(Enemy);
 }
 

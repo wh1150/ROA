@@ -81,6 +81,9 @@ private:
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
 	TSoftClassPtr<APawn> EnemyClass;
 
+	UPROPERTY(EditAnywhere, Category="Objective")
+	FName ObjectiveTargetId;
+
 	/** Base Blueprint supplies the default; an empty value disables ordinary spawn appearance. */
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
 	TSoftObjectPtr<UTerSpawnAppearanceDefinition> SpawnAppearance;
