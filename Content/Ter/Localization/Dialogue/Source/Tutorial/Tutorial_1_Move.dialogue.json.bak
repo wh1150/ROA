@@ -1,5 +1,6 @@
 {
 	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
 	"dialogueId": "Tutorial.Tutorial_1_Move",
 	"entryNodeId": "Node.Entry",
 	"presentation":
@@ -12,11 +13,61 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.End"
+			"next": "Node.Training_Move"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
+		},
+		{
+			"nodeId": "Node.Training_Move",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Move",
+				"bResetProgress": false
+			},
+			"next": "Node.Check"
+		},
+		{
+			"nodeId": "Node.Check",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Move",
+				"bWait": true
+			},
+			"next": "Node.GE6DED74B4D05AD8C1444DBA28DA5B3A3"
+		},
+		{
+			"nodeId": "Node.GE6DED74B4D05AD8C1444DBA28DA5B3A3",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Example_0"
+			},
+			"next": "Node.End"
 		}
 	]
 }

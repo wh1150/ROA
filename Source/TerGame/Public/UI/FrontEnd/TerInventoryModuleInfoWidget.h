@@ -9,6 +9,23 @@
 #include "TerInventoryModuleInfoWidget.generated.h"
 
 class UDynamicEntryBox;
+class UTerModuleInfoViewModel;
+class UTerModuleEffectLineViewModel;
+
+// --- 효과 행의 텍스트와 아이콘 색은 각각 조정한다. -----------------------------
+USTRUCT(BlueprintType)
+struct FTerModuleInfoLineStyle
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style",
+        meta=(ToolTip="효과 설명의 텍스트 색상입니다."))
+    FLinearColor TextColor = FLinearColor::White;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style",
+        meta=(ToolTip="효과 행 앞에 표시되는 아이콘 색상입니다."))
+    FLinearColor IconColor = FLinearColor::White;
+};
 
 // --- 모듈 정보에 타겟 Scan Info의 문자 복원·시차 점멸을 적용한다.
 UCLASS(Abstract, Blueprintable)
@@ -29,6 +46,9 @@ public:
     // --- 현재 정보로 생성·복호화·완료 점멸을 다시 실행한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Info")
     void ReplayReveal();
+
+    void SetPowerInfo(const FText& PowerText);
+    bool SetSpecialEffectInfo(const FText& Heading, const TArray<FText>& Effects);
 
     // --- 각 행이 완성되기까지 걸리는 시간(초).
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Text",
@@ -82,6 +102,42 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Colors")
     FLinearColor UnmetStatusColor = FLinearColor(0.18f, 0.78f, 0.34f);
 
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Headers",
+        meta=(ToolTip="일반효과 제목의 텍스트 색상입니다."))
+    FLinearColor NormalHeaderColor = FLinearColor(0.18f, 0.55f, 1.0f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Headers",
+        meta=(ToolTip="세트효과 제목의 텍스트 색상입니다."))
+    FLinearColor SetHeaderColor = FLinearColor(0.18f, 0.78f, 0.34f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Headers",
+        meta=(ToolTip="특수효과 제목의 텍스트 색상입니다."))
+    FLinearColor SpecialHeaderColor = FLinearColor(1.0f, 0.42f, 0.05f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Headers",
+        meta=(ToolTip="WattInfo의 전력 텍스트 색상입니다."))
+    FLinearColor WattTextColor = FLinearColor(1.0f, 0.85f, 0.05f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Rows",
+        meta=(ToolTip="일반효과 행의 텍스트와 아이콘 색상을 각각 지정합니다."))
+    FTerModuleInfoLineStyle NormalEffectStyle;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Rows",
+        meta=(ToolTip="활성화된 세트 단계와 효과의 텍스트/아이콘 색상입니다. 단계 행은 아이콘을 숨깁니다."))
+    FTerModuleInfoLineStyle ActiveSetEffectStyle {FLinearColor(0.18f, 0.55f, 1.0f), FLinearColor(0.18f, 0.55f, 1.0f)};
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Rows",
+        meta=(ToolTip="비활성 세트 효과의 텍스트/아이콘 색상입니다. 기본은 회색 텍스트와 초록 아이콘입니다."))
+    FTerModuleInfoLineStyle ProgressSetEffectStyle {FLinearColor(0.55f, 0.55f, 0.55f), FLinearColor(0.18f, 0.78f, 0.34f)};
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Rows",
+        meta=(ToolTip="진행 중인 세트 단계 제목의 텍스트 색상입니다. 단계 행에는 아이콘이 없습니다."))
+    FLinearColor ProgressSetStageTextColor = FLinearColor(0.18f, 0.78f, 0.34f);
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Info|Rows",
+        meta=(ToolTip="특수효과 설명의 텍스트와 아이콘 색상을 각각 지정합니다."))
+    FTerModuleInfoLineStyle SpecialEffectStyle {FLinearColor(1.0f, 0.42f, 0.05f), FLinearColor(1.0f, 0.42f, 0.05f)};
+
 protected:
     // --- 필요한 효과 행 생성은 WBP의 Dynamic Entry Box 그래프가 담당한다.
     UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Info")
@@ -96,6 +152,7 @@ protected:
 
     virtual void NativeOnInitialized() override;
     virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 
     UPROPERTY(meta=(BindWidgetOptional))
@@ -118,6 +175,61 @@ private:
     void InitializeEffectColumns();
     void UpdateSetEffectRows(const FText& Fallback, const TArray<FTerInventorySetEffectLine>& EffectLines);
     void ApplyEffectTextColors();
+
+    // --- 디자이너의 공통 행 위젯을 재사용해 효과를 한 줄씩 표시한다.
+    void UpdateEffectEntries(UDynamicEntryBox& Box, const TArray<FText>& Texts,
+        TArray<TObjectPtr<UTextBlock>>& Rows,
+        TArray<TObjectPtr<UTerModuleEffectLineViewModel>>& ViewModels, int32 RevealRow);
+
+    // --- WBP의 Manual ViewModel 소스 이름이다. -----------------------------
+    UPROPERTY(EditDefaultsOnly, Category="Inventory|Module Info|Binding",
+        meta=(ToolTip="본문 WBP에 배치한 Manual ViewModel 소스 이름입니다."))
+    FName InfoViewModelName = TEXT("ModuleInfoData");
+
+    UPROPERTY(EditDefaultsOnly, Category="Inventory|Module Info|Binding",
+        meta=(ToolTip="공통 효과 행 WBP의 Manual ViewModel 소스 이름입니다."))
+    FName EffectLineViewModelName = TEXT("EffectLine");
+
+    UPROPERTY(Transient, NonTransactional)
+    TObjectPtr<UTerModuleInfoViewModel> InfoViewModel;
+
+    UPROPERTY(Transient, NonTransactional)
+    TArray<TObjectPtr<UTerModuleEffectLineViewModel>> NormalEffectViewModels;
+
+    UPROPERTY(Transient, NonTransactional)
+    TArray<TObjectPtr<UTerModuleEffectLineViewModel>> SetEffectViewModels;
+
+    UPROPERTY(Transient, NonTransactional)
+    TArray<TObjectPtr<UTerModuleEffectLineViewModel>> UniqueEffectViewModels;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> UniqueEffectRows;
+
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UDynamicEntryBox> UniqueEffectEntries;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UWidget> UniqueEffectLayoutWidget;
+
+    FText SpecialEffectHeadingText;
+    TArray<FText> SpecialEffectTexts;
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UDynamicEntryBox> NormalEffectEntries;
+
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UDynamicEntryBox> SpecialEffectEntries;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UWidget> NormalEffectLayoutWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UWidget> SpecialEffectLayoutWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UWidget> DescriptionLayoutWidget;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> NormalEffectRows;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> SetEffectHeadingWidget;

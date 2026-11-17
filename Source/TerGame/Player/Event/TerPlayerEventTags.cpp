@@ -2,6 +2,10 @@
 
 namespace TerPlayerEventTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Interact_Completed, "Ter.Player.Event.Interact.Completed");
+	UE_DEFINE_GAMEPLAY_TAG(Item_PickedUp, "Ter.Player.Event.Item.PickedUp");
+	UE_DEFINE_GAMEPLAY_TAG(Location_Reached, "Ter.Player.Event.Location.Reached");
+	UE_DEFINE_GAMEPLAY_TAG(LockOn_Started, "Ter.Player.Event.LockOn.Started");
 	UE_DEFINE_GAMEPLAY_TAG(Event, "Ter.Player.Event");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_Started, "Ter.Player.Event.Attack.Started");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_Timing, "Ter.Player.Event.Attack.Timing");

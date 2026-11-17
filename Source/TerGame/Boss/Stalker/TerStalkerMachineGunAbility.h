@@ -20,4 +20,8 @@ public:
 	// 몽타주의 Sweep 사격 각도를 활성화마다 50% 확률로 좌우 반전한다(쓸기 시작 쪽이 매번 달라진다).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Gun")
 	bool bRandomSweepSide = true;
+
+	// Stitch(박음질) 사격 중 포탑이 몸 기준으로 돌 수 있는 최대 속도. 낮을수록 옆으로 뛰어 탄착선을 따돌리기 쉽다. 0이면 제한 없음.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Gun", meta=(ClampMin="0", Units="deg"))
+	float StitchTurnSpeed = 18.0f;
 };

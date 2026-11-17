@@ -18,6 +18,7 @@ void UStalkerMachineGunAbility::ActivateAbility(const FGameplayAbilitySpecHandle
 	{
 		if (Pattern) { Gun->SetDamageOverride(Pattern->Damage, Pattern->PoiseDamage); }
 		Gun->SetSweepMirror(bRandomSweepSide && FMath::RandBool());
+		Gun->SetStitchTurnSpeed(StitchTurnSpeed);
 	}
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 }

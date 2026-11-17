@@ -39,10 +39,8 @@ void UTerInventoryPlayerWidget::InitializeModulePhases()
     {
         StopAnimation(WGA_ModuleSocket_Open);
     }
-    if (SocketListOverlay)
-    {
-        SocketListOverlay->SetVisibility(ESlateVisibility::Collapsed);
-    }
+    ResetModulePreviewList(ModuleSocketList);
+    ModuleSocketList = nullptr;
     SelectedModuleSocketIndex = INDEX_NONE;
     ModuleSocketItems.Reset();
     ModuleSocketCloseRemaining = -1.0f;
@@ -222,21 +220,20 @@ FTerInventoryModuleDockFrame UTerInventoryPlayerWidget::GetModuleLinkDockFrame(
     {
         return Frame;
     }
-    Frame.Visibility = Phase == DockPhase ? ESlateVisibility::Visible : ESlateVisibility::Hidden;
+    Frame.Visibility = Phase == DockPhase ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden;
     Frame.bDecorationsVisible = false;
     if (Phase == DockPhase)
     {
         Frame.Progress = DockProgress;
         Frame.Opacity = DockOpacity;
-        Frame.ScaleMultiplier = FMath::Lerp(1.0f, DockedIconScale, DockProgress);
     }
     return Frame;
 }
 
 bool UTerInventoryPlayerWidget::ShouldShowModuleSockets() const
 {
-    return CurrentModulePhase != ETerInventoryModulePhase::Weapon
-        && ModuleDockStage == EModuleDockStage::Focused;
+    // --- 목록이 없거나 엔트리 수가 0인 그룹은 해칭 아이콘만 표시한다.
+    return ModuleDockStage == EModuleDockStage::Focused && FindModulePreviewList(CurrentModulePhase);
 }
 
 void UTerInventoryPlayerWidget::UpdateModuleDock(float DeltaTime)

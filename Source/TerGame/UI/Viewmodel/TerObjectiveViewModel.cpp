@@ -1,68 +1,140 @@
 #include "UI/Viewmodel/TerObjectiveViewModel.h"
 
 #include "GameFramework/PlayerController.h"
-#include "Player/TerPlayerTags.h"
+#include "GameFramework/PlayerState.h"
+#include "World/Objective/TerObjectiveTrackerComponent.h"
 
 bool UTerObjectiveViewModel::StartListening(APlayerController* PlayerController)
 {
 	StopListening();
-	if (!IsValid(PlayerController) || !PlayerController->IsLocalController()
-		|| !UGameplayMessageSubsystem::HasInstance(PlayerController))
+	APlayerState* PlayerState = PlayerController ? PlayerController->PlayerState : nullptr;
+	UTerObjectiveTrackerComponent* Source = PlayerState
+		? PlayerState->FindComponentByClass<UTerObjectiveTrackerComponent>() : nullptr;
+	if (!Source)
 	{
 		return false;
 	}
-	Player = PlayerController;
-	UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(PlayerController);
-	ChangedListener = Messages.RegisterListener(TerPlayerTags::UI_Objective_Changed, this, &ThisClass::HandleChanged);
-	FTerObjectiveRequestMessage Request;
-	Request.PlayerController = PlayerController;
-	Messages.BroadcastMessage(TerPlayerTags::UI_Objective_Request, Request);
+	Tracker = Source;
+	ObjectivesChangedHandle = Source->OnObjectivesChanged.AddUObject(this, &ThisClass::HandleObjectivesChanged);
+	HandleObjectivesChanged();
 	return true;
 }
 
 void UTerObjectiveViewModel::StopListening()
 {
-	ChangedListener.Unregister();
-	Player.Reset();
-	Objectives.Reset();
-	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Objectives);
+	if (UTerObjectiveTrackerComponent* Source = Tracker.Get())
+	{
+		Source->OnObjectivesChanged.Remove(ObjectivesChangedHandle);
+	}
+	ObjectivesChangedHandle.Reset();
+	Tracker.Reset();
+	PendingReleases.Reset();
+	bRebuildRequested = false;
+	Entries.Reset();
 }
 
 void UTerObjectiveViewModel::BeginDestroy()
 {
-	// Destruction only releases state; bound widgets must not receive a field notification from a dying object.
-	ChangedListener.Unregister();
-	Player.Reset();
-	Objectives.Reset();
+	StopListening();
 	Super::BeginDestroy();
 }
 
-void UTerObjectiveViewModel::HandleChanged(FGameplayTag Channel, const FTerObjectiveChangedMessage& Message)
+void UTerObjectiveViewModel::HandleObjectivesChanged()
 {
-	if (!Player.IsValid() || Message.PlayerController != Player.Get()
-		|| Message.PlayerController->GetWorld() != Player->GetWorld())
+	bRebuildRequested = true;
+	ProcessPendingChanges();
+}
+
+void UTerObjectiveViewModel::ReleaseCompleted(FName ObjectiveId)
+{
+	PendingReleases.Add(ObjectiveId);
+	ProcessPendingChanges();
+}
+
+void UTerObjectiveViewModel::ProcessPendingChanges()
+{
+	if (bProcessingChanges)
 	{
 		return;
 	}
-	const int32 Index = Objectives.IndexOfByPredicate([&Message](const FTerObjectiveChangedMessage& Existing)
+	TGuardValue<bool> ProcessingGuard(bProcessingChanges, true);
+	while (bRebuildRequested || !PendingReleases.IsEmpty())
 	{
-		return Existing.RequestId == Message.RequestId && Existing.SessionId == Message.SessionId;
-	});
-	if (!Message.bVisible)
-	{
-		if (Index == INDEX_NONE)
+		bool bChanged = false;
+		if (bRebuildRequested)
 		{
-			return;
+			bRebuildRequested = false;
+			RebuildEntries();
+			bChanged = true;
 		}
-		Objectives.RemoveAt(Index);
+		if (!PendingReleases.IsEmpty())
+		{
+			bChanged |= Entries.RemoveAll([this](const FTerObjectiveViewEntry& Entry)
+			{
+				return Entry.bCompleted && PendingReleases.Contains(Entry.ObjectiveId);
+			}) > 0;
+			PendingReleases.Reset();
+		}
+		if (bChanged)
+		{
+			UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Entries);
+		}
 	}
-	else if (Index == INDEX_NONE)
+}
+
+void UTerObjectiveViewModel::RebuildEntries()
+{
+	const UTerObjectiveTrackerComponent* Source = Tracker.Get();
+	if (!Source)
 	{
-		Objectives.Add(Message);
+		return;
 	}
-	else
+	const TArray<FTerObjectiveProgress>& Active = Source->GetActiveObjectives();
+	TArray<FTerObjectiveViewEntry> Rebuilt;
+	TSet<FName> Included;
+	for (const FTerObjectiveViewEntry& Previous : Entries)
 	{
-		Objectives[Index] = Message;
+		const FTerObjectiveRow* Row = Source->FindRow(Previous.ObjectiveId);
+		if (!Row)
+		{
+			continue;
+		}
+		const FTerObjectiveProgress* Progress = Active.FindByPredicate([&Previous](const FTerObjectiveProgress& Value)
+		{
+			return Value.ObjectiveId == Previous.ObjectiveId;
+		});
+		FTerObjectiveViewEntry Entry = Previous;
+		if (Progress)
+		{
+			Entry.Count = Progress->Count;
+			Entry.bCompleted = false;
+		}
+		else if (Source->IsCompleted(Entry.ObjectiveId))
+		{
+			Entry.bCompleted = true;
+			Entry.Count = Entry.RequiredCount;
+		}
+		else if (!Entry.bCompleted)
+		{
+			continue;
+		}
+		Included.Add(Entry.ObjectiveId);
+		Rebuilt.Add(MoveTemp(Entry));
 	}
-	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Objectives);
+	for (const FTerObjectiveProgress& Progress : Active)
+	{
+		const FTerObjectiveRow* Row = Source->FindRow(Progress.ObjectiveId);
+		if (!Row || Included.Contains(Progress.ObjectiveId))
+		{
+			continue;
+		}
+		FTerObjectiveViewEntry& Entry = Rebuilt.AddDefaulted_GetRef();
+		Entry.ObjectiveId = Progress.ObjectiveId;
+		Entry.Title = Row->Title;
+		Entry.Count = Progress.Count;
+		Entry.RequiredCount = Row->RequiredCount;
+		Entry.TargetId = Row->TargetId;
+		Entry.bShowMarker = Row->bShowMarker;
+	}
+	Entries = MoveTemp(Rebuilt);
 }

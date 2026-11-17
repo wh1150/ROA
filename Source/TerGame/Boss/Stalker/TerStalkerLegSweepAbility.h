@@ -1,0 +1,33 @@
+#pragma once
+
+#include "Boss/Ability/TerBossAttackAbility.h"
+#include "TerStalkerLegSweepAbility.generated.h"
+
+// 스토커 앞다리 쓸기. 선딜 추적 구간(Tracking.Begin ~ Commit) 동안 타겟이 StrikePoint(다리가 내려찍는 지점)에
+// 오도록 앞뒤좌우로 걷는다(몸 회전은 추적이 맡는다). 확정 뒤 판정 구간은 제자리.
+// 애니는 선딜 동안 받침 다리 5개를 절차적 걸음(AnimLeg 0)으로 두어 걸을 때 발이 미끄러지지 않는다.
+UCLASS(Abstract, Blueprintable)
+class TERGAME_API UStalkerLegSweepAbility : public UBossAttackAbility
+{
+	GENERATED_BODY()
+
+public:
+	virtual void UpdateWindupApproach(float DeltaSeconds) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+
+	// 다리가 내려찍는 지점(보스 기준 cm, X 앞, Y 오른쪽). PIE 측정: 판정 캡슐 중심이 앞 약 535, 오른쪽 약 25.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(Units="cm"))
+	FVector2D StrikePoint = FVector2D(540.0f, 30.0f);
+
+	// 맞춤 이동의 최대 속도. 0이면 움직이지 않는다. 선딜 안에 다 못 맞추면 확정 시점의 자리에서 찍는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm/s"))
+	float AlignSpeed = 400.0f;
+
+	// 이 거리 안이면 맞춘 것으로 보고 멈춘다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm"))
+	float AlignTolerance = 30.0f;
+
+private:
+	bool bAligning = false;
+};

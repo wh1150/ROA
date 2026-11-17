@@ -718,15 +718,15 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 	const ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 	{
-		FGameplayTag SoundTag = Reaction == ETerCombatReaction::PerfectGuard
+		const FGameplayTag SoundTag = Reaction == ETerCombatReaction::PerfectGuard
 			? TerSoundTags::Player_PerfectGuard : TerSoundTags::Player_GuardHit;
+		Sound->PlayAtLocation(SoundTag, Character->GetActorLocation(), Avatar);
 		if (Reaction == ETerCombatReaction::GuardHit && ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction()
 			&& ActiveGuardMotion && ActiveGuardMotion->HeavyGuardHitMontage
 			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
 		{
-			SoundTag = TerSoundTags::Player_GuardKnockback;
+			Sound->PlayAtLocation(TerSoundTags::Player_GuardKnockback, Character->GetActorLocation(), Avatar);
 		}
-		Sound->PlayAtLocation(SoundTag, Character->GetActorLocation(), Avatar);
 	}
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()

@@ -7,7 +7,9 @@
 #include "Types/SlateEnums.h"
 #include "UI/FrontEnd/TerInventoryModuleLinkWidget.h"
 #include "UI/FrontEnd/TerInventoryModuleSocketItem.h"
+#include "UI/FrontEnd/TerInventoryModuleSocketListWidget.h"
 #include "UI/Foundation/TerUITextRevealExtension.h"
+#include "UI/Foundation/TerWidgetOpacityTrack.h"
 #include "TerInventoryPlayerWidget.generated.h"
 
 class UTerInventoryScreen;
@@ -18,7 +20,6 @@ class USkeletalMeshComponent;
 class UListView;
 class UButton;
 class UImage;
-class UTextBlock;
 class UTerEquipmentViewModel;
 class UTerInventorySocketWidget;
 class UTerItemEntryViewModel;
@@ -202,7 +203,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Dock|Animation", meta=(ClampMin="1"))
     int32 DockBlinkCount = 3;
 
-    // --- 오버레이 원점으로 이동하는 시간(초). 0이면 블링크 후 즉시 도착한다.
+    // --- Preview 자리에서 OverviewTarget으로 이동하는 시간(초). 0이면 블링크 후 즉시 도착한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Dock|Animation",
         meta=(ClampMin="0", Units="s"))
     float DockMoveDuration = 0.35f;
@@ -215,10 +216,6 @@ public:
     // --- 정규화 시간 0~1 → 이동 진행도. None은 선형이며 도착/복귀 끝점은 고정한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Dock|Animation")
     TObjectPtr<UCurveFloat> DockMoveCurve;
-
-    // --- 도착 시 원래 아이콘 크기에 곱할 배율. 기본 1.2배이며 실제 적용은 BP가 수행한다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Dock|Appearance", meta=(ClampMin="0.01"))
-    float DockedIconScale = 1.2f;
 
     // --- 엘리 소켓 표시 목록. 순서와 아이콘·추가 모듈칸 수는 이 BP 배열에서 설정한다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Sockets")
@@ -298,29 +295,9 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category="Inventory|Module Link", meta=(ClampMin="0.0", Units="s"))
     float ModuleHoverLeaveDelay = 0.25f;
 
-    // --- 무기 페이지에서 나란히 놓는 두 링크 사이의 간격(Slate 단위).
-    UPROPERTY(EditDefaultsOnly, Category="Inventory|Module Link", meta=(ClampMin="0.0"))
-    float WeaponDockLinkGap = 8.0f;
-
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
-
-    // --- Designer가 배치한 위젯만 연결한다. 컨테이너 생성·슬롯·크기 변경은 하지 않는다.
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UTerInventoryModuleLinkWidget> CharacterModuleLink;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UTerInventoryModuleLinkWidget> WeaponModuleLink;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UTerInventoryModuleLinkWidget> GreatSwordModuleLink;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UTerInventoryModuleLinkWidget> BurstModuleLink;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UTerInventoryModuleLinkWidget> SugetModuleLink;
 
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UButton> CharacterPhaseButton;
@@ -346,37 +323,16 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UImage> SugetPhaseIcon;
 
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UWidget> ModuleSocketLayout;
-
-    // --- 목록이 닫혀 있어도 도킹 위치를 제공하는 디자이너 앵커.
-    UPROPERTY(meta=(BindWidgetOptional))
-    TObjectPtr<UWidget> ModuleLinkDockAnchor;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UWidget> ModuleSocketListBounds;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UWidget> SocketListOverlay;
-
+    // --- 소켓 선택 표시. 부모 위치와 무관하게 선택한 엔트리를 따라간다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UWidget> SocketSelectionIndicator;
 
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UImage> InventorySelectionIndicator;
 
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    // --- 현재 도킹된 모듈 그룹의 목록. 호버 목록과 같은 위젯이며 연결된 Overview 목록 자리로 이동한다.
+    UPROPERTY(Transient, BlueprintReadOnly, Category="Inventory|Module Sockets")
     TObjectPtr<UListView> ModuleSocketList;
-
-    // --- 전신 화면의 각 모듈 행에 배치된 호버 전용 목록.
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UListView> CharacterModulePreviewList;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UListView> BurstModulePreviewList;
-
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
-    TObjectPtr<UListView> SugetModulePreviewList;
 
     // --- BP가 배치한 보유 아이템 목록. 엔트리는 기존 ItemInstance 표시를 사용한다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
@@ -451,7 +407,12 @@ private:
     void HandleKeyHintBack();
     UFUNCTION()
     void HandleKeyHintDirection(EUINavigation Direction);
-    void ApplyModuleLinkFrame(UTerInventoryModuleLinkWidget* Link, ETerInventoryModulePhase Phase);
+    void GatherModuleWidgets();
+    int32 FindModuleListIndex(ETerInventoryModulePhase Phase) const;
+    TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> GetModuleLinks(
+        ETerInventoryModulePhase Phase = ETerInventoryModulePhase::None) const;
+    UTerInventoryModuleLinkWidget* FindWeaponLink(int32 Offset) const;
+    void ApplyModuleFrame(int32 Index);
     void UpdateModuleLinkFrames(bool bOnlyDocked);
     void ApplyModuleSelection(UTerInventoryModuleLinkWidget* Link, bool bSelected);
 
@@ -470,12 +431,11 @@ private:
     UListView* FindModulePreviewList(ETerInventoryModulePhase Phase) const;
     FGameplayTag ResolveCharacterSocketCameraProfile(FGameplayTag SlotType) const;
     void UpdateModuleHover(float DeltaTime);
-    void UpdateModulePreviewDock();
     void ClearModuleHover();
     void BeginModuleHoverClose();
     void UpdateClosingModulePreviews(float DeltaTime);
     void CancelClosingModulePreview(UListView* List);
-    void ResetModulePreviewList(UListView* List, const FWidgetTransform& HomeTransform);
+    void ResetModulePreviewList(UListView* List);
     void RefreshWeaponSelection();
     void ClearInventorySelection();
     void UpdateInventoryItemsEntrance();
@@ -541,12 +501,28 @@ private:
     bool bSelectingInventoryItem = false;
     bool bSocketListOpenRequested = false;
     ETerInventoryModulePhase PreparedSocketPhase = ETerInventoryModulePhase::None;
+    // --- 도킹 목록이 표시 중인 호버 항목을 그대로 이어받았는지. 이어받았으면 등장 연출을 생략한다.
+    bool bSocketListContinuesPreview = false;
     FTerEquipmentSlot ActiveWeaponSlot = TerEquipmentSlots::Katana;
     bool bDockLayoutPending = false;
     ETerInventoryModulePhase HoveredModulePhase = ETerInventoryModulePhase::None;
     TWeakObjectPtr<UTerInventoryModuleLinkWidget> HoveredModuleLink;
-    FWidgetTransform HoverListHomeTransform;
     int32 PendingHoverSocketIndex = INDEX_NONE;
+    // --- Overview 대상 지오메트리가 준비되지 않았거나 화면 크기가 바뀌면 다음 Tick에 배치를 다시 계산한다.
+    bool bModulePlacementPending = true;
+    FVector2D ModulePlacementSize = FVector2D::ZeroVector;
+
+    // --- 디자이너에 배치한 Preview 아이콘과 연동 대상. 인덱스가 서로 같으며 페이지 순서로 정렬한다.
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTerInventoryModuleLinkWidget>> ModuleLinks;
+
+    struct FModuleTargets
+    {
+        TWeakObjectPtr<UWidget> Icon;
+        TWeakObjectPtr<UTerInventoryModuleSocketListWidget> List;
+        TWeakObjectPtr<UWidget> ListTarget;
+    };
+    TArray<FModuleTargets> ModuleTargets;
     FGameplayTag PreviewSocketCameraProfile;
     float HoverCloseRemaining = -1.0f;
 
@@ -555,7 +531,6 @@ private:
     {
         TWeakObjectPtr<UListView> List;
         TWeakObjectPtr<UTerInventoryModuleLinkWidget> Link;
-        FWidgetTransform HomeTransform;
         float Remaining = 0.0f;
     };
     TArray<FClosingModulePreview, TInlineAllocator<3>> ClosingModulePreviews;
@@ -574,6 +549,7 @@ private:
     TOptional<FVector2D> InventorySelectionBarStart;
     float InventorySelectionBarElapsed = 0.0f;
     float InventorySelectionBarBlinkElapsed = 0.0f;
+    FTerWidgetOpacityTrack InventorySelectionBlinkTrack;
     bool bInventorySelectionBarAppearing = false;
     bool bInventorySelectionBarDisappearing = false;
     float PowerFillCurrent = 0.0f;
@@ -605,7 +581,7 @@ private:
     float DockOpacity = 1.0f;
     bool bModuleSwitchCloseFinished = false;
 
-    UPROPERTY(Transient)
+    UPROPERTY(Transient, NonTransactional)
     TArray<TObjectPtr<UTerInventoryModuleSocketItem>> ModuleSocketItems;
 
     // 음수면 대기 없음. 재호출 시 마지막 Close 기준으로 갱신한다.

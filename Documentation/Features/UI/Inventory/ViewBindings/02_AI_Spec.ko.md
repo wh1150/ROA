@@ -1,3 +1,21 @@
+## 2026-11-14 23:19 KST · 레거시 Construct 참조 제거
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 승인 범위는 현재 모듈 정보 WBP의 Accessed None 수정이다. /Game/Ter/UI/FrontEnd/Inventory/WBP_ModuleInfo EventGraph에서 K2Node_CallFunction_1/0(SetColorAndOpacity), K2Node_VariableGet_4/5/7을 제거했다. Construct가 MarkerNameText_4를 역참조하고 Description_Normal 색상을 고정값으로 덮어쓰던 경로를 없앴다. 네이티브 optional 속성 이름과 호환 경로, 사용자 레이아웃·스타일·MVVM 바인딩은 보존했다. 이전 getter를 가짜 위젯으로 채우지 않는다. 원본 에셋과 그래프 백업은 Saved/Backups/ModuleInfoNullReference-20261114 및 Saved/ModuleInfoGraphBeforeFix.txt다. 삭제 도구의 WS 타임아웃 뒤 실제 삭제·컴파일·저장은 TerGame.log에서 확인했다. 검증 기준 로그 표식 BASELINE_MARKER_FIX 이후 해당 오류 0건. PIE 재진입과 두 카드의 MVVM View 존재 확인 후 테스트 PIE 종료.
+
+## 2026-11-14 · 관련 코드 정리
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 신규 행 VM의 UpdateColor/UpdateIcon 호출을 UpdateAppearance로 통합했다. 일반·활성·비활성·특수 행은 동일 메서드에 각각의 텍스트색, 아이콘색, 표시 여부를 전달한다. 이전 카드 처리 분기 안에서 도달할 수 없는 신규 행 VM 갱신 분기를 제거했다. 현재 동적 카드에서는 이전 이름 검색을 생략한다. 소켓 NativeDestruct에서 CancelSocketPresentation과 슬롯 구독 해제, Manual VM 해제를 수행한다. PIE 종료 로그에서 TransBuffer → TerInventoryModuleSocketItem → 이전 GameInstance 참조를 확인했으며 관련 런타임 포인터를 NonTransactional로 지정했다. 공개 View Binding 필드와 BP 편집 색상 속성을 계속 사용한다. 검증은 최신 진행 현황을 따른다.
+
+## 2026-11-14 · 효과 분류와 독립 색상
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 표시 행의 bIsAttributeEffect는 Persistent GAS Modifier 여부로 생성한다. 원본 Label/Value도 보존해 설명 포맷을 쓰는 일반 속성값을 일반효과로 분류한다. MakeModulePresentation은 해당 플래그와 bUseDescription을 조합해 일반효과와 설명형 특수효과를 구분한다. 세트 단계는 실제 bActive 상태를 사용해 활성/진행 색을 선택한다. 비활성 효과 설명은 회색, 아이콘은 초록이고, 미충족 단계 제목은 별도 ProgressSetStageTextColor의 초록이다. 기존 장비 View Binding 세 개와 전력 View Binding 다섯 개를 공유한다. 본문의 Manual 소스 ModuleInfoData는 설명, WattInfo, 세트/특수 제목, 네 제목 색을 One Way To Destination으로 전달한다. 공통 행의 Manual 소스 EffectLine은 EffectText, EffectColor, IconColor, IconVisibility를 바인딩한다. 모든 레이아웃은 WBP에서 구성하고 일반/세트/특수 Dynamic Entry Box가 같은 WBP_ModuleInfoLineEntry를 재사용한다. 행 개수 증가 시에만 풀을 확장하고 값 갱신은 FieldNotify의 변경 비교를 사용한다. 텍스트 복호화는 기존 연출 경로를 유지한다.
+
+소켓 배경은 UTerInventorySocketStyleViewModel을 각 재사용 엔트리가 소유한다. UTerInventoryModuleSocketItem.SlotViewModel은 기존 장비 슬롯 VM 참조이며, 엔트리가 EquippedItem FieldNotify를 구독한다. 선택 이벤트와 장착 변경 때만 배경색을 갱신한다. 목록 해제와 위젯 종료 때 구독을 해제한다. WBP_ModuleSocketEntry의 Manual SocketStyle 소스가 MainSocketEmpty_1.BrushColor에 One Way To Destination으로 연결되며 SocketIcon에는 바인딩하지 않는다. 스겟처럼 실제 슬롯 VM이 없는 표시용 소켓은 빈 상태로 처리한다.
+
+## 2026-11-14 · 새 인벤토리 레이아웃 연결
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 사용자 요청 범위는 새 WBP 구조와 기존 데이터 재연결이다. `WBP_InventoryWidget`은 기존 장비 VM의 One Way View Binding으로 InventoryList와 두 카드의 ApplyModulePresentation을 갱신한다. 분리된 `WBP_ElectronicGauge`는 부모가 주입한 Manual 장비 VM과 기존 다섯 텍스트 바인딩을 사용한다. 상세 소켓은 새 `SocketList`, `SocketListBounds` 이름을 기존 선택·전환 경로에 연결한다. `WBP_ModuleInfo`의 일반/세트 영역에 디자이너 Dynamic Entry Box 두 개를 두고 기존 `WBP_ModuleInfoLineEntry`를 공통 엔트리로 사용한다. 본문에는 Manual `ModuleInfo` 소스의 UTerModuleInfoViewModel, 효과 행에는 Manual `EffectLine` 소스의 UTerModuleEffectLineViewModel을 주입한다. 설명·전력·세트 제목과 각 행의 문구·상태색은 One Way To Destination 바인딩으로 전달한다. 가변 행에만 풀 생성을 쓰며 기존 정보 카드의 상태색과 텍스트 복호화 경로를 공유한다. 전력은 Presentation.PowerText에 분리하며 이름에 W 단위를 붙이지 않는다.
+
 ## 2026-11-14 · 분리 전력 위젯 연결
 
 기준: develop / a15a9fbf3 + 미커밋 변경.

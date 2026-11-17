@@ -2,50 +2,42 @@
 
 #include "CommonTextBlock.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(TerObjectiveEntryWidget)
-
-#define LOCTEXT_NAMESPACE "Ter.ObjectiveEntry"
-
-void UTerObjectiveEntryWidget::SetObjective(const FTerObjectiveChangedMessage& Objective)
+void UTerObjectiveEntryWidget::SetEntry(const FTerObjectiveViewEntry& Entry, UTerObjectiveViewModel* ViewModel)
 {
+	const bool bWasCompleted = ObjectiveId == Entry.ObjectiveId && bCompleted;
+	ObjectiveId = Entry.ObjectiveId;
+	ObjectiveViewModel = ViewModel;
+	bCompleted = Entry.bCompleted;
+	const bool bBecameCompleted = bCompleted && !bWasCompleted;
 	if (TitleText)
 	{
-		TitleText->SetText(Objective.Title);
+		TitleText->SetText(Entry.Title);
 	}
-	OnCompletedStyleChanged(Objective.bCompleted);
-
-	if (!CountText)
+	if (CountText)
 	{
-		return;
+		CountText->SetVisibility(Entry.RequiredCount > 1 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		CountText->SetText(FText::Format(NSLOCTEXT("TerObjective", "Count", "{0}/{1}"),
+			FText::AsNumber(Entry.Count), FText::AsNumber(Entry.RequiredCount)));
 	}
-
-	// ShowObjective 항목(목표 횟수 0)은 문구만 표시한다.
-	const bool bShowCount = Objective.TargetCount > 0;
-	CountText->SetVisibility(bShowCount ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	if (!bShowCount)
+	OnEntryUpdated(Entry);
+	if (bBecameCompleted)
 	{
-		return;
+		OnEntryCompleted();
 	}
+}
 
-	if (Objective.bCompleted)
+void UTerObjectiveEntryWidget::NotifyCompletionPresented()
+{
+	if (bCompleted)
 	{
-		CountText->SetText(LOCTEXT("Completed", "완료"));
-		if (CompletedCountStyle)
+		if (UTerObjectiveViewModel* ViewModel = ObjectiveViewModel.Get())
 		{
-			CountText->SetStyle(CompletedCountStyle);
-		}
-	}
-	else
-	{
-		CountText->SetText(FText::Format(
-			LOCTEXT("Count", "{0} / {1}"),
-			FText::AsNumber(Objective.CurrentCount),
-			FText::AsNumber(Objective.TargetCount)));
-		if (InProgressCountStyle)
-		{
-			CountText->SetStyle(InProgressCountStyle);
+			ViewModel->ReleaseCompleted(ObjectiveId);
 		}
 	}
 }
 
-#undef LOCTEXT_NAMESPACE
+void UTerObjectiveEntryWidget::OnEntryCompleted_Implementation()
+{
+	NotifyCompletionPresented();
+}

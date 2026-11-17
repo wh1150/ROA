@@ -45,6 +45,12 @@ void UTerInventorySocketWidget::RefreshCardColors()
         Cast<UImage>(ModuleHeader->GetWidgetFromName(TEXT("SocketBarBackground"))), Accent, Background);
     UTerInventoryItemEntryWidget::ApplyItemStateMaterial(
         Cast<UImage>(GetWidgetFromName(TEXT("InfoBackground"))), Accent, Background);
+    static const FName InfoPatternName(TEXT("InfoBackground_1"));
+    if (UImage* InfoPattern = Cast<UImage>(GetWidgetFromName(InfoPatternName)))
+    {
+        // --- 별도 패턴 레이어 전체에 상태색을 곱한다. 브러시 기본 틴트는 유지된다.
+        InfoPattern->SetColorAndOpacity(Accent);
+    }
     ModuleHeader->ApplyItemBackgroundAccent(Accent);
     if (InfoGridBorder)
     {
@@ -215,8 +221,14 @@ void UTerInventorySocketWidget::ApplyModulePresentation(const FTerInventoryModul
     }
     RefreshCardColors();
     ApplyModuleIcon(Presentation.Icon);
+    if (ModuleScanInfo)
+    {
+        ModuleScanInfo->SetPowerInfo(Presentation.PowerText);
+    }
     const bool bBodyUnchanged = ModuleName.EqualTo(Presentation.Name)
         && ModuleDescription.EqualTo(Presentation.Description) && ModuleStats.EqualTo(Presentation.Stats);
+    const bool bSpecialChanged = ModuleScanInfo
+        && ModuleScanInfo->SetSpecialEffectInfo(Presentation.SpecialEffectHeading, Presentation.SpecialEffects);
     const bool bStatusChanged = ModuleScanInfo
         && ModuleScanInfo->SetModuleStatus(Presentation.EquipmentStatus, Presentation.SetBonusStatus,
             Presentation.SetEffectHeading, Presentation.SetEffects, Presentation.SetEffectLines, Presentation.bEquipped);
@@ -224,7 +236,7 @@ void UTerInventorySocketWidget::ApplyModulePresentation(const FTerInventoryModul
     {
         ModuleGrade->SetText(Presentation.ModuleKind);
     }
-    const bool bReplayStatus = bSelected && bBodyUnchanged && bStatusChanged;
+    const bool bReplayStatus = bSelected && bBodyUnchanged && (bStatusChanged || bSpecialChanged);
     SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     SetModuleInfo(Presentation.Name, Presentation.Description, Presentation.Stats);
     ShowModuleInfo();

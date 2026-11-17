@@ -7,6 +7,8 @@
 #include "Interaction/TerInteractable.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Interaction/Action/TerInteractionAction_Portal.h"
+#include "Interaction/Action/TerInteractionAction_Pickup.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Component/TerInteractionComponent.h"
 #include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
 #include "Player/Event/TerPlayerEventTags.h"
@@ -107,12 +109,32 @@ void UTerGameplayAbility_Interact::HandleDamaged(FGameplayEventData Payload)
 
 bool UTerGameplayAbility_Interact::ExecuteSnapshot()
 {
-	if (bApplied) return false;
+	if (bApplied)
+	{
+		return false;
+	}
 	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 	AActor* Target = ActiveOption.Target.Get();
 	const UTerInteractionComponent* Interaction = Character ? Character->GetInteractionComponent() : nullptr;
-	if (!Character || !Interaction || !Interaction->IsCurrentOptionValid(ActiveOption) || !IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass())) return false;
+	if (!Character || !Interaction || !Interaction->IsCurrentOptionValid(ActiveOption)
+		|| !IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
+	{
+		return false;
+	}
+
+	// Execution can clear ActiveOption or destroy Target. Capture before calling the action.
+	const bool bNotifyInteraction = ActiveOption.Action
+		&& !ActiveOption.Action->IsA<UTerInteractionAction_Rest>()
+		&& !ActiveOption.Action->IsA<UTerInteractionAction_Portal>()
+		&& !ActiveOption.Action->IsA<UTerInteractionAction_Pickup>();
+	FGameplayEventData Event;
+	Event.Target = Target;
+	Event.Instigator = Character;
 	bApplied = ITerInteractable::Execute_ExecuteInteractionOption(Target, Character, ActiveOption);
+	if (bApplied && bNotifyInteraction)
+	{
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Character, TerPlayerEventTags::Interact_Completed, Event);
+	}
 	return bApplied;
 }
 

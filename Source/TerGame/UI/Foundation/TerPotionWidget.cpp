@@ -86,10 +86,7 @@ void UTerPotionWidget::UpdateEntryBlinks()
         }
         // 파형은 공통 함수를 사용하고, 시간은 월드 정지·시간 배율을 따른다.
         const float Opacity = UTerUIEffectLibrary::GetToggleBlink(Progress, Blink.Count, Blink.bStartVisible);
-        if (Entry->GetRenderOpacity() != Opacity)
-        {
-            Entry->SetRenderOpacity(Opacity);
-        }
+        UTerUIEffectLibrary::ApplyOpacity(Entry, Opacity);
     }
     if (World && EntryBlinks.IsEmpty())
     {

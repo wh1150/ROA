@@ -1,5 +1,4 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
-#include "Animation/WidgetAnimation.h"
 #include "Camera/TerCameraTags.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
@@ -23,6 +22,7 @@ UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& O
 void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    GatherModuleWidgets();
     if (WBP_ElectronicGauge)
     {
         WBP_ElectronicGauge->SetEquipmentViewModel(EquipmentViewModel);
@@ -110,9 +110,20 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
 {
     Super::NativeTick(Geometry, DeltaTime);
     UpdateModuleDock(DeltaTime);
-    if (ModuleDockStage == EModuleDockStage::Focused)
+    if (!Geometry.GetLocalSize().Equals(ModulePlacementSize))
     {
-        // --- 목록이 열린 뒤 레이아웃이 재배치돼도 도킹 앵커를 따라간다.
+        ModulePlacementSize = Geometry.GetLocalSize();
+        bModulePlacementPending = true;
+    }
+    if (bModulePlacementPending)
+    {
+        // --- Overview 대상의 지오메트리가 준비된 뒤 또는 화면 크기 변경 후 모든 Preview 위치를 다시 맞춘다.
+        bModulePlacementPending = false;
+        UpdateModuleLinkFrames(false);
+    }
+    else if (ModuleDockStage == EModuleDockStage::Focused)
+    {
+        // --- 목록이 열린 뒤 레이아웃이 재배치돼도 Overview 대상을 따라간다.
         UpdateModuleLinkFrames(true);
     }
     UpdateModuleHover(DeltaTime);
