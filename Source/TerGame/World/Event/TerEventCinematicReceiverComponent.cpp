@@ -600,6 +600,8 @@ void UTerEventCinematicReceiverComponent::BeginCameraReturn()
 	{
 		return;
 	}
+	// Movement comes back together with input, not after the return fade.
+	RestorePlayerMovement();
 	APlayerCameraManager* Camera = CameraManager.Get();
 	if (Duration > 0.0f && IsValid(Camera))
 	{
@@ -609,6 +611,24 @@ void UTerEventCinematicReceiverComponent::BeginCameraReturn()
 		return;
 	}
 	FinishReturn();
+}
+
+void UTerEventCinematicReceiverComponent::RestorePlayerMovement()
+{
+	if (bRestorePlayerMovementTick && BoundPlayerPawn.IsValid())
+	{
+		if (UCharacterMovementComponent* Movement = BoundPlayerMovement.Get())
+		{
+			Movement->SetComponentTickEnabled(true);
+		}
+	}
+	bRestorePlayerMovementTick = false;
+	BoundPlayerMovement.Reset();
+	if (UTerTimeControlSubsystem* TimeControl = HitStopSuppressionSubsystem.Get())
+	{
+		TimeControl->SetCinematicHitStopSuppressed(BoundPlayerPawn.Get(), false);
+	}
+	HitStopSuppressionSubsystem.Reset();
 }
 
 void UTerEventCinematicReceiverComponent::FinishReturn()
@@ -757,20 +777,7 @@ void UTerEventCinematicReceiverComponent::Cleanup(bool bKeepPreload)
 		}
 	}
 	bOwnsFade = false;
-	if (bRestorePlayerMovementTick && BoundPlayerPawn.IsValid())
-	{
-		if (UCharacterMovementComponent* Movement = BoundPlayerMovement.Get())
-		{
-			Movement->SetComponentTickEnabled(true);
-		}
-	}
-	bRestorePlayerMovementTick = false;
-	BoundPlayerMovement.Reset();
-	if (UTerTimeControlSubsystem* TimeControl = HitStopSuppressionSubsystem.Get())
-	{
-		TimeControl->SetCinematicHitStopSuppressed(BoundPlayerPawn.Get(), false);
-	}
-	HitStopSuppressionSubsystem.Reset();
+	RestorePlayerMovement();
 	SetHUDSuppressed(false);
 	ActiveRequest = FTerDialogueActionRequest();
 	PlayerController.Reset();

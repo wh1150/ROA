@@ -52,6 +52,8 @@ private:
 	void TryFinishAfterSequence();
 	void BeginCameraReturn();
 	void FinishReturn();
+	/** Undoes this receiver's player CMC tick stop and hit-stop suppression; idempotent. */
+	void RestorePlayerMovement();
 	void RejectAction(FTerDialogueActionRequest Request, FText Error);
 	void FailActive(FText Error);
 	void Cleanup(bool bKeepPreload = false);
