@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "LoadingScreenManager.h"
 #include "TerLogChannels.h"
 #include "TimerManager.h"
 #include "World/Event/TerEventCinematicReceiverComponent.h"
@@ -541,6 +542,11 @@ void UTerEventHostComponent::TryAutoStart()
 	}
 
 	UGameInstance* Instance = GetWorld()->GetGameInstance();
+	const ULoadingScreenManager* Loading = Instance ? Instance->GetSubsystem<ULoadingScreenManager>() : nullptr;
+	if (Loading && Loading->GetLoadingScreenDisplayStatus())
+	{
+		return;
+	}
 	APlayerController* Player = nullptr;
 	if (Instance)
 	{

@@ -1,6 +1,7 @@
 #include "World/Event/TerEventCinematicReceiverComponent.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "DefaultLevelSequenceInstanceData.h"
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialogueGameplayTags.h"
@@ -10,6 +11,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
@@ -326,6 +328,22 @@ void UTerEventCinematicReceiverComponent::PlayLoadedSequence(FGuid RequestId)
 		}
 		SequenceActor->SetBindingByTag(PlayerBindingTag, {Pawn});
 		BoundPlayerPawn = Pawn;
+		if (UCharacterMovementComponent* Movement = Pawn->FindComponentByClass<UCharacterMovementComponent>())
+		{
+			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
+			{
+				// Cancel before sampling the tick state restored by the existing hit stop.
+				TimeControl->SetCinematicHitStopSuppressed(Pawn, true);
+				HitStopSuppressionSubsystem = TimeControl;
+			}
+			BoundPlayerMovement = Movement;
+			Movement->StopMovementImmediately();
+			bRestorePlayerMovementTick = Movement->IsComponentTickEnabled();
+			if (bRestorePlayerMovementTick)
+			{
+				Movement->SetComponentTickEnabled(false);
+			}
+		}
 	}
 	SequenceActor->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandleSequenceActorDestroyed);
 	SequencePlayer->OnFinished.AddUniqueDynamic(this, &ThisClass::HandleSequenceFinished);
@@ -518,7 +536,7 @@ void UTerEventCinematicReceiverComponent::TryFinishAfterSequence()
 	{
 		return;
 	}
-	// Record the last evaluated frame now; the return can wait for loading while movement still ticks.
+	// Record the last evaluated frame before waiting for loading and camera return.
 	if (!bSequenceFinished && BoundPlayerPawn.IsValid())
 	{
 		bHasFinalPawnTransform = true;
@@ -560,7 +578,7 @@ void UTerEventCinematicReceiverComponent::BeginCameraReturn()
 		BoundPawn->SetActorLocationAndRotation(FinalLocation, FinalRotation, false, nullptr, ETeleportType::TeleportPhysics);
 		if (UPawnMovementComponent* Movement = BoundPawn->GetMovementComponent())
 		{
-			// Gravity kept ticking under the transform track; do not carry that velocity into gameplay.
+			// Do not carry movement velocity into gameplay after restoring the final transform.
 			Movement->StopMovementImmediately();
 		}
 	}
@@ -739,6 +757,20 @@ void UTerEventCinematicReceiverComponent::Cleanup(bool bKeepPreload)
 		}
 	}
 	bOwnsFade = false;
+	if (bRestorePlayerMovementTick && BoundPlayerPawn.IsValid())
+	{
+		if (UCharacterMovementComponent* Movement = BoundPlayerMovement.Get())
+		{
+			Movement->SetComponentTickEnabled(true);
+		}
+	}
+	bRestorePlayerMovementTick = false;
+	BoundPlayerMovement.Reset();
+	if (UTerTimeControlSubsystem* TimeControl = HitStopSuppressionSubsystem.Get())
+	{
+		TimeControl->SetCinematicHitStopSuppressed(BoundPlayerPawn.Get(), false);
+	}
+	HitStopSuppressionSubsystem.Reset();
 	SetHUDSuppressed(false);
 	ActiveRequest = FTerDialogueActionRequest();
 	PlayerController.Reset();

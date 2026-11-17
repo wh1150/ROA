@@ -12,6 +12,8 @@ class ATerPlayerController;
 class ALevelSequenceActor;
 class APlayerCameraManager;
 class APawn;
+class UCharacterMovementComponent;
+class UTerTimeControlSubsystem;
 struct FStreamableHandle;
 enum class ETerWorldStreamingStatus : uint8;
 
@@ -78,6 +80,9 @@ private:
 	TWeakObjectPtr<ATerPlayerController> PlayerController;
 	TWeakObjectPtr<APlayerCameraManager> CameraManager;
 	TWeakObjectPtr<APawn> BoundPlayerPawn;
+	TWeakObjectPtr<UCharacterMovementComponent> BoundPlayerMovement;
+	TWeakObjectPtr<UTerTimeControlSubsystem> HitStopSuppressionSubsystem;
+	bool bRestorePlayerMovementTick = false;
 	FVector FinalPawnLocation = FVector::ZeroVector;
 	FRotator FinalPawnRotation = FRotator::ZeroRotator;
 	bool bHasFinalPawnTransform = false;
