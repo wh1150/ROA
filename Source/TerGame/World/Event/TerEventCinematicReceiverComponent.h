@@ -11,6 +11,7 @@ class UTerEventHostComponent;
 class ATerPlayerController;
 class ALevelSequenceActor;
 class APlayerCameraManager;
+class APawn;
 struct FStreamableHandle;
 enum class ETerWorldStreamingStatus : uint8;
 
@@ -22,6 +23,10 @@ class TERGAME_API UTerEventCinematicReceiverComponent : public UActorComponent, 
 
 public:
 	UTerEventCinematicReceiverComponent();
+
+	/** Reserved sequence binding tag bound to the session player's pawn, which keeps its last-frame transform. */
+	static const FName PlayerBindingTag;
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void ShutdownReceiver();
@@ -72,6 +77,10 @@ private:
 
 	TWeakObjectPtr<ATerPlayerController> PlayerController;
 	TWeakObjectPtr<APlayerCameraManager> CameraManager;
+	TWeakObjectPtr<APawn> BoundPlayerPawn;
+	FVector FinalPawnLocation = FVector::ZeroVector;
+	FRotator FinalPawnRotation = FRotator::ZeroRotator;
+	bool bHasFinalPawnTransform = false;
 	TSharedPtr<FStreamableHandle> SequenceLoad;
 	TSharedPtr<FStreamableHandle> LoadingDefinitionLoad;
 	FDelegateHandle LoadingHandle;
