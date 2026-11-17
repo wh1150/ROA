@@ -1,6 +1,6 @@
 {
-	"schemaVersion": 10,
-	"dialogueId": "Test.NodeExample",
+	"schemaVersion": 11,
+	"dialogueId": "Training.Training_Sub_InteractWeapon",
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{

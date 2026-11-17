@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 11,
 	"executionMode": "CinematicOnly",
-	"dialogueId": "Tutorial.MovePlayer",
+	"dialogueId": "Training.Training_Sub_Enter",
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{
@@ -13,28 +13,25 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.GADBF45B34C51C7613209419D1457B282"
+			"next": "Node.G4E8EBBC7403D2502B899019238A68380"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
 		},
 		{
-			"nodeId": "Node.GADBF45B34C51C7613209419D1457B282",
+			"nodeId": "Node.G4E8EBBC7403D2502B899019238A68380",
 			"type": "Action",
-			"actionId": "MovePlayer",
+			"actionId": "TestPopup",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.Transition.MovePlayer",
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
 			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
 			{
-				"TargetRole":
-				{
-					"key": "Destination"
-				}
+				"PopupId": "Enter"
 			},
 			"next": "Node.End"
 		}

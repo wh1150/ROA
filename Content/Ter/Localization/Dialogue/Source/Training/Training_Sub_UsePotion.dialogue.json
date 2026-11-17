@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 11,
-	"executionMode": "Dialogue",
-	"dialogueId": "Training.SpawnEnemy",
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_UsePotion",
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{
@@ -13,28 +13,25 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.SpawnEnemies"
+			"next": "Node.G9C610DC14FEC0CC52182FDAF7CA2E35C"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
 		},
 		{
-			"nodeId": "Node.SpawnEnemies",
+			"nodeId": "Node.G9C610DC14FEC0CC52182FDAF7CA2E35C",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "TestPopup",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
-			"waitPolicy": "FireAndForget",
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
 			{
-				"Role":
-				{
-					"key": "Enemies"
-				}
+				"PopupId": "UsePotion"
 			},
 			"next": "Node.End"
 		}

@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Sub_Enter",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 672,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -128,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G4E8EBBC7403D2502B899019238A68380",
+			"x": 160,
+			"y": 0
+		}
+	]
+}

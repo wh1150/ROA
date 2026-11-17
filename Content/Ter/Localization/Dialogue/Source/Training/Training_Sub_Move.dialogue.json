@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 11,
 	"executionMode": "CinematicOnly",
-	"dialogueId": "Training.SpawnEnemy",
+	"dialogueId": "Training.Training_Sub_Move",
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{
@@ -13,28 +13,25 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.SpawnEnemies"
+			"next": "Node.G88982E4441EA68BDE186CD853C80EBCC"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
 		},
 		{
-			"nodeId": "Node.SpawnEnemies",
+			"nodeId": "Node.G88982E4441EA68BDE186CD853C80EBCC",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "TestPopup",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
-			"waitPolicy": "FireAndForget",
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
 			{
-				"Role":
-				{
-					"key": "Enemies"
-				}
+				"PopupId": "Move"
 			},
 			"next": "Node.End"
 		}

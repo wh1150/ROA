@@ -1,10 +1,10 @@
 {
 	"layoutVersion": 1,
-	"dialogueId": "Training.SpawnEnemy",
+	"dialogueId": "Training.Training_Sub_Move",
 	"nodes": [
 		{
 			"nodeId": "Node.End",
-			"x": 784,
+			"x": 704,
 			"y": 0
 		},
 		{
@@ -13,9 +13,9 @@
 			"y": 0
 		},
 		{
-			"nodeId": "Node.SpawnEnemies",
+			"nodeId": "Node.G88982E4441EA68BDE186CD853C80EBCC",
 			"x": 288,
-			"y": 48
+			"y": 0
 		}
 	]
 }

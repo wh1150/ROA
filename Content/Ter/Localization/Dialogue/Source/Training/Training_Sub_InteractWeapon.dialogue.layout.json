@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Sub_InteractWeapon",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 560,
+			"y": 16
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -320,
+			"y": 16
+		},
+		{
+			"nodeId": "Node.G1FB48BE8440E3F5D336D929D8B5F4053",
+			"x": 32,
+			"y": 16
+		}
+	]
+}

@@ -1,6 +1,7 @@
 {
-	"schemaVersion": 5,
-	"dialogueId": "NewDialogue2",
+	"schemaVersion": 11,
+	"executionMode": "Dialogue",
+	"dialogueId": "Training.Training_Sub_Move",
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{

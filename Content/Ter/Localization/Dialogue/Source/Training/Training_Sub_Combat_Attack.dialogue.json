@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 11,
 	"executionMode": "CinematicOnly",
-	"dialogueId": "Tutorial.MovePlayer",
+	"dialogueId": "Training.Training_Sub_Combat_Attack",
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{
@@ -13,28 +13,25 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.GADBF45B34C51C7613209419D1457B282"
+			"next": "Node.GB426FA774842B6D66203AEA9A9914BBA"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
 		},
 		{
-			"nodeId": "Node.GADBF45B34C51C7613209419D1457B282",
+			"nodeId": "Node.GB426FA774842B6D66203AEA9A9914BBA",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "TestPopup",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.Transition.MovePlayer",
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
 			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
 			{
-				"TargetRole":
-				{
-					"key": "Destination"
-				}
+				"PopupId": "Combat_Attack"
 			},
 			"next": "Node.End"
 		}

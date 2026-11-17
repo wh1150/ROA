@@ -1,10 +1,10 @@
 {
 	"layoutVersion": 1,
-	"dialogueId": "Tutorial.MovePlayer",
+	"dialogueId": "Training_Sub_Combat_Guard",
 	"nodes": [
 		{
 			"nodeId": "Node.End",
-			"x": 608,
+			"x": 736,
 			"y": 0
 		},
 		{
@@ -13,8 +13,8 @@
 			"y": 0
 		},
 		{
-			"nodeId": "Node.GADBF45B34C51C7613209419D1457B282",
-			"x": 208,
+			"nodeId": "Node.G9EB5D57D4D0EA6EBA1C696A79E6F1CC1",
+			"x": 272,
 			"y": 0
 		}
 	]
