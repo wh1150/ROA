@@ -159,7 +159,7 @@ public:
     // ===== 3. 가장자리 fade ==========================================================================
     // --- 왼쪽 가장자리 fade(FadeLeft 이미지) 색. 화면 배경색과 맞춘다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. Fade")
-    FLinearColor FadeColor = FLinearColor(0.006f, 0.008f, 0.011f, 1.0f);
+    FLinearColor FadeColor = FLinearColor(0.010f, 0.014f, 0.026f, 1.0f);
 
     // --- fade 폭. 0이면 숨긴다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. Fade", meta=(ClampMin="0"))
@@ -249,30 +249,30 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", ClampMax="1"))
     float NodeAnimTriggerRatio = 0.75f;
 
-    // ===== 8. 사운드(Ter.Sound 태그, 사운드 카탈로그에 등록) ==========================================
+    // ===== 8. 사운드(사운드 태그 또는 사운드 에셋) ==========================================
     // --- 다른 노드로 선택이 옮겨질 때(패드·키보드 이동, 클릭).
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag SelectSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound")
+    FTerSkillUISound SelectSound;
 
     // --- Idle → Focus(줌인) 전환.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag FocusEnterSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound")
+    FTerSkillUISound FocusEnterSound;
 
     // --- Focus → Idle(줌아웃) 전환.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag FocusExitSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound")
+    FTerSkillUISound FocusExitSound;
 
     // --- 습득 연출의 선이 차오르기 시작할 때(습득 1회당 한 번).
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag LineGrowSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound")
+    FTerSkillUISound LineGrowSound;
 
     // --- 선이 Node Anim Trigger Ratio에 도달해 노드가 '배움'으로 바뀔 때.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag NodeLearnSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound")
+    FTerSkillUISound NodeLearnSound;
 
     // --- 선이 Node Anim Trigger Ratio에 도달해 노드가 '배울 수 있음'으로 열릴 때. 같은 프레임에 여러 개가 열려도 한 번만 재생한다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag NodeUnlockSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|8. Sound")
+    FTerSkillUISound NodeUnlockSound;
 
     // --- 진행 중인 선 끝에 그리는 빛(예: M_UI_SkillHalo). 비우면 그리지 않는다. 색은 새 상태의 선 색 × Line Head Tint.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX")

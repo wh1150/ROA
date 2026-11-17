@@ -26,7 +26,7 @@ public:
 
     // --- 화면 배경색(Background 이미지).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Look")
-    FLinearColor BackgroundColor = FLinearColor(0.006f, 0.008f, 0.011f, 1.0f);
+    FLinearColor BackgroundColor = FLinearColor(0.010f, 0.014f, 0.026f, 1.0f);
 
     // --- 상세 패널 폭(DetailBox).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Look", meta=(ClampMin="100"))
@@ -57,22 +57,22 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Detail Panel", meta=(ClampMin="0", ClampMax="1", EditCondition="DetailPlacement==ETerSkillDetailPlacement::FollowNode"))
     float DetailVerticalAnchor = 0.3f;
 
-    // ===== 사운드(Ter.Sound 태그, 사운드 카탈로그에 등록) =====
+    // ===== 사운드(사운드 태그 또는 사운드 에셋) =====
     // --- 스킬창을 열 때.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag OpenSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Sound")
+    FTerSkillUISound OpenSound;
 
     // --- 닫기를 시작할 때(닫기 애니메이션 시작 시점).
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag CloseSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Sound")
+    FTerSkillUISound CloseSound;
 
     // --- 습득에 성공했을 때(길게 누르기 완료 직후).
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag LearnSuccessSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Sound")
+    FTerSkillUISound LearnSuccessSound;
 
     // --- 습득이 거절됐을 때.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Sound", meta=(Categories="Ter.Sound"))
-    FGameplayTag LearnFailSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Sound")
+    FTerSkillUISound LearnFailSound;
 
     // ===== 보유 재화 표시(NuxText) =====
     // --- {0} = 보유 N.U.X.

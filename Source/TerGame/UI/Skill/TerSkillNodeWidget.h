@@ -50,7 +50,7 @@ public:
     FLinearColor PriceColor = FLinearColor::White;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Price")
-    FLinearColor PriceUnaffordableColor = FLinearColor(1.0f, 0.3f, 0.25f, 1.0f);
+    FLinearColor PriceUnaffordableColor = FLinearColor(1.0f, 0.32f, 0.04f, 1.0f);
 
     // --- 습득 연출로 상태가 바뀔 때 프레임·테두리·아이콘 색이 바뀌는 시간(초). 0이면 즉시 바뀐다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. FX", meta=(ClampMin="0", Units="s"))

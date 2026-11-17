@@ -22,10 +22,25 @@ enum class ETerSkillTreeViewMode : uint8
     Focus UMETA(DisplayName="Focus (선택 노드 확대)")
 };
 
-// --- 스킬 UI 사운드: 태그가 비어 있으면 아무것도 하지 않는다. 일시정지 메뉴에서도 들리는 UI 채널로 재생한다.
+class USoundBase;
+
+// --- 스킬 UI 사운드 하나. Sound Tag가 있으면 사운드 카탈로그(프로젝트 표준)로, 없으면 Sound 에셋을 직접 재생한다.
+// --- 둘 다 일시정지 중에도 들리는 UI 사운드로 재생한다. 볼륨 옵션을 따르려면 Sound 에셋에 UI 사운드 클래스를 지정한다.
+USTRUCT(BlueprintType)
+struct FTerSkillUISound
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Sound", meta=(Categories="Ter.Sound"))
+    FGameplayTag SoundTag;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Sound")
+    TObjectPtr<USoundBase> Sound;
+};
+
 namespace TerSkillUI
 {
-    TERGAME_API void PlaySound(const UObject* WorldContext, const FGameplayTag& SoundTag);
+    TERGAME_API void PlaySound(const UObject* WorldContext, const FTerSkillUISound& UISound);
 }
 
 // --- 스킬 화면 상세 패널 배치.

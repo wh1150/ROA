@@ -1,6 +1,8 @@
 #include "UI/Skill/TerSkillDetailWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/PanelWidget.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
@@ -9,6 +11,7 @@
 #include "Engine/StreamableManager.h"
 #include "Skill/TerSkillDefinition.h"
 #include "UI/Skill/TerSkillNodeWidget.h"
+#include "UI/Style/TerUIPanelFrame.h"
 #include "UI/Viewmodel/TerSkillDetailViewModel.h"
 
 void UTerSkillDetailWidget::NativePreConstruct()
@@ -21,6 +24,25 @@ void UTerSkillDetailWidget::NativePreConstruct()
     if (IconImage)
     {
         IconImage->SetDesiredSizeOverride(FVector2D(IconSize, IconSize));
+    }
+    MoveContentIntoFrame();
+}
+
+void UTerSkillDetailWidget::MoveContentIntoFrame()
+{
+    static const FName FrameSlotName(TEXT("Slot_PanelContent"));
+    UWidget* PanelContent = DetailFrame && WidgetTree ? WidgetTree->FindWidget(PanelContentName) : nullptr;
+    if (!PanelContent || DetailFrame->GetContentForSlot(FrameSlotName) == PanelContent)
+    {
+        return;
+    }
+    // --- 프레임이 배경·모서리를 그리므로 원래 감싸던 컨테이너는 접는다.
+    UPanelWidget* PreviousParent = PanelContent->GetParent();
+    PanelContent->RemoveFromParent();
+    DetailFrame->SetContentForSlot(FrameSlotName, PanelContent);
+    if (PreviousParent)
+    {
+        PreviousParent->SetVisibility(ESlateVisibility::Collapsed);
     }
 }
 
