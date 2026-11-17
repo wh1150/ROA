@@ -172,6 +172,7 @@ void UTerSkillDetailWidget::NativeConstruct()
 
 void UTerSkillDetailWidget::NativeDestruct()
 {
+    EndHold();
     if (IconLoadHandle)
     {
         IconLoadHandle->CancelHandle();
@@ -226,6 +227,12 @@ void UTerSkillDetailWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
         // --- 다 채우면 한 번만 요청한다. 다시 배우려면 손을 뗐다가 다시 눌러야 한다.
         bHolding = false;
         HoldElapsed = 0.0f;
+        Refresh();
+        if (!CanLearn())
+        {
+            EndHold();
+            return;
+        }
         OnLearnRequested.Broadcast(SkillNode);
     }
 }

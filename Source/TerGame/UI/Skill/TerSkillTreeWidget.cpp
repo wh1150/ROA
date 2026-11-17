@@ -617,9 +617,8 @@ void UTerSkillTreeWidget::ApplyNavigationRules()
 const FGeometry& UTerSkillTreeWidget::GetLatestNodeGeometry(const UTerSkillNodeWidget* Node) const
 {
     // --- 화면 밖으로 잘린 노드는 캐시가 갱신되지 않으므로 지난 Paint에서 배치 계산한 위치를 우선 쓴다.
-    const TSharedPtr<SWidget> NodeWidget = Node->GetCachedWidget();
-    const FArrangedWidget* Arranged = NodeWidget ? PaintNodeGeometries.Find(NodeWidget.ToSharedRef()) : nullptr;
-    return Arranged ? Arranged->Geometry : Node->GetCachedGeometry();
+    const FGeometry* Arranged = PaintNodeGeometries.Find(Node);
+    return Arranged ? *Arranged : Node->GetCachedGeometry();
 }
 
 UWidget* UTerSkillTreeWidget::HandleDirectionalNavigation(EUINavigation NavigationDirection)
@@ -717,13 +716,12 @@ bool UTerSkillTreeWidget::GetNodeCircle(const FGeometry& TreeGeometry, const UTe
     FVector2D& Center, float& Radius) const
 {
     // --- 숨겨진 컨테이너 안의 노드는 배치 결과에 없다.
-    const TSharedPtr<SWidget> NodeWidget = Node->GetCachedWidget();
-    const FArrangedWidget* Arranged = NodeWidget ? PaintNodeGeometries.Find(NodeWidget.ToSharedRef()) : nullptr;
+    const FGeometry* Arranged = PaintNodeGeometries.Find(Node);
     if (!Arranged)
     {
         return false;
     }
-    const FGeometry& NodeGeometry = Arranged->Geometry;
+    const FGeometry& NodeGeometry = *Arranged;
     const FVector2f LocalSize = NodeGeometry.GetLocalSize();
     if (LocalSize.X <= 0.0f || LocalSize.Y <= 0.0f)
     {
@@ -759,7 +757,7 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
     // --- 이번 프레임의 Geometry로 노드 위치를 배치 계산한다. 마지막 Paint 위치는 잘린 노드에서 오래된 값이다.
     // --- 선 그리기와 시점 계산(ComputeViewTarget)이 함께 쓴다.
     PaintNodeWidgets.Reset();
-    PaintNodeGeometries.Reset();
+    PaintArrangedScratch.Reset();
     for (const FTerSkillTreeLayoutEntry& Entry : Entries)
     {
         if (const TSharedPtr<SWidget> NodeWidget = Entry.Widget->GetCachedWidget())
@@ -769,8 +767,20 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
     }
     if (const TSharedPtr<SWidget> TreeWidget = GetCachedWidget())
     {
-        TerSkillTreeWidgetPrivate::FindNodeGeometries(*TreeWidget, Geometry, PaintNodeWidgets, PaintNodeGeometries);
+        TerSkillTreeWidgetPrivate::FindNodeGeometries(*TreeWidget, Geometry, PaintNodeWidgets, PaintArrangedScratch);
     }
+    PaintNodeGeometries.Reset();
+    for (const FTerSkillTreeLayoutEntry& Entry : Entries)
+    {
+        const TSharedPtr<SWidget> Widget = Entry.Widget->GetCachedWidget();
+        const FArrangedWidget* Arranged = Widget ? PaintArrangedScratch.Find(Widget.ToSharedRef()) : nullptr;
+        if (Arranged)
+        {
+            PaintNodeGeometries.Add(Entry.Widget.Get(), Arranged->Geometry);
+        }
+    }
+    PaintNodeWidgets.Reset();
+    PaintArrangedScratch.Reset();
     if (LineThickness > 0.0f)
     {
 
@@ -859,4 +869,24 @@ void UTerSkillTreeWidget::HandleNodeHovered(UTerSkillNodeWidget* NodeWidget, boo
     {
         OnSkillNodeHovered.Broadcast(NodeWidget, bHovered);
     }
+}
+
+void UTerSkillTreeWidget::ClearSlateCaches()
+{
+    PaintNodeWidgets.Reset();
+    PaintArrangedScratch.Reset();
+    PaintNodeGeometries.Reset();
+}
+
+void UTerSkillTreeWidget::NativeDestruct()
+{
+    ClearSlateCaches();
+    Super::NativeDestruct();
+}
+
+void UTerSkillTreeWidget::ReleaseSlateResources(bool bReleaseChildren)
+{
+    // --- 노드 Slate 위젯 참조를 끊어 이전 월드가 GC될 수 있게 한다.
+    ClearSlateCaches();
+    Super::ReleaseSlateResources(bReleaseChildren);
 }

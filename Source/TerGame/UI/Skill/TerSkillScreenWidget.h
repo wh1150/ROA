@@ -32,6 +32,9 @@ public:
 protected:
     virtual void NativePreConstruct() override;
     virtual void NativeOnInitialized() override;
+    virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
+    virtual void NativeOnDeactivated() override;
     virtual UWidget* NativeGetDesiredFocusTarget() const override;
     virtual bool NativeOnHandleBackAction() override;
     virtual void NativeOnActivated() override;
@@ -62,6 +65,8 @@ protected:
     TObjectPtr<UTerSkillDetailWidget> SkillDetail;
 
 private:
+    void HandleSkillsChanged();
+    FDelegateHandle SkillsChangedHandle;
     // --- 닫기 버튼: 상태와 상관없이 닫는다.
     UFUNCTION()
     void CloseScreen();

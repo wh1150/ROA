@@ -40,6 +40,7 @@ bool UTerSkillScreenWidget::NativeOnHandleBackAction()
 void UTerSkillScreenWidget::NativeOnActivated()
 {
     Super::NativeOnActivated();
+    HandleSkillsChanged();
     // --- 열 때는 항상 트리 전체 보기로 시작한다.
     if (SkillTree)
     {
@@ -170,4 +171,37 @@ void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
         SkillDetail->Refresh();
     }
     OnSkillLearned(Node);
+}
+
+void UTerSkillScreenWidget::NativeConstruct()
+{
+    Super::NativeConstruct();
+    if (UTerSkillComponent* Skills = GetOwningPlayerState() ? GetOwningPlayerState()->FindComponentByClass<UTerSkillComponent>() : nullptr)
+    {
+        SkillsChangedHandle = Skills->OnSkillsChanged.AddUObject(this, &ThisClass::HandleSkillsChanged);
+    }
+    HandleSkillsChanged();
+}
+
+void UTerSkillScreenWidget::NativeDestruct()
+{
+    if (SkillDetail) SkillDetail->EndHold();
+    if (UTerSkillComponent* Skills = GetOwningPlayerState() ? GetOwningPlayerState()->FindComponentByClass<UTerSkillComponent>() : nullptr)
+    {
+        Skills->OnSkillsChanged.Remove(SkillsChangedHandle);
+    }
+    SkillsChangedHandle.Reset();
+    Super::NativeDestruct();
+}
+
+void UTerSkillScreenWidget::NativeOnDeactivated()
+{
+    if (SkillDetail) SkillDetail->EndHold();
+    Super::NativeOnDeactivated();
+}
+
+void UTerSkillScreenWidget::HandleSkillsChanged()
+{
+    if (SkillTree) SkillTree->RefreshSkillStates();
+    if (SkillDetail) SkillDetail->Refresh();
 }

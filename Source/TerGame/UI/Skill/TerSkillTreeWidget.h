@@ -253,6 +253,8 @@ public:
 
 protected:
     virtual void NativePreConstruct() override;
+    virtual void NativeDestruct() override;
+    virtual void ReleaseSlateResources(bool bReleaseChildren) override;
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
     virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
         const FSlateRect& CullingRect, FSlateWindowElementList& DrawElements, int32 LayerId,
@@ -306,6 +308,7 @@ private:
     // --- 지금 위치에서 목표 시점으로 Duration(초) 동안 전환을 시작한다. 목표는 매 Tick 다시 계산한다.
     void RequestViewUpdate(bool bInstant, float Duration);
     float ClampZoom(float Zoom) const;
+    void ClearSlateCaches();
     // --- 줌과 스크롤을 NodeCanvas 렌더 변환에 반영한다.
     void ApplyCanvasTransform();
     // --- fade 색·폭을 FadeLeft에 반영한다.
@@ -337,5 +340,6 @@ private:
 
     // --- Paint마다 노드 위치를 배치 계산으로 구한다. 잘려서 그려지지 않은 노드도 현재 위치를 얻기 위함이다.
     mutable TSet<TSharedRef<SWidget>> PaintNodeWidgets;
-    mutable TMap<TSharedRef<SWidget>, FArrangedWidget> PaintNodeGeometries;
+    mutable TMap<TSharedRef<SWidget>, FArrangedWidget> PaintArrangedScratch;
+    mutable TMap<TWeakObjectPtr<const UTerSkillNodeWidget>, FGeometry> PaintNodeGeometries;
 };

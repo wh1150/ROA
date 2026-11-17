@@ -67,6 +67,7 @@ void UTerSkillComponent::GrantDefaultSkills()
 	FGameplayTagContainer Defaults;
 	GetDefaultSkills(Defaults);
 	TGuardValue<bool> Guard(bChangingSkills, true);
+	bool bGranted = false;
 	for (const FGameplayTag Tag : Defaults)
 	{
 		if (HasSkill(Tag)) continue;
@@ -85,6 +86,11 @@ void UTerSkillComponent::GrantDefaultSkills()
 		}
 		AppliedEffects.Add(Tag, Handle);
 		LearnedSkills.AddTag(Tag);
+		bGranted = true;
+	}
+	if (bGranted)
+	{
+		OnSkillsChanged.Broadcast();
 	}
 }
 
@@ -192,6 +198,7 @@ bool UTerSkillComponent::LearnSkill(const FGameplayTag SkillTag, bool& bOutSaveR
 	}
 	AppliedEffects.Add(SkillTag, Handle);
 	LearnedSkills.AddTag(SkillTag);
+	OnSkillsChanged.Broadcast();
 	bOutSaveRequested = GetSaveSubsystem()->RequestAutoSave();
 	if (!bOutSaveRequested) OutError = TEXT("Skill learned, but the automatic save request failed.");
 	return true;
@@ -207,6 +214,7 @@ bool UTerSkillComponent::ResetSkills(bool& bOutSaveRequested, FString& OutError)
 	AppliedEffects.Reset();
 	LearnedSkills.Reset();
 	GrantDefaultSkills();
+	OnSkillsChanged.Broadcast();
 	bOutSaveRequested = GetSaveSubsystem()->RequestAutoSave();
 	if (!bOutSaveRequested) OutError = TEXT("Skills reset, but the automatic save request failed.");
 	return true;
@@ -311,6 +319,7 @@ void UTerSkillComponent::ApplyPreparedSaveData()
 		}
 		LearnedSkills.AddTag(Pair.Key);
 	}
+	OnSkillsChanged.Broadcast();
 }
 
 void UTerSkillComponent::DiscardPreparedSaveData()

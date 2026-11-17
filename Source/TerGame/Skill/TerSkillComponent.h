@@ -20,6 +20,8 @@ struct FTerSkillSaveData
 	TArray<FString> LearnedSkills;
 };
 
+DECLARE_MULTICAST_DELEGATE(FTerSkillsChanged);
+
 /** PlayerState-owned learned skills and their removable GameplayEffects. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerSkillComponent : public UActorComponent, public ITerSaveSectionParticipant
@@ -42,6 +44,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Skills")
 	FGameplayTagContainer GetLearnedSkills() const { return LearnedSkills; }
+
+	/** Broadcast after the learned set changes: learn, reset, default grants and save restore. */
+	FTerSkillsChanged OnSkillsChanged;
 
 	virtual FName GetSaveCategory() const override;
 	virtual FName GetSaveSectionName() const override;
