@@ -53,6 +53,11 @@ public:
 	FGameplayAttributeData RegenerativeArmorRecoveryRateBonusPercent;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(RegenerativeArmorRecoveryRateBonusPercent)
 
+	/** 실드 파괴 후 첫 충전량에 더하는 최대 실드 기준 보너스(%p)다. */
+	UPROPERTY(BlueprintReadOnly, Category="Player", meta=(ToolTip="실드 첫 충전량 보너스(%p)입니다. 기본 50%에 20을 더하면 최대 실드의 70%를 충전합니다."))
+	FGameplayAttributeData RegenerativeArmorFirstRecoveryBonusPercent;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(RegenerativeArmorFirstRecoveryBonusPercent)
+
 	/** Added to the movement profile maximum; fractional charges are rounded down by the reader. */
 	UPROPERTY(BlueprintReadOnly, Category="Player|Dash", meta=(ToolTip="대쉬 최대 횟수 보너스입니다. 무브먼트 프로필의 최대 횟수에 더하며 소수점은 버립니다."))
 	FGameplayAttributeData DashMaxChargesBonus;

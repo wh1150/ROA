@@ -154,6 +154,30 @@ UTerGameplayEffect_SkillShieldRecoveryRate::UTerGameplayEffect_SkillShieldRecove
 	ParameterOrder = {TerSkillTags::Data_Value};
 }
 
+UTerGameplayEffect_SkillMaxPower::UTerGameplayEffect_SkillMaxPower()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetMaxPowerAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillShieldFirstRecovery::UTerGameplayEffect_SkillShieldFirstRecovery()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetRegenerativeArmorFirstRecoveryBonusPercentAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
 UTerGameplayEffect_SkillMaxShield::UTerGameplayEffect_SkillMaxShield()
 {
 	DurationPolicy = EGameplayEffectDurationType::Infinite;

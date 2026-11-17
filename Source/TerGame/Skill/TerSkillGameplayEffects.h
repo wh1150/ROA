@@ -73,6 +73,26 @@ public:
 	UTerGameplayEffect_SkillShieldRecoveryRate();
 };
 
+/** 최대 전력량(장비 착용 한도)을 늘린다. 파라미터: {0} 추가 전력량. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillMaxPower : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillMaxPower();
+};
+
+/** 실드 첫 충전량에 최대 실드 기준 보너스를 더한다. 파라미터: {0} 추가 충전 비율(%p). */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillShieldFirstRecovery : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillShieldFirstRecovery();
+};
+
 /** 최대 실드를 늘린다. 파라미터: {0} 추가 실드량. */
 UCLASS()
 class TERGAME_API UTerGameplayEffect_SkillMaxShield : public UTerSkillGameplayEffect

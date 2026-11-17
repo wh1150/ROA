@@ -1444,7 +1444,11 @@ void UTerPlayerCombatComponent::RecoverBrokenArmor()
 
 	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
 	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	const float RecoveredArmor = FMath::Max(CurrentArmor, MaxArmor * FMath::Clamp(BrokenArmorRecoveryRatio, 0.0f, 1.0f));
+	const float FirstRecoveryBonusPercent = AbilitySystem->GetNumericAttribute(
+		UTerPlayerAttributeSet::GetRegenerativeArmorFirstRecoveryBonusPercentAttribute());
+	// 최대 실드 기준 보너스를 임시로 합연산 적용한다. 기본 50%에 20%p를 더하면 첫 충전량은 70%다.
+	const float RecoveryRatio = FMath::Clamp(BrokenArmorRecoveryRatio + FirstRecoveryBonusPercent / 100.0f, 0.0f, 1.0f);
+	const float RecoveredArmor = FMath::Max(CurrentArmor, MaxArmor * RecoveryRatio);
 	AbilitySystem->SetNumericAttributeBase(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
 		RecoveredArmor);

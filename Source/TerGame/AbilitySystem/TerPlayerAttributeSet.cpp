@@ -9,6 +9,7 @@ UTerPlayerAttributeSet::UTerPlayerAttributeSet()
 	InitMaxRegenerativeArmor(50.0f);
 	InitRegenerativeArmor(50.0f);
 	InitRegenerativeArmorRecoveryRateBonusPercent(0.0f);
+	InitRegenerativeArmorFirstRecoveryBonusPercent(0.0f);
 	InitDashMaxChargesBonus(0.0f);
 	InitDashDistanceMultiplier(1.0f);
 	InitJustDodgeBulletTime(0.0f);
@@ -52,6 +53,10 @@ void UTerPlayerAttributeSet::ClampGearAttribute(const FGameplayAttribute& Attrib
 	else if (Attribute == GetJustDodgeBulletTimeAttribute())
 	{
 		Maximum = 30.0f;
+	}
+	else if (Attribute == GetRegenerativeArmorFirstRecoveryBonusPercentAttribute())
+	{
+		Maximum = 100.0f;
 	}
 	else if (Attribute == GetRegenerativeArmorRecoveryRateBonusPercentAttribute()
 		|| Attribute == GetPerfectGuardDurationBonusPercentAttribute())
