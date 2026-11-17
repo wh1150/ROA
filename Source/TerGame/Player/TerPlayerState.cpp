@@ -21,6 +21,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "World/Objective/TerObjectiveTrackerComponent.h"
+#include "Currency/TerCurrencyComponent.h"
+#include "Skill/TerSkillComponent.h"
 #include "TerLogChannels.h"
 
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
@@ -35,6 +37,8 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	InventoryManagerComponent = CreateDefaultSubobject<UTerInventoryManagerComponent>(TEXT("InventoryManagerComponent"));
 	QuickBarComponent = CreateDefaultSubobject<UTerQuickBarComponent>(TEXT("QuickBarComponent"));
 	ObjectiveTrackerComponent = CreateDefaultSubobject<UTerObjectiveTrackerComponent>(TEXT("ObjectiveTrackerComponent"));
+	SkillComponent = CreateDefaultSubobject<UTerSkillComponent>(TEXT("SkillComponent"));
+	CurrencyComponent = CreateDefaultSubobject<UTerCurrencyComponent>(TEXT("CurrencyComponent"));
 }
 
 UAbilitySystemComponent* ATerPlayerState::GetAbilitySystemComponent() const
@@ -119,6 +123,13 @@ void ATerPlayerState::PostInitializeComponents()
 void ATerPlayerState::BeginPlay()
 {
 	Super::BeginPlay();
+	if (HasAuthority())
+	{
+		if (UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>())
+		{
+			SaveSectionsAppliedHandle = Save->OnSaveSectionsApplied.AddUObject(this, &ThisClass::HandleSaveSectionsApplied);
+		}
+	}
 	// QuickBar initializes its slots during component BeginPlay, before this default assignment.
 	if (HasAuthority() && InventoryManagerComponent && QuickBarComponent && DefaultRechargeableItemDefinition)
 	{
@@ -146,7 +157,7 @@ void ATerPlayerState::BeginPlay()
 	UpdateSaveSectionBundleReady();
 	if (HasAuthority() && !bSaveSectionBundleReady)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: PlayerState '%s' began play before its Inventory, Equipment, and QuickBar save sections were ready."), *GetNameSafe(this));
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: PlayerState '%s' began play before its Inventory, Equipment, QuickBar, and Skills save sections were ready."), *GetNameSafe(this));
 	}
 }
 
@@ -155,16 +166,25 @@ void ATerPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
     StopHealthMessages();
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
 	{
-		GameInstance->GetSubsystem<UTerSaveGameSubsystem>()->EndRuntime(this);
+		UTerSaveGameSubsystem* Save = GameInstance->GetSubsystem<UTerSaveGameSubsystem>();
+		Save->OnSaveSectionsApplied.Remove(SaveSectionsAppliedHandle);
+		Save->EndRuntime(this);
 	}
+	SaveSectionsAppliedHandle.Reset();
 	bSaveSectionBundleReady = false;
 	Super::EndPlay(EndPlayReason);
+}
+
+void ATerPlayerState::HandleSaveSectionsApplied()
+{
+	// 스킬·장비를 포함한 모든 저장 섹션의 최종 값이 적용된 뒤 알린다.
+	OnPlayerStateRestored.Broadcast();
 }
 
 void ATerPlayerState::UpdateSaveSectionBundleReady()
 {
 	if (bSaveSectionBundleReady || !HasAuthority() || !InventoryManagerComponent
-		|| !EquipmentManagerComponent || !QuickBarComponent)
+		|| !EquipmentManagerComponent || !QuickBarComponent || !SkillComponent || !CurrencyComponent)
 	{
 		return;
 	}
@@ -173,7 +193,9 @@ void ATerPlayerState::UpdateSaveSectionBundleReady()
 	UTerSaveGameSubsystem* SaveSubsystem = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
 	if (!SaveSubsystem || !SaveSubsystem->IsSaveSectionParticipantRegistered(InventoryManagerComponent)
 		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(EquipmentManagerComponent)
-		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(QuickBarComponent))
+		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(QuickBarComponent)
+		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(SkillComponent)
+		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(CurrencyComponent))
 	{
 		return;
 	}
