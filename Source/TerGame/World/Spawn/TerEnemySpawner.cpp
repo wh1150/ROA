@@ -338,20 +338,21 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 		FailSpawn();
 		return;
 	}
-	EnemyAbilitySystem = ASC;
-	EnemyDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
-		.AddUObject(this, &ThisClass::HandleEnemyDeath);
-	HandleEnemyDeath(TerCombatGameplayTags::State_Dead, ASC->GetTagCount(TerCombatGameplayTags::State_Dead));
-
+	// Attach before the death check: its observers may reset or destroy this spawn synchronously.
 	if (!ObjectiveTargetId.IsNone())
 	{
 		UTerObjectiveTargetComponent* ObjectiveTarget = NewObject<UTerObjectiveTargetComponent>(Enemy);
 		ObjectiveTarget->TargetId = ObjectiveTargetId;
 		ObjectiveTarget->bDetectReach = false;
+		// Reach detection is off; a zero box keeps actor bounds (spawn dither reach) unchanged.
+		ObjectiveTarget->InitBoxExtent(FVector::ZeroVector);
 		ObjectiveTarget->SetupAttachment(Enemy->GetRootComponent());
 		ObjectiveTarget->RegisterComponent();
 	}
-
+	EnemyAbilitySystem = ASC;
+	EnemyDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &ThisClass::HandleEnemyDeath);
+	HandleEnemyDeath(TerCombatGameplayTags::State_Dead, ASC->GetTagCount(TerCombatGameplayTags::State_Dead));
 	BeginSpawnAppearance(Enemy);
 }
 
