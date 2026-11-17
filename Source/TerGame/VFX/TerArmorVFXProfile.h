@@ -70,6 +70,25 @@ struct TERGAME_API FTerArmorDeathPresentation
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0")) float TorsoSpeed = 350.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0")) float TorsoSpin = 180.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0",ClampMax="85.0")) float TorsoConeDegrees = 60.0f;
+	/** Keeps the body whole instead of severing limbs: at the end of the death montage joint drives hold its final pose
+	 *  while shaking, the body tips over, and after landing it shakes for RigorSettleTime before going limp. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bRigor = false;
+	/** Share of deaths, rolled per death, that use the rigor fall; the rest explode like an armored walker with
+	 *  Explosion, Impulses and the torso settings. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0", ClampMax="1.0", EditCondition="bRigor")) float RigorChance = 1.0f;
+	/** Initial tipping speed of a rigor body around its feet, away from the killing blow. Gravity does the rest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0", Units="deg/s", EditCondition="bRigor")) float RigorToppleSpeed = 60.0f;
+	/** Landing is a part above the legs touching something; this is the fallback if nothing is touched. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1", Units="s", EditCondition="bRigor")) float RigorMaxFallTime = 3.0f;
+	/** Shaking time on the ground before the drives switch off and the body goes limp. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0", Units="s", EditCondition="bRigor")) float RigorSettleTime = 2.0f;
+	/** Acceleration-mode drive strength holding the pose; lower lets limbs sag on impact. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0", EditCondition="bRigor")) float RigorHoldStiffness = 6000.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0", EditCondition="bRigor")) float RigorHoldDamping = 150.0f;
+	/** Peak random offset of each joint's held pose per axis. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0", ClampMax="20.0", Units="deg", EditCondition="bRigor")) float RigorVibrationAngle = 2.5f;
+	/** Time between new random offsets; shorter is a finer shake. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.02", Units="s", EditCondition="bRigor")) float RigorVibrationInterval = 0.05f;
 };
 
 USTRUCT(BlueprintType)
@@ -108,6 +127,19 @@ struct TERGAME_API FTerArmorVFXAttachment
 };
 
 USTRUCT(BlueprintType)
+struct TERGAME_API FTerArmorTwitchSettings
+{
+	GENERATED_BODY()
+
+	/** Each damaged part waits a random time in this range between twitch attempts. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1", Units="s")) float MinInterval = 2.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1", Units="s")) float MaxInterval = 4.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.05", Units="s")) float Duration = 0.4f;
+	/** Noise speed; higher reads as a finer, more electrical shake. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1.0", Units="Hz")) float Frequency = 20.0f;
+};
+
+USTRUCT(BlueprintType)
 struct TERGAME_API FTerArmorVFXPart
 {
 	GENERATED_BODY()
@@ -116,6 +148,12 @@ struct TERGAME_API FTerArmorVFXPart
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FTerArmorVFXAttachment Break;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FTerArmorVFXAttachment Smoke;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FTerArmorVFXAttachment Sparks;
+	/** Health-driven profiles only: damage shows at or below this fraction of max health. 0 never shows. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0", ClampMax="1.0")) float HealthThreshold = 0.0f;
+	/** Bone that twitches while this part shows damage. Needs the Malfunction Twitch node in the anim graph. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName TwitchBone;
+	/** Peak local rotation per axis. 0 disables the twitch. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0", ClampMax="45.0", Units="deg")) float TwitchAngle = 0.0f;
 	/** Built in the editor from the exterior's dominant bone groups. Never constructed in combat. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TArray<FTerArmorDebrisPiece> Debris;
 };
@@ -130,8 +168,12 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Armor VFX") int32 PresentationVersion = 0;
 	/** Broken armor and corpses remain in their source level until that level is unloaded. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Remains") bool bKeepRemainsUntilLevelUnload = false;
+	/** For walkers without armor: parts follow HealthThreshold instead of armor entries and never burst or drop debris. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") bool bHealthDriven = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") TObjectPtr<UTerArmorVFXEffects> Effects;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") TArray<FTerArmorVFXPart> Parts;
+	/** Damaged parts with a TwitchAngle shake briefly while the owner is not playing a montage. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") FTerArmorTwitchSettings Twitch;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Armor VFX") TObjectPtr<USkeletalMesh> RetainedMesh;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death") FTerArmorDeathPresentation Death;
 
