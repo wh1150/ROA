@@ -15,6 +15,8 @@ class UTerPlayerAttributeDefaults;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
 class UTerQuickBarComponent;
+class UTerSkillComponent;
+class UTerCurrencyComponent;
 class UTerItemDefinition;
 class ATerPlayerState;
 struct FOnAttributeChangeData;
@@ -22,6 +24,7 @@ struct FTerPlayerUIHealthRequest;
 struct FTerPlayerUIDashRequest;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerSaveSectionBundleReady, ATerPlayerState*);
+DECLARE_MULTICAST_DELEGATE(FTerPlayerStateRestored);
 
 /**
  * Ter PlayerState owning the player's Ability System Component.
@@ -54,6 +57,12 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|QuickBar")
 	UTerQuickBarComponent* GetQuickBarComponent() const { return QuickBarComponent; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Skills")
+	UTerSkillComponent* GetSkillComponent() const { return SkillComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Currency")
+	UTerCurrencyComponent* GetCurrencyComponent() const { return CurrencyComponent; }
+
 	const FTerPlayerSpec& GetPlayerSpec() const { return Spec; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
@@ -79,6 +88,10 @@ public:
 
 	bool IsSaveSectionBundleReady() const { return bSaveSectionBundleReady; }
 	FTerSaveSectionBundleReady OnSaveSectionBundleReady;
+
+	/** 서버에서 저장 데이터 전체 적용이 끝난 뒤 호출한다. 각 시스템은 복원된 값으로 회복·쿨타임 등을 재확인한다.
+	 * 캐릭터 생성 완료 알림은 아니므로, 캐릭터 컴포넌트는 ASC 초기화 때도 현재 상태를 확인해야 한다. */
+	FTerPlayerStateRestored OnPlayerStateRestored;
 
 	//~AActor interface
 	virtual void PostInitializeComponents() override;
@@ -110,6 +123,12 @@ private:
 	UPROPERTY(VisibleAnywhere, Category="Ter|QuickBar")
 	TObjectPtr<UTerQuickBarComponent> QuickBarComponent;
 
+	UPROPERTY(VisibleAnywhere, Category="Ter|Skills")
+	TObjectPtr<UTerSkillComponent> SkillComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|Currency")
+	TObjectPtr<UTerCurrencyComponent> CurrencyComponent;
+
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
 	TArray<TObjectPtr<UTerAbilitySet>> AbilitySets;
@@ -135,6 +154,8 @@ private:
 	bool bSaveSectionBundleReady = false;
 
 	void UpdateSaveSectionBundleReady();
+	void HandleSaveSectionsApplied();
+	FDelegateHandle SaveSectionsAppliedHandle;
 
     // --- GAS 변경만 라우터로 전달한다. HUD 및 ViewModel을 직접 참조하지 않는다.
     void StartHealthMessages();
