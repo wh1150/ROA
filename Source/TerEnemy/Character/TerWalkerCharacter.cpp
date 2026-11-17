@@ -279,7 +279,8 @@ void ATerWalkerCharacter::DropWeapon()
 	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
 	for (UStaticMeshComponent* WeaponMesh : StaticMeshes)
 	{
-		if (!WeaponMesh->IsAttachedTo(GetMesh())) continue;
+		// 메시에 직접 붙은 무기만 뗀다. 무기 아래에 붙은 부품은 부모를 따라 함께 떨어진다.
+		if (WeaponMesh->GetAttachParent() != GetMesh()) continue;
 
 		WeaponMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		WeaponMesh->SetCollisionObjectType(ECC_PhysicsBody);

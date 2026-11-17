@@ -13,7 +13,6 @@
 #include "TerMainMenuWidget.generated.h"
 
 class UCheckBox;
-class UImage;
 class UOverlay;
 class UScrollBox;
 class UTextBlock;
@@ -23,7 +22,9 @@ class UTerKeyHintWidget;
 class UTerMenuTabWidget;
 class UTerStepSlider;
 class UTerUIRowSkin;
+class UTerSettingsKeyBindingRow;
 class UVerticalBox;
+class UDynamicEntryBox;
 class UWidgetSwitcher;
 class UEnhancedInputUserSettings;
 class UTerGameUserSettings;
@@ -58,7 +59,6 @@ public:
 	UPROPERTY() int32 MappingSlot = 0;
 	UPROPERTY() FText ActionLabel;
 	UPROPERTY() FKey CurrentKey;
-	UPROPERTY() bool bLocked = false;
 	UPROPERTY(BlueprintAssignable) FTerRebindRequested OnRebindRequested;
 private:
 	UFUNCTION() void HandleClicked();
@@ -112,13 +112,11 @@ private:
 	UFUNCTION() void HandleClicked();
 };
 
-/** Live widgets for one keyboard mapping row, retained so a rebind can update it in place. */
+/** Live entry for one mapping row of the current input device, retained so a rebind can update it in place. */
 struct FTerKeyBindingRowWidgets
 {
 	FText DisplayName;
-	TWeakObjectPtr<UWidget> Root;
-	TWeakObjectPtr<UTerUIRowSkin> Skin;
-	TWeakObjectPtr<UTextBlock> Label;
+	TWeakObjectPtr<UTerSettingsKeyBindingRow> Row;
 	TArray<TWeakObjectPtr<UTerSettingsKeyBindButton>> Buttons;
 };
 
@@ -192,6 +190,12 @@ public:
 	/** Warning shown before a reset. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Settings")
 	TSubclassOf<UTerConfirmDialogWidget> ConfirmDialogClass;
+	/** Mapping names left out of the key list and of duplicate checks (fixed menu-only inputs). */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Settings")
+	TArray<FName> HiddenKeyMappings;
+	/** Right stick scrolls the settings page wherever focus is (Slate units per second at full tilt). */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Settings", meta=(ClampMin="0"))
+	float StickScrollSpeed = 1400.f;
 	static const TArray<FName>& GetTabNames();
 protected:
 	virtual void NativeConstruct() override;
@@ -200,6 +204,7 @@ protected:
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual FReply NativeOnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event) override;
 	virtual FReply NativeOnKeyUp(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual bool NativeOnHandleBackAction() override;
 
@@ -263,13 +268,13 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> DialogueVolume;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerSettingsChoiceButton> AudioOutput;
 
-	// Controls. Keyboard shows the KeyBindingsList rows; a gamepad shows the controller diagram instead.
+	// Controls. KeyBindingsList creates one entry (its Entry Widget Class) per mapping for the current input device.
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> MouseSensitivity;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadSensitivity;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadDeadZone;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> VibrationEnabled;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> VibrationIntensity;
-	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UVerticalBox> KeyBindingsList;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UDynamicEntryBox> KeyBindingsList;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> KeyBindingsHeader;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> ControlsDeviceTitle;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerControllerDiagramWidget> ControllerDiagram;
@@ -310,12 +315,12 @@ private:
 	bool RefreshKeyBindingRows(FName MappingName, FName AdditionalMappingName = NAME_None);
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void UpdateDevicePresentation();
-	void UpdateBindingDescription(const FText& ActionLabel, FName MappingName, bool bLocked);
+	void UpdateBindingDescription(const FText& ActionLabel, FName MappingName);
 	void TrackFocus();
 	void ShowDescription(const FText& Title, const FText& Text);
 	void ShowItemDescription(UWidget* Item);
 	void ShowCategoryDescription();
-	/** Focusable items of a tab as navigation rows (key binding rows hold one or two buttons). */
+	/** Focusable items of a tab as navigation rows (a key binding row holds its main and sub buttons). */
 	TArray<TArray<UWidget*>> GetNavigationRows(FName Tab) const;
 	TArray<UWidget*> GetFocusWidgetsForTab(FName Tab) const;
 	void RefreshNavigation();
@@ -330,7 +335,7 @@ private:
 	void ShowRebindModal(bool bVisible, const FText& Error = FText());
 	void ShowBrightnessPanel(bool bVisible);
 	void HandleSliderInteraction(UTerStepSlider* Slider, bool bActive);
-	void BeginRebind(FName MappingName, int32 MappingSlot, bool bLocked, UWidget* ReturnFocus);
+	void BeginRebind(FName MappingName, int32 MappingSlot, UWidget* ReturnFocus);
 	UFUNCTION()
 	void CancelRebind();
 	UFUNCTION()
@@ -345,8 +350,6 @@ private:
 	UEnhancedInputUserSettings* GetInputUserSettings() const;
 	void HandleChoiceChanged(UTerSettingsChoiceButton* Choice) { ApplyChanges(); }
 	void HandlePopupOptionPicked(int32 Index) { CloseChoicePopup(Index); }
-	void HandleDiagramSelected(int32 BindingIndex);
-	void HandleDiagramActivated(int32 BindingIndex);
 	UFUNCTION() void OnLanguageTab() { SelectTab(TEXT("Language")); FocusItems(); }
 	UFUNCTION() void OnGameplayTab() { SelectTab(TEXT("Gameplay")); FocusItems(); }
 	UFUNCTION() void OnCameraTab() { SelectTab(TEXT("Camera")); FocusItems(); }
@@ -389,13 +392,17 @@ private:
 	/** Key binding buttons per list row, for the Up/Down/Left/Right rules. */
 	TArray<TArray<TWeakObjectPtr<UWidget>>> KeyBindingRows;
 	TMap<FName, FTerKeyBindingRowWidgets> KeyBindingRowWidgets;
-	TWeakObjectPtr<UTextBlock> KeyBindingsEmptyMessage;
 	TWeakObjectPtr<UWidget> FocusedWidget;
 	TWeakObjectPtr<UWidget> LastFocusedItem;
 	bool bAwaitingRebind = false;
+	/** Last right-stick Y value; analog events only arrive on change, so Tick applies it every frame. */
+	float StickScrollInput = 0.f;
 	FName RebindMappingName;
 	int32 RebindSlot = 0;
 	TWeakObjectPtr<UWidget> RebindReturnFocus;
+	/** Key row cell kept expanded while waiting for its new key. */
+	TWeakObjectPtr<UTerSettingsKeyBindingRow> RebindRow;
+	int32 RebindRowSlot = INDEX_NONE;
 	TSharedPtr<class IInputProcessor> RebindCaptureProcessor;
 	/** Keys whose press was captured, so only their release is swallowed. */
 	TSet<FKey> CapturedRebindKeys;
