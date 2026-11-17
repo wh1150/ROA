@@ -8,9 +8,12 @@ UTerPlayerAttributeSet::UTerPlayerAttributeSet()
 	InitImpactPower(30.0f);
 	InitMaxRegenerativeArmor(50.0f);
 	InitRegenerativeArmor(50.0f);
+	InitRegenerativeArmorRecoveryRateBonusPercent(0.0f);
 	InitDashMaxChargesBonus(0.0f);
 	InitDashDistanceMultiplier(1.0f);
+	InitJustDodgeBulletTime(0.0f);
 	InitPerfectGuardDurationBonus(0.0f);
+	InitPerfectGuardDurationBonusPercent(0.0f);
 	InitNormalTargetDamageBonus(0.0f);
 	InitEliteTargetDamageBonus(0.0f);
 	InitBossTargetDamageBonus(0.0f);
@@ -26,7 +29,7 @@ void UTerPlayerAttributeSet::ClampGearAttribute(const FGameplayAttribute& Attrib
 {
 	if (Attribute == GetAttackSpeedMultiplierAttribute())
 	{
-		NewValue = FMath::IsFinite(NewValue) ? FMath::Max(0.01f, NewValue) : 1.0f;
+		NewValue = FMath::IsFinite(NewValue) ? FMath::Clamp(NewValue, 0.5f, 2.0f) : 1.0f;
 		return;
 	}
 	float Minimum = 0.0f;
@@ -45,6 +48,15 @@ void UTerPlayerAttributeSet::ClampGearAttribute(const FGameplayAttribute& Attrib
 	else if (Attribute == GetPerfectGuardDurationBonusAttribute())
 	{
 		Maximum = 1.0f;
+	}
+	else if (Attribute == GetJustDodgeBulletTimeAttribute())
+	{
+		Maximum = 30.0f;
+	}
+	else if (Attribute == GetRegenerativeArmorRecoveryRateBonusPercentAttribute()
+		|| Attribute == GetPerfectGuardDurationBonusPercentAttribute())
+	{
+		Maximum = 1000.0f;
 	}
 	else if (Attribute == GetNormalTargetDamageBonusAttribute() || Attribute == GetEliteTargetDamageBonusAttribute()
 		|| Attribute == GetBossTargetDamageBonusAttribute())

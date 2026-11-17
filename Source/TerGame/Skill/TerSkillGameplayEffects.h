@@ -32,3 +32,66 @@ public:
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 };
+
+/** 최대 대쉬 횟수를 늘린다. 파라미터: {0} 추가 횟수. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillDashCharge : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillDashCharge();
+};
+
+/** 저스트 회피 불릿타임을 늘린다. 합계가 0초보다 커야 저스트 회피가 활성화된다. 파라미터: {0} 추가 시간(초). */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillJustDodgeBulletTime : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillJustDodgeBulletTime();
+};
+
+/** 퍼펙트 가드 기본 판정 시간을 늘린다. 파라미터: {0} 증가율(%). */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillPerfectGuardDuration : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillPerfectGuardDuration();
+};
+
+/** 초당 최대 실드 대비 재생률에 보너스를 더한다. 파라미터: {0} 추가 재생률(%p). */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillShieldRecoveryRate : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillShieldRecoveryRate();
+};
+
+/** 최대 실드를 늘린다. 파라미터: {0} 추가 실드량. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillMaxShield : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillMaxShield();
+};
+
+/**
+ * 공통 해금 효과다. 자체 수치 변경은 없으며, LearnSkill에서 효과 스펙에 해당 스킬 태그를 부여한다.
+ * 해금 스킬은 이 클래스를 사용하고, 게임 로직에서 스킬 태그(예: Ter.Skill.Burst.Unlock2)를 확인한다.
+ */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillUnlock : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillUnlock();
+};

@@ -390,7 +390,12 @@ void UTerGameplayAbility_Guard::OpenPerfectGuardWindow()
 	const float DurationBonus = AbilitySystem->HasAttributeSetForAttribute(
 		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute())
 		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute()) : 0.0f;
-	const double RemainingTime = FMath::Max(0.0f, ActiveGuardMotion->PerfectGuardDuration + DurationBonus)
+	const float DurationBonusPercent = AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusPercentAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusPercentAttribute()) : 0.0f;
+	// 비율 보너스는 기본 판정 시간에 적용하고, 기존 초 단위 보너스는 그대로 더한다.
+	const double RemainingTime = FMath::Max(0.0f,
+		ActiveGuardMotion->PerfectGuardDuration * (1.0f + DurationBonusPercent / 100.0f) + DurationBonus)
 		- (World->GetTimeSeconds() - AbilitySystem->GetLastGuardInputTime());
 	if (RemainingTime <= 0.0)
 	{

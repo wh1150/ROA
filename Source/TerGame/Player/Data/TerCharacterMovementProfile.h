@@ -203,6 +203,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(DisplayName="Smoke Effect"))
 	TObjectPtr<UNiagaraSystem> DashSmokeEffect;
 
+	/** Initial real-time duration of a just dodge: the world and the player are both slowed by the curve. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Just Dodge", meta=(ClampMin="0.0", Units="s"))
+	float JustDodgeSlowMotionDuration = 0.5f;
+
+	/** The curve's initial Y is the world multiplier, held through the initial slow motion and bullet time. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Just Dodge")
+	FRuntimeFloatCurve JustDodgeSlowMotionCurve;
+
 	/** Real seconds to emit afterimages after a successful just dodge. Zero disables emission. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s"))
 	float JustDodgeAfterimageDuration = 1.0f;

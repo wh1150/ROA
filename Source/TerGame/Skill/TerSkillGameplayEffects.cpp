@@ -1,5 +1,7 @@
 #include "Skill/TerSkillGameplayEffects.h"
 
+#include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "Skill/TerSkillTags.h"
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -103,3 +105,68 @@ EDataValidationResult UTerSkillGameplayEffect::IsDataValid(FDataValidationContex
 	return bOrderValid ? Result : EDataValidationResult::Invalid;
 }
 #endif
+
+UTerGameplayEffect_SkillDashCharge::UTerGameplayEffect_SkillDashCharge()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillJustDodgeBulletTime::UTerGameplayEffect_SkillJustDodgeBulletTime()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetJustDodgeBulletTimeAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillPerfectGuardDuration::UTerGameplayEffect_SkillPerfectGuardDuration()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetPerfectGuardDurationBonusPercentAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillShieldRecoveryRate::UTerGameplayEffect_SkillShieldRecoveryRate()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetRegenerativeArmorRecoveryRateBonusPercentAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillMaxShield::UTerGameplayEffect_SkillMaxShield()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillUnlock::UTerGameplayEffect_SkillUnlock()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+}

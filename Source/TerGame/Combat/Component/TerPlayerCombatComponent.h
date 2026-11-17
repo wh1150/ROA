@@ -114,21 +114,10 @@ protected:
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
 
-	/** Initial real-time duration before the player returns to normal speed. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion", meta=(ClampMin="0.0", Units="s"))
-	float DodgeSlowMotionDuration = 0.35f;
-
-	/** With a reward, the initial Y value is held throughout. Otherwise X is normalized progress and Y is the world multiplier. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion")
-	FRuntimeFloatCurve DodgeSlowMotionCurve;
-
-	/** Real-time reward after the initial dodge slow motion: the world stays slow while the player returns to normal speed. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion", meta=(ClampMin="0.0", Units="s"))
-	float DodgeSlowMotionRewardDuration = 3.5f;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float ArmorRecoveryDelay = 3.0f;
 
+	/** Base fraction of max shield recovered per second; RegenerativeArmorRecoveryRateBonusPercent adds percentage points (10 adds 0.1). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float ArmorRecoveryRatePerSecond = 0.1f;
 
@@ -210,6 +199,9 @@ private:
 	void BeginJustDodgeState(float Duration);
 	void EndJustDodgeState();
 	void ScheduleArmorRecovery();
+	void HandleMaxArmorChanged(const FOnAttributeChangeData& Data);
+	/** 초기화 또는 데이터 복원 후 부족한 실드의 회복을 예약한다. 기존 회복·파괴 대기는 유지한다. */
+	void RefreshRegenerativeArmorRecovery();
 	void BeginArmorRecovery();
 	void RecoverArmorTick();
 	void RecoverBrokenArmor();
@@ -251,6 +243,8 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> LowHealthAbilitySystem;
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle MaxHealthChangedHandle;
+	FDelegateHandle MaxArmorChangedHandle;
+	FDelegateHandle PlayerStateRestoredHandle;
 	FDelegateHandle EffectAppliedHandle;
 	FGameplayMessageListenerHandle HealthRequestListener;
 	FTimerHandle HeartbeatTimerHandle;
