@@ -4,18 +4,48 @@
 	"nodes": [
 		{
 			"nodeId": "Node.End",
-			"x": 672,
-			"y": 0
+			"x": 1312,
+			"y": -48
 		},
 		{
 			"nodeId": "Node.Entry",
-			"x": -128,
+			"x": -560,
 			"y": 0
 		},
 		{
-			"nodeId": "Node.G4E8EBBC7403D2502B899019238A68380",
-			"x": 160,
+			"nodeId": "Node.G0040D87A4C0E23AD4EA55DAEE0CC08AD",
+			"x": -304,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.G4297425C459188EE41EC268C0C10D59B",
+			"x": 64,
+			"y": 16
+		},
+		{
+			"nodeId": "Node.G68D41EDB40DE1FD70C92B0923C91C8BD",
+			"x": 464,
 			"y": 0
+		},
+		{
+			"nodeId": "Node.G79DD5A904AB82741424C4A88D31EAC97",
+			"x": -320,
+			"y": -144
+		},
+		{
+			"nodeId": "Node.G91E44C164435EEBA237E9DB5D4BA1D2F",
+			"x": 64,
+			"y": -160
+		},
+		{
+			"nodeId": "Node.GEF864EB44E28A45034B68EAF245FB5F1",
+			"x": 464,
+			"y": -176
+		},
+		{
+			"nodeId": "Node.GFEF52E6D400E1F437FEB268282CA9277",
+			"x": 928,
+			"y": -48
 		}
 	]
 }

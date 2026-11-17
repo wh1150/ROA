@@ -4,18 +4,78 @@
 	"nodes": [
 		{
 			"nodeId": "Node.End",
+			"x": 1328,
+			"y": -64
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -480,
+			"y": 16
+		},
+		{
+			"nodeId": "Node.G32DD6A5F4F8B7B9FD9881696CD5C6579",
+			"x": -272,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G39425FF04B421C82D6A63C89F9EC11CF",
+			"x": -272,
+			"y": -176
+		},
+		{
+			"nodeId": "Node.G73B21E1E4EF2757F6A71C08ECECCDCE5",
+			"x": 144,
+			"y": 256
+		},
+		{
+			"nodeId": "Node.G8885264845465254410AF6BE4708B6A3",
+			"x": 144,
+			"y": 128
+		},
+		{
+			"nodeId": "Node.GACFDEF7C4111293D49F50AB265A171DC",
+			"x": 960,
+			"y": -112
+		},
+		{
+			"nodeId": "Node.GAF23D8F3450BADFD354FE5892AA25091",
+			"x": 144,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.GB1481F014AEEB395159D0EBEB02C802B",
+			"x": 560,
+			"y": 224
+		},
+		{
+			"nodeId": "Node.GBB96E914490C4453281F3D83816EDCB9",
+			"x": 560,
+			"y": -192
+		},
+		{
+			"nodeId": "Node.GDDB6355340817F207E0266B08A5FFE3F",
+			"x": 560,
+			"y": -304
+		},
+		{
+			"nodeId": "Node.GE395A2A1478FFF4ED8534DADCAAF63D4",
 			"x": 560,
 			"y": 16
 		},
 		{
-			"nodeId": "Node.Entry",
-			"x": -320,
-			"y": 16
+			"nodeId": "Node.GE4DE814C446EFE140F7B72B9678704CA",
+			"x": 144,
+			"y": -128
 		},
 		{
-			"nodeId": "Node.G1FB48BE8440E3F5D336D929D8B5F4053",
-			"x": 32,
-			"y": 16
+			"nodeId": "Node.GEE1989274302202DCA30EFAD6A6FCF12",
+			"x": -272,
+			"y": 112
+		},
+		{
+			"nodeId": "Node.GF95B597F483A20BFB5E8D5860757FF20",
+			"x": 560,
+			"y": 336
 		}
 	]
 }

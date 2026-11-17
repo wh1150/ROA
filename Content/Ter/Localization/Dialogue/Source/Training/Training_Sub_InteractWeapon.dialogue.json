@@ -13,27 +13,247 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.G1FB48BE8440E3F5D336D929D8B5F4053"
+			"next": "Node.G39425FF04B421C82D6A63C89F9EC11CF"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
 		},
 		{
-			"nodeId": "Node.G1FB48BE8440E3F5D336D929D8B5F4053",
+			"nodeId": "Node.GAF23D8F3450BADFD354FE5892AA25091",
 			"type": "Action",
-			"actionId": "TestPopup",
+			"actionId": "Force Equip Default Weapon",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
+			"actionTag": "Ter.Dialogue.Action.Event.Item.EquipItem",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 2,
+			"payload":
+			{
+				"ItemDefinition": "/Game/Ter/Item/Definition/Equipment/Weapon/DA_Katana_1.DA_Katana_1",
+				"bEquipImmediately": true,
+				"Slot":
+				{
+					"slotType":
+					{
+						"tagName": "Ter.Item.Equipment.Slot.Weapon.Katana"
+					},
+					"slotIndex": 0
+				}
+			},
+			"next": "Node.G8885264845465254410AF6BE4708B6A3"
+		},
+		{
+			"nodeId": "Node.G39425FF04B421C82D6A63C89F9EC11CF",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G39425FF04B421C82D6A63C89F9EC11CF",
+				"source": "앞 쪽으로 이동해보자."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G32DD6A5F4F8B7B9FD9881696CD5C6579"
+		},
+		{
+			"nodeId": "Node.G8885264845465254410AF6BE4708B6A3",
+			"type": "Action",
+			"actionId": "Enemy Spawn Cinematic",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Cinematic.PlayCinematic",
 			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
 			{
-				"PopupId": "InteractWeapon"
+				"Sequence": "/Game/Ter/Cinematic/Sequence/Ch0/LS_Ch0_Combat1.LS_Ch0_Combat1",
+				"OriginRole":
+				{
+					"key": "None"
+				},
+				"ReturnFadeDuration": 0.20000000298023224,
+				"LoadingTargets": "None"
 			},
+			"next": "Node.G73B21E1E4EF2757F6A71C08ECECCDCE5"
+		},
+		{
+			"nodeId": "Node.GEE1989274302202DCA30EFAD6A6FCF12",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GEE1989274302202DCA30EFAD6A6FCF12",
+				"source": "저기 쓸만한 무기가 있는 것 같아. 가보자."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.GE4DE814C446EFE140F7B72B9678704CA"
+		},
+		{
+			"nodeId": "Node.G32DD6A5F4F8B7B9FD9881696CD5C6579",
+			"type": "Action",
+			"actionId": "Issue_Training_Interact",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Interact",
+				"bResetProgress": false
+			},
+			"next": "Node.GEE1989274302202DCA30EFAD6A6FCF12"
+		},
+		{
+			"nodeId": "Node.GE4DE814C446EFE140F7B72B9678704CA",
+			"type": "Action",
+			"actionId": "Check_Training_Interact",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 100000000,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Interact",
+				"bWait": true
+			},
+			"next": "Node.GAF23D8F3450BADFD354FE5892AA25091"
+		},
+		{
+			"nodeId": "Node.GBB96E914490C4453281F3D83816EDCB9",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GBB96E914490C4453281F3D83816EDCB9",
+				"source": "어? 원래 여기서 봇들이 등장했나?"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.GE395A2A1478FFF4ED8534DADCAAF63D4"
+		},
+		{
+			"nodeId": "Node.GE395A2A1478FFF4ED8534DADCAAF63D4",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GE395A2A1478FFF4ED8534DADCAAF63D4",
+				"source": "세마리라니, 조심해서 처치해보자."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 5,
+			"next": "Node.GB1481F014AEEB395159D0EBEB02C802B"
+		},
+		{
+			"nodeId": "Node.GDDB6355340817F207E0266B08A5FFE3F",
+			"type": "Action",
+			"actionId": "Issue_Training_Combat1",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat1",
+				"bResetProgress": false
+			},
+			"next": "Node.GBB96E914490C4453281F3D83816EDCB9"
+		},
+		{
+			"nodeId": "Node.GF95B597F483A20BFB5E8D5860757FF20",
+			"type": "Action",
+			"actionId": "Check_Training_Combat1",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat1",
+				"bWait": true
+			},
+			"next": "Node.GACFDEF7C4111293D49F50AB265A171DC"
+		},
+		{
+			"nodeId": "Node.GACFDEF7C4111293D49F50AB265A171DC",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GACFDEF7C4111293D49F50AB265A171DC",
+				"source": "잘했어."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
 			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G73B21E1E4EF2757F6A71C08ECECCDCE5",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Enemies"
+				}
+			},
+			"next": "Node.GDDB6355340817F207E0266B08A5FFE3F"
+		},
+		{
+			"nodeId": "Node.GB1481F014AEEB395159D0EBEB02C802B",
+			"type": "Action",
+			"actionId": "Hint_Attack",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Attack"
+			},
+			"next": "Node.GF95B597F483A20BFB5E8D5860757FF20"
 		}
 	]
 }
