@@ -1,0 +1,170 @@
+#include "Currency/TerCurrencyComponent.h"
+
+#include "Combat/Message/TerEnemyDeathMessage.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "Kismet/GameplayStatics.h"
+#include "Net/UnrealNetwork.h"
+#include "Save/TerSaveGameSubsystem.h"
+#include "Save/TerSaveSectionSerialization.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TerCurrencyComponent)
+
+UTerCurrencyComponent::UTerCurrencyComponent()
+{
+	SetIsReplicatedByDefault(true);
+}
+
+UTerCurrencyComponent* UTerCurrencyComponent::GetCurrency(const UObject* WorldContextObject)
+{
+	const APlayerController* Controller = UGameplayStatics::GetPlayerController(WorldContextObject, 0);
+	const APlayerState* PlayerState = Controller ? Controller->PlayerState.Get() : nullptr;
+	return PlayerState ? PlayerState->FindComponentByClass<UTerCurrencyComponent>() : nullptr;
+}
+
+void UTerCurrencyComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	if (UTerSaveGameSubsystem* Saves = GetSaveSubsystem())
+	{
+		Saves->RegisterSaveSectionParticipant(this);
+	}
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		EnemyDeathListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerCombatGameplayTags::Event_EnemyDeath, this, &ThisClass::HandleEnemyDeath);
+	}
+}
+
+void UTerCurrencyComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	EnemyDeathListener.Unregister();
+	if (UTerSaveGameSubsystem* Saves = GetSaveSubsystem())
+	{
+		Saves->UnregisterSaveSectionParticipant(this);
+	}
+	DiscardPreparedSaveData();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerCurrencyComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(UTerCurrencyComponent, Nux);
+}
+
+UTerSaveGameSubsystem* UTerCurrencyComponent::GetSaveSubsystem() const
+{
+	UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
+}
+
+void UTerCurrencyComponent::AddNux(const int32 Amount)
+{
+	if (Amount <= 0 || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	SetNux(static_cast<int32>(FMath::Min<int64>(static_cast<int64>(Nux) + Amount, MAX_int32)));
+}
+
+bool UTerCurrencyComponent::TrySpendNux(const int32 Amount)
+{
+	if (!GetOwner()->HasAuthority() || !CanAffordNux(Amount))
+	{
+		return false;
+	}
+	if (Amount > 0)
+	{
+		SetNux(Nux - Amount);
+	}
+	return true;
+}
+
+void UTerCurrencyComponent::SetNux(const int32 NewNux)
+{
+	const int32 OldNux = Nux;
+	Nux = FMath::Max(0, NewNux);
+	if (OldNux != Nux)
+	{
+		OnNuxChanged.Broadcast(OldNux, Nux);
+	}
+}
+
+void UTerCurrencyComponent::OnRep_Nux(const int32 OldNux)
+{
+	OnNuxChanged.Broadcast(OldNux, Nux);
+}
+
+void UTerCurrencyComponent::HandleEnemyDeath(FGameplayTag Channel, const FTerEnemyDeathMessage& Message)
+{
+	AddNux(FMath::RoundToInt(Message.NUX));
+}
+
+FName UTerCurrencyComponent::GetSaveCategory() const { return FName(TEXT("Player")); }
+FName UTerCurrencyComponent::GetSaveSectionName() const { return FName(TEXT("Currency")); }
+
+bool UTerCurrencyComponent::CaptureSaveData(FString& OutDataJson, FString& OutError) const
+{
+	FTerCurrencySaveData Data;
+	Data.Nux = Nux;
+	return FTerSaveSectionSerialization::StructToJson(FTerCurrencySaveData::StaticStruct(), &Data, OutDataJson, OutError);
+}
+
+bool UTerCurrencyComponent::CollectSaveAssets(const FString& DataJson, const bool bResetToDefault,
+	const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const
+{
+	return true;
+}
+
+bool UTerCurrencyComponent::PrepareSaveData(const FString& DataJson, const bool bResetToDefault, FString& OutError)
+{
+	OutError.Reset();
+	DiscardPreparedSaveData();
+	FTerCurrencySaveData Data;
+	if (bResetToDefault)
+	{
+		// TODO : 테스트를 위해 임시로 NUX 300 지급
+		Data.Nux = 300;
+	}
+	if (!bResetToDefault && !FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerCurrencySaveData::StaticStruct(), &Data, OutError))
+	{
+		return false;
+	}
+	if (Data.Nux < 0)
+	{
+		OutError = FString::Printf(TEXT("Saved N.U.X %d is negative."), Data.Nux);
+		return false;
+	}
+	PreparedNux = Data.Nux;
+	return true;
+}
+
+bool UTerCurrencyComponent::ValidatePreparedSaveData(FString& OutError) const
+{
+	OutError.Reset();
+	if (!PreparedNux.IsSet() || !GetOwner() || !GetOwner()->HasAuthority())
+	{
+		OutError = TEXT("Currency load requires prepared data on the authority.");
+		return false;
+	}
+	return true;
+}
+
+void UTerCurrencyComponent::ApplyPreparedSaveData()
+{
+	check(PreparedNux.IsSet());
+	SetNux(PreparedNux.GetValue());
+}
+
+void UTerCurrencyComponent::DiscardPreparedSaveData()
+{
+	PreparedNux.Reset();
+}

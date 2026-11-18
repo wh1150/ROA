@@ -115,10 +115,8 @@ UTerEquipmentManagerComponent::UTerEquipmentManagerComponent()
 	AddSlot(TerEquipmentSlotTags::CharacterModule_Torso, TerItemTags::Equipment_Equipped_CharacterModule_Torso, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Torso", "Torso"));
 	AddSlot(TerEquipmentSlotTags::CharacterModule_Arm, TerItemTags::Equipment_Equipped_CharacterModule_Arm, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Arm", "Arm"));
 	AddSlot(TerEquipmentSlotTags::CharacterModule_Leg, TerItemTags::Equipment_Equipped_CharacterModule_Leg, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Leg", "Leg"));
-	AddSlot(TerEquipmentSlotTags::BurstModule_1, TerItemTags::Equipment_Equipped_BurstModule_1, NSLOCTEXT("TerEquipmentSlots", "BurstModule_1", "버스트 1"));
-	AddSlot(TerEquipmentSlotTags::BurstModule_2, TerItemTags::Equipment_Equipped_BurstModule_2, NSLOCTEXT("TerEquipmentSlots", "BurstModule_2", "버스트 2"));
-	AddSlot(TerEquipmentSlotTags::BurstModule_3, TerItemTags::Equipment_Equipped_BurstModule_3, NSLOCTEXT("TerEquipmentSlots", "BurstModule_3", "버스트 3"));
-	AddSlot(TerEquipmentSlotTags::BurstModule_4, TerItemTags::Equipment_Equipped_BurstModule_4, NSLOCTEXT("TerEquipmentSlots", "BurstModule_4", "버스트 4"));
+	AddSlot(TerEquipmentSlotTags::BurstModule, TerItemTags::Equipment_Equipped_BurstModule, NSLOCTEXT("TerEquipmentSlots", "BurstModule", "버스트 모듈"));
+	SlotLayout.Last().SlotCount = 4;
 }
 
 FTerItemInfoContext UTerEquipmentManagerComponent::GetItemInfoContext() const
@@ -156,8 +154,6 @@ void UTerEquipmentManagerComponent::CollectSlotLayoutErrors(TArray<FString>& Err
 		const FString Location = Path(this, FString::Printf(TEXT("EquipmentManager.SlotLayout[%d]"), Index));
 		if ((Entry.SlotType == TerEquipmentSlots::Katana.SlotType || Entry.SlotType == TerEquipmentSlots::GreatSword.SlotType) && Entry.SlotCount != 1)
 			Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("무기 슬롯은 칸이 하나여야 함"), LexToString(Entry.SlotCount), TEXT("1")));
-		if (TerEquipmentSlots::GetBurstNumber(Entry.SlotType) != 0 && Entry.SlotCount != 1)
-			Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("번호별 버스트 슬롯은 칸이 하나여야 함"), LexToString(Entry.SlotCount), TEXT("1")));
 		if (!FTerEquipmentSlot::IsValidSlotType(Entry.SlotType)) Errors.Add(Message(Location + TEXT(".SlotType"), TEXT("슬롯 종류가 유효하지 않음"), Entry.SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot child")));
 		if (TerEquipmentSlotCompatibility::IsCommonItemType(Entry.SlotType)) Errors.Add(Message(Location + TEXT(".SlotType"), TEXT("Common은 물리 슬롯에 사용할 수 없음"), Entry.SlotType.ToString(), TEXT("physical slot type")));
 		if (Entry.SlotCount < 1) Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("칸 개수는 양수여야 함"), LexToString(Entry.SlotCount), TEXT(">= 1")));
@@ -311,7 +307,8 @@ bool UTerEquipmentManagerComponent::EquipItem(UTerItemInstance* ItemInstance, co
 	}
 	const UTerItemDefinition* ItemDefinition = ItemInstance->GetDefinition();
 	const UTerItemFragment_Equippable* Equippable = ItemDefinition ? ItemDefinition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
-	if (GetOwner()->HasAuthority() && IsValidSlot(EquipmentSlot) && Equippable && TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType) &&
+	if (GetOwner()->HasAuthority() && IsValidSlot(EquipmentSlot) && Equippable &&
+		TerEquipmentSlotCompatibility::CanEquip(Equippable->GetSlotType(*ItemDefinition), EquipmentSlot.SlotType) &&
 		GetEquippedItem(EquipmentSlot) == ItemInstance)
 	{
 		CancelPendingItem(ItemInstance);
@@ -398,9 +395,39 @@ bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* Ite
 	const UTerItemFragment_Equippable* Equippable = ItemDefinition
 		? ItemDefinition->FindFragment<UTerItemFragment_Equippable>()
 		: nullptr;
-	if (!IsValidSlot(EquipmentSlot) || !Equippable || !TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType))
+	if (!IsValidSlot(EquipmentSlot))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot equip item '%s' in %s: invalid layout, slot index or incompatible slot type."), *GetNameSafe(ItemDefinition), *EquipmentSlot.ToString());
+		FString LayoutError;
+		if (GetCachedSlotLayoutValidity(LayoutError))
+		{
+			LayoutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("EquipmentManager.Slot")),
+				TEXT("장착 칸 종류 또는 칸 번호가 레이아웃에 없음"), EquipmentSlot.ToString());
+		}
+		UE_LOG(LogTer, Warning, TEXT("%s"), *LayoutError);
+		return false;
+	}
+	if (!Equippable)
+	{
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(
+			TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable")), TEXT("Equippable Fragment가 없음")));
+		return false;
+	}
+	const FGameplayTag ItemSlotType = Equippable->GetSlotType(*ItemDefinition);
+	if (!FTerEquipmentSlot::IsValidSlotType(ItemSlotType))
+	{
+		FString Error;
+		if (ItemSlotType.IsValid() || Equippable->ResolveRow(*ItemDefinition, Error))
+		{
+			Error = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.EquipmentTable.SlotType")),
+				TEXT("슬롯 종류가 비어 있거나 유효하지 않음"), ItemSlotType.ToString());
+		}
+		UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
+		return false;
+	}
+	if (!TerEquipmentSlotCompatibility::CanEquip(ItemSlotType, EquipmentSlot.SlotType))
+	{
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(
+			TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.EquipmentTable.SlotType")), TEXT("장착 칸과 호환되지 않음"), EquipmentSlot.ToString()));
 		return false;
 	}
 	const FPrimaryAssetId ItemId = ItemDefinition->GetPrimaryAssetId();
@@ -493,32 +520,37 @@ const UTerItemDefinition* UTerEquipmentManagerComponent::GetItemDefinition(const
 	return Instance ? Instance->GetSourceItemDefinition() : nullptr;
 }
 
-const UTerItemFragment_BurstSlotUpgradeModule* UTerEquipmentManagerComponent::FindBurstModuleFragment(
-	const int32 BurstNumber, const UTerItemDefinition*& OutDefinition) const
-{
-	OutDefinition = nullptr;
-	if (BurstNumber < 1 || BurstNumber > 4) return nullptr;
-	for (const auto& Pair : EquipmentInstances)
-	{
-		if (Pair.Key.SlotIndex != 0 || TerEquipmentSlots::GetBurstNumber(Pair.Key.SlotType) != BurstNumber) continue;
-		OutDefinition = Pair.Value ? Pair.Value->GetSourceItemDefinition() : nullptr;
-		return OutDefinition ? OutDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
-	}
-	return nullptr;
-}
-
 FTerBurstModifiers UTerEquipmentManagerComponent::GetBurstModifiers(const int32 BurstNumber) const
 {
 	FTerBurstModifiers Result;
-	const UTerItemDefinition* Definition;
-	if (const auto* Fragment = FindBurstModuleFragment(BurstNumber, Definition))
+	if (BurstNumber < 1 || BurstNumber > 4)
 	{
+		return Result;
+	}
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Key.SlotType != TerEquipmentSlotTags::BurstModule || !Pair.Value)
+		{
+			continue;
+		}
+		const UTerItemDefinition* Definition = Pair.Value->GetSourceItemDefinition();
+		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
+		if (!Fragment)
+		{
+			continue;
+		}
+		FTerBurstModifiers Values;
 		FString Error;
-		if (!Fragment->GetModifiers(*Definition, Result, Error))
+		if (!Fragment->GetModifiers(*Definition, Values, Error))
 		{
 			UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
+			continue;
 		}
+		Result.DamageMultiplier += Values.DamageMultiplier - 1.0f;
+		Result.PoiseDamageMultiplier += Values.PoiseDamageMultiplier - 1.0f;
 	}
+	Result.DamageMultiplier = FMath::Max(0.0f, Result.DamageMultiplier);
+	Result.PoiseDamageMultiplier = FMath::Max(0.0f, Result.PoiseDamageMultiplier);
 	return Result;
 }
 
@@ -534,22 +566,36 @@ const UTerItemInstance* UTerEquipmentManagerComponent::GetEquippedItem(const FTe
 	return Instance ? Instance->GetSourceItemInstance() : nullptr;
 }
 
-UTerBurstSlotUpgradeModuleData* UTerEquipmentManagerComponent::GetBurstSlotUpgradeModule(const int32 BurstNumber) const
+void UTerEquipmentManagerComponent::GetBurstSlotUpgradeModules(TArray<UTerBurstSlotUpgradeModuleData*>& OutModules) const
 {
-	const UTerItemDefinition* Definition;
-	const auto* Fragment = FindBurstModuleFragment(BurstNumber, Definition);
-	return Fragment ? Fragment->Module.Get() : nullptr;
+	OutModules.Reset();
+	for (const FTerEquipmentSlotLayout& Entry : SlotLayout)
+	{
+		if (Entry.SlotType != TerEquipmentSlotTags::BurstModule)
+		{
+			continue;
+		}
+		for (int32 Index = 0; Index < Entry.SlotCount; ++Index)
+		{
+			const FTerEquipmentSlot Slot(Entry.SlotType, Index);
+			const UTerItemDefinition* Definition = GetItemDefinition(Slot);
+			const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
+			if (Fragment && Fragment->Module)
+			{
+				OutModules.Add(Fragment->Module.Get());
+			}
+		}
+	}
 }
 
 FGameplayTagContainer UTerEquipmentManagerComponent::GetRequiredEquipmentActors() const
 {
 	FGameplayTagContainer Required;
-	for (int32 BurstNumber = 1; BurstNumber <= 4; ++BurstNumber)
+	TArray<UTerBurstSlotUpgradeModuleData*> Modules;
+	GetBurstSlotUpgradeModules(Modules);
+	for (const UTerBurstSlotUpgradeModuleData* Module : Modules)
 	{
-		if (const UTerBurstSlotUpgradeModuleData* Module = GetBurstSlotUpgradeModule(BurstNumber))
-		{
-			Required.AppendTags(Module->EquipmentActors);
-		}
+		Required.AppendTags(Module->EquipmentActors);
 	}
 	return Required;
 }
@@ -885,7 +931,7 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 		Instance->StartEventSubscriptions();
 		PendingPassiveGrants.Add(Instance);
 	}
-	if (TerEquipmentSlots::GetBurstNumber(EquipmentSlot.SlotType) != 0)
+	if (EquipmentSlot.SlotType == TerEquipmentSlotTags::BurstModule)
 	{
 		const auto* Fragment = ItemDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>();
 		const UTerBurstSlotUpgradeModuleData* Module = Fragment ? Fragment->Module.Get() : nullptr;
@@ -975,7 +1021,7 @@ void UTerEquipmentManagerComponent::BroadcastEquipmentChange(FTerEquipmentSlot S
 		Message.CurrentItem = CurrentItem;
 	}
 	FlushEquipmentChanges();
-	if (TerEquipmentSlots::GetBurstNumber(Slot.SlotType) != 0)
+	if (Slot.SlotType == TerEquipmentSlotTags::BurstModule)
 	{
 		NotifyEquipmentActorsChanged();
 	}
@@ -1167,9 +1213,24 @@ bool UTerEquipmentManagerComponent::ResolveLoadedEquipmentItem(
 	}
 	FTerResolvedEquipmentItem Resolved;
 	const auto* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
-	if (!Equippable || !TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType))
+	if (!Equippable)
 	{
-		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.SlotType")), TEXT("Equippable이 없거나 장착 칸과 호환되지 않음"));
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable")), TEXT("Equippable Fragment가 없음"));
+		return false;
+	}
+	const FGameplayTag ItemSlotType = Equippable->GetSlotType(*ItemDefinition);
+	if (!FTerEquipmentSlot::IsValidSlotType(ItemSlotType))
+	{
+		if (ItemSlotType.IsValid() || Equippable->ResolveRow(*ItemDefinition, OutError))
+		{
+			OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.EquipmentTable.SlotType")),
+				TEXT("슬롯 종류가 비어 있거나 유효하지 않음"), ItemSlotType.ToString());
+		}
+		return false;
+	}
+	if (!TerEquipmentSlotCompatibility::CanEquip(ItemSlotType, EquipmentSlot.SlotType))
+	{
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.EquipmentTable.SlotType")), TEXT("장착 칸과 호환되지 않음"));
 		return false;
 	}
 	const auto* Presentation = ItemDefinition->FindFragment<UTerItemFragment_WeaponPresentation>();

@@ -265,8 +265,10 @@ void UTerPopupDialogWidget::RequestDismiss(ETerUIDialogResult Result)
 	}
 
 	bDismissed = true;
-	OnPopupDismissed.Broadcast(this);
+	// Deactivate before notifying: listeners can push the next popup synchronously, and the layer stack
+	// only removes a covered popup that is already deactivated (otherwise it reappears when the next one closes).
 	CloseDialog(Result);
+	OnPopupDismissed.Broadcast(this);
 }
 
 void UTerPopupDialogWidget::TryDismissFromInput(ETerUIDialogResult Result)

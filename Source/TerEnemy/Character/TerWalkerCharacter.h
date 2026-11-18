@@ -46,7 +46,7 @@ public:
 	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
-	virtual bool OnSquadjoined(ATerCharacter* Player);
+	virtual bool OnSquadJoined(ATerCharacter* Player);
 	virtual bool StartAttack() { return true; }
 	virtual bool CanDodge() const { return true; }
 	virtual bool StartDodge();

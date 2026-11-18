@@ -30,6 +30,9 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UCommonTextBlock> CountText;
 
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UCommonTextBlock> DescriptionText;
+
 private:
 	TWeakObjectPtr<UTerObjectiveViewModel> ObjectiveViewModel;
 	FName ObjectiveId;

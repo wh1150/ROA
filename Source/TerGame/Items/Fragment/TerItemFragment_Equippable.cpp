@@ -17,32 +17,40 @@
 
 #define LOCTEXT_NAMESPACE "TerItemFragment_Equippable"
 
-namespace TerItemFragment_EquippablePrivate
+const FTerEquipmentRow* UTerItemFragment_Equippable::ResolveRow(
+	const UTerItemDefinition& Definition, FString& OutError) const
 {
-	const FTerEquipmentRow* CollectCostRow(const UTerItemFragment_Equippable& Fragment,
-		const UTerItemDefinition& Definition, TArray<FString>& Errors)
+	OutError.Reset();
+	FDataTableRowHandle Handle;
+	Handle.DataTable = EquipmentTable;
+	Handle.RowName = Definition.GetRowName();
+	TArray<FString> Errors;
+	const auto* Row = TerEquipmentValidation::CollectRowDeferred<FTerEquipmentRow>(Handle, [&]()
 	{
-		if (!Fragment.EquipmentTable)
-		{
-			return nullptr; // D4: optional table means zero cost.
-		}
-		FDataTableRowHandle Handle;
-		Handle.DataTable = Fragment.EquipmentTable;
-		Handle.RowName = Definition.GetRowName();
-		return TerEquipmentValidation::CollectRowDeferred<FTerEquipmentRow>(Handle, [&]()
-		{
-			return TerEquipmentValidation::Path(&Definition, TEXT("Equippable.EquipmentTable"), Handle.DataTable, Handle.RowName);
-		}, Errors);
+		return TerEquipmentValidation::Path(&Definition, TEXT("Equippable.EquipmentTable"), Handle.DataTable, Handle.RowName);
+	}, Errors);
+	if (!Errors.IsEmpty())
+	{
+		OutError = Errors[0];
 	}
+	return Row;
+}
+
+FGameplayTag UTerItemFragment_Equippable::GetSlotType(const UTerItemDefinition& Definition) const
+{
+	FString Error;
+	const auto* Row = ResolveRow(Definition, Error);
+	return Row ? Row->SlotType : FGameplayTag();
 }
 
 bool UTerItemFragment_Equippable::GetPowerCost(const UTerItemDefinition& Definition, float& OutCost, FString& OutError) const
 {
 	OutCost = 0.0f;
-	if (!EquipmentTable) return true;
-	TArray<FString> Errors;
-	const auto* Row = TerItemFragment_EquippablePrivate::CollectCostRow(*this, Definition, Errors);
-	if (!Errors.IsEmpty()) { OutError = Errors[0]; return false; }
+	const auto* Row = ResolveRow(Definition, OutError);
+	if (!Row)
+	{
+		return false;
+	}
 	OutCost = Row->PowerCost;
 	return true;
 }
@@ -53,10 +61,19 @@ EDataValidationResult UTerItemFragment_Equippable::ValidateFragment(
 {
 	using namespace TerEquipmentValidation;
 	TArray<FString> Errors;
-	if (!FTerEquipmentSlot::IsValidSlotType(SlotType)) Errors.Add(Message(Path(&Definition, TEXT("Equippable.SlotType")), TEXT("슬롯 종류가 유효하지 않음"), SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot child")));
-	const auto* Row = TerItemFragment_EquippablePrivate::CollectCostRow(*this, Definition, Errors);
+	FString Error;
+	const auto* Row = ResolveRow(Definition, Error);
+	if (!Row)
+	{
+		Errors.Add(Error);
+	}
 	if (Row)
 	{
+		if (!FTerEquipmentSlot::IsValidSlotType(Row->SlotType))
+		{
+			Errors.Add(Message(Path(&Definition, TEXT("Equippable.EquipmentTable.SlotType"), EquipmentTable, Definition.GetRowName()),
+				TEXT("슬롯 종류가 유효하지 않음"), Row->SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot child")));
+		}
 		if (!FMath::IsFinite(Row->PowerCost))
 		{
 			Errors.Add(Message(Path(&Definition, TEXT("Equippable.EquipmentTable.PowerCost"), EquipmentTable, Definition.GetRowName()),
@@ -83,6 +100,8 @@ void UTerItemFragment_Equippable::GetProvidedActions(FGameplayTagContainer& OutA
 
 void UTerItemFragment_Equippable::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
 {
+	const auto* Definition = Instance.GetDefinition();
+	const FGameplayTag SlotType = Definition ? GetSlotType(*Definition) : FGameplayTag();
 	FTerItemInfoRow& Header = OutRows.AddDefaulted_GetRef();
 	Header.KeyTag = TerItemTags::Info_Section;
 	Header.bUseDescription = true;
@@ -93,8 +112,10 @@ void UTerItemFragment_Equippable::GetInfoRows(const UTerItemInstance& Instance, 
 	Row.Value = Context.GetSlotDisplayName(SlotType);
 	FString Error;
 	float PowerCost;
-	const auto* Definition = Instance.GetDefinition();
-	if (!EquipmentTable || !Definition || !GetPowerCost(*Definition, PowerCost, Error)) return;
+	if (!Definition || !GetPowerCost(*Definition, PowerCost, Error) || PowerCost == 0.0f)
+	{
+		return;
+	}
 	auto& PowerHeader = OutRows.AddDefaulted_GetRef();
 	PowerHeader.KeyTag = TerItemTags::Info_Section;
 	PowerHeader.bUseDescription = true;

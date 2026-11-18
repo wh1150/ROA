@@ -22,6 +22,7 @@
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -80,10 +81,6 @@ UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
-	FRichCurve* DodgeCurve = DodgeSlowMotionCurve.GetRichCurve();
-	DodgeCurve->AddKey(0.0f, 0.2f);
-	DodgeCurve->AddKey(0.4f, 0.2f);
-	DodgeCurve->AddKey(1.0f, 1.0f);
 	OnAbilitySystemInitialized.AddUObject(this, &ThisClass::HandleAbilitySystemReady);
 }
 
@@ -110,10 +107,17 @@ void UTerPlayerCombatComponent::HandleAbilitySystemReady()
 	}
 	UnbindLowHealth();
 	LowHealthAbilitySystem = AbilitySystem;
+	if (ATerPlayerState* PlayerState = Cast<ATerPlayerState>(AbilitySystem->GetOwnerActor()))
+	{
+		PlayerStateRestoredHandle = PlayerState->OnPlayerStateRestored.AddUObject(
+			this, &ThisClass::RefreshRegenerativeArmorRecovery);
+	}
 	HealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 		UTerCharacterAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
 	MaxHealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 		UTerCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
+	MaxArmorChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+		UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()).AddUObject(this, &ThisClass::HandleMaxArmorChanged);
 	EffectAppliedHandle = AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.AddUObject(
 		this, &ThisClass::HandleEffectAppliedToSelf);
 	// 늦게 생성된 HUD의 체력 요청에도 현재 빈사 단계를 다시 보낸다.
@@ -123,11 +127,42 @@ void UTerPlayerCombatComponent::HandleAbilitySystemReady()
 			TerPlayerTags::UI_Health_Request, this, &ThisClass::HandleHealthRequest);
 	}
 	UpdateLowHealth(true);
+	// 복원 알림보다 늦게 캐릭터가 생성되어도 현재 실드 상태를 놓치지 않는다.
+	RefreshRegenerativeArmorRecovery();
 }
 
 void UTerPlayerCombatComponent::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
 {
 	UpdateLowHealth();
+}
+
+void UTerPlayerCombatComponent::HandleMaxArmorChanged(const FOnAttributeChangeData& Data)
+{
+	if (Data.NewValue > Data.OldValue)
+	{
+		RefreshRegenerativeArmorRecovery();
+	}
+}
+
+void UTerPlayerCombatComponent::RefreshRegenerativeArmorRecovery()
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !AbilitySystem || IsDead()
+		|| bRegenerativeArmorBroken
+		|| AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())
+			>= AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()))
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		const FTimerManager& Timers = World->GetTimerManager();
+		if (!Timers.TimerExists(ArmorRecoveryDelayTimerHandle) && !Timers.TimerExists(ArmorRecoveryTickTimerHandle))
+		{
+			ScheduleArmorRecovery();
+		}
+	}
 }
 
 void UTerPlayerCombatComponent::HandleEffectAppliedToSelf(UAbilitySystemComponent* Source,
@@ -173,14 +208,22 @@ void UTerPlayerCombatComponent::UnbindLowHealth()
 {
 	if (UAbilitySystemComponent* AbilitySystem = LowHealthAbilitySystem.Get())
 	{
+		if (ATerPlayerState* PlayerState = Cast<ATerPlayerState>(AbilitySystem->GetOwnerActor()))
+		{
+			PlayerState->OnPlayerStateRestored.Remove(PlayerStateRestoredHandle);
+		}
 		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 			UTerCharacterAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
 		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 			UTerCharacterAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
+		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+			UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()).Remove(MaxArmorChangedHandle);
 		AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.Remove(EffectAppliedHandle);
 	}
 	HealthChangedHandle.Reset();
 	MaxHealthChangedHandle.Reset();
+	MaxArmorChangedHandle.Reset();
+	PlayerStateRestoredHandle.Reset();
 	EffectAppliedHandle.Reset();
 	HealthRequestListener.Unregister();
 	LowHealthAbilitySystem.Reset();
@@ -777,22 +820,23 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::Dodged)
 	{
-		if (!bDodgeSucceeded)
+		const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+		const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+		const UTerCharacterMovementProfile* Profile = Movement ? Movement->GetLocomotionData() : nullptr;
+		const float BulletTime = AbilitySystem->HasAttributeSetForAttribute(
+			UTerPlayerAttributeSet::GetJustDodgeBulletTimeAttribute())
+			? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetJustDodgeBulletTimeAttribute()) : 0.0f;
+		// Without bullet time the dodge only avoids the hit; just dodge rewards are not triggered.
+		if (!bDodgeSucceeded && Profile && BulletTime > 0.0f)
 		{
 			bDodgeSucceeded = true;
 			DisableJustDodgeDetector();
-			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-			if (Character)
+			if (UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent())
 			{
-				UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent();
-				const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
-				if (Afterimages && Movement)
-				{
-					const UTerCharacterMovementProfile* Profile = Movement->GetLocomotionData();
-					Afterimages->PlayAfterimagesWithSettings(Profile->JustDodgeAfterimageDuration, true,
-						Profile->GetDashAfterimageSettings());
-				}
+				Afterimages->PlayAfterimagesWithSettings(Profile->JustDodgeAfterimageDuration, true,
+					Profile->GetDashAfterimageSettings());
 			}
+			const float SlowMotionDuration = Profile->JustDodgeSlowMotionDuration;
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
 				Sound->PlayAtLocation(TerSoundTags::Player_JustDodge, Character->GetActorLocation(), GetOwner());
@@ -801,25 +845,16 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 			{
 				CancelDodgeSlowMotion();
-				if (DodgeSlowMotionRewardDuration > 0.0f)
-				{
-					FRichCurve RewardCurve;
-					const float Multiplier = DodgeSlowMotionCurve.GetRichCurveConst()->Eval(0.0f, 0.2f);
-					RewardCurve.AddKey(0.0f, Multiplier);
-					RewardCurve.AddKey(1.0f, Multiplier);
-					DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(RewardCurve,
-						DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration, 0, GetOwner(), DodgeSlowMotionDuration);
-				}
-				else
-				{
-					DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(
-						*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
-				}
+				FRichCurve RewardCurve;
+				const float Multiplier = Profile->JustDodgeSlowMotionCurve.GetRichCurveConst()->Eval(0.0f, 0.2f);
+				RewardCurve.AddKey(0.0f, Multiplier);
+				RewardCurve.AddKey(1.0f, Multiplier);
+				DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(RewardCurve,
+					SlowMotionDuration + BulletTime, 0, GetOwner(), SlowMotionDuration);
 			}
-			// Request-length effects follow the whole slow motion (initial + reward).
-			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just,
-				DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration);
-			BeginJustDodgeState(DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration);
+			// Request-length effects follow the whole slow motion (initial + bullet time).
+			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just, SlowMotionDuration + BulletTime);
+			BeginJustDodgeState(SlowMotionDuration + BulletTime);
 		}
 		return;
 	}
@@ -1370,9 +1405,12 @@ void UTerPlayerCombatComponent::RecoverArmorTick()
 
 	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
 	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	// 기본 재생률(최대 실드 비율)에 스킬 보너스 %p를 더한다.
+	const float RatePerSecond = FMath::Max(0.0f, ArmorRecoveryRatePerSecond + AbilitySystem->GetNumericAttribute(
+		UTerPlayerAttributeSet::GetRegenerativeArmorRecoveryRateBonusPercentAttribute()) / 100.0f);
 	const float RecoveredArmor = FMath::Min(
 		MaxArmor,
-		CurrentArmor + MaxArmor * FMath::Max(0.0f, ArmorRecoveryRatePerSecond) * FMath::Max(0.01f, ArmorRecoveryTickInterval));
+		CurrentArmor + MaxArmor * RatePerSecond * FMath::Max(0.01f, ArmorRecoveryTickInterval));
 	AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), RecoveredArmor);
 	if (CurrentArmor <= 0.0f && RecoveredArmor > 0.0f)
 	{
@@ -1406,7 +1444,11 @@ void UTerPlayerCombatComponent::RecoverBrokenArmor()
 
 	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
 	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	const float RecoveredArmor = FMath::Max(CurrentArmor, MaxArmor * FMath::Clamp(BrokenArmorRecoveryRatio, 0.0f, 1.0f));
+	const float FirstRecoveryBonusPercent = AbilitySystem->GetNumericAttribute(
+		UTerPlayerAttributeSet::GetRegenerativeArmorFirstRecoveryBonusPercentAttribute());
+	// 최대 실드 기준 보너스를 임시로 합연산 적용한다. 기본 50%에 20%p를 더하면 첫 충전량은 70%다.
+	const float RecoveryRatio = FMath::Clamp(BrokenArmorRecoveryRatio + FirstRecoveryBonusPercent / 100.0f, 0.0f, 1.0f);
+	const float RecoveredArmor = FMath::Max(CurrentArmor, MaxArmor * RecoveryRatio);
 	AbilitySystem->SetNumericAttributeBase(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
 		RecoveredArmor);

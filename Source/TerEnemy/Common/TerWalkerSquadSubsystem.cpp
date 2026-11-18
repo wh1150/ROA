@@ -37,7 +37,7 @@ void UTerWalkerSquadSubsystem::JoinSquad(ATerWalkerCharacter* Walker, ATerCharac
 		if (Member.Walker == Walker) return;
 	}
 	
-	if (Walker->OnSquadjoined(Player))
+	if (Walker->OnSquadJoined(Player))
 	{
 		// Melee walker 만 스쿼드에 추가.
 		if (Cast<ATerMeleeWalkerCharacter>(Walker))

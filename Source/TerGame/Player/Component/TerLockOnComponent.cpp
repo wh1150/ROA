@@ -1,4 +1,7 @@
 #include "Player/Component/TerLockOnComponent.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "Combat/TerCombatGameplayTags.h"
 
 #include "Camera/Mode/TerCameraMode_LockOn.h"
 #include "Camera/TerCameraTags.h"
@@ -355,6 +358,11 @@ bool UTerLockOnComponent::IsLockOnCandidate(const AActor* Actor) const
 {
 	if (!IsValid(Actor) || Actor == GetOwner()
 		|| !Actor->GetClass()->ImplementsInterface(UTerLockOnTarget::StaticClass()))
+	{
+		return false;
+	}
+	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor);
+	if (ASC && ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
 	{
 		return false;
 	}

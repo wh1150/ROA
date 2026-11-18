@@ -89,7 +89,7 @@ void ATerSniperWalkerAIController::UpdatePlayerSensing()
 			}
 			else
 			{
-				Enemy->OnSquadjoined(Player);
+				Enemy->OnSquadJoined(Player);
 			}
 		}
 	}

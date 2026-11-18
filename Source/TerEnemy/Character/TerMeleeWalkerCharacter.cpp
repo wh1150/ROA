@@ -34,12 +34,12 @@ void ATerMeleeWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-bool ATerMeleeWalkerCharacter::OnSquadjoined(ATerCharacter* Player)
+bool ATerMeleeWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
 	if (!IsValid(Player) || !IsValid(AIController)) return false;
 
 	MaintainDistanceToPlayer = GetCapsuleComponent()->GetScaledCapsuleRadius() + Player->GetCapsuleComponent()->GetScaledCapsuleRadius() + AttackDistanceAdjustment;
-	return Super::OnSquadjoined(Player);
+	return Super::OnSquadJoined(Player);
 }
 
 ATerMeleeWalkerAIController* ATerMeleeWalkerCharacter::GetMeleeAIController() const

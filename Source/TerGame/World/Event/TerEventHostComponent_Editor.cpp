@@ -109,7 +109,9 @@ namespace TerEventHostComponent_EditorPrivate
 					}
 				}
 				if (bNeedsTransition && Node.Type == ETerDialogueNodeType::Action
-					&& (Node.ActionTag == TerEventTags::Action_TransitionArea || Node.ActionTag == TerEventTags::Action_MovePlayer))
+					&& (Node.ActionTag == TerEventTags::Action_TransitionArea
+						|| Node.ActionTag == TerEventTags::Action_MovePlayer
+						|| Node.ActionTag == TerEventTags::Action_WaitTransition))
 				{
 					*bNeedsTransition = true;
 				}
@@ -283,7 +285,7 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 	}
 	if (bNeedsTransition && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTransitionReceiverComponent>())
 	{
-		Context.AddError(FText::FromString(TEXT("This Script uses TransitionArea/MovePlayer; add a Transition Receiver to its host actor.")));
+		Context.AddError(FText::FromString(TEXT("This Script uses TransitionArea/MovePlayer/WaitTransition; add a Transition Receiver to its host actor.")));
 		Result = EDataValidationResult::Invalid;
 	}
 	if (!bPlacedInstance)

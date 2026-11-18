@@ -67,6 +67,11 @@ namespace TerUIKeyIcons
 	TERGAME_API void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths);
 	TERGAME_API bool IsPlayStationGamepad(const FString& GamepadName);
 	TERGAME_API bool IsNintendoGamepad(const FString& GamepadName);
+	/**
+	 * Keys of one device in mapping order, without duplicates or touch keys. Stick and mouse axes collapse into one
+	 * 2D key each (Gamepad_Left2D, Gamepad_Right2D, Mouse2D) so a 2D action shows one stick, not one icon per axis.
+	 */
+	TERGAME_API void GetActionKeys(const TArray<FKey>& MappedKeys, bool bGamepad, TArray<FKey>& OutKeys);
 	/** Current input type and gamepad name of a local player (Mouse & Keyboard when unknown). */
 	TERGAME_API ECommonInputType GetInputType(const ULocalPlayer* LocalPlayer, FString* OutGamepadName = nullptr);
 }
@@ -116,6 +121,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
 	void SetInputAction(UInputAction* Action);
 
+	/**
+	 * Shows the KeyIndex-th key the action is bound to on the current device (see TerUIKeyIcons::GetActionKeys).
+	 * Index 0 behaves like SetInputAction; a higher index collapses the widget while the device has no such key.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
+	void SetInputActionKey(UInputAction* Action, int32 KeyIndex);
+
 	// --- 활성 IMC와 별개로 사용자 프로필에 등록된 메뉴 입력을 표시한다.
 	void SetPlayerMappingName(FName InMappingName);
 
@@ -159,6 +171,7 @@ private:
 	UFUNCTION()
 	void HandleMappingsRebuilt();
 	FName PlayerMappingName;
+	int32 ActionKeyIndex = 0;
 	FSoftObjectPath RequestedIcon;
 	TSharedPtr<FStreamableHandle> IconLoadHandle;
 };

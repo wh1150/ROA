@@ -145,10 +145,10 @@ void ATerAssaultRifleWalkerCharacter::UpdateAimFeedback(const FVector& MuzzleSta
 	AimFeedbackPitch = FMath::Clamp(AimFeedbackPitch + AimFeedbackGain * PitchStep, -MaxAimFeedbackAngle, MaxAimFeedbackAngle);
 }
 
-bool ATerAssaultRifleWalkerCharacter::OnSquadjoined(ATerCharacter* Player)
+bool ATerAssaultRifleWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
 	const bool bNewTarget = TargetPlayer != Player;
-	Super::OnSquadjoined(Player);
+	Super::OnSquadJoined(Player);
 	if (!bNewTarget || !IsValid(Player) || !IsValid(AIController)
 		|| AIController->TargetPlayer != Player || CombatComponent->IsDead()) return false;
 	

@@ -141,10 +141,12 @@ namespace TerUIKeyIcons
 		{
 			OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), Name));
 		}
+		// 2D actions (movement, camera) show the mouse or a stick.
+		OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), TEXT("mouse_move")));
 		const TCHAR* TriggerFolders[] = {TEXT("Xbox_Series"), TEXT("PlayStation_Series"), TEXT("Nintendo_Switch")};
-		const TCHAR* Triggers[][2] = {{TEXT("xbox_lt"), TEXT("xbox_rt")},
-			{TEXT("playstation_trigger_l2"), TEXT("playstation_trigger_r2")},
-			{TEXT("switch_button_zl"), TEXT("switch_button_zr")}};
+		const TCHAR* Triggers[][4] = {{TEXT("xbox_lt"), TEXT("xbox_rt"), TEXT("xbox_stick_l"), TEXT("xbox_stick_r")},
+			{TEXT("playstation_trigger_l2"), TEXT("playstation_trigger_r2"), TEXT("playstation_stick_l"), TEXT("playstation_stick_r")},
+			{TEXT("switch_button_zl"), TEXT("switch_button_zr"), TEXT("switch_stick_l"), TEXT("switch_stick_r")}};
 		for (int32 Platform = 0; Platform < 3; ++Platform)
 		{
 			for (const TCHAR* Trigger : Triggers[Platform])
@@ -178,6 +180,34 @@ namespace TerUIKeyIcons
 					OutPaths.AddUnique(Icon->ToSoftObjectPath());
 				}
 			}
+		}
+	}
+
+	void GetActionKeys(const TArray<FKey>& MappedKeys, bool bGamepad, TArray<FKey>& OutKeys)
+	{
+		OutKeys.Reset();
+		for (const FKey& Mapped : MappedKeys)
+		{
+			if (!Mapped.IsValid() || Mapped.IsTouch() || Mapped.IsGamepadKey() != bGamepad)
+			{
+				continue;
+			}
+			FKey Key = Mapped;
+			if (Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_LeftY || Key == EKeys::Gamepad_LeftStick_Up
+				|| Key == EKeys::Gamepad_LeftStick_Down || Key == EKeys::Gamepad_LeftStick_Left || Key == EKeys::Gamepad_LeftStick_Right)
+			{
+				Key = EKeys::Gamepad_Left2D;
+			}
+			else if (Key == EKeys::Gamepad_RightX || Key == EKeys::Gamepad_RightY || Key == EKeys::Gamepad_RightStick_Up
+				|| Key == EKeys::Gamepad_RightStick_Down || Key == EKeys::Gamepad_RightStick_Left || Key == EKeys::Gamepad_RightStick_Right)
+			{
+				Key = EKeys::Gamepad_Right2D;
+			}
+			else if (Key == EKeys::MouseX || Key == EKeys::MouseY)
+			{
+				Key = EKeys::Mouse2D;
+			}
+			OutKeys.AddUnique(Key);
 		}
 	}
 
@@ -395,7 +425,13 @@ void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FStrin
 
 void UTerKeyHintWidget::SetInputAction(UInputAction* Action)
 {
+	SetInputActionKey(Action, 0);
+}
+
+void UTerKeyHintWidget::SetInputActionKey(UInputAction* Action, int32 KeyIndex)
+{
 	InputAction = Action;
+	ActionKeyIndex = FMath::Max(KeyIndex, 0);
 	RefreshIcon();
 }
 
@@ -426,6 +462,7 @@ FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FStr
 		else if (Key == EKeys::LeftMouseButton) Name = TEXT("mouse_left");
 		else if (Key == EKeys::RightMouseButton) Name = TEXT("mouse_right");
 		else if (Key == EKeys::MiddleMouseButton) Name = TEXT("mouse_scroll");
+		else if (Key == EKeys::Mouse2D) Name = TEXT("mouse_move");
 	}
 	else
 	{
@@ -448,6 +485,10 @@ FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FStr
 			Name = bPS ? TEXT("playstation_trigger_l2") : bSwitch ? TEXT("switch_button_zl") : TEXT("xbox_lt");
 		else if (Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Gamepad_RightTriggerAxis)
 			Name = bPS ? TEXT("playstation_trigger_r2") : bSwitch ? TEXT("switch_button_zr") : TEXT("xbox_rt");
+		else if (Key == EKeys::Gamepad_Left2D)
+			Name = bPS ? TEXT("playstation_stick_l") : bSwitch ? TEXT("switch_stick_l") : TEXT("xbox_stick_l");
+		else if (Key == EKeys::Gamepad_Right2D)
+			Name = bPS ? TEXT("playstation_stick_r") : bSwitch ? TEXT("switch_stick_r") : TEXT("xbox_stick_r");
 	}
 	return Name.IsEmpty() ? FSoftObjectPath() : FSoftObjectPath(FString::Printf(
 		TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon/%s/Default/%s.%s"), *Folder, *Name, *Name));
@@ -481,13 +522,20 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 	}
 	else if (Input && InputAction)
 	{
-		for (const FKey& Bound : Input->QueryKeysMappedToAction(InputAction))
+		TArray<FKey> Keys;
+		TerUIKeyIcons::GetActionKeys(Input->QueryKeysMappedToAction(InputAction), InputType == ECommonInputType::Gamepad, Keys);
+		if (Keys.IsValidIndex(ActionKeyIndex))
 		{
-			if (Bound.IsGamepadKey() == (InputType == ECommonInputType::Gamepad) && !Bound.IsTouch())
-			{
-				Key = Bound;
-				break;
-			}
+			Key = Keys[ActionKeyIndex];
+		}
+	}
+	// Extra keys of a multi-key action (W A S D) take no room on a device that has fewer keys (one stick).
+	if (ActionKeyIndex > 0)
+	{
+		SetVisibility(Key.IsValid() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		if (!Key.IsValid())
+		{
+			return;
 		}
 	}
 	const FSoftObjectPath Path = ResolveActionIcon(Key, GamepadName);

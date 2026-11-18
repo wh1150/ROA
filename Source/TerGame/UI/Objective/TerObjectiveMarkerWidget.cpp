@@ -1,7 +1,10 @@
 #include "UI/Objective/TerObjectiveMarkerWidget.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/Overlay.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -133,6 +136,12 @@ int32 UTerObjectiveMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeom
 		{
 			continue;
 		}
+		const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target->GetOwner());
+		if (ASC && ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+		{
+			continue;
+		}
+
 		const FVector Location = Target->GetComponentLocation();
 		const FVector Offset = Location - CameraLocation;
 		FVector2D Position = FVector2D::ZeroVector;

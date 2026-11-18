@@ -1,0 +1,81 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Master",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.GE3DBBC8C42ACE3A41EB6F7BCB2C2F296"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.GB00114DD454404133A1BE3860F4717A2",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Success"
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.GE3DBBC8C42ACE3A41EB6F7BCB2C2F296",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Training/PDA_TerDialogue_Training_Sub_Move.PDA_TerDialogue_Training_Sub_Move",
+			"next": "Node.GDA915CFE463C06157717C3BDF33D0E99"
+		},
+		{
+			"nodeId": "Node.G88CCF59C494D255537C0E381F1267E64",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Training/PDA_TerDialogue_Training_Sub_Combat_Attack.PDA_TerDialogue_Training_Sub_Combat_Attack",
+			"next": "Node.GAA3A1F6540F8E260AD8B208B84C8CBE1"
+		},
+		{
+			"nodeId": "Node.G072478B14C2E70A2232030B17BFFF45A",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Training/PDA_TerDialogue_Training_Sub_UsePotion.PDA_TerDialogue_Training_Sub_UsePotion",
+			"next": "Node.G9B4B27794CB90F6F02C1968F01236F87"
+		},
+		{
+			"nodeId": "Node.G32574FA14FCA086900FD24924D9B7ABB",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Training/PDA_TerDialogue_Training_Sub_Eject.PDA_TerDialogue_Training_Sub_Eject",
+			"next": "Node.GB00114DD454404133A1BE3860F4717A2"
+		},
+		{
+			"nodeId": "Node.GAA3A1F6540F8E260AD8B208B84C8CBE1",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Training/PDA_TerDialogue_Training_Sub_Combat_Guard.PDA_TerDialogue_Training_Sub_Combat_Guard",
+			"next": "Node.G072478B14C2E70A2232030B17BFFF45A"
+		},
+		{
+			"nodeId": "Node.GDA915CFE463C06157717C3BDF33D0E99",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Training/PDA_TerDialogue_Training_Sub_InteractWeapon.PDA_TerDialogue_Training_Sub_InteractWeapon",
+			"next": "Node.G88CCF59C494D255537C0E381F1267E64"
+		},
+		{
+			"nodeId": "Node.G9B4B27794CB90F6F02C1968F01236F87",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.G32574FA14FCA086900FD24924D9B7ABB"
+		}
+	]
+}

@@ -40,6 +40,7 @@ namespace TerCombatGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Reacting, "Ter.Combat.State.Reacting");
 	UE_DEFINE_GAMEPLAY_TAG(State_Staggered, "Ter.Combat.State.Staggered");
 	UE_DEFINE_GAMEPLAY_TAG(State_Dead, "Ter.Combat.State.Dead");
+	UE_DEFINE_GAMEPLAY_TAG(State_Appearing, "Ter.Combat.State.Appearing");
 
 	UE_DEFINE_GAMEPLAY_TAG(Event_PerfectGuard, "Ter.Combat.Event.PerfectGuard");
 

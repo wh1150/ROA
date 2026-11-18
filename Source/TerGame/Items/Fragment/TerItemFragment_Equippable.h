@@ -9,6 +9,7 @@
 class UDataTable;
 class UTerItemDefinition;
 class FDataValidationContext;
+struct FTerEquipmentRow;
 
 /** Declares the compatible equipment slot type. */
 UCLASS()
@@ -21,12 +22,13 @@ public:
 
 	virtual void GetProvidedActions(FGameplayTagContainer& OutActions) const override;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Item.Equipment.Slot"))
-	FGameplayTag SlotType;
-
-	/** Optional cost table keyed by the owning ItemDefinition common RowName; absent means zero. */
+	/** Required slot type and cost table keyed by the owning ItemDefinition common RowName. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Data", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerEquipmentRow"))
 	TObjectPtr<UDataTable> EquipmentTable;
+
+	const FTerEquipmentRow* ResolveRow(const UTerItemDefinition& Definition, FString& OutError) const;
+
+	FGameplayTag GetSlotType(const UTerItemDefinition& Definition) const;
 
 	bool GetPowerCost(const UTerItemDefinition& Definition, float& OutCost, FString& OutError) const;
 

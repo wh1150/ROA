@@ -179,7 +179,17 @@ namespace TerItemSheetParserBasePrivate
 			Struct && Struct->Struct == FGameplayTag::StaticStruct())
 		{
 			FGameplayTag Tag;
-			if (Cell.Len() < NAME_SIZE) { Tag = FGameplayTag::RequestGameplayTag(FName(*Cell), false); }
+			FString TagName = Cell;
+			if (Property->GetOwnerStruct() == FTerEquipmentRow::StaticStruct()
+				&& Property->GetFName() == GET_MEMBER_NAME_CHECKED(FTerEquipmentRow, SlotType)
+				&& !Cell.StartsWith(TEXT("Ter."), ESearchCase::CaseSensitive))
+			{
+				TagName = TEXT("Ter.Item.Equipment.Slot.") + Cell;
+			}
+			if (TagName.Len() < NAME_SIZE)
+			{
+				Tag = FGameplayTag::RequestGameplayTag(FName(*TagName), false);
+			}
 			if (!Tag.IsValid() && Property->GetOwnerStruct() == FTerEquipmentEffectRow::StaticStruct()
 				&& Property->GetFName() == GET_MEMBER_NAME_CHECKED(FTerEquipmentEffectRow, EffectTag))
 			{

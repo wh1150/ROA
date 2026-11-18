@@ -152,8 +152,13 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 	return FMath::Abs(GetCharacterMovement()->GetActorFeetLocation().Z - Target->GetCharacterMovement()->GetActorFeetLocation().Z) < MaxPlayerDetectZOffset;
 }
 
-bool ATerWalkerCharacter::OnSquadjoined(ATerCharacter* Player)
+bool ATerWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+	
 	if (!IsValid(Player) || !IsValid(AIController)) return false;
 
 	TargetPlayer = Player;
