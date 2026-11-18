@@ -155,13 +155,9 @@ void UTerPlayerCombatComponent::RefreshRegenerativeArmorRecovery()
 		return;
 	}
 
-	if (UWorld* World = GetWorld())
+	if (ArmorRecoveryDelayEndTime < 0.0 && NextArmorRecoveryTime < 0.0)
 	{
-		const FTimerManager& Timers = World->GetTimerManager();
-		if (!Timers.TimerExists(ArmorRecoveryDelayTimerHandle) && !Timers.TimerExists(ArmorRecoveryTickTimerHandle))
-		{
-			ScheduleArmorRecovery();
-		}
+		ScheduleArmorRecovery();
 	}
 }
 
@@ -894,14 +890,10 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			{
 				RecoverBrokenArmor();
 			}
-			else if (UWorld* World = GetWorld())
+			else if (auto* Time = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 			{
-				World->GetTimerManager().SetTimer(
-					BrokenArmorRecoveryTimerHandle,
-					this,
-					&ThisClass::RecoverBrokenArmor,
-					BrokenArmorRecoveryDelay,
-					false);
+				BrokenArmorRecoveryEndTime = Time->GetTimeSeconds(ETerTimeBasis::Player) + BrokenArmorRecoveryDelay;
+				UpdateCombatTickEnabled();
 			}
 		}
 		else
@@ -1128,14 +1120,18 @@ void UTerPlayerCombatComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	DodgeElapsedTime += DeltaTime;
-	if (DodgeElapsedTime >= DodgeInvulnerabilityEndTime)
+	UpdateArmorRecovery();
+	if (DodgeInvulnerabilityEndTime > 0.0f)
 	{
-		EndDodgeInvulnerability();
-	}
-	else if (DodgeElapsedTime >= DodgeInvulnerabilityStartTime && !DodgeInvulnerabilityHandle.IsValid())
-	{
-		OpenDodgeInvulnerabilityWindow();
+		DodgeElapsedTime += DeltaTime;
+		if (DodgeElapsedTime >= DodgeInvulnerabilityEndTime)
+		{
+			EndDodgeInvulnerability();
+		}
+		else if (DodgeElapsedTime >= DodgeInvulnerabilityStartTime && !DodgeInvulnerabilityHandle.IsValid())
+		{
+			OpenDodgeInvulnerabilityWindow();
+		}
 	}
 }
 
@@ -1168,11 +1164,11 @@ void UTerPlayerCombatComponent::DestroyJustDodgeDetector()
 
 void UTerPlayerCombatComponent::EndDodgeInvulnerability()
 {
-	SetComponentTickEnabled(false);
 	DisableJustDodgeDetector();
 	RemoveStateWindow(DodgeInvulnerabilityHandle);
 	DodgeInvulnerabilityHandle.Invalidate();
 	DodgeInvulnerabilityEndTime = 0.0f;
+	UpdateCombatTickEnabled();
 }
 
 bool UTerPlayerCombatComponent::IsDodgeInvulnerable() const
@@ -1356,41 +1352,63 @@ void UTerPlayerCombatComponent::StopChargePush()
 	SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::ChargePush, false);
 }
 
+void UTerPlayerCombatComponent::UpdateCombatTickEnabled()
+{
+	SetComponentTickEnabled(DodgeInvulnerabilityEndTime > 0.0f || ArmorRecoveryDelayEndTime >= 0.0
+		|| NextArmorRecoveryTime >= 0.0 || BrokenArmorRecoveryEndTime >= 0.0);
+}
+
+void UTerPlayerCombatComponent::UpdateArmorRecovery()
+{
+	if (ArmorRecoveryDelayEndTime < 0.0 && NextArmorRecoveryTime < 0.0 && BrokenArmorRecoveryEndTime < 0.0) return;
+	if (IsDead())
+	{
+		ClearArmorRecoveryTimers();
+		return;
+	}
+	auto* Time = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>();
+	if (!Time) return;
+	const double Now = Time->GetTimeSeconds(ETerTimeBasis::Player);
+	if (BrokenArmorRecoveryEndTime >= 0.0 && Now >= BrokenArmorRecoveryEndTime)
+	{
+		BrokenArmorRecoveryEndTime = -1.0;
+		RecoverBrokenArmor();
+	}
+	if (ArmorRecoveryDelayEndTime >= 0.0 && Now >= ArmorRecoveryDelayEndTime)
+	{
+		ArmorRecoveryDelayEndTime = -1.0;
+		BeginArmorRecovery();
+	}
+	while (NextArmorRecoveryTime >= 0.0 && Now >= NextArmorRecoveryTime)
+	{
+		NextArmorRecoveryTime += FMath::Max(0.01f, ArmorRecoveryTickInterval);
+		RecoverArmorTick();
+	}
+	UpdateCombatTickEnabled();
+}
+
 void UTerPlayerCombatComponent::ScheduleArmorRecovery()
 {
+	ClearArmorRecoveryTimers();
 	if (ArmorRecoveryDelay <= 0.0f)
 	{
 		BeginArmorRecovery();
 		return;
 	}
-
-	if (UWorld* World = GetWorld())
+	if (auto* Time = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 	{
-		World->GetTimerManager().ClearTimer(ArmorRecoveryTickTimerHandle);
-		World->GetTimerManager().SetTimer(
-			ArmorRecoveryDelayTimerHandle,
-			this,
-			&ThisClass::BeginArmorRecovery,
-			ArmorRecoveryDelay,
-			false);
+		ArmorRecoveryDelayEndTime = Time->GetTimeSeconds(ETerTimeBasis::Player) + ArmorRecoveryDelay;
+		UpdateCombatTickEnabled();
 	}
 }
 
 void UTerPlayerCombatComponent::BeginArmorRecovery()
 {
-	if (IsDead() || bRegenerativeArmorBroken)
+	if (IsDead() || bRegenerativeArmorBroken) return;
+	if (auto* Time = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 	{
-		return;
-	}
-	if (UWorld* World = GetWorld())
-	{
-		const float Interval = FMath::Max(0.01f, ArmorRecoveryTickInterval);
-		World->GetTimerManager().SetTimer(
-			ArmorRecoveryTickTimerHandle,
-			this,
-			&ThisClass::RecoverArmorTick,
-			Interval,
-			true);
+		NextArmorRecoveryTime = Time->GetTimeSeconds(ETerTimeBasis::Player) + FMath::Max(0.01f, ArmorRecoveryTickInterval);
+		UpdateCombatTickEnabled();
 	}
 }
 
@@ -1474,12 +1492,10 @@ void UTerPlayerCombatComponent::RecoverBrokenArmor()
 
 void UTerPlayerCombatComponent::ClearArmorRecoveryTimers()
 {
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(ArmorRecoveryDelayTimerHandle);
-		World->GetTimerManager().ClearTimer(ArmorRecoveryTickTimerHandle);
-		World->GetTimerManager().ClearTimer(BrokenArmorRecoveryTimerHandle);
-	}
+	ArmorRecoveryDelayEndTime = -1.0;
+	NextArmorRecoveryTime = -1.0;
+	BrokenArmorRecoveryEndTime = -1.0;
+	UpdateCombatTickEnabled();
 }
 
 bool UTerPlayerCombatComponent::TryConfirmWarningJustDodge(AActor* Attacker, const FVector& AttackDirection)

@@ -114,6 +114,7 @@ protected:
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
 
+	/** Delay measured in shared Player seconds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float ArmorRecoveryDelay = 3.0f;
 
@@ -121,10 +122,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float ArmorRecoveryRatePerSecond = 0.1f;
 
+	/** Recovery interval measured in shared Player seconds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.01"))
 	float ArmorRecoveryTickInterval = 1.0f;
 
-	/** 장갑 소진 후 마지막 HP 또는 장갑 피해부터 회복까지의 대기 시간입니다. */
+	/** 장갑 소진 후 마지막 HP 또는 장갑 피해부터 회복까지의 Player 기준 대기 시간입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float BrokenArmorRecoveryDelay = 5.0f;
 
@@ -198,6 +200,8 @@ private:
 	void CancelDodgeSlowMotion();
 	void BeginJustDodgeState(float Duration);
 	void EndJustDodgeState();
+	void UpdateCombatTickEnabled();
+	void UpdateArmorRecovery();
 	void ScheduleArmorRecovery();
 	void HandleMaxArmorChanged(const FOnAttributeChangeData& Data);
 	/** 초기화 또는 데이터 복원 후 부족한 실드의 회복을 예약한다. 기존 회복·파괴 대기는 유지한다. */
@@ -218,9 +222,10 @@ private:
 	float DodgeElapsedTime = 0.0f;
 	float DodgeInvulnerabilityStartTime = 0.0f;
 	float DodgeInvulnerabilityEndTime = 0.0f;
-	FTimerHandle ArmorRecoveryDelayTimerHandle;
-	FTimerHandle ArmorRecoveryTickTimerHandle;
-	FTimerHandle BrokenArmorRecoveryTimerHandle;
+	// Deadlines on the shared Player clock; negative values mean inactive.
+	double ArmorRecoveryDelayEndTime = -1.0;
+	double NextArmorRecoveryTime = -1.0;
+	double BrokenArmorRecoveryEndTime = -1.0;
 	FTimerHandle ChargePushEndTimerHandle;
 
 	// --- 빈사: Health 변화를 구독해 단계를 판정하고, 박동마다 효과음과 화면 연출을 함께 재생한다.

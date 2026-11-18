@@ -2,6 +2,7 @@
 
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Engine/EngineTypes.h"
+#include "Containers/Ticker.h"
 #include "GameplayTagContainer.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -259,7 +260,8 @@ private:
 	TWeakObjectPtr<UTerPlayerCombatComponent> JumpAttackLandingSlideCombat;
 	bool GetJumpAttackGroundHit(const FVector& CapsuleLocation, FHitResult& OutHit) const;
 
-	void UpdateDashCharges(float DeltaTime);
+	/** Ticker callback; recharge follows shared Player time, not the ticker delta. */
+	bool UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);
 	void UpdateAnimSpeedMatch(float DeltaTime);
 	void UpdateSmoothedMovementReferenceYaw(float DeltaTime);
@@ -348,6 +350,8 @@ private:
 	mutable int32 LastMaxDashCharges = INDEX_NONE;
 	mutable bool bLastCanDash = false;
 	float DashRechargeTimeRemaining = 0.0f;
+	double NextDashRechargeTime = -1.0;
+	FTSTicker::FDelegateHandle DashRechargeTickerHandle;
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;
 	bool bGuardMovement = false;
