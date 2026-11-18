@@ -38,6 +38,8 @@ public:
 	/** Scales base duration by applied poise damage and global settings. Overlaps extend each character's real-time deadline. */
 	void RequestHitStop(AActor* Attacker, AActor* Victim, float Duration, float PoiseDamage);
 	void CancelHitStop(AActor* Actor);
+	/** Single cinematic owner per pawn. Suppression cancels existing hit stop without replaying it on release. */
+	void SetCinematicHitStopSuppressed(AActor* Actor, bool bSuppressed);
 
 private:
 	struct FActorEffectState
@@ -79,6 +81,7 @@ private:
 
 	TMap<FGuid, FSlowMotionRequest> SlowMotionRequests;
 	TMap<TWeakObjectPtr<ACharacter>, FHitStopState> HitStopStates;
+	TSet<TWeakObjectPtr<AActor>> CinematicHitStopSuppressedActors;
 	TMap<TWeakObjectPtr<AActor>, float> OriginalActorTimeDilations;
 	TArray<FActorEffectState> ActorEffects;
 	float OriginalTimeDilation = 1.0f;

@@ -1,3 +1,27 @@
+## 2026-11-14 23:19 KST · 모듈 정보 생성 오류 수정
+
+기준 develop / 3af4e63d8 및 미커밋 변경. WBP_ModuleInfo의 Construct에 남은 이전 MarkerNameText_4 색상 설정 노드가 새 레이아웃에서 None을 읽고 있었다. 이전 색상 설정 두 개와 연결용/미사용 getter 세 개를 제거했다. 색상은 기존 ModuleInfoData View Binding과 BP 편집 속성이 계속 담당한다. WBP 컴파일·저장 후 L_HUDTest PIE에서 인벤토리 진입, 엘리 진입, 닫기·재진입을 확인했으며 두 정보 카드의 MVVM View가 존재하고 해당 런타임 오류는 0건이었다. 별도 에디터 설정은 필요 없다. C++ 변경은 없으므로 이번에는 WBP 컴파일로 검증했다.
+
+## 2026-11-14 · 관련 코드 정리
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 공통 효과 행의 텍스트·아이콘·표시 상태 갱신을 UpdateAppearance 한 곳으로 모았고, 동적 행을 쓰는 현재 카드에서 이전 텍스트형 위젯을 반복 조회하던 경로를 줄였다. 소켓 위젯 종료 시 예약 애니메이션과 라벨 연출을 취소하며 장비 슬롯의 FieldNotify 구독과 MVVM 소스를 해제한다. 런타임 소켓/카드 ViewModel 참조에는 NonTransactional을 지정해 Undo가 런타임 데이터 참조를 보관하는 경로를 줄였다. 사용자가 조정한 WBP 색상은 각 Class Defaults에서 계속 편집한다.
+
+## 2026-11-14 · 효과 분류와 독립 색상
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 새 세로 카드의 일반효과, 세트효과, 특수효과와 WattInfo를 연결한다. 색상 설정 위치는 /Game/Ter/UI/FrontEnd/Inventory/WBP_ModuleInfo의 Class Defaults → Inventory → Module Info이다. Headers에서 Normal Header Color, Set Header Color, Special Header Color, Watt Text Color를 조정한다. Rows의 Normal Effect Style, Active Set Effect Style, Progress Set Effect Style, Special Effect Style에는 Text Color와 Icon Color가 각각 있다. 세트 단계 행은 아이콘을 숨긴다. 비활성 세트 효과는 Progress Set Effect Style의 회색 Text Color와 초록 Icon Color를 사용하며, 미충족 단계 제목은 Progress Set Stage Text Color에서 따로 조정한다. 특수효과 이름은 아이템 정의의 UI Fragment → Special Effect Name에서 지정하며 비어 있으면 아이템 이름을 사용한다. WattInfo는 35W처럼 표시하고 모듈 이름에는 전력을 넣지 않는다.
+
+소켓 배경색은 /Game/Ter/UI/FrontEnd/Inventory/WBP_ModuleSocketEntry → Class Defaults → Socket → Colors에서 조정한다. Selected Background Color가 장착색보다 우선하고, Equipped Background Color는 장착된 미선택 소켓, Empty Background Color는 빈 미선택 소켓에 적용된다. 기존 소켓 아이콘과 라벨 색은 별도로 유지한다. WBP의 Manual 소스 SocketStyle.BackgroundColor가 MainSocketEmpty_1.BrushColor로 연결된다.
+
+## 2026-11-14 · 새 인벤토리 레이아웃 연결
+
+기준 develop / 3af4e63d8 및 미커밋 변경. 기존 장비 View Binding으로 목록, 장착 카드, 선택 카드, 전력 텍스트를 갱신한다. 각 카드의 일반 효과, 세트 효과, 설명은 새 세로 영역에 표시된다. 에디터에서 `WBP_ModuleInfo`의 두 Dynamic Entry Box가 사용하는 `WBP_ModuleInfoLineEntry`를 수정하면 양쪽 카드에 같은 행 디자인이 적용된다. PIE에서 모듈 링크를 눌러 소켓을 전환하고, 일반 모듈과 세트 모듈을 선택해 비교 카드와 전력 표시를 확인한다.
+
+## 2026-11-14 · 분리 전력 위젯 연결
+
+기준: develop / a15a9fbf3 + 미커밋 변경.
+
+분리한 /Game/Ter/UI/FrontEnd/Inventory/WBP_ElectronicGauge를 전력 전용 UTerElectronicGaugeWidget에 연결한다. 인벤토리는 WBP_ElectronicGauge 참조로 내부 PowerUsageBar에 접근하고 같은 TerEquipmentViewModel을 수동 주입한다. 전력 텍스트와 색상은 자식 WBP의 단방향 View Binding으로 표시한다. 기존 인벤토리 PowerPerSegment/PowerFillDuration/PowerFillCurve 설정은 유지한다. 사용자는 기존처럼 인벤토리를 열고 소켓/아이템을 선택하면 된다. 필수 추가 수동 설정은 도구 적용 후 없다. 테스트: 첫 진입의 실제 전력, 아이템 선택 프리뷰, 동일 전력 복귀, 해제/재장착, 닫고 다시 열기를 확인한다.
+
 ## 2026-11-13 · KeyHint 설명 문구 숨김 수정
 
 기준: develop / d1ec829fa + 미커밋 변경.

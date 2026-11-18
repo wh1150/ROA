@@ -23,8 +23,22 @@ FGameplayEventData UTerGameplayAbility_Attack::MakeAttackEventData() const
 	return Event;
 }
 
+FGameplayTag UTerGameplayAbility_Attack::GetAttackEndEventTag(const bool bCompleted, const ETerAttackType AttackType)
+{
+	switch (AttackType)
+	{
+	case ETerAttackType::Strong:
+		return bCompleted ? TerPlayerEventTags::Attack_Ended_Completed_Strong.GetTag() : TerPlayerEventTags::Attack_Ended_Cancelled_Strong.GetTag();
+	case ETerAttackType::Burst:
+		return bCompleted ? TerPlayerEventTags::Attack_Ended_Completed_Burst.GetTag() : TerPlayerEventTags::Attack_Ended_Cancelled_Burst.GetTag();
+	default:
+		return bCompleted ? TerPlayerEventTags::Attack_Ended_Completed_Weak.GetTag() : TerPlayerEventTags::Attack_Ended_Cancelled_Weak.GetTag();
+	}
+}
+
 void UTerGameplayAbility_Attack::NotifyAttackStarted()
 {
+	bAttackEndEventPending = true;
 	const FGameplayEventData Event = MakeAttackEventData();
 	const int32 Number = static_cast<int32>(Event.EventMagnitude);
 	const bool bSendBurst = Number > 0 && !bBurstUseEventSent;

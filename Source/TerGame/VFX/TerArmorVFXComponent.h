@@ -4,8 +4,10 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Engine/TimerHandle.h"
 #include "Engine/EngineTypes.h"
+#include "PhysicsEngine/ConstraintDrives.h"
 #include "TerArmorVFXComponent.generated.h"
 
+class UAbilitySystemComponent;
 class UAnimMontage;
 class UBossArmorComponent;
 class UNiagaraComponent;
@@ -17,6 +19,7 @@ class USceneComponent;
 struct FTerArmorVFXAttachment;
 struct FTerArmorVFXEffect;
 struct FTerArmorVFXPart;
+struct FOnAttributeChangeData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerArmorDeathPresentationFinishedDelegate, AActor*, DeadActor);
 
@@ -31,6 +34,20 @@ struct FTerArmorVFXRuntimePart
 	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> Smoke;
 	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> Sparks;
 	TArray<TWeakObjectPtr<USkeletalMeshComponent>> Visuals;
+	FTimerHandle TwitchTimer;
+	double TwitchStart = -1.0;
+	float TwitchSeed = 0.0f;
+};
+
+/** One running twitch, copied to the anim graph on the game thread. Times are world seconds. */
+struct FTerMalfunctionTwitch
+{
+	FName Bone;
+	double Start = 0.0;
+	float Duration = 0.0f;
+	float Frequency = 0.0f;
+	float Angle = 0.0f;
+	float Seed = 0.0f;
 };
 
 /** Armor events drive presentation without Tick; death uses bounded one-shot timers. */
@@ -75,6 +92,9 @@ public:
 	void SetDamageBudgetGranted(bool bGranted);
 	bool IsDamageBudgetGranted() const { return bDamageBudgetGranted; }
 
+	/** Appends twitches still running at Now (world seconds). Game thread only. */
+	void GetActiveTwitches(double Now, TArray<FTerMalfunctionTwitch>& Out) const;
+
 	/** True between the explosion and the start of the dissolve. */
 	bool IsCorpseHolding() const { return DeathPhase == EDeathPhase::Exploded; }
 	/** Skips the remaining corpse hold and starts the dissolve now. */
@@ -87,17 +107,35 @@ protected:
 private:
 	UFUNCTION() void HandleArmorChanged(FName EntryId, float CurrentArmor, float MaxArmor);
 	UFUNCTION() void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
+	/** Coalesced to the next tick so spawn-time MaxHealth/Health initialization never flashes smoke. */
+	void HandleHealthChanged(const FOnAttributeChangeData& Data);
+	void RefreshHealthParts();
 	/** Combat clears reaction overrides on every ability system initialization, so this runs after each one. */
 	void ApplyDeathMontageOverride();
 	void UpdatePart(int32 Index, bool bBroken, bool bAllowBreakBurst);
 	void UpdateVisuals(int32 Index, bool bBroken, bool bSpawnPieces);
 	void RefreshDamageRegistration();
+	/** Drives every joint toward the current (final montage) pose instead of the physics asset's rest pose. */
+	void HoldJointsInCurrentPose();
+	void StartRigorTopple();
+	/** Short looping timer until release: checks for landing and shakes the joints. */
+	void UpdateRigor();
+	/** Picks a new small random drive target per joint. */
+	void VibrateRigorJoints();
+	UFUNCTION() void HandleRigorHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+		FVector NormalImpulse, const FHitResult& Hit);
+	/** Landing (or the fall-time fallback): keep shaking for the settle time, then release. */
+	void BeginRigorSettle();
+	/** Stops the shaking and restores the asset's joint drives so the body goes limp around the death pose. */
+	void ReleaseRigor();
 	void BeginDissolve();
 	void SettleRemains();
 	void FinishDeath();
 	void CachePresentationMeshes();
 	void ReleaseDamageComponent(TObjectPtr<UNiagaraComponent>& Component, bool bImmediate);
 	void SetDamageShown(int32 Index, bool bShow);
+	void ScheduleTwitch(int32 Index);
+	void TriggerTwitch(int32 Index);
 	UNiagaraComponent* SpawnAttached(const FTerArmorVFXEffect& Effect, const FTerArmorVFXAttachment& Attachment);
 	void SpawnBreak(const FTerArmorVFXPart& Part);
 	USkeletalMeshComponent* ResolveMesh() const;
@@ -110,10 +148,36 @@ private:
 	bool bDamageBudgetGranted = false;
 	bool bInitialActorCollision = true;
 	bool bInitialBlendPhysics = false;
+	/** Attack direction of the killing blow; a rigor body topples along it. */
+	FVector DeathDirection = FVector::ZeroVector;
+	/** Asset angular drive of each joint held for a rigor fall, restored on release. */
+	struct FRigorJoint
+	{
+		int32 Index = INDEX_NONE;
+		FAngularDriveConstraint Drive;
+	};
+	TArray<FRigorJoint> RigorJoints;
+	/** Bodies that start near the feet; their contacts do not count as landing. */
+	TSet<FName> RigorSupportBones;
+	/** The body that started highest; it stopping low means the body has landed even if no hit event arrives. */
+	int32 RigorTopBody = INDEX_NONE;
+	float RigorTopHeight = 0.0f;
+	double RigorPivotZ = 0.0;
+	double RigorStartTime = 0.0;
+	FTimerHandle RigorReleaseTimer;
+	FTimerHandle RigorVibrationTimer;
+	/** Rolled from Death.RigorChance when the owner dies: rigor fall instead of the explosion. */
+	bool bRigorDeath = false;
+	bool bRigorActive = false;
+	bool bRigorLanded = false;
+	bool bRigorNotifyWasEnabled = false;
 	FTimerHandle DeathWatchdog;
 	FTimerHandle DissolveTimer;
 	FTimerHandle CleanupTimer;
+	FTimerHandle HealthRefreshTimer;
 	FDelegateHandle CombatInitializedHandle;
+	FDelegateHandle HealthChangedHandle;
+	FDelegateHandle MaxHealthChangedHandle;
 	/** Every owned primitive, so death can switch off all collision but ragdoll/weapons and reuse can restore it. */
 	struct FInitialPrimitiveState
 	{
@@ -130,6 +194,8 @@ private:
 	TArray<TWeakObjectPtr<USkeletalMeshComponent>> DissolveMeshes;
 
 	UPROPERTY(Transient) TObjectPtr<UBossArmorComponent> Armor;
+	/** Set instead of Armor for health-driven profiles. */
+	UPROPERTY(Transient) TObjectPtr<UAbilitySystemComponent> HealthSource;
 	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> Mesh;
 	UPROPERTY(Transient) TObjectPtr<UTerCombatComponent> Combat;
 	/** Picked once per spawn from the profile's death montages. */

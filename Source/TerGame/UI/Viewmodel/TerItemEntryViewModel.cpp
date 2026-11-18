@@ -112,7 +112,8 @@ void UTerItemEntryViewModel::RefreshPresentation(ATerPlayerState* PlayerState, c
         Algo::Compare(InfoRows, NewInfoRows, [](const FTerItemInfoRow& A, const FTerItemInfoRow& B)
         {
             return A.KeyTag == B.KeyTag && A.Label.EqualTo(B.Label) && A.Value.EqualTo(B.Value) &&
-                A.Description.EqualTo(B.Description) && A.bUseDescription == B.bUseDescription;
+                A.Description.EqualTo(B.Description) && A.bUseDescription == B.bUseDescription
+                && A.bIsAttributeEffect == B.bIsAttributeEffect;
         });
     if (!bSameInfoRows)
     {

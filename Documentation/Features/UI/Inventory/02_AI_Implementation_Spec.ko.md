@@ -1,3 +1,11 @@
+## 2026-11-14 · 귀·꼬리·이기어검 인벤토리 마스크
+
+기준: develop / a15a9fbf3 + 미커밋 변경.
+
+승인 범위: 인벤토리 마스크의 스겟 귀/꼬리 및 이기어검 누락 수정. 귀/꼬리 M_Suget_*는 Translucent이나 깊이 쓰기가 꺼져 있었다. allow_translucent_custom_depth_writes=true, opacity_mask_clip_value=0으로 메시 전체 실루엣을 기록한다. 기본 clip 0.3333에서 스캔라인 저투명 영역이 잘려 내부 아웃라인이 생겼다. BlendMode/Opacity 그래프는 보존하며 전역 PP 필터는 변경하지 않는다. PIE 스겟 확대에서 귀와 꼬리 내부 선 제거 및 외곽선 유지를 확인했다.
+
+BP_CoopBit는 BP_CooperativeAttack(Owner=조종 Pawn)의 소유지만 부착 트리에 없다. Initialize에서 IsOwnedBy(Pawn) 액터를 한 번 수집하고 기존 상태 저장/복원을 재사용한다. AddOnActorSpawnedHandler/CreateUObject로 늦게 생성된 소유 액터도 처리하고 ReleaseBodyMask/BeginDestroy에서 해제한다. 추가 Tick/반복 월드 검색/동기 로딩은 없다. TerGameEditor 빌드 성공. 백업 Saved/Backups/InventoryMask-20261114. 갱신: 2026-11-14, 미커밋 포함.
+
 # 인벤토리 메뉴 구현 명세
 
 > 2026-11-11 정리 이후 현재 경로·삭제 범위·검증 상태는 [정리 인수인계](Cleanup/01_Handoff.ko.md)를 먼저 참고한다. 아래의 Refac 및 구형 소켓 컬렉션 경로는 과거 기록이다.

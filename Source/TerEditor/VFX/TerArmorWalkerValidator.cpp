@@ -8,6 +8,8 @@
 #include "Engine/InheritableComponentHandler.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "Engine/SkeletalMesh.h"
+#include "GameFramework/Character.h"
 #include "Materials/MaterialInstance.h"
 #include "VFX/TerArmorVFXComponent.h"
 #include "VFX/TerArmorVFXProfile.h"
@@ -122,6 +124,57 @@ EDataValidationResult UTerArmorWalkerValidator::ValidateLoadedAsset_Implementati
 		AssetFails(InAsset, Message);
 		bValid = false;
 	};
+
+	if (Profile->bHealthDriven)
+	{
+		// Health-driven parts have no armor entries, visuals or debris; their sockets and death needs are checked here.
+		const FComponentTemplate* Body = Templates.FindByPredicate([](const FComponentTemplate& Template)
+		{
+			return Template.Name == ACharacter::MeshComponentName && Template.Component->IsA<USkeletalMeshComponent>();
+		});
+		const USkeletalMesh* BodyMesh = Body ? CastChecked<USkeletalMeshComponent>(Body->Component)->GetSkeletalMeshAsset() : nullptr;
+		if (!BodyMesh)
+		{
+			Fail(LOCTEXT("MissingBodyMesh", "Health-driven armor VFX requires a character mesh."));
+			return EDataValidationResult::Invalid;
+		}
+		for (const FTerArmorVFXPart& Part : Profile->Parts)
+		{
+			for (const FName Socket : { Part.Smoke.SocketName, Part.Sparks.SocketName })
+			{
+				if (!BodyMesh->FindSocket(Socket) && BodyMesh->GetRefSkeleton().FindBoneIndex(Socket) == INDEX_NONE)
+				{
+					Fail(FText::Format(LOCTEXT("MissingHealthSocket", "Part '{0}' uses '{1}', which '{2}' does not have."),
+						FText::FromName(Part.EntryId), FText::FromName(Socket), FText::FromString(BodyMesh->GetName())));
+				}
+			}
+			if (Part.TwitchAngle > 0.0f && BodyMesh->GetRefSkeleton().FindBoneIndex(Part.TwitchBone) == INDEX_NONE)
+			{
+				Fail(FText::Format(LOCTEXT("MissingTwitchBone", "Part '{0}' twitches bone '{1}', which '{2}' does not have."),
+					FText::FromName(Part.EntryId), FText::FromName(Part.TwitchBone), FText::FromString(BodyMesh->GetName())));
+			}
+		}
+		if (Profile->Death.Montage)
+		{
+			if (!BodyMesh->GetPhysicsAsset())
+			{
+				Fail(LOCTEXT("MissingRigorPhysics", "A health-driven death ragdolls the character mesh, which has no physics asset."));
+			}
+			const bool bHasDissolveMesh = Templates.ContainsByPredicate([](const FComponentTemplate& Template)
+			{
+				return Template.Component->IsA<USkeletalMeshComponent>() && Template.Component->ComponentHasTag(TEXT("CorpseDissolve"));
+			});
+			if (!Profile->bKeepRemainsUntilLevelUnload && !bHasDissolveMesh)
+			{
+				Fail(LOCTEXT("NoHealthDissolveMesh", "No skeletal mesh is tagged 'CorpseDissolve'; the corpse cannot dissolve."));
+			}
+		}
+		if (bValid)
+		{
+			AssetPasses(InAsset);
+		}
+		return bValid ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
+	}
 
 	if (!Armor)
 	{

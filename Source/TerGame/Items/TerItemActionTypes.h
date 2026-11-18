@@ -67,4 +67,8 @@ struct TERGAME_API FTerItemInfoRow
 	/** Retains description-only presentation even if all format arguments are empty. */
 	UPROPERTY(BlueprintReadOnly, Category="Item|Info")
 	bool bUseDescription = false;
+
+	// --- 상시 GAS 속성 수정 효과인지 표시용 데이터에 명시한다. -----------------------------
+	UPROPERTY(BlueprintReadOnly, Category="Item|Info")
+	bool bIsAttributeEffect = false;
 };

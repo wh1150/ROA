@@ -9,6 +9,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Sound/TerSoundCatalog.h"
+#include "Sound/TerSoundCatalogComponent.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerSound, Log, All);
@@ -264,6 +265,26 @@ UAudioComponent* UTerSoundSubsystem::SpawnAttached(FGameplayTag SoundTag, UScene
 		1.0f, Pitch, 0.0f, nullptr, nullptr, true) : nullptr;
 	TrackBossSound(SoundTag, Audio);
 	return Audio;
+}
+
+bool UTerSoundSubsystem::TryPlayFoleyEvent(AActor* SourceActor, FGameplayTag FoleyEvent,
+	UAudioComponent*& AudioComponent, float VolumeMultiplier, float PitchMultiplier)
+{
+	AudioComponent = nullptr;
+	if (!IsValid(SourceActor) || SourceActor->GetWorld() != GetWorld()) return false;
+
+	const UTerSoundCatalogComponent* Scope = SourceActor->FindComponentByClass<UTerSoundCatalogComponent>();
+	if (!Scope || !Scope->Catalog) return false;
+	const FGameplayTag* SoundTag = Scope->Catalog->FoleyEventTags.Find(FoleyEvent);
+	if (!SoundTag || !SoundTag->IsValid()) return false;
+
+	AudioComponent = SpawnAttached(*SoundTag, SourceActor->GetRootComponent());
+	if (AudioComponent)
+	{
+		AudioComponent->SetVolumeMultiplier(TerSoundSubsystemPrivate::SanitizeVolume(VolumeMultiplier));
+		AudioComponent->SetPitchMultiplier(TerSoundSubsystemPrivate::SanitizePitch(PitchMultiplier));
+	}
+	return true;
 }
 
 void UTerSoundSubsystem::TrackBossSound(FGameplayTag SoundTag, UAudioComponent* Component)

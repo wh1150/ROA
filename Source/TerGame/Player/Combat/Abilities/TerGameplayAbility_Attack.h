@@ -82,7 +82,10 @@ class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 public:
 	UTerGameplayAbility_Attack();
 
-	const UTerBurstSlotUpgradeModuleData* GetActiveBurstSlotUpgradeModule() const { return ActiveBurstSlotUpgradeModule; }
+	TConstArrayView<TObjectPtr<UTerBurstSlotUpgradeModuleData>> GetActiveBurstSlotUpgradeModules() const
+	{
+		return ActiveBurstSlotUpgradeModules;
+	}
 	FGameplayEventData MakeAttackEventData() const;
 
 	void BeginAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source, float TotalDuration);
@@ -98,6 +101,11 @@ public:
 
 	/** Resolves motion damage and Poise values; armor consumes receiver-resolved damage. */
 	static FTerAttackHitValues ResolveHitValues(const UTerAttackMotionData& AttackData, float ImpactPower);
+
+	/** Shared end classification for burst and attack end events: CanMove reached, or a non-cancelled end (D12/D125). */
+	static bool IsAttackEndCompleted(bool bReachedCanMove, bool bWasCancelled) { return bReachedCanMove || !bWasCancelled; }
+	/** Ter.Player.Event.Attack.Ended.{Completed|Cancelled}.{Weak|Strong|Burst}. */
+	static FGameplayTag GetAttackEndEventTag(bool bCompleted, ETerAttackType AttackType);
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -138,7 +146,10 @@ private:
 	bool bBurstUseEventSent = false;
 	bool bBurstExecutionStarted = false;
 	bool bBurstEndEventSent = false;
+	/** Set by OnCanMove for every attack (not only bursts); also decides the attack end event. */
 	bool bHasReachedBurstCanMove = false;
+	/** An attack started in this activation and its end event is still owed. */
+	bool bAttackEndEventPending = false;
 	FTerBurstModifiers ActiveBurstModifiers;
 	int32 LastFollowUpEventStage = 0;
 	void NotifyBurstCharge(FGameplayTag EventTag);
@@ -189,7 +200,7 @@ private:
 	FTerHyperArmorHandle PoiseHandle;
 	FTerAttackExecutionContext AttackContext;
 	UPROPERTY()
-	TObjectPtr<UTerBurstSlotUpgradeModuleData> ActiveBurstSlotUpgradeModule;
+	TArray<TObjectPtr<UTerBurstSlotUpgradeModuleData>> ActiveBurstSlotUpgradeModules;
 	UPROPERTY(Transient)
 	FTerAttackFollowUpState FollowUpState;
 	UPROPERTY(Transient)

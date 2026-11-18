@@ -1,3 +1,19 @@
+## 2026-11-14 · RGB 프레임 마스크
+
+상태색 연결 범위는 모듈 정보 카드의 기존 C++ 표시 경로다. `UTerInventorySocketWidget::RefreshCardColors`에서 기존 엔트리 상태색이 바뀔 때 디자이너 이미지 `InfoBackground_1`의 Color and Opacity를 적용해 Dots/CRT/그리드 합성 결과를 한 번에 착색한다. 기존 MVVM 입력은 `ApplyModulePresentation`이다. 신규 MID, Tick, 머티리얼 파라미터는 없다. 기준 develop / 3af4e63d8 및 미커밋 변경, 2026-11-14 KST.
+
+모듈 정보 카드 후속 수정. `WBP_ModuleInfoWidget`의 InfoBackground와 InfoBackground_1은 같은 InfoOverlay의 Fill/Fill, 패딩 0, 기본 변환이다. 두 MI는 같은 Tile_Chamfer 텍스처를 쓰는데 배경의 FrameDesign은 (130,40,0,0), FixedMargins는 Panel_Angled의 (118,37,27,30)이었다. 배경 MI에 외곽선 MI의 FrameDesign (70,66,0,0), FixedMargins (13,42,13,21), CornerScale 1을 적용했다. 위젯 레이아웃과 마스크 텍스처는 사용자의 편집 상태를 보존했다. 추가 런타임 갱신은 없다. 기준 develop / 3af4e63d8 및 미커밋 변경, 2026-11-14 KST.
+
+기준: develop / 3af4e63d8 + 기존 미커밋 변경. 갱신: 2026-11-14 KST.
+
+승인 범위는 공유 M_UI_LayeredBackground에서 지정 RGB 마스크 영역에만 최종 배경 레이어를 표시하는 기능이다. 실제 Opacity 입력 MaterialExpressionMultiply_1을 보존하고 새 Multiply에 선택 커버리지를 연결한다. Emissive 입력 MaterialExpressionMultiply_0 및 활성 Composite의 패턴 그라디언트는 그대로 둔다. straight RGB는 건드리지 않고 alpha만 곱하여 가장자리 이중 감쇠를 피한다.
+
+Use Frame Mask(false) StaticSwitch가 꺼졌을 때 커버리지는 상수1이다. Frame Mask Texture LinearColor 샘플 하나의 R/G/B를 Mask Red(false)/Green(false)/Blue(true) StaticSwitch로 선택하고 Max 합집합 후 비율 유지 coverage를 곱한다. 원본 RGB 텍스처는 수정하지 않았다. FrameDesign/FixedMargins/CornerScale 및 GetUserInterfaceUV의 Normalized UV/Pixel Size로 M_UI_Frame의 실제 Fixed frame margins and aspect fit 코드와 같은 좌표 보정식을 사용한다. 같은 위젯 크기와 같은 설정에서 프레임과 맞는다. 후속 프레임 UV 식 변경 시 두 마스터 동기화 필요. 런타임 텍스처→프레임 프리셋 검색/로딩은 없다.
+
+새 예제 MI_BG_FrameMasked만 생성했다. 기존 참조 MI 11개 설정 및 두 사용자 미저장 패키지는 보존했다. 기본 마스터 통계는 수정 전후 PS36/샘플3으로 동일하나 이는 에디터 정적 통계이며 GPU 시간 측정이 아니다. 마스크 활성 시 추가 텍스처 샘플/UV 계산이 필요하다. StaticSwitch는 MI에서 정적으로 설정하고 프레임별 파라미터 갱신은 추가하지 않았다.
+
+로컬 저작 스크립트 Saved/AddLayeredBackgroundFrameMask.py, 백업/적용 보고 Saved/Backups/LayeredBackground-Mask-20261114. 정적 핀 이름이 A/B가 아닌 True/False임을 확인하고 새 노드만 이어 수정했다. 에디터 스크립트는 실행된 기능 구현물이며 런타임 의존성이 아니다.
+
 # UI 레이어 배경 머테리얼 — 설계
 
 ## 2026-11-13 · 패턴 그라디언트

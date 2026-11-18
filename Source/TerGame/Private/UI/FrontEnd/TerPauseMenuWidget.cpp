@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Player/TerPlayerController.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/FrontEnd/TerMenuTabWidget.h"
 #include "UI/FrontEnd/TerSystemMenuWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
@@ -31,8 +32,12 @@ void UTerPauseMenuWidget::NativeConstruct()
 	{
 		ConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
 	}
-	InventoryButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenInventory);
-	SystemButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSystemMenu);
+	InventoryButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenInventory);
+	SystemButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSystemMenu);
+	if (SkillButton && SkillButton->GetButton())
+	{
+		SkillButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSkillScreen);
+	}
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
 	if (ConfirmHint) { ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
 }
@@ -83,12 +88,12 @@ UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
 	// button being pressed, which cancelled mouse clicks and made gamepad A press Inventory.
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		for (UButton* Button : {InventoryButton.Get(), SystemButton.Get()})
+		for (UButton* Button : {InventoryButton->GetButton(), SystemButton->GetButton(), SkillButton ? SkillButton->GetButton() : nullptr})
 		{
 			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
 		}
 	}
-	return SystemMenu ? static_cast<UWidget*>(SystemButton.Get()) : static_cast<UWidget*>(InventoryButton.Get());
+	return SystemMenu ? static_cast<UWidget*>(SystemButton->GetButton()) : static_cast<UWidget*>(InventoryButton->GetButton());
 }
 
 FReply UTerPauseMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
@@ -164,6 +169,26 @@ void UTerPauseMenuWidget::OpenInventory()
 		GetOwningLocalPlayer(), UITags::UI_Layer_Menu, InventoryExtensionTag);
 }
 
+void UTerPauseMenuWidget::OpenSkillScreen()
+{
+	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
+	{
+		return;
+	}
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
+		: nullptr;
+	if (!SkillScreenClass || !Manager || !Manager->IsPolicyInitialized())
+	{
+		StatusText->SetText(LOCTEXT("NoSkillScreen", "스킬 화면을 열 수 없습니다."));
+		return;
+	}
+
+	// --- 인벤토리와 같은 순서: 메뉴를 닫아 Menu 레이어를 정리한 뒤 스킬 화면을 연다.
+	CloseMenu();
+	Manager->PushWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, SkillScreenClass);
+}
+
 void UTerPauseMenuWidget::OpenSystemMenu()
 {
 	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
@@ -194,7 +219,7 @@ void UTerPauseMenuWidget::HandleSystemMenuClosed()
 		SystemMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandleSystemMenuClosed);
 	}
 	SystemMenu = nullptr;
-	SystemButton->SetUserFocus(GetOwningPlayer());
+	SystemButton->GetButton()->SetUserFocus(GetOwningPlayer());
 }
 
 // --- 키 안내 클릭은 현재 선택된 메뉴 버튼의 동작을 실행한다.

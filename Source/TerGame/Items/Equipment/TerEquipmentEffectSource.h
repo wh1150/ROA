@@ -64,10 +64,6 @@ struct TERGAME_API FTerEquipmentEffectEntry
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event", meta=(Categories="Ter"))
 	FGameplayTagQuery EventTagConditions;
 
-	/** Only accept numbered burst events matching the physical equipment cell. Number zero never matches. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event",
-		meta=(EditCondition="Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant || Timing == ETerEquipmentEffectTiming::EventStack"))
-	bool bMatchEquippedBurstNumber = false;
 };
 
 /** Directly authored set effect and normalized item/set execution data. */
@@ -100,10 +96,6 @@ struct TERGAME_API FTerEquipmentEffectDefinition
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event", meta=(Categories="Ter"))
 	FGameplayTagQuery EventTagConditions;
-
-	/** Normalized item-only option; intentionally not editable on set stages. */
-	UPROPERTY()
-	bool bMatchEquippedBurstNumber = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event", meta=(ClampMin="0", Units="s"))
 	float CooldownSeconds = 0.0f;

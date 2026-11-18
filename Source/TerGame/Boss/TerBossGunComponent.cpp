@@ -43,7 +43,7 @@ UBossGunComponent::UBossGunComponent()
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Impact(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Concrete/NS_Impact_Concrete_Low"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HeavyImpact(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Concrete/NS_Impact_Concrete_Med"));
 	HeavyImpactFX = HeavyImpact.Object;
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Laser(TEXT("/Game/Ter/VFX/Walker/RifleWalker/NS_RifleLaser"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Laser(TEXT("/Game/Ter/VFX/Enemy/RifleWalker/NS_RifleLaser"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Smoke(TEXT("/Game/GunFX/NiagaraSystem/OverHeatSmoke/Looping/NS_OverHeat_SmokeTrail_Thick_Loop"));
 	TrailFX = Trail.Object;
 	MuzzleFX = Muzzle.Object;
@@ -56,6 +56,7 @@ void UBossGunComponent::StartFiring(const FBossGunFireSettings& Settings, float 
 {
 	FireSource = Source;
 	const bool bWasShooting = bFiring && !FireSettings.bHoldFire;
+	const bool bWasStitching = bFiring && FireSettings.Aim == EBossGunAim::Stitch;
 	FireSettings = Settings;
 	FireDuration = FMath::Max(0.0f, Duration);
 	FireElapsed = 0.0f;
@@ -69,6 +70,10 @@ void UBossGunComponent::StartFiring(const FBossGunFireSettings& Settings, float 
 	if (Settings.Aim == EBossGunAim::Stitch)
 	{
 		const AActor* Target = GetAimTarget();
+		// 박음질 구간이 이어지는 동안은 예측 속도를 이어 쓴다(구간 경계에서 포탑이 튀지 않게).
+		if (!bWasStitching && Target) { SmoothedLeadVelocity = Target->GetVelocity(); }
+		// 새 박음질의 첫 조준은 바로 맞추고, 그 뒤로는 StitchTurnSpeed로만 돈다.
+		if (!bWasStitching) { bSnapStitchYaw = true; }
 		StitchBaseDistance = Target && GetOwner()
 			? static_cast<float>(FVector::Dist2D(Target->GetActorLocation(), GetOwner()->GetActorLocation())) : 1500.0f;
 	}
@@ -151,8 +156,16 @@ void UBossGunComponent::UpdateSweep(float DeltaTime)
 				? Mesh->GetBoneLocation(TurretBone) : Owner->GetActorLocation();
 			const FVector Offset = Target->GetActorLocation() - Pivot;
 			const float LeadTime = static_cast<float>(Offset.Size2D()) / FMath::Max(BulletSpeed, 1.0f);
-			const FVector Aim = Offset + Target->GetVelocity() * LeadTime;
-			SweepYaw = FMath::FindDeltaAngleDegrees(Owner->GetActorRotation().Yaw, Aim.Rotation().Yaw);
+			// 방향키를 톡톡 끊어 누르면 속도가 확확 바뀐다. 예측에 쓰는 속도를 부드럽게 따라가게 해 포탑이 튀지 않게 한다.
+			SmoothedLeadVelocity = StitchLeadSmoothing > 0.0f
+				? FMath::VInterpTo(SmoothedLeadVelocity, Target->GetVelocity(), DeltaTime, StitchLeadSmoothing)
+				: Target->GetVelocity();
+			const FVector Aim = Offset + SmoothedLeadVelocity * LeadTime;
+			const float DesiredYaw = FMath::FindDeltaAngleDegrees(Owner->GetActorRotation().Yaw, Aim.Rotation().Yaw);
+			const float MaxStep = StitchTurnSpeed * DeltaTime;
+			SweepYaw = bSnapStitchYaw || StitchTurnSpeed <= 0.0f
+				? DesiredYaw : SweepYaw + FMath::Clamp(FMath::FindDeltaAngleDegrees(SweepYaw, DesiredYaw), -MaxStep, MaxStep);
+			bSnapStitchYaw = false;
 		}
 		return;
 	}

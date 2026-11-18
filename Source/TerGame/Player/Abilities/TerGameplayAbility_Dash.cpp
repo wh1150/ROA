@@ -15,6 +15,8 @@
 #include "Player/Component/TerPlayerDebugComponent.h"
 #endif
 #include "Player/Data/TerCharacterMovementProfile.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerUIMessages.h"
@@ -216,10 +218,16 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Dash, false);
 	}
 	ActiveCombat.Reset();
+	AActor* EventOwner = ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr;
+	FGameplayEventData EndEvent;
+	EndEvent.Instigator = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 	if (bStarted)
 	{
 		BroadcastDashState(false);
+		// Only a dash that actually moved reports an end (D124/D125); failed activations stay silent.
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(EventOwner,
+			bWasCancelled ? TerPlayerEventTags::Dash_Ended_Cancelled.GetTag() : TerPlayerEventTags::Dash_Ended_Completed.GetTag(), EndEvent);
 	}
 }
 

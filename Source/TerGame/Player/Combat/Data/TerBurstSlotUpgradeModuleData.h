@@ -18,7 +18,7 @@ public:
 	/** Shared by item Equipped bundles and the module ability residency request. */
 	virtual void GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const {}
 
-	/** Granted while this module is equipped in a numbered BurstModule slot. */
+	/** Granted while this module is equipped in a BurstModule slot. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst Slot Upgrade Module")
 	TSubclassOf<UTerGameplayAbility_EquipmentScript> GrantedAbility;
 

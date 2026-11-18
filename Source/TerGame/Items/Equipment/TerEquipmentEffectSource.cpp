@@ -168,7 +168,6 @@ namespace TerEquipmentEffectSourcePrivate
 		Check(!bEvent && Entry.Target != ETerEquipmentEffectTarget::Self, TEXT("Target"), TEXT("지속 효과는 자신에게 적용해야 함"), UEnum::GetValueAsString(Entry.Target), TEXT("Self"));
 		Check(!bEvent && Entry.EventTag.IsValid(), TEXT("EventTag"), TEXT("지속 효과는 이벤트 태그를 사용할 수 없음"), Entry.EventTag.ToString(), TEXT("None"));
 		Check(!bEvent && !Entry.EventTagConditions.IsEmpty(), TEXT("EventTagConditions"), TEXT("지속 효과는 이벤트 조건을 사용할 수 없음"));
-		Check(!bEvent && Entry.bMatchEquippedBurstNumber, TEXT("bMatchEquippedBurstNumber"), TEXT("지속 효과는 장착 번호 조건을 사용할 수 없음"));
 		Check(!Registry, TEXT("EffectRegistry"), TEXT("효과 레지스트리가 지정되지 않음"));
 		if (!bHasMagnitudeData) return; // Missing row fields are unknown, not default-valued authoring errors.
 		Check(!Entry.EffectTag.IsValid(), TEXT("EffectTag"), TEXT("효과 태그가 지정되지 않음"));
@@ -219,7 +218,6 @@ FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	Result.Target = Entry.Target;
 	Result.EventTag = Entry.EventTag;
 	Result.EventTagConditions = Entry.EventTagConditions;
-	Result.bMatchEquippedBurstNumber = Entry.bMatchEquippedBurstNumber;
 	Result.EffectTag = Row.EffectTag;
 	Result.Magnitude = Row.Magnitude;
 	Result.Duration = Row.Duration;
@@ -345,11 +343,6 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 	FString Error;
 	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
-		if (SetTag.IsValid() && Entry.bMatchEquippedBurstNumber)
-		{
-			Context.AddError(FText::FromString(TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".bMatchEquippedBurstNumber"), TEXT("세트 단계에는 장착 번호 조건을 사용할 수 없음"))));
-			Result = EDataValidationResult::Invalid;
-		}
 		TArray<FString> Errors;
 		TArray<FString> Warnings;
 		TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Errors, Warnings, bHasMagnitudeData);
@@ -425,21 +418,25 @@ void FTerEquipmentEffectSource::GetInfoRows(TArray<FTerItemInfoRow>& OutRows) co
 		if (!EffectRegistry || !EffectRegistry->Effects.Contains(Entry.EffectTag)) continue;
 		FTerItemInfoRow& Info = OutRows.AddDefaulted_GetRef();
 		Info.KeyTag = Entry.EffectTag;
+		const FTerEquipmentEffectRegistration* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
+		UClass* EffectClass = Entry.ResolvedEffectClass.Get();
+		if (!EffectClass && Registration)
+		{
+			EffectClass = Registration->EffectClass.Get();
+		}
+		const UGameplayEffect* Effect = EffectClass ? EffectClass->GetDefaultObject<UGameplayEffect>() : nullptr;
+		Info.bIsAttributeEffect = Entry.Timing == ETerEquipmentEffectTiming::Persistent
+			&& Effect && !Effect->Modifiers.IsEmpty();
+		Info.Label = EffectRegistry->GetEffectDisplayName(Entry.EffectTag);
+		Info.Value = Registration ? Registration->FormatValue(Entry.Magnitude) : FText::AsNumber(Entry.Magnitude);
 		Info.bUseDescription = !Entry.Description.IsEmpty();
 		if (Info.bUseDescription)
 		{
 			Info.Description = TerEquipmentEffectSourcePrivate::FormatDescription(Entry.Description,
 				TerEquipmentEffectSourcePrivate::GetDescriptionArguments(Entry, *EffectRegistry));
-			const auto* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
 			if (!Info.Description.IsEmpty() && Registration && !Registration->DisplayName.IsEmpty()) Info.Description = FText::Format(
 				NSLOCTEXT("TerItemInfo", "NamedEffectDescription", "{0}: {1}"),
 				Registration->DisplayName, Info.Description);
-		}
-		else
-		{
-			Info.Label = EffectRegistry->GetEffectDisplayName(Entry.EffectTag);
-			const auto* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
-			Info.Value = Registration ? Registration->FormatValue(Entry.Magnitude) : FText::AsNumber(Entry.Magnitude);
 		}
 	}
 }

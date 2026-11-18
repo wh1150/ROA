@@ -2,6 +2,7 @@
 
 namespace TerItemTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule, "Ter.Item.Equipment.Equipped.BurstModule");
 	UE_DEFINE_GAMEPLAY_TAG(Category, "Ter.Item.Category");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Equipment, "Ter.Item.Category.Equipment");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Equipment_Katana, "Ter.Item.Category.Equipment.Katana");
@@ -69,10 +70,6 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Torso, "Ter.Item.Equipment.Equipped.CharacterModule.Torso");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Arm, "Ter.Item.Equipment.Equipped.CharacterModule.Arm");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Leg, "Ter.Item.Equipment.Equipped.CharacterModule.Leg");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_1, "Ter.Item.Equipment.Equipped.BurstModule.1");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_2, "Ter.Item.Equipment.Equipped.BurstModule.2");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_3, "Ter.Item.Equipment.Equipped.BurstModule.3");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_4, "Ter.Item.Equipment.Equipped.BurstModule.4");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack1, "Ter.Item.Equipment.Katana.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack2, "Ter.Item.Equipment.Katana.Attack2");

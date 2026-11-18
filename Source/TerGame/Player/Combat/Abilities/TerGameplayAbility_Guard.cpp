@@ -25,6 +25,8 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Sound/TerSoundSubsystem.h"
@@ -131,6 +133,8 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 		return;
 	}
 
+	// ActiveCombat is set once activation passed every early-out, i.e. the guard actually started.
+	const bool bGuardStarted = ActiveCombat.IsValid();
 	ClosePerfectGuardWindow();
 	EndGuardPushback();
 	StopLightGuardHitMontage();
@@ -178,7 +182,16 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 	bRecentPerfectGuard = false;
 	bPerfectGuardRideCancel = false;
 	HeavyKnockbackPhase = EHeavyKnockbackPhase::None;
+	AActor* EventOwner = ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr;
+	FGameplayEventData EndEvent;
+	EndEvent.Instigator = Avatar;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+	if (bGuardStarted)
+	{
+		// Release (and recovery without held input) ends normally; guard break, death or other actions cancel (D125).
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(EventOwner,
+			bWasCancelled ? TerPlayerEventTags::Guard_Ended_Cancelled.GetTag() : TerPlayerEventTags::Guard_Ended_Completed.GetTag(), EndEvent);
+	}
 }
 
 void UTerGameplayAbility_Guard::InputPressed(const FGameplayAbilitySpecHandle Handle,
@@ -377,7 +390,12 @@ void UTerGameplayAbility_Guard::OpenPerfectGuardWindow()
 	const float DurationBonus = AbilitySystem->HasAttributeSetForAttribute(
 		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute())
 		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute()) : 0.0f;
-	const double RemainingTime = FMath::Max(0.0f, ActiveGuardMotion->PerfectGuardDuration + DurationBonus)
+	const float DurationBonusPercent = AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusPercentAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusPercentAttribute()) : 0.0f;
+	// 비율 보너스는 기본 판정 시간에 적용하고, 기존 초 단위 보너스는 그대로 더한다.
+	const double RemainingTime = FMath::Max(0.0f,
+		ActiveGuardMotion->PerfectGuardDuration * (1.0f + DurationBonusPercent / 100.0f) + DurationBonus)
 		- (World->GetTimeSeconds() - AbilitySystem->GetLastGuardInputTime());
 	if (RemainingTime <= 0.0)
 	{
@@ -705,15 +723,15 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 	const ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 	{
-		FGameplayTag SoundTag = Reaction == ETerCombatReaction::PerfectGuard
+		const FGameplayTag SoundTag = Reaction == ETerCombatReaction::PerfectGuard
 			? TerSoundTags::Player_PerfectGuard : TerSoundTags::Player_GuardHit;
+		Sound->PlayAtLocation(SoundTag, Character->GetActorLocation(), Avatar);
 		if (Reaction == ETerCombatReaction::GuardHit && ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction()
 			&& ActiveGuardMotion && ActiveGuardMotion->HeavyGuardHitMontage
 			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
 		{
-			SoundTag = TerSoundTags::Player_GuardKnockback;
+			Sound->PlayAtLocation(TerSoundTags::Player_GuardKnockback, Character->GetActorLocation(), Avatar);
 		}
-		Sound->PlayAtLocation(SoundTag, Character->GetActorLocation(), Avatar);
 	}
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()

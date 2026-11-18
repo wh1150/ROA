@@ -1,63 +1,15 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
-#include "Animation/WidgetAnimation.h"
 #include "Camera/TerCameraTags.h"
-#include "Channels/MovieSceneChannelProxy.h"
-#include "Channels/MovieSceneFloatChannel.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "MovieScene.h"
-#include "MovieSceneSection.h"
-#include "MovieSceneTrack.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerInventorySocketWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/FrontEnd/TerElectronicGaugeWidget.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
 // --- 위젯 수명과 화면 갱신 -----------------------------
-
-float UTerInventoryPlayerWidget::GetInventorySelectionBlinkOpacity() const
-{
-    const UWidgetAnimation* Animation = bInventorySelectionBarDisappearing ? WGA_SelectionBar_Disappear.Get()
-        : (bInventorySelectionBarAppearing ? WGA_SelectionBar_Appear.Get() : nullptr);
-    const UMovieScene* Scene = Animation ? Animation->GetMovieScene() : nullptr;
-    if (!Scene || !SocketSelectionIndicator)
-    {
-        return 1.0f;
-    }
-
-    static const FName OpacityTrack(TEXT("RenderOpacity"));
-    const FFrameTime Time = Scene->GetTickResolution().AsFrameTime(
-        Animation->GetStartTime() + InventorySelectionBarBlinkElapsed);
-    for (const FWidgetAnimationBinding& Binding : Animation->GetBindings())
-    {
-        if (Binding.WidgetName != SocketSelectionIndicator->GetFName())
-        {
-            continue;
-        }
-        if (const FMovieSceneBinding* SceneBinding = Scene->FindBinding(Binding.AnimationGuid))
-        {
-            for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
-            {
-                if (!Track || Track->GetTrackName() != OpacityTrack)
-                {
-                    continue;
-                }
-                for (const UMovieSceneSection* Section : Track->GetAllSections())
-                {
-                    const FMovieSceneFloatChannel* Channel = Section
-                        ? Section->GetChannelProxy().GetChannel<FMovieSceneFloatChannel>(0) : nullptr;
-                    float Opacity = 1.0f;
-                    if (Channel && Channel->Evaluate(Time, Opacity))
-                    {
-                        return FMath::Clamp(Opacity, 0.0f, 1.0f);
-                    }
-                }
-            }
-        }
-    }
-    return 1.0f;
-}
 
 UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -70,6 +22,11 @@ UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& O
 void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    GatherModuleWidgets();
+    if (WBP_ElectronicGauge)
+    {
+        WBP_ElectronicGauge->SetEquipmentViewModel(EquipmentViewModel);
+    }
     if (EquippedModuleInfo)
     {
         EquippedModuleInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
@@ -153,9 +110,20 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
 {
     Super::NativeTick(Geometry, DeltaTime);
     UpdateModuleDock(DeltaTime);
-    if (ModuleDockStage == EModuleDockStage::Focused)
+    if (!Geometry.GetLocalSize().Equals(ModulePlacementSize))
     {
-        // --- 목록이 열린 뒤 레이아웃이 재배치돼도 도킹 앵커를 따라간다.
+        ModulePlacementSize = Geometry.GetLocalSize();
+        bModulePlacementPending = true;
+    }
+    if (bModulePlacementPending)
+    {
+        // --- Overview 대상의 지오메트리가 준비된 뒤 또는 화면 크기 변경 후 모든 Preview 위치를 다시 맞춘다.
+        bModulePlacementPending = false;
+        UpdateModuleLinkFrames(false);
+    }
+    else if (ModuleDockStage == EModuleDockStage::Focused)
+    {
+        // --- 목록이 열린 뒤 레이아웃이 재배치돼도 Overview 대상을 따라간다.
         UpdateModuleLinkFrames(true);
     }
     UpdateModuleHover(DeltaTime);

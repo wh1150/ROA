@@ -1260,6 +1260,8 @@ bool FTerDialogueCompiler::ParseSource(
 			if (NodeObject->TryGetStringField(TEXT("actionTag"), ActionTag))
 			{
 				if (!TerDialogueCompilerPrivate::ParseGameplayTag(ActionTag, Node.ActionTag, OutError)) { return false; }
+				// Optional label for tag Actions; the editor round-trips it through the source JSON.
+				NodeObject->TryGetStringField(TEXT("actionId"), ActionId);
 				FString WaitPolicy;
 				if (NodeObject->TryGetStringField(TEXT("waitPolicy"), WaitPolicy))
 				{

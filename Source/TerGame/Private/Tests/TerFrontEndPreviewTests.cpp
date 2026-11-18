@@ -122,7 +122,7 @@ bool FTerFrontEndRenderPreviews::RunTest(const FString&)
 		}
 
 		// Main menu has no backdrop of its own (a world scene will show behind it); a light grey stands in for it.
-		if (UClass* MenuClass = LoadClass<UTerMainMenuWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/WBP_MainMenu.WBP_MainMenu_C")))
+		if (UClass* MenuClass = LoadClass<UTerMainMenuWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_MainMenu.WBP_MainMenu_C")))
 		{
 			auto Menu = TStrongObjectPtr<UTerMainMenuWidget>(CreateWidget<UTerMainMenuWidget>(Instance.Get(), MenuClass));
 			const TSharedRef<SWidget> MenuSlate = SNew(SBorder)
@@ -205,17 +205,17 @@ bool FTerFrontEndRenderPreviews::RunTest(const FString&)
 				.Padding(0.f)
 				[Content];
 		};
-		if (UClass* PauseClass = LoadClass<UTerPauseMenuWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/WBP_PauseMenu.WBP_PauseMenu_C")))
+		if (UClass* PauseClass = LoadClass<UTerPauseMenuWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_PauseMenu.WBP_PauseMenu_C")))
 		{
 			auto Pause = TStrongObjectPtr<UTerPauseMenuWidget>(CreateWidget<UTerPauseMenuWidget>(Instance.Get(), PauseClass));
 			TestTrue(TEXT("Pause menu preview written"), SaveWidgetPreview(OverGame(Pause->TakeWidget()), FVector2D(1920.0, 1080.0), Folder / TEXT("PauseMenu.png")));
 		}
-		if (UClass* SystemClass = LoadClass<UTerSystemMenuWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/WBP_SystemMenu.WBP_SystemMenu_C")))
+		if (UClass* SystemClass = LoadClass<UTerSystemMenuWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_SystemMenu.WBP_SystemMenu_C")))
 		{
 			auto System = TStrongObjectPtr<UTerSystemMenuWidget>(CreateWidget<UTerSystemMenuWidget>(Instance.Get(), SystemClass));
 			TestTrue(TEXT("System menu preview written"), SaveWidgetPreview(OverGame(System->TakeWidget()), FVector2D(1920.0, 1080.0), Folder / TEXT("SystemMenu.png")));
 		}
-		if (UClass* SlotsClass = LoadClass<UTerSaveSlotPopupWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/WBP_SaveSlotPopup.WBP_SaveSlotPopup_C")))
+		if (UClass* SlotsClass = LoadClass<UTerSaveSlotPopupWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_SaveSlotPopup.WBP_SaveSlotPopup_C")))
 		{
 			// NativeConstruct lists the save-mode slots; SetupSlots would also focus one, which needs a player.
 			auto Slots = TStrongObjectPtr<UTerSaveSlotPopupWidget>(CreateWidget<UTerSaveSlotPopupWidget>(Instance.Get(), SlotsClass));
@@ -224,7 +224,7 @@ bool FTerFrontEndRenderPreviews::RunTest(const FString&)
 		}
 
 		// Shared confirmation dialog.
-		if (UClass* DialogClass = LoadClass<UTerConfirmDialogWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/WBP_ConfirmDialog.WBP_ConfirmDialog_C")))
+		if (UClass* DialogClass = LoadClass<UTerConfirmDialogWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_ConfirmDialog.WBP_ConfirmDialog_C")))
 		{
 			auto Dialog = TStrongObjectPtr<UTerConfirmDialogWidget>(CreateWidget<UTerConfirmDialogWidget>(Instance.Get(), DialogClass));
 			FTerUIDialogDescriptor Descriptor;
@@ -237,7 +237,7 @@ bool FTerFrontEndRenderPreviews::RunTest(const FString&)
 		}
 
 		// Options screen on the keyboard key list with the rebind prompt open.
-		if (UClass* SettingsClass = LoadClass<UTerSettingsWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/WBP_Options.WBP_Options_C")))
+		if (UClass* SettingsClass = LoadClass<UTerSettingsWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_Options.WBP_Options_C")))
 		{
 			auto Panel = TStrongObjectPtr<UTerSettingsWidget>(CreateWidget<UTerSettingsWidget>(Instance.Get(), SettingsClass));
 			const TSharedRef<SWidget> PanelSlate = Panel->TakeWidget(); Panel->ActivateWidget();

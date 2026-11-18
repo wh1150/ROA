@@ -266,6 +266,15 @@ bool ATerMeleeWalkerCharacter::StartDraw()
 	return true;
 }
 
+bool ATerMeleeWalkerCharacter::IsDrawMontageRunning() const
+{
+	if (!IsValid(MontageData) || !IsValid(MontageData->DrawMontage)) return false;
+
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	// 발도 종료 직전의 블렌드 아웃도 피격 자세 선택에 포함한다.
+	return IsValid(AnimInstance) && AnimInstance->GetInstanceForMontage(MontageData->DrawMontage.Get()) != nullptr;
+}
+
 bool ATerMeleeWalkerCharacter::IsWeaponSheathed() const
 {
 	return !bDrawn && IsValid(MontageData) && IsValid(MontageData->DrawMontage);

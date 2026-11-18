@@ -4,6 +4,8 @@
 #include "World/Event/TerEventCinematicReceiverComponent.h"
 #include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventReceiverComponent.h"
+#include "World/Event/TerEventUIReceiverComponent.h"
+#include "World/Event/TerEventObjectiveReceiverComponent.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 
 ATerEventHostActor::ATerEventHostActor()
@@ -16,6 +18,8 @@ ATerEventHostActor::ATerEventHostActor()
 	EventReceiver = CreateDefaultSubobject<UTerEventReceiverComponent>(TEXT("EventReceiver"));
 	CinematicReceiver = CreateDefaultSubobject<UTerEventCinematicReceiverComponent>(TEXT("CinematicReceiver"));
 	TransitionReceiver = CreateDefaultSubobject<UTerEventTransitionReceiverComponent>(TEXT("TransitionReceiver"));
+	UIReceiver = CreateDefaultSubobject<UTerEventUIReceiverComponent>(TEXT("UIReceiver"));
+	ObjectiveReceiver = CreateDefaultSubobject<UTerEventObjectiveReceiverComponent>(TEXT("ObjectiveReceiver"));
 }
 
 UTerEventHostComponent* ATerEventHostActor::GetEventHost() const

@@ -125,6 +125,10 @@ TerPlayerController의 시네마틱 재생 입력 활성화 시, 같은 플레�
 2. HUD 레이어의 입력을 차단하지 않는 테스트 자막 위젯을 만든다. 이벤트 시작 전에 `Ter.Dialogue.Message.Subtitle.Show` / `.Clear`를 `FTerDialogueSubtitleMessage`로 구독한다. World/Player를 필터링하고 최신 Show를 표시하며, Clear는 표시 중인 SessionId·PresentationId가 모두 같을 때만 적용한다. 파괴 시 구독을 해제한다. 위젯 구현은 C++ 작업에 포함하지 않는다.
 3. 위 두 그래프 예제와 대사 → PlayCinematic(Wait) 예제를 저작한다. 음성 교체, 사망·실패·리셋, 마지막 Line → End, 병렬 Action 실행 중 자막 만료를 PIE에서 확인한다. 여러 세션 음성은 별도 중재하지 않는다.
 
+## 팝업·목표 추적·장착 (R6)
+
+`ShowPopup`은 범용 UI Receiver, `TrackObjective`는 Objective Receiver, `EquipItem`은 기존 Event Receiver가 처리한다. 메시지/동기 ACK·닫힘 계약, 진행도 ViewModel, 다섯 신호 설정, 일시정지 공존과 PlayerState 자동 장착 옵션은 [R6 저작 안내](R6_PopupObjectiveEquipment.ko.md)를 따른다. 위젯 제작과 Dialogue 그래프 컴파일·저장은 사용자/UI 담당 작업이다.
+
 ## 검증과 확장 경계 (공통)
 
 호스트 데이터 검증은 Script payload에서 공통 `FTerEventRole` 값을 찾아 연결 누락을 Warning, 미사용 연결을 Info로 보고한다. 연결의 null/다른 월드 액터도 경고한다. 검증 자체는 동기 로드하지 않는다. Script/SubDialogue가 미로드 상태면 불완전 검증 경고를 남기므로 **Add Missing Script Roles** 완료 후 다시 검증한다. Script를 바꾼 뒤에도 버튼을 다시 사용한다. 역할 자동 채움은 대상 액터까지 선택하지 않는다.

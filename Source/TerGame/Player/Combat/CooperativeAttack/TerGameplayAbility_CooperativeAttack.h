@@ -30,6 +30,5 @@ private:
 	TObjectPtr<UTerCooperativeAttackPattern> MotionPattern;
 
 	TWeakObjectPtr<ATerCooperativeAttackActor> RequestedActor;
-	int32 BurstNumber = 0;
 	bool bBurstActive = false;
 };

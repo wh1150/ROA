@@ -1209,6 +1209,11 @@ void ATerStrafeDrone::PlayShotFX(const FVector& Start, const FVector& End)
 
 bool ATerStrafeDrone::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
+	if (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+
 	if (!IsAlive()) return false;
 
 	// 퍼펙트 가드 반격은 원거리 공격 패링이므로 드론에 영향이 없어야 한다. HitId로 반격만 골라 무시한다.

@@ -25,6 +25,7 @@ public:
 	virtual bool StartAttack() override;
 	
 	bool StartDraw();
+	bool IsDrawMontageRunning() const;
 	bool IsWeaponSheathed() const;
 	bool StartSheathe();
 	virtual bool CanDodge() const override;
