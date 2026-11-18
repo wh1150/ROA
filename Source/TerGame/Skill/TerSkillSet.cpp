@@ -42,6 +42,15 @@ EDataValidationResult UTerSkillSet::IsDataValid(FDataValidationContext& Context)
 			Result = EDataValidationResult::Invalid;
 		}
 	}
+	for (const FGameplayTag& DefaultTag : DefaultSkills)
+	{
+		if (!SeenTags.Contains(DefaultTag))
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("%s: default skill '%s' has no definition in Skills."),
+				*GetPathName(), *DefaultTag.ToString())));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
 	return Result == EDataValidationResult::Invalid ? Result : EDataValidationResult::Valid;
 }
 #endif

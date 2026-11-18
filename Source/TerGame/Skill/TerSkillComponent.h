@@ -83,7 +83,7 @@ private:
 	UTerSaveGameSubsystem* GetSaveSubsystem() const;
 	bool CanChangeSkills(FString& OutError) const;
 	bool BuildSkillSpec(FGameplayTag SkillTag, FGameplayEffectSpecHandle& OutSpec, FString& OutError) const;
-	/** Skills whose definition has bLearnedByDefault. */
+	/** The skill set's Default Skills (granted for free). */
 	void GetDefaultSkills(FGameplayTagContainer& OutTags) const;
 	/** Applies missing default skills for free. Used at game start and after a reset. */
 	void GrantDefaultSkills();

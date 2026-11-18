@@ -139,7 +139,7 @@ bool FTerSkillSaveLoadTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Missing section removes Burst unlock"), ASC->HasMatchingGameplayTag(TerSkillTags::Burst_Unlock1));
 	TestEqual(TEXT("Dash bonus removed"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute()), BaseDash);
 	TestEqual(TEXT("Unrelated shield effect preserved"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()), BaseShield + 7.0f);
-	DashDefinition->bLearnedByDefault = true;
+	SkillSet->DefaultSkills.AddTag(TerSkillTags::Dash_ChargeUp1);
 	if (!TestTrue(TEXT("Missing section with a default skill prepares"), Skills->PrepareSaveData(TEXT(""), true, Error)) ||
 		!TestTrue(TEXT("Validate default skill"), Skills->ValidatePreparedSaveData(Error))) return false;
 	Skills->ApplyPreparedSaveData();

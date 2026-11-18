@@ -28,10 +28,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill", meta=(ClampMin="0"))
 	int32 Price = 0;
 
-	/** Granted for free at game start, and kept after loading a save or resetting skills. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill")
-	bool bLearnedByDefault = false;
-
 	/** 시트의 Icon 경로를 저장하며, UI에서 표시할 때 비동기로 불러온다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill")
 	TSoftObjectPtr<UTexture2D> Icon;

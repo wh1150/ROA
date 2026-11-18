@@ -38,6 +38,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Skill", meta=(Categories="Ter.Skill"))
     TArray<FGameplayTag> ChildSkillTags;
 
+    // --- 켜면 처음부터 배운 스킬이다. 게임 시작 시 무료로 지급되며, 트리의 Default Skill Set(스킬 세트 DA)의 Default Skills에 자동 등록된다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Skill")
+    bool bLearnedByDefault = false;
+
     // --- 켜면 아직 배우지 않은 노드에 가격(비용 숫자)을 항상 표시한다. 끄면 선택했을 때만 표시한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Price")
     bool bAlwaysShowPrice = true;
