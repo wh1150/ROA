@@ -19,6 +19,7 @@
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 #include "Widgets/Input/SButton.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Rest/TerRestCatalog.h"
@@ -53,11 +54,35 @@ namespace TerRestCatalogDetailsPrivate
 		TArray<FAssetData> Assets;
 		const FString MapPackage = MapPath.GetLongPackageName();
 		const UPackage* LoadedMapPackage = FindPackage(nullptr, *MapPackage);
-		if (LoadedMapPackage && LoadedMapPackage->IsDirty())
+		const TArray<FString> ExternalPaths = ULevel::GetExternalActorsPaths(MapPackage);
+		bool bSourceDirty = LoadedMapPackage && LoadedMapPackage->IsDirty();
+		if (!bSourceDirty)
+		{
+			for (TObjectIterator<UPackage> It; It; ++It)
+			{
+				if (!It->IsDirty())
+				{
+					continue;
+				}
+				const FString PackageName = It->GetName();
+				for (const FString& Path : ExternalPaths)
+				{
+					if (PackageName.StartsWith(Path + TEXT("/")))
+					{
+						bSourceDirty = true;
+						break;
+					}
+				}
+				if (bSourceDirty)
+				{
+					break;
+				}
+			}
+		}
+		if (bSourceDirty)
 		{
 			Report(Log, FString::Printf(TEXT("%s: source map has unsaved changes; save and regenerate. Using saved disk descriptors for this scan."), *MapPackage));
 		}
-		const TArray<FString> ExternalPaths = ULevel::GetExternalActorsPaths(MapPackage);
 		Registry.ScanPathsSynchronous(ExternalPaths, true);
 		for (const FString& Path : ExternalPaths)
 		{
