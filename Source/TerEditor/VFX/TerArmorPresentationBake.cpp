@@ -5,6 +5,7 @@
 #include "Animation/AnimNotifies/AnimNotify_PlaySound.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Character/TerMuleCarrier.h"
 #include "Components/StaticMeshComponent.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -184,7 +185,11 @@ struct FWork
 		return true;
 	}
 
-	TArray<FTerArmorDebrisPiece> BakePieces(USkeletalMesh* Source, bool bSplitFrontBack);
+	/** ExcludedRoots/ExcludedMaterials drop those subtrees and material slots; any exclusion bypasses the whole-mesh cache.
+	 * OutTriangles, when set, receives the number of triangles assigned to the returned pieces. */
+	TArray<FTerArmorDebrisPiece> BakePieces(USkeletalMesh* Source, bool bSplitFrontBack,
+		FName RootBone = NAME_None, const FString& Destination = FString(), bool bPreview = false, int32 RequiredMaterial = INDEX_NONE,
+		const TArray<FName>& ExcludedRoots = TArray<FName>(), const TArray<int32>& ExcludedMaterials = TArray<int32>(), int32* OutTriangles = nullptr);
 	bool SaveChanged();
 	USkeletalMesh* MergeRetained(const FString& Variant);
 	bool ConfigureNiagara();
@@ -193,9 +198,22 @@ struct FWork
 	bool Execute();
 };
 
-TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source, const bool bSplitFrontBack)
+TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source, const bool bSplitFrontBack,
+	const FName RootBone, const FString& Destination, const bool bPreview, const int32 RequiredMaterial,
+	const TArray<FName>& ExcludedRoots, const TArray<int32>& ExcludedMaterials, int32* OutTriangles)
 {
-	if (const auto* Existing = BakedPieces.Find(Source)) return *Existing;
+	const bool bWholeMesh = RootBone.IsNone() && RequiredMaterial == INDEX_NONE && ExcludedRoots.IsEmpty() && ExcludedMaterials.IsEmpty();
+	if (bWholeMesh)
+		if (const auto* Existing = BakedPieces.Find(Source)) return *Existing;
+	TArray<int32> ExcludedRootIndices;
+	for (const FName Excluded : ExcludedRoots)
+	{
+		const int32 Index = Source->GetRefSkeleton().FindBoneIndex(Excluded);
+		if (Index == INDEX_NONE) { Fail(TEXT("Missing excluded fragment root bone.")); return {}; }
+		ExcludedRootIndices.Add(Index);
+	}
+	const int32 RootIndex = Source->GetRefSkeleton().FindBoneIndex(RootBone);
+	if (!RootBone.IsNone() && RootIndex == INDEX_NONE) { Fail(TEXT("Missing fragment root bone.")); return {}; }
 	TArray<FTerArmorDebrisPiece> Result;
 	const auto& LOD = Source->GetResourceForRendering()->LODRenderData[0];
 	const auto& Vertices = LOD.StaticVertexBuffers.PositionVertexBuffer;
@@ -207,6 +225,9 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source, const bool
 	TArray<FTriangle> Triangles;
 	TMap<int32, TArray<int32>> Groups;
 	for (const auto& Section : LOD.RenderSections)
+	{
+		if (RequiredMaterial != INDEX_NONE && Section.MaterialIndex != RequiredMaterial) continue;
+		if (ExcludedMaterials.Contains(Section.MaterialIndex)) continue;
 		for (uint32 Triangle = 0; Triangle < Section.NumTriangles; ++Triangle)
 		{
 			const uint32 Start = Section.BaseIndex + Triangle*3;
@@ -221,8 +242,24 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source, const bool
 			int32 Bone = INDEX_NONE; uint32 Best = 0;
 			for (const auto& Pair : Totals) if (Pair.Value > Best || (Pair.Value == Best && Pair.Key < Bone)) { Best=Pair.Value; Bone=Pair.Key; }
 			if (Bone == INDEX_NONE) { Fail(TEXT("Exterior contains an unweighted triangle.")); return {}; }
+			if (RootIndex != INDEX_NONE)
+			{
+				int32 Ancestor = Bone;
+				while (Ancestor != INDEX_NONE && Ancestor != RootIndex)
+					Ancestor = Source->GetRefSkeleton().GetParentIndex(Ancestor);
+				if (Ancestor != RootIndex) continue;
+			}
+			if (!ExcludedRootIndices.IsEmpty())
+			{
+				int32 Ancestor = Bone;
+				while (Ancestor != INDEX_NONE && !ExcludedRootIndices.Contains(Ancestor))
+					Ancestor = Source->GetRefSkeleton().GetParentIndex(Ancestor);
+				if (Ancestor != INDEX_NONE) continue;
+			}
 			Groups.FindOrAdd(Bone).Add(Triangles.Add({ V, Section.MaterialIndex }));
 		}
+	}
+	if (OutTriangles) *OutTriangles = Triangles.Num();
 	TArray<FTransform> RefPose = Source->GetRefSkeleton().GetRefBonePose();
 	for (int32 Bone=0; Bone<RefPose.Num(); ++Bone)
 		if (const int32 Parent=Source->GetRefSkeleton().GetParentIndex(Bone); Parent != INDEX_NONE) RefPose[Bone] *= RefPose[Parent];
@@ -252,6 +289,12 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source, const bool
 	for (const FCluster& Cluster : Clusters)
 	{
 		const int32 Bone = Cluster.Bone;
+		if (bPreview)
+		{
+			Result.AddDefaulted_GetRef().Bone = Source->GetRefSkeleton().GetBoneName(Bone);
+			continue;
+		}
+
 		FBox Bounds(ForceInit);
 		for (int32 Index : Cluster.Triangles) for (int32 C=0; C<3; ++C)
 			Bounds += RefPose[Bone].InverseTransformPosition(FVector(Vertices.VertexPosition(Triangles[Index].Vertices[C])));
@@ -288,7 +331,7 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source, const bool
 			Description.CreatePolygon(MaterialGroups[Triangles[Index].Material], Corners);
 		}
 		const FString Name=TEXT("SM_")+Source->GetName()+TEXT("_")+Source->GetRefSkeleton().GetBoneName(Bone).ToString()+Cluster.Suffix;
-		UPackage* Package=CreatePackage(*(MeshRoot+TEXT("Optimized/Debris/")+Name));
+		UPackage* Package=CreatePackage(*((Destination.IsEmpty() ? MeshRoot+TEXT("Optimized/Debris/") : Destination)+Name));
 		UStaticMesh* Fragment=LoadObject<UStaticMesh>(nullptr,*(Package->GetName()+TEXT(".")+Name),nullptr,LOAD_NoWarn);
 		if (Fragment && Package->IsDirty()) { Fail(TEXT("Save generated fragments before rebaking.")); return {}; }
 		if (!Fragment) { Fragment=NewObject<UStaticMesh>(Package,*Name,RF_Public|RF_Standalone|RF_Transactional); FAssetRegistryModule::AssetCreated(Fragment); }
@@ -312,7 +355,7 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source, const bool
 		if (*Cluster.Suffix)   // split plates fly off on their own side of the body
 			Piece.LaunchDirection=RefPose[Bone].InverseTransformVectorNoScale(FVector(0, FCString::Strcmp(Cluster.Suffix, TEXT("_Front"))==0 ? 1 : -1, 0));
 	}
-	BakedPieces.Add(Source,Result);
+	if (bWholeMesh && !bPreview) BakedPieces.Add(Source,Result);
 	return Result;
 }
 
@@ -719,6 +762,151 @@ bool FWork::SaveChanged()
 	}
 	return true;
 }
+}
+
+FString UTerArmorVFXEditorLibrary::BakeMuleLegDebris(UBlueprint* Blueprint, const bool bDryRun)
+{
+	if (!GEditor || GEditor->PlayWorld) return TEXT("PRECHECK FAILED: Stop PIE before baking MULE debris.");
+	if (!Blueprint || Blueprint->GetPathName() != TEXT("/Game/Ter/Enemy/MULE/Blueprint/BP_MuleCarrier.BP_MuleCarrier")
+		|| !Blueprint->GeneratedClass || Blueprint->GetOutermost()->IsDirty())
+		return TEXT("PRECHECK FAILED: A saved BP_MuleCarrier is required.");
+	ATerMuleCarrier* Carrier = Cast<ATerMuleCarrier>(Blueprint->GeneratedClass->GetDefaultObject());
+	USkeletalMesh* Source = Carrier && Carrier->GetMesh() ? Carrier->GetMesh()->GetSkeletalMeshAsset() : nullptr;
+	const auto* RenderData = Source ? Source->GetResourceForRendering() : nullptr;
+	if (!RenderData || RenderData->LODRenderData.IsEmpty()
+		|| !RenderData->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer.GetVertexData()
+		|| !RenderData->LODRenderData[0].StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentData())
+		return TEXT("PRECHECK FAILED: MULE editor source geometry is unavailable.");
+	TerArmorBake::FWork Work;
+	Work.BackupDir = FPaths::ProjectSavedDir() / TEXT("CodexBackups") / (TEXT("MuleLegDebris_") + FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+	TArray<FTerMuleLegDebris> Parts;
+	FString Report;
+	for (const TCHAR* Leg : {TEXT("FL"), TEXT("FR"), TEXT("BL"), TEXT("BR")})
+	{
+		FTerMuleLegDebris& Part = Parts.AddDefaulted_GetRef();
+		Part.EntryId = FName(*FString::Printf(TEXT("Leg_%s"), Leg));
+		const FName Root(*FString::Printf(TEXT("Leg_%s_Lower05"), Leg));
+		Part.Pieces = Work.BakePieces(Source, false, Root, TEXT("/Game/Ter/Enemy/MULE/Debris/"), bDryRun);
+		if (!Work.Error.IsEmpty() || Part.Pieces.IsEmpty())
+			return TEXT("BAKE INCOMPLETE: ") + Work.Error + TEXT(" Missing pieces for ") + Part.EntryId.ToString();
+		Report += FString::Printf(TEXT("%s: %d fragments\n"), *Part.EntryId.ToString(), Part.Pieces.Num());
+	}
+	if (bDryRun) return TEXT("DRY RUN: Only MULE Lower05 subtrees; source mesh and walkers unchanged.\n") + Report;
+	Work.Touch(Blueprint);
+	Carrier->Modify();
+	Carrier->LegDebris = MoveTemp(Parts);
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	if (!Work.Error.IsEmpty() || !Work.SaveChanged()) return TEXT("BAKE INCOMPLETE: ") + Work.Error + TEXT(" Backup: ") + Work.BackupDir;
+	return TEXT("BAKE COMPLETE\n") + Report + TEXT("Backup: ") + Work.BackupDir;
+}
+
+FString UTerArmorVFXEditorLibrary::BakeMuleReviewedParts(UBlueprint* Blueprint, const bool bDryRun)
+{
+	if (!GEditor || GEditor->PlayWorld || !Blueprint || Blueprint->GetOutermost()->IsDirty()
+		|| Blueprint->GetPathName() != TEXT("/Game/Ter/Enemy/MULE/Blueprint/BP_MuleCarrier.BP_MuleCarrier"))
+		return TEXT("PRECHECK FAILED: A saved carrier Blueprint and stopped PIE are required.");
+	ATerMuleCarrier* Carrier = Blueprint->GeneratedClass ? Cast<ATerMuleCarrier>(Blueprint->GeneratedClass->GetDefaultObject()) : nullptr;
+	USkeletalMesh* Source = Carrier ? Carrier->GetMesh()->GetSkeletalMeshAsset() : nullptr;
+	if (!Source || Source->GetPathName() != TEXT("/Game/Ter/Enemy/MULE/Mesh/SK_MULE_Reviewed.SK_MULE_Reviewed")
+		|| Source->GetOutermost()->IsDirty() || !Source->GetResourceForRendering())
+		return TEXT("PRECHECK FAILED: The saved review-partitioned carrier mesh is required.");
+	TerArmorBake::FWork Work;
+	Work.BackupDir = FPaths::ProjectSavedDir() / TEXT("CodexBackups") / (TEXT("MuleReviewedParts_") + FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+	TArray<FTerMuleLegDebris> Parts;
+	FString Report;
+	for (const TCHAR* Leg : {TEXT("FL"), TEXT("FR"), TEXT("BL"), TEXT("BR")})
+	{
+		FTerMuleLegDebris& Part = Parts.AddDefaulted_GetRef();
+		Part.EntryId = FName(*FString::Printf(TEXT("Leg_%s"), Leg));
+		const FName Slot(*FString::Printf(TEXT("MuleDetach_%s"), Leg));
+		Part.HiddenMaterialSlot = Source->GetMaterials().IndexOfByPredicate([Slot](const FSkeletalMaterial& Material)
+			{ return Material.MaterialSlotName == Slot; });
+		if (Part.HiddenMaterialSlot != INDEX_NONE)
+		{
+			Part.Pieces = Work.BakePieces(Source, false, NAME_None, TEXT("/Game/Ter/Enemy/MULE/Debris/Reviewed/"), bDryRun, Part.HiddenMaterialSlot);
+			if (!Work.Error.IsEmpty() || Part.Pieces.IsEmpty()) return TEXT("BAKE INCOMPLETE: ") + Work.Error;
+		}
+		Report += FString::Printf(TEXT("%s: slot %d, %d fragments\n"), *Part.EntryId.ToString(), Part.HiddenMaterialSlot, Part.Pieces.Num());
+	}
+	if (Parts[0].Pieces.IsEmpty() || Parts[1].Pieces.IsEmpty()) return TEXT("PRECHECK FAILED: Both front selections are required.");
+	if (bDryRun) return TEXT("DRY RUN: Only explicitly deleted review polygons become fragments.\n") + Report;
+	UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
+	bool bHasPlacedCarrier = false;
+	if (EditorWorld)
+		for (TActorIterator<ATerMuleCarrier> It(EditorWorld); It; ++It)
+			bHasPlacedCarrier |= It->GetClass() == Blueprint->GeneratedClass;
+	if (bHasPlacedCarrier) Work.Touch(EditorWorld);
+	Work.Touch(Blueprint);
+	if (!Work.Error.IsEmpty()) return TEXT("PRECHECK FAILED: ") + Work.Error;
+	Carrier->Modify();
+	Carrier->LegDebris = MoveTemp(Parts);
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	if (bHasPlacedCarrier)
+		for (TActorIterator<ATerMuleCarrier> It(EditorWorld); It; ++It)
+			if (It->GetClass() == Blueprint->GeneratedClass)
+			{
+				It->Modify();
+				It->LegDebris = CastChecked<ATerMuleCarrier>(Blueprint->GeneratedClass->GetDefaultObject())->LegDebris;
+				It->GetMesh()->Modify();
+				It->GetMesh()->SetSkeletalMeshAsset(Source);
+			}
+	if (!Work.Error.IsEmpty() || !Work.SaveChanged()) return TEXT("BAKE INCOMPLETE: ") + Work.Error;
+	return TEXT("BAKE COMPLETE\n") + Report + TEXT("Backup: ") + Work.BackupDir;
+}
+
+FString UTerArmorVFXEditorLibrary::BakeMuleExecutionDebris(UBlueprint* Blueprint, const bool bDryRun)
+{
+	if (!GEditor || GEditor->PlayWorld || !Blueprint || Blueprint->GetOutermost()->IsDirty()
+		|| Blueprint->GetPathName() != TEXT("/Game/Ter/Enemy/MULE/Blueprint/BP_MuleCarrier.BP_MuleCarrier"))
+		return TEXT("PRECHECK FAILED: A saved carrier Blueprint and stopped PIE are required.");
+	ATerMuleCarrier* Carrier = Blueprint->GeneratedClass ? Cast<ATerMuleCarrier>(Blueprint->GeneratedClass->GetDefaultObject()) : nullptr;
+	USkeletalMesh* Source = Carrier ? Carrier->GetMesh()->GetSkeletalMeshAsset() : nullptr;
+	const auto* RenderData = Source ? Source->GetResourceForRendering() : nullptr;
+	if (!RenderData || RenderData->LODRenderData.IsEmpty()
+		|| !RenderData->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer.GetVertexData()
+		|| !RenderData->LODRenderData[0].StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentData())
+		return TEXT("PRECHECK FAILED: MULE editor source geometry is unavailable.");
+	// Front-leg polygons already flew off with the armor break; they must not reappear on the finale chunks.
+	TArray<int32> DetachedSlots;
+	for (int32 Slot = 0; Slot < Source->GetMaterials().Num(); ++Slot)
+		if (Source->GetMaterials()[Slot].MaterialSlotName.ToString().StartsWith(TEXT("MuleDetach_"))) DetachedSlots.Add(Slot);
+	int32 ExpectedTriangles = 0;
+	for (const auto& Section : RenderData->LODRenderData[0].RenderSections)
+		if (!DetachedSlots.Contains(Section.MaterialIndex)) ExpectedTriangles += Section.NumTriangles;
+	TerArmorBake::FWork Work;
+	Work.BackupDir = FPaths::ProjectSavedDir() / TEXT("CodexBackups") / (TEXT("MuleExecutionDebris_") + FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+	TArray<FTerMuleLegDebris> Parts;
+	FString Report;
+	// The finale splits the carrier at the hips and the neck: head, four whole legs, and the remaining body.
+	const TPair<const TCHAR*, const TCHAR*> Roots[] = {{TEXT("Head"), TEXT("Head")},
+		{TEXT("Leg_FL"), TEXT("Leg_FL_Upper")}, {TEXT("Leg_FR"), TEXT("Leg_FR_Upper")},
+		{TEXT("Leg_BL"), TEXT("Leg_BL_Upper")}, {TEXT("Leg_BR"), TEXT("Leg_BR_Upper")}, {TEXT("Body"), nullptr}};
+	TArray<FName> SplitRoots;
+	for (const auto& Root : Roots) if (Root.Value) SplitRoots.Add(Root.Value);
+	int32 CoveredTriangles = 0;
+	for (const auto& Root : Roots)
+	{
+		FTerMuleLegDebris& Part = Parts.AddDefaulted_GetRef();
+		Part.EntryId = Root.Key;
+		int32 Triangles = 0;
+		Part.Pieces = Work.BakePieces(Source, false, Root.Value ? FName(Root.Value) : NAME_None,
+			TEXT("/Game/Ter/Enemy/MULE/Debris/Execution/"), bDryRun, INDEX_NONE,
+			Root.Value ? TArray<FName>() : SplitRoots, DetachedSlots, &Triangles);
+		if (!Work.Error.IsEmpty() || Part.Pieces.IsEmpty())
+			return TEXT("BAKE INCOMPLETE: ") + Work.Error + TEXT(" Missing pieces for ") + Part.EntryId.ToString();
+		CoveredTriangles += Triangles;
+		Report += FString::Printf(TEXT("%s: %d fragments, %d triangles\n"), *Part.EntryId.ToString(), Part.Pieces.Num(), Triangles);
+	}
+	Report += FString::Printf(TEXT("Coverage: %d of %d triangles\n"), CoveredTriangles, ExpectedTriangles);
+	if (CoveredTriangles != ExpectedTriangles) return TEXT("BAKE INCOMPLETE: parts do not cover the mesh exactly once.\n") + Report;
+	if (bDryRun) return TEXT("DRY RUN: Head, hip-split legs and body; LegDebris and the source mesh are unchanged.\n") + Report;
+	Work.Touch(Blueprint);
+	if (!Work.Error.IsEmpty()) return TEXT("PRECHECK FAILED: ") + Work.Error;
+	Carrier->Modify();
+	Carrier->ExecutionDebris = MoveTemp(Parts);
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	if (!Work.Error.IsEmpty() || !Work.SaveChanged()) return TEXT("BAKE INCOMPLETE: ") + Work.Error + TEXT(" Backup: ") + Work.BackupDir;
+	return TEXT("BAKE COMPLETE\n") + Report + TEXT("Backup: ") + Work.BackupDir;
 }
 
 FString UTerArmorVFXEditorLibrary::RebakeBodyDebris(bool bDryRun)

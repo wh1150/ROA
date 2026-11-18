@@ -1,4 +1,5 @@
 #include "Character/SilkTrap/TerSilkTrapSpider.h"
+#include "Common/TerSilkTrapAttackGroup.h"
 
 #include "Animation/AnimSequence.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
@@ -12,13 +13,12 @@
 ATerSilkTrapSpider::ATerSilkTrapSpider(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	ExplosionHitId = TEXT("SilkTrapSpiderParry");
-	// 거미는 패링당해 터질 때만 플레이어에게 폭발 피해를 준다. 스파이더마인의 절반쯤이고, HP 감소가 자연수로 떨어지게 맞췄다.
-	// 실드 가득: 36.666664 → HP -11 / 실드 일부: 66.666664 → HP -20 / 실드 없음: 30 → HP -30
-	// (HP 몫 = 데미지 × (1 - 0.7)이 float로 정확히 정수가 되는 값이다.)
-	FullShieldExplosionDamage = 36.666664f;
-	PartialShieldExplosionDamage = 66.666664f;
-	NoShieldExplosionDamage = 30.0f;
+	ExplosionHitId = TEXT("SilkTrapSpider");
+}
+
+void ATerSilkTrapSpider::SetAttackGroup(UTerSilkTrapAttackGroup* InGroup)
+{
+	AttackGroup = InGroup;
 }
 
 void ATerSilkTrapSpider::BeginPlay()
@@ -28,8 +28,67 @@ void ATerSilkTrapSpider::BeginPlay()
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
 }
 
+void ATerSilkTrapSpider::CrawlDownCarrier(const TArray<FVector>& Path, const float Speed)
+{
+	if (Path.IsEmpty() || GetTrapState() == ETerSilkTrapState::Dead) return;
+	bCrawling = true;
+	CrawlPath = Path;
+	CrawlIndex = 0;
+	CrawlSpeed = FMath::Max(Speed, 10.0f);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	SetHurtboxEnabled(false);
+	SetBlocksCharacters(false);
+	PlayAnim(MoveAnim, true);
+}
+
+void ATerSilkTrapSpider::UpdateCrawl(const float DeltaSeconds)
+{
+	// 정해진 경로를 일정 속도로 따라가며 진행 방향(경사 포함)을 바라본다.
+	FVector Location = GetActorLocation();
+	float Remaining = CrawlSpeed * DeltaSeconds;
+	while (Remaining > 0.0f && CrawlPath.IsValidIndex(CrawlIndex))
+	{
+		const FVector ToNext = CrawlPath[CrawlIndex] - Location;
+		const float Distance = ToNext.Size();
+		if (Distance <= Remaining)
+		{
+			Location = CrawlPath[CrawlIndex++];
+			Remaining -= Distance;
+		}
+		else
+		{
+			Location += ToNext / Distance * Remaining;
+			Remaining = 0.0f;
+		}
+	}
+	FRotator Facing = GetActorRotation();
+	if (CrawlPath.IsValidIndex(CrawlIndex) && !(CrawlPath[CrawlIndex] - Location).IsNearlyZero())
+	{
+		Facing = (CrawlPath[CrawlIndex] - Location).Rotation();
+		Facing.Pitch = FMath::Clamp(Facing.Pitch, -70.0, 70.0);
+		Facing.Roll = 0.0;
+	}
+	SetActorLocationAndRotation(Location, FMath::RInterpTo(GetActorRotation(), Facing, DeltaSeconds, 10.0f));
+	if (CrawlPath.IsValidIndex(CrawlIndex)) return;
+	// 경로 끝: 몸을 바로 세우고 바닥으로 떨어진 뒤 평소처럼 플레이어를 노린다.
+	bCrawling = false;
+	CrawlPath.Reset();
+	SetActorRotation(FRotator(0.0, GetActorRotation().Yaw, 0.0));
+	SetHurtboxEnabled(true);
+	SetBlocksCharacters(true);
+	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	PlayAnim(IdleAnim, true);
+}
+
 void ATerSilkTrapSpider::TickTrap(const float DeltaSeconds, APawn* Player)
 {
+	if (bCrawling)
+	{
+		UpdateCrawl(DeltaSeconds);
+		return;
+	}
+	if (UTerSilkTrapAttackGroup* Group = AttackGroup.Get()) Player = Group->GetTarget();
 	if (!Player || bDying) return;
 	const FVector PlayerLocation = Player->GetActorLocation();
 	const float Distance = FVector::Dist(PlayerLocation, GetActorLocation());
@@ -63,6 +122,10 @@ void ATerSilkTrapSpider::StartAttack()
 	if (AttackAnims.IsEmpty()) return;
 	UAnimSequence* Anim = AttackAnims[FMath::RandHelper(AttackAnims.Num())];
 	if (!Anim) return;
+	if (UTerSilkTrapAttackGroup* Group = AttackGroup.Get())
+	{
+		if (!Group->TryBeginAttack(this)) return;
+	}
 
 	bAttacking = true;
 	GetCharacterMovement()->StopMovementImmediately();
@@ -126,6 +189,7 @@ void ATerSilkTrapSpider::AttackHitCheck()
 void ATerSilkTrapSpider::EndAttack()
 {
 	bAttacking = false;
+	if (UTerSilkTrapAttackGroup* Group = AttackGroup.Get()) Group->FinishAttack(this);
 	NextAttackTime = GetWorld()->GetTimeSeconds() + AttackCooldown;
 }
 
@@ -135,21 +199,22 @@ bool ATerSilkTrapSpider::HandleCombatHit(const FVector& HitDirection, AActor* At
 
 	// 어느 쪽이든 공격을 끊고 그 자리에 멈춘다. 이후의 피격은 무시한다.
 	bDying = true;
+	if (UTerSilkTrapAttackGroup* Group = AttackGroup.Get()) Group->FinishAttack(this);
 	GetWorldTimerManager().ClearTimer(AttackHitTimer);
 	GetWorldTimerManager().ClearTimer(AttackEndTimer);
 	bAttacking = false;
 	GetCharacterMovement()->StopMovementImmediately();
 
-	if (bHitByPerfectGuardCounter)
-	{
-		// 공격을 패링당하면 선 채로 바로 달아오르다가 ParryFuseTime 뒤 제자리에서 플레이어에게 피해를 주며 터진다.
-		PlayAnim(IdleAnim, true);
-		StartHeatFuse(ParryFuseTime, true);
-		return true;
-	}
-
-	// 그 외의 공격에 맞으면 스파이더마인처럼 그 자리에서 뒤로 넘어져 달아오르다가 피해 없이 터진다.
+	// 공격자 반대 방향으로 넘어지는 자세를 맞춘다. 피격 폭발은 플레이어를 해치지 않는다.
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	SetActorRotation(FRotator(0.0, (-HitDirection).Rotation().Yaw, 0.0));
 	PlayAnim(KnockAnim, false);
 	GetWorldTimerManager().SetTimer(KnockTimer, this, &ThisClass::StartKnockFuse, KnockAnimLandTime, false);
 	return true;
+}
+
+void ATerSilkTrapSpider::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UTerSilkTrapAttackGroup* Group = AttackGroup.Get()) Group->FinishAttack(this);
+	Super::EndPlay(EndPlayReason);
 }

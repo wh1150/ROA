@@ -4,21 +4,29 @@
 #include "Character/SilkTrap/TerSilkTrap.h"
 #include "TerSilkTrapSpider.generated.h"
 
+class UTerSilkTrapAttackGroup;
+
 /**
  * 거미: 플레이어에게 기어가 근접 공격을 한다. 플레이어 공격에 맞으면 스파이더마인처럼 그 자리에서 뒤로 넘어져
- * 달아오르다가 피해 없이 터진다. 공격이 퍼펙트 가드(패링)당하면 선 채로 바로 달아오르다가 제자리에서 터져 플레이어에게 피해를 준다.
+ * 달아오르다가 주변 적에게만 피해를 주며 터진다. 패링 반격도 같은 피격 폭발을 사용한다.
  * 공격 애니메이션마다 판정 시점이 달라도 판정 전까지 재생 속도를 늦춰 가장 느린 공격과 같은 시점에 판정한다.
  */
 UCLASS()
 class TERENEMY_API ATerSilkTrapSpider : public ATerSilkTrap
 {
 	GENERATED_BODY()
+	friend class FTerMuleCarrierTest;
 
 public:
 	ATerSilkTrapSpider(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	void SetAttackGroup(UTerSilkTrapAttackGroup* InGroup);
+	/** 쓰러진 모체에서 기어 나온다: Path(현재 위치에서 시작)를 Speed로 따라 내려간 뒤 바닥에 떨어져 평소처럼 싸운다. 그동안은 맞지 않는다. */
+	void CrawlDownCarrier(const TArray<FVector>& Path, float Speed);
+	bool IsCrawlingDownCarrier() const { return bCrawling; }
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void TickTrap(float DeltaSeconds, APawn* Player) override;
 	virtual bool HandleCombatHit(const FVector& HitDirection, AActor* Attacker) override;
 
@@ -61,10 +69,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
 	float MeleePoiseDamage = 15.0f;
 
-	/** 패링당한 뒤 몸이 달아오르다가 터지기까지의 시간. */
-	UPROPERTY(EditAnywhere, Category="SilkTrap|Spider", meta=(ClampMin="0"))
-	float ParryFuseTime = 0.4f;
-
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
 	TObjectPtr<UAnimSequence> MoveAnim;
 
@@ -75,12 +79,19 @@ private:
 	void StartAttack();
 	void AttackHitCheck();
 	void EndAttack();
+	void UpdateCrawl(float DeltaSeconds);
 
 	bool bAttacking = false;
-	/** 맞아서(넘어짐 또는 패링) 터질 때까지 기다리는 중. */
+	bool bCrawling = false;
+	TArray<FVector> CrawlPath;
+	int32 CrawlIndex = 0;
+	float CrawlSpeed = 250.0f;
+	/** 피격 후 넘어져 터질 때까지 기다리는 중. */
 	bool bDying = false;
 	double NextAttackTime = 0.0;
 	FTimerHandle KnockTimer;
 	FTimerHandle AttackHitTimer;
 	FTimerHandle AttackEndTimer;
+	// 모체가 먼저 사라져도 남은 거미들은 같은 공격권을 유지한다.
+	UPROPERTY(Transient) TObjectPtr<UTerSilkTrapAttackGroup> AttackGroup;
 };

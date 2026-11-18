@@ -10,7 +10,21 @@ namespace Ter::MuleRig
 {
 	/** Rest-pose toe tip (Leg_*_Lower01 tail) in Control Rig global space, FL/FR/BL/BR order. */
 	TERENEMY_API FVector GetToeTipRest(int32 FootIndex);
+	/** Cut at Lower05, carried by the surviving Lower08 segment. */
+	TERENEMY_API FVector GetStumpContactRest(int32 FootIndex);
 }
+
+/** Persistent state for a passive hinge, in its moving parent's frame. */
+USTRUCT()
+struct FTerMuleLooseHingeState
+{
+	GENERATED_BODY()
+	UPROPERTY() double Angle = 0.0;
+	UPROPERTY() double Speed = 0.0;
+	UPROPERTY() FVector PreviousAnchor = FVector::ZeroVector;
+	UPROPERTY() FVector PreviousVelocity = FVector::ZeroVector;
+	UPROPERTY() bool bInitialized = false;
+};
 
 /**
  * Solves the MULE's imported Blender mechanism in Control Rig global space.
@@ -57,6 +71,18 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	/** Treat the four foot targets as toe tips instead of ankles (Lower08 head). */
 	UPROPERTY(meta = (Input))
 	bool bTargetsAreFootTips;
+	/** FL/FR/BL/BR bits: use the surviving stump instead of the missing toe chain. */
+	UPROPERTY(meta = (Input))
+	int32 BrokenLegMask = 0;
+
+	/** Weight of the moving stump support pose; idle preserves its planted contact. */
+	UPROPERTY(meta = (Input))
+	double BrokenSupportAlpha = 0.0;
+
+	/** Resting legs may extend the ankle instead of retaining an upright shin. */
+	UPROPERTY(meta = (Input))
+	double WakeProgress = 1.0;
+
 
 	/** FL, FR, BL, BR foot shape in toe-tip mode: -1 extended, 0 rest, +1 folded. */
 	UPROPERTY(meta = (Input))
@@ -151,5 +177,8 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	/** Bit per leg (FL 1, FR 2, BL 4, BR 8) whose CTRL_Foot_* control exists. */
 	UPROPERTY()
 	int32 FootControlMask = 0;
+
+	UPROPERTY() FTerMuleLooseHingeState LooseAnkle;
+	UPROPERTY() FTerMuleLooseHingeState LooseCylinder;
 };
 

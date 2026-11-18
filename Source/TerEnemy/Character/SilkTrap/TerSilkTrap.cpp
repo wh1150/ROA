@@ -1,4 +1,5 @@
 #include "Character/SilkTrap/TerSilkTrap.h"
+#include "Character/TerMuleCarrier.h"
 
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
@@ -75,17 +76,95 @@ void ATerSilkTrap::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (State == ETerSilkTrapState::Dead) return;
+	if (bDeployingFromCarrier)
+	{
+		DeploymentElapsed += DeltaSeconds;
+		if (bDeploymentFolded)
+		{
+			const FQuat Spin(FVector::UpVector, FMath::DegreesToRadians(FlightSpinSpeed * DeploymentElapsed));
+			const FQuat Tilt(FVector::ForwardVector, FMath::DegreesToRadians(10.0f + 4.0f * FMath::Sin(DeploymentElapsed * 7.0f)));
+			GetMesh()->SetRelativeRotation((Tilt * Spin * DeploymentMeshRotation).GetNormalized());
+		}
+		if (!bFollowingDeploymentArc) return;
+		// 예정 착지 시간이 지나도 실제 바닥에 닿을 때까지 같은 포물선을 이어 간다.
+		const float Alpha = DeploymentElapsed / DeploymentDuration;
+		const FVector Position = FMath::Lerp(DeploymentStart, DeploymentEnd, Alpha)
+			+ FVector::UpVector * (4.0f * DeploymentArcHeight * Alpha * (1.0f - Alpha));
+		FHitResult Hit;
+		SetActorLocation(Position, true, &Hit);
+		if (Hit.bBlockingHit)
+		{
+			UCharacterMovementComponent* Movement = GetCharacterMovement();
+			const float ImpactAlpha = (DeploymentElapsed - DeltaSeconds * (1.0f - Hit.Time)) / DeploymentDuration;
+			const FVector ImpactVelocity = (DeploymentEnd - DeploymentStart
+				+ FVector::UpVector * (4.0f * DeploymentArcHeight * (1.0f - 2.0f * ImpactAlpha))) / DeploymentDuration;
+			if (ImpactVelocity.Z <= 0.0 && Movement->IsWalkable(Hit))
+			{
+				Movement->SetMovementMode(MOVE_Walking);
+				Landed(Hit);
+			}
+			else
+			{
+				// 벽이나 천장에 막힌 경우에도 충돌 직전의 접선 속도를 보존한다.
+				bFollowingDeploymentArc = false;
+				Movement->SetMovementMode(MOVE_Falling);
+				Movement->Velocity = FVector::VectorPlaneProject(ImpactVelocity, Hit.Normal);
+			}
+		}
+		return;
+	}
 	TickTrap(DeltaSeconds, GetTargetPlayer());
+}
+
+void ATerSilkTrap::LaunchFromCarrier(const FVector& LandingLocation, const float Duration, const float ArcHeight, const bool bFoldAndSpin)
+{
+	bDeployingFromCarrier = true;
+	bFollowingDeploymentArc = true;
+	DeploymentStart = GetActorLocation();
+	DeploymentEnd = LandingLocation;
+	DeploymentElapsed = 0.0f;
+	DeploymentDuration = FMath::Max(Duration, 0.05f);
+	DeploymentArcHeight = FMath::Max(ArcHeight, 0.0f);
+	bDeploymentFolded = bFoldAndSpin;
+	DeploymentMeshRotation = GetMesh()->GetRelativeRotation().Quaternion();
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	SetHurtboxEnabled(false);
+	SetBlocksCharacters(false);
+	if (GetOwner()) GetCapsuleComponent()->IgnoreActorWhenMoving(GetOwner(), true);
+	PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.0f);
+	if (bDeploymentFolded && FlightFoldAnim)
+	{
+		PlayAnim(FlightFoldAnim, false);
+		GetMesh()->SetPosition(FlightFoldAnim->GetPlayLength(), false);
+		GetMesh()->SetPlayRate(0.0f);
+	}
+	else PlayAnim(IdleAnim, true);
+}
+
+void ATerSilkTrap::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	if (!bDeployingFromCarrier) return;
+	bDeployingFromCarrier = false;
+	bFollowingDeploymentArc = false;
+	if (bDeploymentFolded) GetMesh()->SetRelativeRotation(DeploymentMeshRotation);
+	bDeploymentFolded = false;
+	if (State == ETerSilkTrapState::Buried) EnterBuried();
+	else
+	{
+		SetHurtboxEnabled(true);
+		SetBlocksCharacters(true);
+	}
 }
 
 bool ATerSilkTrap::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	if (State == ETerSilkTrapState::Dead || State == ETerSilkTrapState::Buried) return false;
+	if (bDeployingFromCarrier || State == ETerSilkTrapState::Dead || State == ETerSilkTrapState::Buried) return false;
 
 	const FGameplayEffectSpecHandle& Spec = Request.DamageSpec.IsValid() ? Request.DamageSpec : Request.PoiseDamageSpec;
 	AActor* Attacker = nullptr;
 	FVector Direction = FVector::ZeroVector;
-	bHitByPerfectGuardCounter = false;
 	if (Spec.IsValid())
 	{
 		// 플레이어 ASC는 PlayerState 소유라 Instigator가 PlayerState다. 때린 폰을 찾아 쓴다.
@@ -102,7 +181,6 @@ bool ATerSilkTrap::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 			if (const FTerCombatHitData* HitData = TerContext->GetCombatHitData())
 			{
 				Direction = HitData->GetAttackDirection().GetSafeNormal2D();
-				bHitByPerfectGuardCounter = HitData->GetHitId() == TerCombatGameplayTags::Attack_PerfectGuardCounter.GetTag().GetTagName();
 			}
 		}
 	}
@@ -249,13 +327,8 @@ float ATerSilkTrap::GetPlayerShield(const AActor* Victim, float* OutMaxShield) c
 
 void ATerSilkTrap::StartKnockFuse()
 {
-	StartHeatFuse(KnockFuseTime, false);
-}
-
-void ATerSilkTrap::StartHeatFuse(const float InFuseTime, const bool bDamagePlayer)
-{
 	if (State == ETerSilkTrapState::Dead || GetWorldTimerManager().IsTimerActive(KnockFuseTimer)) return;
-	const float FuseTime = FMath::Max(InFuseTime, 0.01f);
+	const float FuseTime = FMath::Max(KnockFuseTime, 0.01f);
 	// 폭발까지 몸체가 안에서부터 달아오른다. 진행은 머티리얼이 시작 시각과 길이로 계산한다.
 	if (HeatOverlayMaterial)
 	{
@@ -264,13 +337,8 @@ void ATerSilkTrap::StartHeatFuse(const float InFuseTime, const bool bDamagePlaye
 		HeatMID->SetScalarParameterValue(TEXT("HeatDuration"), FuseTime);
 		GetMesh()->SetOverlayMaterial(HeatMID);
 	}
-	GetWorldTimerManager().SetTimer(KnockFuseTimer, FTimerDelegate::CreateWeakLambda(this, [this, bDamagePlayer]()
+	GetWorldTimerManager().SetTimer(KnockFuseTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
-		if (bDamagePlayer)
-		{
-			Explode(true, false);
-			return;
-		}
 		// 애니메이션으로 굴러간 몸통이 실제로 보이는 곳에서 터뜨린다.
 		FVector At = GetActorLocation();
 		if (GetMesh()->DoesSocketExist(TEXT("body")))
@@ -279,8 +347,8 @@ void ATerSilkTrap::StartHeatFuse(const float InFuseTime, const bool bDamagePlaye
 			At.X = Body.X;
 			At.Y = Body.Y;
 		}
-		// 제대로 기폭한 게 아니라 충격으로 오작동해 터지는 사망 연출이다. 작은 폭발만 보이고 아무도 맞지 않는다.
-		Explode(false, false, &At, KnockExplosionFX);
+		// 피격 폭발은 플레이어를 해치지 않고 주변 적과 모체의 다리를 공격한다.
+		Explode(false, true, &At, KnockExplosionFX);
 	}), FuseTime, false);
 }
 
@@ -295,8 +363,9 @@ void ATerSilkTrap::DamageInRadius(const FVector& Location, const bool bPlayerSid
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerSilkTrapExplosion), false, this);
 	TArray<FOverlapResult> Overlaps;
+	const float Radius = bPlayerSide ? ExplosionRadius : ReflectedExplosionRadius;
 	World->OverlapMultiByProfile(Overlaps, Location, FQuat::Identity, bPlayerSide ? EnemyAttackProfile : PlayerAttackProfile,
-		FCollisionShape::MakeSphere(ExplosionRadius), Params);
+		FCollisionShape::MakeSphere(Radius), Params);
 
 	TSet<const AActor*> Damaged;
 	for (const FOverlapResult& Overlap : Overlaps)
@@ -308,6 +377,15 @@ void ATerSilkTrap::DamageInRadius(const FVector& Location, const bool bPlayerSid
 		const bool bIsPlayer = VictimPawn && VictimPawn->IsPlayerControlled();
 		if (bIsPlayer != bPlayerSide) continue;
 		Damaged.Add(Victim);
+		if (!bPlayerSide)
+		{
+			if (ATerMuleCarrier* Mule = Cast<ATerMuleCarrier>(Victim))
+			{
+				Mule->ReceiveTrapExplosion(Location, Radius, EnemyExplosionDamage,
+					AttackerASC ? AttackerASC : AbilitySystem.Get(), this);
+				continue;
+			}
+		}
 
 		FVector Closest = Victim->GetActorLocation();
 		if (const UPrimitiveComponent* Component = Overlap.GetComponent()) Component->GetClosestPointOnCollision(Location, Closest);

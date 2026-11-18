@@ -12,6 +12,7 @@
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Player/TerPlayerTags.h"
 #include "GameFramework/Actor.h"
 #include "Combat/Component/TerGuardEffectComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
@@ -58,6 +59,11 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 
 	const UTerPlayerCombatComponent* Combat = Owner->FindComponentByClass<UTerPlayerCombatComponent>();
 	if (Combat && Combat->IsHeavyReacting())
+	{
+		return true;
+	}
+	// 연출 처형 중에는 남은 위협에 맞아 연출이 끊기지 않게 피해를 받지 않는다.
+	if (AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Execution))
 	{
 		return true;
 	}

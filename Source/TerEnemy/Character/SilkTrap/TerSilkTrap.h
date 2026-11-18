@@ -30,6 +30,7 @@ UCLASS(Abstract)
 class TERENEMY_API ATerSilkTrap : public ACharacter, public IAbilitySystemInterface, public ITerDamageable
 {
 	GENERATED_BODY()
+	friend class FTerMuleCarrierTest;
 
 public:
 	ATerSilkTrap(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
@@ -40,9 +41,17 @@ public:
 	UFUNCTION(BlueprintPure, Category="SilkTrap")
 	ETerSilkTrapState GetTrapState() const { return State; }
 
+	/** Detonates in place without damaging anyone (cheat command and the carrier's power-down death). */
+	void DetonateForCheat() { Explode(false, false); }
+
+	/** 모체에서 사출되는 동안 AI/기폭을 멈추고 포물선을 따라 착지한 뒤 원래 행동을 시작한다. */
+	void LaunchFromCarrier(const FVector& LandingLocation, float Duration, float ArcHeight, bool bFoldAndSpin = false);
+	bool IsDeployingFromCarrier() const { return bDeployingFromCarrier; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void Landed(const FHitResult& Hit) override;
 
 	/** 죽지 않은 동안 매 틱(매장 중에는 BuriedTickInterval 간격) 호출된다. Player는 없을 수 있다. */
 	virtual void TickTrap(float DeltaSeconds, APawn* Player) {}
@@ -55,14 +64,8 @@ protected:
 	/** 플레이어의 현재 실드(RegenerativeArmor). 실드 속성이 없으면 -1. OutMaxShield에 최대치를 돌려준다. */
 	float GetPlayerShield(const AActor* Victim, float* OutMaxShield = nullptr) const;
 
-	/** 맞고 쓰러진 뒤 KnockFuseTime 동안 몸체가 달아오르다가 피해 없는 작은 폭발로 사라진다. 이미 시작했으면 무시한다. */
+	/** 피격 후 달아올라 주변 적에게만 피해를 주는 작은 폭발로 사라진다. 이미 시작했으면 무시한다. */
 	void StartKnockFuse();
-
-	/**
-	 * FuseTime 동안 몸체가 달아오르다가 터진다. 이미 시작했으면 무시한다.
-	 * bDamagePlayer면 제자리에서 플레이어에게 피해를 주는 폭발(ExplosionFX), 아니면 굴러간 몸통 위치에서 피해 없는 작은 폭발(KnockExplosionFX).
-	 */
-	void StartHeatFuse(float FuseTime, bool bDamagePlayer);
 
 	void SetState(ETerSilkTrapState NewState);
 	/** 바닥에 묻힌 상태: 이동·피격 판정 끄고, 감지만 느린 틱으로 돈다. */
@@ -95,6 +98,9 @@ protected:
 	/** 묻혀 있는 자세. 마지막 프레임을 유지한다. */
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
 	TObjectPtr<UAnimSequence> BuriedAnim;
+	/** 사출 중 원반 형태로 접은 자세. 마지막 프레임을 유지한다. */
+	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation") TObjectPtr<UAnimSequence> FlightFoldAnim;
+	UPROPERTY(EditAnywhere, Category="SilkTrap|Animation", meta=(Units="deg/s")) float FlightSpinSpeed = 720.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
 	TObjectPtr<UAnimSequence> DeathAnim;
@@ -104,6 +110,9 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
 	float ExplosionRadius = 250.0f;
+	/** Small counter-explosion; player-targeting explosions keep their existing radius. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
+	float ReflectedExplosionRadius = 90.0f;
 
 	/**
 	 * 폭발에 맞은 플레이어의 실드 상태별 데미지. 플레이어는 실드가 남아 있으면 데미지의 70%를 실드, 30%를 HP로 받고
@@ -167,9 +176,6 @@ protected:
 	/** 마지막으로 이 지뢰를 친 액터. 쳐낸 지뢰 폭발의 피해 출처로 쓴다. */
 	TWeakObjectPtr<AActor> LastAttacker;
 
-	/** HandleCombatHit 중에만 유효: 이번 피격이 플레이어 퍼펙트 가드(패링)의 반격인지. */
-	bool bHitByPerfectGuardCounter = false;
-
 private:
 	void Shutdown();
 	void DamageInRadius(const FVector& Location, bool bPlayerSide);
@@ -178,4 +184,13 @@ private:
 	FTimerHandle KnockFuseTimer;
 	/** 비교용. 수명은 애니메이션 UPROPERTY들이 잡고 있다. */
 	const UAnimSequence* CurrentLoopAnim = nullptr;
+	bool bDeployingFromCarrier = false;
+	bool bFollowingDeploymentArc = false;
+	FVector DeploymentStart;
+	FVector DeploymentEnd;
+	float DeploymentElapsed = 0.0f;
+	float DeploymentDuration = 1.0f;
+	float DeploymentArcHeight = 300.0f;
+	bool bDeploymentFolded = false;
+	FQuat DeploymentMeshRotation;
 };

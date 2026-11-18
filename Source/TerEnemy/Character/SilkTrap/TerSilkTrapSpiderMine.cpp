@@ -2,6 +2,7 @@
 
 #include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NiagaraComponent.h"
 #include "TimerManager.h"
@@ -262,7 +263,7 @@ bool ATerSilkTrapSpiderMine::HandleCombatHit(const FVector& HitDirection, AActor
 	if (Phase == EPhase::Knocked
 		|| (TrapState != ETerSilkTrapState::Unburrowing && TrapState != ETerSilkTrapState::Active)) return false;
 
-	// 쳐내지지 않고 그 자리에서 뒤로 넘어진 뒤, 바닥에 닿으면 달아오르다가 피해 없이 터진다.
+	// 그 자리에서 뒤로 넘어진 뒤, 바닥에 닿으면 달아오르다가 주변 적에게만 피해를 주며 터진다.
 	Phase = EPhase::Knocked;
 	// 뛰어드는 중에 맞았으면 원래 중력으로 그 자리에 떨어진다.
 	EndLungeJump();
@@ -271,6 +272,8 @@ bool ATerSilkTrapSpiderMine::HandleCombatHit(const FVector& HitDirection, AActor
 	GetWorldTimerManager().ClearTimer(WarningTimer);
 	WarningEffect->DeactivateImmediate();
 	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	SetActorRotation(FRotator(0.0, (-HitDirection).Rotation().Yaw, 0.0));
 	PlayAnim(KnockAnim, false);
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ThisClass::StartKnockFuse, KnockAnimLandTime, false);
 	return true;

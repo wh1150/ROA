@@ -75,6 +75,76 @@ namespace Ter::MuleRig
 		Hierarchy->SetLocalTransformByIndex(Element, Local, false, bAffectChildren);
 	}
 
+	// A gravity pendulum follows the real joint anchor, so walking, turning and hit recoil excite it.
+	// This runs only for the broken FR leg, with at most 12 small steps per hinge and no allocations.
+	static void UpdateLooseHinge(URigHierarchy* Hierarchy, const int32 Element, const FVector& RestCenter,
+		const FVector& RestEnd, const double FloorZ, const FTransform& ToWorld, const double DeltaTime,
+		const double InitialAngle, FTerMuleLooseHingeState& State)
+	{
+		const FTransform Initial = Hierarchy->GetGlobalTransformByIndex(Element, true);
+		const FVector LocalCenter = Initial.InverseTransformPosition(RestCenter);
+		const FVector LocalEnd = Initial.InverseTransformPosition(RestEnd);
+		const FTransform Current = Hierarchy->GetGlobalTransformByIndex(Element, false);
+		const FTransform World = Current * ToWorld;
+		const FVector Anchor = World.GetLocation();
+		if (!State.bInitialized)
+		{
+			State.Angle = InitialAngle;
+			State.Speed = 0.0;
+			State.PreviousAnchor = Anchor;
+			State.PreviousVelocity = FVector::ZeroVector;
+			State.bInitialized = true;
+		}
+		if (DeltaTime <= UE_DOUBLE_SMALL_NUMBER)
+		{
+			SetLocalAxisAngle(Hierarchy, Element, LocalX, State.Angle);
+			return;
+		}
+		const FVector Delta = Anchor - State.PreviousAnchor;
+		const FVector Velocity = Delta / DeltaTime;
+		const FVector Acceleration = Delta.SizeSquared() < FMath::Square(150.0)
+			? ((Velocity - State.PreviousVelocity) / DeltaTime).GetClampedToMaxSize(3500.0) : FVector::ZeroVector;
+		State.PreviousAnchor = Anchor;
+		State.PreviousVelocity = Delta.SizeSquared() < FMath::Square(150.0) ? Velocity : FVector::ZeroVector;
+		const FVector Force = FVector(0, 0, -980) - Acceleration;
+		// Current was reset to the rest local angle; this is the hinge's zero-angle frame.
+		const FVector Axis = World.TransformVectorNoScale(LocalX).GetSafeNormal();
+		const FVector End = World.TransformVectorNoScale(LocalEnd);
+		const double ConstantZ = Axis.Z * FVector::DotProduct(Axis, End);
+		const double CosZ = End.Z - ConstantZ;
+		const double SinZ = FVector::CrossProduct(Axis, End).Z;
+		const double HeightRange = FMath::Sqrt(CosZ * CosZ + SinZ * SinZ);
+		const int32 Steps = FMath::Clamp(FMath::CeilToInt(DeltaTime * 120.0), 1, 12);
+		const double Step = DeltaTime / Steps;
+		for (int32 Index = 0; Index < Steps; ++Index)
+		{
+			const FVector Lever = World.TransformVectorNoScale(FQuat(LocalX, State.Angle).RotateVector(LocalCenter));
+			const double Inertia = FMath::Max(FVector::VectorPlaneProject(Lever, Axis).SizeSquared(), 25.0);
+			const double Torque = FVector::DotProduct(FVector::CrossProduct(Lever, Force), Axis) / Inertia;
+			State.Speed = FMath::Clamp((State.Speed + Torque * Step) * FMath::Exp(-1.8 * Step), -8.0, 8.0);
+			State.Angle += State.Speed * Step;
+			const double Limit = FMath::DegreesToRadians(160.0);
+			if (FMath::Abs(State.Angle) > Limit)
+			{
+				State.Angle = FMath::Clamp(State.Angle, -Limit, Limit);
+				State.Speed *= -0.15;
+			}
+			// Use the gait's existing support plane; no duplicate ground traces in the rig.
+			// Project onto the closest legal hinge angle when the end of a loose part touches it.
+			if (HeightRange > UE_DOUBLE_SMALL_NUMBER
+				&& Anchor.Z + ConstantZ + CosZ * FMath::Cos(State.Angle) + SinZ * FMath::Sin(State.Angle) < FloorZ)
+			{
+				const double CenterAngle = FMath::Atan2(SinZ, CosZ);
+				const double HalfWidth = FMath::Acos(FMath::Clamp((FloorZ - Anchor.Z - ConstantZ) / HeightRange, -1.0, 1.0));
+				const double Offset = FMath::UnwindRadians(State.Angle - CenterAngle);
+				const double ContactAngle = CenterAngle + FMath::Clamp(Offset, -HalfWidth, HalfWidth);
+				State.Angle += FMath::UnwindRadians(ContactAngle - State.Angle);
+				State.Speed *= -0.1;
+			}
+		}
+		SetLocalAxisAngle(Hierarchy, Element, LocalX, State.Angle);
+	}
+
 	static void SetInitialLocal(
 		URigHierarchy* Hierarchy,
 		const int32 Element,
@@ -143,6 +213,33 @@ namespace Ter::MuleRig
 		const FQuat Delta = FQuat::FindBetweenNormals(ToEffector, ToTarget);
 		JointTransform.SetRotation((Delta * JointTransform.GetRotation()).GetNormalized());
 		Hierarchy->SetGlobalTransformByIndex(Joint, JointTransform, false, true);
+	}
+
+	// Twist the solved chain about hip-to-contact, preserving contact and hinge angles.
+	// Select the nearest attainable branch with the remaining shin 75 degrees below horizontal.
+	static void StandStumpUpright(URigHierarchy* Hierarchy, const int32 Upper, const int32 Knee,
+		const int32 Ankle, const FVector& ContactRest, const FVector& Up, const double Alpha)
+	{
+		FTransform Hip = Hierarchy->GetGlobalTransformByIndex(Upper, false);
+		const FVector Contact = CurrentRestPoint(Hierarchy, Ankle, ContactRest);
+		const FVector Axis = (Contact - Hip.GetLocation()).GetSafeNormal();
+		const FVector Shin = Hierarchy->GetGlobalTransformByIndex(Ankle, false).GetLocation()
+			- Hierarchy->GetGlobalTransformByIndex(Knee, false).GetLocation();
+		const FVector Perpendicular = Shin - Axis * FVector::DotProduct(Shin, Axis);
+		const FVector UpPlane = Up - Axis * FVector::DotProduct(Up, Axis);
+		const double Radius = Perpendicular.Size();
+		const double UpLength = UpPlane.Size();
+		if (Radius < UE_DOUBLE_SMALL_NUMBER || UpLength < UE_DOUBLE_SMALL_NUMBER) return;
+		const FVector U = UpPlane / UpLength;
+		const FVector V = FVector::CrossProduct(Axis, U);
+		const double DesiredZ = -FMath::Sin(FMath::DegreesToRadians(75.0)) * Shin.Size();
+		const double Cosine = FMath::Clamp((DesiredZ - FVector::DotProduct(Shin, Axis)
+			* FVector::DotProduct(Axis, Up)) / (Radius * UpLength), -1.0, 1.0);
+		const double Sign = FVector::DotProduct(Perpendicular, V) >= 0.0 ? 1.0 : -1.0;
+		const FVector Desired = Radius * (U * Cosine + V * Sign * FMath::Sqrt(1.0 - Cosine * Cosine));
+		const double Angle = SignedAngleAroundAxis(Perpendicular, Desired, Axis);
+		Hip.SetRotation((FQuat(Axis, Angle * FMath::Clamp(Alpha, 0.0, 1.0)) * Hip.GetRotation()).GetNormalized());
+		Hierarchy->SetGlobalTransformByIndex(Upper, Hip, false, true);
 	}
 
 	static FVector BoneTail(
@@ -391,6 +488,16 @@ namespace Ter::MuleRig
 		return ToeTips[FMath::Clamp(FootIndex, 0, 3)];
 	}
 
+	FVector GetStumpContactRest(int32 FootIndex)
+	{
+		static const FVector Contacts[] = {
+			FVector(209.071271, 298.952489, 140.081558),
+			FVector(-209.071146, 298.952442, 140.081412),
+			FVector(190.047677, -305.926814, 137.694001),
+			FVector(-190.047647, -305.926715, 137.694135)};
+		return Contacts[FMath::Clamp(FootIndex, 0, 3)];
+	}
+
 	// Sign of the rest bend at Joint (Parent head -> Joint head -> Child head) around Joint's local X.
 	// Rotating Joint by +Sign increases that bend, i.e. folds the zig-zag foot further.
 	static double RestBendSign(
@@ -552,6 +659,7 @@ FRigUnit_MuleMechanism_Execute()
 	const int32 Topology = static_cast<int32>(Hierarchy->GetTopologyVersion());
 	if (!bTopologyChecked || Topology != CheckedTopologyVersion || ElementIndices.Num() != ElementSlotCount)
 	{
+		LooseAnkle.bInitialized = LooseCylinder.bInitialized = false;
 		bTopologyChecked = true;
 		CheckedTopologyVersion = Topology;
 		const TArray<FRigElementKey>& Keys = MechanismKeys();
@@ -699,6 +807,10 @@ FRigUnit_MuleMechanism_Execute()
 
 	if (bSolveLegs)
 	{
+		if ((BrokenLegMask & 2) == 0)
+		{
+			LooseAnkle.bInitialized = LooseCylinder.bInitialized = false;
+		}
 		const FTransform InputTargets[] = {FootTargetFL, FootTargetFR, FootTargetBL, FootTargetBR};
 		const FVector Tgt06Rest[] = {
 			FVector(219.461334, 327.262360, 127.621788),
@@ -739,6 +851,43 @@ FRigUnit_MuleMechanism_Execute()
 					Hierarchy->SetGlobalTransformByIndex(FootControlElement, TargetTransform, false, true);
 				}
 			}
+			if ((BrokenLegMask & (1 << SideIndex)) != 0)
+			{
+				const double AnkleInput = ExtractTwistAngle(Hierarchy, Lower08Bone, LocalX);
+				const int32 Cylinder = LegElement(SideIndex, Lower15);
+				const double CylinderInput = ExtractTwistAngle(Hierarchy, Cylinder, LocalX);
+				// The removed toe chain no longer determines the contact point.
+				SetLocalAxisAngle(Hierarchy, Lower08Bone, LocalX, 0.0);
+				MaxLegError = FMath::Max(MaxLegError, SolveLegToPoint(Hierarchy, UpperBone, Lower00Bone,
+					Lower08Bone, GetStumpContactRest(SideIndex), TargetTransform.GetLocation(), Iterations, Precision));
+				if (BrokenSupportAlpha > UE_DOUBLE_SMALL_NUMBER)
+				{
+					const FVector Up = ExecuteContext.GetToWorldSpaceTransform().InverseTransformVectorNoScale(FVector::UpVector).GetSafeNormal();
+					StandStumpUpright(Hierarchy, UpperBone, Lower00Bone, Lower08Bone,
+						GetStumpContactRest(SideIndex), Up, BrokenSupportAlpha);
+				}
+				if (SideIndex == 1)
+				{
+					// The reviewed FR links stay attached, but no longer close the powered foot mechanism.
+					for (const auto Slot : {Lower05, Lower15, Lower11, Lower09, Lower06})
+						SetInitialLocal(Hierarchy, LegElement(SideIndex, Slot));
+					SetLocalAxisAngle(Hierarchy, Lower08Bone, LocalX, 0.0);
+					const FTransform& ToWorld = ExecuteContext.GetToWorldSpaceTransform();
+					const double DeltaTime = FMath::Clamp(ExecuteContext.GetDeltaTime(), 0.0, 0.1);
+					// A lifted foot target is not the floor: loose parts can hang below it during a step.
+					const double FloorZ = ToWorld.TransformPosition(GetToeTipRest(SideIndex)).Z;
+					const FVector AnkleEnd = Hierarchy->GetGlobalTransformByIndex(LegElement(SideIndex, Lower05), true).GetLocation();
+					const FVector AnkleCenter = FMath::Lerp(Hierarchy->GetGlobalTransformByIndex(Lower08Bone, true).GetLocation(),
+						AnkleEnd, 0.7);
+					UpdateLooseHinge(Hierarchy, Lower08Bone, AnkleCenter, AnkleEnd, FloorZ + 2.0, ToWorld, DeltaTime, AnkleInput, LooseAnkle);
+					SetLocalAxisAngle(Hierarchy, LegElement(SideIndex, Lower06), LocalX, LooseAnkle.Angle);
+					const FVector CylinderEnd = Hierarchy->GetGlobalTransformByIndex(LegElement(SideIndex, Lower11), true).GetLocation();
+					const FVector CylinderCenter = FMath::Lerp(Hierarchy->GetGlobalTransformByIndex(Cylinder, true).GetLocation(), CylinderEnd, 0.5);
+					UpdateLooseHinge(Hierarchy, Cylinder, CylinderCenter, CylinderEnd, FloorZ + 5.0, ToWorld, DeltaTime, CylinderInput, LooseCylinder);
+				}
+
+				continue;
+			}
 
 			const bool bLeftLimit = SideIndex == 0 || SideIndex == 2;
 			// Blender Limit Rotation (LOCAL X): FL/BL [-9, +20] deg, FR/BR [-20, +9] deg.
@@ -774,9 +923,10 @@ FRigUnit_MuleMechanism_Execute()
 			else
 			{
 				const double Fold = FootFolds.IsValidIndex(SideIndex) ? FMath::Clamp(FootFolds[SideIndex], -1.0, 1.0) : 0.0;
-				const double Upright = ShinUprightWeights.IsValidIndex(SideIndex)
+				const double RestWeight = 1.0 - FMath::SmoothStep(0.0, 1.0, FMath::Clamp(WakeProgress, 0.0, 1.0));
+				const double Upright = (1.0 - RestWeight) * (ShinUprightWeights.IsValidIndex(SideIndex)
 					? FMath::Clamp(ShinUprightWeights[SideIndex], 0.0, 1.0)
-					: 1.0;
+					: 1.0);
 				const double Compression = AnkleCompressions.IsValidIndex(SideIndex)
 					? FMath::Clamp(AnkleCompressions[SideIndex], 0.0, 1.0)
 					: 0.0;

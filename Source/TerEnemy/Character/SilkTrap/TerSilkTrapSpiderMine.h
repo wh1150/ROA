@@ -10,7 +10,7 @@ class UNiagaraComponent;
  * 스파이더마인: 묻혀 있다가 넓은 범위에 플레이어가 들어오면 땅에서 일어나 달려온다.
  * 플레이어 옆 StopDistance에서 멈춰 WindupTime 동안 등에서 경고 이펙트를 띄운 뒤 그 순간의 플레이어 쪽으로 뛰어들어
  * 몸에 닿으면 폭발한다(가드·패링·저스트 회피 가능). 빗나가면 제자리에서 플레이어 쪽으로 돌아 다시 뛰어든다.
- * 플레이어 공격에 한 번이라도 맞으면 그 자리에서 뒤로 넘어져 달아오르다가 피해 없이 터진다.
+ * 플레이어 공격에 한 번이라도 맞으면 그 자리에서 뒤로 넘어져 달아오르다가 주변 적에게만 피해를 주며 터진다.
  */
 UCLASS()
 class TERENEMY_API ATerSilkTrapSpiderMine : public ATerSilkTrap

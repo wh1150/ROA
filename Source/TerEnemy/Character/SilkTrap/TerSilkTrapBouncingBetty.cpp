@@ -165,7 +165,7 @@ void ATerSilkTrapBouncingBetty::Landed(const FHitResult& Hit)
 	if (GetTrapState() != ETerSilkTrapState::Airborne) return;
 	if (bKnocked)
 	{
-		// 쳐내진 경우 바닥에 떨어진 뒤 잠시 있다가 터진다. 피해 없는 사망 연출이다.
+		// 쳐내진 경우 착지 후 잠시 있다가 주변 적에게만 피해를 주며 터진다.
 		GetCharacterMovement()->StopMovementImmediately();
 		StartKnockFuse();
 		return;
