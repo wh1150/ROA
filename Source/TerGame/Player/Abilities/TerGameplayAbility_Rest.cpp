@@ -20,6 +20,7 @@
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Interaction/TerInteractable.h"
+#include "Interaction/TerInteractableActor.h"
 #include "Interaction/TerInteractionPlacement.h"
 #include "MotionWarpingComponent.h"
 #include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
@@ -410,7 +411,13 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	FTerInteractionApproachPlan Plan;
 	Plan.Mode = ETerInteractionApproachMode::Points;
 	Plan.ApproachFloor = FloorGoal;
-	Plan.AcceptanceRadius = RestAction->GetApproachAcceptanceRadius();
+	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(RestPoint.Get());
+	if (!Actor)
+	{
+		Abort();
+		return;
+	}
+	Plan.AcceptanceRadius = Actor->GetPointAcceptanceRadius();
 	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::CreateWithPlan(this, Option, Plan);
 	Task->Finished.AddDynamic(this, &ThisClass::HandleApproachFinished);
 	Task->ReadyForActivation();

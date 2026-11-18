@@ -57,6 +57,9 @@ struct TERGAME_API FTerInteractionApproachPlan
 
 	UPROPERTY(BlueprintReadWrite, Category="Approach")
 	float AcceptanceRadius = 25.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	float YawAcceptanceDegrees = 10.0f;
 };
 
 USTRUCT(BlueprintType)

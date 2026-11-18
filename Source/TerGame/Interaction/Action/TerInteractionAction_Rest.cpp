@@ -98,22 +98,6 @@ UTerInteractionAction_Rest* UTerInteractionAction_Rest::FindRestAction(ATerChara
 	return nullptr;
 }
 
-FTransform UTerInteractionAction_Rest::GetGroundSeatTransform(const ATerCharacter* Interactor, const AActor* Target) const
-{
-	FVector Outward = (Interactor->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
-	if (Outward.IsNearlyZero())
-	{
-		Outward = Target->GetActorForwardVector().GetSafeNormal2D();
-	}
-	if (Outward.IsNearlyZero())
-	{
-		Outward = FVector::ForwardVector;
-	}
-	const FVector Location = Target->GetActorLocation() + Outward * CenterSeatRadius
-		+ FVector(0.0, 0.0, Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + CenterSeatHeightOffset);
-	return FTransform((-Outward).Rotation(), Location);
-}
-
 void UTerInteractionAction_Rest::GetRestCollisionActors(AActor* Target, TArray<AActor*>& OutActors)
 {
 	OutActors.Reset();
@@ -145,14 +129,15 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 		return false;
 	}
 
-	const bool bAuthoredSeats = SeatMode == ETerRestSeatMode::Chair;
-	if (bAuthoredSeats && ChairSeats.IsEmpty())
+	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(Target);
+	if (!Actor || Actor->GetApproachPoints().IsEmpty())
 	{
-		UE_LOG(LogTer, Warning, TEXT("Rest '%s': [NoChairSeats] Chair mode requires at least one ChairSeats entry. Configure approach and seat ground transforms."),
+		UE_LOG(LogTer, Warning, TEXT("Rest '%s': [NoApproachPoints] Rest requires an interactable actor with approach and arrival points."),
 			*GetNameSafe(Target));
 		return false;
 	}
-	const int32 CandidateCount = bAuthoredSeats ? ChairSeats.Num() : 1;
+	const TArray<FTerInteractionApproachPoint>& Points = Actor->GetApproachPoints();
+	const int32 CandidateCount = Points.Num();
 	const float HalfHeight = Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const FVector CapsuleOffset(0.0f, 0.0f, HalfHeight);
 	TArray<AActor*> IgnoredFurniture;
@@ -162,22 +147,22 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 	for (int32 Index = 0; Index < CandidateCount; ++Index)
 	{
 		FTerRestPlacement Candidate;
-		if (bAuthoredSeats)
+		const FTerInteractionApproachPoint& Point = Points[Index];
+		FTransform FloorApproach;
+		if (!Point.bUseArrival
+			|| !TerInteractionPlacement::ProjectApproachFloor(Target, Point.ApproachTransform,
+				Target->GetActorLocation().Z, 30.0f, 500.0f,
+				Interactor->GetCapsuleComponent()->GetCollisionObjectType(), Interactor, FloorApproach, IgnoredFurniture))
 		{
-			const FTransform FloorSeat = ChairSeats[Index].SeatTransform * Target->GetActorTransform();
-			const FTransform FloorApproach = ChairSeats[Index].ApproachTransform * Target->GetActorTransform();
-			Candidate.Seat = FTransform(FRotator(0.0f, FloorSeat.Rotator().Yaw, 0.0f),
-				FloorSeat.GetLocation() + CapsuleOffset);
-			Candidate.Approach = FTransform(FRotator(0.0f, FloorApproach.Rotator().Yaw, 0.0f),
-				FloorApproach.GetLocation() + CapsuleOffset);
+			UE_LOG(LogTer, Warning, TEXT("Rest '%s' candidate[%d] rejected: [InvalidApproachPoint] arrival disabled or floor projection failed."),
+				*GetNameSafe(Target), Index);
+			continue;
 		}
-		else
-		{
-			Candidate.Seat = GetGroundSeatTransform(Interactor, Target);
-			Candidate.Approach = Candidate.Seat;
-			// Ground rest keeps its existing standing capsule point.
-			Candidate.Approach.AddToTranslation(FVector(0.0f, 0.0f, -CenterSeatHeightOffset));
-		}
+		const FTransform FloorSeat = Point.ArrivalTransform * Target->GetActorTransform();
+		Candidate.Seat = FTransform(FRotator(0.0f, FloorSeat.Rotator().Yaw, 0.0f),
+			FloorSeat.GetLocation() + CapsuleOffset);
+		Candidate.Approach = FTransform(FRotator(0.0f, FloorApproach.Rotator().Yaw, 0.0f),
+			FloorApproach.GetLocation() + CapsuleOffset);
 
 		FString FailureReason;
 		bool bCandidateValid = false;
@@ -230,8 +215,9 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 bool UTerInteractionAction_Rest::CanStartSeatTransition(const ATerCharacter* Interactor, AActor* Target,
 	const FTerRestPlacement& Placement) const
 {
-	if (!IsValid(Interactor) || !IsValid(Target) || Placement.Seat.ContainsNaN()
-		|| FVector::Dist2D(Interactor->GetActorLocation(), Placement.Approach.GetLocation()) > ApproachAcceptanceRadius + 2.0f
+	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(Target);
+	if (!IsValid(Interactor) || !IsValid(Actor) || Placement.Seat.ContainsNaN()
+		|| FVector::Dist2D(Interactor->GetActorLocation(), Placement.Approach.GetLocation()) > Actor->GetPointAcceptanceRadius() + 2.0f
 		|| FMath::Abs(Interactor->GetActorLocation().Z - Placement.Approach.GetLocation().Z) > 30.0f
 		|| FVector::Dist(Interactor->GetActorLocation(), Placement.Seat.GetLocation()) > MaxSeatTransitionDistance)
 	{
@@ -310,30 +296,15 @@ bool UTerInteractionAction_Rest::IsTransitionPathClear(const ATerCharacter* Inte
 EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
-	if (!FMath::IsFinite(ApproachAcceptanceRadius) || ApproachAcceptanceRadius <= 0.0f
-		|| !FMath::IsFinite(MaxSeatTransitionDistance) || MaxSeatTransitionDistance < ApproachAcceptanceRadius)
+	if (!FMath::IsFinite(MaxSeatTransitionDistance) || MaxSeatTransitionDistance <= 0.0f)
 	{
-		Context.AddError(LOCTEXT("InvalidApproachSettings", "휴식 접근 거리와 허용 반경은 유효한 양수여야 하며 착석 전환 거리는 허용 반경 이상이어야 합니다."));
+		Context.AddError(LOCTEXT("InvalidTransitionDistance", "착석 전환 거리는 유효한 양수여야 합니다."));
 		Result = EDataValidationResult::Invalid;
-	}
-	if (SeatMode == ETerRestSeatMode::Chair && ChairSeats.IsEmpty())
-	{
-		Context.AddError(LOCTEXT("MissingChairSeats", "Chair 모드에는 ChairSeats 항목이 하나 이상 필요합니다. 접근점과 착석점을 설정하세요."));
-		Result = EDataValidationResult::Invalid;
-	}
-	for (const FTerRestSeatDefinition& Seat : ChairSeats)
-	{
-		if (Seat.ApproachTransform.ContainsNaN() || Seat.SeatTransform.ContainsNaN())
-		{
-			Context.AddError(LOCTEXT("InvalidChairSeat", "의자의 접근점과 착석점은 유한한 값이어야 합니다."));
-			Result = EDataValidationResult::Invalid;
-		}
 	}
 	if (!FMath::IsFinite(CoverTimeout) || CoverTimeout <= 0.0f || !FMath::IsFinite(RevealTimeout) || RevealTimeout <= 0.0f
-		|| !FMath::IsFinite(CenterSeatRadius) || CenterSeatRadius <= 0.0f || !FMath::IsFinite(CenterSeatHeightOffset)
 		|| !FMath::IsFinite(CoveredHoldDuration) || CoveredHoldDuration < 0.0f)
 	{
-		Context.AddError(LOCTEXT("InvalidRestSettings", "휴식 위치는 유한한 값이어야 하며 반경과 안개 제한 시간은 0보다 커야 합니다."));
+		Context.AddError(LOCTEXT("InvalidRestSettings", "안개 제한 시간은 유효한 양수이며 가림 유지 시간은 유효한 음이 아닌 값이어야 합니다."));
 		Result = EDataValidationResult::Invalid;
 	}
 	if (!GetMontage() || !SeatedLoopMontage || !StandMontage)

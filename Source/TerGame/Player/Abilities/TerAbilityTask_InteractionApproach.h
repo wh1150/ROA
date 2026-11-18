@@ -7,7 +7,7 @@
 class ATerCharacter;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInteractionApproachFinished, bool, bSucceeded);
 
-/** Short grounded approach. The owning ability retains execution and cancellation ownership. */
+/** Short approach or bounded facing adjustment. The owning ability retains execution and cancellation ownership. */
 UCLASS()
 class TERGAME_API UTerAbilityTask_InteractionApproach : public UAbilityTask
 {
@@ -24,6 +24,9 @@ public:
 protected:
 	virtual void OnDestroy(bool bInOwnerFinished) override;
 private:
+	UFUNCTION()
+	void HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity);
+
 	void Complete(bool bSucceeded);
 	void ReleaseMovement(bool bStopMovement);
 	UPROPERTY(Transient)
@@ -34,6 +37,8 @@ private:
 	FVector LastLocation = FVector::ZeroVector;
 	float Elapsed = 0.0f;
 	float StalledTime = 0.0f;
+	float FacingYaw = 0.0f;
+	bool bFacingOnly = false;
 	bool bHasPlanOverride = false;
 	bool bBraking = false;
 	bool bCorrecting = false;

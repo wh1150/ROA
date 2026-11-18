@@ -6,6 +6,45 @@
 #include "Engine/OverlapResult.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
+bool TerInteractionPlacement::ProjectApproachFloor(const AActor* Target, const FTransform& LocalTransform,
+	float ReferenceHeight, float TraceAbove, float TraceBelow, ECollisionChannel Channel,
+	const AActor* Interactor, FTransform& OutFloor, TConstArrayView<AActor*> IgnoredActors)
+{
+	if (!IsValid(Target) || !Target->GetWorld() || LocalTransform.ContainsNaN()
+		|| !FMath::IsFinite(ReferenceHeight) || !FMath::IsFinite(TraceAbove) || !FMath::IsFinite(TraceBelow))
+	{
+		return false;
+	}
+
+	FVector LocalLocation = LocalTransform.GetLocation();
+	LocalLocation.Z = 0.0f;
+	const FVector WorldLocation = Target->GetActorTransform().TransformPosition(LocalLocation);
+	const FTransform WorldTransform = LocalTransform * Target->GetActorTransform();
+	OutFloor = FTransform(FRotator(0.0f, WorldTransform.Rotator().Yaw, 0.0f),
+		FVector(WorldLocation.X, WorldLocation.Y, ReferenceHeight));
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteractionApproachFloor), false, Interactor);
+	if (Interactor)
+	{
+		TArray<AActor*> Attached;
+		Interactor->GetAttachedActors(Attached, false, true);
+		Params.AddIgnoredActors(Attached);
+	}
+	for (AActor* Actor : IgnoredActors)
+	{
+		Params.AddIgnoredActor(Actor);
+	}
+	const FVector Start(WorldLocation.X, WorldLocation.Y, ReferenceHeight + TraceAbove);
+	const FVector End(WorldLocation.X, WorldLocation.Y, ReferenceHeight - TraceBelow);
+	FHitResult Hit;
+	if (!Target->GetWorld()->LineTraceSingleByChannel(Hit, Start, End, Channel, Params) || Hit.bStartPenetrating)
+	{
+		return false;
+	}
+	OutFloor.SetLocation(FVector(WorldLocation.X, WorldLocation.Y, Hit.ImpactPoint.Z));
+	return true;
+}
+
 bool TerInteractionPlacement::IsStandingPlacementClear(const ATerCharacter* Interactor, const FTransform& Transform,
 	FString* OutFailureReason, TConstArrayView<AActor*> IgnoredActors)
 {

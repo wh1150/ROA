@@ -4,6 +4,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Suget/Scan/TerScannableComponent.h"
 #include "Interaction/Action/TerInteractionAction.h"
+#include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Interaction/TerInteractionPlacement.h"
 #include "Character/TerCharacter.h"
 #include "Physics/TerPhysics.h"
@@ -16,39 +17,6 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "Ter.Interaction"
-
-namespace TerInteractableActorPrivate
-{
-	bool ProjectApproachFloor(const AActor* Target, const FTransform& LocalTransform,
-		float ReferenceHeight, float TraceAbove, float TraceBelow, ECollisionChannel Channel,
-		const AActor* Interactor, FTransform& OutFloor)
-	{
-		FVector LocalLocation = LocalTransform.GetLocation();
-		LocalLocation.Z = 0.0f;
-		const FVector WorldLocation = Target->GetActorTransform().TransformPosition(LocalLocation);
-		const FTransform WorldTransform = LocalTransform * Target->GetActorTransform();
-		OutFloor = FTransform(FRotator(0.0f, WorldTransform.Rotator().Yaw, 0.0f),
-			FVector(WorldLocation.X, WorldLocation.Y, ReferenceHeight));
-
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteractionApproachFloor), false, Interactor);
-		if (Interactor)
-		{
-			TArray<AActor*> Attached;
-			Interactor->GetAttachedActors(Attached, false, true);
-			Params.AddIgnoredActors(Attached);
-		}
-		const FVector Start(WorldLocation.X, WorldLocation.Y, ReferenceHeight + TraceAbove);
-		const FVector End(WorldLocation.X, WorldLocation.Y, ReferenceHeight - TraceBelow);
-		FHitResult Hit;
-		if (!Target->GetWorld()->LineTraceSingleByChannel(Hit, Start, End, Channel, Params)
-			|| Hit.bStartPenetrating)
-		{
-			return false;
-		}
-		OutFloor.SetLocation(FVector(WorldLocation.X, WorldLocation.Y, Hit.ImpactPoint.Z));
-		return true;
-	}
-}
 
 ATerInteractableActor::ATerInteractableActor()
 {
@@ -103,20 +71,28 @@ bool ATerInteractableActor::TryGetInteractionApproachPlan_Implementation(const A
 
 	const FVector CapsuleOffset(0.0f, 0.0f, Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const float FeetHeight = Interactor->GetActorLocation().Z - CapsuleOffset.Z;
+	TArray<AActor*> IgnoredFurniture;
+	UTerInteractionAction_Rest::GetRestCollisionActors(const_cast<ATerInteractableActor*>(this), IgnoredFurniture);
+	const bool bRest = Actions.ContainsByPredicate([](const UTerInteractionAction* Action)
+	{
+		return IsValid(Action) && Action->IsA<UTerInteractionAction_Rest>();
+	});
 	float BestDistance = TNumericLimits<float>::Max();
 	bool bFound = false;
 	for (const FTerInteractionApproachPoint& Point : ApproachPoints)
 	{
 		FTransform Floor;
-		if (!TerInteractableActorPrivate::ProjectApproachFloor(this, Point.ApproachTransform,
-			FeetHeight, 30.0f, 30.0f, Interactor->GetCapsuleComponent()->GetCollisionObjectType(), Interactor, Floor))
+		if (!TerInteractionPlacement::ProjectApproachFloor(this, Point.ApproachTransform,
+			bRest ? GetActorLocation().Z : FeetHeight, 30.0f, bRest ? 500.0f : 30.0f,
+			Interactor->GetCapsuleComponent()->GetCollisionObjectType(), Interactor, Floor, IgnoredFurniture))
 		{
 			continue;
 		}
 		const FTransform Standing(FRotator(0.0f, Floor.Rotator().Yaw, 0.0f), Floor.GetLocation() + CapsuleOffset);
 		const float Distance = FVector::DistSquared2D(Interactor->GetActorLocation(), Standing.GetLocation());
 		if (Floor.ContainsNaN() || (Point.bUseArrival && Point.ArrivalTransform.ContainsNaN())
-			|| Distance >= BestDistance || !TerInteractionPlacement::IsStandingPlacementClear(Interactor, Standing))
+			|| Distance >= BestDistance
+			|| !TerInteractionPlacement::IsStandingPlacementClear(Interactor, Standing, nullptr, IgnoredFurniture))
 		{
 			continue;
 		}
@@ -145,6 +121,23 @@ EDataValidationResult ATerInteractableActor::IsDataValid(FDataValidationContext&
 	if (ApproachMode == ETerInteractionApproachMode::Points && ApproachPoints.IsEmpty())
 	{
 		Context.AddError(LOCTEXT("EmptyApproachPoints", "Points mode requires at least one approach point."));
+		Result = EDataValidationResult::Invalid;
+	}
+	const bool bRest = Actions.ContainsByPredicate([](const UTerInteractionAction* Action)
+	{
+		return IsValid(Action) && Action->IsA<UTerInteractionAction_Rest>();
+	});
+	if (bRest && ApproachMode != ETerInteractionApproachMode::Points)
+	{
+		Context.AddError(LOCTEXT("RestRequiresPoints", "Rest actions require Points approach mode."));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (bRest && ApproachPoints.ContainsByPredicate([](const FTerInteractionApproachPoint& Point)
+	{
+		return !Point.bUseArrival;
+	}))
+	{
+		Context.AddError(LOCTEXT("RestRequiresArrival", "Every Rest approach point requires an arrival transform."));
 		Result = EDataValidationResult::Invalid;
 	}
 	return Result;
@@ -187,12 +180,14 @@ void ATerInteractableActor::RebuildApproachPreview()
 	{
 		return;
 	}
+	TArray<AActor*> IgnoredFurniture;
+	UTerInteractionAction_Rest::GetRestCollisionActors(this, IgnoredFurniture);
 	for (const FTerInteractionApproachPoint& Point : ApproachPoints)
 	{
 		FTransform ApproachPreview;
-		// No interactor exists during construction. Preview from the actor's origin; runtime uses the player's feet.
-		TerInteractableActorPrivate::ProjectApproachFloor(this, Point.ApproachTransform,
-			GetActorLocation().Z, 30.0f, 500.0f, ECC_Pawn, nullptr, ApproachPreview);
+		// Rest uses this same origin-based range; ordinary Points use the player's feet at runtime.
+		TerInteractionPlacement::ProjectApproachFloor(this, Point.ApproachTransform,
+			GetActorLocation().Z, 30.0f, 500.0f, ECC_Pawn, nullptr, ApproachPreview, IgnoredFurniture);
 		const int32 ArrowCount = Point.bUseArrival ? 2 : 1;
 		for (int32 Index = 0; Index < ArrowCount; ++Index)
 		{

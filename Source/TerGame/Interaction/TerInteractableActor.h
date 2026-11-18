@@ -27,6 +27,11 @@ public:
 		return ApproachPoints;
 	}
 
+	float GetPointAcceptanceRadius() const
+	{
+		return PointAcceptanceRadius;
+	}
+
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif

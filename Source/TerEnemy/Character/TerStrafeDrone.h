@@ -109,7 +109,7 @@ public:
 	bool IsRidden() const { return State == ETerStrafeDroneState::Startled || State == ETerStrafeDroneState::Ridden; }
 
 	// ITerInteractable: 기총소사로 내려온 그 순간에만 "올라타기"를 받는다(CanBeRidden과 같은 조건).
-	/** 지나가는 드론을 쫓아가지 않는다: 접근 이동 없이 바로 실행한다. */
+	/** 접근 이동은 생략한다. 공중·락온·컨트롤러 회전 중에는 즉시 실행하고, 그 외에는 최대 0.3초 방향을 맞춘다. */
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;

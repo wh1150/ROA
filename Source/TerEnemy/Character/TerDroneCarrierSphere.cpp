@@ -203,6 +203,8 @@ bool ATerDroneCarrierSphere::TryGetInteractionApproachPlan_Implementation(const 
 	}
 	OutPlan.Mode = ETerInteractionApproachMode::Points;
 	OutPlan.ApproachFloor = FTransform((-Away).Rotation(), Floor.ImpactPoint);
+	OutPlan.AcceptanceRadius = 5.0f;
+	OutPlan.YawAcceptanceDegrees = 2.0f;
 	return true;
 }
 

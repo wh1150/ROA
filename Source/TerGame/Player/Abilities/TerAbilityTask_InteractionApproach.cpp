@@ -42,7 +42,7 @@ void UTerAbilityTask_InteractionApproach::Activate()
 		return;
 	}
 	UTerCharacterMovementComponent* Movement = Player->GetTerCharacterMovement();
-	if (!Movement || Movement->IsInteractionApproaching() || !Movement->IsMovingOnGround()
+	if (!Movement || Movement->IsInteractionApproaching()
 		|| (!bHasPlanOverride && !ITerInteractable::Execute_TryGetInteractionApproachPlan(Target, Player, ActiveOption, ApproachPlan)))
 	{
 		Complete(false);
@@ -81,6 +81,33 @@ void UTerAbilityTask_InteractionApproach::Activate()
 		ApproachPlan.Radius = FMath::Max(1.0f, ApproachPlan.Radius);
 	}
 
+	if (!FMath::IsFinite(ApproachPlan.YawAcceptanceDegrees) || ApproachPlan.YawAcceptanceDegrees <= 0.0f)
+	{
+		Complete(false);
+		return;
+	}
+
+	bFacingOnly = ApproachPlan.Mode == ETerInteractionApproachMode::Instant
+		|| (ApproachPlan.Mode == ETerInteractionApproachMode::Radius
+			&& FVector::Dist2D(Player->GetActorLocation(), Goal.GetLocation()) <= ApproachPlan.Radius);
+	if (bFacingOnly)
+	{
+		const UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>();
+		if (!Movement->IsMovingOnGround() || Player->bUseControllerRotationYaw || (LockOn && LockOn->IsLockedOn()))
+		{
+			Complete(true);
+			return;
+		}
+		FacingYaw = Player->GetActorRotation().Yaw;
+		Player->OnCharacterMovementUpdated.AddDynamic(this, &ThisClass::HandleMovementUpdated);
+		return;
+	}
+	if (!Movement->IsMovingOnGround())
+	{
+		Complete(false);
+		return;
+	}
+
 	if (UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>())
 	{
 		LockOn->EndLockOn();
@@ -106,13 +133,32 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 	UAbilitySystemComponent* ASC = AbilitySystemComponent.Get();
 	Elapsed += DeltaTime;
 	if (!Movement || !IsValid(Target) || Target->IsActorBeingDestroyed() || !Player->GetController()
-		|| !Movement->IsMovingOnGround() || Elapsed > 5.0f || !ASC
+		|| (!bFacingOnly && !Movement->IsMovingOnGround()) || Elapsed > 5.0f || !ASC
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Reacting)
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun)
 		|| !ITerInteractable::Execute_CanInteract(Target, Player))
 	{
 		Complete(false);
+		return;
+	}
+
+	if (bFacingOnly)
+	{
+		const UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>();
+		if (!Movement->IsMovingOnGround() || Player->bUseControllerRotationYaw || (LockOn && LockOn->IsLockedOn()))
+		{
+			Complete(true);
+			return;
+		}
+		const FVector Facing = Target->GetActorLocation() - Player->GetActorLocation();
+		const float DesiredYaw = Facing.IsNearlyZero(0.01f) ? FacingYaw : Facing.Rotation().Yaw;
+		FacingYaw = FMath::FixedTurn(FacingYaw, DesiredYaw, 600.0f * DeltaTime);
+		Player->SetActorRotation(FRotator(0.0f, FacingYaw, 0.0f));
+		if (Elapsed >= 0.3f || FMath::Abs(FMath::FindDeltaAngleDegrees(FacingYaw, DesiredYaw)) <= ApproachPlan.YawAcceptanceDegrees)
+		{
+			Complete(true);
+		}
 		return;
 	}
 
@@ -145,11 +191,11 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 	{
 		DesiredYaw = Goal.Rotator().Yaw;
 	}
-	if (!bAtLocation && !bBraking)
+	if (!bAtLocation && !bBraking && !bCorrecting)
 	{
 		DesiredYaw = Delta.Rotation().Yaw;
 	}
-	const float TurnSpeed = bAtLocation || bBraking ? 90.0f : 180.0f;
+	const float TurnSpeed = bAtLocation || bBraking || bCorrecting ? 90.0f : 180.0f;
 	const float Yaw = FMath::FixedTurn(Player->GetActorRotation().Yaw, DesiredYaw, TurnSpeed * DeltaTime);
 	Player->SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
 
@@ -159,7 +205,8 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 		Movement->SetInteractionApproachInput(FVector::ZeroVector);
 		StalledTime = 0.0f;
 		LastLocation = Location;
-		if (bAtLocation && bStopped && FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, DesiredYaw)) <= 10.0f)
+		if (bAtLocation && bStopped
+			&& FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, DesiredYaw)) <= ApproachPlan.YawAcceptanceDegrees)
 		{
 			Complete(true);
 		}
@@ -181,6 +228,10 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 
 void UTerAbilityTask_InteractionApproach::ReleaseMovement(bool bStopMovement)
 {
+	if (ATerCharacter* Player = Character.Get())
+	{
+		Player->OnCharacterMovementUpdated.RemoveDynamic(this, &ThisClass::HandleMovementUpdated);
+	}
 	if (!bOwnsMovement)
 	{
 		return;
@@ -197,6 +248,23 @@ void UTerAbilityTask_InteractionApproach::ReleaseMovement(bool bStopMovement)
 		Movement->SetInteractionApproach(false);
 		Player->bUseControllerRotationYaw = bPreviousControllerYaw;
 	}
+}
+
+void UTerAbilityTask_InteractionApproach::HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity)
+{
+	ATerCharacter* Player = Character.Get();
+	if (!bFacingOnly || bFinishing || !IsValid(Player))
+	{
+		return;
+	}
+	const UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>();
+	if (!Player->GetTerCharacterMovement()->IsMovingOnGround()
+		|| Player->bUseControllerRotationYaw || (LockOn && LockOn->IsLockedOn()))
+	{
+		return;
+	}
+	// CMC has finished its movement rotation. Preserve only this task's bounded facing adjustment.
+	Player->SetActorRotation(FRotator(0.0f, FacingYaw, 0.0f));
 }
 
 void UTerAbilityTask_InteractionApproach::Complete(bool bSucceeded)
