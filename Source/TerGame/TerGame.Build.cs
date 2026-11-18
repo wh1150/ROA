@@ -50,6 +50,7 @@ public class TerGame : ModuleRules
 				"Text3D",
 				"AnimGraphRuntime",
 				"AnimationCore",
+				"PCG",
 			}
 		);
 
@@ -78,13 +79,14 @@ public class TerGame : ModuleRules
 				"GeometryCore",
 				"GeometryFramework",
 				"CableComponent",
+				"Landscape",
 			}
 		);
 
 		// Uncomment if you are using Slate UI
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage" });
 		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		
