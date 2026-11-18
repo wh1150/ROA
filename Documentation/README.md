@@ -39,6 +39,10 @@
 - [화면 연출 파이프라인 (ScreenEffect)](Features/Camera/ScreenEffect/ScreenEffectPipeline.ko.md)
 - [화면 디스토션 Notify](Features/Camera/CameraDistortionNotify.ko.md) (R7 이후 사용 중지, 화면 연출 파이프라인의 `Player.Attack.Emphasis` 엔트리로 대체)
 
+## 스킬
+
+- [스킬 시스템과 스킬 UI](Features/Skill/SkillSystem.ko.md)
+
 ## 기존 문서
 
 - [Game Feature 개발 기준](GameFeatures.md)
