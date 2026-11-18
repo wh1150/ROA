@@ -82,33 +82,6 @@ namespace TerUIKeyIcons
                 if (!Icon->IsNull()) { OutPaths.AddUnique(Icon->ToSoftObjectPath()); }
             }
         }
-		// Rebound letter/number keys must also be cooked and ready in the UI client bundle.
-		const FString Keys = TEXT("abcdefghijklmnopqrstuvwxyz0123456789");
-		for (TCHAR Key : Keys)
-		{
-			const FString Name = FString::Printf(TEXT("keyboard_%c"), Key);
-			OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), *Name));
-		}
-		// Default dash key; shown by the QTE prompt through the action icon lookup.
-		OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_shift")));
-		// Modifier and mouse keys shown by control hints.
-		for (const TCHAR* Name : {TEXT("keyboard_ctrl"), TEXT("mouse_left"), TEXT("mouse_right"), TEXT("mouse_scroll")})
-		{
-			OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), Name));
-		}
-		// 2D actions (movement, camera) show the mouse or a stick.
-		OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), TEXT("mouse_move")));
-		const TCHAR* TriggerFolders[] = {TEXT("Xbox_Series"), TEXT("PlayStation_Series"), TEXT("Nintendo_Switch")};
-		const TCHAR* Triggers[][4] = {{TEXT("xbox_lt"), TEXT("xbox_rt"), TEXT("xbox_stick_l"), TEXT("xbox_stick_r")},
-			{TEXT("playstation_trigger_l2"), TEXT("playstation_trigger_r2"), TEXT("playstation_stick_l"), TEXT("playstation_stick_r")},
-			{TEXT("switch_button_zl"), TEXT("switch_button_zr"), TEXT("switch_stick_l"), TEXT("switch_stick_r")}};
-		for (int32 Platform = 0; Platform < 3; ++Platform)
-		{
-			for (const TCHAR* Trigger : Triggers[Platform])
-			{
-				OutPaths.AddUnique(MakePath(TriggerFolders[Platform], Trigger));
-			}
-		}
 		static constexpr ETerUIKeyHint Hints[] =
 		{
 			ETerUIKeyHint::Back,
@@ -404,50 +377,6 @@ void UTerKeyHintWidget::HandleMappingsRebuilt()
 
 FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FString& GamepadName)
 {
-	FString Folder = TEXT("Keyboard___Mouse");
-	FString Name;
-	if (!Key.IsGamepadKey())
-	{
-		const FString KeyName = Key.GetFName().ToString().ToLower();
-		if (KeyName.Len() == 1) Name = TEXT("keyboard_") + KeyName;
-		else if (Key == EKeys::SpaceBar) Name = TEXT("keyboard_space");
-		else if (Key == EKeys::Enter) Name = TEXT("keyboard_enter");
-		else if (Key == EKeys::Escape) Name = TEXT("keyboard_escape");
-		else if (Key == EKeys::LeftShift || Key == EKeys::RightShift) Name = TEXT("keyboard_shift");
-		else if (Key == EKeys::LeftControl || Key == EKeys::RightControl) Name = TEXT("keyboard_ctrl");
-		else if (Key == EKeys::LeftMouseButton) Name = TEXT("mouse_left");
-		else if (Key == EKeys::RightMouseButton) Name = TEXT("mouse_right");
-		else if (Key == EKeys::MiddleMouseButton) Name = TEXT("mouse_scroll");
-		else if (Key == EKeys::Mouse2D) Name = TEXT("mouse_move");
-	}
-	else
-	{
-		const bool bPS = TerUIKeyIcons::IsPlayStationGamepad(GamepadName);
-		const bool bSwitch = TerUIKeyIcons::IsNintendoGamepad(GamepadName);
-		Folder = bPS ? TEXT("PlayStation_Series") : bSwitch ? TEXT("Nintendo_Switch") : TEXT("Xbox_Series");
-		if (Key == EKeys::Gamepad_FaceButton_Bottom)
-			Name = bPS ? TEXT("playstation_button_cross") : bSwitch ? TEXT("switch_button_b") : TEXT("xbox_button_a");
-		else if (Key == EKeys::Gamepad_FaceButton_Right)
-			Name = bPS ? TEXT("playstation_button_circle") : bSwitch ? TEXT("switch_button_a") : TEXT("xbox_button_b");
-		else if (Key == EKeys::Gamepad_FaceButton_Left)
-			Name = bPS ? TEXT("playstation_button_square") : bSwitch ? TEXT("switch_button_y") : TEXT("xbox_button_x");
-		else if (Key == EKeys::Gamepad_FaceButton_Top)
-			Name = bPS ? TEXT("playstation_button_triangle") : bSwitch ? TEXT("switch_button_x") : TEXT("xbox_button_y");
-		else if (Key == EKeys::Gamepad_LeftShoulder)
-			Name = bPS ? TEXT("playstation_trigger_l1") : bSwitch ? TEXT("switch_button_l") : TEXT("xbox_lb");
-		else if (Key == EKeys::Gamepad_RightShoulder)
-			Name = bPS ? TEXT("playstation_trigger_r1") : bSwitch ? TEXT("switch_button_r") : TEXT("xbox_rb");
-		else if (Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_LeftTriggerAxis)
-			Name = bPS ? TEXT("playstation_trigger_l2") : bSwitch ? TEXT("switch_button_zl") : TEXT("xbox_lt");
-		else if (Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Gamepad_RightTriggerAxis)
-			Name = bPS ? TEXT("playstation_trigger_r2") : bSwitch ? TEXT("switch_button_zr") : TEXT("xbox_rt");
-		else if (Key == EKeys::Gamepad_Left2D)
-			Name = bPS ? TEXT("playstation_stick_l") : bSwitch ? TEXT("switch_stick_l") : TEXT("xbox_stick_l");
-		else if (Key == EKeys::Gamepad_Right2D)
-			Name = bPS ? TEXT("playstation_stick_r") : bSwitch ? TEXT("switch_stick_r") : TEXT("xbox_stick_r");
-	}
-	return Name.IsEmpty() ? FSoftObjectPath() : FSoftObjectPath(FString::Printf(
-		TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon/%s/Default/%s.%s"), *Folder, *Name, *Name));
     return TerUIKeyIcons::TerKeyHintWidgetPrivate::FindKeyIcon(Key.GetFName(),
         Key.IsGamepadKey() ? ECommonInputType::Gamepad : ECommonInputType::MouseAndKeyboard, GamepadName);
 }

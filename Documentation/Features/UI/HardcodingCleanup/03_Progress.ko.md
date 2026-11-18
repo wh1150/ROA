@@ -19,3 +19,20 @@ C++ 빌드/에디터 재시작 -> 01_Handoff 사용자 확인 순서 -> 새 기�
 
 ## 2026-11-18 로딩 화면 컴파일 오류 수정
 기준 develop / 36ea4015bf61a184251668478a2fda10abf7b845, 미커밋 변경 포함. 사용자가 C2065 MenuMap 오류를 보고했다. MenuMap 선언과 미설정 검사가 RefreshReason에 잘못 들어간 것을 확인하고 ReturnToMainMenu의 입력 상태 변경 앞쪽으로 이동했다. 로딩 실패 화면의 포커스 처리는 맵 설정과 무관하게 실행된다. 대상 diff --check와 변수 범위 정적 확인 완료. 재빌드/PIE 미실행. 사용자는 재빌드 후 로딩 실패 화면에서 메인 메뉴 복귀를 확인한다.
+
+
+## 2026-11-19 KeyHint MakePath 빌드 오류 수정 (최신)
+기준 develop / 1affd3a2ef121daa6f4e317d1cbfb037bb2bc536. 시작 clean, 수정은 미커밋.
+- 완료: GetPreloadPaths의 구형 MakePath 호출 제거, 기존 설정 기반 프리로드 이용.
+- 완료: 설정 누락된 Mouse2D/Left2D/Right2D3행 추가로 기존 프리로드7아이콘 유지.
+- 정적 확인: MakePath 호출 없음/원래 대상 텍스처 누락0/새 참조7개 존재/diff 공백 검사.
+- 미실행: 수정 후 빌드/UHT/PIE/쿠킹. 다음은 사용자 재빌드 및 키 힌트 확인.
+- 무관한 ArmorGaugeTest C4457 경고 및 이전 IA/IMC 검토 항목은 변경하지 않음.
+
+
+## 2026-11-19 ResolveActionIcon C4702 수정 (최신)
+기준 develop / 1affd3a2ef121daa6f4e317d1cbfb037bb2bc536. 앞선 MakePath 수정 포함 미커밋.
+- 사용자 빌드: MakePath 오류가 사라진 뒤 ResolveActionIcon C4702 보고.
+- 완료: 구형 경로 생성 및 선행return 삭제, 설정표 기반 단일return으로 통일.
+- 확인: 정적 함수/설정 참조, diff 공백 검사. 앞선 KeyIcons preload 변경 보존.
+- 미실행: 수정 후 빌드/PIE. 다음은 사용자 재빌드와 일반/액션키힌트 아이콘 확인.

@@ -23,3 +23,15 @@
 
 ## 2026-11-18 로딩 화면 컴파일 오류 수정
 기준 develop / 36ea4015bf61a184251668478a2fda10abf7b845, 미커밋 변경 포함. 사용자가 C2065 MenuMap 오류를 보고했다. MenuMap 선언과 미설정 검사가 RefreshReason에 잘못 들어간 것을 확인하고 ReturnToMainMenu의 입력 상태 변경 앞쪽으로 이동했다. 로딩 실패 화면의 포커스 처리는 맵 설정과 무관하게 실행된다. 대상 diff --check와 변수 범위 정적 확인 완료. 재빌드/PIE 미실행. 사용자는 재빌드 후 로딩 실패 화면에서 메인 메뉴 복귀를 확인한다.
+
+
+## 2026-11-19 KeyHint MakePath 빌드 오류 수정 (최신)
+기준 develop / 1affd3a2ef121daa6f4e317d1cbfb037bb2bc536. 시작 clean, 수정은 미커밋.
+TerUIKeyIcons::GetPreloadPaths에 없는 MakePath 호출5개가 남았다. hardcoded 문자/숫자/마우스/스틱 경로 생성 블록을 삭제하고 이미 존재하는 UTerKeyIconSettings.KeyIcons 순회 + 논리Hint/DirectionIcons 프리로드 경로를 유지. 기존이 요구하던 텍스처 집합을 Config와 정적 비교하여 Mouse2D, Gamepad_Left2D, Gamepad_Right2D 행만 추가, 기존 실제 에셋7경로 존재 확인. MakePath를 재도입하지 않았다. 런타임 아이콘 resolver/IAIMC/rebind 동작은 이 수정에서 변경하지 않음.
+검증: MakePath 잔여 호출 없음, 기존 추가프리로드 텍스처 집합 누락0, 새 soft path7개 디스크 존재, diff whitespace 통과. C++/UHT/쿠킹/PIE 미실행. 기존 review의 UI입력 불일치는 별도 미해결 범위다.
+
+
+## 2026-11-19 ResolveActionIcon C4702 수정 (최신)
+기준 develop / 1affd3a2ef121daa6f4e317d1cbfb037bb2bc536. 앞선 MakePath 수정 포함 미커밋.
+UTerKeyHintWidget::ResolveActionIcon에서 문자열 경로 생성 return 뒤 FindKeyIcon return이 unreachable이었다. 전체 구형 키별 if/경로 조립을 삭제하고 기존 FindKeyIcon(Key.GetFName(), device, GamepadName)만 남겼다. FindKeyIcon은 같은 cpp의 이름 있는 namespace 함수로 KeyIcons 표와 PS/Nintendo/Xbox fallback을 사용. 새 sync load/호출경로/객체 생성 없음. 이전 MakePath 수정의 Mouse2D/Left2D/Right2D 등록 및 KeyIcons 프리로드와 일치한다.
+정적 검토: 함수에 단일return/구형경로문자열 제거, 기존 설정 참조/프리로드표 존재. 수정 후 compile/PIE는 미실행. IA/IMC 판정과 PlayerMappingName의 미할당 fallback은 이번 수정 범위 밖.

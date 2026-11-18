@@ -22,3 +22,7 @@ Narsha rust_indexer_cache는 IA_UI_Confirm Bool, F flow는 SkillLearn 등으로 
 - IMC_UI Confirm의 Enter/F/패드 키, Navigate WASD/방향키/패드, SkillLearn F와의 화면별 소비 우선순위.
 - mapping별 PlayerMappable 이름/슬롯과 옵션 행 등록, 기존 키 변경/빈 보조 슬롯 추가/미할당 후 실제 입력과 KeyHint 표시 일치.
 - 인벤 이전·다음 Q/E 및 L1/R1 매핑과 화면별 적용.
+
+
+## 후속 수정 상태
+2026-11-19 / develop 1affd3a2 기준 미커밋: 항목3 아이콘 설정 우회는 ResolveActionIcon 구형 선행return 제거로 해소했다. MakePath 프리로드 오류도 설정표 순회로 수정하고 누락2D아이콘을 등록했다. 수정 후 빌드/PIE 미실행. 그 외 입력/리맵 검토 항목은 별개다.

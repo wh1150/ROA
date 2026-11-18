@@ -39,3 +39,15 @@
 
 ## 2026-11-18 로딩 화면 컴파일 오류 수정
 기준 develop / 36ea4015bf61a184251668478a2fda10abf7b845, 미커밋 변경 포함. 사용자가 C2065 MenuMap 오류를 보고했다. MenuMap 선언과 미설정 검사가 RefreshReason에 잘못 들어간 것을 확인하고 ReturnToMainMenu의 입력 상태 변경 앞쪽으로 이동했다. 로딩 실패 화면의 포커스 처리는 맵 설정과 무관하게 실행된다. 대상 diff --check와 변수 범위 정적 확인 완료. 재빌드/PIE 미실행. 사용자는 재빌드 후 로딩 실패 화면에서 메인 메뉴 복귀를 확인한다.
+
+
+## 2026-11-19 KeyHint MakePath 빌드 오류 수정 (최신)
+기준 develop / 1affd3a2ef121daa6f4e317d1cbfb037bb2bc536. 시작 clean, 수정은 미커밋.
+사용자 빌드의 C3861 MakePath 5곳은 아이콘 설정 테이블 이관 후 남은 구형 경로 생성 프리로드 코드였다. 구형 반복문을 제거하고 기존 KeyIcons soft reference 순회를 사용한다. 기존 프리로드 목록과 대조해 빠져 있던 Mouse2D/좌우스틱3행(텍스처7개)을 DefaultGame.ini의 TerKeyIconSettings.KeyIcons에 추가해 참조를 유지했다.
+추가 WBP/IA/IMC 설정 변경은 없으며 개발자 설정 Ter Key Icons에서도 같은 표를 확인할 수 있다. 수정 후 빌드/PIE 미실행. 재빌드 후 키보드/패드 힌트, 마우스 이동/좌우스틱 아이콘을 확인한다. 별도 ArmorGaugeTest C4457 경고는 이번 실패 원인이 아니며 수정하지 않았다.
+
+
+## 2026-11-19 ResolveActionIcon C4702 수정 (최신)
+기준 develop / 1affd3a2ef121daa6f4e317d1cbfb037bb2bc536. 앞선 MakePath 수정 포함 미커밋.
+구형 하드코딩 경로 return 다음에 설정 조회 return이 남아 접근 불가 코드 오류가 발생했다. ResolveActionIcon의 구형 경로 생성 분기를 제거하고 KeyIconSettings의 실제 키/장치별 아이콘 조회만 사용하도록 통일했다. 앞선 프리로드 설정 이관과 같은 표를 사용하며 WBP 재연결은 필요 없다.
+수정 후 빌드/PIE 미실행. 재빌드 후 일반 키힌트와 InputAction/PlayerMappingName 기반 힌트의 키보드·패드 아이콘 표시를 확인한다. 이전 UI 입력 검토의 아이콘 설정 우회 항목은 이 변경으로 해소되며 리맵 등록/미할당 표시 항목은 별개다.
