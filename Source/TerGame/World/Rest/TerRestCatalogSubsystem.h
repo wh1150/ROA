@@ -1,0 +1,32 @@
+#pragma once
+
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "TerRestCatalogSubsystem.generated.h"
+
+struct FStreamableHandle;
+class UTerRestCatalog;
+struct FTerRestCatalogEntry;
+
+UCLASS()
+class TERGAME_API UTerRestCatalogSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	/** True once loading finishes, including an absent or failed catalog. */
+	bool IsCatalogReady() const;
+	const FTerRestCatalogEntry* FindRest(const FGuid& RestId) const;
+	const UTerRestCatalog* GetCatalog() const;
+
+private:
+	void HandleCatalogLoaded();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerRestCatalog> LoadedCatalog;
+
+	TSharedPtr<FStreamableHandle> LoadHandle;
+	bool bCatalogReady = false;
+};
