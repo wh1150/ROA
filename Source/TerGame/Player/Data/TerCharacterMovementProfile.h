@@ -223,14 +223,22 @@ public:
 		meta=(DisplayName="Type", EditCondition="DashAfterimagePreset == nullptr"))
 	ETerAfterimageType DashAfterimageType = ETerAfterimageType::Mesh;
 
-	/** Time between snapshots in real seconds. Zero disables emission. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
-		meta=(ClampMin="0.0", Units="s", DisplayName="Spawn Interval", EditCondition="DashAfterimagePreset == nullptr"))
+		meta=(DisplayName="Spawn Timing", EditCondition="DashAfterimagePreset == nullptr"))
+	FTerTimeValue DashAfterimageSpawnTiming = {0.05f, ETerTimeBasis::Real};
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(DisplayName="Lifetime Timing", EditCondition="DashAfterimagePreset == nullptr"))
+	FTerTimeValue DashAfterimageLifetimeTiming = {0.3f, ETerTimeBasis::Real};
+
+	/** 이전 값 확인용입니다. 런타임에서 사용하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(ClampMin="0.0", Units="s", DisplayName="Spawn Interval (Legacy)", EditCondition="DashAfterimagePreset == nullptr"))
 	float DashAfterimageSpawnInterval = 0.05f;
 
-	/** Lifetime of each snapshot in real seconds. */
+	/** 이전 값 확인용입니다. 런타임에서 사용하지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
-		meta=(ClampMin="0.01", Units="s", DisplayName="Snapshot Lifetime", EditCondition="DashAfterimagePreset == nullptr"))
+		meta=(ClampMin="0.01", Units="s", DisplayName="Snapshot Lifetime (Legacy)", EditCondition="DashAfterimagePreset == nullptr"))
 	float DashAfterimageLifetime = 0.3f;
 
 	/** Mesh 잔상 전용. 각 잔상의 본체가 이 Niagara로 흩어지며 사라집니다. 비우면 Niagara 없이 머티리얼로만 사라집니다. */
@@ -262,7 +270,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="1"))
 	int32 DashMaxCharges = 2;
 
-	/** Time to restore one charge. Zero disables the recharge wait. */
+	/** Shared Player seconds to restore one charge. Zero disables the recharge wait. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", Units="s"))
 	float DashRechargeTime = 3.0f;
 

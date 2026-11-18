@@ -36,6 +36,11 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Skills")
 	bool LearnSkill(FGameplayTag SkillTag, bool& bOutSaveRequested, FString& OutError);
 
+#if !UE_BUILD_SHIPPING
+	/** Learns all missing skills in the assigned set for free, with one change notification and save request. */
+	bool LearnAllSkills(int32& OutLearnedCount, bool& bOutSaveRequested, FString& OutError);
+#endif
+
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Skills")
 	bool ResetSkills(bool& bOutSaveRequested, FString& OutError);
 

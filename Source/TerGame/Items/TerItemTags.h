@@ -31,6 +31,7 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Consumable_Heal);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Equipment_AttackPower);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Equipment_AttackSpeedMultiplier);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Equipment_ImpactPower);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Equipment_Health);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Equipment_MaxHealth);
@@ -46,10 +47,12 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Equipment_EliteTargetDamageBonus);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Equipment_BossTargetDamageBonus);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_AttackPower);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_AttackSpeedMultiplier);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_ImpactPower);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_MaxHealth);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_MaxPoise);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_MaxRegenerativeArmor);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_RegenerativeArmor);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_DashDistanceMultiplier);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_DashMaxChargesBonus);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_NormalTargetDamageBonus);
@@ -87,4 +90,7 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Burst3);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Burst4);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Attack2);
+	/** Equipment effect presentation. GameplayCue tags must live under the GameplayCue root. */
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Equipment_RegenShield);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Equipment_AttackSpeed);
 }

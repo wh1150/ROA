@@ -11,6 +11,7 @@
 #include "ToolMenus.h"
 #include "HAL/IConsoleManager.h"
 #include "PropertyEditorModule.h"
+#include "System/TerTimeValueDetails.h"
 #include "TargetInfo/TerTargetInfoDetails.h"
 #include "ScreenEffect/TerWorldScanDetails.h"
 #include "VFX/TerHitVFXEntryDetails.h"
@@ -42,6 +43,8 @@ public:
 		RegisterSugetFaceSequencer();
 		FPropertyEditorModule& Properties =
 			FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTimeValue"),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTimeValueDetails::MakeInstance));
 		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTargetCornerScanSettings"),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTargetInfoDetails::MakeInstance));
 		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTargetInfoPresentation"),
@@ -65,6 +68,7 @@ public:
 		if (FPropertyEditorModule* Properties =
 			FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
+			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTimeValue"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerHitVFXEntry"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerDodgeWorldScanSettings"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetCornerScanSettings"));

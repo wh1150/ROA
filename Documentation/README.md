@@ -45,6 +45,7 @@
 
 ## 기존 문서
 
+- [공통 시간·슬로모션·히트스톱 (Time Control Subsystem)](Core/TimeControl/TimeControlSubsystem.ko.md)
 - [Game Feature 개발 기준](GameFeatures.md)
 - [Experience 로딩·PSO·텍스처](Core/PSO/ExperienceLoading_PSO_Texture.md)
 - [대화 시스템](Features/Dialogue/README.md)
