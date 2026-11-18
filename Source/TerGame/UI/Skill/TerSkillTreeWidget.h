@@ -11,6 +11,7 @@ class UCanvasPanel;
 class UImage;
 class UTerSkillComponent;
 class UTerSkillNodeWidget;
+class UTerSkillSet;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerSkillTreeNodeClicked,
     UTerSkillNodeWidget*, Node, ETerSkillNodeState, State);
@@ -199,6 +200,11 @@ public:
     // --- 소유 플레이어 폰의 ASC 태그도 습득으로 판정한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|5. State")
     bool bReadOwnerSkillTags = true;
+
+    // --- Learned By Default를 켠 노드의 스킬 태그로 이 스킬 세트의 Default Skills를 통째로 다시 맞춘다(에디터 디자이너에서만).
+    // --- Default Skills는 게임 시작 시 무료로 지급되는 기본 스킬이다. 트리를 바꾼 뒤 스킬 세트 DA도 함께 저장한다.
+    UPROPERTY(EditAnywhere, Category="Skill UI|5. State")
+    TObjectPtr<UTerSkillSet> DefaultSkillSet;
 
     // ===== 6. 패드·키보드 이동 =======================================================================
     // --- 거리는 모두 줌을 뺀 캔버스(배치) 단위다. 누른 방향에서 이 각도(±) 안에 있는 노드만 후보로 본다.
@@ -426,6 +432,8 @@ private:
     float ClampZoom(float Zoom) const;
     // --- 노드 Slate 위젯을 잡고 있는 Paint 캐시를 비운다.
     void ClearSlateCaches();
+    // --- 디자이너에서 Learned By Default 노드 태그를 Default Skill Set의 Default Skills에 맞춘다. 바뀐 경우에만 스킬 세트를 수정 상태로 만든다.
+    void SyncDefaultSkillSet();
     // --- 노드 도착(열림·습득) 애니메이션과 사운드. 사운드는 같은 프레임에 같은 종류를 한 번만 낸다.
     void PlayNodeArrival(UTerSkillNodeWidget* Node, ETerSkillNodeState NewState);
     uint64 LastUnlockSoundFrame = 0;
