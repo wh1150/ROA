@@ -6,4 +6,5 @@ namespace TerItemTags
 {
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Set);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Set_PerfectGuard_Explosion);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Set_PerfectGuard_RegenShield);
 }

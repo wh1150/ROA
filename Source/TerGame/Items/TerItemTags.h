@@ -49,6 +49,7 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_MaxHealth);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_MaxPoise);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_MaxRegenerativeArmor);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_RegenerativeArmor);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_DashDistanceMultiplier);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_DashMaxChargesBonus);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Equipment_NormalTargetDamageBonus);

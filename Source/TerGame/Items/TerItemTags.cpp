@@ -47,6 +47,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_MaxHealth, "Ter.Item.Data.Equipment.MaxHealth");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_MaxPoise, "Ter.Item.Data.Equipment.MaxPoise");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_MaxRegenerativeArmor, "Ter.Item.Data.Equipment.MaxRegenerativeArmor");
+	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_RegenerativeArmor, "Ter.Item.Data.Equipment.RegenerativeArmor");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_DashDistanceMultiplier, "Ter.Item.Data.Equipment.DashDistanceMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_DashMaxChargesBonus, "Ter.Item.Data.Equipment.DashMaxChargesBonus");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_NormalTargetDamageBonus, "Ter.Item.Data.Equipment.NormalTargetDamageBonus");

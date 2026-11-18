@@ -171,15 +171,28 @@ void UTerPlayerCombatComponent::HandleEffectAppliedToSelf(UAbilitySystemComponen
 		return;
 	}
 	bool bHeals = false;
+	bool bRestoresArmor = false;
 	for (int32 Index = 0; Index < Spec.Def->Modifiers.Num() && Index < Spec.Modifiers.Num(); ++Index)
 	{
 		const FGameplayModifierInfo& Modifier = Spec.Def->Modifiers[Index];
-		if (Modifier.Attribute == UTerCharacterAttributeSet::GetHealthAttribute()
-			&& Modifier.ModifierOp == EGameplayModOp::Additive && Spec.Modifiers[Index].GetEvaluatedMagnitude() > 0.0f)
+		if (Modifier.ModifierOp != EGameplayModOp::Additive || Spec.Modifiers[Index].GetEvaluatedMagnitude() <= 0.0f)
 		{
-			bHeals = true;
-			break;
+			continue;
 		}
+		bHeals |= Modifier.Attribute == UTerCharacterAttributeSet::GetHealthAttribute();
+		bRestoresArmor |= Modifier.Attribute == UTerPlayerAttributeSet::GetRegenerativeArmorAttribute();
+	}
+	// 파괴 상태의 실드 회복 GE는 예약된 파괴 회복을 대신한다. 이미 더해진 양만 남기고 자연 회복 대기를 시작한다.
+	// 파괴 상태가 아니면 자연 회복 대기·재생 상태를 건드리지 않는다.
+	if (bRestoresArmor && bRegenerativeArmorBroken && GetOwner() && GetOwner()->HasAuthority())
+	{
+		bRegenerativeArmorBroken = false;
+		ScheduleArmorRecovery();
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+		{
+			Sound->PlayAtLocation(TerSoundTags::Player_Shield_RestoreStart, GetOwner()->GetActorLocation(), GetOwner());
+		}
+		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_RegenArmor_Restore);
 	}
 	if (!bHeals)
 	{
