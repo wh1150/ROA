@@ -196,6 +196,14 @@ void UTerPlayerCombatComponent::HandleEffectAppliedToSelf(UAbilitySystemComponen
 		}
 		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_RegenArmor_Restore);
 	}
+	// 파괴 상태가 아니면 수복 연출 대신 회복음만 낸다. GE가 적용된 경우만 오므로 실드가 가득 찬 경우는 재생하지 않는다.
+	else if (bRestoresArmor && GetOwner())
+	{
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+		{
+			Sound->PlayAtLocation(TerSoundTags::Player_Shield_Recover, GetOwner()->GetActorLocation(), GetOwner());
+		}
+	}
 	if (!bHeals)
 	{
 		return;

@@ -246,7 +246,11 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		{
 			continue;
 		}
-		if (const FHitResult* Hit = Event.ContextHandle.GetHitResult())
+		// The event hit belongs to the event target. Self effects skip it so their GameplayCues
+		// place by their own socket instead of the incoming hit's impact point.
+		const FHitResult* Hit = Entry.Target == ETerEquipmentEffectTarget::EventTarget
+			? Event.ContextHandle.GetHitResult() : nullptr;
+		if (Hit)
 		{
 			Spec.Data->GetContext().AddHitResult(*Hit, true);
 		}

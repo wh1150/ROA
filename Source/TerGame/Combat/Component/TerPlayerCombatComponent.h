@@ -232,7 +232,7 @@ private:
 	void HandleAbilitySystemReady();
 	void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
 	// --- 회복 GE 적용 시점의 효과음·화면 연출. HP 변화와 무관하게 적용될 때마다 재생한다.
-	// 파괴 상태에서 실드 회복 GE가 적용되면 파괴 회복을 취소하고 자연 회복 대기를 시작한다.
+	// 파괴 상태에서 실드 회복 GE가 적용되면 파괴 회복을 취소하고 자연 회복 대기를 시작한다. 그 외에는 회복음을 낸다.
 	void HandleEffectAppliedToSelf(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec,
 		FActiveGameplayEffectHandle Handle);
 	void HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Request);
