@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Combat/TerTimeTypes.h"
 #include "Curves/RichCurve.h"
 #include "Misc/Guid.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -10,6 +11,34 @@ class ACharacter;
 class USkeletalMeshComponent;
 class UCharacterMovementComponent;
 class UNiagaraComponent;
+class UWorld;
+
+struct FTerTimeSample
+{
+	double WorldSeconds = 0.0;
+	double RealSeconds = 0.0;
+};
+
+namespace TerTime
+{
+	TERGAME_API FTerTimeSample GetSample(const UWorld& World);
+
+	/** WorldDeltaSeconds must not already include the player's CustomTimeDilation. */
+	TERGAME_API float GetDeltaSeconds(float WorldDeltaSeconds, float RealDeltaSeconds,
+		ETerTimeBasis Basis, float PlayerTimeDilation);
+}
+
+/** Caller-owned clock for contexts without a game-world subsystem, including editor previews. */
+struct TERGAME_API FTerTimeClock
+{
+	void Reset(const FTerTimeSample& Sample);
+	/** First advance without Reset establishes the baseline and returns zero. */
+	float Advance(const FTerTimeSample& Sample, ETerTimeBasis Basis, float PlayerTimeDilation);
+
+private:
+	FTerTimeSample Previous;
+	bool bInitialized = false;
+};
 
 UCLASS()
 class TERGAME_API UTerTimeControlSubsystem : public UTickableWorldSubsystem
@@ -22,6 +51,19 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;
 	virtual TStatId GetStatId() const override;
+
+	/** Single-player clock source, updated by the player controller on possession changes. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Time")
+	void SetTimePlayer(AActor* Player);
+
+	/** Player time accumulates world time scaled by the designated player's CustomTimeDilation.
+	 * It remains continuous across possession changes and ignores animation/movement hit stop.
+	 * Without a player it retains its last value. Clocks are world-local and not replicated. */
+	UFUNCTION(BlueprintPure, Category="Ter|Time")
+	double GetTimeSeconds(ETerTimeBasis Basis);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Time")
+	float GetDeltaSeconds(ETerTimeBasis Basis) const;
 
 	/** Curve X is normalized real-time progress; Y multiplies the original world dilation.
 	 * FullSpeedActor cancels the world slow motion on its ticks after FullSpeedDelay real-time seconds. */
@@ -71,6 +113,7 @@ private:
 	};
 
 	void UpdateSlowMotion();
+	void UpdatePlayerClock();
 	void UpdateActorEffects();
 	void ApplyActorEffectDilation(const FActorEffectState& State) const;
 	void ApplyHitStop(ACharacter* Character, double EndTime);
@@ -78,6 +121,10 @@ private:
 	void RestoreHitStop(const FHitStopState& State);
 
 	TMap<FGuid, FSlowMotionRequest> SlowMotionRequests;
+	TWeakObjectPtr<AActor> TimePlayer;
+	FTerTimeClock PlayerClock;
+	double PlayerTimeSeconds = 0.0;
+	double LastPlayerClockWorldTime = -1.0;
 	TMap<TWeakObjectPtr<ACharacter>, FHitStopState> HitStopStates;
 	TMap<TWeakObjectPtr<AActor>, float> OriginalActorTimeDilations;
 	TArray<FActorEffectState> ActorEffects;

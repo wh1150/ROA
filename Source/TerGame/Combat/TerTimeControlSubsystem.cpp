@@ -9,6 +9,39 @@
 #include "NiagaraComponent.h"
 #include "Sound/TerSoundSubsystem.h"
 
+FTerTimeSample TerTime::GetSample(const UWorld& World)
+{
+	return {World.GetTimeSeconds(), World.GetRealTimeSeconds()};
+}
+
+float TerTime::GetDeltaSeconds(float WorldDeltaSeconds, float RealDeltaSeconds,
+	ETerTimeBasis Basis, float PlayerTimeDilation)
+{
+	switch (Basis)
+	{
+	case ETerTimeBasis::World: return WorldDeltaSeconds;
+	case ETerTimeBasis::Player: return WorldDeltaSeconds * PlayerTimeDilation;
+	case ETerTimeBasis::Real: return RealDeltaSeconds;
+	}
+	return 0.0f;
+}
+
+void FTerTimeClock::Reset(const FTerTimeSample& Sample)
+{
+	Previous = Sample;
+	bInitialized = true;
+}
+
+float FTerTimeClock::Advance(const FTerTimeSample& Sample, ETerTimeBasis Basis, float PlayerTimeDilation)
+{
+	const float DeltaSeconds = bInitialized
+		? TerTime::GetDeltaSeconds(static_cast<float>(Sample.WorldSeconds - Previous.WorldSeconds),
+			static_cast<float>(Sample.RealSeconds - Previous.RealSeconds), Basis, PlayerTimeDilation)
+		: 0.0f;
+	Reset(Sample);
+	return DeltaSeconds;
+}
+
 bool UTerTimeControlSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	const UWorld* World = Cast<UWorld>(Outer);
@@ -17,6 +50,10 @@ bool UTerTimeControlSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 void UTerTimeControlSubsystem::Deinitialize()
 {
+	TimePlayer.Reset();
+	PlayerClock = FTerTimeClock();
+	PlayerTimeSeconds = 0.0;
+	LastPlayerClockWorldTime = -1.0;
 	for (const auto& Entry : HitStopStates)
 	{
 		RestoreHitStop(Entry.Value);
@@ -54,17 +91,58 @@ void UTerTimeControlSubsystem::Tick(float DeltaTime)
 	{
 		UpdateSlowMotion();
 	}
+	else
+	{
+		UpdatePlayerClock();
+	}
 	UpdateHitStops();
 }
 
 bool UTerTimeControlSubsystem::IsTickable() const
 {
-	return Super::IsTickable() && (!SlowMotionRequests.IsEmpty() || !HitStopStates.IsEmpty());
+	return Super::IsTickable() && (!SlowMotionRequests.IsEmpty() || !HitStopStates.IsEmpty() || TimePlayer.IsValid());
 }
 
 TStatId UTerTimeControlSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UTerTimeControlSubsystem, STATGROUP_Tickables);
+}
+
+void UTerTimeControlSubsystem::SetTimePlayer(AActor* Player)
+{
+	if (Player && (!IsValid(Player) || Player->GetWorld() != GetWorld())) return;
+	if (TimePlayer.Get() == Player) return;
+	UpdatePlayerClock();
+	TimePlayer = Player;
+	const FTerTimeSample Sample = TerTime::GetSample(*GetWorld());
+	PlayerClock.Reset(Sample);
+	LastPlayerClockWorldTime = Sample.WorldSeconds;
+}
+
+double UTerTimeControlSubsystem::GetTimeSeconds(ETerTimeBasis Basis)
+{
+	if (Basis == ETerTimeBasis::World) return GetWorld()->GetTimeSeconds();
+	if (Basis == ETerTimeBasis::Real) return GetWorld()->GetRealTimeSeconds();
+	UpdatePlayerClock();
+	return PlayerTimeSeconds;
+}
+
+float UTerTimeControlSubsystem::GetDeltaSeconds(ETerTimeBasis Basis) const
+{
+	const AActor* Player = TimePlayer.Get();
+	return TerTime::GetDeltaSeconds(GetWorld()->GetDeltaSeconds(),
+		GetWorld()->GetTime().GetDeltaRealTimeSeconds(), Basis, Player ? Player->CustomTimeDilation : 0.0f);
+}
+
+void UTerTimeControlSubsystem::UpdatePlayerClock()
+{
+	const AActor* Player = TimePlayer.Get();
+	if (!Player) return;
+	const double WorldTime = GetWorld()->GetTimeSeconds();
+	if (WorldTime == LastPlayerClockWorldTime) return;
+	LastPlayerClockWorldTime = WorldTime;
+	PlayerTimeSeconds += PlayerClock.Advance(TerTime::GetSample(*GetWorld()),
+		ETerTimeBasis::Player, Player->CustomTimeDilation);
 }
 
 FGuid UTerTimeControlSubsystem::RequestSlowMotion(const FRichCurve& Curve, const float Duration, const int32 Priority,
@@ -134,6 +212,8 @@ void UTerTimeControlSubsystem::CancelSlowMotion(const FGuid& Handle)
 
 void UTerTimeControlSubsystem::UpdateSlowMotion()
 {
+	// Account for elapsed time before changing the world's or a player's dilation.
+	UpdatePlayerClock();
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	bool bHasSelectedRequest = false;
 	int32 SelectedPriority = 0;
