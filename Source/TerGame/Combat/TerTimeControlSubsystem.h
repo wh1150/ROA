@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Combat/TerTimeTypes.h"
+#include "ActiveGameplayEffectHandle.h"
 #include "Curves/RichCurve.h"
 #include "Misc/Guid.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -8,6 +9,9 @@
 
 class AActor;
 class ACharacter;
+class UAbilitySystemComponent;
+struct FActiveGameplayEffect;
+struct FGameplayEffectRemovalInfo;
 class USkeletalMeshComponent;
 class UCharacterMovementComponent;
 class UNiagaraComponent;
@@ -81,7 +85,33 @@ public:
 	void RequestHitStop(AActor* Attacker, AActor* Victim, float Duration, float PoiseDamage);
 	void CancelHitStop(AActor* Actor);
 
+	/** One-shot callback once the Basis clock passes now + Seconds. Checked on this subsystem's tick, so
+	 * World/Player timers stop while paused and Real timers fire after resume. */
+	FGuid SetTimer(ETerTimeBasis Basis, float Seconds, FSimpleDelegate Callback);
+	/** Restarts from now on the timer's own basis. False when the timer already fired or was cleared. */
+	bool RestartTimer(const FGuid& Handle, float Seconds);
+	void ClearTimer(const FGuid& Handle);
+	/** Negative when the timer does not exist. */
+	float GetTimerRemaining(const FGuid& Handle);
+
+	/** Authority-only expiry for an active GE that GAS keeps infinite. Early removal clears the timer. */
+	void StartEffectTimer(UAbilitySystemComponent& AbilitySystem, FActiveGameplayEffect& ActiveEffect,
+		ETerTimeBasis Basis, float Seconds);
+	/** Same, for an effect that is already active on AbilitySystem. False when the handle is not active. */
+	bool StartEffectTimer(UAbilitySystemComponent& AbilitySystem, FActiveGameplayEffectHandle Handle,
+		ETerTimeBasis Basis, float Seconds);
+	bool RestartEffectTimer(FActiveGameplayEffectHandle Handle, float Seconds);
+	/** Negative when the effect has no Ter timer. */
+	float GetEffectTimeRemaining(FActiveGameplayEffectHandle Handle);
+
 private:
+	struct FTimerState
+	{
+		ETerTimeBasis Basis = ETerTimeBasis::World;
+		double EndTime = 0.0;
+		FSimpleDelegate Callback;
+	};
+
 	struct FActorEffectState
 	{
 		TWeakObjectPtr<UNiagaraComponent> Effect;
@@ -119,6 +149,13 @@ private:
 	void ApplyHitStop(ACharacter* Character, double EndTime);
 	void UpdateHitStops();
 	void RestoreHitStop(const FHitStopState& State);
+	void UpdateTimers();
+	FGuid SetEffectTimer(UAbilitySystemComponent& AbilitySystem, FActiveGameplayEffectHandle Handle,
+		ETerTimeBasis Basis, float Seconds);
+	void HandleTimedEffectRemoved(const FGameplayEffectRemovalInfo& RemovalInfo, FActiveGameplayEffectHandle Handle);
+
+	TMap<FGuid, FTimerState> Timers;
+	TMap<FActiveGameplayEffectHandle, FGuid> EffectTimers;
 
 	TMap<FGuid, FSlowMotionRequest> SlowMotionRequests;
 	TWeakObjectPtr<AActor> TimePlayer;
