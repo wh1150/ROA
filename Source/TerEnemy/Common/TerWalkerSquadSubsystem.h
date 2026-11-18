@@ -6,15 +6,16 @@
 
 class ATerCharacter;
 class ATerWalkerCharacter;
+class UTerWalkerSquadConfig;
 
 USTRUCT()
-struct FEnemySqaud {
+struct FSqaud {
 	GENERATED_BODY()
 	
-	bool bPlayerDiscovered = false;
+	bool bHasAttackPermission = false;
 	
 	UPROPERTY()
-	TArray<TObjectPtr<ATerWalkerCharacter>> Members;
+	TObjectPtr<ATerWalkerCharacter> Walker;
 };
 
 UCLASS()
@@ -24,11 +25,25 @@ class TERENEMY_API UTerWalkerSquadSubsystem : public UWorldSubsystem {
 public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	
-	void InitSquad();
-	void ReportPlayerDetected(ATerWalkerCharacter* Reporter, ATerCharacter* Player);
+	void JoinSquad(ATerWalkerCharacter* Walker, ATerCharacter* Player);
+	void LeaveSquad(ATerWalkerCharacter* Walker);
+	void GrantAvailableAttackPermissions();
+	void ReleaseAttackPermission(ATerWalkerCharacter* Walker);
+	bool HasAttackPermission(ATerWalkerCharacter* Walker);
 	
+private:
 	UPROPERTY()
-	TArray<FEnemySqaud> Squads;
+	TArray<FSqaud> Squad;
 	
-	TMap<TWeakObjectPtr<ATerWalkerCharacter>, int32> EnemyToSquadIndex;
+	UPROPERTY(Transient)
+	TObjectPtr<UTerWalkerSquadConfig> SquadConfig;
+
+	void UpdateMaxAttackPermissionCount();
+	bool IsWalkerOnPlayerScreen(const ATerWalkerCharacter* Walker) const;
+	void QueueAttackPermissionGrant();
+	void FlushAttackPermissionGrant();
+	
+	bool bAttackPermissionGrantQueued = false;
+	int32 ActiveAttackPermissionCount = 0;
+	int32 MaxAttackPermissionCount = 2;
 };

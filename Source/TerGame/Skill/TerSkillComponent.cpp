@@ -51,11 +51,12 @@ void UTerSkillComponent::GetDefaultSkills(FGameplayTagContainer& OutTags) const
 {
 	OutTags.Reset();
 	if (!SkillSet) return;
-	for (const UTerSkillDefinition* Definition : SkillSet->Skills)
+	// --- 정의가 없는 기본 습득 태그는 지급할 수 없으므로 건너뛴다(스킬 세트 검증이 오류로 알린다).
+	for (const FGameplayTag& Tag : SkillSet->DefaultSkills)
 	{
-		if (Definition && Definition->bLearnedByDefault && Definition->SkillTag.IsValid())
+		if (SkillSet->FindDefinition(Tag))
 		{
-			OutTags.AddTag(Definition->SkillTag);
+			OutTags.AddTag(Tag);
 		}
 	}
 }

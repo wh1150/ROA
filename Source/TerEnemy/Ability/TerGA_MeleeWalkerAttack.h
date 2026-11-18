@@ -34,6 +34,8 @@ private:
 
 	TWeakObjectPtr<ATerMeleeWalkerCharacter> ActiveEnemy;
 	
+	bool bContinuingCombo = false;
+	bool bAnimStarted = false;
 	float WeakDamage = 0.f;
 	float WeakPoiseDamage = 0.f;
 	float StrongDamage = 0.f;

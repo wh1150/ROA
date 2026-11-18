@@ -16,6 +16,7 @@
 namespace AIAttackTraceComponentPrivate
 {
 	const FName EnemyAttackProfile(TEXT("EnemyAttack"));
+	const FName ChargeLoopHitId(TEXT("ChargeLoop"));
 	constexpr float AnimationSampleInterval = 1.0f / 120.0f;
 }
 
@@ -219,11 +220,11 @@ bool UAIAttackTraceComponent::StartTraceFromNotify(UAIAnimNotifyState_AttackTrac
 		if (!bTracing) { PoseSampler.Reset(); }
 		return false;
 	}
-	UpdateTraceFromNotify(Source, EventReference);
+	UpdateTraceFromNotify(Source, AnimationMesh, Animation, EventReference);
 	return bTracing && ActiveSource.Get() == Source && PoseSampler.MatchesNotify(EventReference);
 }
 
-void UAIAttackTraceComponent::UpdateTraceFromNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference)
+void UAIAttackTraceComponent::UpdateTraceFromNotify(UAIAnimNotifyState_AttackTrace* Source, USkeletalMeshComponent* AnimationMesh, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	if (!bAttackEnabled || !bTracing || ActiveSource.Get() != Source || !PoseSampler.MatchesNotify(EventReference))
 	{
@@ -233,6 +234,18 @@ void UAIAttackTraceComponent::UpdateTraceFromNotify(UAnimNotifyState* Source, co
 	if (!PoseSampler.GetAnimationTime(EventReference, AnimationTime))
 	{
 		ResetTrace();
+		return;
+	}
+	const float StartTime = PoseSampler.GetStartTime();
+	if (ActiveHitId == AIAttackTraceComponentPrivate::ChargeLoopHitId && AnimationTime >= StartTime - AIAttackTraceComponentPrivate::AnimationSampleInterval &&
+		AnimationTime < LastSampleTime - UE_KINDA_SMALL_NUMBER)
+	{
+		// A queued notify can stay active across the section boundary without a new NotifyBegin.
+		if (LastSampleTime > StartTime)
+		{
+			ResetTrace();
+			StartTraceFromNotify(Source, AnimationMesh, Animation, EventReference);
+		}
 		return;
 	}
 	SampleTraceUntil(AnimationTime, AnimationTime >= PoseSampler.GetEndTime());

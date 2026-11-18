@@ -64,7 +64,7 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	{
 		if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
 		{
-			SquadSubsystem->ReportPlayerDetected(Enemy, Player);
+			SquadSubsystem->JoinSquad(Enemy, Player);
 		}
 	}
 }
