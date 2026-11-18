@@ -20,7 +20,7 @@ void UTerRestCatalogSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 
 	LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
-		Path, FStreamableDelegate::CreateUObject(this, &ThisClass::HandleCatalogLoaded));
+		Path, FStreamableDelegate::CreateUObject(this, &ThisClass::HandleCatalogLoaded, Path));
 	if (!LoadHandle.IsValid())
 	{
 		UE_LOG(LogTerRestCatalog, Warning, TEXT("Could not request rest catalog %s; continuing with an empty catalog."), *Path.ToString());
@@ -28,9 +28,9 @@ void UTerRestCatalogSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 }
 
-void UTerRestCatalogSubsystem::HandleCatalogLoaded()
+void UTerRestCatalogSubsystem::HandleCatalogLoaded(FSoftObjectPath CatalogPath)
 {
-	LoadedCatalog = LoadHandle.IsValid() ? Cast<UTerRestCatalog>(LoadHandle->GetLoadedAsset()) : nullptr;
+	LoadedCatalog = Cast<UTerRestCatalog>(CatalogPath.ResolveObject());
 	if (!LoadedCatalog)
 	{
 		UE_LOG(LogTerRestCatalog, Warning, TEXT("Rest catalog failed to load; continuing with an empty catalog."));

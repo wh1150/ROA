@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "UObject/SoftObjectPath.h"
 #include "TerRestCatalogSubsystem.generated.h"
 
 struct FStreamableHandle;
@@ -22,7 +23,7 @@ public:
 	const UTerRestCatalog* GetCatalog() const;
 
 private:
-	void HandleCatalogLoaded();
+	void HandleCatalogLoaded(FSoftObjectPath CatalogPath);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerRestCatalog> LoadedCatalog;
