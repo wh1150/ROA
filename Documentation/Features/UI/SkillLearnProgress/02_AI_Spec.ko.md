@@ -44,3 +44,12 @@ GetBackdropGridEnd/GetBackdropContentStart는 반복 시간 계산을 단일화.
 Tree SetNodeRenderOpacity가 null/동일값 비교를 통합. StopLineIntro/Outro는 상태가 완전히 없을 때 early return, 실제 정리 시 기존opacity 복구·스칼라 초기화·buffer reset. Outro완료뒤 states를닫기완료까지 유지하는 정책 그대로. PlayLineIntro/Outro는 Reserve로 최초 array증가분 줄임. 추가Tick/MID/async loader 없음. 수치 성능 효과는 미측정.
 공개 이름 삭제/시그니처 변경 없음. 사용되지 않는 코드 후보도 private CanAffordSkill 등 실제 호출을 확인해 보존. 자산/플러그인 전체 미사용 감사를 수행한 것은 아니다. 사용자 가격표 숨김 등 인접 변경은 정리 범위에서 제외.
 정적 확인: Screen멤버53개/Tree멤버70개 정의 이름 중복없음(검토 당시 수). 별도 자동테스트/빌드/UHT/PIE 미실행. 새 cpp는 UBT가 기존모듈에서 탐색해야 함. NativeCtor/Destruct에서 curve soft load handle/복구 호출 경로 유지.
+
+
+## 2026-11-19 origin 리베이스 후 재정리 (현재 기준)
+기준 develop / 4763f7457f6861a9fcf23ff33f5ca86dc201dbbf. 정리 시작 시 clean, 아래 변경은 미커밋.
+작업 시작 clean develop HEAD4763f745. 이전36ea 기준 지식을 그대로 사용하지 않고 current source와 기존 docs 대조. 범위는 Source/TerGame/UI/Skill의 최근 작업. 다른 시스템/플러그인/에셋 미사용 감사나 삭제는 수행하지 않았다.
+새 TerSkillTreeStates.cpp: GetLineSourceColor, SetLearnHoldProgress, RefreshSkillStates, ApplyLineArrival, PlayNodeArrival을 그대로 이동. NativeTick의 기존 LineAnims 블록을 TickLineAnimations로 추출, 콜백 후 index유효성 검사/이벤트 순서/시간 진행 유지. ASC 의존 include는 새 파일에 옮기고 Pawn/CoreGlobals 직접 include 추가. Tree 메인에서는 불필요해진 ASC include 제거.
+RemoveLineAnimation(index)는 기존 RemoveAll 조건과 같은 항목을 뒤에서부터 순서보존 삭제하고 EAllowShrinking::No로 기존 RemoveAll처럼 capacity 유지. FindLineAnimation(index)는 기존 parent FindByPredicate와 같은 첫 일치 반환. 두 lambda 제거 외 RefreshSkillStates 문장 동일. 리베이스로 추가된 Entry.Widget->bLearnedByDefault와 SyncDefaultSkillSet은 과거 에셋 definition 방식으로 되돌리지 않음.
+StopLinePresentation은 Outro→Intro 순서의 기존 pair를 한곳으로 통합. Tree NativeDestruct/RebuildTree/PlayLineIntro, Screen NativeDestruct/Deactivated에서 사용. private helper 추가 외 기존 BP API 변경 없음. 새 runtime상태/객체/타이머/로딩 없음.
+정적 비교 결과 PlayNodeArrival/GetLineSourceColor/SetLearnHoldProgress/ApplyLineArrival 본문 동일, RefreshSkillStates는 helper 치환 외 동일, SyncDefaultSkillSet 동일. Screen/Tree 중복 정의 없음. 실제 compile/link/runtime은 미검증. 최신문맥은 이번4763 기준이며 이전 경로/line 수는 현재 소스로 다시 확인할 것.

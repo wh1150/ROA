@@ -11,10 +11,15 @@ void UTerSkillTreeWidget::SetNodeRenderOpacity(UTerSkillNodeWidget* Node, float 
     }
 }
 
-void UTerSkillTreeWidget::PlayLineIntro(const float StartDelay)
+void UTerSkillTreeWidget::StopLinePresentation()
 {
     StopLineOutro();
     StopLineIntro();
+}
+
+void UTerSkillTreeWidget::PlayLineIntro(const float StartDelay)
+{
+    StopLinePresentation();
     if (IsDesignTime() || Entries.IsEmpty())
     {
         bLineIntroPlaying = false;

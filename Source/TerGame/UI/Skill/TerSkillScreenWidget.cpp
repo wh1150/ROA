@@ -261,8 +261,7 @@ void UTerSkillScreenWidget::NativeDestruct()
     SkillsChangedHandle.Reset();
     if (SkillTree)
     {
-        SkillTree->StopLineOutro();
-        SkillTree->StopLineIntro();
+        SkillTree->StopLinePresentation();
     }
     RestoreBackdrop();
     if (LearnSpinCurveLoadHandle)
@@ -325,8 +324,7 @@ void UTerSkillScreenWidget::NativeOnDeactivated()
     RestoreBackdrop();
     if (SkillTree)
     {
-        SkillTree->StopLineOutro();
-        SkillTree->StopLineIntro();
+        SkillTree->StopLinePresentation();
     }
     bTreeExitStarted = false;
     Super::NativeOnDeactivated();

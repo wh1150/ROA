@@ -375,6 +375,9 @@ public:
     // --- 화면 종료/재구성 때 등장 연출을 끝내고 노드의 원래 opacity를 복구한다.
     void StopLineIntro();
 
+    // --- 원래 opacity 복구 순서를 한 곳에서 관리한다(퇴장 정리 후 등장 정리).
+    void StopLinePresentation();
+
     // --- 닫기 링 퇴장에 맞춰 시작. 화면의 전환 Tick이 AdvanceLineOutro를 호출한다.
     void PlayLineOutro();
     void AdvanceLineOutro(float DeltaTime);
@@ -624,6 +627,9 @@ private:
         bool bArrived = false;
         bool bNodeAnimPlayed = false;
     };
+    void TickLineAnimations(float DeltaTime);
+    void RemoveLineAnimation(int32 EntryIndex);
+    const FTerSkillLineAnim* FindLineAnimation(int32 EntryIndex) const;
     TArray<FTerSkillLineAnim> LineAnims;
     int32 HoldPreviewIndex = INDEX_NONE;
     float HoldPreviewProgress = 0.0f;
