@@ -65,9 +65,7 @@ protected:
 	
 	UFUNCTION()
 	void OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
-	
-	
-	
+
 private:
 	void ClearPlayerDeathSubscription();
 	void CleanupPossession();
@@ -78,7 +76,7 @@ private:
 	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
 
 	FGameplayMessageListenerHandle PlayerAttackListener;
-	void HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
+	virtual void HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
 	
 	FDelegateHandle PlayerDeathHandle;
 	TWeakObjectPtr<UAbilitySystemComponent> PlayerDeathAbilitySystem;

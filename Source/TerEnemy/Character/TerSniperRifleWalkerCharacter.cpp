@@ -1,13 +1,10 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
-#include "TerSniperRifleWalkerCharacter.h"
+﻿#include "TerSniperRifleWalkerCharacter.h"
 #include "Ability/TerGA_SniperWalkerAttack.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerEnemyCombatComponent.h"
-#include "Combat/TerSniperWalkerBullet.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "MontageData/TerRifleEnemyMontageData.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -18,10 +15,10 @@
 #include "NiagaraFunctionLibrary.h"
 #include "Physics/TerPhysics.h"
 #include "Player/TerPlayerTags.h"
+#include "TimerManager.h"
 
 namespace TerSniperWalkerPrivate
 {
-	const FName MuzzleSocket(TEXT("Muzzle"));
 	const FName BeamStartName(TEXT("User.BeamStart"));
 	const FName BeamEndName(TEXT("User.BeamEnd"));
 	const FName WarningProgressName(TEXT("User.WarningProgress"));
@@ -37,21 +34,11 @@ ATerSniperRifleWalkerCharacter::ATerSniperRifleWalkerCharacter(const FObjectInit
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
-	BulletClass = ATerSniperWalkerBullet::StaticClass();
 }
 
 void ATerSniperRifleWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
-
-	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
-	for (UStaticMeshComponent* Component : StaticMeshes)
-	{
-		if (!Component->ComponentHasTag(TEXT("Rifle"))) continue;
-
-		RifleMesh = Component;
-		break;
-	}
 
 	CombatComponent->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleSniperCombatReaction);
 
@@ -59,9 +46,9 @@ void ATerSniperRifleWalkerCharacter::BeginPlay()
 	ContinuousAimYaw = 0.f;
 	bAimOffsetEnabled = true;
 
-	if (IsValid(LaserVFX) && IsValid(RifleMesh) && RifleMesh->DoesSocketExist(TerSniperWalkerPrivate::MuzzleSocket))
+	if (IsValid(LaserVFX) && IsValid(RifleMesh) && RifleMesh->DoesSocketExist(MuzzleSocket))
 	{
-		LaserComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(LaserVFX, RifleMesh, TerSniperWalkerPrivate::MuzzleSocket,
+		LaserComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(LaserVFX, RifleMesh, MuzzleSocket,
 			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, false, false, ENCPoolMethod::None, true);
 	}
 	if (IsValid(LaserComponent))
@@ -125,6 +112,11 @@ void ATerSniperRifleWalkerCharacter::CancelCombatAbilities()
 
 bool ATerSniperRifleWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+
 	const FGameplayEffectSpecHandle& Spec = Request.PoiseDamageSpec.IsValid() ? Request.PoiseDamageSpec : Request.DamageSpec;
 	if (Spec.IsValid())
 	{
@@ -245,36 +237,9 @@ bool ATerSniperRifleWalkerCharacter::GetPlayerAimLocation(FVector& OutLocation) 
 	return true;
 }
 
-bool ATerSniperRifleWalkerCharacter::GetMuzzleRay(FVector& OutStart, FVector& OutDirection) const
-{
-	OutStart = FVector::ZeroVector;
-	OutDirection = FVector::ZeroVector;
-	if (!IsValid(RifleMesh) || !RifleMesh->DoesSocketExist(TerSniperWalkerPrivate::MuzzleSocket)) return false;
-
-	// Muzzle의 +X는 실제 총열의 전방 축이다.
-	const FTransform MuzzleTransform = RifleMesh->GetSocketTransform(TerSniperWalkerPrivate::MuzzleSocket, RTS_World);
-	OutStart = MuzzleTransform.GetLocation();
-	OutDirection = MuzzleTransform.GetUnitAxis(EAxis::X);
-	return true;
-}
-
 UAnimMontage* ATerSniperRifleWalkerCharacter::GetFireMontage() const
 {
 	return IsValid(MontageData) ? MontageData->FireMontage.Get() : nullptr;
-}
-
-void ATerSniperRifleWalkerCharacter::PlayMuzzleFlash(const FVector& ShotDirection)
-{
-	FVector MuzzleStart;
-	FVector MuzzleDirection;
-	if (MuzzleFlashSystems.IsEmpty() || !GetMuzzleRay(MuzzleStart, MuzzleDirection)) return;
-
-	NextMuzzleFlashIndex %= MuzzleFlashSystems.Num();
-	UNiagaraSystem* System = MuzzleFlashSystems[NextMuzzleFlashIndex].Get();
-	NextMuzzleFlashIndex = (NextMuzzleFlashIndex + 1) % MuzzleFlashSystems.Num();
-	if (!IsValid(System)) return;
-
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System, MuzzleStart, ShotDirection.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 }
 
 bool ATerSniperRifleWalkerCharacter::IsTargetInDetectRange() const
@@ -490,16 +455,30 @@ void ATerSniperRifleWalkerCharacter::DestroyLaser()
 	bLaserHitTarget = false;
 	if (IsValid(LaserComponent)) LaserComponent->DestroyComponent();
 	LaserComponent = nullptr;
+	GetWorld()->GetTimerManager().ClearTimer(LaserRestoreTimerHandle);
 }
 
 bool ATerSniperRifleWalkerCharacter::IsFireReady() const
 {
+	if (GetWorld()->GetTimerManager().TimerExists(LaserRestoreTimerHandle)) return false;
 	return GetWorld()->GetTimeSeconds() - LastFireTime >= FireInterval;
 }
 
 void ATerSniperRifleWalkerCharacter::MarkFired()
 {
 	LastFireTime = GetWorld()->GetTimeSeconds();
+	SetLaserWarningProgress(0.f);
+
+	if (LaserRestoreDelay <= 0.f) return;
+
+	SetLaserVisible(false);
+	GetWorld()->GetTimerManager().SetTimer(LaserRestoreTimerHandle, this, &ThisClass::RestoreLaserAfterFire, LaserRestoreDelay, false);
+}
+
+void ATerSniperRifleWalkerCharacter::RestoreLaserAfterFire()
+{
+	SetLaserVisible(true);
+	RequestLaserUpdate();
 }
 
 UTerGA_SniperWalkerAttack* ATerSniperRifleWalkerCharacter::GetActiveSniperAttackGA() const

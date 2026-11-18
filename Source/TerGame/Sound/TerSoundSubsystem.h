@@ -70,6 +70,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
 	UAudioComponent* SpawnAttached(FGameplayTag SoundTag, USceneComponent* Component, FName SocketName = NAME_None);
 
+	/** True consumes an event mapped by the source actor's catalog; false leaves it to the original Foley bank. */
+	UFUNCTION(BlueprintCallable, Category="Sound|Playback")
+	bool TryPlayFoleyEvent(AActor* SourceActor, FGameplayTag FoleyEvent, UAudioComponent*& AudioComponent,
+		float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f);
+
 	/** Same asset does not restart; missing tags/failed creation keep current music. Persists across travel. */
 	UFUNCTION(BlueprintCallable, Category="Sound|Music", meta=(GameplayTagFilter="Ter.Sound"))
 	void PlayMusic(FGameplayTag SoundTag, float FadeDuration = 1.0f);

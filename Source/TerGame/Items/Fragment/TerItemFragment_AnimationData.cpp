@@ -50,8 +50,9 @@ EDataValidationResult UTerItemFragment_AnimationData::ValidateFragment(
 		|| Preset->WeakAttack3.MotionData || Preset->WeakAttack4.MotionData;
 	const bool bHasStrongAttacks = Preset->StrongAttack || Preset->BurstAttack1 || Preset->BurstAttack2
 		|| Preset->BurstAttack3 || Preset->BurstAttack4;
-	if ((EquippableFragment->SlotType == TerEquipmentSlotTags::Weapon_Katana && bHasStrongAttacks)
-		|| (EquippableFragment->SlotType == TerEquipmentSlotTags::Weapon_GreatSword && bHasWeakAttacks))
+	const FGameplayTag SlotType = EquippableFragment->GetSlotType(OwnerDefinition);
+	if ((SlotType == TerEquipmentSlotTags::Weapon_Katana && bHasStrongAttacks)
+		|| (SlotType == TerEquipmentSlotTags::Weapon_GreatSword && bHasWeakAttacks))
 	{
 		Context.AddError(LOCTEXT("InvalidWeaponAttackSlots",
 			"A Katana preset can only override weak attacks. A GreatSword preset can only override strong and burst attacks."));

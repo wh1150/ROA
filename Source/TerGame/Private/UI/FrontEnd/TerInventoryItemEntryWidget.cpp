@@ -1,16 +1,19 @@
 #include "UI/FrontEnd/TerInventoryItemEntryWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
 #include "Components/ListView.h"
 #include "CoreGlobals.h"
+#include "Curves/CurveFloat.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "Items/Fragment/TerItemFragment_UI.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "MVVMSubsystem.h"
 #include "View/MVVMView.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
@@ -45,6 +48,107 @@ UImage* UTerInventoryItemEntryWidget::GetItemIconImage() const
         : Cast<UImage>(GetWidgetFromName(GET_MEMBER_NAME_CHECKED(ThisClass, SocketIcon)));
 }
 
+const UWidget* UTerInventoryItemEntryWidget::GetSelectionAnchor() const
+{
+    return ListItemBackground ? static_cast<const UWidget*>(ListItemBackground.Get()) : this;
+}
+
+void UTerInventoryItemEntryWidget::RefreshListItemAccent()
+{
+    if (!ListItemBackground)
+    {
+        return;
+    }
+    const UObject* ListItem = GetListItem<UObject>();
+    const UTerItemEntryViewModel* Entry = Cast<UTerItemEntryViewModel>(ListItem);
+    const UTerItemInstance* Item = Entry ? Entry->ItemInstance.Get() : Cast<UTerItemInstance>(ListItem);
+    if (!Item)
+    {
+        return;
+    }
+    UTerInventoryItemEntryWidget* Content = ListEntryContent ? ListEntryContent.Get() : this;
+    if (!bEntryEquipped && !bEntrySelected)
+    {
+        if (UMaterialInstanceDynamic* Material = ListItemBackground->GetDynamicMaterial())
+        {
+            if (const UMaterialInterface* ParentMaterial = Material->Parent.Get())
+            {
+                static const FName StateParameters[] = {
+                    TEXT("OutlineColor"), TEXT("AccentColor"), TEXT("FillColor"), TEXT("Dot Color")
+                };
+                for (const FName Parameter : StateParameters)
+                {
+                    FLinearColor DefaultColor;
+                    if (ParentMaterial->GetVectorParameterValue(Parameter, DefaultColor))
+                    {
+                        Material->SetVectorParameterValue(Parameter, DefaultColor);
+                    }
+                }
+            }
+        }
+        Content->ApplyItemBackgroundAccent(FLinearColor::White);
+        return;
+    }
+
+    const FLinearColor Accent = bEntryEquipped ? EquippedItemAccent : UnequippedItemAccent;
+    ApplyItemStateMaterial(ListItemBackground, Accent);
+    Content->ApplyItemBackgroundAccent(Accent);
+}
+
+void UTerInventoryItemEntryWidget::ApplyItemBackgroundAccent(const FLinearColor& Accent)
+{
+    if (ItemGridBorder)
+    {
+        ItemGridBorder->SetBrushColor(DefaultItemGridTint * Accent);
+    }
+    if (ItemIconBackground)
+    {
+        ItemIconBackground->SetColorAndOpacity(DefaultItemIconBackgroundTint * Accent);
+    }
+}
+
+FLinearColor UTerInventoryItemEntryWidget::GetItemStateAccent(bool bEquipped, bool bEquippable) const
+{
+    return bEquipped ? EquippedItemAccent : (bEquippable ? UnequippedItemAccent : OtherItemAccent);
+}
+
+// --- 프레임과 기존 레이어 머테리얼의 파라미터를 구분해 상태색을 적용한다.
+void UTerInventoryItemEntryWidget::ApplyItemStateMaterial(UImage* Image, const FLinearColor& Accent,
+    TOptional<FLinearColor> Background)
+{
+    UMaterialInstanceDynamic* Material = Image ? Image->GetDynamicMaterial() : nullptr;
+    if (!Material)
+    {
+        return;
+    }
+    static const FName OutlineColor(TEXT("OutlineColor"));
+    static const FName AccentColor(TEXT("AccentColor"));
+    static const FName FrameFillColor(TEXT("FillColor"));
+    static const FName DotColor(TEXT("Dot Color"));
+    FLinearColor OriginalFill = FLinearColor::White;
+    if (Material->Parent && Material->Parent->GetVectorParameterValue(FrameFillColor, OriginalFill))
+    {
+        Material->SetVectorParameterValue(OutlineColor, Accent);
+        Material->SetVectorParameterValue(AccentColor, Accent);
+        FLinearColor Fill = Background.Get(OriginalFill * Accent);
+        Fill.A = OriginalFill.A;
+        Material->SetVectorParameterValue(FrameFillColor, Fill);
+        return;
+    }
+    Material->SetVectorParameterValue(DotColor, Accent);
+    if (Background.IsSet())
+    {
+        static const FName FillColor(TEXT("Fill Color"));
+        static const FName TextureColor(TEXT("Texture Color"));
+        static const FName CRTCenterColor(TEXT("CRT Center Color"));
+        static const FName CRTSweepColor(TEXT("CRT Sweep Color"));
+        Material->SetVectorParameterValue(FillColor, Background.GetValue());
+        Material->SetVectorParameterValue(TextureColor, Accent);
+        Material->SetVectorParameterValue(CRTCenterColor, Background.GetValue());
+        Material->SetVectorParameterValue(CRTSweepColor, Accent);
+    }
+}
+
 void UTerInventoryItemEntryWidget::SetItemDisplayState(bool bSelected, bool bEquipped)
 {
     bEntrySelected = bSelected;
@@ -57,8 +161,16 @@ void UTerInventoryItemEntryWidget::NativeOnInitialized()
     // --- 외부 목록 행의 데이터와 애니메이션은 내부 공통 엔트리의 표시 요소를 사용한다.
     CommonTextBlock_32 = GetItemNameText();
     SocketIcon = GetItemIconImage();
-    if (UTerInventoryItemEntryWidget* Content = (!CommonTextBlock_32 || !SocketIcon)
-        ? FindModuleEntryContent(*this) : nullptr)
+    ItemIconBackground = Cast<UImage>(GetWidgetFromName(TEXT("SocketTileBackground")));
+    if (ItemIconBackground)
+    {
+        DefaultItemIconBackgroundTint = ItemIconBackground->GetColorAndOpacity();
+    }
+    static const FName BackgroundName(TEXT("SocketBarBackground"));
+    static const FName GridName(TEXT("SocketBarGrid"));
+    ItemGridBorder = Cast<UBorder>(GetWidgetFromName(GridName));
+    ListItemBackground = Cast<UImage>(GetWidgetFromName(BackgroundName));
+    if (UTerInventoryItemEntryWidget* Content = FindModuleEntryContent(*this))
     {
         if (!CommonTextBlock_32)
         {
@@ -68,6 +180,21 @@ void UTerInventoryItemEntryWidget::NativeOnInitialized()
         {
             SocketIcon = Content->GetItemIconImage();
         }
+        ListEntryContent = Content;
+        if (!ListItemBackground)
+        {
+            ListItemBackground = Cast<UImage>(Content->GetWidgetFromName(BackgroundName));
+        }
+    }
+    if (ItemGridBorder)
+    {
+        DefaultItemGridTint = ItemGridBorder->GetBrushColor();
+    }
+    SocketBarGlitter = Cast<UBorder>(GetWidgetFromName(TEXT("SocketBarGliter")));
+    if (SocketBarGlitter)
+    {
+        DefaultGlitterTint = SocketBarGlitter->GetBrushColor();
+        SocketBarGlitter->SetRenderOpacity(0.0f);
     }
     Super::NativeOnInitialized();
 }
@@ -77,9 +204,12 @@ void UTerInventoryItemEntryWidget::NativeOnListItemObjectSet(UObject* ListItemOb
     IUserObjectListEntry::NativeOnListItemObjectSet(ListItemObject);
     bHasName = false;
     bEntrySelected = false;
-    bEntryEquipped = false;
-    RefreshItemStyle();
     const UTerItemEntryViewModel* Entry = Cast<UTerItemEntryViewModel>(ListItemObject);
+    const UTerItemInstance* Item = Entry ? Entry->ItemInstance.Get() : Cast<UTerItemInstance>(ListItemObject);
+    bEntryEquipped = Entry ? Entry->bEquipped : (Item && Item->IsEquipped());
+    RefreshItemStyle();
+    RefreshListItemAccent();
+    ApplySelectedSocketEquipped(Entry && Entry->bEquippedInSelectedSocket);
     ApplyItemIcon(Entry ? Entry->ItemInstance.Get() : Cast<UTerItemInstance>(ListItemObject));
     if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(this))
     {
@@ -93,6 +223,11 @@ void UTerInventoryItemEntryWidget::NativeOnListItemObjectSet(UObject* ListItemOb
 
 void UTerInventoryItemEntryWidget::NativeOnEntryReleased()
 {
+    ApplySelectedSocketEquipped(false);
+    if (ListEntryContent)
+    {
+        ListEntryContent->StopSocketGlitter();
+    }
     CancelItemEntrance();
     CancelItemIconLoad();
     RestoreDefaultIcon();
@@ -104,6 +239,14 @@ void UTerInventoryItemEntryWidget::NativeOnEntryReleased()
     bEntrySelected = false;
     bEntryEquipped = false;
     RefreshItemStyle();
+    if (ListEntryContent)
+    {
+        ListEntryContent->ApplyItemBackgroundAccent(FLinearColor::White);
+    }
+    else
+    {
+        ApplyItemBackgroundAccent(FLinearColor::White);
+    }
     IUserListEntry::NativeOnEntryReleased();
 }
 
@@ -123,6 +266,7 @@ void UTerInventoryItemEntryWidget::NativeConstruct()
 {
     Super::NativeConstruct();
     RefreshItemStyle();
+    RefreshListItemAccent();
 }
 
 void UTerInventoryItemEntryWidget::NativeOnItemSelectionChanged(bool bIsSelected)
@@ -132,6 +276,7 @@ void UTerInventoryItemEntryWidget::NativeOnItemSelectionChanged(bool bIsSelected
     {
         bEntrySelected = bIsSelected;
         RefreshItemStyle();
+        RefreshListItemAccent();
     }
 }
 
@@ -141,6 +286,7 @@ void UTerInventoryItemEntryWidget::ApplyEquippedState(bool bEquipped)
     {
         bEntryEquipped = bEquipped;
         RefreshItemStyle();
+        RefreshListItemAccent();
     }
 }
 
@@ -230,10 +376,78 @@ void UTerInventoryItemEntryWidget::RestoreDefaultIcon()
 
 void UTerInventoryItemEntryWidget::NativeDestruct()
 {
+    StopSocketGlitter();
     CancelItemEntrance();
     CancelItemIconLoad();
     RestoreDefaultIcon();
     Super::NativeDestruct();
+}
+
+void UTerInventoryItemEntryWidget::ApplySelectedSocketEquipped(bool bEquippedHere)
+{
+    if (ListEntryContent)
+    {
+        ListEntryContent->ApplySelectedSocketEquipped(bEquippedHere);
+        return;
+    }
+    if (!SocketBarGlitter || bGlitterActive == bEquippedHere)
+    {
+        return;
+    }
+    bGlitterActive = bEquippedHere;
+    GlitterFadeStartOpacity = SocketBarGlitter->GetRenderOpacity();
+    GlitterFadeElapsed = 0.0f;
+    GlitterPulseElapsed = 0.0f;
+    SocketBarGlitter->SetBrushColor(DefaultGlitterTint * EquippedItemAccent);
+    if (!GlitterTicker.IsValid())
+    {
+        GlitterTicker = FTSTicker::GetCoreTicker().AddTicker(
+            FTickerDelegate::CreateUObject(this, &ThisClass::TickSocketGlitter));
+    }
+}
+
+bool UTerInventoryItemEntryWidget::TickSocketGlitter(float DeltaTime)
+{
+    if (!SocketBarGlitter)
+    {
+        GlitterTicker.Reset();
+        return false;
+    }
+    GlitterFadeElapsed += FMath::Max(DeltaTime, 0.0f);
+    const float Progress = GlitterFadeDuration > 0.0f
+        ? FMath::Clamp(GlitterFadeElapsed / GlitterFadeDuration, 0.0f, 1.0f) : 1.0f;
+    const float Fade = FMath::InterpEaseInOut(0.0f, 1.0f, Progress, 2.0f);
+    float TargetOpacity = 0.0f;
+    if (bGlitterActive)
+    {
+        GlitterPulseElapsed += FMath::Max(DeltaTime, 0.0f);
+        const float Phase = FMath::Fmod(GlitterPulseElapsed / FMath::Max(GlitterPulseDuration, KINDA_SMALL_NUMBER), 2.0f);
+        const float Pulse = Phase <= 1.0f ? Phase : 2.0f - Phase;
+        const float Alpha = GlitterOpacityCurve ? GlitterOpacityCurve->GetFloatValue(Pulse)
+            : FMath::InterpEaseInOut(0.0f, 1.0f, Pulse, 2.0f);
+        TargetOpacity = FMath::Clamp(FMath::Lerp(GlitterStartOpacity, GlitterEndOpacity, Alpha), 0.0f, 1.0f);
+    }
+    SocketBarGlitter->SetRenderOpacity(FMath::Lerp(GlitterFadeStartOpacity, TargetOpacity, Fade));
+    if (!bGlitterActive && Progress >= 1.0f)
+    {
+        GlitterTicker.Reset();
+        return false;
+    }
+    return true;
+}
+
+void UTerInventoryItemEntryWidget::StopSocketGlitter()
+{
+    if (GlitterTicker.IsValid())
+    {
+        FTSTicker::RemoveTicker(GlitterTicker);
+        GlitterTicker.Reset();
+    }
+    bGlitterActive = false;
+    if (SocketBarGlitter)
+    {
+        SocketBarGlitter->SetRenderOpacity(0.0f);
+    }
 }
 
 // --- 왼쪽 16픽셀에서 시작하는 순차 등장 -----------------------------

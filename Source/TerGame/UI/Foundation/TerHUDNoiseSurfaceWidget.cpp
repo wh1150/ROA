@@ -236,10 +236,7 @@ void UTerHUDNoiseSurfaceWidget::UpdateDeathBlink(const float DeltaTime)
     // BP에 구성된 HUD 그룹을 한 번에 점멸시켜 타겟·아머와 일반 HUD의 종료를 맞춘다.
     const float Opacity = UTerUIEffectLibrary::GetToggleBlink(
         BlinkElapsed / DeathBlinkDuration, DeathBlinkCount);
-    if (HUDRetainer->GetRenderOpacity() != Opacity)
-    {
-        HUDRetainer->SetRenderOpacity(Opacity);
-    }
+    UTerUIEffectLibrary::ApplyOpacity(HUDRetainer, Opacity);
 }
 
 void UTerHUDNoiseSurfaceWidget::StopNoise()

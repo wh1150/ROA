@@ -1,12 +1,64 @@
 #include "Camera/Sequence/TerSequenceCameraData.h"
 
 #include "LevelSequence.h"
+#include "MovieScene.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "TerSequenceCameraData"
+
+bool UTerSequenceCameraData::ResolveProfilePath(FGameplayTag ProfileTag, FTerSequenceCameraPath& OutPath) const
+{
+	OutPath = FTerSequenceCameraPath();
+	const FTerSequenceCameraProfile* Profile = FindProfile(ProfileTag);
+	const UMovieScene* Scene = Profile && Profile->bUseProfilePath && Profile->IdleSequence ? Profile->IdleSequence->GetMovieScene() : nullptr;
+	if (!Scene)
+	{
+		return false;
+	}
+	const TArray<FMovieSceneMarkedFrame>& Markers = Scene->GetMarkedFrames();
+	if (Markers.Num() < 3 || Markers[0].Label != Markers.Last().Label)
+	{
+		return false;
+	}
+	TSet<FGameplayTag> SeenStops;
+	for (int32 Index = 0; Index < Markers.Num(); ++Index)
+	{
+		const FGameplayTag StopTag = FGameplayTag::RequestGameplayTag(FName(*Markers[Index].Label), false);
+		const FTerSequenceCameraProfile* StopProfile = FindProfile(StopTag);
+		if (!StopProfile || !StopProfile->bUseProfilePath || StopProfile->IdleSequence != Profile->IdleSequence
+			|| !Scene->GetPlaybackRange().Contains(Markers[Index].FrameNumber)
+			|| (Index > 0 && Markers[Index].FrameNumber <= Markers[Index - 1].FrameNumber))
+		{
+			OutPath = FTerSequenceCameraPath();
+			return false;
+		}
+		if (Index == 0)
+		{
+			OutPath.AnchorProfile = StopTag;
+		}
+		if (SeenStops.Contains(StopTag) && (Index != Markers.Num() - 1 || StopTag != OutPath.AnchorProfile))
+		{
+			OutPath = FTerSequenceCameraPath();
+			return false;
+		}
+		SeenStops.Add(StopTag);
+		if (StopTag == ProfileTag && OutPath.TargetIndex == INDEX_NONE)
+		{
+			OutPath.TargetIndex = Index;
+		}
+		OutPath.Stops.Add(FFrameRate::TransformTime(Markers[Index].FrameNumber,
+			Scene->GetTickResolution(), Scene->GetDisplayRate()));
+	}
+	if (OutPath.TargetIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	OutPath.Sequence = Profile->IdleSequence;
+	return true;
+}
 
 const FTerSequenceCameraProfile* UTerSequenceCameraData::FindProfile(const FGameplayTag& ProfileTag) const
 {
@@ -35,6 +87,19 @@ EDataValidationResult UTerSequenceCameraData::IsDataValid(FDataValidationContext
 		Super::IsDataValid(Context),
 		EDataValidationResult::Valid);
 	TMap<FGameplayTag, TSet<FGameplayTag>> SeenTargetsBySource;
+	for (const TPair<FGameplayTag, FTerSequenceCameraProfile>& Pair : Profiles)
+	{
+		if (!Pair.Value.bUseProfilePath)
+		{
+			continue;
+		}
+		FTerSequenceCameraPath Path;
+		if (!ResolveProfilePath(Pair.Key, Path))
+		{
+			Context.AddError(FText::Format(LOCTEXT("InvalidProfilePath", "순환 카메라 [{0}]의 프로필 마커·순서·재생 범위를 확인하세요."), FText::FromName(Pair.Key.GetTagName())));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
 
 	for (int32 TransitionIndex = 0; TransitionIndex < Transitions.Num(); ++TransitionIndex)
 	{

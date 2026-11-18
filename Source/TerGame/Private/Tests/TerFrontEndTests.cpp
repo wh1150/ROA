@@ -3,6 +3,7 @@
 #include "UI/FrontEnd/TerConfirmDialogWidget.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
 #include "UI/FrontEnd/TerMainMenuWidget.h"
+#include "UI/FrontEnd/TerMenuTabWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerStepSlider.h"
 #include "UI/TerUIPolicy.h"
@@ -27,7 +28,7 @@
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
+#include "Components/DynamicEntryBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -99,8 +100,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFrontEndAssets, "Ter.FrontEnd.AssetBindings
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTerFrontEndAssets::RunTest(const FString&)
 {
-	UClass* MainClass = LoadClass<UTerMainMenuWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/WBP_MainMenu.WBP_MainMenu_C"));
-	UClass* SettingsClass = LoadClass<UTerSettingsWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/WBP_Options.WBP_Options_C"));
+	UClass* MainClass = LoadClass<UTerMainMenuWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_MainMenu.WBP_MainMenu_C"));
+	UClass* SettingsClass = LoadClass<UTerSettingsWidget>(nullptr, TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_Options.WBP_Options_C"));
 	if (!TestNotNull(TEXT("Main menu class"), MainClass) || !TestNotNull(TEXT("Options class"), SettingsClass)) { return false; }
 	const auto* MainDefaults = MainClass->GetDefaultObject<UTerMainMenuWidget>();
 	TestEqual(TEXT("Options class is linked"), MainDefaults->SettingsWidgetClass.Get(), SettingsClass);
@@ -148,21 +149,28 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 		{
 			Panel->TakeWidget(); Panel->ActivateWidget();
 			auto* Pages = Cast<UWidgetSwitcher>(Panel->WidgetTree->FindWidget(TEXT("SettingsPages")));
-			auto* Slider = Cast<UTerStepSlider>(Panel->WidgetTree->FindWidget(TEXT("MusicVolume")));
-			auto* Value = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("MusicValue")));
-			auto* GraphicsMode = Cast<UTerSettingsChoiceButton>(Panel->WidgetTree->FindWidget(TEXT("GraphicsMode")));
-			auto* Bindings = Cast<UVerticalBox>(Panel->WidgetTree->FindWidget(TEXT("KeyBindingsList")));
+			auto* AudioPage = Cast<UUserWidget>(Panel->WidgetTree->FindWidget(TEXT("AudioPage")));
+			auto* ScreenPage = Cast<UUserWidget>(Panel->WidgetTree->FindWidget(TEXT("ScreenPage")));
+			auto* ControlsPage = Cast<UUserWidget>(Panel->WidgetTree->FindWidget(TEXT("ControlsPage")));
+			auto* CategoryTabs = Cast<UUserWidget>(Panel->WidgetTree->FindWidget(TEXT("CategoryTabs")));
+			auto* MusicRow = AudioPage ? Cast<UTerSettingsOptionRow>(AudioPage->GetWidgetFromName(TEXT("MusicVolume"))) : nullptr;
+			auto* GraphicsRow = ScreenPage ? Cast<UTerSettingsOptionRow>(ScreenPage->GetWidgetFromName(TEXT("GraphicsMode"))) : nullptr;
+			auto* Slider = MusicRow ? Cast<UTerStepSlider>(MusicRow->GetControl()) : nullptr;
+			auto* Value = MusicRow ? MusicRow->GetValueText() : nullptr;
+			auto* GraphicsMode = GraphicsRow ? Cast<UTerSettingsChoiceButton>(GraphicsRow->GetControl()) : nullptr;
+			auto* Bindings = ControlsPage ? Cast<UDynamicEntryBox>(ControlsPage->GetWidgetFromName(TEXT("KeyBindingsList"))) : nullptr;
 			auto* SettingsScroll = Cast<UScrollBox>(Panel->WidgetTree->FindWidget(TEXT("SettingsScroll")));
 			auto* DescriptionTitle = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("DescriptionTitle")));
 			auto* DescriptionText = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("DescriptionText")));
 			auto* ChoicePopup = Panel->WidgetTree->FindWidget(TEXT("ChoicePopup"));
 			auto* RebindModal = Panel->WidgetTree->FindWidget(TEXT("RebindModal"));
-			auto* Diagram = Panel->WidgetTree->FindWidget(TEXT("ControllerDiagram"));
+			auto* Diagram = ControlsPage ? ControlsPage->GetWidgetFromName(TEXT("ControllerDiagram")) : nullptr;
 			auto* BackHint = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("BackHint")));
 			auto* ResetAllHint = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("ResetAllHint")));
 			auto* ResetHint = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("ResetHint")));
 			auto* ConfirmHint = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("ConfirmHint")));
-			auto* TabScreen = Cast<UButton>(Panel->WidgetTree->FindWidget(TEXT("TabScreen")));
+			auto* ScreenTab = CategoryTabs ? Cast<UTerMenuTabWidget>(CategoryTabs->GetWidgetFromName(TEXT("TabScreen"))) : nullptr;
+			auto* TabScreen = ScreenTab ? ScreenTab->GetButton() : nullptr;
 			if (TestNotNull(TEXT("Pages bound"), Pages) && TestNotNull(TEXT("Volume bound"), Slider)
 				&& TestNotNull(TEXT("Value label"), Value) && TestNotNull(TEXT("Graphics choice"), GraphicsMode)
 				&& TestNotNull(TEXT("Key bindings container"), Bindings)
@@ -189,17 +197,15 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 					Panel->SelectTab(TabPage.Key);
 					TestEqual(FString::Printf(TEXT("%s page"), *TabPage.Key.ToString()), ActivePageName(), TabPage.Value);
 				}
-				TArray<TWeakObjectPtr<UWidget>> OriginalBindingRows;
-				for (int32 Index = 0; Index < Bindings->GetChildrenCount(); ++Index)
-				{
-					OriginalBindingRows.Add(Bindings->GetChildAt(Index));
-				}
+				// --- 탭을 다시 열면 행을 새로 만들지 않고 DynamicEntryBox 풀의 엔트리 위젯을 재사용한다.
+				const TArray<UUserWidget*> OriginalBindingRows = Bindings->GetAllEntries();
 				Panel->SelectTab(TEXT("Controls"));
-				TestEqual(TEXT("Controls tab reuses the key binding row count"), Bindings->GetChildrenCount(), OriginalBindingRows.Num());
-				for (int32 Index = 0; Index < OriginalBindingRows.Num(); ++Index)
+				const TArray<UUserWidget*> ReopenedBindingRows = Bindings->GetAllEntries();
+				TestEqual(TEXT("Controls tab reuses the key binding row count"), ReopenedBindingRows.Num(), OriginalBindingRows.Num());
+				for (int32 Index = 0; Index < ReopenedBindingRows.Num(); ++Index)
 				{
 					TestTrue(FString::Printf(TEXT("Controls tab reuses key binding row %d"), Index),
-						OriginalBindingRows[Index].Get() == Bindings->GetChildAt(Index));
+						OriginalBindingRows.Contains(ReopenedBindingRows[Index]));
 				}
 				Panel->SelectTab(TEXT("Audio"));
 				Slider->SetStep(3, true);
@@ -285,7 +291,7 @@ bool FTerFrontEndExperienceIsolation::RunTest(const FString&)
 		for (const TCHAR* Path : {TEXT("/Game/Ter/UI/Tests/BP_TerUITestPolicy.BP_TerUITestPolicy_C"),
 			TEXT("/Game/Ter/UI/WBP_TerUIRootLayout.WBP_TerUIRootLayout_C"),
 			TEXT("/Game/Ter/UI/FrontEnd/WBP_TerUIFrontEndScreen.WBP_TerUIFrontEndScreen_C"),
-			TEXT("/Game/Ter/UI/FrontEnd/WBP_MainMenu.WBP_MainMenu_C"),
+			TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_MainMenu.WBP_MainMenu_C"),
 			TEXT("/Game/Ter/UI/Fonts/Preload/DA_FontPreload_Display.DA_FontPreload_Display"),
 			TEXT("/Game/Ter/UI/Fonts/FNT_Display.FNT_Display")})
 		{ TestTrue(FString::Printf(TEXT("Client preloads %s"), Path), Client->AssetPaths.Contains(FTopLevelAssetPath(Path))); }
@@ -299,7 +305,7 @@ bool FTerFrontEndExperienceIsolation::RunTest(const FString&)
 		}
 		TArray<FSoftObjectPath> InputIconPaths;
 		TerUIKeyIcons::GetPreloadPaths(InputIconPaths);
-		TestEqual(TEXT("Client preloads exactly the supported input hint icons"), InputIconPaths.Num(), 24);
+		TestEqual(TEXT("Seven direction hint types are configured"), GetDefault<UTerKeyHintWidget>()->DirectionIcons.Num(), 7);
 		for (const FSoftObjectPath& Path : InputIconPaths)
 		{
 			TestTrue(FString::Printf(TEXT("Client preloads input hint %s"), *Path.ToString()),
@@ -328,7 +334,7 @@ bool FTerFrontEndExperienceIsolation::RunTest(const FString&)
 			TestFalse(TEXT("Gameplay UI excludes front-end screen"), GameplayClient->AssetPaths.Contains(
 				FTopLevelAssetPath(TEXT("/Game/Ter/UI/FrontEnd/WBP_TerUIFrontEndScreen.WBP_TerUIFrontEndScreen_C"))));
 			TestFalse(TEXT("Gameplay UI excludes main menu"), GameplayClient->AssetPaths.Contains(
-				FTopLevelAssetPath(TEXT("/Game/Ter/UI/FrontEnd/WBP_MainMenu.WBP_MainMenu_C"))));
+				FTopLevelAssetPath(TEXT("/Game/Ter/UI/FrontEnd/PauseMenu/WBP_MainMenu.WBP_MainMenu_C"))));
 		}
 	}
 

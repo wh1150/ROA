@@ -27,6 +27,9 @@ public:
 	 * FullSpeedActor cancels the world slow motion on its ticks after FullSpeedDelay real-time seconds. */
 	FGuid RequestSlowMotion(const FRichCurve& Curve, float Duration, int32 Priority = 0,
 		AActor* FullSpeedActor = nullptr, float FullSpeedDelay = 0.0f);
+	/** Animation-driven requests keep the mesh owner at full speed and remain until cancelled. */
+	FGuid RequestAnimationSlowMotion(const FRichCurve& Curve, USkeletalMeshComponent* Mesh, int32 Priority = 0);
+	void UpdateSlowMotionProgress(const FGuid& Handle, float Progress);
 	void CancelSlowMotion(const FGuid& Handle);
 
 	/** Keeps an attack effect on its source actor's slow-motion clock, including detached effects. */
@@ -35,6 +38,8 @@ public:
 	/** Scales base duration by applied poise damage and global settings. Overlaps extend each character's real-time deadline. */
 	void RequestHitStop(AActor* Attacker, AActor* Victim, float Duration, float PoiseDamage);
 	void CancelHitStop(AActor* Actor);
+	/** Single cinematic owner per pawn. Suppression cancels existing hit stop without replaying it on release. */
+	void SetCinematicHitStopSuppressed(AActor* Actor, bool bSuppressed);
 
 private:
 	struct FActorEffectState
@@ -62,6 +67,9 @@ private:
 		int32 Priority = 0;
 		TWeakObjectPtr<AActor> FullSpeedActor;
 		float FullSpeedDelay = 0.0f;
+		bool bAnimationDriven = false;
+		TWeakObjectPtr<USkeletalMeshComponent> AnimationMesh;
+		float AnimationProgress = 0.0f;
 	};
 
 	void UpdateSlowMotion();
@@ -73,6 +81,7 @@ private:
 
 	TMap<FGuid, FSlowMotionRequest> SlowMotionRequests;
 	TMap<TWeakObjectPtr<ACharacter>, FHitStopState> HitStopStates;
+	TSet<TWeakObjectPtr<AActor>> CinematicHitStopSuppressedActors;
 	TMap<TWeakObjectPtr<AActor>, float> OriginalActorTimeDilations;
 	TArray<FActorEffectState> ActorEffects;
 	float OriginalTimeDilation = 1.0f;

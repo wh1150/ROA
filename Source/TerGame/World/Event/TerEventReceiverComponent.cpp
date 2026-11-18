@@ -10,6 +10,7 @@
 #include "World/Event/TerEventActivatable.h"
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
+#include "World/Event/TerEventEquipItem.h"
 #include "World/Spawn/TerEnemySpawner.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
@@ -57,6 +58,9 @@ void UTerEventReceiverComponent::BeginPlay()
 	ResetListener = Messages->RegisterListener<FTerWorldResetMessage>(
 		TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
 	FGameplayTagContainer Actions;
+	EquipItemListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_EquipItem, this, &ThisClass::HandleAction);
+	Actions.AddTag(TerEventTags::Action_EquipItem);
 	Actions.AddTag(TerEventTags::Action_SetActive);
 	Actions.AddTag(TerEventTags::Action_Spawn);
 	Actions.AddTag(TerEventTags::Action_WaitDefeated);
@@ -65,6 +69,7 @@ void UTerEventReceiverComponent::BeginPlay()
 	if (!bRegistered)
 	{
 		SetActiveListener.Unregister();
+		EquipItemListener.Unregister();
 		SpawnListener.Unregister();
 		WaitDefeatedListener.Unregister();
 		StartBossCombatListener.Unregister();
@@ -103,6 +108,7 @@ void UTerEventReceiverComponent::ShutdownReceiver()
 	}
 	bRegistered = false;
 	SetActiveListener.Unregister();
+	EquipItemListener.Unregister();
 	SpawnListener.Unregister();
 	WaitDefeatedListener.Unregister();
 	StartBossCombatListener.Unregister();
@@ -123,6 +129,11 @@ void UTerEventReceiverComponent::HandleWorldReset(FGameplayTag Channel, const FT
 void UTerEventReceiverComponent::ClearAllRequests()
 {
 	TArray<FGuid> PendingIds;
+	EquipItemOperations.GetKeys(PendingIds);
+	for (const FGuid& RequestId : PendingIds)
+	{
+		ClearEquipItemRequest(RequestId);
+	}
 	SpawnerWaits.GetKeys(PendingIds);
 	for (const FGuid& RequestId : PendingIds)
 	{
@@ -155,9 +166,60 @@ void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDi
 	{
 		HandleSetActive(Request);
 	}
+	else if (Request.ActionTag == TerEventTags::Action_EquipItem)
+	{
+		HandleEquipItem(Request);
+	}
 	else
 	{
 		HandleSpawnerAction(Request);
+	}
+}
+
+void UTerEventReceiverComponent::HandleEquipItem(FTerDialogueActionRequest Request)
+{
+	const FTerEventEquipItemPayload* Payload = Request.Payload.GetPtr<FTerEventEquipItemPayload>();
+	if (!Payload || Request.PayloadVersion != 2)
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("EquipItem requires FTerEventEquipItemPayload version 2.")));
+		return;
+	}
+	// A Forget invocation could still be loading when the session releases, so its grant would depend on residency.
+	if (!Request.bWaitForCompletion)
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("EquipItem requires WaitForCompletion.")));
+		return;
+	}
+	UTerEventEquipItemOperation* Operation = NewObject<UTerEventEquipItemOperation>(this);
+	EquipItemOperations.Add(Request.RequestId, Operation);
+	Operation->Start(GetOwner(), Host->GetSessionPlayerPawn(Request.SessionId), *Payload,
+		[WeakThis = TWeakObjectPtr<UTerEventReceiverComponent>(this), Id = Request.RequestId, SessionId = Request.SessionId]
+		(bool bSuccess, FText Error)
+		{
+			UTerEventReceiverComponent* Receiver = WeakThis.Get();
+			if (!Receiver || Receiver->bShuttingDown)
+			{
+				return;
+			}
+			const FTerDialogueActionRequest* Stored = Receiver->ActiveRequests.Find(Id);
+			if (!Stored || Stored->SessionId != SessionId)
+			{
+				return;
+			}
+			const FTerDialogueActionRequest Copy = *Stored;
+			Receiver->FinishRequest(Copy,
+				bSuccess ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed, Error);
+		});
+}
+
+void UTerEventReceiverComponent::ClearEquipItemRequest(FGuid RequestId)
+{
+	TObjectPtr<UTerEventEquipItemOperation> Operation;
+	if (EquipItemOperations.RemoveAndCopyValue(RequestId, Operation) && IsValid(Operation))
+	{
+		Operation->Cancel();
 	}
 }
 
@@ -399,6 +461,7 @@ void UTerEventReceiverComponent::FinishRequest(
 		return;
 	}
 	ClearSpawnerRequest(Request.RequestId);
+	ClearEquipItemRequest(Request.RequestId);
 	ActiveRequests.Remove(Request.RequestId);
 	if (Status == ETerDialogueActionStatus::Failed)
 	{
@@ -427,6 +490,7 @@ void UTerEventReceiverComponent::CancelDialogueAction_Implementation(const FTerD
 	if (Stored && Stored->SessionId == Request.SessionId)
 	{
 		ClearSpawnerRequest(Request.RequestId);
+		ClearEquipItemRequest(Request.RequestId);
 		ActiveRequests.Remove(Request.RequestId);
 	}
 }
@@ -443,6 +507,7 @@ void UTerEventReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId,
 		if (It.Value().SessionId == SessionId)
 		{
 			ClearSpawnerRequest(It.Key());
+			ClearEquipItemRequest(It.Key());
 			It.RemoveCurrent();
 		}
 	}

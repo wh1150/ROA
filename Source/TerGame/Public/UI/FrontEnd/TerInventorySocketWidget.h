@@ -123,9 +123,13 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UTerInventoryItemEntryWidget> ModuleHeader;
 
+    UPROPERTY(Transient)
+    TObjectPtr<class UBorder> InfoGridBorder;
+    FLinearColor DefaultInfoGridTint = FLinearColor::White;
+
     TOptional<FLinearColor> EquippedCardBackground;
     TOptional<FLinearColor> SelectedCardBackground;
-    TOptional<bool> AppliedEquippedColor;
+    TOptional<FLinearColor> AppliedCardAccent;
     TSoftObjectPtr<UTexture2D> DisplayedModuleIcon;
 
     UPROPERTY(Transient)

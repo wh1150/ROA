@@ -47,10 +47,9 @@ namespace TerInventoryCheatExtensionPrivate
 			{
 				TypeText = TEXT("CharacterModule.") + TypeText;
 			}
-			else if (TypeText.Len() == 6 && TypeText.StartsWith(TEXT("Burst"), ESearchCase::IgnoreCase) &&
-				TypeText[5] >= TEXT('1') && TypeText[5] <= TEXT('4'))
+			else if (TypeText.Equals(TEXT("Burst"), ESearchCase::IgnoreCase))
 			{
-				TypeText = TEXT("BurstModule.") + TypeText.Right(1);
+				TypeText = TEXT("BurstModule");
 			}
 			if (!TypeText.StartsWith(TEXT("Ter.Item.Equipment.Slot.")))
 			{
@@ -342,9 +341,10 @@ void UTerInventoryCheatExtension::TerInventoryEquipIndex(const FString& Inventor
 	TArray<FString> Args { InventoryIndex };
 	if (!Slot.IsEmpty()) Args.Add(Slot);
 	FTerEquipmentSlot EquipmentSlot;
-	if (!Equipment || !Equippable || !TerInventoryCheatExtensionPrivate::ParseDebugEquipmentSlot(Args, Equippable->SlotType, EquipmentSlot))
+	if (!Equipment || !Equippable ||
+		!TerInventoryCheatExtensionPrivate::ParseDebugEquipmentSlot(Args, Equippable->GetSlotType(*Definition), EquipmentSlot))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Usage: TerInventoryEquipIndex <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require a physical slot, e.g. Head[0] or Burst1[0]. CharacterModule.Head[0] and full Ter.Item.Equipment.Slot.* tags are accepted."));
+		UE_LOG(LogTer, Warning, TEXT("Usage: TerInventoryEquipIndex <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require a physical slot, e.g. Head[0] or Burst[0]. CharacterModule.Head[0] and full Ter.Item.Equipment.Slot.* tags are accepted."));
 		return;
 	}
 	const bool bAccepted = Equipment->EquipItem(Item, EquipmentSlot);

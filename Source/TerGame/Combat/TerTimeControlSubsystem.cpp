@@ -22,6 +22,7 @@ void UTerTimeControlSubsystem::Deinitialize()
 		RestoreHitStop(Entry.Value);
 	}
 	HitStopStates.Reset();
+	CinematicHitStopSuppressedActors.Reset();
 	for (const auto& Entry : OriginalActorTimeDilations)
 	{
 		if (AActor* Actor = Entry.Key.Get())
@@ -91,6 +92,39 @@ FGuid UTerTimeControlSubsystem::RequestSlowMotion(const FRichCurve& Curve, const
 	return Handle;
 }
 
+FGuid UTerTimeControlSubsystem::RequestAnimationSlowMotion(const FRichCurve& Curve,
+	USkeletalMeshComponent* Mesh, const int32 Priority)
+{
+	if (!IsValid(Mesh) || !IsValid(Mesh->GetOwner()) || Mesh->GetWorld() != GetWorld() || Curve.GetNumKeys() == 0)
+	{
+		return FGuid();
+	}
+	if (SlowMotionRequests.IsEmpty())
+	{
+		OriginalTimeDilation = GetWorld()->GetWorldSettings()->TimeDilation;
+	}
+
+	const FGuid Handle = FGuid::NewGuid();
+	FSlowMotionRequest& Request = SlowMotionRequests.Add(Handle);
+	Request.Curve = Curve;
+	Request.Priority = Priority;
+	Request.FullSpeedActor = Mesh->GetOwner();
+	Request.StartTime = GetWorld()->GetRealTimeSeconds();
+	Request.bAnimationDriven = true;
+	Request.AnimationMesh = Mesh;
+	UpdateSlowMotion();
+	return Handle;
+}
+
+void UTerTimeControlSubsystem::UpdateSlowMotionProgress(const FGuid& Handle, const float Progress)
+{
+	if (FSlowMotionRequest* Request = SlowMotionRequests.Find(Handle);
+		Request && Request->bAnimationDriven && FMath::IsFinite(Progress))
+	{
+		Request->AnimationProgress = FMath::Clamp(Progress, 0.0f, 1.0f);
+	}
+}
+
 void UTerTimeControlSubsystem::CancelSlowMotion(const FGuid& Handle)
 {
 	if (SlowMotionRequests.Remove(Handle) > 0)
@@ -110,7 +144,9 @@ void UTerTimeControlSubsystem::UpdateSlowMotion()
 	{
 		const FSlowMotionRequest& Request = It.Value();
 		const double Elapsed = Now - Request.StartTime;
-		if (Elapsed >= Request.Duration)
+		const USkeletalMeshComponent* Mesh = Request.AnimationMesh.Get();
+		if (Request.bAnimationDriven ? (!Mesh || !Mesh->IsRegistered() || !Request.FullSpeedActor.IsValid())
+			: Elapsed >= Request.Duration)
 		{
 			It.RemoveCurrent();
 			continue;
@@ -120,7 +156,8 @@ void UTerTimeControlSubsystem::UpdateSlowMotion()
 			FullSpeedActors.Add(Actor);
 		}
 
-		const float Progress = FMath::Clamp(static_cast<float>(Elapsed / Request.Duration), 0.0f, 1.0f);
+		const float Progress = Request.bAnimationDriven ? Request.AnimationProgress
+			: FMath::Clamp(static_cast<float>(Elapsed / Request.Duration), 0.0f, 1.0f);
 		const float CurveValue = Request.Curve.Eval(Progress);
 		const float Multiplier = FMath::IsFinite(CurveValue) ? FMath::Clamp(CurveValue, 0.01f, 1.0f) : 1.0f;
 		if (!bHasSelectedRequest || Request.Priority > SelectedPriority
@@ -243,6 +280,10 @@ void UTerTimeControlSubsystem::ApplyHitStop(ACharacter* Character, const double 
 	{
 		return;
 	}
+	if (CinematicHitStopSuppressedActors.Contains(Character))
+	{
+		return;
+	}
 	if (FHitStopState* Existing = HitStopStates.Find(Character))
 	{
 		Existing->EndTime = FMath::Max(Existing->EndTime, EndTime);
@@ -273,6 +314,31 @@ void UTerTimeControlSubsystem::CancelHitStop(AActor* Actor)
 	{
 		RestoreHitStop(*State);
 		HitStopStates.Remove(Character);
+	}
+}
+
+void UTerTimeControlSubsystem::SetCinematicHitStopSuppressed(AActor* Actor, bool bSuppressed)
+{
+	for (auto It = CinematicHitStopSuppressedActors.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (!IsValid(Actor) || Actor->GetWorld() != GetWorld())
+	{
+		return;
+	}
+
+	if (bSuppressed)
+	{
+		CinematicHitStopSuppressedActors.Add(Actor);
+		CancelHitStop(Actor);
+	}
+	else
+	{
+		CinematicHitStopSuppressedActors.Remove(Actor);
 	}
 }
 

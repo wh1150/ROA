@@ -10,6 +10,7 @@
 class UButton;
 class UTextBlock;
 class UTerKeyHintWidget;
+class UTerMenuTabWidget;
 class UTerSystemMenuWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerPauseMenuClosed);
@@ -41,6 +42,10 @@ public:
 		meta=(Categories="Ter.UI.Extension"))
 	FGameplayTag InventoryExtensionTag;
 
+	// --- 스킬 탭이 여는 화면(WBP_SkillScreen). Skill Button이 없거나 비어 있으면 스킬 탭은 동작하지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Skill")
+	TSubclassOf<UTerUIActivatableWidget> SkillScreenClass;
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -50,14 +55,18 @@ protected:
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual bool NativeOnHandleBackAction() override;
 
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> InventoryButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> SystemButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> InventoryButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SystemButton;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> SkillButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> BackHint;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
 
 private:
+	UFUNCTION()
+	void HandleKeyHintConfirm();
 	UFUNCTION() void OpenInventory();
+	UFUNCTION() void OpenSkillScreen();
 	UFUNCTION() void OpenSystemMenu();
 	UFUNCTION() void HandleSystemMenuClosed();
 

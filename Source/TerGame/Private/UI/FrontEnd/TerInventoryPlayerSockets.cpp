@@ -1,6 +1,8 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 #include "Animation/WidgetAnimation.h"
 #include "Components/ListView.h"
+#include "Curves/CurveFloat.h"
+#include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 #include "UI/Viewmodel/TerEquipmentSlotViewModel.h"
 
@@ -14,11 +16,18 @@ TArray<UObject*> UTerInventoryPlayerWidget::GetModuleSocketItems()
 TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventoryModulePhase Phase)
 {
     ModuleSocketItems.Reset();
+    // --- 그룹의 엔트리 수만큼만 만든다. -1은 전체이며 0이면 목록 자체를 사용하지 않는다.
+    const int32 ModuleIndex = FindModuleListIndex(Phase);
+    const int32 EntryLimit = ModuleIndex != INDEX_NONE && ModuleLinks[ModuleIndex]->ListEntryCount >= 0
+        ? ModuleLinks[ModuleIndex]->ListEntryCount : MAX_int32;
     const FGameplayTag CharacterSlots[] = { TerEquipmentSlotTags::CharacterModule_Head,
         TerEquipmentSlotTags::CharacterModule_Torso, TerEquipmentSlotTags::CharacterModule_Arm,
         TerEquipmentSlotTags::CharacterModule_Leg };
-    const FGameplayTag BurstSlots[] = { TerEquipmentSlotTags::BurstModule_1, TerEquipmentSlotTags::BurstModule_2,
-        TerEquipmentSlotTags::BurstModule_3, TerEquipmentSlotTags::BurstModule_4 };
+    const FGameplayTag BurstSlots[] =
+    {
+        TerEquipmentSlotTags::BurstModule, TerEquipmentSlotTags::BurstModule,
+        TerEquipmentSlotTags::BurstModule, TerEquipmentSlotTags::BurstModule
+    };
     static const FText NumberedSlotLabels[] = { INVTEXT("I"), INVTEXT("II"), INVTEXT("III"), INVTEXT("IV") };
     TConstArrayView<FGameplayTag> SlotTypes;
     const TArray<FTerInventoryModuleSocketDefinition>* Definitions = nullptr;
@@ -50,10 +59,10 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
         }
         Result.Reserve(SlotTypes.Num());
         ModuleSocketItems.Reserve(SlotTypes.Num());
-        for (int32 Index = 0; Index < SlotTypes.Num(); ++Index)
+        for (int32 Index = 0; Index < SlotTypes.Num() && Result.Num() < EntryLimit; ++Index)
         {
-            const FTerEquipmentSlot EquipmentSlot(SlotTypes[Index]);
-            const UTerEquipmentSlotViewModel* View = EquipmentViewModel->FindSlot(EquipmentSlot);
+            const FTerEquipmentSlot EquipmentSlot(SlotTypes[Index], Phase == ETerInventoryModulePhase::Burst ? Index : 0);
+            UTerEquipmentSlotViewModel* View = EquipmentViewModel->FindSlot(EquipmentSlot);
             if (!View)
             {
                 continue;
@@ -66,6 +75,7 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
             Item->Definition.Label = Phase == ETerInventoryModulePhase::Burst
                 ? NumberedSlotLabels[Index] : View->DisplayName;
             Item->EquipmentSlot = View->Slot;
+            Item->SlotViewModel = View;
             Item->SocketIndex = Result.Num();
             ModuleSocketItems.Add(Item);
             Result.Add(Item);
@@ -81,6 +91,10 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
     ModuleSocketItems.Reserve(Definitions->Num());
     for (const FTerInventoryModuleSocketDefinition& Definition : *Definitions)
     {
+        if (Result.Num() >= EntryLimit)
+        {
+            break;
+        }
         UTerInventoryModuleSocketItem* Item = NewObject<UTerInventoryModuleSocketItem>(this);
         Item->Definition = Definition;
         Item->SocketIndex = Result.Num();
@@ -100,6 +114,13 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
     return Result;
 }
 
+// --- 전신 미리보기와 상세 목록에서 같은 소켓 프로필을 사용한다. -----------------------------
+FGameplayTag UTerInventoryPlayerWidget::ResolveCharacterSocketCameraProfile(FGameplayTag SlotType) const
+{
+    const FGameplayTag* Profile = SocketCameraProfiles.Find(SlotType);
+    return Profile && Profile->IsValid() ? *Profile : EllyCameraProfile;
+}
+
 void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
 {
     const UTerInventoryModuleSocketItem* Socket = Cast<UTerInventoryModuleSocketItem>(Item);
@@ -115,6 +136,9 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
         const int32 Index = Socket->SocketIndex;
         if (ModuleDockStage == EModuleDockStage::Overview)
         {
+            const FGameplayTag CameraProfile = Phase == ETerInventoryModulePhase::Character
+                ? ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType) : FGameplayTag();
+            const TGuardValue<FGameplayTag> ScopedCameraProfile(PreviewSocketCameraProfile, CameraProfile);
             SelectModulePhase(Phase);
         }
         PendingHoverSocketIndex = Index;
@@ -129,17 +153,21 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
             return;
         }
         SelectedModuleSocketIndex = Socket->SocketIndex;
+        if (CurrentModulePhase == ETerInventoryModulePhase::Character && MenuOwner.IsValid())
+        {
+            MenuOwner->SetInventoryCameraProfile(ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType));
+        }
         OnModuleSocketSelected(SelectedModuleSocketIndex);
     }
-    if (Socket->EquipmentSlot.IsValid() && CommonListView_88)
+    if (Socket->EquipmentSlot.IsValid() && InventoryList)
     {
         // 같은 부위를 다시 눌러도 선택 연출은 재시작하지 않고 아이템 선택 단계에 재진입한다.
         bSelectingInventoryItem = true;
         bSocketFocusPending = false;
-        CommonListView_88->SetUserFocus(GetOwningPlayer());
-        if (CommonListView_88->GetNumItems() > 0)
+        InventoryList->SetUserFocus(GetOwningPlayer());
+        if (InventoryList->GetNumItems() > 0)
         {
-            CommonListView_88->NavigateToIndex(0);
+            InventoryList->NavigateToIndex(0);
         }
     }
 }
@@ -156,7 +184,7 @@ bool UTerInventoryPlayerWidget::MoveSocketSelection(int32 Direction)
     }
     if (CurrentModulePhase == ETerInventoryModulePhase::Weapon)
     {
-        UTerInventoryModuleLinkWidget* Target = Direction < 0 ? WeaponModuleLink.Get() : GreatSwordModuleLink.Get();
+        UTerInventoryModuleLinkWidget* Target = FindWeaponLink(Direction < 0 ? -1 : 1);
         if (Target && ActiveWeaponSlot != Target->WeaponSlot)
         {
             HandleModuleLinkClicked(Target);
@@ -190,33 +218,33 @@ void UTerInventoryPlayerWidget::PrepareModuleSocketLayout()
     }
     PreparedSocketPhase = CurrentModulePhase;
     bDockLayoutPending = true;
-    if (CurrentModulePhase == ETerInventoryModulePhase::Weapon)
+    bSocketListContinuesPreview = false;
+    // --- 도킹 목록은 그룹의 호버 목록과 같은 위젯이다. 목록이 없는 그룹은 해칭 아이콘만 이동한다.
+    ModuleSocketList = FindModulePreviewList(CurrentModulePhase);
+    if (!ModuleSocketList)
     {
-        // --- 무기 아이콘 자체가 슬롯을 선택하므로 도킹 목록을 만들지 않는다.
-        if (ModuleSocketList)
-        {
-            ModuleSocketList->ClearListItems();
-        }
-        if (ModuleSocketListBounds)
-        {
-            ModuleSocketListBounds->SetVisibility(ESlateVisibility::Collapsed);
-        }
         return;
     }
-    if (ModuleSocketListBounds)
+    bSocketListContinuesPreview = HoveredModulePhase == CurrentModulePhase && ModuleSocketList->GetNumItems() > 0;
+    if (bSocketListContinuesPreview)
     {
-        ModuleSocketListBounds->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        // --- 페이즈 선택에서 비운 소켓 목록을 표시 중인 호버 항목으로 다시 채운다.
+        ModuleSocketItems.Reset();
+        for (UObject* Item : ModuleSocketList->GetListItems())
+        {
+            if (UTerInventoryModuleSocketItem* Socket = Cast<UTerInventoryModuleSocketItem>(Item))
+            {
+                ModuleSocketItems.Add(Socket);
+            }
+        }
     }
-    if (SocketListOverlay)
+    else
     {
         // --- 가상화 목록도 미리 배치하되 등장 전에는 렌더와 입력을 가린다.
-        SocketListOverlay->SetVisibility(ESlateVisibility::HitTestInvisible);
-        SocketListOverlay->SetRenderOpacity(0.0f);
-    }
-    if (ModuleSocketList)
-    {
+        CancelClosingModulePreview(ModuleSocketList);
         ModuleSocketList->SetListItems(BuildModuleSocketItems(CurrentModulePhase));
-        ModuleSocketList->SetVisibility(ESlateVisibility::Visible);
+        ModuleSocketList->SetVisibility(ESlateVisibility::HitTestInvisible);
+        ModuleSocketList->SetRenderOpacity(0.0f);
     }
     ForceLayoutPrepass();
 }
@@ -234,24 +262,18 @@ void UTerInventoryPlayerWidget::RefreshModuleSocketList()
         PlayModuleSocketClose(ModuleSocketList);
         return;
     }
-    const bool bContinuePreview = HoveredModulePhase == CurrentModulePhase;
-    if (bContinuePreview)
+    const bool bContinuePreview = bSocketListContinuesPreview;
+    if (HoveredModulePhase == CurrentModulePhase)
     {
-        // --- 도착 시 미리 배치한 도킹 목록으로 인계하며 재등장 블링크를 생략한다.
-        ClearModuleHover();
+        // --- 호버 목록이 그대로 도킹 목록이 된다. 목록은 유지하고 호버 상태만 해제한다. 이어받은 항목이 있으면 재등장을 생략한다.
+        HoveredModulePhase = ETerInventoryModulePhase::None;
+        HoveredModuleLink.Reset();
+        HoverCloseRemaining = -1.0f;
     }
     ModuleSocketCloseRemaining = -1.0f;
-    if (ModuleSocketListBounds)
-    {
-        ModuleSocketListBounds->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    }
-    if (SocketListOverlay)
-    {
-        SocketListOverlay->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-        SocketListOverlay->SetRenderOpacity(1.0f);
-    }
     if (ModuleSocketList)
     {
+        ModuleSocketList->SetRenderOpacity(1.0f);
         ModuleSocketList->SetVisibility(ESlateVisibility::Visible);
         for (UUserWidget* Widget : ModuleSocketList->GetDisplayedEntryWidgets())
         {
@@ -362,10 +384,8 @@ void UTerInventoryPlayerWidget::OnModuleSocketCloseFinished_Implementation()
     {
         return;
     }
-    if (SocketListOverlay)
-    {
-        SocketListOverlay->SetVisibility(ESlateVisibility::Collapsed);
-    }
+    ResetModulePreviewList(ModuleSocketList);
+    ModuleSocketList = nullptr;
     PreparedSocketPhase = ETerInventoryModulePhase::None;
     CompleteModulePhaseSwitch();
 }
@@ -383,7 +403,7 @@ void UTerInventoryPlayerWidget::OnModuleSocketSelected_Implementation(int32 Sock
 
 void UTerInventoryPlayerWidget::UpdateSelectionIndicator(float DeltaTime)
 {
-    if (!bSocketListOpenRequested || !SocketSelectionIndicator || !SocketListOverlay
+    if (!bSocketListOpenRequested || !SocketSelectionIndicator || !SocketSelectionIndicator->GetParent()
         || !SelectedSocketEntry.IsValid()
         || DeltaTime <= 0.0f || (!bSelectionIndicatorTargetPending && !bSelectionIndicatorMoving))
     {
@@ -405,7 +425,8 @@ void UTerInventoryPlayerWidget::UpdateSelectionIndicator(float DeltaTime)
             SocketSelectionIndicator->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             return;
         }
-        const FGeometry& ParentGeometry = SocketListOverlay->GetCachedGeometry();
+        // --- 인디케이터는 Designer에서 어느 부모에 두어도 그 부모 공간 기준으로 엔트리를 따라간다.
+        const FGeometry& ParentGeometry = SocketSelectionIndicator->GetParent()->GetCachedGeometry();
         // 회전된 세로 브러시도 시각 영역의 상하/좌우 기준으로 정렬한다. 크기·회전은 BP가 소유한다.
         FBox2D AnchorBounds(ForceInit);
         FBox2D IndicatorBounds(ForceInit);
@@ -422,6 +443,8 @@ void UTerInventoryPlayerWidget::UpdateSelectionIndicator(float DeltaTime)
             + IndicatorBounds.GetSize() * SelectionIndicatorAlignment;
         SelectionIndicatorTarget = SocketSelectionIndicator->GetRenderTransform().Translation
             + AnchorPoint - IndicatorPoint + SelectionIndicatorOffset;
+        SocketSelectionMoveStart = SocketSelectionIndicator->GetRenderTransform().Translation;
+        SocketSelectionMoveElapsed = 0.0f;
         bSelectionIndicatorTargetPending = false;
         bSelectionIndicatorMoving = true;
         if (!bSelectionIndicatorPresented && SocketSelectionIndicator->GetRenderOpacity() <= 0.0f)
@@ -440,6 +463,16 @@ void UTerInventoryPlayerWidget::UpdateSelectionIndicator(float DeltaTime)
                 PlayAnimation(WGA_SelectionBar_Appear);
             }
         }
+    }
+    if (SocketSelectionMoveCurve)
+    {
+        SocketSelectionMoveElapsed += DeltaTime;
+        const float Progress = SocketSelectionMoveDuration > 0.0f
+            ? FMath::Min(SocketSelectionMoveElapsed / SocketSelectionMoveDuration, 1.0f) : 1.0f;
+        bSelectionIndicatorMoving = Progress < 1.0f;
+        const float Alpha = bSelectionIndicatorMoving ? SocketSelectionMoveCurve->GetFloatValue(Progress) : 1.0f;
+        SocketSelectionIndicator->SetRenderTranslation(FMath::Lerp(SocketSelectionMoveStart, SelectionIndicatorTarget, Alpha));
+        return;
     }
     const FVector2D Current = SocketSelectionIndicator->GetRenderTransform().Translation;
     const FVector2D Next = FMath::Vector2DInterpTo(Current, SelectionIndicatorTarget,

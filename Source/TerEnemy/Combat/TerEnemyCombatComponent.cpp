@@ -186,14 +186,14 @@ UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatR
 	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!IsValid(Enemy)) return nullptr;
 	
-	// 사망 몽타주 덮어쓰기(장갑 VFX 프로필 등)는 칼을 뽑은 자세용이므로, 칼을 뽑지 않은 상태에서는 칼집 자세 목록을 쓴다.
-	if (const ATerMeleeWalkerCharacter* MeleeEnemy = Cast<ATerMeleeWalkerCharacter>(GetOwner()))
-	{
-		if (Result.Reaction == ETerCombatReaction::Death && !MeleeEnemy->IsWeaponSheathed())
-			if (const auto* Override = ReactionMontageOverrides.Find(Result.Reaction)) return Override->Get();
-		if (MeleeEnemy->bDrawn) return Super::ResolveReactionMontage(Result, AttackDirection);
-	}
+	// Melee walker가 아니면 부모 함수가 BP의 ReactionMontages를 읽도록 한다.
+	const ATerMeleeWalkerCharacter* MeleeEnemy = Cast<ATerMeleeWalkerCharacter>(Enemy);
+	if (!MeleeEnemy) return Super::ResolveReactionMontage(Result, AttackDirection);
 	
+	const bool bIsDrawing = MeleeEnemy->IsDrawMontageRunning();
+	if (Result.Reaction == ETerCombatReaction::Death && (bIsDrawing || !MeleeEnemy->IsWeaponSheathed()))
+		if (const auto* Override = ReactionMontageOverrides.Find(Result.Reaction)) return Override->Get();
+	if (MeleeEnemy->bDrawn || bIsDrawing) return Super::ResolveReactionMontage(Result, AttackDirection);
 	if (Result.Reaction == ETerCombatReaction::PoiseBroken)
 	{
 		return ResolveStageReactionMontage(DrawnFalseReactionStageMontages, Result.ReactionStage, AttackDirection);
@@ -234,14 +234,23 @@ bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionRes
 	}
 
 	// 장갑 파괴 반응처럼 피격 데이터가 지정한 1회용 몽타주는 칼을 뽑은 자세용이므로,
-	// 칼을 뽑지 않은 상태에서는 무시하고 ResolveReactionMontage 의 칼집 자세 목록을 쓴다.
-	const ATerMeleeWalkerCharacter* Walker = Cast<ATerMeleeWalkerCharacter>(GetOwner());
-	if (OneShotMontages && IsValid(Walker) && Walker->IsWeaponSheathed())
+	// 발도 중이거나 발도를 마친 경우 해당 몽타주를 사용할 수 있다.
+	ATerMeleeWalkerCharacter* Walker = Cast<ATerMeleeWalkerCharacter>(GetOwner());
+	const bool bWasDrawing = IsValid(Walker) && Walker->IsDrawMontageRunning();
+	if (OneShotMontages && IsValid(Walker) && !bWasDrawing &&
+		Walker->IsWeaponSheathed())
 	{
 		OneShotMontages = nullptr;
 	}
 
-	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
+	const bool bPlaying = Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
+	if (bPlaying && bWasDrawing && IsValid(Walker))
+	{
+		// 피격이 끝났을 때도 발도 피격에 사용한 자세를 유지한다.
+		Walker->bDrawn = true;
+		Walker->bCombatPose = true;
+	}
+	return bPlaying;
 }
 
 // Dodge 시 피격당해도 애니메이션 취소와 피격 리액션을 취하지 안하고 Dodge를 지속하기 위한 오버라이드.

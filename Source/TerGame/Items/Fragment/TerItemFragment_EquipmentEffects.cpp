@@ -6,7 +6,6 @@
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
-#include "Player/Event/TerPlayerEventTags.h"
 #include "TerLogChannels.h"
 #include "Misc/DataValidation.h"
 
@@ -38,7 +37,7 @@ bool UTerItemFragment_EquipmentEffects::GetEffectSource(const UTerItemDefinition
 bool UTerItemFragment_EquipmentEffects::ValidateSetMembership(const UTerItemDefinition& Definition, FString& Error) const
 {
 	const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
-	if (SetDefinition && Equippable && Equippable->SlotType.MatchesTag(TerEquipmentSlotTags::BurstModule))
+	if (SetDefinition && Equippable && Equippable->GetSlotType(Definition).MatchesTag(TerEquipmentSlotTags::BurstModule))
 	{
 		Error = TerEquipmentValidation::Message(TerEquipmentValidation::Path(&Definition, TEXT("EquipmentEffects.SetDefinition")), TEXT("BurstModule은 세트에 참여할 수 없음"));
 		return false;
@@ -103,10 +102,6 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 		Source.Effects.Reset();
 		Source.Effects.Add(MoveTemp(Resolved));
 		Result = CombineDataValidationResults(Result, Source.ValidateData(Context, Row != nullptr));
-		if (Entry.bMatchEquippedBurstNumber && (!Equippable || (TerEquipmentSlots::GetBurstNumber(Equippable->SlotType) == 0 && Equippable->SlotType != TerEquipmentSlotTags::BurstModule_Common)))
-			Context.AddWarning(FText::FromString(Message(Location + TEXT(".bMatchEquippedBurstNumber"), TEXT("슬롯이 numbered 또는 Common BurstModule이어서야 이벤트가 일치함"))));
-		if (Entry.bMatchEquippedBurstNumber && !Entry.EventTag.MatchesTag(TerPlayerEventTags::Burst))
-			Context.AddWarning(FText::FromString(Message(Location + TEXT(".EventTag"), TEXT("장착 번호 조건에는 Burst 이벤트가 필요함"), Entry.EventTag.ToString(), TEXT("Ter.Player.Event.Burst"))));
 	}
 	Source.Effects.Reset();
 	Source.PassiveAbilities = PassiveAbilities;

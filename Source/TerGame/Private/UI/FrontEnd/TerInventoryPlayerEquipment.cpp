@@ -3,8 +3,8 @@
 #include "Components/ListView.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/TerItemInstance.h"
-#include "UI/FrontEnd/TerInventoryItemEntryWidget.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
+#include "UI/FrontEnd/TerElectronicGaugeWidget.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 #include "UI/Viewmodel/TerItemEntryViewModel.h"
 
@@ -17,7 +17,38 @@ void UTerInventoryPlayerWidget::SetEquipmentViewModel(UTerEquipmentViewModel* Ne
     {
         return;
     }
+    if (EquipmentViewModel)
+    {
+        EquipmentViewModel->RemoveAllFieldValueChangedDelegates(this);
+    }
     EquipmentViewModel = NewViewModel;
+    if (WBP_ElectronicGauge)
+    {
+        WBP_ElectronicGauge->SetEquipmentViewModel(NewViewModel);
+    }
+    if (!EquipmentViewModel)
+    {
+        PowerFillCurrent = 0.0f;
+        PowerFillStart = 0.0f;
+        PowerFillTarget = 0.0f;
+        PowerFillElapsed = 0.0f;
+        PowerPreviewColor = FLinearColor::White;
+        bPowerFillMoving = false;
+    }
+    if (EquipmentViewModel)
+    {
+        const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
+            this, &ThisClass::HandleEquipmentPowerChanged);
+        EquipmentViewModel->AddFieldValueChangedDelegate(
+            UTerEquipmentViewModel::FFieldNotificationClassDescriptor::UsedPower, Changed);
+        EquipmentViewModel->AddFieldValueChangedDelegate(
+            UTerEquipmentViewModel::FFieldNotificationClassDescriptor::MaxPower, Changed);
+        EquipmentViewModel->AddFieldValueChangedDelegate(
+            UTerEquipmentViewModel::FFieldNotificationClassDescriptor::PreviewPower, Changed);
+        EquipmentViewModel->AddFieldValueChangedDelegate(
+            UTerEquipmentViewModel::FFieldNotificationClassDescriptor::bHasPowerPreview, Changed);
+    }
+    RefreshEquipmentPowerGauge();
     RefreshWeaponSelection();
     if (NewViewModel && ModuleSocketItems.IsEmpty())
     {
@@ -39,17 +70,17 @@ void UTerInventoryPlayerWidget::RefreshWeaponSelection()
     {
         return;
     }
-    if (WeaponModuleLink)
+    int32 ActiveIndex = INDEX_NONE;
+    const TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> Links = GetModuleLinks(ETerInventoryModulePhase::Weapon);
+    for (int32 Index = 0; Index < Links.Num(); ++Index)
     {
-        WeaponModuleLink->SetSelected(ActiveWeaponSlot == WeaponModuleLink->WeaponSlot);
-    }
-    if (GreatSwordModuleLink)
-    {
-        GreatSwordModuleLink->SetSelected(ActiveWeaponSlot == GreatSwordModuleLink->WeaponSlot);
+        const bool bActive = ActiveWeaponSlot == Links[Index]->WeaponSlot;
+        Links[Index]->SetSelected(bActive);
+        ActiveIndex = bActive ? Index : ActiveIndex;
     }
     if (EquipmentViewModel && EquipmentViewModel->SelectSlot(ActiveWeaponSlot))
     {
-        SelectedModuleSocketIndex = ActiveWeaponSlot == TerEquipmentSlots::Katana ? 0 : 1;
+        SelectedModuleSocketIndex = FMath::Max(0, ActiveIndex);
         bSelectingInventoryItem = true;
     }
 }
@@ -89,12 +120,12 @@ bool UTerInventoryPlayerWidget::EquipSelectedInventoryItem(UObject* Item)
 bool UTerInventoryPlayerWidget::HandleInventoryItemConfirm(bool bIsRepeat)
 {
     APlayerController* Player = GetOwningPlayer();
-    if (!Player || !CommonListView_88 || PendingInventoryListOpacity.IsSet()
-        || (!CommonListView_88->HasUserFocus(Player) && !CommonListView_88->HasUserFocusedDescendants(Player)))
+    if (!Player || !InventoryList || PendingInventoryListOpacity.IsSet()
+        || (!InventoryList->HasUserFocus(Player) && !InventoryList->HasUserFocusedDescendants(Player)))
     {
         return false;
     }
-    UObject* Item = CommonListView_88->GetSelectedItem();
+    UObject* Item = InventoryList->GetSelectedItem();
     if (!Item || (ModuleDockStage != EModuleDockStage::Overview && ModuleDockStage != EModuleDockStage::Focused))
     {
         return false;
@@ -115,28 +146,28 @@ bool UTerInventoryPlayerWidget::HandleInventoryItemConfirm(bool bIsRepeat)
 
 bool UTerInventoryPlayerWidget::MoveInventorySelection(int32 Direction)
 {
-    if (!CommonListView_88)
+    if (!InventoryList)
     {
         return false;
     }
-    const int32 ItemCount = CommonListView_88->GetNumItems();
-    if (ItemCount == 0 || PendingInventoryListOpacity.IsSet() || CommonListView_88->IsRefreshPending()
+    const int32 ItemCount = InventoryList->GetNumItems();
+    if (ItemCount == 0 || PendingInventoryListOpacity.IsSet() || InventoryList->IsRefreshPending()
         || (ModuleDockStage != EModuleDockStage::Overview && ModuleDockStage != EModuleDockStage::Focused))
     {
         return true;
     }
 
-    const int32 CurrentIndex = CommonListView_88->GetIndexForItem(CommonListView_88->GetSelectedItem());
+    const int32 CurrentIndex = InventoryList->GetIndexForItem(InventoryList->GetSelectedItem());
     const int32 NextIndex = CurrentIndex == INDEX_NONE ? (Direction > 0 ? 0 : ItemCount - 1)
         : FMath::Clamp(CurrentIndex + Direction, 0, ItemCount - 1);
-    CommonListView_88->SetUserFocus(GetOwningPlayer());
+    InventoryList->SetUserFocus(GetOwningPlayer());
     if (NextIndex == CurrentIndex)
     {
         return true;
     }
-    UObject* Item = CommonListView_88->GetItemAt(NextIndex);
-    CommonListView_88->SetSelectedItem(Item);
-    CommonListView_88->ScrollIndexIntoView(NextIndex);
+    UObject* Item = InventoryList->GetItemAt(NextIndex);
+    InventoryList->SetSelectedItem(Item);
+    InventoryList->ScrollIndexIntoView(NextIndex);
     if (ModuleDockStage == EModuleDockStage::Overview)
     {
         HandleInventoryItemClicked(Item);
@@ -160,12 +191,11 @@ bool UTerInventoryPlayerWidget::MoveOverviewModuleSelection(int32 Direction)
         return true;
     }
 
-    TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<5>> Links;
+    TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> Links;
     int32 CurrentIndex = INDEX_NONE;
-    for (UTerInventoryModuleLinkWidget* Link : {CharacterModuleLink.Get(), WeaponModuleLink.Get(),
-        GreatSwordModuleLink.Get(), BurstModuleLink.Get(), SugetModuleLink.Get()})
+    for (UTerInventoryModuleLinkWidget* Link : GetModuleLinks())
     {
-        UWidget* Target = Link ? Link->GetNavigationFocusTarget() : nullptr;
+        UWidget* Target = Link->GetNavigationFocusTarget();
         if (Target && Target->IsVisible() && Target->GetIsEnabled())
         {
             if (Target->HasUserFocus(Player))
@@ -224,79 +254,6 @@ void UTerInventoryPlayerWidget::HandleInventoryItemClicked(UObject* Item)
     }
 }
 
-// --- 목록을 가린 상태에서 새 모듈의 선택과 행 생성이 끝날 때까지 기다린다.
-void UTerInventoryPlayerWidget::RequestInventoryItemsEntrance()
-{
-    if (!CommonListView_88 || PendingInventoryListOpacity.IsSet())
-    {
-        return;
-    }
-    PendingInventoryListOpacity = CommonListView_88->GetRenderOpacity();
-    CommonListView_88->SetRenderOpacity(0.0f);
-}
-
-void UTerInventoryPlayerWidget::UpdateInventoryItemsEntrance()
-{
-    if (!CommonListView_88 || CommonListView_88->IsRefreshPending()
-        || PendingDockPhase != ETerInventoryModulePhase::None
-        || (ModuleDockStage != EModuleDockStage::Overview && ModuleDockStage != EModuleDockStage::Focused))
-    {
-        return;
-    }
-    if (ModuleDockStage == EModuleDockStage::Focused && ShouldShowModuleSockets() && ModuleSocketList
-        && (!bSocketListOpenRequested
-            || (SelectedModuleSocketIndex == INDEX_NONE && ModuleSocketList->GetNumItems() > 0)))
-    {
-        return;
-    }
-    const TArray<UUserWidget*>& DisplayedEntries = CommonListView_88->GetDisplayedEntryWidgets();
-    if (DisplayedEntries.IsEmpty() && CommonListView_88->GetNumItems() > 0)
-    {
-        return;
-    }
-
-    TArray<TPair<int32, UTerInventoryItemEntryWidget*>, TInlineAllocator<16>> OrderedEntries;
-    for (UUserWidget* Widget : DisplayedEntries)
-    {
-        if (UTerInventoryItemEntryWidget* Entry = Cast<UTerInventoryItemEntryWidget>(Widget))
-        {
-            const int32 ItemIndex = CommonListView_88->GetIndexForItem(Entry->GetListItem());
-            if (ItemIndex != INDEX_NONE)
-            {
-                OrderedEntries.Emplace(ItemIndex, Entry);
-            }
-        }
-    }
-    OrderedEntries.Sort();
-    for (int32 Index = 0; Index < OrderedEntries.Num(); ++Index)
-    {
-        OrderedEntries[Index].Value->PlayStaggeredItemEntrance(Index);
-    }
-    RestoreInventoryListOpacity();
-}
-
-void UTerInventoryPlayerWidget::RestoreInventoryListOpacity()
-{
-    if (CommonListView_88 && PendingInventoryListOpacity.IsSet())
-    {
-        CommonListView_88->SetRenderOpacity(PendingInventoryListOpacity.GetValue());
-    }
-    PendingInventoryListOpacity.Reset();
-}
-
-void UTerInventoryPlayerWidget::ClearInventorySelection()
-{
-    // --- 모듈 화면을 떠날 때 목록의 선택 표시와 정보 데이터도 함께 해제한다.
-    if (CommonListView_88)
-    {
-        CommonListView_88->ClearSelection();
-    }
-    if (EquipmentViewModel && EquipmentViewModel->SelectedInventoryItem)
-    {
-        EquipmentViewModel->SelectInventoryItem(nullptr);
-    }
-}
-
 void UTerInventoryPlayerWidget::ResetSocketSelection()
 {
     bSelectingInventoryItem = false;
@@ -331,14 +288,18 @@ UWidget* UTerInventoryPlayerWidget::GetNavigationFocusTarget() const
 {
     if (bSelectingInventoryItem)
     {
-        return CommonListView_88;
+        return InventoryList;
     }
     if (bSocketListOpenRequested)
     {
         return ModuleSocketList;
     }
-    return CurrentModulePhase == ETerInventoryModulePhase::None && CharacterModuleLink
-        ? CharacterModuleLink->GetNavigationFocusTarget() : nullptr;
+    if (CurrentModulePhase != ETerInventoryModulePhase::None)
+    {
+        return nullptr;
+    }
+    const TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> Links = GetModuleLinks();
+    return Links.IsEmpty() ? nullptr : Links[0]->GetNavigationFocusTarget();
 }
 
 void UTerInventoryPlayerWidget::RequestNavigationFocus()
@@ -350,8 +311,7 @@ void UTerInventoryPlayerWidget::FocusSocketList()
 {
     if (CurrentModulePhase == ETerInventoryModulePhase::Weapon)
     {
-        const UTerInventoryModuleLinkWidget* Link = ActiveWeaponSlot == TerEquipmentSlots::Katana
-            ? WeaponModuleLink.Get() : GreatSwordModuleLink.Get();
+        const UTerInventoryModuleLinkWidget* Link = FindWeaponLink(0);
         if (Link && Link->GetNavigationFocusTarget())
         {
             Link->GetNavigationFocusTarget()->SetUserFocus(GetOwningPlayer());

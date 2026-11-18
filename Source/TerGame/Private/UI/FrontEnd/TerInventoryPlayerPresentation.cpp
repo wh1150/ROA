@@ -1,37 +1,274 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/ListView.h"
-#include "Components/TextBlock.h"
-#include "CommonInputSubsystem.h"
-#include "Components/WidgetSwitcher.h"
+#include "GameFramework/PlayerController.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerInventorySocketWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
+namespace TerInventoryModulePages
+{
+    int32 Find(ETerInventoryModulePhase Phase);
+}
+
+// --- 디자이너에 배치한 Preview/Overview 위젯 수집과 조회 -----------------------------
+
+void UTerInventoryPlayerWidget::GatherModuleWidgets()
+{
+    ModuleLinks.Reset();
+    ModuleTargets.Reset();
+    if (!WidgetTree)
+    {
+        return;
+    }
+    TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<16>> Links;
+    TSet<FName> OverviewNames;
+    WidgetTree->ForEachWidget([&Links, &OverviewNames](UWidget* Widget)
+    {
+        if (UTerInventoryModuleLinkWidget* Link = Cast<UTerInventoryModuleLinkWidget>(Widget))
+        {
+            Links.Add(Link);
+            if (!Link->OverviewTarget.IsNone())
+            {
+                OverviewNames.Add(Link->OverviewTarget);
+            }
+        }
+    });
+    // --- Overview 위젯은 위치·크기만 제공하는 자리다. 레이아웃은 유지하되 보이지 않고 입력도 받지 않는다.
+    const auto HideTarget = [](UWidget* Target)
+    {
+        if (Target)
+        {
+            Target->SetRenderOpacity(0.0f);
+            Target->SetVisibility(ESlateVisibility::HitTestInvisible);
+        }
+    };
+    Links.StableSort([](const UTerInventoryModuleLinkWidget& A, const UTerInventoryModuleLinkWidget& B)
+    {
+        return static_cast<uint32>(TerInventoryModulePages::Find(A.Phase))
+            < static_cast<uint32>(TerInventoryModulePages::Find(B.Phase));
+    });
+    for (UTerInventoryModuleLinkWidget* Link : Links)
+    {
+        if (OverviewNames.Contains(Link->GetFName()))
+        {
+            HideTarget(Link);
+            Link->SetDecorationsVisible(false);
+            continue;
+        }
+        if (Link->Phase == ETerInventoryModulePhase::Burst)
+        {
+            // --- 버스트 모듈은 대검에 장착되므로 리드라인도 대검을 따라간다.
+            Link->WeaponSlot = TerEquipmentSlots::GreatSword;
+        }
+        FModuleTargets& Targets = ModuleTargets.AddDefaulted_GetRef();
+        Targets.Icon = Link->OverviewTarget.IsNone() ? nullptr : GetWidgetFromName(Link->OverviewTarget);
+        Targets.List = Link->SocketList.IsNone() ? nullptr
+            : Cast<UTerInventoryModuleSocketListWidget>(GetWidgetFromName(Link->SocketList));
+        if (UTerInventoryModuleSocketListWidget* List = Targets.List.Get())
+        {
+            ResetModulePreviewList(List->GetListView());
+            Targets.ListTarget = List->OverviewTarget.IsNone() ? nullptr : GetWidgetFromName(List->OverviewTarget);
+            if (UTerInventoryModuleSocketListWidget* ListTarget = Cast<UTerInventoryModuleSocketListWidget>(Targets.ListTarget.Get()))
+            {
+                // --- 투명 자리도 레이아웃 크기를 유지하도록 목록을 접지 않는다.
+                ResetModulePreviewList(ListTarget->GetListView());
+            }
+            HideTarget(Targets.ListTarget.Get());
+        }
+        ModuleLinks.Add(Link);
+    }
+    bModulePlacementPending = true;
+}
+
+int32 UTerInventoryPlayerWidget::FindModuleListIndex(ETerInventoryModulePhase Phase) const
+{
+    for (int32 Index = 0; Index < ModuleLinks.Num() && Index < ModuleTargets.Num(); ++Index)
+    {
+        if (ModuleLinks[Index] && ModuleLinks[Index]->Phase == Phase && ModuleLinks[Index]->ListEntryCount != 0
+            && ModuleTargets[Index].List.IsValid())
+        {
+            return Index;
+        }
+    }
+    return INDEX_NONE;
+}
+
+TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> UTerInventoryPlayerWidget::GetModuleLinks(
+    ETerInventoryModulePhase Phase) const
+{
+    TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> Links;
+    for (UTerInventoryModuleLinkWidget* Link : ModuleLinks)
+    {
+        if (Link && (Phase == ETerInventoryModulePhase::None || Link->Phase == Phase))
+        {
+            Links.Add(Link);
+        }
+    }
+    return Links;
+}
+
+UTerInventoryModuleLinkWidget* UTerInventoryPlayerWidget::FindWeaponLink(int32 Offset) const
+{
+    const TArray<UTerInventoryModuleLinkWidget*, TInlineAllocator<8>> Links = GetModuleLinks(ETerInventoryModulePhase::Weapon);
+    if (Links.IsEmpty())
+    {
+        return nullptr;
+    }
+    const int32 Current = FMath::Max(0, Links.IndexOfByPredicate([this](const UTerInventoryModuleLinkWidget* Link)
+    {
+        return Link->WeaponSlot == ActiveWeaponSlot;
+    }));
+    return Links[FMath::Clamp(Current + Offset, 0, Links.Num() - 1)];
+}
+
+// --- 하단 안내 버튼과 기존 탐색 동작 연결 -----------------------------
+
+void UTerInventoryPlayerWidget::BindKeyHintButtons()
+{
+    if (InventoryConfirmHint)
+    {
+        InventoryConfirmHint->SetClickTarget(InventoryConfirmButton);
+        if (!InventoryConfirmButton)
+        {
+            InventoryConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
+        }
+    }
+    if (InventoryBackHint)
+    {
+        InventoryBackHint->SetClickTarget(InventoryBackButton);
+        if (!InventoryBackButton)
+        {
+            InventoryBackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintBack);
+        }
+    }
+    if (InventoryConfirmButton)
+    {
+        InventoryConfirmButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
+    }
+    if (InventoryBackButton)
+    {
+        InventoryBackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintBack);
+    }
+    for (UTerKeyHintWidget* Hint : {InventorySocketDirectionKeyHint.Get(), InventoryItemDirectionKeyHint.Get()})
+    {
+        if (Hint)
+        {
+            Hint->OnDirectionClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintDirection);
+        }
+    }
+}
+
+void UTerInventoryPlayerWidget::UnbindKeyHintButtons()
+{
+    for (UTerKeyHintWidget* HintWidget : {InventoryConfirmHint.Get(), InventoryBackHint.Get()})
+    {
+        if (HintWidget)
+        {
+            HintWidget->SetClickTarget(nullptr);
+        }
+    }
+    if (InventoryConfirmHint)
+    {
+        InventoryConfirmHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+    }
+    if (InventoryBackHint)
+    {
+        InventoryBackHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintBack);
+    }
+    if (InventoryConfirmButton)
+    {
+        InventoryConfirmButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+    }
+    if (InventoryBackButton)
+    {
+        InventoryBackButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintBack);
+    }
+    for (UTerKeyHintWidget* Hint : {InventorySocketDirectionKeyHint.Get(), InventoryItemDirectionKeyHint.Get()})
+    {
+        if (Hint)
+        {
+            Hint->OnDirectionClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintDirection);
+        }
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintDirection(EUINavigation Direction)
+{
+    switch (Direction)
+    {
+    case EUINavigation::Left:
+    case EUINavigation::Right:
+    {
+        const int32 Step = Direction == EUINavigation::Left ? -1 : 1;
+        if (!MoveOverviewModuleSelection(Step))
+        {
+            MoveSocketSelection(Step);
+        }
+        break;
+    }
+    case EUINavigation::Up:
+    case EUINavigation::Down:
+    {
+        const int32 Step = Direction == EUINavigation::Up ? -1 : 1;
+        if (!MoveOverviewModuleSelection(Step))
+        {
+            MoveInventorySelection(Step);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintBack()
+{
+    if (MenuOwner.IsValid())
+    {
+        MenuOwner->RequestInventoryBack();
+    }
+}
+
+void UTerInventoryPlayerWidget::HandleKeyHintConfirm()
+{
+    if (PendingInventoryListOpacity.IsSet())
+    {
+        return;
+    }
+    if (ModuleDockStage == EModuleDockStage::Overview)
+    {
+        APlayerController* Player = GetOwningPlayer();
+        for (UTerInventoryModuleLinkWidget* Link : GetModuleLinks())
+        {
+            UWidget* Target = Link ? Link->GetNavigationFocusTarget() : nullptr;
+            if (Target && Player && Target->HasUserFocus(Player))
+            {
+                HandleModuleLinkClicked(Link);
+                return;
+            }
+        }
+    }
+    if (InventoryList)
+    {
+        InventoryList->SetUserFocus(GetOwningPlayer());
+        HandleInventoryItemConfirm(false);
+    }
+}
+
 // --- 링크 표시와 호버 미리보기 -----------------------------
 
 void UTerInventoryPlayerWidget::BindModuleInputs()
 {
-    if (BurstModuleLink)
+    BindKeyHintButtons();
+    for (UTerInventoryModuleLinkWidget* Link : GetModuleLinks())
     {
-        BurstModuleLink->Phase = ETerInventoryModulePhase::Burst;
-        BurstModuleLink->WeaponSlot = TerEquipmentSlots::GreatSword;
-    }
-    if (GreatSwordModuleLink)
-    {
-        GreatSwordModuleLink->WeaponSlot = TerEquipmentSlots::GreatSword;
-    }
-    for (UTerInventoryModuleLinkWidget* Link : {CharacterModuleLink.Get(), WeaponModuleLink.Get(),
-        GreatSwordModuleLink.Get(), BurstModuleLink.Get(), SugetModuleLink.Get()})
-    {
-        if (Link)
-        {
-            Link->OnLinkClicked.AddUniqueDynamic(this, &ThisClass::HandleModuleLinkClicked);
-            Link->OnLinkHovered.AddUniqueDynamic(this, &ThisClass::HandleModuleLinkHovered);
-        }
+        Link->OnLinkClicked.AddUniqueDynamic(this, &ThisClass::HandleModuleLinkClicked);
+        Link->OnLinkHovered.AddUniqueDynamic(this, &ThisClass::HandleModuleLinkHovered);
     }
     if (CharacterPhaseButton)
     {
@@ -58,42 +295,50 @@ void UTerInventoryPlayerWidget::BindModuleInputs()
             Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::RefreshModulePhaseIcons);
         }
     }
-    if (Button_105)
+    for (UTerKeyHintWidget* Hint : {InventoryPreviousModuleHint.Get(), InventoryModuleLeft.Get()})
     {
-        Button_105->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectPreviousModules);
+        if (Hint)
+        {
+            Hint->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectPreviousModules);
+        }
     }
-    if (Button_1)
+    for (UTerKeyHintWidget* Hint : {InventoryNextModuleHint.Get(), InventoryModuleRight.Get()})
     {
-        Button_1->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectNextModules);
+        if (Hint)
+        {
+            Hint->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectNextModules);
+        }
     }
-    for (UListView* List : {ModuleSocketList.Get(), CharacterModulePreviewList.Get(),
-        BurstModuleSocketList.Get(), SugetModulePreviewList.Get()})
+    for (const FModuleTargets& Targets : ModuleTargets)
     {
-        if (List)
+        if (UListView* List = Targets.List.IsValid() ? Targets.List->GetListView() : nullptr)
         {
             List->OnItemClicked().AddUObject(this, &ThisClass::SelectModuleSocket);
         }
     }
-    if (CommonListView_88)
+    if (InventoryList)
     {
-        CommonListView_88->OnItemClicked().AddUObject(this, &ThisClass::HandleInventoryItemClicked);
+        InventoryList->OnItemClicked().AddUObject(this, &ThisClass::HandleInventoryItemClicked);
+        InventoryList->OnItemSelectionChanged().AddUObject(this, &ThisClass::HandleInventoryBarSelectionChanged);
+        InventoryList->OnEntryWidgetReleased().AddUObject(this, &ThisClass::HandleInventoryBarEntryReleased);
+        HandleInventoryBarSelectionChanged(InventoryList->GetSelectedItem());
     }
 }
 
 void UTerInventoryPlayerWidget::UnbindModuleInputs()
 {
-    if (CommonListView_88)
+    UnbindKeyHintButtons();
+    ResetInventorySelectionBar();
+    if (InventoryList)
     {
-        CommonListView_88->OnItemClicked().RemoveAll(this);
+        InventoryList->OnItemClicked().RemoveAll(this);
+        InventoryList->OnItemSelectionChanged().RemoveAll(this);
+        InventoryList->OnEntryWidgetReleased().RemoveAll(this);
     }
-    for (UTerInventoryModuleLinkWidget* Link : {CharacterModuleLink.Get(), WeaponModuleLink.Get(),
-        GreatSwordModuleLink.Get(), BurstModuleLink.Get(), SugetModuleLink.Get()})
+    for (UTerInventoryModuleLinkWidget* Link : GetModuleLinks())
     {
-        if (Link)
-        {
-            Link->OnLinkClicked.RemoveDynamic(this, &ThisClass::HandleModuleLinkClicked);
-            Link->OnLinkHovered.RemoveDynamic(this, &ThisClass::HandleModuleLinkHovered);
-        }
+        Link->OnLinkClicked.RemoveDynamic(this, &ThisClass::HandleModuleLinkClicked);
+        Link->OnLinkHovered.RemoveDynamic(this, &ThisClass::HandleModuleLinkHovered);
     }
     if (CharacterPhaseButton)
     {
@@ -120,18 +365,23 @@ void UTerInventoryPlayerWidget::UnbindModuleInputs()
             Button->OnUnhovered.RemoveDynamic(this, &ThisClass::RefreshModulePhaseIcons);
         }
     }
-    if (Button_105)
+    for (UTerKeyHintWidget* Hint : {InventoryPreviousModuleHint.Get(), InventoryModuleLeft.Get()})
     {
-        Button_105->OnClicked.RemoveDynamic(this, &ThisClass::SelectPreviousModules);
+        if (Hint)
+        {
+            Hint->OnClicked.RemoveDynamic(this, &ThisClass::SelectPreviousModules);
+        }
     }
-    if (Button_1)
+    for (UTerKeyHintWidget* Hint : {InventoryNextModuleHint.Get(), InventoryModuleRight.Get()})
     {
-        Button_1->OnClicked.RemoveDynamic(this, &ThisClass::SelectNextModules);
+        if (Hint)
+        {
+            Hint->OnClicked.RemoveDynamic(this, &ThisClass::SelectNextModules);
+        }
     }
-    for (UListView* List : {ModuleSocketList.Get(), CharacterModulePreviewList.Get(),
-        BurstModuleSocketList.Get(), SugetModulePreviewList.Get()})
+    for (const FModuleTargets& Targets : ModuleTargets)
     {
-        if (List)
+        if (UListView* List = Targets.List.IsValid() ? Targets.List->GetListView() : nullptr)
         {
             List->OnItemClicked().RemoveAll(this);
         }
@@ -197,13 +447,9 @@ void UTerInventoryPlayerWidget::SelectNextModules()
 
 void UTerInventoryPlayerWidget::ReplayModuleLinks(bool bBlinkOnly)
 {
-    for (UTerInventoryModuleLinkWidget* Link : {CharacterModuleLink.Get(), WeaponModuleLink.Get(),
-        GreatSwordModuleLink.Get(), BurstModuleLink.Get(), SugetModuleLink.Get()})
+    for (UTerInventoryModuleLinkWidget* Link : GetModuleLinks())
     {
-        if (Link)
-        {
-            Link->ReplayReveal(bBlinkOnly);
-        }
+        Link->ReplayReveal(bBlinkOnly);
     }
 }
 
@@ -247,22 +493,14 @@ void UTerInventoryPlayerWidget::RefreshModulePhaseIcons()
 
 void UTerInventoryPlayerWidget::OnModulePhaseChanged_Implementation(ETerInventoryModulePhase Phase)
 {
-    for (UTerInventoryModuleLinkWidget* Link : {CharacterModuleLink.Get(), WeaponModuleLink.Get(),
-        GreatSwordModuleLink.Get(), BurstModuleLink.Get(), SugetModuleLink.Get()})
-    {
-        if (Link)
-        {
-            Link->SetNavigationHighlighted(false);
-        }
-    }
     UpdateInventoryKeyHints(Phase);
-    ApplyModuleSelection(CharacterModuleLink, Phase == ETerInventoryModulePhase::Character);
-    ApplyModuleSelection(WeaponModuleLink,
-        Phase == ETerInventoryModulePhase::Weapon && ActiveWeaponSlot == TerEquipmentSlots::Katana);
-    ApplyModuleSelection(GreatSwordModuleLink,
-        Phase == ETerInventoryModulePhase::Weapon && ActiveWeaponSlot == TerEquipmentSlots::GreatSword);
-    ApplyModuleSelection(BurstModuleLink, Phase == ETerInventoryModulePhase::Burst);
-    ApplyModuleSelection(SugetModuleLink, Phase == ETerInventoryModulePhase::Suget);
+    for (UTerInventoryModuleLinkWidget* Link : GetModuleLinks())
+    {
+        Link->SetNavigationHighlighted(false);
+        // --- 무기 그룹은 아이콘마다 장비 슬롯이 다르므로 현재 무기 슬롯만 선택한다.
+        ApplyModuleSelection(Link, Link->Phase == Phase
+            && (Phase != ETerInventoryModulePhase::Weapon || Link->WeaponSlot == ActiveWeaponSlot));
+    }
     RefreshModulePhaseIcons();
     ResetSocketSelection();
     RefreshWeaponSelection();
@@ -272,7 +510,7 @@ void UTerInventoryPlayerWidget::OnModulePhaseChanged_Implementation(ETerInventor
         switch (Phase)
         {
         case ETerInventoryModulePhase::Character:
-            Profile = EllyCameraProfile;
+            Profile = PreviewSocketCameraProfile.IsValid() ? PreviewSocketCameraProfile : EllyCameraProfile;
             break;
         case ETerInventoryModulePhase::Weapon:
         case ETerInventoryModulePhase::Burst:
@@ -286,7 +524,7 @@ void UTerInventoryPlayerWidget::OnModulePhaseChanged_Implementation(ETerInventor
         }
         MenuOwner->SetInventoryCameraProfile(Profile);
     }
-    if (Phase == ETerInventoryModulePhase::None && CharacterModuleLink)
+    if (Phase == ETerInventoryModulePhase::None && !GetModuleLinks().IsEmpty())
     {
         RequestNavigationFocus();
     }
@@ -295,16 +533,16 @@ void UTerInventoryPlayerWidget::OnModulePhaseChanged_Implementation(ETerInventor
 void UTerInventoryPlayerWidget::UpdateInventoryKeyHints(ETerInventoryModulePhase Phase)
 {
     const bool bOverview = Phase == ETerInventoryModulePhase::None;
-    if (InventoryItemMoveHintLabel)
+    if (InventoryItemDirectionKeyHint)
     {
-        InventoryItemMoveHintLabel->SetText(bOverview ? NSLOCTEXT("TerInventory", "HintModuleMove", "모듈 선택")
+        InventoryItemDirectionKeyHint->SetHint(bOverview ? ETerUIKeyHint::DirectionAll : ETerUIKeyHint::DirectionVertical);
+        InventoryItemDirectionKeyHint->SetLabel(bOverview ? NSLOCTEXT("TerInventory", "HintModuleMove", "모듈 선택")
             : NSLOCTEXT("TerInventory", "HintInventoryMove", "인벤토리 이동"));
     }
-    const UCommonInputSubsystem* Input = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr;
-    UpdateInventoryDirectionGlyphs(Input ? Input->GetCurrentInputType() : ECommonInputType::MouseAndKeyboard);
-    if (InventorySocketMoveHint)
+    if (InventorySocketDirectionKeyHint)
     {
-        InventorySocketMoveHint->SetVisibility(bOverview ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+        InventorySocketDirectionKeyHint->SetHint(ETerUIKeyHint::DirectionHorizontal);
+        InventorySocketDirectionKeyHint->SetVisibility(bOverview ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     }
     if (InventoryConfirmHint)
     {
@@ -318,42 +556,24 @@ void UTerInventoryPlayerWidget::UpdateInventoryKeyHints(ETerInventoryModulePhase
     }
 }
 
-void UTerInventoryPlayerWidget::UpdateInventoryDirectionGlyphs(ECommonInputType InputType)
+void UTerInventoryPlayerWidget::ApplyModuleFrame(int32 Index)
 {
-    // --- 디자이너 Switcher의 첫 슬롯은 키보드, 두 번째 슬롯은 패드다.
-    const int32 Index = InputType == ECommonInputType::Gamepad ? 1 : 0;
-    if (InventorySocketMoveGlyph)
-    {
-        InventorySocketMoveGlyph->SetActiveWidgetIndex(Index);
-    }
-    if (InventoryItemMoveGlyph)
-    {
-        InventoryItemMoveGlyph->SetActiveWidgetIndex(CurrentModulePhase == ETerInventoryModulePhase::None ? Index + 2 : Index);
-    }
-}
-
-void UTerInventoryPlayerWidget::ApplyModuleLinkFrame(UTerInventoryModuleLinkWidget* Link,
-    ETerInventoryModulePhase Phase)
-{
+    UTerInventoryModuleLinkWidget* Link = ModuleLinks[Index];
     if (!Link)
     {
         return;
     }
-    FTerInventoryModuleDockFrame Frame = GetModuleLinkDockFrame(Phase);
-    UWidget* Destination = ModuleLinkDockAnchor ? ModuleLinkDockAnchor.Get() : ModuleSocketOverlay.Get();
-    if (Link == GreatSwordModuleLink.Get() && WeaponModuleLink && Destination && Frame.Progress > 0.0f)
+    const FModuleTargets& Targets = ModuleTargets[Index];
+    const FTerInventoryModuleDockFrame Frame = GetModuleLinkDockFrame(Link->Phase);
+    // --- Preview 아이콘과 목록은 연동된 Overview 위젯의 위치·크기로 같은 진행도만큼 보간한다.
+    bool bPlaced = TerInventoryModulePlacement::PlaceToTarget(*Link, Targets.Icon.Get(), Frame.Progress);
+    if (UTerInventoryModuleSocketListWidget* List = Targets.List.Get())
     {
-        const FGeometry& LinkGeometry = WeaponModuleLink->GetCachedGeometry();
-        const FGeometry& DockGeometry = Destination->GetCachedGeometry();
-        const auto LinkToDock = Concatenate(LinkGeometry.GetAccumulatedLayoutTransform(),
-            Inverse(DockGeometry.GetAccumulatedLayoutTransform()));
-        const float LinkWidth = TransformVector(LinkToDock, FVector2f(LinkGeometry.GetLocalSize())).X;
-        Frame.DestinationOffset.X = LinkWidth * Frame.ScaleMultiplier + WeaponDockLinkGap;
+        bPlaced &= TerInventoryModulePlacement::PlaceToTarget(*List, Targets.ListTarget.Get(), Frame.Progress);
     }
-    const FWidgetTransform Transform = Link->GetDockRenderTransform(Destination, Frame);
-    if (Link->GetRenderTransform() != Transform)
+    if (!bPlaced)
     {
-        Link->SetRenderTransform(Transform);
+        bModulePlacementPending = true;
     }
     if (Link->GetRenderOpacity() != Frame.Opacity)
     {
@@ -368,12 +588,12 @@ void UTerInventoryPlayerWidget::ApplyModuleLinkFrame(UTerInventoryModuleLinkWidg
 
 void UTerInventoryPlayerWidget::UpdateModuleLinkFrames(bool bOnlyDocked)
 {
-    for (UTerInventoryModuleLinkWidget* Link : {CharacterModuleLink.Get(), WeaponModuleLink.Get(),
-        GreatSwordModuleLink.Get(), BurstModuleLink.Get(), SugetModuleLink.Get()})
+    const int32 Count = FMath::Min(ModuleLinks.Num(), ModuleTargets.Num());
+    for (int32 Index = 0; Index < Count; ++Index)
     {
-        if (Link && (!bOnlyDocked || Link->Phase == DockPhase))
+        if (ModuleLinks[Index] && (!bOnlyDocked || ModuleLinks[Index]->Phase == DockPhase))
         {
-            ApplyModuleLinkFrame(Link, Link->Phase);
+            ApplyModuleFrame(Index);
         }
     }
 }
@@ -386,58 +606,24 @@ void UTerInventoryPlayerWidget::OnModuleDockUpdated_Implementation()
         PrepareModuleSocketLayout();
     }
     UpdateModuleLinkFrames(false);
-    UpdateModulePreviewDock();
     RefreshModuleSocketList();
     // --- View Binding 수신과 정보 연출을 분리하여 해칭 전환 완료 뒤에만 재생한다.
     const bool bInformationReady = ModuleDockStage == EModuleDockStage::Focused;
-    if (EquipedSocketInfo)
+    if (EquippedModuleInfo)
     {
-        EquipedSocketInfo->SetPresentationEnabled(bInformationReady);
+        EquippedModuleInfo->SetPresentationEnabled(bInformationReady);
     }
-    if (SelectedSocketInfo)
+    if (SelectedModuleInfo)
     {
-        SelectedSocketInfo->SetPresentationEnabled(bInformationReady
+        SelectedModuleInfo->SetPresentationEnabled(bInformationReady
             || ModuleDockStage == EModuleDockStage::Overview);
-    }
-}
-
-void UTerInventoryPlayerWidget::UpdateModulePreviewDock()
-{
-    UListView* List = FindModulePreviewList(HoveredModulePhase);
-    if (!List || !ModuleSocketList || !List->GetParent() || HoveredModulePhase != DockPhase
-        || (ModuleDockStage != EModuleDockStage::Blinking && ModuleDockStage != EModuleDockStage::Moving))
-    {
-        return;
-    }
-    // --- 열린 목록은 크기를 유지하고 기존 위치에서 도킹 목록 위치까지 함께 이동한다.
-    const FGeometry& ParentGeometry = List->GetParent()->GetCachedGeometry();
-    const FGeometry& ListGeometry = List->GetCachedGeometry();
-    const FGeometry& DestinationGeometry = ModuleSocketList->GetCachedGeometry();
-    if (DestinationGeometry.GetLocalSize().IsNearlyZero())
-    {
-        return;
-    }
-    const FVector2D Origin = ParentGeometry.AbsoluteToLocal(FVector2D(TransformPoint(
-        ListGeometry.GetAccumulatedLayoutTransform(), FVector2f::ZeroVector)));
-    const FVector2D Goal = ParentGeometry.AbsoluteToLocal(FVector2D(TransformPoint(
-        DestinationGeometry.GetAccumulatedLayoutTransform(), FVector2f::ZeroVector)));
-    FWidgetTransform Transform = HoverListHomeTransform;
-    Transform.Translation = FMath::Lerp(HoverListHomeTransform.Translation, Goal - Origin, DockProgress);
-    if (List->GetRenderTransform() != Transform)
-    {
-        List->SetRenderTransform(Transform);
     }
 }
 
 UListView* UTerInventoryPlayerWidget::FindModulePreviewList(ETerInventoryModulePhase Phase) const
 {
-    switch (Phase)
-    {
-    case ETerInventoryModulePhase::Character: return CharacterModulePreviewList.Get();
-    case ETerInventoryModulePhase::Burst: return BurstModuleSocketList.Get();
-    case ETerInventoryModulePhase::Suget: return SugetModulePreviewList.Get();
-    default: return nullptr;
-    }
+    const int32 Index = FindModuleListIndex(Phase);
+    return Index != INDEX_NONE ? ModuleTargets[Index].List->GetListView() : nullptr;
 }
 
 void UTerInventoryPlayerWidget::HandleModuleLinkHovered(UTerInventoryModuleLinkWidget* Link, bool bHovered)
@@ -462,8 +648,8 @@ void UTerInventoryPlayerWidget::HandleModuleLinkHovered(UTerInventoryModuleLinkW
             }
             CancelClosingModulePreview(List);
             HoveredModulePhase = Link->Phase;
-            HoverListHomeTransform = List->GetRenderTransform();
             List->SetListItems(BuildModuleSocketItems(HoveredModulePhase));
+            List->SetRenderOpacity(1.0f);
             List->SetVisibility(ESlateVisibility::Visible);
         }
         HoveredModuleLink = Link;
@@ -517,13 +703,12 @@ void UTerInventoryPlayerWidget::BeginModuleHoverClose()
             FClosingModulePreview& Closing = ClosingModulePreviews.AddDefaulted_GetRef();
             Closing.List = List;
             Closing.Link = Link;
-            Closing.HomeTransform = HoverListHomeTransform;
             Closing.Remaining = Duration;
             List->SetVisibility(ESlateVisibility::HitTestInvisible);
         }
         else
         {
-            ResetModulePreviewList(List, HoverListHomeTransform);
+            ResetModulePreviewList(List);
         }
     }
     if (ModuleDockStage == EModuleDockStage::Overview)
@@ -553,7 +738,7 @@ void UTerInventoryPlayerWidget::UpdateClosingModulePreviews(float DeltaTime)
         Closing.Remaining -= FMath::Max(0.0f, DeltaTime);
         if (!List || Closing.Remaining <= 0.0f)
         {
-            ResetModulePreviewList(List, Closing.HomeTransform);
+            ResetModulePreviewList(List);
             ClosingModulePreviews.RemoveAt(Index, 1, EAllowShrinking::No);
         }
     }
@@ -565,20 +750,21 @@ void UTerInventoryPlayerWidget::CancelClosingModulePreview(UListView* List)
     {
         if (ClosingModulePreviews[Index].List.Get() == List)
         {
-            ResetModulePreviewList(List, ClosingModulePreviews[Index].HomeTransform);
+            ResetModulePreviewList(List);
             ClosingModulePreviews.RemoveAt(Index, 1, EAllowShrinking::No);
         }
     }
 }
 
-void UTerInventoryPlayerWidget::ResetModulePreviewList(UListView* List, const FWidgetTransform& HomeTransform)
+void UTerInventoryPlayerWidget::ResetModulePreviewList(UListView* List)
 {
     if (!List)
     {
         return;
     }
-    List->SetVisibility(ESlateVisibility::Collapsed);
-    List->SetRenderTransform(HomeTransform);
+    // --- 접지 않고 투명하게 둔다. 레이아웃이 유지되어야 다음 표시 전에 Overview 배치를 계산할 수 있다.
+    List->SetVisibility(ESlateVisibility::HitTestInvisible);
+    List->SetRenderOpacity(0.0f);
     for (UUserWidget* Widget : List->GetDisplayedEntryWidgets())
     {
         if (UTerInventoryModuleSocketEntryWidget* Entry = Cast<UTerInventoryModuleSocketEntryWidget>(Widget))
@@ -593,14 +779,14 @@ void UTerInventoryPlayerWidget::ClearModuleHover()
 {
     for (const FClosingModulePreview& Closing : ClosingModulePreviews)
     {
-        ResetModulePreviewList(Closing.List.Get(), Closing.HomeTransform);
+        ResetModulePreviewList(Closing.List.Get());
     }
     ClosingModulePreviews.Reset();
     if (HoveredModulePhase == ETerInventoryModulePhase::None)
     {
         return;
     }
-    ResetModulePreviewList(FindModulePreviewList(HoveredModulePhase), HoverListHomeTransform);
+    ResetModulePreviewList(FindModulePreviewList(HoveredModulePhase));
     HoveredModulePhase = ETerInventoryModulePhase::None;
     HoveredModuleLink.Reset();
     HoverCloseRemaining = -1.0f;

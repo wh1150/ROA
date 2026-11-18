@@ -44,7 +44,7 @@ EStateTreeRunStatus FAssaultRifleWalkerFire::EnterState(FStateTreeExecutionConte
 	Data.AIController = Cast<ATerAssaultRifleWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 
-	Data.Enemy = Data.AIController->GetAssaultRifleEnemy();
+	Data.Enemy = Data.AIController->GetAssaultRifleWalkerCharacter();
 	ATerAssaultRifleWalkerCharacter* Enemy = Data.Enemy;
 	if (!IsValid(Enemy)) return EStateTreeRunStatus::Failed;
 	if (!Enemy->StartAttack()) return EStateTreeRunStatus::Failed;

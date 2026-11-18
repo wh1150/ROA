@@ -15,6 +15,7 @@
 #include "Player/TerPlayerTags.h"
 #include "GameFramework/Actor.h"
 #include "Combat/Component/TerGuardEffectComponent.h"
+#include "Player/Component/TerPlayerDebugComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
 
@@ -93,6 +94,10 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	static const FName RifleShotHitId(TEXT("RifleShot"));
 	const bool bHasGuardState = AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
 	const bool bRifleShot = CombatHitData.GetHitId() == RifleShotHitId;
+	const auto* PlayerDebug = bHasGuardState && bRifleShot
+		? Owner->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+	const bool bAutoPerfectGuardRifleShot = bHasGuardState && bRifleShot
+		&& (!PlayerDebug || PlayerDebug->bAlwaysPerfectGuardRangedAttacks);
 	const auto* PlayerASC = Cast<UTerPlayerAbilitySystemComponent>(AbilitySystem);
 	const bool bGuardHeld = PlayerASC && PlayerASC->IsGuardInputHeld();
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -100,7 +105,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		*Request.DroneParryAttack, Owner, Now, bGuardHeld, PlayerASC ? PlayerASC->GetGuardInputSerial() : 0);
 	const bool bPerfectGuard = bInGuardArc
 		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)
-			|| (bHasGuardState && bRifleShot) || bDroneParry);
+			|| bAutoPerfectGuardRifleShot || bDroneParry);
 	const bool bGuarding = bInGuardArc && (bPerfectGuard || bHasGuardState);
 
 	FTerDamageResolution Resolution;

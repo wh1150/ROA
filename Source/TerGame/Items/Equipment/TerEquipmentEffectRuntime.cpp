@@ -8,9 +8,7 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameplayEffect.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
-#include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Equipment/TerEquipmentValidation.h"
-#include "Player/Event/TerPlayerEventTags.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemRowData.h"
@@ -186,16 +184,6 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 				World->GetTimeSeconds() < EventRuntime[Index].NextAllowedTime)
 			{
 				continue;
-			}
-			if (Candidate.bMatchEquippedBurstNumber)
-			{
-				const auto* Equipment = Cast<UTerEquipmentInstance>(SourceObject.Get());
-				const FTerEquipmentSlot Slot = Equipment ? Equipment->GetEquipmentSlot() : FTerEquipmentSlot();
-				const int32 Number = Slot.SlotIndex == 0 ? TerEquipmentSlots::GetBurstNumber(Slot.SlotType) : 0;
-				if (Number == 0 || !EventTag.MatchesTag(TerPlayerEventTags::Burst) || Event.EventMagnitude != static_cast<float>(Number))
-				{
-					continue;
-				}
 			}
 			Entry = Candidate;
 		}

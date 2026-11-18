@@ -22,11 +22,14 @@
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
+#include "Player/Combat/Data/TerGuardMotionData.h"
 #include "VFX/TerPlayerAfterimageComponent.h"
+#include "VFX/TerAfterimagePreset.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -78,14 +81,6 @@ UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
-	FRichCurve* SlowMotionCurve = PerfectGuardSlowMotionCurve.GetRichCurve();
-	SlowMotionCurve->AddKey(0.0f, 0.2f);
-	SlowMotionCurve->AddKey(0.4f, 0.2f);
-	SlowMotionCurve->AddKey(1.0f, 1.0f);
-	FRichCurve* DodgeCurve = DodgeSlowMotionCurve.GetRichCurve();
-	DodgeCurve->AddKey(0.0f, 0.2f);
-	DodgeCurve->AddKey(0.4f, 0.2f);
-	DodgeCurve->AddKey(1.0f, 1.0f);
 	OnAbilitySystemInitialized.AddUObject(this, &ThisClass::HandleAbilitySystemReady);
 }
 
@@ -112,10 +107,17 @@ void UTerPlayerCombatComponent::HandleAbilitySystemReady()
 	}
 	UnbindLowHealth();
 	LowHealthAbilitySystem = AbilitySystem;
+	if (ATerPlayerState* PlayerState = Cast<ATerPlayerState>(AbilitySystem->GetOwnerActor()))
+	{
+		PlayerStateRestoredHandle = PlayerState->OnPlayerStateRestored.AddUObject(
+			this, &ThisClass::RefreshRegenerativeArmorRecovery);
+	}
 	HealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 		UTerCharacterAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
 	MaxHealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 		UTerCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
+	MaxArmorChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+		UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()).AddUObject(this, &ThisClass::HandleMaxArmorChanged);
 	EffectAppliedHandle = AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.AddUObject(
 		this, &ThisClass::HandleEffectAppliedToSelf);
 	// 늦게 생성된 HUD의 체력 요청에도 현재 빈사 단계를 다시 보낸다.
@@ -125,11 +127,42 @@ void UTerPlayerCombatComponent::HandleAbilitySystemReady()
 			TerPlayerTags::UI_Health_Request, this, &ThisClass::HandleHealthRequest);
 	}
 	UpdateLowHealth(true);
+	// 복원 알림보다 늦게 캐릭터가 생성되어도 현재 실드 상태를 놓치지 않는다.
+	RefreshRegenerativeArmorRecovery();
 }
 
 void UTerPlayerCombatComponent::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
 {
 	UpdateLowHealth();
+}
+
+void UTerPlayerCombatComponent::HandleMaxArmorChanged(const FOnAttributeChangeData& Data)
+{
+	if (Data.NewValue > Data.OldValue)
+	{
+		RefreshRegenerativeArmorRecovery();
+	}
+}
+
+void UTerPlayerCombatComponent::RefreshRegenerativeArmorRecovery()
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !AbilitySystem || IsDead()
+		|| bRegenerativeArmorBroken
+		|| AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())
+			>= AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()))
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		const FTimerManager& Timers = World->GetTimerManager();
+		if (!Timers.TimerExists(ArmorRecoveryDelayTimerHandle) && !Timers.TimerExists(ArmorRecoveryTickTimerHandle))
+		{
+			ScheduleArmorRecovery();
+		}
+	}
 }
 
 void UTerPlayerCombatComponent::HandleEffectAppliedToSelf(UAbilitySystemComponent* Source,
@@ -175,14 +208,22 @@ void UTerPlayerCombatComponent::UnbindLowHealth()
 {
 	if (UAbilitySystemComponent* AbilitySystem = LowHealthAbilitySystem.Get())
 	{
+		if (ATerPlayerState* PlayerState = Cast<ATerPlayerState>(AbilitySystem->GetOwnerActor()))
+		{
+			PlayerState->OnPlayerStateRestored.Remove(PlayerStateRestoredHandle);
+		}
 		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 			UTerCharacterAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
 		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 			UTerCharacterAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
+		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+			UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()).Remove(MaxArmorChangedHandle);
 		AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.Remove(EffectAppliedHandle);
 	}
 	HealthChangedHandle.Reset();
 	MaxHealthChangedHandle.Reset();
+	MaxArmorChangedHandle.Reset();
+	PlayerStateRestoredHandle.Reset();
 	EffectAppliedHandle.Reset();
 	HealthRequestListener.Unregister();
 	LowHealthAbilitySystem.Reset();
@@ -307,6 +348,7 @@ void UTerPlayerCombatComponent::ResetRegenerativeArmorRecovery()
 
 void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
+	ResetPerfectGuardSequence();
 	StopLightReaction();
 #if !UE_BUILD_SHIPPING
 	CheatMode = 0;
@@ -463,6 +505,17 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 	const FTerCombatReactionMontages* OneShotMontages)
 {
 	StopLightReaction();
+	if (Result.Reaction == ETerCombatReaction::PerfectGuard && GuardMotionData.IsValid())
+	{
+		return PlayPerfectGuardReaction(AttackDirection);
+	}
+	ResetPerfectGuardSequence();
+	if (Result.Reaction == ETerCombatReaction::GuardHit && IsLightGuardReaction())
+	{
+		StopReactionAnimation();
+		StopCanMoveReactionMontage();
+		return false;
+	}
 	if (DoesReactionBlockMovement())
 	{
 		if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
@@ -481,6 +534,204 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 		}
 	}
 	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
+}
+
+void UTerPlayerCombatComponent::SetGuardMotionData(const UTerGuardMotionData* Data)
+{
+	if (GuardMotionData.Get() != Data)
+	{
+		ResetPerfectGuardSequence();
+	}
+	GuardMotionData = Data;
+}
+
+bool UTerPlayerCombatComponent::IsLightGuardReaction() const
+{
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	return GetActiveGuardReaction() == ETerCombatReaction::GuardHit
+		&& GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Light
+		&& Data && !Data->LightGuardHitMontages.IsEmpty();
+}
+
+bool UTerPlayerCombatComponent::IsPerfectGuardMontagePlaying() const
+{
+	UAnimInstance* AnimInstance = PerfectGuardAnimInstance.Get();
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(PerfectGuardMontageInstanceId) : nullptr;
+	return Instance && Instance->Montage == ActivePerfectGuardMontage.Get() && Instance->IsPlaying();
+}
+
+void UTerPlayerCombatComponent::ResetPerfectGuardSequence()
+{
+	UAnimInstance* AnimInstance = PerfectGuardAnimInstance.Get();
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(PerfectGuardMontageInstanceId) : nullptr;
+	UAnimMontage* Montage = ActivePerfectGuardMontage.Get();
+	if (AnimInstance)
+	{
+		AnimInstance->OnMontageEnded.RemoveDynamic(this, &ThisClass::HandlePerfectGuardMontageEnded);
+	}
+	PerfectGuardAnimInstance.Reset();
+	ActivePerfectGuardMontage.Reset();
+	PerfectGuardMontageInstanceId = INDEX_NONE;
+	PerfectGuardSequenceStartTime = 0.0;
+	bPerfectGuardAllowsMovement = false;
+	bPerfectGuardUsesUpperBody = false;
+	if (Instance && Montage && Instance->Montage == Montage && Instance->IsActive())
+	{
+		Instance->Stop(FAlphaBlend(Montage->GetBlendOutArgs()));
+	}
+}
+
+void UTerPlayerCombatComponent::HandlePerfectGuardMovementInput()
+{
+	if (bPerfectGuardAllowsMovement && !bPerfectGuardUsesUpperBody)
+	{
+		ResetPerfectGuardSequence();
+	}
+}
+
+void UTerPlayerCombatComponent::HandlePerfectGuardMontageBlendingOut(UAnimMontage* Montage, const bool bInterrupted,
+	const int32 MontageInstanceId)
+{
+	if (bInterrupted && MontageInstanceId == PerfectGuardMontageInstanceId && Montage == ActivePerfectGuardMontage.Get())
+	{
+		ResetPerfectGuardSequence();
+	}
+}
+
+void UTerPlayerCombatComponent::HandlePerfectGuardMontageEnded(UAnimMontage* Montage, const bool bInterrupted)
+{
+	// An older instance of the same asset can finish after its replacement has started.
+	if (Montage == ActivePerfectGuardMontage.Get() && !IsPerfectGuardMontagePlaying())
+	{
+		ResetPerfectGuardSequence();
+	}
+}
+
+UAnimMontage* UTerPlayerCombatComponent::SelectPerfectGuardMontage(const bool bUpperBody, const bool bRight) const
+{
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	if (!Data)
+	{
+		return nullptr;
+	}
+	const TArray<TObjectPtr<UAnimMontage>>& Left = bUpperBody ? Data->MovingPerfectGuardLeftMontages : Data->PerfectGuardLeftMontages;
+	const TArray<TObjectPtr<UAnimMontage>>& Right = bUpperBody ? Data->MovingPerfectGuardRightMontages : Data->PerfectGuardRightMontages;
+	UAnimMontage* Previous = bUpperBody
+		? (bRight ? LastMovingPerfectGuardRightMontage.Get() : LastMovingPerfectGuardLeftMontage.Get())
+		: (bRight ? LastPerfectGuardRightMontage.Get() : LastPerfectGuardLeftMontage.Get());
+	TArray<UAnimMontage*, TInlineAllocator<4>> Montages;
+	for (UAnimMontage* Montage : bRight ? Right : Left)
+	{
+		if (Montage)
+		{
+			Montages.AddUnique(Montage);
+		}
+	}
+	const int32 Index = UTerUtilLibrary::RandomIndexExcluding(Montages.Num(), Montages.Find(Previous));
+	return Montages.IsValidIndex(Index) ? Montages[Index] : nullptr;
+}
+
+void UTerPlayerCombatComponent::CapturePerfectGuardAfterimage(const ATerCharacter& Character, const UTerGuardMotionData& Data)
+{
+	UTerPlayerAfterimageComponent* Afterimages = Character.GetAfterimageComponent();
+	if (!Afterimages)
+	{
+		return;
+	}
+	const FTerAfterimageSettings Settings = Data.PerfectGuardAfterimagePreset
+		? Data.PerfectGuardAfterimagePreset->Settings : Afterimages->GetDefaultSettings();
+	const FVector2D RandomOffset = Data.PerfectGuardAfterimageRandomRadius > 0.0f
+		? FMath::RandPointInCircle(Data.PerfectGuardAfterimageRandomRadius) : FVector2D::ZeroVector;
+	const FVector WorldOffset = FRotator(0.0f, Character.GetActorRotation().Yaw, 0.0f).RotateVector(
+		Data.PerfectGuardAfterimageOffset + FVector(RandomOffset.X, RandomOffset.Y, 0.0f));
+	UAnimMontage* PreviousMontage = ActivePerfectGuardMontage.Get();
+	static const FName ChainStartSection(TEXT("ChainStart"));
+	const int32 SectionIndex = Data.bPerfectGuardAfterimageUseChainStart && PreviousMontage
+		? PreviousMontage->GetSectionIndex(ChainStartSection) : INDEX_NONE;
+	if (SectionIndex != INDEX_NONE)
+	{
+		Afterimages->CaptureMontageAfterimage(PreviousMontage,
+			PreviousMontage->GetAnimCompositeSection(SectionIndex).GetTime(), Settings, WorldOffset);
+	}
+	else
+	{
+		Afterimages->CaptureCurrentAfterimage(this, Settings, WorldOffset);
+	}
+}
+
+bool UTerPlayerCombatComponent::PlayPerfectGuardReaction(const FVector& AttackDirection)
+{
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	const bool bContinuing = IsPerfectGuardMontagePlaying();
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	const double SequenceStartTime = bContinuing ? PerfectGuardSequenceStartTime : Now;
+	const bool bRight = bContinuing && Data && FMath::Fmod(
+		(Now - SequenceStartTime) / FMath::Max(0.001f, Data->PerfectGuardSideHoldDuration), 2.0) >= 1.0;
+	const bool bAllowsMovement = IsMovingParryAttack();
+	const bool bMoving = Character && (!Character->GetRawMoveInput().IsNearlyZero()
+		|| !Character->GetPendingMovementInputVector().IsNearlyZero() || Character->GetVelocity().SizeSquared2D() > 1.0f);
+	const bool bUpperBody = bAllowsMovement && bMoving;
+	UAnimMontage* Montage = SelectPerfectGuardMontage(bUpperBody, bRight);
+	if (AnimInstance && Data && Montage && bContinuing)
+	{
+		CapturePerfectGuardAfterimage(*Character, *Data);
+	}
+	// Capture precedes both the old montage's stop and the new montage's play.
+	StopReactionAnimation();
+	StopCanMoveReactionMontage();
+	ResetPerfectGuardSequence();
+	if (!AnimInstance || !Montage)
+	{
+		return false;
+	}
+	bool bPlayed = false;
+	if (bAllowsMovement)
+	{
+		bPlayed = AnimInstance->Montage_Play(Montage, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, false) > 0.0f;
+	}
+	else
+	{
+		FTerCombatReactionMontages Montages;
+		Montages.Fallback = Montage;
+		bPlayed = Super::PlayReactionAnimation(ETerCombatReaction::PerfectGuard, AttackDirection, &Montages);
+	}
+	if (bPlayed && bContinuing)
+	{
+		static const FName ChainStartSection(TEXT("ChainStart"));
+		if (Montage->IsValidSectionName(ChainStartSection))
+		{
+			AnimInstance->Montage_JumpToSection(ChainStartSection, Montage);
+		}
+	}
+	if (FAnimMontageInstance* Instance = bPlayed ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr)
+	{
+		if (bAllowsMovement)
+		{
+			Instance->PushDisableRootMotion();
+		}
+		PerfectGuardAnimInstance = AnimInstance;
+		ActivePerfectGuardMontage = Montage;
+		PerfectGuardMontageInstanceId = Instance->GetInstanceID();
+		bPerfectGuardAllowsMovement = bAllowsMovement;
+		bPerfectGuardUsesUpperBody = bUpperBody;
+		FOnMontageBlendingOutStarted BlendingOutDelegate;
+		BlendingOutDelegate.BindUObject(this, &ThisClass::HandlePerfectGuardMontageBlendingOut, PerfectGuardMontageInstanceId);
+		AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, Montage);
+		AnimInstance->OnMontageEnded.AddUniqueDynamic(this, &ThisClass::HandlePerfectGuardMontageEnded);
+		PerfectGuardSequenceStartTime = SequenceStartTime;
+		if (bUpperBody)
+		{
+			(bRight ? LastMovingPerfectGuardRightMontage : LastMovingPerfectGuardLeftMontage) = Montage;
+		}
+		else
+		{
+			(bRight ? LastPerfectGuardRightMontage : LastPerfectGuardLeftMontage) = Montage;
+		}
+	}
+	// Movement-allowed attacks release guard recovery even when the chosen motion is full body.
+	return bPlayed && !bAllowsMovement;
 }
 
 void UTerPlayerCombatComponent::HandleAttackResolved(
@@ -569,22 +820,23 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::Dodged)
 	{
-		if (!bDodgeSucceeded)
+		const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+		const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+		const UTerCharacterMovementProfile* Profile = Movement ? Movement->GetLocomotionData() : nullptr;
+		const float BulletTime = AbilitySystem->HasAttributeSetForAttribute(
+			UTerPlayerAttributeSet::GetJustDodgeBulletTimeAttribute())
+			? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetJustDodgeBulletTimeAttribute()) : 0.0f;
+		// Without bullet time the dodge only avoids the hit; just dodge rewards are not triggered.
+		if (!bDodgeSucceeded && Profile && BulletTime > 0.0f)
 		{
 			bDodgeSucceeded = true;
 			DisableJustDodgeDetector();
-			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-			if (Character)
+			if (UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent())
 			{
-				UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent();
-				const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
-				if (Afterimages && Movement)
-				{
-					const UTerCharacterMovementProfile* Profile = Movement->GetLocomotionData();
-					Afterimages->PlayAfterimagesWithSettings(Profile->JustDodgeAfterimageDuration, true,
-						Profile->GetDashAfterimageSettings());
-				}
+				Afterimages->PlayAfterimagesWithSettings(Profile->JustDodgeAfterimageDuration, true,
+					Profile->GetDashAfterimageSettings());
 			}
+			const float SlowMotionDuration = Profile->JustDodgeSlowMotionDuration;
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
 				Sound->PlayAtLocation(TerSoundTags::Player_JustDodge, Character->GetActorLocation(), GetOwner());
@@ -593,25 +845,16 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 			{
 				CancelDodgeSlowMotion();
-				if (DodgeSlowMotionRewardDuration > 0.0f)
-				{
-					FRichCurve RewardCurve;
-					const float Multiplier = DodgeSlowMotionCurve.GetRichCurveConst()->Eval(0.0f, 0.2f);
-					RewardCurve.AddKey(0.0f, Multiplier);
-					RewardCurve.AddKey(1.0f, Multiplier);
-					DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(RewardCurve,
-						DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration, 0, GetOwner(), DodgeSlowMotionDuration);
-				}
-				else
-				{
-					DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(
-						*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
-				}
+				FRichCurve RewardCurve;
+				const float Multiplier = Profile->JustDodgeSlowMotionCurve.GetRichCurveConst()->Eval(0.0f, 0.2f);
+				RewardCurve.AddKey(0.0f, Multiplier);
+				RewardCurve.AddKey(1.0f, Multiplier);
+				DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(RewardCurve,
+					SlowMotionDuration + BulletTime, 0, GetOwner(), SlowMotionDuration);
 			}
-			// Request-length effects follow the whole slow motion (initial + reward).
-			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just,
-				DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration);
-			BeginJustDodgeState(DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration);
+			// Request-length effects follow the whole slow motion (initial + bullet time).
+			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just, SlowMotionDuration + BulletTime);
+			BeginJustDodgeState(SlowMotionDuration + BulletTime);
 		}
 		return;
 	}
@@ -668,15 +911,23 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	}
 
 	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
+	const UTerGuardMotionData* GuardMotion = GuardMotionData.Get();
+	const bool bMovingParryAttack = GuardMotion && GuardMotion->AllowsMovingParry(CombatHitData.GetReactionStage());
+	TGuardValue<bool> ResolvingMovingParry(bResolvingMovingParryAttack, bMovingParryAttack);
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
 	ApplyChargeHitFeedback(EffectContext, CombatHitData, Resolution);
 	OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
 		&& !Resolution.bKilled && !Resolution.bArmorDepleted && !Resolution.bPoiseBroken)
 	{
-		if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
+		UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>();
+		if (TimeControl && GuardMotion)
 		{
-			TimeControl->RequestSlowMotion(*PerfectGuardSlowMotionCurve.GetRichCurveConst(), PerfectGuardSlowMotionDuration);
+			const FRuntimeFloatCurve& Curve = bMovingParryAttack
+				? GuardMotion->MovingPerfectGuardSlowMotionCurve : GuardMotion->PerfectGuardSlowMotionCurve;
+			const float Duration = bMovingParryAttack
+				? GuardMotion->MovingPerfectGuardSlowMotionDuration : GuardMotion->PerfectGuardSlowMotionDuration;
+			TimeControl->RequestSlowMotion(*Curve.GetRichCurveConst(), Duration);
 		}
 		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Guard_Perfect);
 	}
@@ -1154,9 +1405,12 @@ void UTerPlayerCombatComponent::RecoverArmorTick()
 
 	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
 	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	// 기본 재생률(최대 실드 비율)에 스킬 보너스 %p를 더한다.
+	const float RatePerSecond = FMath::Max(0.0f, ArmorRecoveryRatePerSecond + AbilitySystem->GetNumericAttribute(
+		UTerPlayerAttributeSet::GetRegenerativeArmorRecoveryRateBonusPercentAttribute()) / 100.0f);
 	const float RecoveredArmor = FMath::Min(
 		MaxArmor,
-		CurrentArmor + MaxArmor * FMath::Max(0.0f, ArmorRecoveryRatePerSecond) * FMath::Max(0.01f, ArmorRecoveryTickInterval));
+		CurrentArmor + MaxArmor * RatePerSecond * FMath::Max(0.01f, ArmorRecoveryTickInterval));
 	AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), RecoveredArmor);
 	if (CurrentArmor <= 0.0f && RecoveredArmor > 0.0f)
 	{
@@ -1190,7 +1444,11 @@ void UTerPlayerCombatComponent::RecoverBrokenArmor()
 
 	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
 	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	const float RecoveredArmor = FMath::Max(CurrentArmor, MaxArmor * FMath::Clamp(BrokenArmorRecoveryRatio, 0.0f, 1.0f));
+	const float FirstRecoveryBonusPercent = AbilitySystem->GetNumericAttribute(
+		UTerPlayerAttributeSet::GetRegenerativeArmorFirstRecoveryBonusPercentAttribute());
+	// 최대 실드 기준 보너스를 임시로 합연산 적용한다. 기본 50%에 20%p를 더하면 첫 충전량은 70%다.
+	const float RecoveryRatio = FMath::Clamp(BrokenArmorRecoveryRatio + FirstRecoveryBonusPercent / 100.0f, 0.0f, 1.0f);
+	const float RecoveredArmor = FMath::Max(CurrentArmor, MaxArmor * RecoveryRatio);
 	AbilitySystem->SetNumericAttributeBase(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
 		RecoveredArmor);
@@ -1222,4 +1480,30 @@ void UTerPlayerCombatComponent::ClearArmorRecoveryTimers()
 		World->GetTimerManager().ClearTimer(ArmorRecoveryTickTimerHandle);
 		World->GetTimerManager().ClearTimer(BrokenArmorRecoveryTimerHandle);
 	}
+}
+
+bool UTerPlayerCombatComponent::TryConfirmWarningJustDodge(AActor* Attacker, const FVector& AttackDirection)
+{
+	if (!IsValid(Attacker) || !GetOwner() || !GetOwner()->HasAuthority()
+		|| !GetInitializedAbilitySystem() || IsDead() || IsHeavyReacting())
+	{
+		return false;
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (CheatMode == 2) return false;
+#endif
+
+	if (bDodgeSucceeded) return true;
+
+	FTerGameplayEffectContext EffectContext;
+	EffectContext.AddInstigator(Attacker, Attacker);
+
+	FTerCombatHitData HitData;
+	HitData.SetAttackDirection(AttackDirection);
+
+	FTerDamageResolution Resolution;
+	Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
+	HandleDamageResolved(EffectContext, HitData, Resolution);
+	return bDodgeSucceeded;
 }

@@ -19,10 +19,24 @@ UTerConfirmDialogWidget::UTerConfirmDialogWidget(const FObjectInitializer& Objec
 void UTerConfirmDialogWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	ConfirmButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleConfirm);
-	CancelButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCancel);
+	ConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleConfirm);
+	CancelHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCancel);
 	ConfirmHint->SetHint(ETerUIKeyHint::Confirm);
 	CancelHint->SetHint(ETerUIKeyHint::Back);
+	// --- 모달의 확인/취소는 패드와 키보드 탐색 대상이다. 일반 하단 안내의 기본값은 유지한다.
+	for (UTerKeyHintWidget* Hint : {ConfirmHint.Get(), CancelHint.Get()})
+	{
+		Hint->SetIsFocusable(true);
+	}
+	ConfirmHint->SetNavigationRuleExplicit(EUINavigation::Right, CancelHint);
+	CancelHint->SetNavigationRuleExplicit(EUINavigation::Left, ConfirmHint);
+}
+
+void UTerConfirmDialogWidget::NativeDestruct()
+{
+	ConfirmHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleConfirm);
+	CancelHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleCancel);
+	Super::NativeDestruct();
 }
 
 void UTerConfirmDialogWidget::SetupDialog(const FTerUIDialogDescriptor& Descriptor)
@@ -37,12 +51,28 @@ void UTerConfirmDialogWidget::SetupDialog(const FTerUIDialogDescriptor& Descript
 UWidget* UTerConfirmDialogWidget::NativeGetDesiredFocusTarget() const
 {
 	// Destructive actions (overwrite, quit) default to the safe choice.
-	return CancelButton;
+	return CancelHint;
 }
 
 FReply UTerConfirmDialogWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
+	if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom)
+	{
+		if (!Event.IsRepeat())
+		{
+			APlayerController* Player = GetOwningPlayer();
+			if (Player && (ConfirmHint->HasUserFocus(Player) || ConfirmHint->HasUserFocusedDescendants(Player)))
+			{
+				HandleConfirm();
+			}
+			else
+			{
+				HandleCancel();
+			}
+		}
+		return FReply::Handled();
+	}
 	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
 	{
 		HandleCancel();

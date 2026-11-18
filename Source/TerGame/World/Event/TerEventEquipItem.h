@@ -1,0 +1,75 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "TerEventEquipItem.generated.h"
+
+class APawn;
+class UTerItemDefinition;
+class ATerPlayerState;
+struct FStreamableHandle;
+struct FTerWorldResetMessage;
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventEquipItemPayload
+{
+	GENERATED_BODY()
+
+	/** Grants one only when no instance of this definition is owned. Loaded asynchronously on demand. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equip Item Action")
+	TSoftObjectPtr<UTerItemDefinition> ItemDefinition;
+
+	/** Success means equipment request acceptance, not completion of Equipped bundle loading. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equip Item Action")
+	bool bEquipImmediately = true;
+
+	/** Required only when bEquipImmediately is true. A rejected equip keeps any newly granted item. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equip Item Action", meta=(EditCondition="bEquipImmediately"))
+	FTerEquipmentSlot Slot;
+};
+
+namespace TerEventEquipItem
+{
+	/** Resident-definition step shared by async requests. Never loads synchronously; keeps grants on equip failure. */
+	TERGAME_API bool Execute(APawn* Player, const FTerEventEquipItemPayload& Payload, FText& Error,
+		TFunction<bool()> IsCurrent = TFunction<bool()>());
+}
+
+/** One invocation, retained by its trigger Action or Dialogue Receiver until cancelled/completed. */
+UCLASS()
+class TERGAME_API UTerEventEquipItemOperation : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Returns immediate result, or true when an asynchronous load was started. Callback may run inline. */
+	bool Start(AActor* ExecutionOwner, APawn* Player, const FTerEventEquipItemPayload& Payload,
+		TFunction<void(bool, FText)> Completion);
+	void Cancel();
+	bool IsPending() const;
+	virtual void BeginDestroy() override;
+
+private:
+	void DefinitionLoaded();
+	void Finish(bool bSuccess, FText Error);
+	void Cleanup();
+	bool IsPlayerCurrent() const;
+	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
+
+	UFUNCTION()
+	void HandleActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
+
+	UPROPERTY(Transient)
+	FTerEventEquipItemPayload ItemPayload;
+
+	TWeakObjectPtr<AActor> RequestOwner;
+	TWeakObjectPtr<APawn> PlayerPawn;
+	TWeakObjectPtr<ATerPlayerState> PlayerState;
+	TWeakObjectPtr<UWorld> RequestWorld;
+	TSharedPtr<FStreamableHandle> DefinitionLoad;
+	FGameplayMessageListenerHandle ResetListener;
+	TFunction<void(bool, FText)> OnCompleted;
+	bool bPending = false;
+};

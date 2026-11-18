@@ -1,0 +1,317 @@
+#include "World/Event/TerEventUIReceiverComponent.h"
+
+#include "Dialogue/TerDialogueActionResult.h"
+#include "Dialogue/TerDialoguePlaybackSubsystem.h"
+#include "Engine/World.h"
+#include "Player/TerControlHintMessage.h"
+#include "Player/TerPlayerController.h"
+#include "Player/TerPlayerTags.h"
+#include "TerLogChannels.h"
+#include "World/Event/TerEventHostComponent.h"
+#include "World/Event/TerEventTags.h"
+#include "World/Event/TerEventUIPayload.h"
+#include "World/Reset/TerWorldResetTags.h"
+#include "World/Reset/TerWorldResetTypes.h"
+
+UTerEventUIReceiverComponent::UTerEventUIReceiverComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UTerEventUIReceiverComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	bShuttingDown = false;
+	if (!GetWorld() || !GetWorld()->IsGameWorld() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	Host = UTerEventHostComponent::FindHostComponent(GetOwner());
+	UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>();
+	if (!Host || !Playback || !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
+	ActionListener = Messages.RegisterListener(TerEventTags::Action_ShowPopup, this, &ThisClass::HandleAction);
+	HintActionListener = Messages.RegisterListener(TerEventTags::Action_ShowHint, this, &ThisClass::HandleAction);
+	AckListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Acknowledged, this, &ThisClass::HandleAcknowledged);
+	ClosedListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Closed, this, &ThisClass::HandleClosed);
+	ResetListener = Messages.RegisterListener(TerWorldResetTags::Message_Reset, this, &ThisClass::HandleReset);
+	FGameplayTagContainer Tags;
+	Tags.AddTag(TerEventTags::Action_ShowPopup);
+	Tags.AddTag(TerEventTags::Action_ShowHint);
+	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
+	if (!bRegistered)
+	{
+		ActionListener.Unregister();
+		HintActionListener.Unregister();
+		AckListener.Unregister();
+		ClosedListener.Unregister();
+		ResetListener.Unregister();
+		UE_LOG(LogTer, Warning, TEXT("UI Receiver registration failed: %s"), *GetPathName());
+		return;
+	}
+	Host->NotifyReceiverReady();
+}
+
+bool UTerEventUIReceiverComponent::IsReceiverReady() const
+{
+	return bRegistered && !bShuttingDown;
+}
+
+void UTerEventUIReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ShutdownReceiver();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerEventUIReceiverComponent::ShutdownReceiver()
+{
+	if (bShuttingDown)
+	{
+		return;
+	}
+	bShuttingDown = true;
+	if (bRegistered && GetWorld())
+	{
+		if (UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+		{
+			Playback->StopDialoguesForOwner(Host);
+			Playback->UnregisterReceiver(this);
+		}
+	}
+	bRegistered = false;
+	ActionListener.Unregister();
+	HintActionListener.Unregister();
+	AckListener.Unregister();
+	ClosedListener.Unregister();
+	ResetListener.Unregister();
+	ClearAll();
+	Host = nullptr;
+}
+
+void UTerEventUIReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request)
+{
+	if (!IsReceiverReady() || !IsValid(Host) || !GetOwner()->HasAuthority()
+		|| Request.CompletionOwner != this || Request.TargetActor != GetOwner()
+		|| !IsValid(Request.Runner) || Request.Runner->GetWorld() != GetWorld()
+		|| !Host->OwnsRunningSession(Request.SessionId) || Channel != Request.ActionTag
+		|| Operations.Contains(Request.RequestId))
+	{
+		return;
+	}
+	const FTerDialogueActionRequest Copy = Request;
+	if (Channel == TerEventTags::Action_ShowHint)
+	{
+		HandleShowHint(Copy);
+		return;
+	}
+	const FTerEventShowPopupPayload* Payload = Copy.Payload.GetPtr<FTerEventShowPopupPayload>();
+	ATerPlayerController* Player = Cast<ATerPlayerController>(Host->GetSessionPlayerController(Copy.SessionId));
+	if (Copy.PayloadVersion != 1 || !Payload || Payload->PopupId.IsNone()
+		|| !Copy.bWaitForCompletion || !IsValid(Player) || !Player->IsLocalController())
+	{
+		Finish(Copy, false, FText::FromString(TEXT("ShowPopup requires version 1, PopupId, a local player and WaitForCompletion.")));
+		return;
+	}
+
+	FTerEventPopupOperation Operation;
+	Operation.Request = Copy;
+	Operation.Presentation.PlayerController = Player;
+	Operation.Presentation.SessionId = Copy.SessionId;
+	Operation.Presentation.RequestId = Copy.RequestId;
+	Operation.Presentation.PopupId = Payload->PopupId;
+	Operation.Presentation.bVisible = true;
+	Operations.Add(Copy.RequestId, Operation);
+	Player->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
+	// Never retain a map reference across a message: UI can close, cancel or reset synchronously.
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Popup_Presentation, Operation.Presentation);
+	FTerEventPopupOperation* Stored = Operations.Find(Copy.RequestId);
+	if (!Stored)
+	{
+		return;
+	}
+	Stored->bDispatching = false;
+	if (!Stored->bAcknowledged)
+	{
+		UE_LOG(LogTer, Warning, TEXT("ShowPopup '%s': no synchronous widget acknowledgement; completing without pause. Request %s"),
+			*Operation.Presentation.PopupId.ToString(), *Copy.RequestId.ToString());
+		Finish(Copy, true);
+		return;
+	}
+	if (!Player->AcquirePopupPause(Copy.RequestId))
+	{
+		if (Operations.Contains(Copy.RequestId))
+		{
+			Finish(Copy, false, FText::FromString(TEXT("ShowPopup could not acquire player pause.")));
+		}
+		return;
+	}
+	// Pause callbacks may also cancel this operation.
+	if (!Operations.Contains(Copy.RequestId))
+	{
+		Player->ReleasePopupPause(Copy.RequestId);
+	}
+}
+
+void UTerEventUIReceiverComponent::HandleShowHint(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventShowHintPayload* Payload = Request.Payload.GetPtr<FTerEventShowHintPayload>();
+	APlayerController* Player = Host->GetSessionPlayerController(Request.SessionId);
+	if (Request.PayloadVersion != 1 || !Payload || !IsValid(Player) || !Player->IsLocalController())
+	{
+		Finish(Request, false, FText::FromString(TEXT("ShowHint requires version 1 and a local player.")));
+		return;
+	}
+
+	// The hint widget answers nothing; a missing widget only drops the hint.
+	FTerControlHintMessage Message;
+	Message.PlayerController = Player;
+	Message.HintId = Payload->HintId;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_ControlHint, Message);
+	Finish(Request, true);
+}
+
+bool UTerEventUIReceiverComponent::Matches(const FTerPopupResponseMessage& Message) const
+{
+	const FTerEventPopupOperation* Operation = Operations.Find(Message.RequestId);
+	return Operation && Operation->Request.SessionId == Message.SessionId
+		&& Message.PlayerController && Message.PlayerController->GetWorld() == GetWorld()
+		&& Operation->Presentation.PlayerController == Message.PlayerController;
+}
+
+void UTerEventUIReceiverComponent::HandleAcknowledged(FGameplayTag Channel, const FTerPopupResponseMessage& Message)
+{
+	if (Matches(Message))
+	{
+		FTerEventPopupOperation& Operation = Operations.FindChecked(Message.RequestId);
+		if (Operation.bDispatching)
+		{
+			Operation.bAcknowledged = true;
+		}
+	}
+}
+
+void UTerEventUIReceiverComponent::HandleClosed(FGameplayTag Channel, const FTerPopupResponseMessage& Message)
+{
+	if (Matches(Message))
+	{
+		const FTerEventPopupOperation Operation = Operations.FindChecked(Message.RequestId);
+		if (Operation.bAcknowledged)
+		{
+			Finish(Operation.Request, true);
+		}
+	}
+}
+
+void UTerEventUIReceiverComponent::Cleanup(FGuid RequestId)
+{
+	FTerEventPopupOperation Operation;
+	if (!Operations.RemoveAndCopyValue(RequestId, Operation))
+	{
+		return;
+	}
+	ATerPlayerController* Player = Cast<ATerPlayerController>(Operation.Presentation.PlayerController);
+	if (IsValid(Player))
+	{
+		bool bStillObserved = false;
+		for (const auto& Pair : Operations)
+		{
+			bStillObserved |= Pair.Value.Presentation.PlayerController == Player;
+		}
+		if (!bStillObserved)
+		{
+			Player->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);
+		}
+	}
+	Operation.Presentation.bVisible = false;
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Popup_Presentation, Operation.Presentation);
+	}
+	if (IsValid(Player))
+	{
+		Player->ReleasePopupPause(RequestId);
+	}
+}
+
+void UTerEventUIReceiverComponent::Finish(FTerDialogueActionRequest Request, bool bSuccess, const FText& Error)
+{
+	Cleanup(Request.RequestId);
+	if (!bSuccess)
+	{
+		UE_LOG(LogTer, Warning, TEXT("UI action request %s: %s"), *Request.RequestId.ToString(), *Error.ToString());
+	}
+	FTerDialogueActionCompletion Completion;
+	Completion.SessionId = Request.SessionId;
+	Completion.RequestId = Request.RequestId;
+	Completion.Status = bSuccess ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed;
+	Completion.Error = Error;
+	if (GetWorld())
+	{
+		if (UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+		{
+			if (!Playback->CompleteReceiverActionWithResult(this, Completion))
+			{
+				UE_LOG(LogTer, Verbose, TEXT("ShowPopup completion rejected: %s"), *Request.RequestId.ToString());
+			}
+		}
+	}
+}
+
+void UTerEventUIReceiverComponent::CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventPopupOperation* Operation = Operations.Find(Request.RequestId);
+	if (Operation && Operation->Request.SessionId == Request.SessionId)
+	{
+		Cleanup(Request.RequestId);
+	}
+}
+
+void UTerEventUIReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled)
+{
+	if (bCancelled)
+	{
+		TArray<FGuid> Ids;
+		Operations.GetKeys(Ids);
+		for (FGuid Id : Ids)
+		{
+			const FTerEventPopupOperation* Operation = Operations.Find(Id);
+			if (Operation && Operation->Request.SessionId == SessionId)
+			{
+				Cleanup(Id);
+			}
+		}
+	}
+}
+
+void UTerEventUIReceiverComponent::ClearAll()
+{
+	TArray<FGuid> Ids;
+	Operations.GetKeys(Ids);
+	for (FGuid Id : Ids)
+	{
+		Cleanup(Id);
+	}
+}
+
+void UTerEventUIReceiverComponent::HandleReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
+{
+	if (Message.World == GetWorld())
+	{
+		ClearAll();
+	}
+}
+
+void UTerEventUIReceiverComponent::HandlePlayerEndPlay(AActor* Player, EEndPlayReason::Type Reason)
+{
+	if (GetWorld())
+	{
+		if (UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+		{
+			Playback->StopDialoguesForOwner(Host);
+		}
+	}
+	ClearAll();
+}

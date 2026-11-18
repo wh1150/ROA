@@ -1,34 +1,44 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
-#include "CommonInputSubsystem.h"
+#include "Camera/TerCameraTags.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerInventorySocketWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/FrontEnd/TerElectronicGaugeWidget.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
 // --- 위젯 수명과 화면 갱신 -----------------------------
 
+UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Torso, TerCameraTags::Profile_UI_Inventory_Equipment_Torso1);
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Arm, TerCameraTags::Profile_UI_Inventory_Equipment_Arm1);
+    SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Leg, TerCameraTags::Profile_UI_Inventory_Equipment_Leg1);
+}
+
 void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
-    if (EquipedSocketInfo)
+    GatherModuleWidgets();
+    if (WBP_ElectronicGauge)
     {
-        EquipedSocketInfo->SetCardBackgrounds(EquippedCardBackground);
+        WBP_ElectronicGauge->SetEquipmentViewModel(EquipmentViewModel);
     }
-    if (SelectedSocketInfo)
+    if (EquippedModuleInfo)
     {
-        SelectedSocketInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
+        EquippedModuleInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
+    }
+    if (SelectedModuleInfo)
+    {
+        SelectedModuleInfo->SetCardBackgrounds(EquippedCardBackground, SelectedCardBackground);
     }
     MenuOwner = GetTypedOuter<UTerInventoryScreen>();
     UnbindModuleInputs();
     BindModuleInputs();
-    if (UCommonInputSubsystem* Input = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
-    {
-        Input->OnInputMethodChangedNative.AddUObject(this, &ThisClass::UpdateInventoryDirectionGlyphs);
-        UpdateInventoryDirectionGlyphs(Input->GetCurrentInputType());
-    }
+    UpdateInventoryKeyHints(CurrentModulePhase);
     if (MenuOwner.IsValid())
     {
         MenuOwner->OnActivated().AddUObject(this, &ThisClass::HandleMenuActivated);
@@ -42,10 +52,6 @@ void UTerInventoryPlayerWidget::NativeConstruct()
 
 void UTerInventoryPlayerWidget::NativeDestruct()
 {
-    if (UCommonInputSubsystem* Input = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
-    {
-        Input->OnInputMethodChangedNative.RemoveAll(this);
-    }
     RestoreInventoryListOpacity();
     ClearModuleHover();
     bNavigationFocusPending = false;
@@ -70,13 +76,19 @@ void UTerInventoryPlayerWidget::HandleMenuActivated()
     {
         return;
     }
-    if (InventoryPreviousModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryPreviousModuleHint.Get(), InventoryModuleLeft.Get()})
     {
-        InventoryPreviousModuleHint->SetPlayerMappingName(TerInventoryNavigation::PreviousMapping);
+        if (Hint)
+        {
+            Hint->SetPlayerMappingName(TerInventoryNavigation::PreviousMapping);
+        }
     }
-    if (InventoryNextModuleHint)
+    for (UTerKeyHintWidget* Hint : {InventoryNextModuleHint.Get(), InventoryModuleRight.Get()})
     {
-        InventoryNextModuleHint->SetPlayerMappingName(TerInventoryNavigation::NextMapping);
+        if (Hint)
+        {
+            Hint->SetPlayerMappingName(TerInventoryNavigation::NextMapping);
+        }
     }
     BeginBodyOutline();
 }
@@ -98,14 +110,27 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
 {
     Super::NativeTick(Geometry, DeltaTime);
     UpdateModuleDock(DeltaTime);
-    if (ModuleDockStage == EModuleDockStage::Focused)
+    if (!Geometry.GetLocalSize().Equals(ModulePlacementSize))
     {
-        // --- 목록이 열린 뒤 레이아웃이 재배치돼도 도킹 앵커를 따라간다.
+        ModulePlacementSize = Geometry.GetLocalSize();
+        bModulePlacementPending = true;
+    }
+    if (bModulePlacementPending)
+    {
+        // --- Overview 대상의 지오메트리가 준비된 뒤 또는 화면 크기 변경 후 모든 Preview 위치를 다시 맞춘다.
+        bModulePlacementPending = false;
+        UpdateModuleLinkFrames(false);
+    }
+    else if (ModuleDockStage == EModuleDockStage::Focused)
+    {
+        // --- 목록이 열린 뒤 레이아웃이 재배치돼도 Overview 대상을 따라간다.
         UpdateModuleLinkFrames(true);
     }
     UpdateModuleHover(DeltaTime);
     UpdateModuleSocketClose(DeltaTime);
     UpdateSelectionIndicator(DeltaTime);
+    UpdateInventorySelectionBar(DeltaTime);
+    UpdateEquipmentPowerGauge(DeltaTime);
     UpdatePendingSocketFocus();
     if (PendingInventoryListOpacity.IsSet())
     {

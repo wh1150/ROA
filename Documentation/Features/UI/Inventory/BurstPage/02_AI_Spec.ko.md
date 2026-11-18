@@ -212,3 +212,37 @@ UTerKeyHintWidget에 사용자 프로필 키 표시를 선택적으로 추가했
 ## 전신샷 방향키 모듈 선택
 
 2026-11-12 KST, develop / 649007e8a 및 미커밋 변경 기준. 승인 범위는 전신샷에서 네 방향키의 모듈 선택이다. 메뉴 입력 분기는 전신샷 MoveOverviewModuleSelection을 먼저 호출한다. 실제 링크 버튼의 사용자 포커스로 현재 선택을 찾고 표시 가능한 링크 순서로 이동한다. SetNavigationHighlighted는 별도 해칭 상태이며 페이즈 변경과 해제 시 정리한다. 상세 진입은 기존 버튼 확인 입력이다. InventoryItemMoveGlyph 슬롯 2/3에 기존 키보드/패드 네 방향 텍스처를 저장하고 전신샷에서 사용한다. 슬롯 0/1은 기존 상세 안내다. 백업은 Saved/Backups/InventoryOverviewNavigation-20261112다.
+## 하단 키 안내 버튼화
+
+2026-11-12 KST, develop / 6722f3dfa 및 미커밋 변경 기준.
+
+사용자 승인 범위: 인벤토리 하단 키 텍스처의 버튼화와 패드 연결 안내. 변경 대상은 TerInventoryPlayerWidget.h, TerInventoryPlayerPresentation.cpp, /Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryWidget이다. 공용 키 힌트 클래스와 다른 메뉴는 변경하지 않았다.
+
+WBP에 InventoryConfirmButton/InventoryBackButton과 방향별 버튼 6개를 추가했다. BindWidgetOptional로 연결하고 BindKeyHintButtons/UnbindKeyHintButtons에서 델리게이트 수명을 관리한다. 클릭은 기존 MoveOverviewModuleSelection, MoveSocketSelection, MoveInventorySelection, HandleInventoryItemConfirm, RequestInventoryBack을 사용한다. 확인 버튼은 전신샷의 실제 링크 포커스를 찾아 HandleModuleLinkClicked를 호출하고 상세에서는 기존 아이템 확인 경로를 사용한다. 버튼 IsFocusable=false로 기존 선택을 유지한다. 방향 Switcher의 이미지·장치 전환은 유지하며 투명 버튼을 WBP Overlay/Box로 겹쳤다. 상세에서는 네 방향 안내의 좌우 버튼을 숨기고 세로 영역을 채운다. HitTestInvisible 부모를 SelfHitTestInvisible로 바꿔 클릭을 허용했다.
+
+추가 Tick, 동기 로딩, 런타임 위젯 생성은 없다. 기존 MVVM 연결은 변경하지 않았다. IMC의 DefaultKeyMappings에서 Q/Gamepad_LeftShoulder, E/Gamepad_RightShoulder를 확인했다. 백업: Saved/Backups/InventoryHintButtons-20261112. C++ 빌드·PIE는 미실행이다.
+
+
+## 공통 키 힌트의 디자이너 구조 이전
+
+2026-11-12 KST, develop / 6722f3dfa 및 미커밋 변경 기준.
+
+승인 범위는 WBP_KeyHint의 C++ 구조 생성 제거와 WBP 이전이다. 별도 사용자 확인에서 사망 화면 RespawnKeyHint 한 개의 WBP 교체도 승인받았다. 공유 메뉴 로직과 다른 사망 화면 요소는 수정하지 않았다.
+
+TerKeyHintWidget.cpp/h에서 RebuildWidget 오버라이드, ConstructWidget, bUsesNativeLayout, WidgetTree·HorizontalBox 관련 include를 제거했다. BindWidgetOptional KeyIcon/KeyLabel 이름·타입과 기존 공개 표시 속성을 유지했다. NativePreConstruct는 KeyLabel이 있는 공통 힌트에서 LabelTextStyle/Label/IconSize를 적용한다. KeyLabel이 없는 기존 WBP_InteractionKeyHint의 독자 레이아웃에는 크기 적용을 추가하지 않았다. ApplyIcon/ApplyActionIcon의 이미지 갱신마다 크기를 반복 설정하던 코드는 제거했다. 새 Tick·런타임 위젯 생성·동기 로딩은 추가하지 않았다.
+
+WBP_KeyHint에 KeyHintRow → KeyIcon/KeyLabel을 저장했다. 초기 루트 생성 중 발생한 WidgetVariableNameToGuidMap ensure는 최종 GUID 맵 등록 후 재컴파일로 해소했다. 최종 트리 3개 모두 GUID가 있고 두 WBP 재컴파일은 BS_UP_TO_DATE다. WBP_DeathScreen의 RespawnKeyHint를 WBP_KeyHint_C로 교체하면서 기존 슬롯 객체·설정과 위젯 GUID 맵, 모든 애니메이션 바인딩을 비교·보존했다. EventGraph는 기존 24 노드/22 연결이다. 백업은 Saved/Backups/KeyHintDesigner-20261112. C++ 빌드 및 PIE는 미실행이다.
+
+
+## 공용 KeyHint 버튼과 메뉴 연결
+
+2026-11-12 KST, develop / 6722f3dfa 및 미커밋 변경 기준.
+
+사용자 승인 범위는 퍼즈·옵션 등 KeyHint의 공용 위젯 통일과 KeyHint 내부 버튼 추가 및 사용처 연결이다. WBP_KeyHint를 이미 참조하는 퍼즈/옵션/시스템/저장 슬롯/확인창을 조사하고 설정 스냅샷 비교 후 재컴파일·저장했다. 이어 공용 KeyHintButton을 디자이너 루트로 추가했으며 구조 생성 코드는 추가하지 않았다.
+
+UTerKeyHintWidget에 BlueprintAssignable OnClicked, BlueprintCallable SetClickTarget(UButton*), BindWidgetOptional KeyHintButton과 약한 ClickTarget 참조를 추가했다. 내부 클릭은 대상 버튼의 활성/표시 상태를 검사한 뒤 기존 OnClicked를 실행하거나, 미지정 시 공용 OnClicked를 방송한다. Construct/Destruct에서 내부 델리게이트 등록·해제와 약한 참조 해제를 수행한다. 기본 Visibility 및 메뉴 인스턴스를 SelfHitTestInvisible로 바꿔 내부 버튼 클릭을 허용했다. 상호작용 HUD 전용 위젯과 사망 화면 동작은 이번 버튼 작업에서 수정하지 않았다.
+
+옵션·확인창·인벤토리의 기존 버튼은 입력 포커스·스타일·기존 BP 연결을 위해 유지하고 SetClickTarget으로 연결했다. 옵션의 하단 ConfirmHint는 화면 변경 ConfirmButton과 다른 안내이므로 별도 HandleKeyHintConfirm이 현재 선택 버튼/체크박스, 카테고리 진입, 화면 확인을 처리한다. RebindCancelHint는 Optional 바인딩과 CancelRebind 델리게이트를 추가했다. 퍼즈/시스템/저장 슬롯의 독립 힌트는 부모의 기존 선택·뒤로 동작에 등록/해제한다. 부모 확인 처리에서 활성 화면·자식 창·진행 중 상태를 검사한다.
+
+추가 Tick/동기 로딩/런타임 구조 생성은 없다. 백업과 메뉴 속성 스냅샷: Saved/Backups/MenuKeyHintUnify-20261112. WBP_KeyHint/Options/SystemMenu/InventoryWidget는 컴파일 BS_UP_TO_DATE, PauseMenu/SaveSlotPopup/ConfirmDialog는 BS_UP_TO_DATE_WITH_WARNINGS로 저장됐다. C++ 빌드와 PIE는 미실행이다.
+

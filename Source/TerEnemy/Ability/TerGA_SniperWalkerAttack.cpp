@@ -5,7 +5,7 @@
 #include "Character/TerSniperRifleWalkerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerEnemyCombatComponent.h"
-#include "Combat/TerSniperWalkerBullet.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Controller/TerWalkerAIController.h"
@@ -15,7 +15,6 @@
 
 namespace TerSniperAttackPrivate
 {
-	constexpr int32 WarningBlinkCount = 4; // 격발 전 레이저 켜짐·꺼짐 반복 횟수
 	float AngleBetweenDegrees(const FVector& A, const FVector& B)
 	{
 		const double Dot = FVector::DotProduct(A.GetSafeNormal(), B.GetSafeNormal());
@@ -82,7 +81,6 @@ void UTerGA_SniperWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandle
 	WarningProgress = Enemy->LaserWarningProgress;
 	HiddenStartTime = -1.0;
 	SprintStartTime = -1.0;
-	BlinkStartTime = -1.0;
 	LastTickTime = GetWorld()->GetTimeSeconds();
 	AimPoseReadyTime = LastTickTime + AimPoseBlendInTime;
 
@@ -96,6 +94,7 @@ void UTerGA_SniperWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Hand
 	bPausedByLightReaction = false;
 
 	ATerSniperRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	CancelFireWarning(Enemy);
 	if (IsValid(Enemy))
 	{
 		Enemy->CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleReactionFinished);
@@ -105,8 +104,6 @@ void UTerGA_SniperWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Hand
 			AnimInstance->Montage_Stop(0.1f, ActiveFireMontage);
 		}
 		Enemy->CombatComponent->NotifyAttackEnd();
-		// 레이저는 계속 보이고, 경고 진행도만 0 으로 낮춘다.
-		Enemy->SetLaserVisible(true);
 		Enemy->FadeOutLaserWarning();
 
 		// 피격·사망이 상태를 넘겨받는 경우 이벤트를 보내지 않는다.
@@ -179,16 +176,15 @@ void UTerGA_SniperWalkerAttack::TickAttack()
 		// 바로 멈추면 레이저가 플레이어의 이전 위치 허공에서 끝난다. 레이저가 장애물에 막힐 때까지 잠깐 더 따라간 뒤 멈춘다.
 		if (!bOccludedTrackingDone)
 		{
-			FVector PlayerAimLocation;
 			if (Enemy->bLaserBlockedByWorld || Now - HiddenStartTime >= Enemy->OccludedTrackDuration
-				|| IsTrackingSuspended(*Enemy, Now) || !Enemy->GetPlayerAimLocation(PlayerAimLocation))
+				|| IsTrackingSuspended(*Enemy, Now) || !Enemy->GetPlayerAimLocation(CurrentPlayerAimLocation))
 			{
 				bOccludedTrackingDone = true;
 				ResetAimAcquire();
 			}
 			else
 			{
-				UpdateAim(*Enemy, PlayerAimLocation, DeltaTime);
+				UpdateAim(*Enemy, DeltaTime);
 			}
 		}
 		if (bOccludedTrackingDone) Enemy->HoldAim(DeltaTime);
@@ -196,50 +192,76 @@ void UTerGA_SniperWalkerAttack::TickAttack()
 		return;
 	}
 	HiddenStartTime = -1.0;
+	
+	const bool bFireWarningActive = FireWarningEndTime >= 0.0;
+	const bool bTrackingSuspended = IsTrackingSuspended(*Enemy, Now);
 
-	// 플레이어 대쉬·Sprint·저스트 회피, 자신의 피격 중에는 추적을 멈추고, 끝나면 다시 재조준한다.
-	if (IsTrackingSuspended(*Enemy, Now))
+	if (bFireWarningActive && (Enemy->bPlayerDead || Enemy->CombatComponent->IsDead()))
 	{
-		ResetAimAcquire();
 		UpdateWarning(*Enemy, false, DeltaTime);
-		// 조준 방향은 멈추고 레이저 길이는 계속 잰다. 대시로 빠진 플레이어 자리 허공에서 레이저가 끝나지 않는다.
-		// Turn 으로 몸이 돌아도 총이 따라 돌지 않게 AO 를 맞추고, 레이저는 총열 선을 따른다.
-		Enemy->HoldAim(DeltaTime);
 		ScheduleTick();
 		return;
 	}
 
-	FVector PlayerAimLocation;
-	if (!Enemy->GetPlayerAimLocation(PlayerAimLocation))
+	if (bTrackingSuspended)
 	{
-		FinishLostTarget();
+		ResetAimAcquire();
+		Enemy->HoldAim(DeltaTime);
+
+		if (!bFireWarningActive)
+		{
+			UpdateWarning(*Enemy, false, DeltaTime);
+			ScheduleTick();
+			return;
+		}
+	}
+	else
+	{
+		if (!Enemy->GetPlayerAimLocation(CurrentPlayerAimLocation))
+		{
+			FinishLostTarget();
+			return;
+		}
+
+		const float YawToPlayer = (TargetPlayer->GetActorLocation() - Enemy->GetActorLocation()).Rotation().Yaw;
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Enemy->GetActorRotation().Yaw, YawToPlayer)) >= Enemy->TurnTriggerAngle
+			|| FMath::Abs(Enemy->ContinuousAimYaw) >= Enemy->TurnTriggerAngle)
+		{
+			Enemy->TryTurnTowardYaw(YawToPlayer);
+		}
+
+		UpdateAim(*Enemy, DeltaTime);
+	}
+
+	if (bFireWarningActive)
+	{
+		if (Now >= FireWarningEndTime)
+		{
+			FireWarningEndTime = -1.0;
+			const bool bWarningDodged = Enemy->EndFireWarning(TargetPlayer.Get());
+			FireOnce(bWarningDodged);
+		}
+
+		ScheduleTick();
 		return;
 	}
-
-	// 플레이어가 몸 정면에서 크게 벗어나면 Turn 애니로 몸을 돌린다. 회전 중에도 상체 조준은 계속 따라간다.
-	// 조준 각도도 함께 본다. 플레이어가 등 뒤를 지나 몸 정면 쪽으로 와도 AO 가 등 뒤에 걸려 있으면 그쪽으로 몸을 돌려야 한다.
-	const float YawToPlayer = (TargetPlayer->GetActorLocation() - Enemy->GetActorLocation()).Rotation().Yaw;
-	if (FMath::Abs(FMath::FindDeltaAngleDegrees(Enemy->GetActorRotation().Yaw, YawToPlayer)) >= Enemy->TurnTriggerAngle
-		|| FMath::Abs(Enemy->ContinuousAimYaw) >= Enemy->TurnTriggerAngle)
-	{
-		Enemy->TryTurnTowardYaw(YawToPlayer);
-	}
-
-	UpdateAim(*Enemy, PlayerAimLocation, DeltaTime);
 
 	// 조준이 플레이어 방향 오차 안이고, 실제로 그려진 레이저가 플레이어에 닿아 있으면 경고를 진행한다.
 	// 총열 각도를 0.5° 로 비교하면 이동 중 총열 포즈 지연·걷기 흔들림만으로도 매 프레임 벗어나 경고가 진행되지 않는다.
 	// 격발 간격 중에는 플레이어가 조준돼도 경고를 진행하지 않는다.
-	const bool bCharging = bAimLocked && Enemy->bLaserHitTarget && Enemy->IsFireReady() && !Enemy->bPlayerDead;
+	const bool bCharging = bAimLocked && Enemy->bLaserHitTarget && Enemy->IsFireReady()
+	&& !Enemy->bPlayerDead && !Enemy->CombatComponent->IsDead();
+
 	if (UpdateWarning(*Enemy, bCharging, DeltaTime))
 	{
-		FireOnce(*Enemy, PlayerAimLocation);
+		FireWarningEndTime = Now + 0.4;
+		Enemy->BeginFireWarning(TargetPlayer.Get());
 	}
 
 	ScheduleTick();
 }
 
-void UTerGA_SniperWalkerAttack::UpdateAim(ATerSniperRifleWalkerCharacter& Enemy, const FVector& PlayerAimLocation, float DeltaTime)
+void UTerGA_SniperWalkerAttack::UpdateAim(ATerSniperRifleWalkerCharacter& Enemy, float DeltaTime)
 {
 	FVector MuzzleStart;
 	FVector MuzzleForward;
@@ -260,11 +282,11 @@ void UTerGA_SniperWalkerAttack::UpdateAim(ATerSniperRifleWalkerCharacter& Enemy,
 	}
 
 	// 조준은 애니메이션으로 움직이는 총구가 아니라 AO 포즈와 같은 고정 기준점에서 계산한다.
-	const float ReferenceYaw = (PlayerAimLocation - Enemy.GetActorLocation()).Rotation().Yaw;
+	const float ReferenceYaw = (CurrentPlayerAimLocation - Enemy.GetActorLocation()).Rotation().Yaw;
 	const FVector AimOrigin = Enemy.GetAimReferenceLocation(ReferenceYaw);
 
 	// 근접 시 조준점을 기준점→플레이어 방향 그대로 MinAimDistance 까지 연장해 총구 앞에 둔다.
-	const FVector ToPlayer = PlayerAimLocation - AimOrigin;
+	const FVector ToPlayer = CurrentPlayerAimLocation - AimOrigin;
 	FRotator AimDirectionRotation = ToPlayer.IsNearlyZero() ? Enemy.GetActorRotation() : ToPlayer.Rotation();
 	AimDirectionRotation.Pitch = FMath::Clamp(AimDirectionRotation.Pitch, -Enemy.MaxAimPitch, Enemy.MaxAimPitch);
 	const FVector AimPoint = AimOrigin + AimDirectionRotation.Vector() * FMath::Max(ToPlayer.Size(), Enemy.MinAimDistance);
@@ -310,69 +332,88 @@ bool UTerGA_SniperWalkerAttack::IsTrackingSuspended(const ATerSniperRifleWalkerC
 	return SprintStartTime >= 0.0 && Now - SprintStartTime < Enemy.SprintSuspendDuration;
 }
 
-// 닿아 있으면 WarningDuration 동안 0→1 로 올린 뒤 레이저를 WarningBlinkInterval 간격으로 켜고 끄기를 3회 반복하고,
-// 4번째로 켜질 순간 격발한다. 벗어나면 깜빡임을 멈추고 진행도를 0 으로 빠르게 낮춘다.
+// WarningProgress 업데이트
 bool UTerGA_SniperWalkerAttack::UpdateWarning(ATerSniperRifleWalkerCharacter& Enemy, bool bCharging, float DeltaTime)
 {
 	if (!bCharging)
 	{
-		BlinkStartTime = -1.0;
-		Enemy.SetLaserVisible(true);
+		CancelFireWarning(&Enemy);
 		WarningProgress = FMath::FInterpTo(WarningProgress, 0.f, DeltaTime, Enemy.WarningDecaySpeed);
 		if (WarningProgress <= KINDA_SMALL_NUMBER) WarningProgress = 0.f;
 		Enemy.SetLaserWarningProgress(WarningProgress);
 		return false;
 	}
-
+	
 	WarningProgress = FMath::Min(1.f, WarningProgress + DeltaTime / FMath::Max(Enemy.WarningDuration, SMALL_NUMBER));
 	Enemy.SetLaserWarningProgress(WarningProgress);
-	if (WarningProgress < 1.f) return false;
+	return WarningProgress >= 1.f;
+}
 
-	// 켜짐(진행도 1 도달)·꺼짐을 한 구간씩 번갈아 3회 반복한 뒤 다음 켜짐 순간이 격발 시점이다.
-	const double Now = GetWorld()->GetTimeSeconds();
-	if (BlinkStartTime < 0.0) BlinkStartTime = Now;
-	const int32 Phase = FMath::FloorToInt32((Now - BlinkStartTime) / FMath::Max(Enemy.WarningBlinkInterval, SMALL_NUMBER));
-	if (Phase >= 2 * TerSniperAttackPrivate::WarningBlinkCount)
+void UTerGA_SniperWalkerAttack::CancelFireWarning(ATerSniperRifleWalkerCharacter* Enemy)
+{
+	if (FireWarningEndTime < 0.0) return;
+
+	FireWarningEndTime = -1.0;
+	if (IsValid(Enemy))
 	{
-		BlinkStartTime = -1.0;
-		Enemy.SetLaserVisible(true);
-		return true;
+		Enemy->EndFireWarning();
 	}
-	Enemy.SetLaserVisible(Phase % 2 == 0);
-	return false;
 }
 
 // 1회 격발. 총알은 발사 순간의 조준 부위 위치로 날아간다.
-void UTerGA_SniperWalkerAttack::FireOnce(ATerSniperRifleWalkerCharacter& Enemy, const FVector& PlayerAimLocation)
+void UTerGA_SniperWalkerAttack::FireOnce(bool bWarningDodged)
 {
+	ATerSniperRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy) || !TargetPlayer.IsValid() || Enemy->TargetPlayer != TargetPlayer.Get())
+	{
+		FinishLostTarget();
+		return;
+	}
+	
 	FVector MuzzleStart;
 	FVector MuzzleForward;
-	if (!Enemy.GetMuzzleRay(MuzzleStart, MuzzleForward)) return;
+	if (!Enemy->GetMuzzleRay(MuzzleStart, MuzzleForward)) return;
 
-	const FVector ShotDirection = (PlayerAimLocation - MuzzleStart).GetSafeNormal();
-	Enemy.MarkFired();
+	const FVector ShotDirection = (CurrentPlayerAimLocation - MuzzleStart).GetSafeNormal(UE_SMALL_NUMBER, MuzzleForward);
+	const FVector TraceEnd = MuzzleStart + ShotDirection * Enemy->FireRange;
+	ATerCharacter* Player = TargetPlayer.Get();
 
-	const TSubclassOf<ATerSniperWalkerBullet> BulletClass = Enemy.BulletClass ? Enemy.BulletClass : TSubclassOf<ATerSniperWalkerBullet>(ATerSniperWalkerBullet::StaticClass());
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.Owner = &Enemy;
-	SpawnParams.Instigator = &Enemy;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (ATerSniperWalkerBullet* Bullet = GetWorld()->SpawnActor<ATerSniperWalkerBullet>(BulletClass, MuzzleStart, ShotDirection.Rotation(), SpawnParams))
+	Enemy->MarkFired();
+	WarningProgress = 0.f;
+
+	FHitResult Hit;
+	const bool bHit = Enemy->TraceCombatLine(MuzzleStart, TraceEnd, Hit, bWarningDodged ? Player : nullptr);
+	if (bHit)
 	{
-		Bullet->InitializeBullet(&Enemy, ShotDirection, Damage, PoiseDamage);
+		if (ATerCharacter* HitPlayer = Cast<ATerCharacter>(Hit.GetActor()))
+		{
+			static const FName RifleShotHitId(TEXT("RifleShot"));
+			FTerCombatHitDispatchParams Params;
+			Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
+			Params.SourceObject = this;
+			Params.Target = HitPlayer;
+			Params.HitResult = Hit;
+			Params.HitId = RifleShotHitId;
+			Params.AttackDirection = ShotDirection;
+			Params.FixedDamage = Damage;
+			Params.PoiseDamage = PoiseDamage;
+			Params.bCanBeGuarded = true;
+			Params.ReactionStage = TerCombatGameplayTags::Reaction_Light;
+			FTerCombatHitDispatcher::Dispatch(Params);
+		}
 	}
 
 	UAnimInstance* AnimInstance = EnemyAnimInstance.Get();
-	UAnimMontage* Montage = Enemy.GetFireMontage();
+	UAnimMontage* Montage = Enemy->GetFireMontage();
 	if (IsValid(AnimInstance) && IsValid(Montage) && AnimInstance->Montage_Play(Montage) > 0.f)
 	{
 		ActiveFireMontage = Montage;
 	}
 
-	Enemy.PlayMuzzleFlash(ShotDirection);
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(&Enemy))
+	Enemy->PlayShotVFX(MuzzleStart, TraceEnd, ShotDirection, bHit ? Hit : FHitResult{});
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(Enemy))
 	{
-		Sound->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_SniperWalker_Fire, MuzzleStart, &Enemy);
+		Sound->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_SniperWalker_Fire, MuzzleStart, Enemy);
 	}
 }
 
@@ -398,6 +439,8 @@ void UTerGA_SniperWalkerAttack::PauseForLightReaction()
 	ResetAimAcquire();
 
 	ATerSniperRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	CancelFireWarning(Enemy);
+	
 	UAnimInstance* AnimInstance = EnemyAnimInstance.Get();
 	if (IsValid(AnimInstance) && IsValid(ActiveFireMontage))
 	{

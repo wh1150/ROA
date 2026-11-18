@@ -68,7 +68,7 @@ FTerEquipmentSetSummary UTerEquipmentSetDefinition::MakeSummary(const int32 Coun
 		}
 		for (const auto& Row : Rows)
 		{
-			Stage.EffectDescriptions.Add(Row.bUseDescription ? Row.Description
+			Stage.EffectDescriptions.Add(Row.bUseDescription && !Row.bIsAttributeEffect ? Row.Description
 				: FText::Format(NSLOCTEXT("TerEquipmentSet", "Effect", "{0}: {1}"), Row.Label, Row.Value));
 		}
 	}

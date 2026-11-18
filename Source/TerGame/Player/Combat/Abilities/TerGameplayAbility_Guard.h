@@ -59,8 +59,9 @@ private:
 	void SetGuarding(bool bEnable);
 	void OpenPerfectGuardWindow();
 	void ClosePerfectGuardWindow();
-	void PreparePerfectGuardMontage();
 	void PrepareGuardHitMontage();
+	void PlayLightGuardHitMontage();
+	void StopLightGuardHitMontage();
 	void ApplyGuardImpact(bool bPerfectGuard, const FVector& AttackDirection);
 	/** Fixed-distance pushback for a normal guard against a Heavy attack; the montage moves to its end section afterwards. */
 	void ApplyHeavyGuardImpact(const FVector& AttackDirection);
@@ -97,11 +98,10 @@ private:
 	FTimerHandle HeavyGuardEndTimer;
 	FTerScreenEffectHandle ActiveHeavyGuardScreenEffect;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> HeavyGuardDustComponents;
-	FTimerHandle HeavyGuardDustLoopTimer;
 
-	TWeakObjectPtr<UAnimMontage> PreparedPerfectGuardMontage;
-	// Keep the last played montage across guard activations and weapon changes.
-	TWeakObjectPtr<UAnimMontage> LastPerfectGuardMontage;
+	TWeakObjectPtr<UAnimMontage> LastLightGuardHitMontage;
+	TWeakObjectPtr<UAnimMontage> ActiveLightGuardHitMontage;
+	int32 LightGuardHitMontageInstanceId = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UTerGuardMotionData> ActiveGuardMotion;
