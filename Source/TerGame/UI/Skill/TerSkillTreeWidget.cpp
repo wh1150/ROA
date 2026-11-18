@@ -16,6 +16,7 @@
 #include "Rendering/DrawElements.h"
 #include "Skill/TerSkillComponent.h"
 #include "Skill/TerSkillDefinition.h"
+#include "Skill/TerSkillSet.h"
 #include "TerLogChannels.h"
 #if WITH_EDITOR
 #include "AssetRegistry/IAssetRegistry.h"
@@ -129,6 +130,44 @@ void UTerSkillTreeWidget::PlayNodeArrival(UTerSkillNodeWidget* Node, const ETerS
         LastFrame = GFrameCounter;
         TerSkillUI::PlaySound(this, NewState == ETerSkillNodeState::Learned ? NodeLearnSound : NodeUnlockSound);
     }
+}
+
+void UTerSkillTreeWidget::SyncDefaultSkillSet()
+{
+#if WITH_EDITOR
+    if (!IsDesignTime() || !DefaultSkillSet)
+    {
+        return;
+    }
+    FGameplayTagContainer Defaults;
+    for (const FTerSkillTreeLayoutEntry& Entry : Entries)
+    {
+        // --- Learned By Default를 켠 노드만 모은다. 태그가 없거나 스킬 세트에 정의가 없으면 지급할 수 없으므로 뺀다.
+        const FGameplayTag& Tag = Entry.Widget->SkillTag;
+        if (!Entry.Widget->bLearnedByDefault)
+        {
+            continue;
+        }
+        if (Tag.IsValid() && DefaultSkillSet->FindDefinition(Tag))
+        {
+            Defaults.AddTag(Tag);
+        }
+        else
+        {
+            UE_LOG(LogTer, Warning, TEXT("SkillTree %s: default-learned node %s has no skill definition for tag %s."),
+                *GetName(), *Entry.Widget->GetName(), *Tag.ToString());
+        }
+    }
+    if (Defaults.HasAllExact(DefaultSkillSet->DefaultSkills) && DefaultSkillSet->DefaultSkills.HasAllExact(Defaults))
+    {
+        return;
+    }
+    UE_LOG(LogTer, Log, TEXT("SkillTree %s: Default Skills of %s updated: %s -> %s"), *GetName(), *DefaultSkillSet->GetName(),
+        *DefaultSkillSet->DefaultSkills.ToStringSimple(), *Defaults.ToStringSimple());
+    DefaultSkillSet->Modify();
+    DefaultSkillSet->DefaultSkills = Defaults;
+    DefaultSkillSet->MarkPackageDirty();
+#endif
 }
 
 void UTerSkillTreeWidget::ClearSlateCaches()
@@ -399,6 +438,8 @@ void UTerSkillTreeWidget::RebuildTree()
     }
     ApplyNavigationRules();
     RefreshSkillStates();
+
+    SyncDefaultSkillSet();
 
     // --- 게임 중에는 항상 선택 노드가 있다. 기존 선택이 사라졌으면 첫 '배울 수 있음' 노드, 그다음 첫 노드를 고른다.
     if (!IsDesignTime())
@@ -674,9 +715,8 @@ void UTerSkillTreeWidget::RefreshSkillStates(const bool bAnimate)
     {
         FTerSkillTreeLayoutEntry& Entry = Entries[Index];
         const FGameplayTag& Tag = Entry.Widget->SkillTag;
-        // --- 게임 중에는 실제 습득 상태만 본다. 디자이너에는 스킬 컴포넌트가 없으므로 정의의 기본 습득 값으로 미리 보여 준다.
-        const UTerSkillDefinition* Definition = Entry.Widget->GetSkillDefinition();
-        const bool bPreviewDefault = IsDesignTime() && Definition && Definition->bLearnedByDefault;
+        // --- 게임 중에는 실제 습득 상태만 본다. 디자이너에는 스킬 컴포넌트가 없으므로 Learned By Default 노드를 배운 것으로 미리 보여 준다.
+        const bool bPreviewDefault = IsDesignTime() && Entry.Widget->bLearnedByDefault;
         const bool bLearned = bPreviewDefault || LearnedSkillTags.HasTagExact(Tag) || OwnerTags.HasTagExact(Tag);
         const bool bParentLearned = !Entries.IsValidIndex(Entry.ParentIndex) ||
             NewStates[Entry.ParentIndex] == ETerSkillNodeState::Learned;
