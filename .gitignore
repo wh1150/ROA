@@ -251,3 +251,4 @@ Source/**/*FTTemp*.h
 
 # Machine-local Fab plugin copy used for project-scoped incremental builds
 /Plugins/NarshaMCP/
+/Plugins/Tripo3DUEBridge-UE5.8-Win64/
