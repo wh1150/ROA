@@ -52,6 +52,11 @@ namespace TerRestCatalogDetailsPrivate
 	{
 		TArray<FAssetData> Assets;
 		const FString MapPackage = MapPath.GetLongPackageName();
+		const UPackage* LoadedMapPackage = FindPackage(nullptr, *MapPackage);
+		if (LoadedMapPackage && LoadedMapPackage->IsDirty())
+		{
+			Report(Log, FString::Printf(TEXT("%s: source map has unsaved changes; save and regenerate. Using saved disk descriptors for this scan."), *MapPackage));
+		}
 		const TArray<FString> ExternalPaths = ULevel::GetExternalActorsPaths(MapPackage);
 		Registry.ScanPathsSynchronous(ExternalPaths, true);
 		for (const FString& Path : ExternalPaths)
@@ -279,8 +284,7 @@ namespace TerRestCatalogDetailsPrivate
 			SeenIds.Add(Entry.RestId);
 		}
 
-		const FScopedTransaction Transaction(NSLOCTEXT("TerRestCatalog", "RegenerateTransaction", "Regenerate rest catalog"));
-		Catalog.Modify();
+		TArray<FTerRestCatalogEntry> RegeneratedEntries = Catalog.Entries;
 		int32 Added = 0;
 		int32 Updated = 0;
 		int32 Missing = 0;
@@ -291,7 +295,7 @@ namespace TerRestCatalogDetailsPrivate
 			{
 				continue;
 			}
-			FTerRestCatalogEntry* Existing = Catalog.Entries.FindByPredicate([&Entry](const FTerRestCatalogEntry& Item)
+			FTerRestCatalogEntry* Existing = RegeneratedEntries.FindByPredicate([&Entry](const FTerRestCatalogEntry& Item)
 			{
 				return Item.RestId == Entry.RestId;
 			});
@@ -302,20 +306,24 @@ namespace TerRestCatalogDetailsPrivate
 			}
 			if (Existing)
 			{
-				Existing->Map = Entry.Map;
-				Existing->LevelPackage = Entry.LevelPackage;
-				Existing->Location = Entry.Location;
-				Existing->bMissingFromSource = false;
-				++Updated;
+				if (Existing->Map != Entry.Map || Existing->LevelPackage != Entry.LevelPackage
+					|| Existing->Location != Entry.Location || Existing->bMissingFromSource)
+				{
+					Existing->Map = Entry.Map;
+					Existing->LevelPackage = Entry.LevelPackage;
+					Existing->Location = Entry.Location;
+					Existing->bMissingFromSource = false;
+					++Updated;
+				}
 			}
 			else
 			{
-				Catalog.Entries.Add(Entry);
+				RegeneratedEntries.Add(Entry);
 				++Added;
 			}
 			AppliedIds.Add(Entry.RestId);
 		}
-		for (FTerRestCatalogEntry& Entry : Catalog.Entries)
+		for (FTerRestCatalogEntry& Entry : RegeneratedEntries)
 		{
 			if (!AppliedIds.Contains(Entry.RestId) && !DuplicateIds.Contains(Entry.RestId)
 				&& !IncompleteMaps.Contains(Entry.Map.ToSoftObjectPath()) && !Entry.bMissingFromSource)
@@ -324,9 +332,17 @@ namespace TerRestCatalogDetailsPrivate
 				++Missing;
 			}
 		}
-		Catalog.MarkPackageDirty();
-		Log.Info(FText::FromString(FString::Printf(TEXT("Added %d, updated %d, newly missing %d, cleaned 0; incomplete maps %d. Asset is dirty; save manually."),
-			Added, Updated, Missing, IncompleteMaps.Num())));
+		const bool bChanged = Added > 0 || Updated > 0 || Missing > 0;
+		if (bChanged)
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("TerRestCatalog", "RegenerateTransaction", "Regenerate rest catalog"));
+			Catalog.Modify();
+			Catalog.Entries = MoveTemp(RegeneratedEntries);
+			Catalog.MarkPackageDirty();
+		}
+		Log.Info(FText::FromString(FString::Printf(TEXT("Added %d, updated %d, newly missing %d, cleaned 0; incomplete maps %d. %s"),
+			Added, Updated, Missing, IncompleteMaps.Num(),
+			bChanged ? TEXT("Asset is dirty; save manually.") : TEXT("No generated values changed; asset was not modified."))));
 		Log.Open(EMessageSeverity::Info, true);
 	}
 
