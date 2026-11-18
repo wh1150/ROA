@@ -6,6 +6,31 @@
 #include "GameFramework/Actor.h"
 #include "Misc/DataValidation.h"
 #include "UObject/ObjectSaveContext.h"
+#include "Interaction/TerInteractableActor.h"
+#include "Interaction/Action/TerInteractionAction_Rest.h"
+#include "PropertyPairsMap.h"
+
+void UTerWorldProgressComponent::GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const
+{
+	Super::GetActorDescProperties(PropertyPairsMap);
+	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(GetOwner());
+	if (!Actor)
+	{
+		return;
+	}
+
+	bool bIsRest = false;
+	for (const UTerInteractionAction* Action : Actor->GetConfiguredInteractionActions())
+	{
+		if (IsValid(Action) && Action->IsA<UTerInteractionAction_Rest>())
+		{
+			bIsRest = true;
+			break;
+		}
+	}
+	// An explicit negative distinguishes a saved non-rest participant from old metadata.
+	PropertyPairsMap.AddProperty(TEXT("Ter.RestCatalog.Kind"), bIsRest ? FName(TEXT("Rest")) : FName(TEXT("Other")));
+}
 
 void UTerWorldProgressComponent::SyncEditorIdentity()
 {

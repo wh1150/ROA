@@ -49,6 +49,7 @@ public:
 	FTerWorldProgressResolved OnProgressResolved;
 
 #if WITH_EDITOR
+	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	virtual void PostEditImport() override;
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
