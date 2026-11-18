@@ -153,18 +153,24 @@ void ATerDroneCarrierSphere::GetInteractionOptions_Implementation(const ATerChar
 	Option.Montage = PowerUpInteractionMontage;
 }
 
-bool ATerDroneCarrierSphere::RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const
+bool ATerDroneCarrierSphere::TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
+	const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const
 {
-	return PowerUpInteractionMontage && Option.Target == this;
-}
-
-bool ATerDroneCarrierSphere::TryGetInteractionApproachTransform_Implementation(const ATerCharacter* Interactor,
-	const FTerInteractionOption& Option, FTransform& OutTransform) const
-{
-	if (!CanInteract_Implementation(Interactor) || Option.Target != this || !Hurtbox) return false;
+	OutPlan = FTerInteractionApproachPlan();
+	if (!PowerUpInteractionMontage)
+	{
+		return true;
+	}
+	if (!CanInteract_Implementation(Interactor) || Option.Target != this || !Hurtbox)
+	{
+		return false;
+	}
 	const FVector Center = Hurtbox->GetComponentLocation();
 	FVector Away = (Interactor->GetActorLocation() - Center).GetSafeNormal2D();
-	if (Away.IsNearlyZero()) Away = -Interactor->GetActorForwardVector().GetSafeNormal2D();
+	if (Away.IsNearlyZero())
+	{
+		Away = -Interactor->GetActorForwardVector().GetSafeNormal2D();
+	}
 	// 손바닥이 표면에 닿는 거리. 구체 어느 쪽에서 상호작용해도 가까운 표면을 향한다.
 	FVector Goal = Center + Away * (Hurtbox->GetScaledBoxExtent().GetMax() + 45.0f);
 	Goal.Z = Interactor->GetActorLocation().Z;
@@ -172,7 +178,10 @@ bool ATerDroneCarrierSphere::TryGetInteractionApproachTransform_Implementation(c
 	Params.AddIgnoredActor(Interactor);
 	FHitResult Floor;
 	if (!GetWorld()->LineTraceSingleByChannel(Floor, Goal + FVector(0.0, 0.0, 100.0),
-		Goal - FVector(0.0, 0.0, 500.0), ECC_Visibility, Params)) return false;
+		Goal - FVector(0.0, 0.0, 500.0), ECC_Visibility, Params))
+	{
+		return false;
+	}
 	// 본체와 연기 셸의 실제 충돌보다 안쪽을 목표로 잡으면 접근이 막혀 몽타주를 시작하지 못한다.
 	const UCapsuleComponent* Capsule = Interactor->GetCapsuleComponent();
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
@@ -185,11 +194,15 @@ bool ATerDroneCarrierSphere::TryGetInteractionApproachTransform_Implementation(c
 		Capsule->GetCollisionObjectType(), Shape, ClearanceParams,
 		FCollisionResponseParams(Capsule->GetCollisionResponseToChannels())))
 	{
-		if (Clearance.GetActor() != this) return false;
+		if (Clearance.GetActor() != this)
+		{
+			return false;
+		}
 		Floor.ImpactPoint.X = Clearance.Location.X + Away.X * 2.0;
 		Floor.ImpactPoint.Y = Clearance.Location.Y + Away.Y * 2.0;
 	}
-	OutTransform = FTransform((-Away).Rotation(), Floor.ImpactPoint);
+	OutPlan.Mode = ETerInteractionApproachMode::Points;
+	OutPlan.ApproachFloor = FTransform((-Away).Rotation(), Floor.ImpactPoint);
 	return true;
 }
 

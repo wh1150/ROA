@@ -35,8 +35,6 @@ public:
 	bool ResolvePlacement(const ATerCharacter* Interactor, AActor* Target, bool bDefaultSide, FTerRestPlacement& OutPlacement) const;
 	bool CanStartSeatTransition(const ATerCharacter* Interactor, AActor* Target, const FTerRestPlacement& Placement) const;
 	static void GetRestCollisionActors(AActor* Target, TArray<AActor*>& OutActors);
-	static bool IsStandingPlacementClear(const ATerCharacter* Interactor, const FTransform& Transform,
-		FString* OutFailureReason = nullptr, AActor* IgnoredRestPoint = nullptr);
 	static bool IsTransitionPathClear(const ATerCharacter* Interactor, AActor* Target,
 		const FTransform& Start, const FTransform& End, FString* OutFailureReason = nullptr);
 	float GetApproachAcceptanceRadius() const

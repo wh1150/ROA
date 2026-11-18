@@ -20,6 +20,7 @@
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Interaction/TerInteractable.h"
+#include "Interaction/TerInteractionPlacement.h"
 #include "MotionWarpingComponent.h"
 #include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
 #include "Player/Component/TerLockOnComponent.h"
@@ -179,7 +180,7 @@ bool UTerGameplayAbility_Rest::TryExitSeat(bool bForcedCancellation)
 	{
 		return true;
 	}
-	if (bForcedCancellation && UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Character->GetActorTransform()))
+	if (bForcedCancellation && TerInteractionPlacement::IsStandingPlacementClear(Character, Character->GetActorTransform()))
 	{
 		return true;
 	}
@@ -192,9 +193,11 @@ bool UTerGameplayAbility_Rest::TryExitSeat(bool bForcedCancellation)
 	// Normal stand follows the authored exit; cancellation needs a position that permits immediate collision restoration.
 	const int32 CandidateCount = bForcedCancellation ? UE_ARRAY_COUNT(Candidates) : 1;
 	AActor* IgnoredFurniture = bForcedCancellation ? nullptr : RestPoint.Get();
+	TArray<AActor*> IgnoredActors;
+	UTerInteractionAction_Rest::GetRestCollisionActors(IgnoredFurniture, IgnoredActors);
 	for (int32 Index = 0; Index < CandidateCount; ++Index)
 	{
-		if (UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Candidates[Index], nullptr, IgnoredFurniture)
+		if (TerInteractionPlacement::IsStandingPlacementClear(Character, Candidates[Index], nullptr, IgnoredActors)
 			&& UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
 				Character->GetActorTransform(), Candidates[Index]))
 		{
@@ -404,8 +407,11 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	Option.Action = RestAction;
 	FTransform FloorGoal = RestPlacement.Approach;
 	FloorGoal.AddToTranslation(FVector(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
-	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::CreateWithGoal(this, Option,
-		FloorGoal, RestAction->GetApproachAcceptanceRadius(), 10.0f);
+	FTerInteractionApproachPlan Plan;
+	Plan.Mode = ETerInteractionApproachMode::Points;
+	Plan.ApproachFloor = FloorGoal;
+	Plan.AcceptanceRadius = RestAction->GetApproachAcceptanceRadius();
+	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::CreateWithPlan(this, Option, Plan);
 	Task->Finished.AddDynamic(this, &ThisClass::HandleApproachFinished);
 	Task->ReadyForActivation();
 }
@@ -425,15 +431,17 @@ void UTerGameplayAbility_Rest::HandleApproachFinished(bool bSucceeded)
 		Abort();
 		return;
 	}
-	if (bSeatedStart && (!UTerInteractionAction_Rest::IsStandingPlacementClear(Character, RestPlacement.Approach,
-		nullptr, RestPoint.Get())
+	TArray<AActor*> IgnoredFurniture;
+	UTerInteractionAction_Rest::GetRestCollisionActors(RestPoint.Get(), IgnoredFurniture);
+	if (bSeatedStart && (!TerInteractionPlacement::IsStandingPlacementClear(Character, RestPlacement.Approach,
+		nullptr, IgnoredFurniture)
 		|| !UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
 			RestPlacement.Approach, RestPlacement.Seat)))
 	{
 		Abort();
 		return;
 	}
-	if (UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Character->GetActorTransform()))
+	if (TerInteractionPlacement::IsStandingPlacementClear(Character, Character->GetActorTransform()))
 	{
 		LastSafeTransform = Character->GetActorTransform();
 	}
@@ -812,7 +820,9 @@ void UTerGameplayAbility_Rest::BeginRise()
 		return;
 	}
 	ATerCharacter* Character = RestCharacter.Get();
-	if (!UTerInteractionAction_Rest::IsStandingPlacementClear(Character, RestPlacement.Approach, nullptr, RestPoint.Get())
+	TArray<AActor*> IgnoredFurniture;
+	UTerInteractionAction_Rest::GetRestCollisionActors(RestPoint.Get(), IgnoredFurniture);
+	if (!TerInteractionPlacement::IsStandingPlacementClear(Character, RestPlacement.Approach, nullptr, IgnoredFurniture)
 		|| !UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
 			Character->GetActorTransform(), RestPlacement.Approach))
 	{
