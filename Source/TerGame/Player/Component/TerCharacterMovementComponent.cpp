@@ -13,6 +13,7 @@
 #include "CollisionShape.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
@@ -475,6 +476,9 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	{
 		return false;
 	}
+	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
+	auto* Time = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>();
+	if (RechargeTime > 0.0f && !Time) return false;
 	StopJumpAttackLandingSlide();
 	DashDirection = Direction.GetSafeNormal2D();
 	const FRotator FacingRotation(0.0, CharacterOwner->GetActorRotation().Yaw, 0.0);
@@ -494,14 +498,19 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	DashElapsedTime = 0.0f;
 	ConsumeDashAttack();
 	bIsDashing = true;
-	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
 	if (RechargeTime > 0.0f)
 	{
 		if (UsedDashCharges == 0)
 		{
 			DashRechargeTimeRemaining = RechargeTime;
+			NextDashRechargeTime = Time->GetTimeSeconds(ETerTimeBasis::Player) + RechargeTime;
 		}
 		++UsedDashCharges;
+		if (!DashRechargeTickerHandle.IsValid())
+		{
+			DashRechargeTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateUObject(this, &ThisClass::UpdateDashCharges));
+		}
 	}
 	SetSprintRequested(false);
 	CharacterOwner->ConsumeMovementInputVector();
@@ -591,35 +600,38 @@ void UTerCharacterMovementComponent::BroadcastDashCharges(bool bForce) const
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Dash_Changed, Message);
 }
 
-void UTerCharacterMovementComponent::UpdateDashCharges(float DeltaTime)
+bool UTerCharacterMovementComponent::UpdateDashCharges(float)
 {
-	if (UsedDashCharges == 0)
-	{
-		return;
-	}
 	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
+	const int32 PreviousUsedCharges = UsedDashCharges;
 	if (RechargeTime <= 0.0f)
 	{
 		UsedDashCharges = 0;
-		DashRechargeTimeRemaining = 0.0f;
-		BroadcastDashCharges();
-		return;
 	}
-	const int32 PreviousUsedCharges = UsedDashCharges;
-	DashRechargeTimeRemaining -= DeltaTime;
-	while (UsedDashCharges > 0 && DashRechargeTimeRemaining <= 0.0f)
+	else if (UsedDashCharges > 0)
 	{
-		--UsedDashCharges;
-		DashRechargeTimeRemaining += RechargeTime;
+		auto* Time = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>();
+		if (!Time) return true;
+		const double Now = Time->GetTimeSeconds(ETerTimeBasis::Player);
+		while (UsedDashCharges > 0 && Now >= NextDashRechargeTime)
+		{
+			--UsedDashCharges;
+			NextDashRechargeTime += RechargeTime;
+		}
+		DashRechargeTimeRemaining = static_cast<float>(FMath::Max(0.0, NextDashRechargeTime - Now));
 	}
-	if (UsedDashCharges == 0)
+	const bool bKeepTicking = UsedDashCharges > 0;
+	if (!bKeepTicking)
 	{
 		DashRechargeTimeRemaining = 0.0f;
+		NextDashRechargeTime = -1.0;
+		DashRechargeTickerHandle.Reset();
 	}
 	if (PreviousUsedCharges != UsedDashCharges)
 	{
 		BroadcastDashCharges();
 	}
+	return bKeepTicking;
 }
 
 float UTerCharacterMovementComponent::GetDashProgress() const
@@ -875,6 +887,8 @@ void UTerCharacterMovementComponent::ClearDeferredActorCollisionRestores()
 
 void UTerCharacterMovementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(DashRechargeTickerHandle);
+	DashRechargeTickerHandle.Reset();
 	ClearDeferredActorCollisionRestores();
 	SetSprintStateActive(false);
 	HUDMotionRequest.Unregister();
@@ -1038,7 +1052,6 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	{
 		DashElapsedTime += DeltaTime;
 	}
-	UpdateDashCharges(DeltaTime);
 	UpdateSmoothedMovementReferenceYaw(DeltaTime);
 	// Keep input-dependent policy updates before Super consumes the pending input vector.
 	if (LocomotionInputComponent.IsValid() && HasValidData() && !ShouldSkipUpdate(DeltaTime))

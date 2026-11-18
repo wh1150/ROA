@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/Mode/TerCameraMode.h"
@@ -174,6 +175,10 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 		}
 	}
 	Super::SetPawn(InPawn);
+	if (UWorld* World = GetWorld())
+	{
+		if (auto* Time = World->GetSubsystem<UTerTimeControlSubsystem>()) Time->SetTimePlayer(InPawn);
+	}
 	InitializePawnLookInput();
 	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	HeldInputKeys.Reset();
