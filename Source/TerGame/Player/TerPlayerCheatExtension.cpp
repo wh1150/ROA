@@ -50,10 +50,23 @@ void UTerPlayerCheatExtension::TerSkillLearn(const int32 SkillIndex)
 void UTerPlayerCheatExtension::TerSkillLearnAll()
 {
 #if !UE_BUILD_SHIPPING
-	for (int32 SkillIndex = 1; SkillIndex <= 3; ++SkillIndex)
+	APlayerController* Controller = GetPlayerController();
+	if (!Controller) return;
+	const auto* PlayerState = Controller->GetPlayerState<ATerPlayerState>();
+	auto* Skills = PlayerState ? PlayerState->GetSkillComponent() : nullptr;
+	if (!Skills)
 	{
-		TerSkillLearn(SkillIndex);
+		Controller->ClientMessage(TEXT("TerSkillLearnAll: skill component unavailable."));
+		return;
 	}
+	int32 LearnedCount = 0;
+	bool bSaveRequested = false;
+	FString Error;
+	const bool bAllLearned = Skills->LearnAllSkills(LearnedCount, bSaveRequested, Error);
+	Controller->ClientMessage(FString::Printf(
+		TEXT("TerSkillLearnAll: %s; %d newly learned, %d total. N.U.X unchanged. Auto save request: %s. %s"),
+		bAllLearned ? TEXT("all skills learned") : TEXT("incomplete"), LearnedCount, Skills->GetLearnedSkills().Num(),
+		bSaveRequested ? TEXT("accepted") : TEXT("not requested or not accepted"), *Error));
 #endif
 }
 
