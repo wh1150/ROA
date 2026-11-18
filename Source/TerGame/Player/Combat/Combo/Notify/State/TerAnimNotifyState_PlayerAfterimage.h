@@ -23,10 +23,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage", meta=(EditCondition="Preset == nullptr"))
 	ETerAfterimageType Type = ETerAfterimageType::Mesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage", meta=(ClampMin="0.01", Units="s", EditCondition="Preset == nullptr"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage|Timing", meta=(EditCondition="Preset == nullptr"))
+	FTerTimeValue SpawnTiming = {0.05f, ETerTimeBasis::World};
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage|Timing", meta=(EditCondition="Preset == nullptr"))
+	FTerTimeValue LifetimeTiming = {0.3f, ETerTimeBasis::World};
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage|Legacy",
+		meta=(DisplayName="Time Basis (Legacy)", ToolTip="이전 값 확인용입니다. 런타임에서 사용하지 않습니다.", EditCondition="Preset == nullptr"))
+	ETerTimeBasis TimeBasis = ETerTimeBasis::World;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage|Legacy",
+		meta=(DisplayName="Spawn Interval (Legacy)", ToolTip="이전 값 확인용입니다. 런타임에서 사용하지 않습니다.", ClampMin="0.01", Units="s", EditCondition="Preset == nullptr"))
 	float SpawnInterval = 0.05f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage", meta=(ClampMin="0.01", Units="s", EditCondition="Preset == nullptr"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage|Legacy",
+		meta=(DisplayName="Lifetime (Legacy)", ToolTip="이전 값 확인용입니다. 런타임에서 사용하지 않습니다.", ClampMin="0.01", Units="s", EditCondition="Preset == nullptr"))
 	float Lifetime = 0.3f;
 
 	/** Empty uses the afterimage component's default material. */
@@ -44,7 +56,7 @@ public:
 		meta=(EditCondition="Preset == nullptr && Type == ETerAfterimageType::Mesh"))
 	TObjectPtr<UNiagaraSystem> DissolveNiagara;
 
-	/** 잔상 생성 후 Dissolve Niagara가 시작되는 시간입니다. Lifetime보다 크면 Lifetime에 맞춰 시작합니다. */
+	/** 수명과 같은 시간 기준입니다. 수명보다 크면 수명에 맞춰 시작합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Afterimage",
 		meta=(ClampMin="0.0", Units="s", EditCondition="Preset == nullptr && Type == ETerAfterimageType::Mesh && DissolveNiagara != nullptr"))
 	float DissolveStartTime = 0.3f;
