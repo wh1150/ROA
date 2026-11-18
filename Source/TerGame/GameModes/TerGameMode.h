@@ -84,6 +84,8 @@ private:
 	bool bPreparingInitialPlayers = false;
 	bool bInitialWorldPreparation = false;
 	bool bInitialWorldPrepared = false;
+	bool bInitialPlacementStarted = false;
+	bool bInitialPlacementSucceeded = false;
 	bool bSaveRuntimeOpened = false;
 	TMap<TWeakObjectPtr<ACharacter>, TPair<uint8, uint8>> StartupMovementModes;
 	double CatalogWaitDeadline = 0.0;
@@ -133,6 +135,7 @@ private:
 	double PlacementWaitDeadline = 0.0;
 	uint64 PlacementAttemptFrame = 0;
 	bool bPlacementAttempted = false;
+	bool bPlacementCommitRejected = false;
 	FDelegateHandle WorldRestoreHandle;
 	FGuid ExpectedWorldRestore;
 	uint32 WorldRestoreSerial = 0;
@@ -151,6 +154,7 @@ private:
 	uint32 TransitionSerial = 0;
 	bool bTransitionFromLoad = false;
 	bool bTransitionInitialPlacement = false;
+	bool bTransitionPreparesInitialWorld = false;
 	bool bTransitionLoadApplied = false;
 	bool bTransitionReplacingPawn = false;
 	bool bTransitionFinishing = false;

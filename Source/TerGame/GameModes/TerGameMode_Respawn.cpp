@@ -109,6 +109,11 @@ bool ATerGameMode::BeginPlayerTransition(ATerPlayerController* Controller, bool 
 	bTransitionOwnsFade = false;
 	bTransitionFromLoad = bFromLoad;
 	bTransitionInitialPlacement = bInitialWorldPreparation && !bFromLoad;
+	bTransitionPreparesInitialWorld = bInitialWorldPreparation && !bInitialWorldPrepared;
+	if (bTransitionPreparesInitialWorld)
+	{
+		bInitialPlacementStarted = true;
+	}
 	PlacementRestId.Invalidate();
 	CatalogWaitDeadline = 0.0;
 	bTransitionLoadApplied = false;
@@ -392,6 +397,7 @@ void ATerGameMode::BeginTransitionPlacement(bool bUsePlayerStart)
 	PlacementLocation = Transform.GetLocation();
 	PlacementTransform = Transform;
 	bPlacementAttempted = false;
+	bPlacementCommitRejected = false;
 	PlacementAttemptFrame = 0;
 	PlacementWaitDeadline = FPlatformTime::Seconds() + TerGameMode_RespawnPrivate::PlacementWaitSeconds;
 
@@ -425,7 +431,7 @@ bool ATerGameMode::TickTransitionPlacement()
 
 		// The camera follows the placed pawn on the next world tick. Volume evaluation goes back to the
 		// engine only after that, or it would evaluate at the old viewpoint.
-		if (bRequestEnded && GFrameCounter >= PlacementAttemptFrame + 2)
+		if ((bRequestEnded || bPlacementCommitRejected) && GFrameCounter >= PlacementAttemptFrame + 2)
 		{
 			if (Status == ETerWorldStreamingStatus::Failed)
 			{
@@ -505,7 +511,9 @@ bool ATerGameMode::TickTransitionPlacement()
 		return false;
 	}
 
-	if (!Streaming->CommitPlacement(this, PlacementRequestId))
+	bPlacementCommitRejected = !Streaming->CommitPlacement(this, PlacementRequestId);
+	PlacementAttemptFrame = GFrameCounter;
+	if (bPlacementCommitRejected)
 	{
 		UE_LOG(LogTer, Warning,
 			TEXT("Player placement: commit was refused. The previous space stays loaded until the engine releases it."));
@@ -526,6 +534,7 @@ void ATerGameMode::EndTransitionPlacement()
 	const bool bPlayerPlaced = bPlacementAttempted;
 	PlacementRequestId.Invalidate();
 	bPlacementAttempted = false;
+	bPlacementCommitRejected = false;
 	PlacementAttemptFrame = 0;
 
 	UTerWorldStreamingSubsystem* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr;
@@ -691,6 +700,13 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		|| GetWorld()->bIsTearingDown || Controller->GetWorld() != GetWorld()
 		|| (TransitionPawn.IsValid() && Controller->GetPawn() != TransitionPawn.Get()))
 	{
+		if (bTransitionPreparesInitialWorld && bInitialWorldPrepared)
+		{
+			if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+			{
+				Loading->SetLoadingFailure(TEXT("Initial player transition lost its world, controller, or expected pawn after world preparation."));
+			}
+		}
 		FinishPlayerTransition(false);
 		return false;
 	}
@@ -811,6 +827,13 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		if (bTransitionWantsSeat && !
 			UTerGameplayAbility_Rest::IsSeatedReady(Cast<ATerCharacter>(Controller->GetPawn())))
 		{
+			if (bTransitionPreparesInitialWorld && bInitialWorldPrepared)
+			{
+				if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+				{
+					Loading->SetLoadingFailure(TEXT("Initial player transition lost its seated rest session after world preparation."));
+				}
+			}
 			FinishPlayerTransition(false);
 			return false;
 		}
@@ -886,9 +909,13 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 	{
 		bSuccess = UTerGameplayAbility_Rest::EnableExitInput(Character);
 	}
+	if (bTransitionPreparesInitialWorld)
+	{
+		bInitialPlacementSucceeded = bSuccess;
+	}
 	if (!bSuccess)
 	{
-		if (bInitialWorldPreparation)
+		if (bInitialWorldPreparation || bTransitionPreparesInitialWorld)
 		{
 			bSaveRuntimeFailureLatched = true;
 		}

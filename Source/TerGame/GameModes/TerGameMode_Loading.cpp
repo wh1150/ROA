@@ -50,52 +50,33 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 	{
 		UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
 		bTransitionSpawnHeld = Reset && Reset->BeginEnemySpawnHold(this);
-		if (!bTransitionSpawnHeld)
-		{
-			Error = TEXT("Could not hold enemy spawning during initial world preparation.");
-			return false;
-		}
+		if (!bTransitionSpawnHeld) { Error = TEXT("Could not hold enemy spawning during initial world preparation."); return false; }
 	}
 
 	bool bHasPlayer = false;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		APlayerController* PC = It->Get();
-		if (!PC || MustSpectate(PC))
-		{
-			continue;
-		}
+		if (!PC || MustSpectate(PC)) continue;
 		bHasPlayer = true;
 		if (!PC->GetPawn())
 		{
 			TGuardValue<bool> PreparingGuard(bPreparingInitialPlayers, true);
 			RestartPlayer(PC);
-			if (!PC->GetPawn())
-			{
-				Error = TEXT("Could not create the initial player pawn at PlayerStart.");
-				return false;
-			}
+			if (!PC->GetPawn()) { Error = TEXT("Could not create the initial player pawn at PlayerStart."); return false; }
 		}
 		HoldStartupPlayer(Cast<ACharacter>(PC->GetPawn()));
 		RegisterSaveSectionBundle(PC->GetPlayerState<ATerPlayerState>());
 	}
-	if (!bHasPlayer)
-	{
-		Reason = TEXT("Waiting for the local player controller");
-		return false;
-	}
+	if (!bHasPlayer) { Reason = TEXT("Waiting for the local player controller"); return false; }
 	if (!WaitForRestCatalog(Reason, Error) || !PrepareSaveRuntime(Reason, Error))
 	{
 		return false;
 	}
 
 	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
-	if (bSaveRuntimeFailureLatched)
-	{
-		Error = TEXT("Initial save restoration or player placement failed.");
-		return false;
-	}
-	if (!IsPlayerTransitionPending() && !(Save && Save->IsRuntimeLoadPending()))
+	if (bSaveRuntimeFailureLatched) { Error = TEXT("Initial save restoration or player placement failed."); return false; }
+	if (!bInitialPlacementStarted && !IsPlayerTransitionPending() && !(Save && Save->IsRuntimeLoadPending()))
 	{
 		ATerPlayerController* Controller = Cast<ATerPlayerController>(UGameplayStatics::GetPlayerController(this, 0));
 		if (!BeginPlayerTransition(Controller, false))
@@ -104,9 +85,11 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 			return false;
 		}
 	}
-	if ((Save && Save->IsRuntimeLoadPending())
-		|| TransitionState != ETerPlayerTransitionState::WaitingForLoadingScreen
-		|| PlacementRequestId.IsValid())
+	const bool bInitialPlacementReady = bInitialPlacementSucceeded
+		|| (bInitialPlacementStarted && IsPlayerTransitionPending()
+			&& TransitionState == ETerPlayerTransitionState::WaitingForLoadingScreen
+			&& !PlacementRequestId.IsValid());
+	if ((Save && Save->IsRuntimeLoadPending()) || !bInitialPlacementReady)
 	{
 		Reason = TEXT("Waiting for covered player placement");
 		return false;
@@ -116,10 +99,7 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 		if (ACharacter* Character = Cast<ACharacter>(It->Get()->GetPawn()))
 		{
 			HoldStartupPlayer(Character);
-			if (!ValidateLoadingPlacement(Character, Character->GetActorTransform(), Error))
-			{
-				return false;
-			}
+			if (!ValidateLoadingPlacement(Character, Character->GetActorTransform(), Error)) return false;
 		}
 	}
 	bInitialWorldPrepared = true;
