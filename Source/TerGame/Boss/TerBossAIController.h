@@ -139,7 +139,7 @@ public:
 	// 예약 하나당 회전 몽타주는 한 번만 쓴다. 나머지 방향 오차는 선딜 추적/준비 이동 중 회전이 맡는다.
 	void MarkPendingTurnDone() { bPendingTurnDone = true; }
 	float GetPendingFacingTolerance() const;
-	float GetSpacingDistance(float Margin) const;
+	virtual float GetSpacingDistance(float Margin) const;
 	// 0보다 크면 너무 가깝다: 이 거리까지 물러나야 준비된 패턴을 쓸 수 있다.
 	float GetBackOffDistance() const;
 
