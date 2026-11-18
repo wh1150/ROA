@@ -44,6 +44,7 @@ void UTerGA_SpearWalkerCharge::StartChargeLoop()
 	const EPathFollowingRequestResult::Type Result = AI->StartChargeMovement(ChargeAcceptanceRadius);
 	if (Result == EPathFollowingRequestResult::RequestSuccessful)
 	{
+		bInitialChargeAlignmentCompleted = false;
 		PrevYawInLoop = Enemy->GetActorRotation().Yaw;
 		AccumulatedYawInLoop = 0.f;
 		GetWorld()->GetTimerManager().SetTimer(CheckRotationTimerHandle, this, &ThisClass::CheckRotationInLoop, 1.f, true);
@@ -150,6 +151,7 @@ void UTerGA_SpearWalkerCharge::EndAbility(const FGameplayAbilitySpecHandle Handl
 	bRepeatDamageStarted = false;
 	bChargeFinisherStarted = false;
 	bRepeatStartedWithGuard = false;
+	bInitialChargeAlignmentCompleted = false;
 	
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
@@ -237,7 +239,6 @@ void UTerGA_SpearWalkerCharge::BeginChargeFinisher()
 
 	ATerMeleeWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsValid(Enemy)) return;
-
 	if (IsValid(Enemy->GetMeleeAIController())) Enemy->GetMeleeAIController()->StopChargeMovement();
 
 	UAnimInstance* AnimInstance = ChargeAnimInstance.Get();
@@ -328,7 +329,23 @@ void UTerGA_SpearWalkerCharge::ApplyRepeatChargeDamage()
 void UTerGA_SpearWalkerCharge::HandleChargeMoveFinished(const FPathFollowingResult& Result)
 {
 	if (!IsActive()) return;
-	Result.IsSuccess() ? BeginChargeFinisher() : FinishAttack(true);
+
+	ATerMeleeWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerMeleeWalkerAIController* AI = IsValid(Enemy) ? Enemy->GetMeleeAIController() : nullptr;
+	UPathFollowingComponent* PathFollowing = IsValid(AI) ? AI->GetPathFollowingComponent() : nullptr;
+	const float DistanceToPlayer = IsValid(Enemy) && IsValid(Enemy->TargetPlayer) ? FVector::Dist2D(Enemy->GetActorLocation(), Enemy->TargetPlayer->GetActorLocation()) : -1.f;
+	const int32 ReachedGoal = IsValid(PathFollowing) ? (PathFollowing->DidMoveReachGoal() ? 1 : 0) : -1;
+
+	UE_LOG(LogTemp, Warning, TEXT("[SpearCharge][MoveFinished] Enemy=%s Result=%s Distance=%.1fcm ReachedGoal=%d"), *GetNameSafe(Enemy), *Result.ToString(), DistanceToPlayer, ReachedGoal);
+
+	if (Result.IsSuccess())
+	{
+		BeginChargeFinisher();
+	}
+	else
+	{
+		FinishAttack(true);
+	}
 }
 
 // Charge 중 과하게 회전하는 경우 루프 중단하고 finish 동작으로 전환
@@ -341,14 +358,39 @@ void UTerGA_SpearWalkerCharge::CheckRotationInLoop()
 		BeginChargeFinisher();
 		return;
 	}
-	
+
 	const float CurrentYaw = Enemy->GetActorRotation().Yaw;
+
+	// 최초 플레이어 방향 정렬은 회전 제한에 포함하지 않는다.
+	if (!bInitialChargeAlignmentCompleted)
+	{
+		if (!IsValid(Enemy->TargetPlayer))
+		{
+			FinishAttack(true);
+			return;
+		}
+
+		const FVector ToPlayer = Enemy->TargetPlayer->GetActorLocation() - Enemy->GetActorLocation();
+		const float TargetYaw = ToPlayer.Rotation().Yaw;
+		const float AlignmentError = FMath::Abs(FMath::FindDeltaAngleDegrees(CurrentYaw, TargetYaw));
+
+		PrevYawInLoop = CurrentYaw;
+		AccumulatedYawInLoop = 0.f;
+		bInitialChargeAlignmentCompleted = AlignmentError <= 15.f;
+		return;
+	}
+
+	// 초기 정렬 이후의 회전부터 기존 제한을 적용한다.
 	AccumulatedYawInLoop += FMath::Abs(FMath::FindDeltaAngleDegrees(PrevYawInLoop, CurrentYaw));
 	PrevYawInLoop = CurrentYaw;
+
 	if (AccumulatedYawInLoop >= MaxYawRotationAngleInLoop)
 	{
 		GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);
 		BeginChargeFinisher();
 	}
-	else AccumulatedYawInLoop = 0.f;
+	else
+	{
+		AccumulatedYawInLoop = 0.f;
+	}
 }
