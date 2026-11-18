@@ -353,6 +353,18 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 
+	float ApproachAcceptanceRadius = 0.0f;
+	if (!bSeatedStart)
+	{
+		const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(RestPoint.Get());
+		if (!Actor)
+		{
+			Abort();
+			return;
+		}
+		ApproachAcceptanceRadius = Actor->GetPointAcceptanceRadius();
+	}
+
 	// Capture the actual pre-rest position before ignoring furniture or beginning approach movement.
 	LastSafeTransform = Character->GetActorTransform();
 	ExitTransform = LastSafeTransform;
@@ -411,13 +423,11 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	FTerInteractionApproachPlan Plan;
 	Plan.Mode = ETerInteractionApproachMode::Points;
 	Plan.ApproachFloor = FloorGoal;
-	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(RestPoint.Get());
-	if (!Actor)
-	{
-		Abort();
-		return;
-	}
-	Plan.AcceptanceRadius = Actor->GetPointAcceptanceRadius();
+	Plan.AcceptanceRadius = ApproachAcceptanceRadius;
+	// Keep the complete resolved pair in the shared plan; Rest still owns its arrival warp targets.
+	Plan.bHasArrival = true;
+	Plan.ArrivalFloor = RestPlacement.Seat;
+	Plan.ArrivalFloor.AddToTranslation(FVector(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
 	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::CreateWithPlan(this, Option, Plan);
 	Task->Finished.AddDynamic(this, &ThisClass::HandleApproachFinished);
 	Task->ReadyForActivation();

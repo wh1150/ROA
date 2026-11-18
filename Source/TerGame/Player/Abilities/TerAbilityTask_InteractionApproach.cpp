@@ -9,6 +9,81 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 
+#if !UE_BUILD_SHIPPING
+#include "DrawDebugHelpers.h"
+#include "HAL/IConsoleManager.h"
+
+namespace TerAbilityTask_InteractionApproachPrivate
+{
+	void DrawApproachPlan(const ATerCharacter* Player, const AActor* Target,
+		const FTerInteractionApproachPlan& Plan, const FTransform& Goal, bool bFacingOnly, float Duration)
+	{
+		static const IConsoleVariable* DebugDraw = IConsoleManager::Get().FindConsoleVariable(TEXT("ter.Interaction.DebugDraw"));
+		if (!DebugDraw || DebugDraw->GetInt() == 0 || !Player->IsPlayerControlled() || !Player->IsLocallyControlled())
+		{
+			return;
+		}
+
+		const UWorld* World = Player->GetWorld();
+		const FVector Location = Player->GetActorLocation();
+		const TCHAR* Mode = TEXT("Instant");
+		if (Plan.Mode == ETerInteractionApproachMode::Points)
+		{
+			Mode = TEXT("Points");
+		}
+		else if (Plan.Mode == ETerInteractionApproachMode::Radius)
+		{
+			Mode = TEXT("Radius");
+		}
+
+		if (bFacingOnly)
+		{
+			const FVector Facing = Target->GetActorLocation() - Location;
+			const float DesiredYaw = Facing.IsNearlyZero(0.01f) ? Player->GetActorRotation().Yaw : Facing.Rotation().Yaw;
+			DrawDebugDirectionalArrow(World, Location, Location + FRotator(0.0f, DesiredYaw, 0.0f).Vector() * 100.0f,
+				15.0f, FColor::Blue, false, Duration, 0, 2.0f);
+			DrawDebugString(World, Location + FVector(0.0f, 0.0f, 60.0f),
+				FString::Printf(TEXT("%s: no walking, target facing only"), Mode), nullptr, FColor::Blue, Duration);
+			return;
+		}
+
+		const float Radius = Plan.Mode == ETerInteractionApproachMode::Radius ? Plan.Radius : Plan.AcceptanceRadius;
+		DrawDebugString(World, Location + FVector(0.0f, 0.0f, 60.0f),
+			FString::Printf(TEXT("%s: radius %.1fcm, yaw tolerance %.1fdeg"), Mode, Radius, Plan.YawAcceptanceDegrees),
+			nullptr, FColor::Blue, Duration);
+		DrawDebugLine(World, Location, Goal.GetLocation(), FColor::Yellow, false, Duration);
+		DrawDebugSphere(World, Goal.GetLocation(), 5.0f, 8, FColor::Yellow, false, Duration);
+
+		if (Plan.Mode == ETerInteractionApproachMode::Points)
+		{
+			const FVector Floor = Plan.ApproachFloor.GetLocation();
+			DrawDebugDirectionalArrow(World, Floor, Floor + Plan.ApproachFloor.GetRotation().GetForwardVector() * 80.0f,
+				15.0f, FColor::Blue, false, Duration, 0, 2.0f);
+			DrawDebugSphere(World, Floor, 8.0f, 8, FColor::Blue, false, Duration);
+			DrawDebugCircle(World, Floor, Radius, 32, FColor::Blue, false, Duration, 0, 1.0f,
+				FVector::ForwardVector, FVector::RightVector, false);
+		}
+		else
+		{
+			DrawDebugCircle(World, Target->GetActorLocation(), Radius, 48, FColor::Blue, false, Duration, 0, 1.0f,
+				FVector::ForwardVector, FVector::RightVector, false);
+			const FVector Facing = Target->GetActorLocation() - Location;
+			const float DesiredYaw = Facing.IsNearlyZero(0.01f) ? Player->GetActorRotation().Yaw : Facing.Rotation().Yaw;
+			DrawDebugDirectionalArrow(World, Location, Location + FRotator(0.0f, DesiredYaw, 0.0f).Vector() * 80.0f,
+				15.0f, FColor::Blue, false, Duration);
+		}
+
+		if (Plan.bHasArrival)
+		{
+			const FVector Arrival = Plan.ArrivalFloor.GetLocation();
+			DrawDebugSphere(World, Arrival, 8.0f, 8, FColor::Orange, false, Duration);
+			DrawDebugDirectionalArrow(World, Arrival, Arrival + Plan.ArrivalFloor.GetRotation().GetForwardVector() * 80.0f,
+				15.0f, FColor::Orange, false, Duration, 0, 2.0f);
+		}
+	}
+}
+#endif
+
 UTerAbilityTask_InteractionApproach::UTerAbilityTask_InteractionApproach()
 {
 	bTickingTask = true;
@@ -90,6 +165,9 @@ void UTerAbilityTask_InteractionApproach::Activate()
 	bFacingOnly = ApproachPlan.Mode == ETerInteractionApproachMode::Instant
 		|| (ApproachPlan.Mode == ETerInteractionApproachMode::Radius
 			&& FVector::Dist2D(Player->GetActorLocation(), Goal.GetLocation()) <= ApproachPlan.Radius);
+#if !UE_BUILD_SHIPPING
+	TerAbilityTask_InteractionApproachPrivate::DrawApproachPlan(Player, Target, ApproachPlan, Goal, bFacingOnly, 0.12f);
+#endif
 	if (bFacingOnly)
 	{
 		const UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>();
@@ -143,6 +221,9 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 		return;
 	}
 
+#if !UE_BUILD_SHIPPING
+	TerAbilityTask_InteractionApproachPrivate::DrawApproachPlan(Player, Target, ApproachPlan, Goal, bFacingOnly, 0.0f);
+#endif
 	if (bFacingOnly)
 	{
 		const UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>();

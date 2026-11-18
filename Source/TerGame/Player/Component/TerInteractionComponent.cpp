@@ -17,8 +17,15 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #if !UE_BUILD_SHIPPING
+#include "DrawDebugHelpers.h"
+
 namespace TerInteractionComponentPrivate
 {
+	TAutoConsoleVariable<int32> CVarInteractionDebugDraw(
+		TEXT("ter.Interaction.DebugDraw"),
+		0,
+		TEXT("Draw local interaction search range, approach plans, and rejected Points candidates."));
+
 	TAutoConsoleVariable<int32> CVarInteractionDebugOverlay(
 		TEXT("ter.Interaction.DebugOverlay"),
 		1,
@@ -110,6 +117,12 @@ void UTerInteractionComponent::RefreshOptions()
 #endif
 		return;
 	}
+#if !UE_BUILD_SHIPPING
+	if (Character->IsPlayerControlled() && TerInteractionComponentPrivate::CVarInteractionDebugDraw.GetValueOnGameThread() != 0)
+	{
+		DrawDebugSphere(World, Character->GetActorLocation(), SearchRadius, 32, FColor::Cyan, false, 0.12f);
+	}
+#endif
 	const TWeakObjectPtr<AActor> PreviousTarget = GetSelectedOption() ? GetSelectedOption()->Target.Get() : nullptr;
 	const TWeakObjectPtr<UTerInteractionAction> PreviousAction = GetSelectedOption() ? GetSelectedOption()->Action.Get() : nullptr;
 	OverlapScratch.Reset();

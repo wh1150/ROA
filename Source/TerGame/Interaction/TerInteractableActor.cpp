@@ -10,6 +10,21 @@
 #include "Physics/TerPhysics.h"
 #include "Engine/World.h"
 
+#if !UE_BUILD_SHIPPING
+#include "DrawDebugHelpers.h"
+#include "HAL/IConsoleManager.h"
+
+namespace TerInteractableActorPrivate
+{
+	void DrawRejectedPoint(const UWorld* World, const FVector& Location, int32 PointIndex, const TCHAR* Reason)
+	{
+		DrawDebugSphere(World, Location, 8.0f, 8, FColor::Red, false, 2.0f);
+		DrawDebugString(World, Location + FVector(0.0f, 0.0f, 15.0f),
+			FString::Printf(TEXT("Point[%d] %s"), PointIndex, Reason), nullptr, FColor::Red, 2.0f);
+	}
+}
+#endif
+
 #if WITH_EDITOR
 #include "Components/ArrowComponent.h"
 #include "Components/DrawSphereComponent.h"
@@ -77,22 +92,81 @@ bool ATerInteractableActor::TryGetInteractionApproachPlan_Implementation(const A
 	{
 		return IsValid(Action) && Action->IsA<UTerInteractionAction_Rest>();
 	});
+#if !UE_BUILD_SHIPPING
+	static const IConsoleVariable* DebugDraw = IConsoleManager::Get().FindConsoleVariable(TEXT("ter.Interaction.DebugDraw"));
+	const bool bDrawRejected = !bRest && Interactor->IsPlayerControlled() && Interactor->IsLocallyControlled()
+		&& DebugDraw && DebugDraw->GetInt() != 0;
+#endif
 	float BestDistance = TNumericLimits<float>::Max();
 	bool bFound = false;
-	for (const FTerInteractionApproachPoint& Point : ApproachPoints)
+	for (int32 PointIndex = 0; PointIndex < ApproachPoints.Num(); ++PointIndex)
 	{
+		const FTerInteractionApproachPoint& Point = ApproachPoints[PointIndex];
 		FTransform Floor;
 		if (!TerInteractionPlacement::ProjectApproachFloor(this, Point.ApproachTransform,
 			bRest ? GetActorLocation().Z : FeetHeight, 30.0f, bRest ? 500.0f : 30.0f,
 			Interactor->GetCapsuleComponent()->GetCollisionObjectType(), Interactor, Floor, IgnoredFurniture))
 		{
+#if !UE_BUILD_SHIPPING
+			if (bDrawRejected)
+			{
+				FVector Location = GetActorLocation();
+				const TCHAR* Reason = TEXT("[InvalidTransform] nonfinite approach transform");
+				if (!Point.ApproachTransform.ContainsNaN())
+				{
+					FVector LocalLocation = Point.ApproachTransform.GetLocation();
+					LocalLocation.Z = 0.0f;
+					Location = GetActorTransform().TransformPosition(LocalLocation);
+					Location.Z = FeetHeight;
+					Reason = TEXT("[ApproachFloorMissing] no blocking floor within feet +/-30cm, or trace starts penetrating");
+				}
+				TerInteractableActorPrivate::DrawRejectedPoint(GetWorld(), Location, PointIndex, Reason);
+			}
+#endif
 			continue;
 		}
 		const FTransform Standing(FRotator(0.0f, Floor.Rotator().Yaw, 0.0f), Floor.GetLocation() + CapsuleOffset);
 		const float Distance = FVector::DistSquared2D(Interactor->GetActorLocation(), Standing.GetLocation());
-		if (Floor.ContainsNaN() || (Point.bUseArrival && Point.ArrivalTransform.ContainsNaN())
-			|| Distance >= BestDistance
-			|| !TerInteractionPlacement::IsStandingPlacementClear(Interactor, Standing, nullptr, IgnoredFurniture))
+		if (Floor.ContainsNaN() || (Point.bUseArrival && Point.ArrivalTransform.ContainsNaN()))
+		{
+#if !UE_BUILD_SHIPPING
+			if (bDrawRejected)
+			{
+				TerInteractableActorPrivate::DrawRejectedPoint(GetWorld(), GetActorLocation(), PointIndex,
+					TEXT("[InvalidTransform] nonfinite floor or arrival transform"));
+			}
+#endif
+			continue;
+		}
+		if (Distance >= BestDistance)
+		{
+#if !UE_BUILD_SHIPPING
+			if (bDrawRejected)
+			{
+				TerInteractableActorPrivate::DrawRejectedPoint(GetWorld(), Floor.GetLocation(), PointIndex,
+					TEXT("[NotCloser] skipped before standing check: an earlier valid point is closer or tied"));
+			}
+#endif
+			continue;
+		}
+
+		bool bStandingClear;
+#if !UE_BUILD_SHIPPING
+		if (bDrawRejected)
+		{
+			FString FailureReason;
+			bStandingClear = TerInteractionPlacement::IsStandingPlacementClear(Interactor, Standing, &FailureReason, IgnoredFurniture);
+			if (!bStandingClear)
+			{
+				TerInteractableActorPrivate::DrawRejectedPoint(GetWorld(), Floor.GetLocation(), PointIndex, *FailureReason);
+			}
+		}
+		else
+#endif
+		{
+			bStandingClear = TerInteractionPlacement::IsStandingPlacementClear(Interactor, Standing, nullptr, IgnoredFurniture);
+		}
+		if (!bStandingClear)
 		{
 			continue;
 		}
@@ -187,7 +261,7 @@ void ATerInteractableActor::RebuildApproachPreview()
 		FTransform ApproachPreview;
 		// Rest uses this same origin-based range; ordinary Points use the player's feet at runtime.
 		TerInteractionPlacement::ProjectApproachFloor(this, Point.ApproachTransform,
-			GetActorLocation().Z, 30.0f, 500.0f, ECC_Pawn, nullptr, ApproachPreview, IgnoredFurniture);
+			GetActorLocation().Z, 30.0f, 500.0f, TerObjectType::Player, nullptr, ApproachPreview, IgnoredFurniture);
 		const int32 ArrowCount = Point.bUseArrival ? 2 : 1;
 		for (int32 Index = 0; Index < ArrowCount; ++Index)
 		{
