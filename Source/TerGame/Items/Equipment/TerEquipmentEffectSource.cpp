@@ -10,6 +10,7 @@
 #include "GameplayEffect.h"
 #include "GameplayEffectComponents/AssetTagsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/CustomCanApplyGameplayEffectComponent.h"
+#include "Items/GAS/TerGEComponent_RegenerativeArmorNotFull.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "Items/Equipment/TerEquipmentEffectRegistry.h"
@@ -107,10 +108,11 @@ namespace TerEquipmentEffectSourcePrivate
 					bHasOngoingConditions |= !Requirements->OngoingTagRequirements.IsEmpty();
 				}
 				// Event-only: apply conditions skip the event without spending cooldown.
-				else if (Component && Component->GetClass() == UCustomCanApplyGameplayEffectComponent::StaticClass())
+				else if (Component && (Component->GetClass() == UCustomCanApplyGameplayEffectComponent::StaticClass()
+					|| Component->GetClass() == UTerGEComponent_RegenerativeArmorNotFull::StaticClass()))
 					Check(!TerEquipmentEffects::IsEventEffect(Entry.Timing), Field, TEXT("적용 조건은 이벤트 효과에서만 사용할 수 있음"), UEnum::GetValueAsString(Entry.Timing), TEXT("EventDuration / EventInstant / EventStack"));
 				else Check(!Component || (Component->GetClass() != UAssetTagsGameplayEffectComponent::StaticClass() && Component->GetClass() != UTargetTagsGameplayEffectComponent::StaticClass()), Field,
-					TEXT("이 Timing에서 지원하지 않는 컴포넌트"), GetNameSafe(Component ? Component->GetClass() : nullptr), TEXT("AssetTags / TargetTags / CustomCanApply"));
+					TEXT("이 Timing에서 지원하지 않는 컴포넌트"), GetNameSafe(Component ? Component->GetClass() : nullptr), TEXT("AssetTags / TargetTags / CustomCanApply / RegenerativeArmorNotFull"));
 			}
 		}
 		Check(Entry.Timing == ETerEquipmentEffectTiming::TagConditional && !bHasOngoingConditions, TEXT("OngoingTagRequirements"), TEXT("조건부 효과에 지속 조건이 필요함"));
