@@ -31,6 +31,8 @@
 #include "VFX/TerPlayerAfterimageComponent.h"
 #include "VFX/TerAfterimagePreset.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -864,6 +866,13 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			// Request-length effects follow the whole slow motion (initial + bullet time).
 			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just, SlowMotionDuration + BulletTime);
 			BeginJustDodgeState(SlowMotionDuration + BulletTime);
+			// Sent last: listeners (equipment effects) see the just dodge state already set up.
+			// Like guard events, the player is the instigator and the attacker the target.
+			FGameplayEventData JustDodgeEvent;
+			JustDodgeEvent.Instigator = GetOwner();
+			JustDodgeEvent.Target = EffectContext.GetOriginalInstigator();
+			JustDodgeEvent.ContextHandle = FGameplayEffectContextHandle(EffectContext.Duplicate());
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(GetOwner(), TerPlayerEventTags::Dash_Perfect, JustDodgeEvent);
 		}
 		return;
 	}
