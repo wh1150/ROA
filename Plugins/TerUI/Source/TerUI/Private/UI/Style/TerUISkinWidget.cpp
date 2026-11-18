@@ -1,6 +1,7 @@
 #include "UI/Style/TerUISkinWidget.h"
 
 #include "Animation/WidgetAnimation.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/AudioComponent.h"
 #include "CommonTextBlock.h"
@@ -91,6 +92,12 @@ void UTerUISkinWidget::NativePreConstruct()
 void UTerUISkinWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	bHighlightRefreshPending = true;
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnFocusChanging().RemoveAll(this);
+		FSlateApplication::Get().OnFocusChanging().AddUObject(this, &ThisClass::HandleSlateFocusChanging);
+	}
 	bHighlighted = false;
 	HighlightAlpha = 0.f;
 	BracketOffset = IdleBracketOffset;
@@ -111,6 +118,14 @@ void UTerUISkinWidget::NativeTick(const FGeometry& MyGeometry, const float InDel
 			BaseMaterial->SetVectorParameterValue(SizeParameter, FLinearColor(Size.X, Size.Y, 0.f, 0.f));
 		}
 	}
+	const bool bInputEnabled = IsHighlightInputEnabled();
+	if (bInputEnabled != bLastHighlightInputEnabled)
+	{
+		bLastHighlightInputEnabled = bInputEnabled;
+		RequestHighlightRefresh();
+	}
+	if (!bHighlightRefreshPending) { return; }
+	bHighlightRefreshPending = false;
 	const bool bNewHighlight = ComputeHighlight();
 	if (bNewHighlight != bHighlighted)
 	{
@@ -118,6 +133,34 @@ void UTerUISkinWidget::NativeTick(const FGeometry& MyGeometry, const float InDel
 		if (bHighlighted && Style) { PlayStyleSound(Style->HighlightSound); }
 		UpdateHighlightState(bHighlighted);
 	}
+}
+
+void UTerUISkinWidget::NativeDestruct()
+{
+    if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().OnFocusChanging().RemoveAll(this); }
+    Super::NativeDestruct();
+}
+
+void UTerUISkinWidget::RequestHighlightRefresh()
+{
+    bHighlightRefreshPending = true;
+}
+
+void UTerUISkinWidget::HandleSlateFocusChanging(const FFocusEvent&, const FWeakWidgetPath&, const TSharedPtr<SWidget>&, const FWidgetPath&, const TSharedPtr<SWidget>&)
+{
+    RequestHighlightRefresh();
+}
+
+void UTerUISkinWidget::NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+    Super::NativeOnMouseEnter(Geometry, Event);
+    RequestHighlightRefresh();
+}
+
+void UTerUISkinWidget::NativeOnMouseLeave(const FPointerEvent& Event)
+{
+    Super::NativeOnMouseLeave(Event);
+    RequestHighlightRefresh();
 }
 
 void UTerUISkinWidget::UpdateHighlightState_Implementation(const bool bIsHighlighted)
@@ -306,6 +349,10 @@ void UTerUIButtonSkin::NativeConstruct()
 	if (Button)
 	{
 		Button->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleButtonClicked);
+		Button->OnHovered.AddUniqueDynamic(this, &ThisClass::RequestHighlightRefresh);
+		Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::RequestHighlightRefresh);
+		Button->OnPressed.AddUniqueDynamic(this, &ThisClass::RequestHighlightRefresh);
+		Button->OnReleased.AddUniqueDynamic(this, &ThisClass::RequestHighlightRefresh);
 		// --- 바깥 버튼이 입력을 받는다. 스킨 안의 버튼이 클릭을 가로채면 바깥 버튼의 OnClicked가 오지 않는다.
 		SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
@@ -319,13 +366,26 @@ void UTerUIButtonSkin::NativeConstruct()
 
 void UTerUIButtonSkin::NativeDestruct()
 {
-	if (UButton* Button = GetOwningButton()) { Button->OnClicked.RemoveDynamic(this, &ThisClass::HandleButtonClicked); }
+    if (UButton* Button = GetOwningButton())
+    {
+        Button->OnClicked.RemoveDynamic(this, &ThisClass::HandleButtonClicked);
+        Button->OnHovered.RemoveDynamic(this, &ThisClass::RequestHighlightRefresh);
+        Button->OnUnhovered.RemoveDynamic(this, &ThisClass::RequestHighlightRefresh);
+        Button->OnPressed.RemoveDynamic(this, &ThisClass::RequestHighlightRefresh);
+        Button->OnReleased.RemoveDynamic(this, &ThisClass::RequestHighlightRefresh);
+    }
 	Super::NativeDestruct();
 }
 
 void UTerUIButtonSkin::HandleButtonClicked()
 {
 	if (Style) { PlayStyleSound(Style->ClickSound); }
+}
+
+bool UTerUIButtonSkin::IsHighlightInputEnabled() const
+{
+    const UButton* Button = GetOwningButton();
+    return Button && Button->GetIsEnabled();
 }
 
 bool UTerUIButtonSkin::ComputeHighlight() const

@@ -6,10 +6,13 @@
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Curves/CurveFloat.h"
 #include "Currency/TerCurrencyComponent.h"
 #include "GameplayEffect.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/AssetManager.h"
 #include "Skill/TerSkillDefinition.h"
+#include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/Skill/TerSkillNodeWidget.h"
 #include "UI/Style/TerUIPanelFrame.h"
 #include "UI/Viewmodel/TerSkillDetailViewModel.h"
@@ -72,7 +75,8 @@ void UTerSkillDetailWidget::SetSkill(UTerSkillNodeWidget* Node)
 {
     if (Node != SkillNode)
     {
-        EndHold();
+        // --- 이전 노드 진행값을 새 상세 패널로 가져오지 않는다.
+        ResetHold();
     }
     SkillNode = Node;
     Refresh();
@@ -145,11 +149,18 @@ void UTerSkillDetailWidget::ApplyViewModel()
     {
         CostText->SetText(ViewModel->ButtonText);
     }
+    // --- 이미 배운 스킬은 가격 대신 Learned Price Text("습득")를 보이고 화폐 아이콘은 숨긴다.
+    const bool bLearned = SkillNode && SkillNode->GetSkillDefinition() && SkillNode->GetState() == ETerSkillNodeState::Learned;
     if (PriceText)
     {
-        PriceText->SetVisibility(ViewModel->bShowPrice ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-        PriceText->SetText(ViewModel->PriceText);
-        PriceText->SetColorAndOpacity(ViewModel->bAffordable ? CostColor : CostUnaffordableColor);
+        PriceText->SetVisibility(ViewModel->bShowPrice || bLearned ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+        PriceText->SetText(bLearned ? LearnedPriceText : ViewModel->PriceText);
+        PriceText->SetColorAndOpacity(bLearned || ViewModel->bAffordable ? CostColor : CostUnaffordableColor);
+    }
+    if (PriceIcon)
+    {
+        PriceIcon->SetVisibility(ViewModel->bShowPrice && !bLearned ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        PriceIcon->SetColorAndOpacity(ViewModel->bAffordable ? CostColor : CostUnaffordableColor);
     }
     if (CostButton)
     {
@@ -189,6 +200,10 @@ bool UTerSkillDetailWidget::CanAffordSkill() const
 void UTerSkillDetailWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    if (!HoldReturnCurve.IsNull() && !HoldReturnCurveLoadHandle)
+    {
+        HoldReturnCurveLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(HoldReturnCurve.ToSoftObjectPath());
+    }
     if (UTerCurrencyComponent* Currency = UTerCurrencyComponent::GetCurrency(this))
     {
         Currency->OnNuxChanged.AddUniqueDynamic(this, &ThisClass::HandleNuxChanged);
@@ -198,8 +213,13 @@ void UTerSkillDetailWidget::NativeConstruct()
 
 void UTerSkillDetailWidget::NativeDestruct()
 {
-    // --- 화면에서 빠질 때 진행 중이던 길게 누르기를 취소한다.
-    EndHold();
+    // --- 닫힌 화면에는 복귀 연출을 남기지 않는다.
+    ResetHold();
+    if (HoldReturnCurveLoadHandle)
+    {
+        HoldReturnCurveLoadHandle->CancelHandle();
+        HoldReturnCurveLoadHandle.Reset();
+    }
     if (IconLoadHandle)
     {
         IconLoadHandle->CancelHandle();
@@ -224,8 +244,9 @@ void UTerSkillDetailWidget::BeginHold()
         return;
     }
     bHolding = true;
-    HoldElapsed = 0.0f;
-    SetHoldProgress(0.0f);
+    bReturningHold = false;
+    ActiveHoldReturnCurve = nullptr;
+    HoldElapsed = (ViewModel ? ViewModel->HoldProgress : 0.0f) * FMath::Max(HoldDuration, KINDA_SMALL_NUMBER);
     TerSkillUI::PlaySound(this, HoldStartSound);
 }
 
@@ -234,23 +255,59 @@ void UTerSkillDetailWidget::EndHold()
     const bool bWasHolding = bHolding;
     bHolding = false;
     HoldElapsed = 0.0f;
+    // --- 반복 해제/Refresh는 진행 중인 복귀의 시작점을 다시 잡지 않는다.
+    if (!bReturningHold && ViewModel && ViewModel->HoldProgress > 0.0f)
+    {
+        HoldReturnStart = ViewModel->HoldProgress;
+        // --- 복귀 도중 비동기 로드 완료로 곡선이 바뀌지 않도록 시작 시점에 고정한다.
+        ActiveHoldReturnCurve = HoldReturnCurve.Get();
+        HoldReturnElapsed = 0.0f;
+        bReturningHold = HoldReturnDuration > 0.0f;
+        if (!bReturningHold)
+        {
+            SetHoldProgress(0.0f);
+            ActiveHoldReturnCurve = nullptr;
+        }
+    }
     if (bWasHolding)
     {
         // --- 다 채워서 끝난 경우는 bHolding이 이미 false라 여기 오지 않는다(취소만 소리를 낸다).
-        SetHoldProgress(0.0f);
         TerSkillUI::PlaySound(this, HoldCancelSound);
     }
+}
+
+void UTerSkillDetailWidget::ResetHold()
+{
+    bHolding = false;
+    bReturningHold = false;
+    HoldElapsed = 0.0f;
+    HoldReturnElapsed = 0.0f;
+    ActiveHoldReturnCurve = nullptr;
+    SetHoldProgress(0.0f);
 }
 
 void UTerSkillDetailWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
     Super::NativeTick(MyGeometry, InDeltaTime);
+    if (bReturningHold)
+    {
+        HoldReturnElapsed += InDeltaTime;
+        const float Time = HoldReturnDuration > 0.0f ? FMath::Clamp(HoldReturnElapsed / HoldReturnDuration, 0.0f, 1.0f) : 1.0f;
+        const float Alpha = Time >= 1.0f ? 1.0f : FMath::Clamp(ActiveHoldReturnCurve
+            ? ActiveHoldReturnCurve->GetFloatValue(Time) : FMath::SmoothStep(0.0f, 1.0f, Time), 0.0f, 1.0f);
+        SetHoldProgress(FMath::Lerp(HoldReturnStart, 0.0f, Alpha));
+        bReturningHold = Time < 1.0f;
+        if (!bReturningHold)
+        {
+            ActiveHoldReturnCurve = nullptr;
+        }
+    }
     if (!bHolding)
     {
         return;
     }
     HoldElapsed += InDeltaTime;
-    const float Progress = FMath::Clamp(HoldElapsed / HoldDuration, 0.0f, 1.0f);
+    const float Progress = FMath::Clamp(HoldElapsed / FMath::Max(HoldDuration, KINDA_SMALL_NUMBER), 0.0f, 1.0f);
     SetHoldProgress(Progress);
     if (Progress >= 1.0f)
     {
@@ -274,6 +331,12 @@ void UTerSkillDetailWidget::SetHoldProgress(float Progress)
     {
         ViewModel->SetHoldProgress(Progress);
     }
+    // --- 길게 누르기 진행도를 키 힌트(LearnHint)에도 넘긴다. 커브는 키 힌트의 Progress Curve가 적용한다.
+    if (UTerKeyHintWidget* HintWidget = Cast<UTerKeyHintWidget>(LearnHint))
+    {
+        HintWidget->SetProgress(Progress);
+    }
+    OnHoldProgressChanged.Broadcast(SkillNode, Progress);
     OnHoldProgress(Progress);
 }
 

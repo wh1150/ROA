@@ -1,0 +1,21 @@
+import json
+from pathlib import Path
+p=Path('Documentation/Features/UI/HUDPrimitives/build_instances.py');s=p.read_text(encoding='utf-8-sig');s=s.replace("layers=json.loads((root/'Documentation/Features/UI/HUDPrimitives/reference_layers.json').read_text())","layers=json.loads((root/globals().get('HUD_SPEC_PATH','Documentation/Features/UI/HUDPrimitives/reference_layers.json')).read_text())",1);p.write_text(s,encoding='utf-8')
+rows=[]
+def preset(name,w,h,shape,**params):rows.append(dict(name='Preset_'+name,w=w,h=h,x=0,y=0,shape=shape,color=[1,1,1,1],params=params))
+preset('Ring',400,400,0,Radius=150,Stroke=2)
+preset('Ring_DashedTangential',400,400,0,Radius=150,Stroke=2,Count=48,DashDuty=.55)
+preset('Ring_DashedRadial',400,400,1,Radius=150,Stroke=14,Count=60,DashWidth=2)
+preset('Arc',400,400,0,Radius=150,Stroke=8,StartAngle=0,ArcSpan=65)
+preset('Disc_Filled',400,400,5,Radius=150)
+preset('Sector_PartialFace',400,400,2,Radius=150,InnerRadius=90,ArcSpan=90)
+preset('Triangle_Outline',80,80,4,RectSize=[52,52,0,0],Stroke=2)
+preset('Triangle_Filled',80,80,4,RectSize=[52,52,0,0],Filled=1)
+for name,diag in [('Box',0),('Box_Slash',1),('Box_Backslash',2),('Box_Cross',3)]:preset(name,80,80,3,RectSize=[52,52,0,0],Stroke=2,Diagonals=diag)
+preset('Box_Filled',80,80,3,RectSize=[52,52,0,0],Filled=1)
+preset('Line_Horizontal',200,60,6,RectSize=[180,1,0,0],Stroke=2)
+preset('Line_Vertical',60,200,6,RectSize=[180,1,0,0],Stroke=2,Rotation=90)
+preset('Dash_Horizontal',200,60,6,RectSize=[180,1,0,0],Stroke=3,Count=6,DashDuty=.55)
+preset('Dash_Vertical',60,200,6,RectSize=[180,1,0,0],Stroke=3,Count=6,DashDuty=.55,Rotation=90)
+Path('Documentation/Features/UI/HUDPrimitives/primitive_presets.json').write_text(json.dumps(rows,indent=2),encoding='utf-8')
+print('Presets',len(rows))

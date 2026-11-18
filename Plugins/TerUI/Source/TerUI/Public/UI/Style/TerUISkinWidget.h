@@ -82,9 +82,18 @@ protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual void NativeDestruct() override;
+	virtual void NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
+	UFUNCTION()
+	void RequestHighlightRefresh();
+	void HandleSlateFocusChanging(const FFocusEvent& Event, const FWeakWidgetPath& OldPath, const TSharedPtr<SWidget>& OldWidget, const FWidgetPath& NewPath, const TSharedPtr<SWidget>& NewWidget);
+	bool bHighlightRefreshPending = true;
 
 	/** Whether the wrapped widget is hovered or focused. */
 	virtual bool ComputeHighlight() const { return false; }
+	virtual bool IsHighlightInputEnabled() const { return GetIsEnabled(); }
+	bool bLastHighlightInputEnabled = true;
 	/** Applies style padding/text style. */
 	virtual void ApplyStyle();
 	/** Pushes material parameters and content colors for the current state. */
@@ -158,6 +167,7 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual bool ComputeHighlight() const override;
+	virtual bool IsHighlightInputEnabled() const override;
 	virtual void ApplyVisuals() override;
 
 	UButton* GetOwningButton() const;

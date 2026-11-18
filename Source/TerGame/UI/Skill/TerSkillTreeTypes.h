@@ -48,7 +48,8 @@ UENUM(BlueprintType)
 enum class ETerSkillDetailPlacement : uint8
 {
     Docked UMETA(DisplayName="Docked (화면 한쪽에 고정)"),
-    FollowNode UMETA(DisplayName="Follow Node (선택 노드 옆을 따라감)")
+    FollowNode UMETA(DisplayName="Follow Node (선택 노드 옆을 따라감)"),
+    NodeOffset UMETA(DisplayName="Node Offset (노드마다 정한 Detail Offset만큼 이동)")
 };
 
 // --- 연결선 모양.
@@ -56,7 +57,8 @@ UENUM(BlueprintType)
 enum class ETerSkillLineStyle : uint8
 {
     Orthogonal UMETA(DisplayName="Orthogonal (직각으로 꺾임)"),
-    Straight UMETA(DisplayName="Straight (노드끼리 직선)")
+    Straight UMETA(DisplayName="Straight (노드끼리 직선)"),
+    Trace UMETA(DisplayName="Trace (기판 배선처럼 45도로 꺾임)")
 };
 
 // --- 노드 테두리 모양. 연결선이 이 테두리에서 시작·끝나도록 맞춘다.

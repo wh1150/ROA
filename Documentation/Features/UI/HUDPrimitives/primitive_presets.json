@@ -1,0 +1,379 @@
+[
+  {
+    "name": "Preset_Ring",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 150,
+      "Stroke": 2
+    }
+  },
+  {
+    "name": "Preset_Ring_DashedTangential",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 150,
+      "Stroke": 2,
+      "Count": 48,
+      "DashDuty": 0.55
+    }
+  },
+  {
+    "name": "Preset_Ring_DashedRadial",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 1,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 150,
+      "Stroke": 14,
+      "Count": 60,
+      "DashWidth": 2
+    }
+  },
+  {
+    "name": "Preset_Arc",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 150,
+      "Stroke": 8,
+      "StartAngle": 0,
+      "ArcSpan": 65
+    }
+  },
+  {
+    "name": "Preset_Disc_Filled",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 5,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 150
+    }
+  },
+  {
+    "name": "Preset_Sector_PartialFace",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 2,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 150,
+      "InnerRadius": 90,
+      "ArcSpan": 90
+    }
+  },
+  {
+    "name": "Preset_Triangle_Outline",
+    "w": 80,
+    "h": 80,
+    "x": 0,
+    "y": 0,
+    "shape": 4,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        52,
+        52,
+        0,
+        0
+      ],
+      "Stroke": 2
+    }
+  },
+  {
+    "name": "Preset_Triangle_Filled",
+    "w": 80,
+    "h": 80,
+    "x": 0,
+    "y": 0,
+    "shape": 4,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        52,
+        52,
+        0,
+        0
+      ],
+      "Filled": 1
+    }
+  },
+  {
+    "name": "Preset_Box",
+    "w": 80,
+    "h": 80,
+    "x": 0,
+    "y": 0,
+    "shape": 3,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        52,
+        52,
+        0,
+        0
+      ],
+      "Stroke": 2,
+      "Diagonals": 0
+    }
+  },
+  {
+    "name": "Preset_Box_Slash",
+    "w": 80,
+    "h": 80,
+    "x": 0,
+    "y": 0,
+    "shape": 3,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        52,
+        52,
+        0,
+        0
+      ],
+      "Stroke": 2,
+      "Diagonals": 1
+    }
+  },
+  {
+    "name": "Preset_Box_Backslash",
+    "w": 80,
+    "h": 80,
+    "x": 0,
+    "y": 0,
+    "shape": 3,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        52,
+        52,
+        0,
+        0
+      ],
+      "Stroke": 2,
+      "Diagonals": 2
+    }
+  },
+  {
+    "name": "Preset_Box_Cross",
+    "w": 80,
+    "h": 80,
+    "x": 0,
+    "y": 0,
+    "shape": 3,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        52,
+        52,
+        0,
+        0
+      ],
+      "Stroke": 2,
+      "Diagonals": 3
+    }
+  },
+  {
+    "name": "Preset_Box_Filled",
+    "w": 80,
+    "h": 80,
+    "x": 0,
+    "y": 0,
+    "shape": 3,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        52,
+        52,
+        0,
+        0
+      ],
+      "Filled": 1
+    }
+  },
+  {
+    "name": "Preset_Line_Horizontal",
+    "w": 200,
+    "h": 60,
+    "x": 0,
+    "y": 0,
+    "shape": 6,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        180,
+        1,
+        0,
+        0
+      ],
+      "Stroke": 2
+    }
+  },
+  {
+    "name": "Preset_Line_Vertical",
+    "w": 60,
+    "h": 200,
+    "x": 0,
+    "y": 0,
+    "shape": 6,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        180,
+        1,
+        0,
+        0
+      ],
+      "Stroke": 2,
+      "Rotation": 90
+    }
+  },
+  {
+    "name": "Preset_Dash_Horizontal",
+    "w": 200,
+    "h": 60,
+    "x": 0,
+    "y": 0,
+    "shape": 6,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        180,
+        1,
+        0,
+        0
+      ],
+      "Stroke": 3,
+      "Count": 6,
+      "DashDuty": 0.55
+    }
+  },
+  {
+    "name": "Preset_Dash_Vertical",
+    "w": 60,
+    "h": 200,
+    "x": 0,
+    "y": 0,
+    "shape": 6,
+    "color": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        180,
+        1,
+        0,
+        0
+      ],
+      "Stroke": 3,
+      "Count": 6,
+      "DashDuty": 0.55,
+      "Rotation": 90
+    }
+  }
+]
