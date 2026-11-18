@@ -186,6 +186,7 @@ Ratio = Clamp(PoiseDamage / MaxPoiseDamage, 0, 1)
 | 실드 주기 재생 | 고정 Player, 기존 간격·회복량 유지 |
 | 실드 파괴 후 복구 대기 | 고정 Player, 종료 시각 비교 |
 | 대쉬 순차 충전 | 고정 Player, 충전 중에만 Core Ticker로 확인 |
+| 장비 이벤트 효과 지속시간·쿨타임 | 효과 정의의 `Duration.Basis`·`Cooldown.Basis` 선택 |
 
 실드 3종과 대쉬 충전의 기존 float 설정은 유지하며, 시간 기준을 선택하는 enum 설정은 추가하지 않았다.
 
@@ -195,7 +196,15 @@ Ratio = Clamp(PoiseDamage / MaxPoiseDamage, 0, 1)
 
 잔상은 게임 World에서 공통 시각을 조회한다. EditorPreview에는 서브시스템이 없어 별도 프리뷰 Clock을 사용한다. 일반 잔상 설정의 시간 기준 기본값은 World이며, 대쉬 프로필의 잔상 기본값은 Real이다. 기존 `bUseRealTime=true` 호출은 두 기준을 모두 Real로 덮어쓴다. Legacy float·enum 값은 런타임에서 읽지 않으므로 에셋 이전 시 신규 `SpawnTiming / LifetimeTiming`에 값을 입력해야 한다.
 
-GAS Gameplay Effect Duration·Period·쿨타임과 일반 World 타이머는 공통 Clock으로 자동 전환되지 않는다.
+장비 효과 정의(`FTerEquipmentEffectDefinition`)의 `Duration`·`Cooldown`은 `FTerTimeValue`라서 효과마다 기준을 고른다.
+
+- 쿨타임은 GE가 아니라 장비 효과 런타임이 다음 발동 가능 시각을 비교해 처리한다. 따라서 Instant GE를 포함한 모든 이벤트 효과에서 `Cooldown.Basis`를 그대로 쓴다.
+- EventDuration의 `Duration.Basis`가 World이면 기존처럼 GAS Duration을 쓴다. Player·Real이면 GE를 Infinite로 적용한 뒤 `StartEffectTimer`로 만료시키고, 같은 효과가 다시 발동하면 `RestartEffectTimer`로 갱신한다.
+- EventStack은 GAS 스택 갱신을 쓰므로 World만 허용한다.
+- 아이템 효과 행(DataTable)의 초 값은 World로 변환된다.
+- 장비 효과 레지스트리에는 일반 GE를 등록한다. `UTerTimedGameplayEffect`는 장비 효과 검증에서 지원하지 않는 컴포넌트로 거부된다.
+
+그 밖의 GAS Duration·Period와 GA 내부 World 타이머는 공통 Clock으로 자동 전환되지 않는다.
 
 ## 성능과 검증
 
