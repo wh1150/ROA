@@ -24,6 +24,9 @@ class ATerWalkerAIController;
 class UMotionWarpingComponent;
 class UAIHurtboxComponent;
 class UTerWalkerSquadSubsystem;
+struct FTerGameplayEffectContext;
+struct FTerCombatHitData;
+struct FTerDamageResolution;
 
 UCLASS()
 class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy
@@ -155,6 +158,8 @@ private:
 	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 
 	void OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void HandleHitSound(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution);
 	
+	FDelegateHandle HitSoundDelegateHandle;
 	TWeakObjectPtr<UTerWalkerSquadSubsystem> CachedSquadSubsystem;
 };

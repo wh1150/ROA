@@ -24,6 +24,9 @@
 #include "Components/StateTreeAIComponent.h"
 #include "MontageData/TerCommonEnemyMontageData.h"
 #include "Common/TerWalkerSquadSubsystem.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/Damage/TerDamageTypes.h"
+#include "Sound/TerSoundSubsystem.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -105,6 +108,8 @@ void ATerWalkerCharacter::BeginPlay()
 	CombatComponent->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	
 	AIController = Cast<ATerWalkerAIController>(GetController());
+	HitSoundDelegateHandle = DamageReceiverComponent->OnCombatResolved.AddUObject(this, &ThisClass::HandleHitSound);
+
 	InitAbilitySystemComponent();
 }
 
@@ -117,6 +122,10 @@ void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->CancelAllAbilities();
 	bIsDodging = false;
+
+	DamageReceiverComponent->OnCombatResolved.Remove(HitSoundDelegateHandle);
+	HitSoundDelegateHandle.Reset();
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -365,6 +374,20 @@ void ATerWalkerCharacter::OnDodgeMontageEnded(UAnimMontage* Montage, bool bInter
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_DodgeFailed : TerEnemyNativeGameplayTags::Enemy_DodgeFinished;
 	AIController->SendAIEvent(EventTag);
+}
+
+// 피격 시 호출되어 사운드 재생한다.
+void ATerWalkerCharacter::HandleHitSound(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution)
+{
+	if (Resolution.bArmorOnly || Resolution.DefenseResult == ETerDamageDefenseResult::Dodged || HitData.GetAttackSource() != TerCombatGameplayTags::AttackSource_Player) return;
+
+	const FHitResult* Hit = EffectContext.GetHitResult();
+	if (!Hit) return;
+
+	if (UTerSoundSubsystem* SoundSubsystem = UTerSoundSubsystem::Get(this))
+	{
+		SoundSubsystem->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_Walker_Hit, Hit->ImpactPoint, this);
+	}
 }
 
 UTerWalkerSquadSubsystem* ATerWalkerCharacter::GetSquadSubsystem()
