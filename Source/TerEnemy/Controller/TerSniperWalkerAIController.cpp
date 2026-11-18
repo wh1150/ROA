@@ -85,11 +85,11 @@ void ATerSniperWalkerAIController::UpdatePlayerSensing()
 			// 스쿼드에 속하지 않으므로 자신만 교전하고 감지 메시지를 알린다.
 			if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
 			{
-				SquadSubsystem->ReportPlayerDetected(Enemy, Player);
+				SquadSubsystem->JoinSquad(Enemy, Player);
 			}
 			else
 			{
-				Enemy->OnSquadEngaged(Player);
+				Enemy->OnSquadjoined(Player);
 			}
 		}
 	}

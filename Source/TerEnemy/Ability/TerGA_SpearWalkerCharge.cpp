@@ -129,7 +129,9 @@ void UTerGA_SpearWalkerCharge::EndAbility(const FGameplayAbilitySpecHandle Handl
 			ActiveEnemy->GetMeleeAIController()->StopChargeMovement();
 		}
 		ActiveEnemy->MotionWarpingComponent->RemoveWarpTarget(TEXT("ChargeFinishTarget"));
+		ActiveEnemy->LastAttackEndTime = GetWorld()->GetTimeSeconds();
 	}
+	ActiveEnemy.Reset();
 	
 	if (const ATerCharacter* Player = RepeatTarget.Get())
 	{

@@ -23,6 +23,7 @@
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "MontageData/TerCommonEnemyMontageData.h"
+#include "Common/TerWalkerSquadSubsystem.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -151,12 +152,12 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 	return FMath::Abs(GetCharacterMovement()->GetActorFeetLocation().Z - Target->GetCharacterMovement()->GetActorFeetLocation().Z) < MaxPlayerDetectZOffset;
 }
 
-void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
+bool ATerWalkerCharacter::OnSquadjoined(ATerCharacter* Player)
 {
-	if (!IsValid(Player) || !IsValid(AIController)) return;
+	if (!IsValid(Player) || !IsValid(AIController)) return false;
 
 	TargetPlayer = Player;
-	AIController->SetCombatTarget(Player);
+	return AIController->SetCombatTarget(Player);
 }
 
 bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
@@ -359,4 +360,13 @@ void ATerWalkerCharacter::OnDodgeMontageEnded(UAnimMontage* Montage, bool bInter
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_DodgeFailed : TerEnemyNativeGameplayTags::Enemy_DodgeFinished;
 	AIController->SendAIEvent(EventTag);
+}
+
+UTerWalkerSquadSubsystem* ATerWalkerCharacter::GetSquadSubsystem()
+{
+	UTerWalkerSquadSubsystem* SquadSubsystem = CachedSquadSubsystem.Get();
+	if (IsValid(SquadSubsystem)) return SquadSubsystem;
+	SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>();
+	CachedSquadSubsystem = SquadSubsystem;
+	return SquadSubsystem;
 }

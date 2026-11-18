@@ -23,6 +23,7 @@ class UTerAbilitySystemComponent;
 class ATerWalkerAIController;
 class UMotionWarpingComponent;
 class UAIHurtboxComponent;
+class UTerWalkerSquadSubsystem;
 
 UCLASS()
 class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy
@@ -45,24 +46,18 @@ public:
 	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
-	// 스쿼드에서 적 발견 시
-	virtual void OnSquadEngaged(ATerCharacter* Player);
-
+	virtual bool OnSquadjoined(ATerCharacter* Player);
 	virtual bool StartAttack() { return true; }
+	virtual bool CanDodge() const { return true; }
+	virtual bool StartDodge();
+	virtual bool IsAttackActive() const { return false; };
+	virtual void CancelCombatAbilities() {};
 	
 	bool StartTurn(const float TargetYaw);
-	virtual bool CanDodge() const { return true; }
-	/** Draw 를 쓰는 Walker 가 아직 칼을 뽑지 않은 상태인지. Draw 몽타주가 없는 Walker 는 항상 false. */
-	
-	virtual bool StartDodge();
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	bool RequestDodge();
-
-	virtual bool IsAttackActive() const { return false; };
-	virtual void CancelCombatAbilities() {};
-	/** 거리 기반 스쿼드 편성 대상인지. 독자적으로 감지하는 Walker 는 false. */
-	virtual bool ShouldJoinSquad() const { return true; }
+	UTerWalkerSquadSubsystem* GetSquadSubsystem();
 	
 	bool bIsDodging = false;
 	bool bTurnMontageEnded = false;
@@ -71,6 +66,7 @@ public:
 	
 	float DefaultWalkSpeed = 700.f;
 	float StrafeWalkSpeed = 200.f;
+	double LastAttackEndTime = 0.f;
 	FVector HomeLocation = FVector::ZeroVector;
 	FRotator HomeRotation = FRotator::ZeroRotator;
 	
@@ -79,7 +75,6 @@ public:
 	
 	UPROPERTY()
 	TObjectPtr<ATerWalkerAIController> AIController;
-	
 
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AvoidanceProbability = 0.1f;
@@ -142,7 +137,7 @@ public:
 protected:
 	virtual void InitAbilitySystemComponent();
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const { return true; }
-
+	
 private:
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerCommonEnemyMontageData> CommonMontageData;
@@ -160,4 +155,6 @@ private:
 	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 
 	void OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	
+	TWeakObjectPtr<UTerWalkerSquadSubsystem> CachedSquadSubsystem;
 };
