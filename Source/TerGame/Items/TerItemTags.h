@@ -92,4 +92,5 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Attack2);
 	/** Equipment effect presentation. GameplayCue tags must live under the GameplayCue root. */
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Equipment_RegenShield);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Equipment_AttackSpeed);
 }

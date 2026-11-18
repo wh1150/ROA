@@ -89,4 +89,5 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst4, "Ter.Item.Equipment.GreatSword.Burst4");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Attack2, "Ter.Item.Equipment.GreatSword.Attack2");
 	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Equipment_RegenShield, "GameplayCue.Player.Equipment.RegenShield");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Equipment_AttackSpeed, "GameplayCue.Player.Equipment.AttackSpeed");
 }
