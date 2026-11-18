@@ -6,6 +6,7 @@
 #include "InputAction.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerKeyHintRichTextDecorator)
@@ -39,14 +40,31 @@ namespace TerKeyHintRichTextDecoratorPrivate
 			UUserWidget* Parent = Owner ? Owner->GetTypedOuter<UUserWidget>() : nullptr;
 			if (Action && Source->KeyHintClass && Parent && Parent->WidgetTree)
 			{
-				// The Slate wrapper (SObjectWidget) keeps the UMG widget alive while the text layout holds this run.
-				if (UTerKeyHintWidget* KeyHint = CreateWidget<UTerKeyHintWidget>(Parent, Source->KeyHintClass))
+				// Axis actions (movement W A S D) get one widget per bound key; each one picks its own key per device
+				// and collapses when the device has fewer keys (a single stick on a gamepad).
+				const int32 KeyCount = Action->ValueType == EInputActionValueType::Boolean ? 1 : FMath::Max(Source->MaxKeysPerAction, 1);
+				TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+				for (int32 KeyIndex = 0; KeyIndex < KeyCount; ++KeyIndex)
 				{
-					KeyHint->SetInputAction(Action);
+					// The Slate wrapper (SObjectWidget) keeps the UMG widget alive while the text layout holds this run.
+					if (UTerKeyHintWidget* KeyHint = CreateWidget<UTerKeyHintWidget>(Parent, Source->KeyHintClass))
+					{
+						KeyHint->SetInputActionKey(Action, KeyIndex);
+						Row->AddSlot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(KeyIndex > 0 ? FMargin(Source->KeySpacing, 0.f, 0.f, 0.f) : FMargin(0.f))
+							[
+								KeyHint->TakeWidget()
+							];
+					}
+				}
+				if (Row->NumSlots() > 0)
+				{
 					return SNew(SBox)
 						.VAlign(VAlign_Center)
 						[
-							KeyHint->TakeWidget()
+							Row
 						];
 				}
 			}

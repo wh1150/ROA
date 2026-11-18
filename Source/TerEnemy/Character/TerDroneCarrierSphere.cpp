@@ -80,6 +80,11 @@ UAbilitySystemComponent* ATerDroneCarrierSphere::GetAbilitySystemComponent() con
 
 bool ATerDroneCarrierSphere::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+
 	if (PowerState != ETerDroneCarrierPowerState::Active || !DamageReceiverComponent
 		|| (DeathComponent && DeathComponent->IsDying())) return false;
 	if (Request.DamageSpec.IsValid())

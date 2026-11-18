@@ -145,12 +145,12 @@ void ATerAssaultRifleWalkerCharacter::UpdateAimFeedback(const FVector& MuzzleSta
 	AimFeedbackPitch = FMath::Clamp(AimFeedbackPitch + AimFeedbackGain * PitchStep, -MaxAimFeedbackAngle, MaxAimFeedbackAngle);
 }
 
-void ATerAssaultRifleWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
+bool ATerAssaultRifleWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
 	const bool bNewTarget = TargetPlayer != Player;
-	Super::OnSquadEngaged(Player);
+	Super::OnSquadJoined(Player);
 	if (!bNewTarget || !IsValid(Player) || !IsValid(AIController)
-		|| AIController->TargetPlayer != Player || CombatComponent->IsDead()) return;
+		|| AIController->TargetPlayer != Player || CombatComponent->IsDead()) return false;
 	
 	bAimReferenceCaptured = false;
 	ContinuousAimYaw = 0.f;
@@ -165,6 +165,8 @@ void ATerAssaultRifleWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 	TimerParameters.bMaxOncePerFrame = true;
 	GetWorldTimerManager().SetTimer(CombatAimTimerHandle, this, &ThisClass::UpdateCombatAim, 0.02f, TimerParameters);
 	UpdateCombatAim();
+	
+	return true;
 }
 
 void ATerAssaultRifleWalkerCharacter::UpdateCombatAim()

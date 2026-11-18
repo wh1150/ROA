@@ -13,10 +13,6 @@ namespace TerEquipmentSlotTags
 	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Arm, "Ter.Item.Equipment.Slot.CharacterModule.Arm");
 	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Leg, "Ter.Item.Equipment.Slot.CharacterModule.Leg");
 	UE_DEFINE_GAMEPLAY_TAG(BurstModule, "Ter.Item.Equipment.Slot.BurstModule");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_1, "Ter.Item.Equipment.Slot.BurstModule.1");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_2, "Ter.Item.Equipment.Slot.BurstModule.2");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_3, "Ter.Item.Equipment.Slot.BurstModule.3");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_4, "Ter.Item.Equipment.Slot.BurstModule.4");
 	UE_DEFINE_GAMEPLAY_TAG(BurstModule_Common, "Ter.Item.Equipment.Slot.BurstModule.Common");
 }
 
@@ -28,15 +24,6 @@ namespace TerEquipmentActorTags
 
 namespace TerEquipmentSlots
 {
-	int32 GetBurstNumber(const FGameplayTag SlotType)
-	{
-		if (SlotType == TerEquipmentSlotTags::BurstModule_1) return 1;
-		if (SlotType == TerEquipmentSlotTags::BurstModule_2) return 2;
-		if (SlotType == TerEquipmentSlotTags::BurstModule_3) return 3;
-		if (SlotType == TerEquipmentSlotTags::BurstModule_4) return 4;
-		return 0;
-	}
-
 	const FTerEquipmentSlot Katana(TerEquipmentSlotTags::Weapon_Katana);
 	const FTerEquipmentSlot GreatSword(TerEquipmentSlotTags::Weapon_GreatSword);
 }
@@ -63,7 +50,8 @@ bool TerEquipmentSlotCompatibility::CanEquip(const FGameplayTag ItemSlotType, co
 	}
 	if (IsCommonItemType(ItemSlotType))
 	{
-		return ItemSlotType.RequestDirectParent() == DestinationSlotType.RequestDirectParent();
+		const FGameplayTag ItemGroup = ItemSlotType.RequestDirectParent();
+		return ItemGroup == DestinationSlotType || ItemGroup == DestinationSlotType.RequestDirectParent();
 	}
 	return ItemSlotType == DestinationSlotType;
 }

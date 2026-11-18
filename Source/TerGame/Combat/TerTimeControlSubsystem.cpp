@@ -63,6 +63,7 @@ void UTerTimeControlSubsystem::Deinitialize()
 		RestoreHitStop(Entry.Value);
 	}
 	HitStopStates.Reset();
+	CinematicHitStopSuppressedActors.Reset();
 	for (const auto& Entry : OriginalActorTimeDilations)
 	{
 		if (AActor* Actor = Entry.Key.Get())
@@ -462,6 +463,10 @@ void UTerTimeControlSubsystem::ApplyHitStop(ACharacter* Character, const double 
 	{
 		return;
 	}
+	if (CinematicHitStopSuppressedActors.Contains(Character))
+	{
+		return;
+	}
 	if (FHitStopState* Existing = HitStopStates.Find(Character))
 	{
 		Existing->EndTime = FMath::Max(Existing->EndTime, EndTime);
@@ -492,6 +497,31 @@ void UTerTimeControlSubsystem::CancelHitStop(AActor* Actor)
 	{
 		RestoreHitStop(*State);
 		HitStopStates.Remove(Character);
+	}
+}
+
+void UTerTimeControlSubsystem::SetCinematicHitStopSuppressed(AActor* Actor, bool bSuppressed)
+{
+	for (auto It = CinematicHitStopSuppressedActors.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (!IsValid(Actor) || Actor->GetWorld() != GetWorld())
+	{
+		return;
+	}
+
+	if (bSuppressed)
+	{
+		CinematicHitStopSuppressedActors.Add(Actor);
+		CancelHitStop(Actor);
+	}
+	else
+	{
+		CinematicHitStopSuppressedActors.Remove(Actor);
 	}
 }
 

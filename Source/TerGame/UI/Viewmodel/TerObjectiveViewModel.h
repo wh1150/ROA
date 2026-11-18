@@ -25,6 +25,12 @@ struct TERGAME_API FTerObjectiveViewEntry
 	FName TargetId;
 	UPROPERTY(BlueprintReadOnly)
 	bool bShowMarker = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	FText Description;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bShowCount = false;
 };
 
 UCLASS(BlueprintType)

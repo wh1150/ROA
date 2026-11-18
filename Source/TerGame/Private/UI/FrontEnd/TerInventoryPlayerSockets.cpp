@@ -23,8 +23,11 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
     const FGameplayTag CharacterSlots[] = { TerEquipmentSlotTags::CharacterModule_Head,
         TerEquipmentSlotTags::CharacterModule_Torso, TerEquipmentSlotTags::CharacterModule_Arm,
         TerEquipmentSlotTags::CharacterModule_Leg };
-    const FGameplayTag BurstSlots[] = { TerEquipmentSlotTags::BurstModule_1, TerEquipmentSlotTags::BurstModule_2,
-        TerEquipmentSlotTags::BurstModule_3, TerEquipmentSlotTags::BurstModule_4 };
+    const FGameplayTag BurstSlots[] =
+    {
+        TerEquipmentSlotTags::BurstModule, TerEquipmentSlotTags::BurstModule,
+        TerEquipmentSlotTags::BurstModule, TerEquipmentSlotTags::BurstModule
+    };
     static const FText NumberedSlotLabels[] = { INVTEXT("I"), INVTEXT("II"), INVTEXT("III"), INVTEXT("IV") };
     TConstArrayView<FGameplayTag> SlotTypes;
     const TArray<FTerInventoryModuleSocketDefinition>* Definitions = nullptr;
@@ -58,7 +61,7 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
         ModuleSocketItems.Reserve(SlotTypes.Num());
         for (int32 Index = 0; Index < SlotTypes.Num() && Result.Num() < EntryLimit; ++Index)
         {
-            const FTerEquipmentSlot EquipmentSlot(SlotTypes[Index]);
+            const FTerEquipmentSlot EquipmentSlot(SlotTypes[Index], Phase == ETerInventoryModulePhase::Burst ? Index : 0);
             UTerEquipmentSlotViewModel* View = EquipmentViewModel->FindSlot(EquipmentSlot);
             if (!View)
             {

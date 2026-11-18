@@ -19,7 +19,7 @@ public:
 
 	virtual void PostInitializeComponents() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void OnSquadEngaged(ATerCharacter* Player) override;
+	virtual bool OnSquadJoined(ATerCharacter* Player) override;
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool StartAttack() override;
@@ -62,6 +62,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<UAIAttackTraceComponent> AttackTrace;
 
+	int32 CurrentAttackComboCount = 0;
 protected:
 	virtual void InitAbilitySystemComponent() override;
 
@@ -97,7 +98,6 @@ private:
 	void OnSheatheMontageBlendedIn(UAnimMontage* Montage);
 	void OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
-	int32 CurrentAttackComboCount = 0;
 	float AttackContactDepth = 20.f;
 	float MaintainDistanceToPlayer = 0.f;
 };

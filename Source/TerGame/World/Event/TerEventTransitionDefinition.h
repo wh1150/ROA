@@ -43,6 +43,22 @@ struct TERGAME_API FTerEventTransitionPayload
 	FTerEventRole MoveTargetRole;
 };
 
+UENUM(BlueprintType)
+enum class ETerEventTransitionWaitPhase : uint8
+{
+	RevealStarted UMETA(DisplayName="공개 시작"),
+	Finished UMETA(DisplayName="종료")
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventWaitTransitionPayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wait Transition")
+	ETerEventTransitionWaitPhase Phase = ETerEventTransitionWaitPhase::RevealStarted;
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEventMovePlayerPayload
 {

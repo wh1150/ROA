@@ -84,6 +84,8 @@ public:
 	/** Scales base duration by applied poise damage and global settings. Overlaps extend each character's real-time deadline. */
 	void RequestHitStop(AActor* Attacker, AActor* Victim, float Duration, float PoiseDamage);
 	void CancelHitStop(AActor* Actor);
+	/** Single cinematic owner per pawn. Suppression cancels existing hit stop without replaying it on release. */
+	void SetCinematicHitStopSuppressed(AActor* Actor, bool bSuppressed);
 
 	/** One-shot callback once the Basis clock passes now + Seconds. Checked on this subsystem's tick, so
 	 * World/Player timers stop while paused and Real timers fire after resume. */
@@ -163,6 +165,7 @@ private:
 	double PlayerTimeSeconds = 0.0;
 	double LastPlayerClockWorldTime = -1.0;
 	TMap<TWeakObjectPtr<ACharacter>, FHitStopState> HitStopStates;
+	TSet<TWeakObjectPtr<AActor>> CinematicHitStopSuppressedActors;
 	TMap<TWeakObjectPtr<AActor>, float> OriginalActorTimeDilations;
 	TArray<FActorEffectState> ActorEffects;
 	float OriginalTimeDilation = 1.0f;

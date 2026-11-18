@@ -18,6 +18,7 @@
 #include "Data/TerEnemyStatusTableRow.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier.h"
+#include "Common/TerWalkerSquadSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 ATerMeleeWalkerCharacter::ATerMeleeWalkerCharacter(const FObjectInitializer& ObjectInitializer)
@@ -33,12 +34,12 @@ void ATerMeleeWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void ATerMeleeWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
+bool ATerMeleeWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
-	if (!IsValid(Player) || !IsValid(AIController)) return;
+	if (!IsValid(Player) || !IsValid(AIController)) return false;
 
 	MaintainDistanceToPlayer = GetCapsuleComponent()->GetScaledCapsuleRadius() + Player->GetCapsuleComponent()->GetScaledCapsuleRadius() + AttackDistanceAdjustment;
-	Super::OnSquadEngaged(Player);
+	return Super::OnSquadJoined(Player);
 }
 
 ATerMeleeWalkerAIController* ATerMeleeWalkerCharacter::GetMeleeAIController() const
@@ -228,9 +229,24 @@ bool ATerMeleeWalkerCharacter::SetAttackWarpTarget()
 bool ATerMeleeWalkerCharacter::StartAttack()
 {
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsValid(AnimInstance) || !IsValid(ReservedAttackMontage)) return false;
+	UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem();
+	if (!IsValid(SquadSubsystem)) return false;
+	
+	if (!IsValid(AnimInstance) || !IsValid(ReservedAttackMontage))
+	{
+		SquadSubsystem->ReleaseAttackPermission(this);
+		return false;
+	}
+	
+	if (!SquadSubsystem->HasAttackPermission(this)) return false;
 
-	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MeleeWalkerAttack::StaticClass(), false);
+	// 실패 시 공격권 반납. 공격 시작에 실패했으므로 공격 완료 시각 갱신은 안한다.
+	if (!AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MeleeWalkerAttack::StaticClass(), false))
+	{
+		SquadSubsystem->ReleaseAttackPermission(this);
+		return false;
+	}
+	return true;
 }
 
 bool ATerMeleeWalkerCharacter::StartDraw()
@@ -382,20 +398,17 @@ void ATerMeleeWalkerCharacter::HandleAttackComboLink()
 {
 	if (!IsValid(TargetPlayer) || CombatComponent->IsDead() || CombatComponent->IsReacting()
 		|| bPlayerDead) return;
-
-	// 플레이어와 거리 체크
+	
 	const float CurrentDistance = (GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
-
-	// 최대 연속 공격 수 처리
-	if (CurrentAttackComboCount >= MaxAttackComboCount || CurrentDistance < MaintainDistanceToPlayer)
+	const float AttackComboProbability = FMath::Clamp(0.3 + 0.65 * Aggressiveness - 0.1 * CurrentAttackComboCount, 0, 0.95);
+	
+	// 연속 공격 확률, 최대 연속 공격 수, 플레이어와 거리 체크
+	if (FMath::FRand() >= AttackComboProbability || CurrentAttackComboCount >= MaxAttackComboCount 
+		|| CurrentDistance < MaintainDistanceToPlayer)
 	{
 		CurrentAttackComboCount = 0;
 		return;
 	}
-
-	// 연속 공격 확률 처리
-	float AttackComboProbability = FMath::Clamp(0.3 + 0.65 * Aggressiveness - 0.1 * CurrentAttackComboCount, 0, 0.95);
-	if (FMath::FRand() >= AttackComboProbability) return;
 
 	// GA 종료 처리
 	FGameplayAbilitySpec* Spec = AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_MeleeWalkerAttack::StaticClass());

@@ -172,7 +172,6 @@ namespace TerEquipmentEffectSourcePrivate
 		Check(!bEvent && Entry.Target != ETerEquipmentEffectTarget::Self, TEXT("Target"), TEXT("지속 효과는 자신에게 적용해야 함"), UEnum::GetValueAsString(Entry.Target), TEXT("Self"));
 		Check(!bEvent && Entry.EventTag.IsValid(), TEXT("EventTag"), TEXT("지속 효과는 이벤트 태그를 사용할 수 없음"), Entry.EventTag.ToString(), TEXT("None"));
 		Check(!bEvent && !Entry.EventTagConditions.IsEmpty(), TEXT("EventTagConditions"), TEXT("지속 효과는 이벤트 조건을 사용할 수 없음"));
-		Check(!bEvent && Entry.bMatchEquippedBurstNumber, TEXT("bMatchEquippedBurstNumber"), TEXT("지속 효과는 장착 번호 조건을 사용할 수 없음"));
 		Check(!Registry, TEXT("EffectRegistry"), TEXT("효과 레지스트리가 지정되지 않음"));
 		if (!bHasMagnitudeData) return; // Missing row fields are unknown, not default-valued authoring errors.
 		Check(!Entry.EffectTag.IsValid(), TEXT("EffectTag"), TEXT("효과 태그가 지정되지 않음"));
@@ -227,7 +226,6 @@ FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	Result.Target = Entry.Target;
 	Result.EventTag = Entry.EventTag;
 	Result.EventTagConditions = Entry.EventTagConditions;
-	Result.bMatchEquippedBurstNumber = Entry.bMatchEquippedBurstNumber;
 	Result.EffectTag = Row.EffectTag;
 	Result.Magnitude = Row.Magnitude;
 	// Item rows keep plain seconds on the world clock.
@@ -358,11 +356,6 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 	FString Error;
 	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
-		if (SetTag.IsValid() && Entry.bMatchEquippedBurstNumber)
-		{
-			Context.AddError(FText::FromString(TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".bMatchEquippedBurstNumber"), TEXT("세트 단계에는 장착 번호 조건을 사용할 수 없음"))));
-			Result = EDataValidationResult::Invalid;
-		}
 		TArray<FString> Errors;
 		TArray<FString> Warnings;
 		TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Errors, Warnings, bHasMagnitudeData);

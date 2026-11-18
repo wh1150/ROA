@@ -159,9 +159,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerEquipmentActorRegistry> EquipmentActorRegistry;
 
-	/** 번호 BurstModule 슬롯(1~4)에 장착된 아이템의 Burst Slot Upgrade Module입니다. 없으면 nullptr. */
+	/** 확정 장착된 Burst Slot Upgrade Module을 공용 칸 인덱스 순서로 반환합니다. */
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	UTerBurstSlotUpgradeModuleData* GetBurstSlotUpgradeModule(int32 BurstNumber) const;
+	void GetBurstSlotUpgradeModules(TArray<UTerBurstSlotUpgradeModuleData*>& OutModules) const;
 
 	/** Every equipment actor tag currently requested by equipped Burst Slot Upgrade Modules. */
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
@@ -245,7 +245,6 @@ private:
 	bool ValidateEquipmentDuplicates(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot) const;
 	bool ValidateEquipmentPower(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot, float NewPowerCost) const;
 	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange = true);
-	const UTerItemFragment_BurstSlotUpgradeModule* FindBurstModuleFragment(int32 BurstNumber, const UTerItemDefinition*& OutDefinition) const;
 	void RemoveModuleAbility(FTerEquipmentSlot EquipmentSlot);
 	void BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem);
 	/** Clears an existing cell on authority even when the authored layout has become invalid. */

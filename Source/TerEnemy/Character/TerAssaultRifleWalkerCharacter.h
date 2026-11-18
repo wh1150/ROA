@@ -19,7 +19,7 @@ class TERENEMY_API ATerAssaultRifleWalkerCharacter : public ATerRifleWalkerChara
 public:
 	ATerAssaultRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void OnSquadEngaged(ATerCharacter* Player) override;
+	virtual bool OnSquadJoined(ATerCharacter* Player) override;
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool StartAttack() override;

@@ -4,6 +4,31 @@
 #include "GameFramework/PlayerState.h"
 #include "World/Objective/TerObjectiveTrackerComponent.h"
 
+namespace TerObjectiveViewModelPrivate
+{
+	void FillEntryPresentation(FTerObjectiveViewEntry& Entry, const FTerObjectiveRow& Row)
+	{
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("Count"), FText::AsNumber(Entry.Count));
+		Arguments.Add(TEXT("RequiredCount"), FText::AsNumber(Entry.RequiredCount));
+		Entry.Title = FText::Format(Row.Title, Arguments);
+		Entry.Description = FText::Format(Row.Description, Arguments);
+
+		switch (Row.CountDisplay)
+		{
+		case ETerObjectiveCountDisplay::Auto:
+			Entry.bShowCount = Entry.RequiredCount >= 2;
+			break;
+		case ETerObjectiveCountDisplay::Always:
+			Entry.bShowCount = true;
+			break;
+		case ETerObjectiveCountDisplay::Hidden:
+			Entry.bShowCount = false;
+			break;
+		}
+	}
+}
+
 bool UTerObjectiveViewModel::StartListening(APlayerController* PlayerController)
 {
 	StopListening();
@@ -118,6 +143,7 @@ void UTerObjectiveViewModel::RebuildEntries()
 		{
 			continue;
 		}
+		TerObjectiveViewModelPrivate::FillEntryPresentation(Entry, *Row);
 		Included.Add(Entry.ObjectiveId);
 		Rebuilt.Add(MoveTemp(Entry));
 	}
@@ -130,11 +156,11 @@ void UTerObjectiveViewModel::RebuildEntries()
 		}
 		FTerObjectiveViewEntry& Entry = Rebuilt.AddDefaulted_GetRef();
 		Entry.ObjectiveId = Progress.ObjectiveId;
-		Entry.Title = Row->Title;
 		Entry.Count = Progress.Count;
 		Entry.RequiredCount = Row->RequiredCount;
 		Entry.TargetId = Row->TargetId;
 		Entry.bShowMarker = Row->bShowMarker;
+		TerObjectiveViewModelPrivate::FillEntryPresentation(Entry, *Row);
 	}
 	Entries = MoveTemp(Rebuilt);
 }

@@ -51,6 +51,11 @@ public:
 
 	bool IsAppear() const { return bAppear; }
 
+	double GetEndTime() const
+	{
+		return EndTime;
+	}
+
 	FTerTransitionDitherFinished OnFinished;
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;

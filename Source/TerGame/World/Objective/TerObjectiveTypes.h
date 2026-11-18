@@ -4,6 +4,14 @@
 #include "GameplayTagContainer.h"
 #include "TerObjectiveTypes.generated.h"
 
+UENUM(BlueprintType)
+enum class ETerObjectiveCountDisplay : uint8
+{
+	Auto UMETA(DisplayName="Auto", ToolTip="Show the count only when RequiredCount is at least 2."),
+	Always UMETA(DisplayName="Always", ToolTip="Always show the count, including one-time objectives."),
+	Hidden UMETA(DisplayName="Hidden", ToolTip="Hide the count.")
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerObjectiveRow : public FTableRowBase
 {
@@ -23,6 +31,12 @@ struct TERGAME_API FTerObjectiveRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	bool bShowMarker = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(MultiLine=true))
+	FText Description;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	ETerObjectiveCountDisplay CountDisplay = ETerObjectiveCountDisplay::Auto;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

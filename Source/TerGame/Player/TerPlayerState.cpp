@@ -12,6 +12,7 @@
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #include "Items/Fragment/TerItemFragment_Rechargeable.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
@@ -100,9 +101,20 @@ void ATerPlayerState::PostInitializeComponents()
 				return;
 			}
 			const UTerItemFragment_Equippable* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
-			if (!Equippable || !FTerEquipmentSlot::IsValidSlotType(Equippable->SlotType))
+			const FGameplayTag SlotType = Equippable ? Equippable->GetSlotType(*ItemDefinition) : FGameplayTag();
+			if (!FTerEquipmentSlot::IsValidSlotType(SlotType))
 			{
-				UE_LOG(LogTer, Warning, TEXT("Cannot equip default item '%s': a valid Equippable SlotType is required."), *GetNameSafe(ItemDefinition));
+				FString Error;
+				if (!Equippable)
+				{
+					Error = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable")), TEXT("Equippable Fragment가 없음"));
+				}
+				else if (SlotType.IsValid() || Equippable->ResolveRow(*ItemDefinition, Error))
+				{
+					Error = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.EquipmentTable.SlotType")),
+						TEXT("슬롯 종류가 비어 있거나 유효하지 않음"), SlotType.ToString());
+				}
+				UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
 				return;
 			}
 			if (InventoryManagerComponent->AddItemDefinition(ItemDefinition, 1) != 1)
@@ -112,7 +124,7 @@ void ATerPlayerState::PostInitializeComponents()
 			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(ItemDefinition);
 			if (bAutoEquipDefaultWeapons && !Items.IsEmpty())
 			{
-				EquipmentManagerComponent->EquipItem(Items.Last(), FTerEquipmentSlot(Equippable->SlotType, 0));
+				EquipmentManagerComponent->EquipItem(Items.Last(), FTerEquipmentSlot(SlotType, 0));
 			}
 		};
 		GrantAndEquipDefault(DefaultWeaponItemDefinition);
