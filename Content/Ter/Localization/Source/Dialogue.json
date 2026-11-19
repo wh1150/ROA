@@ -17,6 +17,15 @@
 					}
 				},
 				{
+					"key": "Ellie.DisplayName",
+					"source": "Ellie",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "Ellie"
+					}
+				},
+				{
 					"key": "fef.DisplayName",
 					"source": "fef",
 					"metadata":
@@ -473,6 +482,17 @@
 					}
 				},
 				{
+					"key": "Text.G8B501146463F0663CD4D79B3FBCB5CBB",
+					"source": "Hello",
+					"metadata":
+					{
+						"DialogueId": "Test.SHS_DialogueTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/SHS_DialogueTest.dialogue.json",
+						"NodeId": "Node.G8B501146463F0663CD4D79B3FBCB5CBB",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
 					"key": "Text.G91E44C164435EEBA237E9DB5D4BA1D2F",
 					"source": "잠시 뒤 시뮬레이션이 시작될 거야. 준비해",
 					"metadata":
@@ -481,6 +501,17 @@
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_Enter.dialogue.json",
 						"NodeId": "Node.G91E44C164435EEBA237E9DB5D4BA1D2F",
 						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GA1A7D84B44164628229317A4049797EC",
+					"source": "Hello",
+					"metadata":
+					{
+						"DialogueId": "Test.SHS_DialogueTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/SHS_DialogueTest.dialogue.json",
+						"NodeId": "Node.GA1A7D84B44164628229317A4049797EC",
+						"SpeakerId": "Ellie"
 					}
 				},
 				{
