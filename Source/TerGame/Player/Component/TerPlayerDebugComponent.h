@@ -38,6 +38,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(ToolTip="플레이어 상태 표시 모드입니다. JumpAttack을 선택하면 현재 높이, 발동 높이, 목표 및 실제 전진 거리와 전진 막힘 여부를 표시합니다."))
 	ETerPlayerDebugMode DebugMode = ETerPlayerDebugMode::Simple;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(ClampMin="0.01", ClampMax="1.0"))
+	float SlowMotionTimeDilation = 0.1f;
+
 	/** Controls attack trace shapes and hit markers independently of the state text DebugMode. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Attack Trace")
 	bool bShowAttackTrace = true;
@@ -95,6 +98,8 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	bool bSlowMotionEnabled = false;
+
 	/** Starts, updates or stops the always-on afterimage window from the current debug settings. */
 	void UpdateAfterimageDebug();
 	void StartRootMotionDebug();

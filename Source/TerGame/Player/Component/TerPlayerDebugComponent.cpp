@@ -28,6 +28,7 @@
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/TargetPoint.h"
+#include "Kismet/GameplayStatics.h"
 #include "VFX/TerAfterimagePreset.h"
 #include "VFX/TerPlayerAfterimageComponent.h"
 #endif
@@ -70,6 +71,10 @@ void UTerPlayerDebugComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	ActionStateListener.Unregister();
 #if !UE_BUILD_SHIPPING
+	if (bSlowMotionEnabled)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.0f);
+	}
 	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
 	{
 		if (UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent())
@@ -343,6 +348,12 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (!Character || !Character->IsLocallyControlled())
 	{
 		return;
+	}
+	const APlayerController* SlowMotionController = Cast<APlayerController>(Character->GetController());
+	if (SlowMotionController && SlowMotionController->WasInputKeyJustPressed(EKeys::One))
+	{
+		bSlowMotionEnabled = !bSlowMotionEnabled;
+		UGameplayStatics::SetGlobalTimeDilation(this, bSlowMotionEnabled ? SlowMotionTimeDilation : 1.0f);
 	}
 	UTerPlayerAttackComponent* Trace = Character->GetAttackTraceComponent();
 	if (Trace && Trace->DebugSettings.bShowTrace != bShowAttackTrace)
