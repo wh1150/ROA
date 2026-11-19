@@ -460,6 +460,7 @@ private:
 	UFUNCTION()
 	void ContinueGame();
 	void HandleCatalogReady();
+	void RefreshMenuNavigation();
 	void ShowPendingLoadFailure();
 	bool bContinueAvailable = false;
 	bool bContinueTravelRequested = false;

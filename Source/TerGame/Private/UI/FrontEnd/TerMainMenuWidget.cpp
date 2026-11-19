@@ -189,6 +189,24 @@ namespace
 	}
 
 
+	// --- 위젯 트리를 패널 슬롯 순서대로 순회해 탐색 순서를 구한다.
+	void CollectLayoutOrder(const UWidget* Widget, TMap<const UWidget*, int32>& Order)
+	{
+		if (!Widget || Order.Contains(Widget)) { return; }
+		Order.Add(Widget, Order.Num());
+		if (const UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+		{
+			for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index)
+			{
+				CollectLayoutOrder(Panel->GetChildAt(Index), Order);
+			}
+		}
+		else if (const UUserWidget* UserWidget = Cast<UUserWidget>(Widget))
+		{
+			CollectLayoutOrder(UserWidget->GetRootWidget(), Order);
+		}
+	}
+
 	/** Forwards key presses to the settings panel while it waits for a new binding. */
 	class FTerRebindCaptureProcessor : public IInputProcessor
 	{
@@ -1008,18 +1026,31 @@ TArray<UWidget*> UTerSettingsWidget::GetFocusWidgetsForTab(const FName Tab) cons
 TArray<TArray<UWidget*>> UTerSettingsWidget::GetNavigationRows(const FName Tab) const
 {
 	TArray<TArray<UWidget*>> Rows;
+	TMap<const UWidget*, int32> LayoutOrder;
+	CollectLayoutOrder(GetRootWidget(), LayoutOrder);
 	for (UWidget* Widget : GetFocusWidgetsForTab(Tab))
 	{
-		if (Cast<UTerSettingsKeyBindButton>(Widget) || !IsEffectivelyVisible(Widget)) { continue; }
+		if (Cast<UTerSettingsKeyBindButton>(Widget) || !LayoutOrder.Contains(Widget) || !IsEffectivelyVisible(Widget) || !Widget->GetIsEnabled()) { continue; }
 		Rows.Add({Widget});
 	}
+	Rows.Sort([&LayoutOrder](const TArray<UWidget*>& Left, const TArray<UWidget*>& Right)
+	{
+		return LayoutOrder.FindChecked(Left[0]) < LayoutOrder.FindChecked(Right[0]);
+	});
 	if (const FTerSettingsFocusPage* Page = FocusPages.Find(Tab); Page && Page->bIncludeKeyBindings && IsEffectivelyVisible(KeyBindingsList))
 	{
+		const int32* ListOrder = LayoutOrder.Find(KeyBindingsList.Get());
+		int32 InsertIndex = 0;
+		while (ListOrder && Rows.IsValidIndex(InsertIndex) && LayoutOrder.FindChecked(Rows[InsertIndex][0]) < *ListOrder)
+		{
+			++InsertIndex;
+		}
+		if (!ListOrder) { InsertIndex = Rows.Num(); }
 		for (const TArray<TWeakObjectPtr<UWidget>>& KeyRow : KeyBindingRows)
 		{
 			TArray<UWidget*> Row;
 			for (const TWeakObjectPtr<UWidget>& Button : KeyRow) { if (Button.IsValid()) { Row.Add(Button.Get()); } }
-			if (!Row.IsEmpty()) { Rows.Add(MoveTemp(Row)); }
+			if (!Row.IsEmpty()) { Rows.Insert(MoveTemp(Row), InsertIndex++); }
 		}
 	}
 	return Rows;
@@ -1029,12 +1060,27 @@ void UTerSettingsWidget::RefreshNavigation()
 {
 	if (Tabs.IsEmpty()) { return; }
 	const TArray<TArray<UWidget*>> Rows = GetNavigationRows(CurrentTab);
-	// Categories: Up/Down wrap; Right enters the items (Accept does the same through the button click).
+	TMap<const UWidget*, int32> LayoutOrder;
+	CollectLayoutOrder(GetRootWidget(), LayoutOrder);
+	TArray<UButton*> LayoutTabs;
 	for (int32 Index = 0; Index < Tabs.Num(); ++Index)
 	{
-		UButton* Tab = Tabs[Index];
-		Tab->SetNavigationRuleExplicit(EUINavigation::Up, Tabs[(Index + Tabs.Num() - 1) % Tabs.Num()]);
-		Tab->SetNavigationRuleExplicit(EUINavigation::Down, Tabs[(Index + 1) % Tabs.Num()]);
+		UButton* Button = Tabs[Index].Get();
+		if (Button && LayoutOrder.Contains(Button) && IsEffectivelyVisible(CategoryTabWidgets[Index]) &&
+			CategoryTabWidgets[Index]->GetIsEnabled() && Button->GetIsEnabled())
+		{
+			LayoutTabs.Add(Button);
+		}
+	}
+	LayoutTabs.Sort([&LayoutOrder](const UButton& Left, const UButton& Right)
+	{
+		return LayoutOrder.FindChecked(&Left) < LayoutOrder.FindChecked(&Right);
+	});
+	for (int32 Index = 0; Index < LayoutTabs.Num(); ++Index)
+	{
+		UButton* Tab = LayoutTabs[Index];
+		Tab->SetNavigationRuleExplicit(EUINavigation::Up, LayoutTabs[(Index + LayoutTabs.Num() - 1) % LayoutTabs.Num()]);
+		Tab->SetNavigationRuleExplicit(EUINavigation::Down, LayoutTabs[(Index + 1) % LayoutTabs.Num()]);
 		Tab->SetNavigationRuleBase(EUINavigation::Left, EUINavigationRule::Stop);
 		if (Rows.IsEmpty()) { Tab->SetNavigationRuleBase(EUINavigation::Right, EUINavigationRule::Stop); }
 		else { Tab->SetNavigationRuleExplicit(EUINavigation::Right, Rows[0][0]); }
@@ -1767,9 +1813,6 @@ void UTerMainMenuWidget::NativeConstruct()
 	StartButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::StartGame);
 	SettingsButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
 	ExitButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::ExitGame);
-	// Focus wraps between the first and last menu entry, like the options categories.
-	StartButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ExitButton->GetButton());
-	ExitButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, StartButton->GetButton());
 
 	bContinueAvailable = false;
 	bContinueTravelRequested = false;
@@ -1789,6 +1832,7 @@ void UTerMainMenuWidget::NativeConstruct()
 			}
 		}
 	}
+	RefreshMenuNavigation();
 	ShowPendingLoadFailure();
 }
 
@@ -1799,10 +1843,31 @@ void UTerMainMenuWidget::HandleCatalogReady()
 		return;
 	}
 	ContinueButton->SetIsEnabled(true);
-	ContinueButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ExitButton->GetButton());
-	ContinueButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, StartButton->GetButton());
-	StartButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ContinueButton->GetButton());
-	ExitButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, ContinueButton->GetButton());
+	RefreshMenuNavigation();
+}
+
+void UTerMainMenuWidget::RefreshMenuNavigation()
+{
+	const UPanelWidget* Layout = StartButton->GetParent();
+	if (!Layout) { return; }
+
+	TArray<UButton*, TInlineAllocator<4>> Buttons;
+	for (int32 Index = 0; Index < Layout->GetChildrenCount(); ++Index)
+	{
+		UWidget* Entry = Layout->GetChildAt(Index);
+		if (Entry != StartButton.Get() && Entry != ContinueButton.Get() && Entry != SettingsButton.Get() && Entry != ExitButton.Get()) { continue; }
+		const UTerMenuTabWidget* Tab = Cast<UTerMenuTabWidget>(Entry);
+		if (UButton* Button = Tab ? Tab->GetButton() : nullptr;
+			Button && IsEffectivelyVisible(Entry) && Entry->GetIsEnabled() && Button->GetIsEnabled())
+		{
+			Buttons.Add(Button);
+		}
+	}
+	for (int32 Index = 0; Index < Buttons.Num(); ++Index)
+	{
+		Buttons[Index]->SetNavigationRuleExplicit(EUINavigation::Up, Buttons[(Index + Buttons.Num() - 1) % Buttons.Num()]);
+		Buttons[Index]->SetNavigationRuleExplicit(EUINavigation::Down, Buttons[(Index + 1) % Buttons.Num()]);
+	}
 }
 
 void UTerMainMenuWidget::ShowPendingLoadFailure()
