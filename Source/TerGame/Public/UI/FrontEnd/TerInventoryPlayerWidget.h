@@ -438,6 +438,7 @@ private:
     void ResetModulePreviewList(UListView* List);
     void RefreshWeaponSelection();
     void ClearInventorySelection();
+    void SelectFirstInventoryRow();
     void UpdateInventoryItemsEntrance();
     void RestoreInventoryListOpacity();
 

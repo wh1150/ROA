@@ -1,8 +1,11 @@
 #include "LevelHandlers.h"
+#include "LevelHandlers_SplineGen.h"
+#include "LevelHandlers_Blockout.h"
 #include "FileHelpers.h"
 #include "HandlerRegistry.h"
 #include "HandlerUtils.h"
 #include "HandlerPagination.h"
+#include "HandlerLevelSwitch.h"
 #include "HandlerSkinnedAsset.h"
 #include "HandlerStaticMeshAsset.h"
 #include "LevelSpawnFinalize.h"
@@ -113,10 +116,10 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	// contract values would reach a write before anything fails says why in its
 	// ContractExempt reason.
 	using EType = EMCPParamType;
-	const FMCPParamSpec SpecActorLabel = MCPParam::Optional(TEXT("actorLabel"), EType::String, TEXT("Actor editor label; pass actorLabel or actorPath"));
-	const FMCPParamSpec SpecActorPath = MCPParam::Optional(TEXT("actorPath"), EType::String, TEXT("Full actor object path; the unambiguous selector, and it wins over actorLabel"));
-	const FMCPParamSpec SpecWorld = MCPParam::Optional(TEXT("world"), EType::String, TEXT("World scope: editor (default) | pie"));
-	const FMCPParamSpec SpecPieInstance = MCPParam::Optional(TEXT("pieInstance"), EType::Integer, TEXT("Which PIE world when world is pie: 0 = server or primary, 1..N = clients"));
+	const FMCPParamSpec SpecActorLabel = MCPSharedParam::ActorLabel();
+	const FMCPParamSpec SpecActorPath = MCPSharedParam::ActorPath();
+	const FMCPParamSpec SpecWorld = MCPSharedParam::World().Describe(TEXT("World scope: editor (default) | pie"));
+	const FMCPParamSpec SpecPieInstance = MCPSharedParam::PieInstance().Describe(TEXT("Which PIE world when world is pie: 0 = server or primary, 1..N = clients"));
 	const FMCPParamSpec SpecCursor = MCPParam::Optional(TEXT("cursor"), EType::String, TEXT("Resume a paged read: pass back the nextCursor from the previous page, unmodified"));
 	const FMCPParamSpec SpecLimit = MCPParam::Optional(TEXT("limit"), EType::Integer, TEXT("Rows on this page"));
 	const FMCPParamSpec SpecLocation = MCPParam::Optional(TEXT("location"), EType::Vec3, TEXT("World location"));
@@ -124,7 +127,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	const FMCPParamSpec SpecScale = MCPParam::Optional(TEXT("scale"), EType::Vec3, TEXT("Actor scale"));
 	const FMCPParamSpec SpecComponentName = MCPParam::Optional(TEXT("componentName"), EType::String, TEXT("Component instance name"));
 	const FMCPParamSpec SpecLabel = MCPParam::Optional(TEXT("label"), EType::String, TEXT("Actor label; an existing actor with this label is reported rather than duplicated"));
-	const FMCPParamSpec SpecOnConflict = MCPParam::Optional(TEXT("onConflict"), EType::String, TEXT("When the label or name is taken: skip (default) | error"));
+	const FMCPParamSpec SpecOnConflict = MCPSharedParam::OnConflict().Describe(TEXT("When the label or name is taken: skip (default) | error"));
 	const FMCPParamSpec SpecPropertyName = MCPParam::Required(TEXT("propertyName"), EType::String, TEXT("Property name, dotted paths supported"));
 	const FMCPParamSpec SpecWorldSpace = MCPParam::Optional(TEXT("worldSpace"), EType::Boolean, TEXT("Treat transforms as world space (default true)"));
 	const FMCPParamSpec SpecIndex = MCPParam::Required(TEXT("index"), EType::Integer, TEXT("Instance index"));
@@ -141,7 +144,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	const FMCPParamSpec SpecColor = MCPParam::Optional(TEXT("color"), EType::Object, TEXT("Colour {r, g, b} in 0-255"));
 	const FMCPParamSpec SpecPostProcessComponent = MCPParam::Optional(TEXT("componentName"), EType::String, TEXT("Component holding the post-process settings, when the actor is not a PostProcessVolume"));
 	const FMCPParamSpec SpecPostProcessProperty = MCPParam::Optional(TEXT("propertyName"), EType::String, TEXT("FPostProcessSettings property on that component"));
-	const FMCPParamSpec SpecDryRun = MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("Report what would change without writing"));
+	const FMCPParamSpec SpecDryRun = MCPSharedParam::DryRun().Describe(TEXT("Report what would change without writing"));
 	const FMCPParamSpec SpecTransactionLabel = MCPParam::Optional(TEXT("transactionLabel"), EType::String, TEXT("Undo-stack entry name"));
 	const FMCPParamSpec SpecActorLabels = MCPParam::Optional(TEXT("actorLabels"), EType::Array, TEXT("Exact actor editor labels")).Items(EType::String);
 	const FMCPParamSpec SpecLabelPrefix = MCPParam::Optional(TEXT("labelPrefix"), EType::String, TEXT("Case-sensitive prefix over the actor's editor label"));
@@ -189,7 +192,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("componentName"), EType::String, TEXT("Only this component, by instance name")),
 		MCPParam::Optional(TEXT("relativeTo"), EType::String, TEXT("Scene component on the same actor (instance name); every scene component and socket row also reports its transform in that component's space")),
 		MCPParam::Optional(TEXT("socketNames"), EType::Array, TEXT("Bone or socket names; each component that has sockets reports their component-space transforms")).Items(EType::String),
-		MCPParam::Optional(TEXT("world"), EType::String, TEXT("editor (default) | pie | a world object path such as a Blueprint editor preview world (/Engine/Transient.World_N); with world omitted, an actorPath in another world reads that world")),
+		MCPSharedParam::World().Describe(TEXT("editor (default) | pie | a world object path such as a Blueprint editor preview world (/Engine/Transient.World_N); with world omitted, an actorPath in another world reads that world")),
 		SpecPieInstance,
 	});
 	Registry.RegisterHandler(TEXT("get_relative_transform"), &GetRelativeTransform, {
@@ -283,7 +286,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	}, MCPSpec::ContractExempt(TEXT("Ends any play session, collects garbage and swaps the open map before the contract path can fail")));
 	Registry.RegisterHandler(TEXT("clear_level_script"), &ClearLevelScript, {
 		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("Report what would be removed without removing it (default true)")),
-		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save only the current level after a successful clear and compile (default false)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save only the current level after a successful clear and compile (default false)")).Default(false),
 	}, MCPSpec::ContractExempt(TEXT("The contract's dryRun=false clears the loaded Level Blueprint; nothing it reads fails first")));
 	Registry.RegisterHandler(TEXT("set_component_property"), &SetComponentProperty, {
 		SpecActorLabel, SpecActorPath, SpecComponentName, SpecPropertyName,
@@ -309,7 +312,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 			MCPParam::RequiredField(TEXT("degrees"), EType::Number, TEXT("Rotation in degrees, greater than zero")),
 		}),
 		MCPParam::Optional(TEXT("scaleMultiplier"), EType::Number, TEXT("Uniform relative-scale multiplier, greater than zero")),
-		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("Inspect and preview the requested transform without writing (default false)")),
+		MCPSharedParam::DryRun().Describe(TEXT("Inspect and preview the requested transform without writing (default false)")),
 		SpecWorld, SpecPieInstance,
 	}, MCPSpec::ExactlyOne({ { TEXT("actorLabel") }, { TEXT("actorPath") } }));
 	// nudge_component's rollback names this, so its own surface carries no restore key.
@@ -377,6 +380,22 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("includeOccurrences"), EType::Boolean, TEXT("Include example actor and component occurrences per mesh")),
 		MCPParam::Optional(TEXT("maxOccurrences"), EType::Integer, TEXT("Cap on occurrence examples per mesh")),
 	});
+	// A whole-map scan like the two above, plus material and texture reads per
+	// component, so it gets the same budget. Mirrored in src/bridge/bridge-timeouts.ts.
+	Registry.RegisterHandlerWithTimeout(TEXT("audit_level_performance"), &AuditLevelPerformance, 300.0f, {
+		SpecWorld, SpecPieInstance,
+		MCPParam::Optional(TEXT("regionMin"), EType::Vec3, TEXT("Audit only primitives and lights whose bounds meet this box; minimum corner, world space")),
+		MCPParam::Optional(TEXT("regionMax"), EType::Vec3, TEXT("Maximum corner of the box; pass with regionMin")),
+		MCPParam::Optional(TEXT("gridSize"), EType::Number, TEXT("Side of the X/Y cells regions are reported in, in cm (default 5000, min 100)")),
+		MCPParam::Optional(TEXT("maxResults"), EType::Integer, TEXT("Rows per list (default 20, max 200); totals cover everything")),
+		MCPParam::Optional(TEXT("instancingMinCount"), EType::Integer, TEXT("Separate components of one mesh before it is an instancing candidate (default 10)")),
+		MCPParam::Optional(TEXT("heavyTriangleThreshold"), EType::Number, TEXT("LOD0 triangles at which a non-Nanite static mesh is a Nanite candidate (default 50000)")),
+		MCPParam::Optional(TEXT("outlierFactor"), EType::Number, TEXT("How many times above or below the median a texel or lightmap density must be to be an outlier (default 4)")),
+		MCPParam::Optional(TEXT("translucentAreaM2"), EType::Number, TEXT("Largest bounds face, in square metres, at which a translucent primitive is an overdraw candidate (default 100)")),
+		MCPParam::Optional(TEXT("stackedTranslucentCount"), EType::Integer, TEXT("Overlapping translucent primitives, itself included, that make a stack (default 3)")),
+		MCPParam::Optional(TEXT("dumpToFile"), EType::Boolean, TEXT("Write every row to a JSON file and return the totals with its path (default false)")),
+		MCPParam::Optional(TEXT("outputPath"), EType::String, TEXT("File for dumpToFile; relative paths resolve under Saved/ (default Saved/UE_MCP/PerfAudit/<world>_<time>.json)")),
+	});
 	Registry.RegisterHandler(TEXT("count_actors_by_class"), &CountActorsByClass, {
 		SpecWorld, SpecPieInstance,
 		MCPParam::Optional(TEXT("topN"), EType::Integer, TEXT("Only the N most common classes")),
@@ -423,8 +442,8 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("traceComplex"), EType::Boolean, TEXT("Trace per-triangle collision (default false)")),
 		MCPParam::Optional(TEXT("channel"), EType::String, TEXT("Collision channel (default Visibility)")),
 		MCPParam::Optional(TEXT("ignoreActors"), EType::Array, TEXT("Actor labels to skip")).Items(EType::String),
-		MCPParam::Optional(TEXT("world"), EType::String, TEXT("World scope: editor (default) | pie")),
-		MCPParam::Optional(TEXT("pieInstance"), EType::Integer, TEXT("Which PIE world when world is pie: 0 = server or primary, 1..N = clients")),
+		MCPSharedParam::World().Describe(TEXT("World scope: editor (default) | pie")),
+		MCPSharedParam::PieInstance().Describe(TEXT("Which PIE world when world is pie: 0 = server or primary, 1..N = clients")),
 		MCPParam::Optional(TEXT("multi"), EType::Boolean, TEXT("Return overlaps and the first blocking hit, capped at 64 (default false)")),
 	});
 	Registry.RegisterHandler(TEXT("line_trace"), &LineTrace, {
@@ -468,7 +487,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	Registry.RegisterHandler(TEXT("read_actor_motion"), &ReadActorMotion, {
 		SpecActorLabel, SpecActorLabels, SpecActorPath,
 		MCPParam::Optional(TEXT("actorPaths"), EType::Array, TEXT("Full actor object paths")).Items(EType::String),
-		MCPParam::Optional(TEXT("world"), EType::String, TEXT("World scope: auto (default, PIE when running) | editor | pie")),
+		MCPSharedParam::World().Describe(TEXT("World scope: auto (default, PIE when running) | editor | pie")),
 		SpecPieInstance,
 	});
 	// #434: bulk-add transforms to a HISMC / ISMC component (Python crashes).
@@ -587,7 +606,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("classPathContains"), EType::String, TEXT("Case-insensitive substring of the generated class path")),
 		MCPParam::Optional(TEXT("classPathContainsAny"), EType::Array, TEXT("Match when the class path contains any of these case-insensitive substrings")).Items(EType::String),
 		SpecFolderPath, SpecFolderPathPrefix,
-		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("Report the matches without deleting them (default false)")),
+		MCPSharedParam::DryRun().Describe(TEXT("Report the matches without deleting them (default false)")),
 	}, MCPSpec::AtLeastOne({
 		{ TEXT("labelPrefix") }, { TEXT("labelContains") }, { TEXT("nameContains") }, { TEXT("className") },
 		{ TEXT("tag") }, { TEXT("classPathContains") }, { TEXT("classPathContainsAny") },
@@ -609,7 +628,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		SpecActorLabels, SpecLabelPrefix,
 		MCPParam::Optional(TEXT("className"), EType::String, TEXT("Case-sensitive substring over the class name")),
 		SpecSelectorTag,
-		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("Report the matches without moving them (default false)")),
+		MCPSharedParam::DryRun().Describe(TEXT("Report the matches without moving them (default false)")),
 		SpecTransactionLabel,
 	}, MCPSpec::AtLeastOne({ { TEXT("actorLabels") }, { TEXT("labelPrefix") }, { TEXT("className") }, { TEXT("tag") } })
 		.ContractExempt(TEXT("Opens an undo transaction and runs its write loop under the contract values, which match no actor; nothing it reads fails first")));
@@ -623,25 +642,47 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	Registry.RegisterHandler(TEXT("delete_outliner_folder"), &DeleteOutlinerFolder, {
 		MCPParam::Optional(TEXT("folderPath"), EType::String, TEXT("World Outliner folder to delete, with the empty folders under it")),
 		SpecOutlinerFolderPaths,
-		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("Report what would be deleted without deleting (default false)")),
+		MCPSharedParam::DryRun().Describe(TEXT("Report what would be deleted without deleting (default false)")),
 	}, MCPSpec::AtLeastOne({ { TEXT("folderPath") }, { TEXT("folderPaths") } }));
 	const FMCPParamSpec SpecDescFilter = MCPParam::Optional(TEXT("filter"), EType::String, TEXT("Case-insensitive substring over label, name, class and path"));
 	const FMCPParamSpec SpecDescClassName = MCPParam::Optional(TEXT("className"), EType::String, TEXT("Actor class filter"));
 	const FMCPParamSpec SpecDescGuids = MCPParam::Optional(TEXT("guids"), EType::Array, TEXT("Exact actor GUIDs")).Items(EType::String);
+	const FMCPParamSpec SpecDescPackages = MCPParam::Optional(TEXT("packages"), EType::Array, TEXT("External actor package paths, full (/Game/__ExternalActors__/...) or their XX/YY/NAME tail; .uasset and backslashes accepted. Unmatched ones are returned as missingPackages")).Items(EType::String);
 	const FMCPParamSpec SpecDescBounds = MCPParam::Optional(TEXT("bounds"), EType::Object, TEXT("{min:{x,y,z}, max:{x,y,z}} intersection test"));
 	const FMCPParamSpec SpecDescLoadedOnly = MCPParam::Optional(TEXT("loadedOnly"), EType::Boolean, TEXT("Only actors currently streamed in"));
 	const FMCPParamSpec SpecDescUnloadedOnly = MCPParam::Optional(TEXT("unloadedOnly"), EType::Boolean, TEXT("Only actors on disk that are not streamed in"));
 	Registry.RegisterHandler(TEXT("list_actor_descs"), &ListActorDescs, {
-		SpecDescFilter, SpecDescClassName, SpecDescGuids, SpecDescBounds, SpecDescLoadedOnly, SpecDescUnloadedOnly,
+		SpecDescFilter, SpecDescClassName, SpecDescGuids, SpecDescPackages, SpecDescBounds, SpecDescLoadedOnly, SpecDescUnloadedOnly,
 		SpecCursor, SpecLimit,
 	});
 	// Its mode check refuses the contract value before anything is pinned.
 	Registry.RegisterHandlerWithTimeout(TEXT("load_actor_descs"), &LoadActorDescs, 300.0f, {
 		MCPParam::Optional(TEXT("mode"), EType::String, TEXT("pin (make resident, default) | unpin (release)")),
-		SpecDescFilter, SpecDescClassName, SpecDescGuids, SpecDescBounds, SpecDescLoadedOnly, SpecDescUnloadedOnly,
+		SpecDescFilter, SpecDescClassName, SpecDescGuids, SpecDescPackages, SpecDescBounds, SpecDescLoadedOnly, SpecDescUnloadedOnly,
 		MCPParam::Optional(TEXT("maxActors"), EType::Integer, TEXT("Refuse to act on more than this many actors (default 256)")),
 		SpecDryRun,
 	});
+	// Editor loader adapters: user loaded regions and location volumes. The
+	// handlers live in LevelHandlers_WorldPartition.cpp next to the descriptors.
+	Registry.RegisterHandler(TEXT("list_loaded_regions"), &ListLoadedRegions, {
+		MCPParam::Optional(TEXT("includeUnloaded"), EType::Boolean, TEXT("Also list regions and location volumes that exist but are not loaded (default false)")),
+		SpecDescBounds,
+		SpecCursor, SpecLimit,
+	});
+	// Contract values name no region and are refused before anything is unloaded.
+	Registry.RegisterHandlerWithTimeout(TEXT("unload_loaded_regions"), &UnloadLoadedRegions, 300.0f, {
+		MCPParam::Optional(TEXT("ids"), EType::Array, TEXT("Region ids from list_loaded_regions")).Items(EType::String),
+		SpecDescBounds,
+		MCPParam::Optional(TEXT("maxRegions"), EType::Integer, TEXT("Refuse to unload more than this many regions (default 8)")),
+		MCPParam::Optional(TEXT("force"), EType::Boolean, TEXT("Unload even when a region holds actors with unsaved changes (default false)")),
+		SpecDryRun,
+	}, MCPSpec::AtLeastOne({ { TEXT("ids") }, { TEXT("bounds") } }));
+	Registry.RegisterHandlerWithTimeout(TEXT("load_region"), &LoadRegion, 300.0f, {
+		MCPParam::Required(TEXT("bounds"), EType::Object, TEXT("{min:{x,y,z}, max:{x,y,z}} box to load")),
+		MCPParam::Optional(TEXT("label"), EType::String, TEXT("Region label (default Loaded Region, the editor's own)")),
+		MCPParam::Optional(TEXT("maxActors"), EType::Integer, TEXT("Refuse to act on more than this many actors (default 256)")),
+		SpecDryRun,
+	}, MCPSpec::ContractExempt(TEXT("Creates a loader adapter and streams actors in; the bounds read is the only thing the contract values reach, and it is checked from source instead")));
 	// #985: LevelHandlers_WorldPartitionSettings.cpp. The streaming knobs and
 	// the runtime cell transformer stack live with the other World Partition
 	// actions rather than in a category of their own.
@@ -661,6 +702,10 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("position"), EType::Integer, TEXT("Stack index to insert at; -1 (default) appends")),
 		MCPParam::Optional(TEXT("skipIfPresent"), EType::Boolean, TEXT("Report an existing transformer of this class instead of adding a duplicate (default true)")),
 	});
+	// #1828: UWorldPartitionSubsystem setup, HLOD and minimap calls, and the
+	// UEditorActorSubsystem replace and brush rebuild calls.
+	RegisterWorldPartitionSubsystemHandlers(Registry);
+	RegisterActorReplaceHandlers(Registry);
 	// #985: bulk HLOD layer assignment. A whole-map selector, so it takes the
 	// same 300 second budget as the other batch writes. Mirrored in
 	// src/bridge-timeouts.ts, which a parity test checks.
@@ -841,7 +886,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("classFilter"), EType::String, TEXT("Restrict to actors of this class")).Alias(TEXT("actorClassFilter")),
 		SpecFolderPath, SpecFolderPathPrefix, SpecMatchSubclasses,
 		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("Report what would be removed without removing it (default TRUE)")),
-		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the level after a committed removal (default false)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the level after a committed removal (default false)")).Default(false),
 		SpecTransactionLabel,
 	});
 	// The contract class resolves to nothing and is refused before anything spawns.
@@ -882,7 +927,7 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		}),
 		MCPParam::Optional(TEXT("properties"), EType::Object, TEXT("Property name to value applied to every spawn")),
 		MCPParam::Optional(TEXT("labelPrefix"), EType::String, TEXT("Label prefix for the spawned actors")),
-		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("Return every computed transform without spawning")),
+		MCPSharedParam::DryRun().Describe(TEXT("Return every computed transform without spawning")),
 		MCPParam::Optional(TEXT("maxSpawn"), EType::Integer, TEXT("Refuse a plan larger than this (default 500, max 5000)")),
 		SpecTransactionLabel,
 	}, MCPSpec::ExactlyOne({ { TEXT("instances") }, { TEXT("fromComponents") }, { TEXT("alongSpline") } }));
@@ -906,6 +951,16 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		{ TEXT("actorLabels") }, { TEXT("labelPrefix") }, { TEXT("tag") }, { TEXT("classFilter") },
 		{ TEXT("componentClass") }, { TEXT("componentNameContains") },
 	}));
+	// The contract mesh path loads no StaticMesh, so the call is refused before
+	// any component is rebuilt or package saved.
+	Registry.RegisterHandlerWithTimeout(TEXT("resave_mesh_users"), &ResaveMeshUsers, 300.0f, {
+		MCPParam::Required(TEXT("meshPaths"), EType::Array, TEXT("StaticMesh asset paths whose loaded users to rebuild and save, matched by object path, case-insensitive (at most 256)")).Items(EType::String),
+		MCPParam::Optional(TEXT("componentClass"), EType::String, TEXT("any (default, every StaticMeshComponent and subclass) | StaticMeshComponent (all but spline meshes) | SplineMeshComponent")),
+		MCPParam::Optional(TEXT("recreateCollision"), EType::Boolean, TEXT("Recreate each match's physics state, and rebuild a SplineMeshComponent's collision copy from the current mesh even when the GUID did not change (default true)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the packages of the matched actors and no others (default true)")).Default(true),
+		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("List the matched components and packages without rebuilding or saving (default TRUE)")),
+		MCPParam::Optional(TEXT("maxActors"), EType::Integer, TEXT("Refuse to act on more than this many actors (default 256)")),
+	});
 	Registry.RegisterHandler(TEXT("test_component_overlap"), &TestComponentOverlap, {
 		MCPParam::Optional(TEXT("actorLabelA"), EType::String, TEXT("First actor label; pass actorLabelA or actorPathA")),
 		MCPParam::Optional(TEXT("actorPathA"), EType::String, TEXT("First actor object path")),
@@ -955,13 +1010,17 @@ void FLevelHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	});
 	Registry.RegisterHandler(TEXT("destroy_transient_actor"), &DestroyTransientActor, {
 		SpecWorld, SpecPieInstance,
-		MCPParam::Optional(TEXT("actorPath"), EType::String, TEXT("Transient actor object path")),
-		MCPParam::Optional(TEXT("actorLabel"), EType::String, TEXT("Transient actor label")),
+		MCPSharedParam::ActorPath().Describe(TEXT("Transient actor object path")),
+		MCPSharedParam::ActorLabel().Describe(TEXT("Transient actor label")),
 		MCPParam::Optional(TEXT("all"), EType::Boolean, TEXT("Destroy every transient verification actor in the world")),
 	});
 	Registry.RegisterHandler(TEXT("list_transient_actors"), &ListTransientActors, {
 		SpecWorld, SpecPieInstance, SpecCursor, SpecLimit,
 	});
+
+	// Spline generators (LevelHandlers_SplineGen.cpp) and blockout (LevelHandlers_Blockout.cpp).
+	FLevelSplineGenHandlers::RegisterHandlers(Registry);
+	FLevelBlockoutHandlers::RegisterHandlers(Registry);
 }
 
 TSharedPtr<FJsonValue> FLevelHandlers::GetOutliner(const TSharedPtr<FJsonObject>& Params)
@@ -974,7 +1033,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::GetOutliner(const TSharedPtr<FJsonObject>
 
 	FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(FString::Printf(TEXT("World not available for scope '%s'"), *WorldScope));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	FString ClassFilter = OptionalString(Params, TEXT("classFilter"));
 	FString NameFilter = OptionalString(Params, TEXT("nameFilter"));
@@ -1057,11 +1116,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::GetOutliner(const TSharedPtr<FJsonObject>
 			continue;
 		}
 
-#if WITH_EDITOR
 		const bool bEditorHidden = Actor->IsTemporarilyHiddenInEditor();
-#else
-		const bool bEditorHidden = false;
-#endif
 		if (bHasEditorHiddenFilter && bEditorHidden != bEditorHiddenFilterValue)
 		{
 			continue;
@@ -1168,14 +1223,12 @@ TSharedPtr<FJsonValue> FLevelHandlers::SetEditorVisibility(const TSharedPtr<FJso
 		const FString Label = Actor->GetActorLabel();
 		if (!bAll && !TargetLabels.Contains(Label)) continue;
 		Matched++;
-#if WITH_EDITOR
 		if (Actor->IsTemporarilyHiddenInEditor() != bHidden)
 		{
 			Actor->SetIsTemporarilyHiddenInEditor(bHidden);
 			Changed++;
 			Affected.Add(MakeShared<FJsonValueString>(Label));
 		}
-#endif
 	}
 
 	auto Result = MCPSuccess();
@@ -1214,7 +1267,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::PlaceActor(const TSharedPtr<FJsonObject>&
 	// instead of silently landing in the editor world.
 	const FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(TEXT("World not available"));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	const FString OnConflict = OptionalString(Params, TEXT("onConflict"), TEXT("skip"));
 	const FString Label = OptionalString(Params, TEXT("label"));
@@ -2071,7 +2124,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::MoveActor(const TSharedPtr<FJsonObject>& 
 	// instance name PIE shows.
 	const FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(TEXT("World not available"));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	// LabelOrName, not label alone: a caller often has an internal name rather
 	// than a label, because a PIE-spawned actor has no label worth guessing.
@@ -2168,7 +2221,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::AimActorAt(const TSharedPtr<FJsonObject>&
 
 	FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(TEXT("World not available"));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	TSharedPtr<FJsonValue> ActorErr;
 	AActor* Actor = MCPResolveActor(World, Params, ActorErr);
@@ -2270,7 +2323,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::NavProjectPoint(const TSharedPtr<FJsonObj
 
 	const FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(TEXT("World not available"));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World);
 	if (!Nav) return MCPError(TEXT("No navigation system in this world (add a NavMeshBoundsVolume and build navigation)"));
@@ -2852,17 +2905,12 @@ TSharedPtr<FJsonValue> FLevelHandlers::LoadLevel(const TSharedPtr<FJsonObject>& 
 	{
 		return MCPError(TEXT("Pass saveFirst or discardUnsaved, not both."));
 	}
+	// What the switch would lose, the open level's own packages included: a
+	// never-saved /Temp map can be missing from the editor's dirty-world list
+	// while the engine's LoadLevel still refuses on it (#1851).
 	auto CollectDirtyWorldPackages = []()
 	{
-		TArray<UPackage*> Packages;
-		FEditorFileUtils::GetDirtyWorldPackages(Packages);
-		TArray<FString> Names;
-		for (UPackage* Package : Packages)
-		{
-			if (Package && Package->IsDirty()) Names.AddUnique(Package->GetName());
-		}
-		Names.Sort();
-		return Names;
+		return MCPLevelSwitch::PackageNames(MCPLevelSwitch::CollectDirtyPackages(GetEditorWorld()));
 	};
 	TArray<FString> DirtyBefore = CollectDirtyWorldPackages();
 	TArray<FString> SavedFirst;
@@ -2879,7 +2927,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::LoadLevel(const TSharedPtr<FJsonObject>& 
 		// An untitled map has no path to save to, and saving it would raise a modal Save As dialog.
 		for (const FString& Name : DirtyBefore)
 		{
-			if (FPackageName::IsTempPackage(Name) || !FPackageName::IsValidLongPackageName(Name))
+			if (MCPLevelSwitch::IsUnsavedMapPackage(Name))
 			{
 				TSharedPtr<FJsonObject> Refusal = MCPErrorObject(FString::Printf(
 					TEXT("'%s' is an untitled map with no file to save to. Save it under a path first, or pass discardUnsaved=true. Nothing was unloaded."), *Name));
@@ -2923,10 +2971,33 @@ TSharedPtr<FJsonValue> FLevelHandlers::LoadLevel(const TSharedPtr<FJsonObject>& 
 		return MCPError(TEXT("LevelEditorSubsystem not available"));
 	}
 
-	bool bSuccess = LevelEditorSubsystem->LoadLevel(LevelPath);
+	// discardUnsaved is carried out here rather than left to the engine. Its
+	// LoadLevel refuses on any dirty level package from UE 5.9 unless told to
+	// discard, and on every version a world whose package is still dirty is
+	// kept loaded through the switch. Clearing the flags first is what
+	// editor(discard_dirty) does, and is the recovery that already worked.
+	if (bDiscardUnsaved && DirtyBefore.Num() > 0)
+	{
+		const TArray<FString> StillDirty = MCPLevelSwitch::DiscardChanges(MCPLevelSwitch::CollectDirtyPackages(GetEditorWorld()));
+		if (StillDirty.Num() > 0)
+		{
+			TSharedPtr<FJsonObject> Refusal = MCPErrorObject(FString::Printf(
+				TEXT("discardUnsaved could not discard %d package(s): each was dirty again as soon as its flag was cleared. Nothing was unloaded."), StillDirty.Num()));
+			Refusal->SetArrayField(TEXT("stillDirty"), MCPStringListToJson(StillDirty));
+			Refusal->SetBoolField(TEXT("endedPlaySession"), bEndedPIE);
+			return MCPResult(Refusal);
+		}
+	}
+
+	bool bSuccess = MCPLevelSwitch::LoadLevel(*LevelEditorSubsystem, LevelPath, bDiscardUnsaved);
 	if (!bSuccess)
 	{
-		return MCPError(FString::Printf(TEXT("Failed to load level: %s"), *LevelPath));
+		TSharedPtr<FJsonObject> Failure = MCPErrorObject(FString::Printf(
+			TEXT("Failed to load level: %s. The engine refused the switch; the output log carries its reason."), *LevelPath));
+		const TArray<FString> DirtyNow = CollectDirtyWorldPackages();
+		if (DirtyNow.Num() > 0) Failure->SetArrayField(TEXT("dirtyPackages"), MCPStringListToJson(DirtyNow));
+		Failure->SetStringField(TEXT("openMap"), MCPLevelSwitch::OpenMapPackageName());
+		return MCPResult(Failure);
 	}
 
 	// The open world is the proof the load happened, not the subsystem's return value.
@@ -3048,7 +3119,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::ClearLevelScript(const TSharedPtr<FJsonOb
 	const bool bSave = OptionalBool(Params, TEXT("save"), false);
 	if (!bDryRun && bSave && World->GetOutermost()->IsDirty())
 	{
-		return MCPError(TEXT("Current level already has unsaved changes; save or discard them before clear_level_script with save=true"));
+		return MCPError(TEXT("Current level already has unsaved changes; save or discard them before clear_level_script with save=true. ") + MCPSaveOrDiscardStep());
 	}
 	ULevelScriptBlueprint* LevelScript =
 		World->PersistentLevel->GetLevelScriptBlueprint(/*bDontCreate*/ true);
@@ -3200,9 +3271,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::SetComponentProperty(const TSharedPtr<FJs
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
 	if (!World)
 	{
-		return MCPError(WorldScope == TEXT("pie")
-			? TEXT("PIE not running (or no such pieInstance). See editor(list_pie_instances).")
-			: TEXT("Editor world not available"));
+		return MCPWorldUnavailableError(WorldScope);
 	}
 	const bool bRuntimeWorld = World->IsGameWorld();
 
@@ -3547,7 +3616,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::GetComponentDetails(const TSharedPtr<FJso
 
 	const FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(FString::Printf(TEXT("World not available for scope '%s'"), *WorldScope));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	FMCPActorSelector ActorSel;
 	ActorSel.Match = EMCPActorMatch::LabelNameOrPath;
@@ -3838,7 +3907,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::GetActorsByClass(const TSharedPtr<FJsonOb
 
 	FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(TEXT("World not available"));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	// #675: resolve className to an actual UClass so Blueprint subclasses of a
 	// native base match (IsChildOf), not just actors whose class-name string
@@ -3912,7 +3981,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::GetActorsByComponentClass(const TSharedPt
 
 	FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(TEXT("World not available"));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	TArray<TSharedPtr<FJsonValue>> Out;
 	for (TActorIterator<AActor> It(World); It; ++It)
@@ -3961,7 +4030,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::CountActorsByClass(const TSharedPtr<FJson
 
 	FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(TEXT("World not available"));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	const int32 TopN = OptionalInt(Params, TEXT("topN"), 0);
 
@@ -4016,7 +4085,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::GetRVTSummary(const TSharedPtr<FJsonObjec
 
 	FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(TEXT("World not available"));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	TArray<TSharedPtr<FJsonValue>> VolumesArr;
 	TSet<FString> UniqueTextures;
@@ -4088,7 +4157,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::GetActorBounds(const TSharedPtr<FJsonObje
 
 	const FString WorldScope = OptionalString(Params, TEXT("world"), TEXT("editor"));
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
-	if (!World) return MCPError(FString::Printf(TEXT("World not available for scope '%s'"), *WorldScope));
+	if (!World) return MCPWorldUnavailableError(WorldScope);
 
 	FMCPActorSelector ActorSel;
 	ActorSel.Match = EMCPActorMatch::LabelNameOrPath;
@@ -4204,7 +4273,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::SetActorProperty(const TSharedPtr<FJsonOb
 	UWorld* World = ResolveWorldFromParams(Params, *WorldScope);
 	if (!World)
 	{
-		return MCPError(FString::Printf(TEXT("World not available for scope '%s'"), *WorldScope));
+		return MCPWorldUnavailableError(WorldScope);
 	}
 
 	AActor* TargetActor = nullptr;
@@ -4705,7 +4774,6 @@ TSharedPtr<FJsonValue> FLevelHandlers::SetNaniteSettings(const TSharedPtr<FJsonO
 		TEXT("assetPath"), TEXT("enabled"), TEXT("positionPrecision"),
 	});
 
-#if WITH_EDITOR
 	FString AssetPath;
 	if (auto Err = RequireString(Params, TEXT("assetPath"), AssetPath)) return Err; // meshPath is a spec alias (#1057).
 	REQUIRE_ASSET(UStaticMesh, Mesh, AssetPath);
@@ -4794,9 +4862,6 @@ TSharedPtr<FJsonValue> FLevelHandlers::SetNaniteSettings(const TSharedPtr<FJsonO
 			TEXT("The inverse rebuilds the mesh with the previous settings and saves the package again, so the asset returns to its previous Nanite state rather than to its previous file bytes."));
 	}
 	return MCPResult(Result);
-#else
-	return MCPError(TEXT("SetNaniteSettings requires the editor"));
-#endif
 }
 
 // #696: read a UStaticMesh's Nanite state.

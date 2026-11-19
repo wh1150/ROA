@@ -8,6 +8,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
 #include "TimerManager.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -15,6 +16,7 @@
 #include "Physics/TerPhysics.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Player/TerPlayerState.h"
 
 ATerAssaultRifleWalkerCharacter::ATerAssaultRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -267,6 +269,22 @@ UTerGA_AssaultRifleWalkerAttack* ATerAssaultRifleWalkerCharacter::GetActiveAssau
 bool ATerAssaultRifleWalkerCharacter::ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const
 {
 	return Result.Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_Light && GetActiveAssaultRifleAttackGA() != nullptr;
+}
+
+// 플레이어 체력에 따른 커브 값 리턴
+float ATerAssaultRifleWalkerCharacter::GetBulletSpreadPlayerHealthMultiplier() const
+{
+	const ATerPlayerState* TerPlayerState = IsValid(TargetPlayer) ? TargetPlayer->GetPlayerState<ATerPlayerState>() : nullptr;
+	const UTerPlayerAttributeSet* Attributes = TerPlayerState ? TerPlayerState->GetPlayerAttributes() : nullptr;
+	const FRichCurve* Curve = BulletSpreadPlayerHealthMultiplierCurve.GetRichCurveConst();
+	if (!Attributes || !Curve || Curve->GetNumKeys() == 0 || Attributes->GetMaxHealth() <= 0.f)
+	{
+		UE_LOG(LogTemp, Error, TEXT("ERR"));
+		return 1.f;
+	}
+	
+	const float HealthRatio = FMath::Clamp(Attributes->GetHealth() / Attributes->GetMaxHealth(), 0.f, 1.f);
+	return FMath::Max(0.f, Curve->Eval(HealthRatio));
 }
 
 bool ATerAssaultRifleWalkerCharacter::ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const

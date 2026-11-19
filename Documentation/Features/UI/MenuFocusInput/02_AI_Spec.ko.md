@@ -25,3 +25,9 @@ Source/TerGame의 UI 및 Player 입력 소스, TerUI 공통 스킨 입력/포커
 
 DefaultGame.ini의 TerKeyIconSettings.KeyboardHintKeys에서 Confirm 및 Interact가 F를 선택한다. 둘 다 기존 keyboard_f 소프트 참조를 사용한다. IMC_UI 기본 매핑에도 IA_UI_Confirm F가 저장됐다. 공통 Confirm 의미를 사용하는 옵션, 인벤토리 및 팝업에 적용된다.
 WBP_PauseMenu.ConfirmHint와 WBP_SkillDetail.LearnHint의 Hint는 이미 Interact다. TerPauseMenuWidget의 고정 Hint 지정과 TerSkillDetailWidget의 Confirm 액션 덮어쓰기를 제거했다. SkillDetail의 bCanLearn 표시 조건 및 HoldProgress 전달은 기존 C++에서 처리한다. 선택이나 홀드 입력은 기존 IA_UI_Confirm 조회를 유지한다. 새 프레임 작업과 동기 로딩은 없으며, 상세 패널의 데이터 갱신에서 입력 설정 조회와 아이콘 강제 갱신이 제거됐다.
+
+
+## 레이아웃 순서 탐색
+기준 develop / 5d447a281575d094eb7de811151e8fe203940975 · 2026-11-19 20:22 +09:00 · 미커밋 변경 포함
+
+메인 메뉴는 시작 버튼 부모 패널의 슬롯을 순회하고 로드 목록 준비 후 Continue가 활성화되면 다시 연결한다. 옵션 Tabs 배열은 기존 탭 ID 연결에 사용하고, 실제 위아래 탐색은 패널 슬롯 순서로 정렬한 목록을 쓴다. FocusPages는 옵션 행 후보를 지정하며 탐색 순서는 실제 트리를 따른다. 동적 키 설정 행은 KeyBindingsList 위치에 삽입한다. 확인 팝업은 두 힌트가 배치된 부모 패널을 기준으로 좌우를 연결한다. Tick, 로딩 및 에셋 변경 없음.

@@ -158,6 +158,7 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
             MenuOwner->SetInventoryCameraProfile(ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType));
         }
         OnModuleSocketSelected(SelectedModuleSocketIndex);
+        SelectFirstInventoryRow();
     }
     if (Socket->EquipmentSlot.IsValid() && InventoryList)
     {

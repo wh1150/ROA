@@ -23,3 +23,9 @@
 - /Game/Ter/UI/FrontEnd/PauseMenu/WBP_PauseMenu (TerPauseMenuWidget)의 ConfirmHint, /Game/Ter/UI/FrontEnd/Skill/WBP_SkillDetail (TerSkillDetailWidget)의 LearnHint는 기존 Designer의 상호작용(F) 설정을 사용한다. 별도 에셋 편집이나 View Binding 설정은 필요 없다.
 - 에디터를 재시작해 DefaultGame.ini를 다시 읽고 빌드한 뒤, Pause와 Option에서 F 아이콘과 포커스된 항목 결정을 확인한다. Inventory에서는 아이템 선택 및 상세 페이지의 결정 표시와 F 입력을 확인한다.
 - Skill에서는 습득 가능한 노드를 선택해 F 아이콘을 확인한다. F를 중간에 놓으면 취소되고 끝까지 누르면 습득되는지 확인한다. 패드로 전환하면 하단 버튼 아이콘이 표시되는지 확인한다.
+
+
+## 레이아웃 순서 탐색
+기준 develop / 5d447a281575d094eb7de811151e8fe203940975 · 2026-11-19 20:22 +09:00 · 미커밋 변경 포함
+
+WBP_MainMenu의 버튼은 부모 패널에 보이는 순서대로 위아래 이동하며 양끝에서 순환한다. WBP_Options의 카테고리와 행도 디자이너 배치 순서를 따른다. WBP_ConfirmDialog의 확인·취소는 같은 행에서 좌우로 순환한다. 별도 에셋 설정 또는 View Binding은 필요 없다. 빌드 후 저장이 있을 때와 없을 때 각각 메인 메뉴 위아래 순환, 옵션의 탭·행과 키 바인딩 열, 팝업의 좌우 순환을 확인한다.
