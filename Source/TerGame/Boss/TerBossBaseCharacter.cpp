@@ -25,6 +25,7 @@
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/MeshComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "TimerManager.h"
@@ -213,6 +214,13 @@ void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	TInlineComponentArray<UMeshComponent*> Meshes(this);
+	for (UMeshComponent* MeshComponent : Meshes)
+	{
+		MeshComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		EncounterRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener(

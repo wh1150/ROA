@@ -67,6 +67,8 @@ ATerPrototypeMonster::ATerPrototypeMonster()
 void ATerPrototypeMonster::BeginPlay()
 {
 	Super::BeginPlay();
+	CubeMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+
 	// Existing Blueprint and placed-instance collision overrides predate the Player channel.
 	ThreatRange->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Overlap);
 	DisengageRange->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Overlap);
