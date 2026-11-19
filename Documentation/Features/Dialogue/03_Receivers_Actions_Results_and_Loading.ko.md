@@ -58,6 +58,10 @@ payload의 JSON top-level 키는 UPROPERTY의 **정확한 이름/대소문자**�
 
 World Event `PlayCinematic` Receiver만 태그 바인딩·`OriginRole`의 스포너를 유효하고 아직 처치되지 않은 스폰 적으로 변환한다(D63). 적이 없으면 실패하며, 중복 제거 뒤 `OriginRole`은 정확히 한 액터여야 한다. 이벤트 대기 스포너는 `Spawn(WaitForCompletion)` → `PlayCinematic` 순서로 저작한다. 호스트 공통·다른 Action의 역할 해석은 유지한다.
 
+World Event `TransitionArea`는 gameplay 입력을 차단하지 않으며, 연출 생성 기준점 → 목표 역할의 위치·yaw 변환으로 Pawn·속도·카메라 보간 상태를 함께 옮긴다(D91~D93). 자기 호스트의 HideLevels 배치는 연출 생성 전에 실패한다. 기술 실패 롤백은 현재 상태에 역변환을 적용하며, Cancel은 위치를 되돌리지 않는다. 단독 `MovePlayer`의 정지·카메라 초기화 동작은 유지한다. 저작·검증은 [R5 공간 전환 안내](../WorldEvent/R5_SpatialTransition.ko.md)를 따른다.
+
+R5-fix11/D106: 이동 후 출발 레벨 숨김·언로드 요청이 실제 나간 뒤 커밋 완료 전 실패하면 출발지로 역이동하지 않는다. 도착 목표를 보존하고 GC 자원·볼륨 정지를 해제한 뒤 도착지를 공개하고 Failed를 보낸다. 요청 전 실패의 기존 역이동과 완료 후 위치 유지 정책은 계속 적용한다. 이동 역할 있는 Action 제한은 기본 45초 이상이며, 계산식과 복구 여유는 위 R5 안내를 따른다.
+
 Actor 또는 Component/UObject가 `ITerDialogueActionReceiver`를 구현한다. 실제 월드가 맞아야 한다. Component의 매칭 대상은 일반적으로 Owner Actor다.
 
 ```cpp
@@ -112,6 +116,8 @@ void AMyReceiver::OnAction(FGameplayTag, const FTerDialogueActionRequest& R)
 - 누락/중복/폐기된 요청, 재등록 전 generation의 완료는 거부된다.
 
 ## 4. Wait / Forget와 완료
+
+World Event R6의 `ShowPopup`은 UI Receiver가 처리하는 Wait 전용 Action이며 정확한 플레이어/SessionId/RequestId의 동기 위젯 ACK가 있을 때만 일시정지한다. Closed는 타이머 없이 요청별 정리 후 완료한다. `TrackObjective`는 Objective Receiver의 재사용 신호 설정과 Changed/Request snapshot을 사용한다. 장착은 기존 Event Receiver와 트리거가 같은 EquipItem 호출 경로를 공유하며 완료는 기존 장비 API의 요청 수락 기준이다. 메시지 계약과 사용자 저작은 `Documentation/Features/WorldEvent/R6_PopupObjectiveEquipment.ko.md`를 따른다. Dialogue 코어 계약은 변경하지 않는다.
 
 `WaitForCompletion`은 실제 완료까지 NEXT로 진행하지 않는다. timeout에는 Receiver의 로드 시간도 포함된다. `FireAndForget`은 발행 직후 NEXT로 진행하지만 Receiver는 독립 작업의 수명과 정리를 관리한다.
 
@@ -224,6 +230,8 @@ Playback->CompleteReceiverActionWithResult(this, C);
 - 인터페이스 미구현 legacy Receiver는 managed cleanup/preload/skip 계약이 부족하므로 신규 기능에 사용하지 않는다.
 
 ## 8. 로드 정책: 구현된 것과 없는 것
+
+World Event R5의 `PlayCinematic.LoadingTargets`는 WorldStreaming 정의를 비동기 preload한다. 준비 전에는 스킵 안내/요청을 막고, 시퀀스가 먼저 끝나면 마지막 화면을 유지한다. 로드 실패면 스킵을 열고 종료 시 Failed로 완료한다. `TransitionArea`/`MovePlayer`는 별도 Receiver가 담당한다. Session별 preload 수명·전환 보고 ID·취소/복구와 저작 제약은 [World Event R5](../WorldEvent/R5_SpatialTransition.ko.md)를 따른다. Dialogue 코어의 로드/Skip/완료 계약은 바꾸지 않는다.
 
 ### OnDemand (현재 기본값)
 

@@ -1,4 +1,29 @@
+## 2026-11-14 · RGB 프레임 마스크
+
+모듈 정보 카드의 마스크 배경에도 외곽선과 같은 장착·선택 색을 적용했다. `WBP_ModuleInfoWidget`의 `InfoBackground_1`에서 배경 MI를 편집하며 기본 브러시 틴트는 흰색을 사용한다. 인벤토리에서 엘리 상세에 진입해 장착 정보의 파란 패턴과 미장착 후보의 초록 패턴을 비교한다. 기준 develop / 3af4e63d8 및 미커밋 변경, 2026-11-14 KST.
+
+모듈 정보 카드 정렬 수정. `MI_BG_ModuleMasked`의 크기 보정값을 카드 외곽선에 쓰는 `MI_UI_Frame_Tile_Chamfer`와 맞췄다. 다른 모양으로 바꿀 때는 같은 텍스처와 함께 대응하는 프레임 MI의 FrameDesign, FixedMargins, CornerScale을 복사한다. `WBP_ModuleInfoWidget` Designer에서 하단 꺾임과 모서리를 확인했다. 기준 develop / 3af4e63d8 및 미커밋 변경, 2026-11-14 KST.
+
+기준: develop / 3af4e63d8 + 기존 미커밋 변경. 갱신: 2026-11-14 KST.
+
+M_UI_LayeredBackground의 MI에서 `09 Frame Mask` 그룹을 사용한다.
+
+1. Use Frame Mask를 오버라이드하고 값을 켠다.
+2. Frame Mask Texture에 /Game/Ter/UI/Style/Materials/Frames/Masks의 텍스처를 지정한다.
+3. Mask Red / Mask Green / Mask Blue 중 원하는 채널을 켜고 나머지는 끈다. 여러 채널은 합집합이며 모두 끄면 전부 투명하다. 기본은 Blue만 켜져 있다. MI의 왼쪽 체크는 오버라이드, 오른쪽 체크가 실제 값이다.
+4. 기존 Fill/Gradient/Dots/Grid/CRT 레이어를 원하는 대로 설정하고 Image/Border의 Brush Material로 이 MI를 지정한다. 레이어가 전부 꺼져 있으면 마스크를 켜도 보이지 않는다.
+
+예제: /Game/Ter/UI/Style/Materials/Instances/Background/MI_BG_FrameMasked. Panel_Angled의 B 영역에 흰 Fill을 표시하도록 저장했다. 기존 사용 중인 WBP나 배경 MI에는 자동 적용하지 않았다. 프레임과 겹쳐 쓸 경우 대응하는 MI_UI_Frame_*의 FrameDesign/FixedMargins/CornerScale도 동일하게 복사한다. 텍스처 선택만으로 프레임별 보호 여백이 자동 변경되지는 않는다.
+
+마스크 기능 기본값은 꺼짐이다. 마스크의 색은 표시색이 아니라 투명도 커버리지로만 사용한다. 실제 색상은 기존 레이어 파라미터/UMG 틴트로 정한다. 에디터 프리뷰에서 R/G/B 개별 영역과 B 영역의 점 패턴 클리핑을 확인했다. PIE·전체 14종의 크기별 검증은 미실행이다. 사용자 미저장 WBP_Panel_Frame/MI_BG_ModalPanel 값은 저장·편집하지 않았다.
+
 # UI 레이어 배경 머테리얼 — 인수인계
+
+## 2026-11-13 · 패턴 그라디언트
+
+기준은 `develop` / `c35e48fa9`와 미커밋 변경이다. MI에서 `Use Gradient`와 점 또는 그리드 레이어를 함께 켜면 기존 Gradient Start/End Color가 패턴 색에도 곱해진다. 그라디언트 색의 알파로 틴트 강도를 조절한다. 검정 끝점은 패턴을 어둡게 한다.
+
+`MI_BG_SocketHeader` 프리뷰에서 시작 회색(0.224), 끝 검정, Axis 0으로 점이 오른쪽으로 갈수록 어두워지는 것을 확인했다. 그리드는 그리드와 그라디언트가 함께 켜진 인스턴스에서 확인한다.
 
 ## 목적
 

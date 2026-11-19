@@ -1,12 +1,12 @@
 #include "UI/Style/TerUISkinWidget.h"
 
 #include "Animation/WidgetAnimation.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/AudioComponent.h"
 #include "CommonTextBlock.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
-#include "Components/CheckBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/NamedSlot.h"
@@ -20,8 +20,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerUISkinWidget)
 
-namespace
+namespace TerUISkinPrivate
 {
+	const FName HoverProgressParameter(TEXT("HoverProgress"));
+	const FName BracketOffsetParameter(TEXT("BracketOffset"));
+	const FName InvertParameter(TEXT("Invert"));
+	const FName SelectedParameter(TEXT("Selected"));
+	const FName WarningParameter(TEXT("Warn"));
+	const FName SizeParameter(TEXT("Size"));
 	/** A button skin always covers its whole button. */
 	void FillButtonSlot(UWidget* Skin)
 	{
@@ -56,6 +62,8 @@ namespace
 	}
 }
 
+using namespace TerUISkinPrivate;
+
 // --- UTerUISkinWidget -------------------------------------------------------------------------------------------------
 
 UTerUISkinWidget::UTerUISkinWidget(const FObjectInitializer& ObjectInitializer)
@@ -84,6 +92,12 @@ void UTerUISkinWidget::NativePreConstruct()
 void UTerUISkinWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	bHighlightRefreshPending = true;
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnFocusChanging().RemoveAll(this);
+		FSlateApplication::Get().OnFocusChanging().AddUObject(this, &ThisClass::HandleSlateFocusChanging);
+	}
 	bHighlighted = false;
 	HighlightAlpha = 0.f;
 	BracketOffset = IdleBracketOffset;
@@ -101,9 +115,17 @@ void UTerUISkinWidget::NativeTick(const FGeometry& MyGeometry, const float InDel
 		if (!Size.Equals(AppliedSize, 0.5))
 		{
 			AppliedSize = Size;
-			BaseMaterial->SetVectorParameterValue(TEXT("Size"), FLinearColor(Size.X, Size.Y, 0.f, 0.f));
+			BaseMaterial->SetVectorParameterValue(SizeParameter, FLinearColor(Size.X, Size.Y, 0.f, 0.f));
 		}
 	}
+	const bool bInputEnabled = IsHighlightInputEnabled();
+	if (bInputEnabled != bLastHighlightInputEnabled)
+	{
+		bLastHighlightInputEnabled = bInputEnabled;
+		RequestHighlightRefresh();
+	}
+	if (!bHighlightRefreshPending) { return; }
+	bHighlightRefreshPending = false;
 	const bool bNewHighlight = ComputeHighlight();
 	if (bNewHighlight != bHighlighted)
 	{
@@ -111,6 +133,34 @@ void UTerUISkinWidget::NativeTick(const FGeometry& MyGeometry, const float InDel
 		if (bHighlighted && Style) { PlayStyleSound(Style->HighlightSound); }
 		UpdateHighlightState(bHighlighted);
 	}
+}
+
+void UTerUISkinWidget::NativeDestruct()
+{
+    if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().OnFocusChanging().RemoveAll(this); }
+    Super::NativeDestruct();
+}
+
+void UTerUISkinWidget::RequestHighlightRefresh()
+{
+    bHighlightRefreshPending = true;
+}
+
+void UTerUISkinWidget::HandleSlateFocusChanging(const FFocusEvent&, const FWeakWidgetPath&, const TSharedPtr<SWidget>&, const FWidgetPath&, const TSharedPtr<SWidget>&)
+{
+    RequestHighlightRefresh();
+}
+
+void UTerUISkinWidget::NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+    Super::NativeOnMouseEnter(Geometry, Event);
+    RequestHighlightRefresh();
+}
+
+void UTerUISkinWidget::NativeOnMouseLeave(const FPointerEvent& Event)
+{
+    Super::NativeOnMouseLeave(Event);
+    RequestHighlightRefresh();
 }
 
 void UTerUISkinWidget::UpdateHighlightState_Implementation(const bool bIsHighlighted)
@@ -127,6 +177,10 @@ void UTerUISkinWidget::UpdateHighlightState_Implementation(const bool bIsHighlig
 
 void UTerUISkinWidget::SetHighlightAlpha(const float InAlpha)
 {
+	if (HighlightAlpha == InAlpha)
+	{
+		return;
+	}
 	HighlightAlpha = InAlpha;
 	ApplyVisuals();
 }
@@ -134,7 +188,7 @@ void UTerUISkinWidget::SetHighlightAlpha(const float InAlpha)
 void UTerUISkinWidget::SetBracketOffset(const float InOffset)
 {
 	BracketOffset = InOffset;
-	if (BaseMaterial) { BaseMaterial->SetScalarParameterValue(TEXT("BracketOffset"), BracketOffset); }
+	SetMaterialScalar(BracketOffsetParameter, BracketOffset, AppliedBracketOffset);
 }
 
 void UTerUISkinWidget::SetParentInversion(const float InInversion)
@@ -192,23 +246,40 @@ void UTerUISkinWidget::EnsureMaterial()
 	if (BaseMaterial || !Img_SDF_Base) { return; }
 	if (Style && Style->BaseMaterial) { Img_SDF_Base->SetBrushFromMaterial(Style->BaseMaterial); }
 	BaseMaterial = Img_SDF_Base->GetDynamicMaterial();
+	AppliedHighlight.Reset();
+	AppliedBracketOffset.Reset();
+	AppliedInversion.Reset();
+	AppliedSelection.Reset();
+	AppliedWarning.Reset();
+	AppliedSize = FVector2D::ZeroVector;
 }
 
 void UTerUISkinWidget::ApplyStyle()
 {
 }
 
-void UTerUISkinWidget::ApplyVisuals()
+void UTerUISkinWidget::SetMaterialScalar(FName Name, float Value, TOptional<float>& AppliedValue)
+{
+	if (BaseMaterial && (!AppliedValue.IsSet() || AppliedValue.GetValue() != Value))
+	{
+		BaseMaterial->SetScalarParameterValue(Name, Value);
+		AppliedValue = Value;
+	}
+}
+
+void UTerUISkinWidget::SyncMaterialState()
 {
 	EnsureMaterial();
-	if (BaseMaterial)
-	{
-		BaseMaterial->SetScalarParameterValue(TEXT("HoverProgress"), HighlightAlpha);
-		BaseMaterial->SetScalarParameterValue(TEXT("BracketOffset"), BracketOffset);
-		BaseMaterial->SetScalarParameterValue(TEXT("Invert"), ParentInversion);
-		BaseMaterial->SetScalarParameterValue(TEXT("Selected"), bSelected ? 1.f : 0.f);
-		BaseMaterial->SetScalarParameterValue(TEXT("Warn"), bWarning ? 1.f : 0.f);
-	}
+	SetMaterialScalar(HoverProgressParameter, HighlightAlpha, AppliedHighlight);
+	SetMaterialScalar(BracketOffsetParameter, BracketOffset, AppliedBracketOffset);
+	SetMaterialScalar(InvertParameter, ParentInversion, AppliedInversion);
+	SetMaterialScalar(SelectedParameter, bSelected ? 1.f : 0.f, AppliedSelection);
+	SetMaterialScalar(WarningParameter, bWarning ? 1.f : 0.f, AppliedWarning);
+}
+
+void UTerUISkinWidget::ApplyVisuals()
+{
+	SyncMaterialState();
 	if (Img_FocusIndicator)
 	{
 		const bool bShow = !Style || Style->bShowFocusIndicator;
@@ -275,7 +346,16 @@ void UTerUIButtonSkin::NativeConstruct()
 	Super::NativeConstruct();
 	UButton* Button = GetOwningButton();
 	TerUIPalette::ClearButtonStyle(Button);
-	if (Button) { Button->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleButtonClicked); }
+	if (Button)
+	{
+		Button->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleButtonClicked);
+		Button->OnHovered.AddUniqueDynamic(this, &ThisClass::RequestHighlightRefresh);
+		Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::RequestHighlightRefresh);
+		Button->OnPressed.AddUniqueDynamic(this, &ThisClass::RequestHighlightRefresh);
+		Button->OnReleased.AddUniqueDynamic(this, &ThisClass::RequestHighlightRefresh);
+		// --- 바깥 버튼이 입력을 받는다. 스킨 안의 버튼이 클릭을 가로채면 바깥 버튼의 OnClicked가 오지 않는다.
+		SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
 	FillButtonSlot(this);
 	if (Txt_DefaultLabel)
 	{
@@ -286,13 +366,26 @@ void UTerUIButtonSkin::NativeConstruct()
 
 void UTerUIButtonSkin::NativeDestruct()
 {
-	if (UButton* Button = GetOwningButton()) { Button->OnClicked.RemoveDynamic(this, &ThisClass::HandleButtonClicked); }
+    if (UButton* Button = GetOwningButton())
+    {
+        Button->OnClicked.RemoveDynamic(this, &ThisClass::HandleButtonClicked);
+        Button->OnHovered.RemoveDynamic(this, &ThisClass::RequestHighlightRefresh);
+        Button->OnUnhovered.RemoveDynamic(this, &ThisClass::RequestHighlightRefresh);
+        Button->OnPressed.RemoveDynamic(this, &ThisClass::RequestHighlightRefresh);
+        Button->OnReleased.RemoveDynamic(this, &ThisClass::RequestHighlightRefresh);
+    }
 	Super::NativeDestruct();
 }
 
 void UTerUIButtonSkin::HandleButtonClicked()
 {
 	if (Style) { PlayStyleSound(Style->ClickSound); }
+}
+
+bool UTerUIButtonSkin::IsHighlightInputEnabled() const
+{
+    const UButton* Button = GetOwningButton();
+    return Button && Button->GetIsEnabled();
 }
 
 bool UTerUIButtonSkin::ComputeHighlight() const
@@ -302,15 +395,6 @@ bool UTerUIButtonSkin::ComputeHighlight() const
 	return Button->IsHovered() || Button->IsPressed() || Button->HasAnyUserFocus();
 }
 
-void UTerUIButtonSkin::ApplyStyle()
-{
-	Super::ApplyStyle();
-	if (!Style) { return; }
-	if (Txt_DefaultLabel && Style->TextStyle) { Txt_DefaultLabel->SetStyle(Style->TextStyle); }
-	SetContentPadding(Txt_DefaultLabel, Style->ContentPadding);
-	SetContentPadding(Slot_CustomContent, Style->ContentPadding);
-}
-
 void UTerUIButtonSkin::ApplyVisuals()
 {
 	Super::ApplyVisuals();
@@ -318,13 +402,13 @@ void UTerUIButtonSkin::ApplyVisuals()
 	const bool bEnabled = !Button || Button->GetIsEnabled();
 	FLinearColor Color = bWarning ? TerUIPalette::Warn() : TerUIPalette::Content(GetContentInversion());
 	if (!bEnabled) { Color.A *= 0.4f; }
-	if (Txt_DefaultLabel) { Txt_DefaultLabel->SetColorAndOpacity(FSlateColor(Color)); }
+	// Text keeps the color set in the WBP; only a disabled button dims it.
+	if (Txt_DefaultLabel) { Txt_DefaultLabel->SetRenderOpacity(bEnabled ? 1.f : 0.4f); }
 	if (Slot_CustomContent)
 	{
 		ForEachContentWidget(Slot_CustomContent->GetContent(), [&Color](UWidget* Widget)
 		{
-			if (UTextBlock* Text = Cast<UTextBlock>(Widget)) { Text->SetColorAndOpacity(FSlateColor(Color)); }
-			else if (UImage* Image = Cast<UImage>(Widget)) { Image->SetColorAndOpacity(Color); }
+			if (UImage* Image = Cast<UImage>(Widget)) { Image->SetColorAndOpacity(Color); }
 		});
 	}
 }
@@ -342,11 +426,24 @@ UTerUIRowSkin* UTerUIRowSkin::Create(UUserWidget* Owner, UTerUISkinStyle* InStyl
 void UTerUIRowSkin::SetLabelText(const FText& InText)
 {
 	LabelText = InText;
+	if (UTextBlock* Label = GetLabelTextBlock())
+	{
+		Label->SetText(LabelText);
+	}
 	if (Txt_Label)
 	{
-		Txt_Label->SetText(LabelText);
 		Txt_Label->SetVisibility(LabelText.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+}
+
+UTextBlock* UTerUIRowSkin::GetLabelTextBlock() const
+{
+	if (UTextBlock* Text = Cast<UTextBlock>(Txt_Label))
+	{
+		return Text;
+	}
+	const UUserWidget* LabelWidget = Cast<UUserWidget>(Txt_Label);
+	return LabelWidget ? Cast<UTextBlock>(LabelWidget->GetWidgetFromName(TEXT("Txt_Label"))) : nullptr;
 }
 
 void UTerUIRowSkin::SetRowContent(UWidget* Content)
@@ -379,12 +476,11 @@ void UTerUIRowSkin::ApplyVisuals()
 	Super::ApplyVisuals();
 	const float Inversion = GetContentInversion();
 	const FLinearColor Color = bWarning ? TerUIPalette::Warn() : TerUIPalette::Content(Inversion);
-	if (Txt_Label) { Txt_Label->SetColorAndOpacity(FSlateColor(Color)); }
+	if (UTextBlock* Label = GetLabelTextBlock()) { Label->SetColorAndOpacity(FSlateColor(Color)); }
 	ForEachContentWidget(GetRowContent(), [Inversion, &Color](UWidget* Widget)
 	{
 		if (UTerUISkinWidget* Skin = Cast<UTerUISkinWidget>(Widget)) { Skin->SetParentInversion(Inversion); }
 		else if (ITerUIInvertible* Invertible = Cast<ITerUIInvertible>(Widget)) { Invertible->SetSkinInversion(Inversion); }
-		else if (UCheckBox* CheckBox = Cast<UCheckBox>(Widget)) { TerUIPalette::StyleCheckBox(CheckBox, Inversion); }
 		else if (UTextBlock* Text = Cast<UTextBlock>(Widget)) { Text->SetColorAndOpacity(FSlateColor(Color)); }
 	});
 }

@@ -27,7 +27,8 @@ enum class ETerPlayerTransitionState : uint8
 	WaitingForSeat,
 	WaitingForLoadingScreen,
 	FadingIn,
-	Failed
+	Failed,
+	WaitingForWorldRestore
 };
 
 USTRUCT(BlueprintType)

@@ -1,12 +1,14 @@
 #include "UI/FrontEnd/TerStepSlider.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Components/SizeBox.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
-#include "UObject/ConstructorHelpers.h"
+#include "UI/Style/TerUIStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerStepSlider)
 
@@ -17,19 +19,52 @@ UTerStepSlider::UTerStepSlider(const FObjectInitializer& ObjectInitializer)
 	SetVisibilityInternal(ESlateVisibility::Visible);
 	SegmentBrush.DrawAs = ESlateBrushDrawType::Box;
 	SegmentBrush.SetResourceObject(nullptr);
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Gauge(TEXT("/Game/Ter/UI/Style/Materials/M_UI_Tech_Gauge.M_UI_Tech_Gauge"));
-	GaugeMaterial = Gauge.Object;
+
 }
 
 void UTerStepSlider::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (!GaugeMaterial)
+	{
+		GaugeMaterial = UTerUIStyleSettings::Get().DefaultGaugeMaterial.Get();
+	}
+	if (!GaugeMaterial && !UTerUIStyleSettings::Get().DefaultGaugeMaterial.IsNull())
+	{
+		DefaultGaugeLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			UTerUIStyleSettings::Get().DefaultGaugeMaterial.ToSoftObjectPath(),
+			FStreamableDelegate::CreateUObject(this, &ThisClass::HandleDefaultGaugeLoaded));
+	}
 	if (GaugeMaterial && !GaugeInstance)
 	{
 		GaugeInstance = UMaterialInstanceDynamic::Create(GaugeMaterial, this);
 		GaugeBrush.DrawAs = ESlateBrushDrawType::Image;
 		GaugeBrush.SetResourceObject(GaugeInstance);
 	}
+}
+
+void UTerStepSlider::HandleDefaultGaugeLoaded()
+{
+    DefaultGaugeLoadHandle.Reset();
+    if (!GaugeMaterial) { GaugeMaterial = UTerUIStyleSettings::Get().DefaultGaugeMaterial.Get(); }
+    if (GaugeMaterial && !GaugeInstance)
+    {
+        GaugeInstance = UMaterialInstanceDynamic::Create(GaugeMaterial, this);
+        GaugeBrush.DrawAs = ESlateBrushDrawType::Image;
+        GaugeBrush.SetResourceObject(GaugeInstance);
+        SetGaugePreview(GaugePreviewPercent, GaugeFillColor, GaugeDeltaColor, bGaugeOverBudget);
+        Invalidate(EInvalidateWidgetReason::Paint);
+    }
+}
+
+void UTerStepSlider::NativeDestruct()
+{
+    if (DefaultGaugeLoadHandle)
+    {
+        DefaultGaugeLoadHandle->CancelHandle();
+        DefaultGaugeLoadHandle.Reset();
+    }
+    Super::NativeDestruct();
 }
 
 void UTerStepSlider::SetSkinInversion(const float Inversion)
@@ -70,8 +105,20 @@ int32 UTerStepSlider::ValueToStep(const float InValue) const
 
 void UTerStepSlider::SetValue(const float InValue)
 {
+	DisplayPercent.Reset();
 	Step = ValueToStep(InValue);
 	Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+void UTerStepSlider::SetDisplayPercent(float Percent)
+{
+	const TOptional<float> NewPercent = Percent < 0.0f ? TOptional<float>()
+		: TOptional<float>(FMath::Clamp(Percent, 0.0f, 1.0f));
+	if (DisplayPercent != NewPercent)
+	{
+		DisplayPercent = NewPercent;
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
 }
 
 float UTerStepSlider::GetValue() const
@@ -79,8 +126,49 @@ float UTerStepSlider::GetValue() const
 	return FMath::Lerp(MinValue, MaxValue, NumSteps > 0 ? static_cast<float>(Step) / NumSteps : 0.f);
 }
 
+void UTerStepSlider::SetGaugePreview(float Percent, FLinearColor FillColor, FLinearColor DeltaColor, bool bOverBudget)
+{
+	const bool bPreviewChanged = GaugePreviewPercent != Percent;
+    if (!GaugeInstance)
+    {
+        GaugeFillColor = FillColor;
+        GaugeDeltaColor = DeltaColor;
+        bGaugeOverBudget = bOverBudget;
+        bGaugeColorsInitialized = false;
+    }
+	GaugePreviewPercent = Percent;
+	if (GaugeInstance)
+	{
+		if (!bGaugeColorsInitialized || GaugeFillColor != FillColor)
+		{
+			GaugeInstance->SetVectorParameterValue(TEXT("PowerFillColor"), FillColor);
+			GaugeFillColor = FillColor;
+		}
+		if (!bGaugeColorsInitialized || GaugeDeltaColor != DeltaColor)
+		{
+			GaugeInstance->SetVectorParameterValue(TEXT("PowerDeltaColor"), DeltaColor);
+			GaugeDeltaColor = DeltaColor;
+		}
+		if (!bGaugeColorsInitialized || bGaugeOverBudget != bOverBudget)
+		{
+			GaugeInstance->SetScalarParameterValue(TEXT("PowerOverBudget"), bOverBudget ? 1.0f : 0.0f);
+			bGaugeOverBudget = bOverBudget;
+		}
+		bGaugeColorsInitialized = true;
+	}
+	if (bPreviewChanged)
+	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
 void UTerStepSlider::SetStep(const int32 InStep, const bool bBroadcast)
 {
+	if (DisplayPercent.IsSet())
+	{
+		DisplayPercent.Reset();
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
 	const int32 Clamped = FMath::Clamp(InStep, 0, NumSteps);
 	if (Clamped == Step) { return; }
 	Step = Clamped;
@@ -99,15 +187,18 @@ int32 UTerStepSlider::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 	LayerId = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
 	if (NumSteps <= 0 || Size.X <= 0.f || Size.Y <= 0.f) { return LayerId; }
+	const float EffectiveGap = NumSteps > 1
+		? FMath::Clamp((Size.X - FMath::Max(MinSegmentWidth, 0.f) * NumSteps) / (NumSteps - 1), 0.f, FMath::Max(SegmentGap, 0.f)) : 0.f;
 
 	if (GaugeInstance)
 	{
 		// Segmented gauge material: fill, hover preview, focus and row inversion are material parameters.
 		GaugeInstance->SetVectorParameterValue(TEXT("Size"), FLinearColor(Size.X, Size.Y, 0.f, 0.f));
-		GaugeInstance->SetScalarParameterValue(TEXT("Percent"), static_cast<float>(Step) / NumSteps);
-		GaugeInstance->SetScalarParameterValue(TEXT("PreviewPercent"), PreviewStep == INDEX_NONE ? -1.f : static_cast<float>(PreviewStep) / NumSteps);
+		GaugeInstance->SetScalarParameterValue(TEXT("Percent"), DisplayPercent.Get(static_cast<float>(Step) / NumSteps));
+		GaugeInstance->SetScalarParameterValue(TEXT("PreviewPercent"), GaugePreviewPercent >= 0.f ? GaugePreviewPercent
+			: (PreviewStep == INDEX_NONE ? -1.f : static_cast<float>(PreviewStep) / NumSteps));
 		GaugeInstance->SetScalarParameterValue(TEXT("SegmentCount"), static_cast<float>(NumSteps));
-		GaugeInstance->SetScalarParameterValue(TEXT("SegmentGap"), SegmentGap);
+		GaugeInstance->SetScalarParameterValue(TEXT("SegmentGap"), EffectiveGap);
 		GaugeInstance->SetScalarParameterValue(TEXT("IsFocused"), bFocused ? 1.f : 0.f);
 		GaugeInstance->SetScalarParameterValue(TEXT("Invert"), SkinInversion);
 		GaugeInstance->SetScalarParameterValue(TEXT("Enabled"), bParentEnabled && GetIsEnabled() ? 1.f : 0.f);
@@ -116,17 +207,18 @@ int32 UTerStepSlider::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 		return LayerId + 1;
 	}
 	const FSlateBrush* Brush = SegmentBrush.GetResourceObject() ? &SegmentBrush : FCoreStyle::Get().GetBrush("WhiteBrush");
-	const float SegmentWidth = (Size.X - SegmentGap * (NumSteps - 1)) / NumSteps;
+	const float SegmentWidth = (Size.X - EffectiveGap * (NumSteps - 1)) / NumSteps;
 	const bool bEnabled = bParentEnabled && GetIsEnabled();
-	const int32 PreviewLimit = PreviewStep == INDEX_NONE ? Step : PreviewStep;
+	const int32 DisplayStep = DisplayPercent.IsSet() ? FMath::RoundToInt(DisplayPercent.GetValue() * NumSteps) : Step;
+	const int32 PreviewLimit = PreviewStep == INDEX_NONE ? DisplayStep : PreviewStep;
 	for (int32 Index = 0; Index < NumSteps; ++Index)
 	{
-		const bool bFilled = Index < Step;
+		const bool bFilled = Index < DisplayStep;
 		const bool bPreview = !bFilled && Index < PreviewLimit;
 		const bool bPreviewDrop = bFilled && Index >= PreviewLimit;
 		FLinearColor Color = bPreview ? PreviewColor : bFilled ? (bPreviewDrop ? PreviewColor : FilledColor) : EmptyColor;
 		if (!bEnabled) { Color.A *= 0.4f; }
-		const FVector2f Offset((SegmentWidth + SegmentGap) * Index, 0.f);
+		const FVector2f Offset((SegmentWidth + EffectiveGap) * Index, 0.f);
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1,
 			AllottedGeometry.ToPaintGeometry(FVector2f(SegmentWidth, Size.Y), FSlateLayoutTransform(Offset)),
 			Brush, ESlateDrawEffect::None, Color * InWidgetStyle.GetColorAndOpacityTint());

@@ -9,9 +9,14 @@ class AAIController;
 class AController;
 class APawn;
 class UAbilitySystemComponent;
+class UMaterialInterface;
 class UTerEnemySpawnPreviewComponent;
 class UTerExperienceDefinition;
 class UTerWorldProgressComponent;
+class UTerSpawnAppearanceDefinition;
+class UTerTransitionDitherComponent;
+class UAIPerceptionComponent;
+class UBrainComponent;
 struct FTerWorldResetMessage;
 struct FStreamableHandle;
 
@@ -51,7 +56,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Enemy Spawner")
 	ETerEnemySpawnResult GetSpawnResult() const;
 
-	/** Future appearance effects may defer this call until their final frame. Rejects stale pawns. */
+	/** Appearance completion releases readiness. Rejects stale pawns and active appearances. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Enemy Spawner")
 	void NotifyCombatReady(APawn* Enemy);
 
@@ -75,6 +80,13 @@ public:
 private:
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
 	TSoftClassPtr<APawn> EnemyClass;
+
+	UPROPERTY(EditAnywhere, Category="Objective")
+	FName ObjectiveTargetId;
+
+	/** Base Blueprint supplies the default; an empty value disables ordinary spawn appearance. */
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
+	TSoftObjectPtr<UTerSpawnAppearanceDefinition> SpawnAppearance;
 
 	/** Relative to the spawner. Also drives the editor preview. */
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner", meta=(MakeEditWidget=true))
@@ -120,6 +132,23 @@ private:
 
 	UFUNCTION()
 	void HandleEnemyControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
+
+	/** Appearance handed over by a spawn hold release (area transition), used by the spawn that release started. */
+	TWeakObjectPtr<UMaterialInterface> AppearanceMaterial;
+	FVector AppearanceOrigin = FVector::ZeroVector;
+	float AppearanceSpeed = 0.0f;
+	float AppearanceBand = 0.0f;
+	UTerTransitionDitherComponent* ApplyReleaseAppearance(APawn* Enemy);
+	void BeginSpawnAppearance(APawn* Enemy);
+	void FinishSpawnAppearance(uint64 Generation);
+	void InvalidateSpawnAppearance();
+
+	FTimerHandle AppearanceTimer;
+	uint64 AppearanceGeneration = 0;
+	bool bAppearanceInProgress = false;
+	bool bRestoreSight = false;
+	TWeakObjectPtr<UBrainComponent> AppearanceBrain;
+	TWeakObjectPtr<UAIPerceptionComponent> AppearancePerception;
 
 	TWeakObjectPtr<UAbilitySystemComponent> EnemyAbilitySystem;
 	FDelegateHandle EnemyDeathHandle;

@@ -59,8 +59,9 @@ void UTerCooperativeAttackCheatExtension::TestCoopAttack()
 		TEXT("DA_BurstModule_4_Coop_PinRainDense")
 	};
 	int32 AcceptedCount = 0;
-	for (const TCHAR* ItemName : ItemNames)
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(ItemNames); ++Index)
 	{
+		const TCHAR* ItemName = ItemNames[Index];
 		const FPrimaryAssetId ItemId(UTerItemDefinition::StaticClass()->GetFName(), FName(ItemName));
 		const FSoftObjectPath ItemPath = UAssetManager::Get().GetPrimaryAssetPath(ItemId);
 		const auto* Definition = Cast<UTerItemDefinition>(ItemPath.TryLoad());
@@ -70,7 +71,7 @@ void UTerCooperativeAttackCheatExtension::TestCoopAttack()
 			Controller->ClientMessage(FString::Printf(TEXT("Test-CoopAttack: cannot load equippable item %s."), ItemName));
 			continue;
 		}
-		const FTerEquipmentSlot Slot(Equippable->SlotType);
+		const FTerEquipmentSlot Slot(TerEquipmentSlotTags::BurstModule, Index);
 		const UTerItemInstance* EquippedItem = Equipment->GetEquippedItem(Slot);
 		if (EquippedItem && EquippedItem->GetDefinition() == Definition)
 		{

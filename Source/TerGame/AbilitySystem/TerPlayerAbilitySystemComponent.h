@@ -34,6 +34,7 @@ protected:
 	virtual void NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability, bool bWasCancelled) override;
 
 private:
+	bool TryRideFromPerfectGuard();
 	void HandlePlayerAbilityActivated(UGameplayAbility* Ability);
 	void HandlePlayerAbilityEnded(const FAbilityEndedData& Data);
 	void EvaluateNextAction();

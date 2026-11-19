@@ -1,4 +1,14 @@
+## 2026-11-14 · 귀·꼬리·이기어검 인벤토리 마스크
+
+기준: develop / a15a9fbf3 + 미커밋 변경.
+
+승인 범위: 인벤토리 마스크의 스겟 귀/꼬리 및 이기어검 누락 수정. 귀/꼬리 M_Suget_*는 Translucent이나 깊이 쓰기가 꺼져 있었다. allow_translucent_custom_depth_writes=true, opacity_mask_clip_value=0으로 메시 전체 실루엣을 기록한다. 기본 clip 0.3333에서 스캔라인 저투명 영역이 잘려 내부 아웃라인이 생겼다. BlendMode/Opacity 그래프는 보존하며 전역 PP 필터는 변경하지 않는다. PIE 스겟 확대에서 귀와 꼬리 내부 선 제거 및 외곽선 유지를 확인했다.
+
+BP_CoopBit는 BP_CooperativeAttack(Owner=조종 Pawn)의 소유지만 부착 트리에 없다. Initialize에서 IsOwnedBy(Pawn) 액터를 한 번 수집하고 기존 상태 저장/복원을 재사용한다. AddOnActorSpawnedHandler/CreateUObject로 늦게 생성된 소유 액터도 처리하고 ReleaseBodyMask/BeginDestroy에서 해제한다. 추가 Tick/반복 월드 검색/동기 로딩은 없다. TerGameEditor 빌드 성공. 백업 Saved/Backups/InventoryMask-20261114. 갱신: 2026-11-14, 미커밋 포함.
+
 # 인벤토리 메뉴 구현 명세
+
+> 2026-11-11 정리 이후 현재 경로·삭제 범위·검증 상태는 [정리 인수인계](Cleanup/01_Handoff.ko.md)를 먼저 참고한다. 아래의 Refac 및 구형 소켓 컬렉션 경로는 과거 기록이다.
 
 > 2026-10-15 소켓 컬렉션 개편 설계는
 > [개편 구현 설계](SocketCollections/02_AI_Implementation_Spec.ko.md)를 참고한다.
@@ -316,3 +326,15 @@ TerUIManagerSubsystem::PushExtensionWidgetForPlayer는 현재 등록된 Extensio
 Pause 메뉴는 InventoryExtensionTag만 소유한다. InventoryScreen은 NativeOnActivated에서 BP가 지정한 모드와 프로필을 UI 우선순위로 요청한다. BP OnActivated 초기화 전에 요청을 만든다. 화면 종료/파괴 시 요청을 해제한다. 소켓 프로필 변경 API도 화면으로 이동하여 PlayerController 캐스트를 제거한다.
 
 WidgetTree, SizeBox, ScaleBox, Brush, 레이아웃과 위젯 애니메이션은 수정하지 않는다.
+
+## 2026-11-11 — 무기 링크 페이즈·슬롯 연결 복구
+
+기준: develop / 649007e8a + 기존 미커밋 변경 포함. 사용자 승인 범위: 대검 링크 상세 화면 표시 및 클릭 시 대검 장착 정보 선택 복구.
+
+원인: WBP_InventoryPlayerWidget의 WeaponModuleLink는 Weapon 페이즈/GreatSword 슬롯, GreatSwordModuleLink는 None 페이즈/Katana 슬롯으로 저장돼 있었다. 도킹 프레임은 Link.Phase로 표시 대상을 결정하고 클릭은 Link.WeaponSlot을 ActiveWeaponSlot으로 전달하므로, 대검은 무기 상세 화면에서 숨겨지고 슬롯 선택도 잘못 전달됐다.
+
+실제 적용: /Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryPlayerWidget의 두 링크를 모두 Weapon 페이즈로 설정했다. WeaponModuleLink는 Ter.Item.Equipment.Slot.Weapon.Katana[0], GreatSwordModuleLink는 Ter.Item.Equipment.Slot.Weapon.GreatSword[0]으로 연결했다. 서로 다른 슬롯 타입의 인덱스 0이며, UI의 1번/2번 무기 의미를 인덱스 0/1로 변경하지 않았다. 기존 MI_Inventory_Icon_KatanaMesh 및 MI_Inventory_Icon_GreatSword 아이콘 할당도 확인·보존했다. C++/레이아웃/VM 생성과 View Binding 연결 변경 없음.
+
+검증: PIE를 종료하고 에셋 템플릿만 수정했다. BP 컴파일 BS_UP_TO_DATE, save True 및 저장 후 두 링크 설정 재조회 확인. 수정 후 PIE/빌드 미실행. 사용자 확인: 전신샷에서 대검 클릭 → 무기 상세에 카타나·대검 두 아이콘 표시 → 대검 선택 표시 및 대검 장착 정보 → 카타나 클릭 시 카타나 장착 정보 → 빠른 반복 전환. 추가 에디터 설정 필요 없음.
+
+백업: Saved/Backups/InventoryWeaponLinkFix-20261111/WBP_InventoryPlayerWidget.uasset. 현재 에디터는 열려 있고 PIE는 종료 상태이다.

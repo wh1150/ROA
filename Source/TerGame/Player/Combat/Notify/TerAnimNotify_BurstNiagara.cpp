@@ -27,7 +27,15 @@ UFXSystemComponent* UTerAnimNotify_BurstNiagara::SpawnEffect(
 			? Cast<UTerGameplayAbility_Attack>(AbilitySystem->GetAnimatingAbility()) : nullptr;
 		if (Ability && Ability->IsActive())
 		{
-			Module = Ability->GetActiveBurstSlotUpgradeModule();
+			for (const UTerBurstSlotUpgradeModuleData* Candidate : Ability->GetActiveBurstSlotUpgradeModules())
+			{
+				const TObjectPtr<UNiagaraSystem>* Override = Candidate ? Candidate->NiagaraOverrides.Find(Template) : nullptr;
+				if (Override && *Override)
+				{
+					Module = Candidate;
+					break;
+				}
+			}
 		}
 	}
 #if WITH_EDITORONLY_DATA

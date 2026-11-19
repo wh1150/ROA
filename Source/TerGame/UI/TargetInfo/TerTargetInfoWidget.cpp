@@ -33,7 +33,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Rendering/DrawElementTypes.h"
 #include "Styling/CoreStyle.h"
-#include "UObject/ConstructorHelpers.h"
+#include "UI/Style/TerUIStyleSettings.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 
 // --- Widget 생명주기 ---------------------------------------------------------------------------------
 
@@ -47,9 +49,7 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
         ETerTargetHealthPlacement::AboveTarget);
     HealthPlacementByRank.Add(TerCombatGameplayTags::Character_Type_Enemy_Normal,
         ETerTargetHealthPlacement::AboveTarget);
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultLeaderMaterial(
-        TEXT("/Game/Ter/UI/Style/Materials/M_TargetInfo_LeaderLine.M_TargetInfo_LeaderLine"));
-    LeaderMaterial = DefaultLeaderMaterial.Object;
+
 }
 
 bool UTerTargetInfoWidget::AddHUDToPlayerScreen(int32 ZOrder)
@@ -152,6 +152,16 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry, flo
 void UTerTargetInfoWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    if (!LeaderMaterial)
+    {
+        LeaderMaterial = UTerUIStyleSettings::Get().DefaultTargetLeaderMaterial.Get();
+    }
+    if (!LeaderMaterial && !UTerUIStyleSettings::Get().DefaultTargetLeaderMaterial.IsNull())
+    {
+        DefaultLeaderLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+            UTerUIStyleSettings::Get().DefaultTargetLeaderMaterial.ToSoftObjectPath(),
+            FStreamableDelegate::CreateUObject(this, &ThisClass::HandleDefaultLeaderLoaded));
+    }
     if (!InfoPanel && WidgetTree)
     {
         // Designer의 InfoContent를 이동할 정보 패널로 사용한다.
@@ -203,8 +213,23 @@ void UTerTargetInfoWidget::NativeConstruct()
     HandleInfoChanged();
 }
 
+void UTerTargetInfoWidget::HandleDefaultLeaderLoaded()
+{
+    DefaultLeaderLoadHandle.Reset();
+    if (!LeaderMaterial)
+    {
+        LeaderMaterial = UTerUIStyleSettings::Get().DefaultTargetLeaderMaterial.Get();
+        if (LeaderMaterial) { RefreshMaterials(); }
+    }
+}
+
 void UTerTargetInfoWidget::NativeDestruct()
 {
+    if (DefaultLeaderLoadHandle)
+    {
+        DefaultLeaderLoadHandle->CancelHandle();
+        DefaultLeaderLoadHandle.Reset();
+    }
     TextLines.Reset();
     AvoidanceMeshCaches.Reset();
     BoundsCachedPawn.Reset();
@@ -2100,7 +2125,7 @@ void UTerTargetInfoWidget::UpdateToggleAnimation(float DeltaTime)
     const float Progress = LeaderBlinkDuration > 0.0f
         ? FMath::Clamp((ToggleElapsed - ToggleDelay) / LeaderBlinkDuration, 0.0f, 1.0f) : 1.0f;
     const float Pulse = GetBlinkPulse(Progress);
-    SetRenderOpacity(ToggleStartOpacity * (1.0f - Progress) * Pulse);
+    UTerUIEffectLibrary::ApplyOpacity(this, ToggleStartOpacity * (1.0f - Progress) * Pulse);
     if (Progress >= 1.0f)
     {
         // 지연된 아머 숨김이 끝날 때까지 부모 HUD의 Tick을 유지한다.

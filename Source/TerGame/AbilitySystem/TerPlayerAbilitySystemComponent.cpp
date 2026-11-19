@@ -5,11 +5,14 @@
 
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Abilities/TerGameplayAbility_Dash.h"
 #include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
+#include "Player/Combat/Abilities/TerGameplayAbility_Guard.h"
+#include "Player/Component/TerInteractionComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -40,6 +43,28 @@ void UTerPlayerAbilitySystemComponent::HandlePlayerAbilityEnded(const FAbilityEn
 	if (UTerGameplayAbility* TerAbility = Cast<UTerGameplayAbility>(Data.AbilityThatEnded)) TerAbility->NotifyPlayerAbilityEnded(this, Data.bWasCancelled);
 }
 
+bool UTerPlayerAbilitySystemComponent::TryRideFromPerfectGuard()
+{
+	if (!HasMatchingGameplayTag(TerPlayerTags::State_Action_Guard)) return false;
+	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActor());
+	const UTerInteractionComponent* Interaction = Character ? Character->GetInteractionComponent() : nullptr;
+	const FTerInteractionOption* Option = Interaction ? Interaction->GetSelectedOption() : nullptr;
+	AActor* Target = Option ? Option->Target.Get() : nullptr;
+	const ITerRideable* Rideable = Cast<ITerRideable>(Target);
+	if (!Rideable || Option->Action || !Rideable->CanBeRidden(Character) || !Interaction->IsCurrentOptionValid(*Option)) return false;
+	for (const FGameplayAbilitySpec& Spec : GetActivatableAbilities())
+	{
+		const UTerGameplayAbility_Guard* Guard = Spec.IsActive() ? Cast<UTerGameplayAbility_Guard>(Spec.GetPrimaryInstance()) : nullptr;
+		if (!Guard || !Guard->CanCancelIntoRide()) continue;
+		// 가드 자체의 정리 경로가 반응 몽타주·밀림·GuardStun을 해제한 뒤 탑승을 시작한다.
+		CancelAbilityHandle(Spec.Handle);
+		if (UTerPlayerCombatComponent* Combat = Character->GetPlayerCombatComponent()) Combat->StopCanMoveReactionMontage();
+		UTerGameplayAbility_RideDrone::Start(Character, Target);
+		return true;
+	}
+	return false;
+}
+
 void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {
 	ABILITYLIST_SCOPE_LOCK();
@@ -50,6 +75,8 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag
 	{
 		return;
 	}
+
+	if (InputTag == TerPlayerTags::Input_Interact && TryRideFromPerfectGuard()) return;
 
 	// 드론에 올라탄 동안 공격 입력(좌클릭)은 일반 공격이 아니라 드론 던지기다.
 	if (InputTag == TerPlayerTags::Input_Katana && HasMatchingGameplayTag(TerPlayerTags::State_Action_Ride))

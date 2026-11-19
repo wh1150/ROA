@@ -110,7 +110,16 @@ USceneComponent* UTerDroneSquadComponent::FindOwnerComponent(const FName Name) c
 FVector UTerDroneSquadComponent::GetBodyCenter() const
 {
 	const USceneComponent* Body = BodyComponent.Get();
+	if (const UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Body)) return Primitive->Bounds.Origin;
 	return Body ? Body->GetComponentLocation() : GetOwner()->GetActorLocation();
+}
+
+bool UTerDroneSquadComponent::HasClearCarrierLine(const ATerStrafeDrone* Drone, const FVector& TargetPoint) const
+{
+	if (!Drone) return false;
+	// 모체는 Visibility를 막지 않으므로 본체 구와 사선을 직접 비교한다. 회피 여유 반경은 사선 검사에 쓰지 않는다.
+	return BodyHalfHeight <= 0.0f || FMath::PointDistToSegmentSquared(GetBodyCenter(), Drone->GetAttackOrigin(), TargetPoint)
+		> FMath::Square(BodyHalfHeight + 10.0f);
 }
 
 FVector UTerDroneSquadComponent::GetFacingDirection() const
@@ -292,6 +301,7 @@ int32 UTerDroneSquadComponent::FindStrafeCandidate(const int32 Side) const
 	{
 		const ATerStrafeDrone* Drone = Drones[Index];
 		if (!IsValid(Drone) || !Drone->IsAvailableForStrafe() || DroneSlots[Index] == INDEX_NONE) continue;
+		if (!HasClearCarrierLine(Drone, TargetActor->GetActorLocation())) continue;
 		if (Side != INDEX_NONE && DroneSlots[Index] % 2 != Side) continue;
 		const bool bFarEnough = FVector::DistSquared2D(Drone->GetActorLocation(), TargetActor->GetActorLocation()) >= FMath::Square(MinStrafeStartDistance);
 		if (bHasFarCandidate && !bFarEnough) continue;
@@ -310,7 +320,10 @@ bool UTerDroneSquadComponent::StartStrafe(const int32 Index, AActor* TargetActor
 {
 	if (!Drones.IsValidIndex(Index) || DroneSlots[Index] == INDEX_NONE) return false;
 	ATerStrafeDrone* Drone = Drones[Index];
-	if (!IsValid(Drone) || !Drone->BeginStrafe(TargetActor, FixedTargetLocation)) return false;
+	if (!IsValid(Drone) || !IsValid(TargetActor)
+		|| !HasClearCarrierLine(Drone, TargetActor->GetActorLocation())
+		|| (FixedTargetLocation && !HasClearCarrierLine(Drone, *FixedTargetLocation))
+		|| !Drone->BeginStrafe(TargetActor, FixedTargetLocation)) return false;
 	const int32 OtherSide = 1 - DroneSlots[Index] % 2;
 	DroneSlots[Index] = FindFreeSlot(OtherSide, Drone);
 	CompactFormationSlots();
@@ -325,7 +338,8 @@ void UTerDroneSquadComponent::UpdateAimedAttack()
 	int32 Count = 0;
 	for (ATerStrafeDrone* Drone : Drones)
 	{
-		if (IsValid(Drone) && Drone->IsAvailableForStrafe() && FMath::RandHelper(++Count) == 0) Candidate = Drone;
+		if (IsValid(Drone) && Drone->IsAvailableForStrafe() && HasClearCarrierLine(Drone, TargetActor->GetActorLocation())
+			&& FMath::RandHelper(++Count) == 0) Candidate = Drone;
 	}
 	if (Candidate && Candidate->BeginAimedAttack(TargetActor))
 	{

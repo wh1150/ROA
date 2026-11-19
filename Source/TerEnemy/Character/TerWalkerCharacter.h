@@ -10,6 +10,7 @@
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "TerWalkerCharacter.generated.h"
 
+class UTerCommonEnemyMontageData;
 class UTerSoundCatalogComponent;
 class ATerCharacter;
 class UTerAbilitySet;
@@ -21,8 +22,11 @@ class UTerEnemyAttributeSet;
 class UTerAbilitySystemComponent;
 class ATerWalkerAIController;
 class UMotionWarpingComponent;
-class UTerEnemyMontageData;
 class UAIHurtboxComponent;
+class UTerWalkerSquadSubsystem;
+struct FTerGameplayEffectContext;
+struct FTerCombatHitData;
+struct FTerDamageResolution;
 
 UCLASS()
 class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy
@@ -45,34 +49,27 @@ public:
 	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
-	// 스쿼드에서 적 발견 시
-	virtual void OnSquadEngaged(ATerCharacter* Player);
-
+	virtual bool OnSquadJoined(ATerCharacter* Player);
 	virtual bool StartAttack() { return true; }
+	virtual bool CanDodge() const { return true; }
+	virtual bool StartDodge();
+	virtual bool IsAttackActive() const { return false; };
+	virtual void CancelCombatAbilities() {};
 	
-	bool StartDraw();
 	bool StartTurn(const float TargetYaw);
-	virtual bool CanDodge() const;
-	/** Draw 를 쓰는 Walker 가 아직 칼을 뽑지 않은 상태인지. Draw 몽타주가 없는 Walker 는 항상 false. */
-	bool IsWeaponSheathed() const;
-	bool StartDodge();
-	bool StartSheathe();
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	bool RequestDodge();
+	UTerWalkerSquadSubsystem* GetSquadSubsystem();
 	
-	virtual bool IsAttackActive() const;
-	virtual void CancelCombatAbilities();
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	bool bDrawn = false;
-	
+	bool bIsDodging = false;
 	bool bTurnMontageEnded = false;
 	bool bTurnMontageInterrupted = false; 
 	bool bPlayerDead = false;
 	
 	float DefaultWalkSpeed = 700.f;
 	float StrafeWalkSpeed = 200.f;
+	double LastAttackEndTime = 0.f;
 	FVector HomeLocation = FVector::ZeroVector;
 	FRotator HomeRotation = FRotator::ZeroRotator;
 	
@@ -81,9 +78,6 @@ public:
 	
 	UPROPERTY()
 	TObjectPtr<ATerWalkerAIController> AIController;
-	
-	UPROPERTY(BlueprintReadOnly, Category="Combat")
-	bool bCombatPose = false;
 
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AvoidanceProbability = 0.1f;
@@ -147,11 +141,10 @@ protected:
 	virtual void InitAbilitySystemComponent();
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const { return true; }
 	
-	UPROPERTY(EditDefaultsOnly, Category="Animation")
-	TObjectPtr<UTerEnemyMontageData> MontageData;
-
 private:
-
+	UPROPERTY(EditDefaultsOnly, Category="Animation")
+	TObjectPtr<UTerCommonEnemyMontageData> CommonMontageData;
+	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	float DodgeDistance = 200.f;
 	
@@ -164,16 +157,9 @@ private:
 	UFUNCTION()
 	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 
-	void OnDrawMontageBlendedIn(UAnimMontage* Montage);
-	void OnDrawMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
-	void OnDrawMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-	
 	void OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void HandleHitSound(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution);
 	
-	void OnSheatheMontageBlendedIn(UAnimMontage* Montage);
-	void OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-	
-	void EndDodgeInvulnerability();
-	
-	FGuid DodgeInvulnerabilityHandle;
+	FDelegateHandle HitSoundDelegateHandle;
+	TWeakObjectPtr<UTerWalkerSquadSubsystem> CachedSquadSubsystem;
 };

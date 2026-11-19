@@ -4,6 +4,7 @@
 #include "TerWalkerCharacter.h"
 #include "TerMeleeWalkerCharacter.generated.h"
 
+class UTerMeleeEnemyMontageData;
 class ATerMeleeWalkerAIController;
 class UAIAttackTraceComponent;
 class UTerWeaponAirTrailComponent;
@@ -18,11 +19,17 @@ public:
 
 	virtual void PostInitializeComponents() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void OnSquadEngaged(ATerCharacter* Player) override;
+	virtual bool OnSquadJoined(ATerCharacter* Player) override;
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool StartAttack() override;
-
+	
+	bool StartDraw();
+	bool IsDrawMontageRunning() const;
+	bool IsWeaponSheathed() const;
+	bool StartSheathe();
+	virtual bool CanDodge() const override;
+	
 	ATerMeleeWalkerAIController* GetMeleeAIController() const;
 	bool TryCalculateAttackStartDistance(float& OutDistance);
 	bool SetAttackWarpTarget();
@@ -30,6 +37,12 @@ public:
 	bool IsStrongAttackActive() const;
 	virtual bool SelectAttackMontage();
 	void HandleAttackComboLink();
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Combat")
+	bool bDrawn = false;
+	
+	UPROPERTY(BlueprintReadOnly, Category="Combat")
+	bool bCombatPose = false;
 
 	UPROPERTY(EditAnywhere, Category="Combat")
 	float NeedChaseDistance = 700.f;
@@ -49,6 +62,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<UAIAttackTraceComponent> AttackTrace;
 
+	int32 CurrentAttackComboCount = 0;
 protected:
 	virtual void InitAbilitySystemComponent() override;
 
@@ -72,8 +86,18 @@ protected:
 
 private:
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
+	TObjectPtr<UTerMeleeEnemyMontageData> MontageData;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	int32 MaxAttackComboCount = 4;
-	int32 CurrentAttackComboCount = 0;
+	
+	/* Sword walker의 발검, 납도에 사용 */
+	void OnDrawMontageBlendedIn(UAnimMontage* Montage);
+	void OnDrawMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+	void OnDrawMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void OnSheatheMontageBlendedIn(UAnimMontage* Montage);
+	void OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	
 	float AttackContactDepth = 20.f;
 	float MaintainDistanceToPlayer = 0.f;
 };

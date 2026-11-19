@@ -14,6 +14,10 @@ class UTerDialoguePlaybackSession;
 class UTerDialogueScriptDataAsset;
 class UTerEventReceiverComponent;
 class UTerEventCinematicReceiverComponent;
+class UTerEventTransitionReceiverComponent;
+class UTerEventUIReceiverComponent;
+class UTerEventTrainingReceiverComponent;
+class UTerEventObjectiveReceiverComponent;
 class UTerWorldProgressComponent;
 enum class ETerDialoguePlaybackState : uint8;
 struct FStreamableHandle;
@@ -114,6 +118,20 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerEventCinematicReceiverComponent> CinematicReceiver;
+
+	/** Optional for existing hosts; required by TransitionArea / MovePlayer Scripts. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTerEventTransitionReceiverComponent> TransitionReceiver;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerEventUIReceiverComponent> UIReceiver;
+
+	/** Optional; required by TrainingDemo Scripts (bundled by ATerTrainingEventHostActor). */
+	UPROPERTY(Transient)
+	TObjectPtr<UTerEventTrainingReceiverComponent> TrainingReceiver;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerEventObjectiveReceiverComponent> ObjectiveReceiver;
 
 	/** Set only when bRecordCompletion is enabled. */
 	UPROPERTY(Transient)

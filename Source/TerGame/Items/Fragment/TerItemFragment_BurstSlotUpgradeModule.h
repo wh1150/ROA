@@ -28,7 +28,7 @@ struct TERGAME_API FTerBurstModifierRow : public FTableRowBase
 	FText Description;
 };
 
-/** Optional numeric and behavior upgrades for the Burst of the equipped numbered cell. */
+/** Optional numeric and behavior upgrades for every Burst while equipped in a BurstModule cell. */
 UCLASS()
 class TERGAME_API UTerItemFragment_BurstSlotUpgradeModule : public UTerItemFragment
 {

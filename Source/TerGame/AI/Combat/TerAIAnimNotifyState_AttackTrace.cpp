@@ -41,7 +41,7 @@ void UAIAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCom
 		if (!Component->IsTracing())
 		{
 			if (Component->bUseNotifyDebug) { Component->bShowDebug = bShowDebug; }
-			Component->StartTrace(TraceData, this, HitId, BaseOffset, TipOffset, RehitInterval, ReactionStageOverride);
+			Component->StartTraceFromNotify(this, MeshComp, Animation, EventReference);
 		}
 	}
 }
@@ -57,7 +57,7 @@ void UAIAnimNotifyState_AttackTrace::NotifyTick(USkeletalMeshComponent* MeshComp
 	}
 	if (UAIAttackTraceComponent* Component = FindTraceComponent(MeshComp))
 	{
-		Component->UpdateTrace(this);
+		Component->UpdateTraceFromNotify(this, MeshComp, Animation, EventReference);
 	}
 }
 
@@ -69,7 +69,7 @@ void UAIAnimNotifyState_AttackTrace::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	{
 		if (UAIAttackTraceComponent* Component = FindTraceComponent(MeshComp))
 		{
-			Component->EndTrace(this);
+			Component->EndTraceFromNotify(this, EventReference);
 		}
 	}
 }

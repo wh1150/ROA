@@ -21,8 +21,8 @@ class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimMontage;
 class UAudioComponent;
-class UTerAnimNotifyState_AttackMovement;
-class UTerAnimNotifyState_AttackSpeed;
+class UTerAnimNotifyState_PlayerAttackMovement;
+class UTerAnimNotifyState_PlayerAttackSpeed;
 class UTerAbilityTask_AttackSpeed;
 
 /** Per-hit values resolved from the attack that actually plays. */
@@ -69,7 +69,7 @@ struct FTerAttackMovementState
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> Task;
-	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> Window;
+	TWeakObjectPtr<const UTerAnimNotifyState_PlayerAttackMovement> Window;
 	TWeakObjectPtr<UTerPlayerCombatComponent> Combat;
 };
 
@@ -82,13 +82,16 @@ class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 public:
 	UTerGameplayAbility_Attack();
 
-	const UTerBurstSlotUpgradeModuleData* GetActiveBurstSlotUpgradeModule() const { return ActiveBurstSlotUpgradeModule; }
+	TConstArrayView<TObjectPtr<UTerBurstSlotUpgradeModuleData>> GetActiveBurstSlotUpgradeModules() const
+	{
+		return ActiveBurstSlotUpgradeModules;
+	}
 	FGameplayEventData MakeAttackEventData() const;
 
-	void BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration);
-	void EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source);
-	void BeginAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source);
-	void EndAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source);
+	void BeginAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source, float TotalDuration);
+	void EndAttackMovement(const UTerAnimNotifyState_PlayerAttackMovement* Source);
+	void BeginAttackSpeed(const UTerAnimNotifyState_PlayerAttackSpeed* Source);
+	void EndAttackSpeed(const UTerAnimNotifyState_PlayerAttackSpeed* Source);
 	bool UpdateAttackSpeed(float DeltaTime);
 
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -98,6 +101,11 @@ public:
 
 	/** Resolves motion damage and Poise values; armor consumes receiver-resolved damage. */
 	static FTerAttackHitValues ResolveHitValues(const UTerAttackMotionData& AttackData, float ImpactPower);
+
+	/** Shared end classification for burst and attack end events: CanMove reached, or a non-cancelled end (D12/D125). */
+	static bool IsAttackEndCompleted(bool bReachedCanMove, bool bWasCancelled) { return bReachedCanMove || !bWasCancelled; }
+	/** Ter.Player.Event.Attack.Ended.{Completed|Cancelled}.{Weak|Strong|Burst}. */
+	static FGameplayTag GetAttackEndEventTag(bool bCompleted, ETerAttackType AttackType);
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -111,17 +119,17 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
-	void StopJumpAttack(bool bLanded = false);
-	void StartJumpAttackEnd();
+	void StopJumpAttack();
+	void StartStrongJumpAttackEnd();
 	UFUNCTION()
 	void OnJumpAttackLanded(const FHitResult& Hit);
 	TWeakObjectPtr<UTerPlayerCombatComponent> JumpAttackCombat;
 	bool bJumpAttackLanded = false;
-	bool bJumpAttackEndStarted = false;
+	bool bStrongJumpAttackEndStarted = false;
 
 	void BlendAttackSpeed(float TargetRate, float Duration);
 	void ResetAttackSpeed();
-	TWeakObjectPtr<const UTerAnimNotifyState_AttackSpeed> AttackSpeedWindow;
+	TWeakObjectPtr<const UTerAnimNotifyState_PlayerAttackSpeed> AttackSpeedWindow;
 	TWeakObjectPtr<UAnimMontage> AttackSpeedMontage;
 	int32 AttackSpeedMontageInstanceId = INDEX_NONE;
 	float AttackSpeedBaseRate = 1.0f;
@@ -138,7 +146,10 @@ private:
 	bool bBurstUseEventSent = false;
 	bool bBurstExecutionStarted = false;
 	bool bBurstEndEventSent = false;
+	/** Set by OnCanMove for every attack (not only bursts); also decides the attack end event. */
 	bool bHasReachedBurstCanMove = false;
+	/** An attack started in this activation and its end event is still owed. */
+	bool bAttackEndEventPending = false;
 	FTerBurstModifiers ActiveBurstModifiers;
 	int32 LastFollowUpEventStage = 0;
 	void NotifyBurstCharge(FGameplayTag EventTag);
@@ -189,7 +200,7 @@ private:
 	FTerHyperArmorHandle PoiseHandle;
 	FTerAttackExecutionContext AttackContext;
 	UPROPERTY()
-	TObjectPtr<UTerBurstSlotUpgradeModuleData> ActiveBurstSlotUpgradeModule;
+	TArray<TObjectPtr<UTerBurstSlotUpgradeModuleData>> ActiveBurstSlotUpgradeModules;
 	UPROPERTY(Transient)
 	FTerAttackFollowUpState FollowUpState;
 	UPROPERTY(Transient)

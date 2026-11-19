@@ -11,7 +11,11 @@ class UTerEventHostComponent;
 class ATerPlayerController;
 class ALevelSequenceActor;
 class APlayerCameraManager;
+class APawn;
+class UCharacterMovementComponent;
+class UTerTimeControlSubsystem;
 struct FStreamableHandle;
+enum class ETerWorldStreamingStatus : uint8;
 
 /** Exact PlayCinematic completion owner; the host still owns the Dialogue session and roles. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
@@ -21,6 +25,10 @@ class TERGAME_API UTerEventCinematicReceiverComponent : public UActorComponent, 
 
 public:
 	UTerEventCinematicReceiverComponent();
+
+	/** Reserved sequence binding tag bound to the session player's pawn, which keeps its last-frame transform. */
+	static const FName PlayerBindingTag;
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void ShutdownReceiver();
@@ -36,15 +44,19 @@ private:
 	void PlayLoadedSequence(FGuid RequestId);
 	bool CanSkipActiveCinematic() const;
 	bool RequestActiveCinematicSkip();
-	/** R5 inserts loading readiness here. R3 has no loading gate. */
+	void StartLoadingGate(FGuid RequestId);
+	void LoadingDefinitionLoaded(FGuid RequestId);
+	void HandleLoadingFinished(FGuid RequestId, ETerWorldStreamingStatus Status);
+	void FailLoadingGate(FText Error);
 	bool IsSkipLoadingReady() const;
-	/** R5 may retain the last frame here before calling BeginCameraReturn. */
 	void TryFinishAfterSequence();
 	void BeginCameraReturn();
 	void FinishReturn();
+	/** Undoes this receiver's player CMC tick stop and hit-stop suppression; idempotent. */
+	void RestorePlayerMovement();
 	void RejectAction(FTerDialogueActionRequest Request, FText Error);
 	void FailActive(FText Error);
-	void Cleanup();
+	void Cleanup(bool bKeepPreload = false);
 	void ClearSequence();
 	void SetHUDSuppressed(bool bSuppress);
 
@@ -69,7 +81,20 @@ private:
 
 	TWeakObjectPtr<ATerPlayerController> PlayerController;
 	TWeakObjectPtr<APlayerCameraManager> CameraManager;
+	TWeakObjectPtr<APawn> BoundPlayerPawn;
+	TWeakObjectPtr<UCharacterMovementComponent> BoundPlayerMovement;
+	TWeakObjectPtr<UTerTimeControlSubsystem> HitStopSuppressionSubsystem;
+	bool bRestorePlayerMovementTick = false;
+	FVector FinalPawnLocation = FVector::ZeroVector;
+	FRotator FinalPawnRotation = FRotator::ZeroRotator;
+	bool bHasFinalPawnTransform = false;
 	TSharedPtr<FStreamableHandle> SequenceLoad;
+	TSharedPtr<FStreamableHandle> LoadingDefinitionLoad;
+	FDelegateHandle LoadingHandle;
+	FGuid PreloadId;
+	TSet<FGuid> PreloadFlows;
+	FTimerHandle LoadingTimer;
+	FText LoadingError;
 	FTimerHandle ReturnTimer;
 	FGuid SkipRequestId;
 	FGameplayMessageListenerHandle ActionListener;
@@ -81,4 +106,7 @@ private:
 	bool bReturning = false;
 	bool bHUDSuppressed = false;
 	bool bOwnsFade = false;
+	bool bLoadingReady = true;
+	bool bLoadingFailed = false;
+	bool bSequenceFinished = false;
 };

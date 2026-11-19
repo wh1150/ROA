@@ -4,9 +4,12 @@
 #include "Curves/CurveFloat.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
 #include "Camera/Effect/TerDodgeRadarSettings.h"
+#include "VFX/TerAfterimageTypes.h"
 #include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
+class UNiagaraSystem;
+class UTerAfterimagePreset;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerDirectionalSpeeds
@@ -66,35 +69,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="점프 공격을 시작할 수 있는 최소 높이입니다. 캡슐 발밑에서 지면까지의 거리로 판정합니다."))
 	float JumpAttackMinHeight = 100.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="하강 중 캡슐 발밑과 지면 사이의 거리가 이 값 이하이면 End 모션을 미리 재생합니다. 실제 착지까지 하강은 계속되며 End의 타격 노티파이는 공중에서도 실행됩니다. 0이면 착지 시 전환합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ClampMin="0.0", Units="cm", ToolTip="하강 중 캡슐 발밑과 지면 사이의 거리가 이 값 이하이면 End 모션을 미리 재생합니다. 실제 착지까지 하강은 계속되며 End의 타격 노티파이는 공중에서도 실행됩니다. 0이면 착지 시 전환합니다."))
 	float JumpAttackEndStartHeight = 100.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="Start 모션 동안 추가로 상승할 높이입니다. 0이면 상승하지 않습니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ClampMin="0.0", Units="cm", ToolTip="Start 모션 동안 추가로 상승할 높이입니다. 0이면 상승하지 않습니다."))
 	float JumpAttackRiseHeight = 20.0f;
 
 	/** X: Start section progress (0-1). Y: fraction of Rise Height (0-1). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ToolTip="Start 구간의 상승 진행을 조절하는 커브입니다. X는 실제 모션 진행률, Y는 상승 높이의 비율이며 모두 0~1 범위로 적용됩니다. 기본값은 끝으로 갈수록 느려지는 Ease-out입니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ToolTip="Start 구간의 상승 진행을 조절하는 커브입니다. X는 실제 모션 진행률, Y는 상승 높이의 비율이며 모두 0~1 범위로 적용됩니다. 기본값은 끝으로 갈수록 느려지는 Ease-out입니다."))
 	FRuntimeFloatCurve JumpAttackRiseCurve;
 
 	/** Downward acceleration after the Start montage section finishes. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="1.0", Units="cm/s^2", ToolTip="Start 이후 아래로 가속하는 강도입니다. 높을수록 강하 속도가 빠르게 증가합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ClampMin="1.0", Units="cm/s^2", ToolTip="Start 이후 아래로 가속하는 강도입니다. 높을수록 강하 속도가 빠르게 증가합니다."))
 	float JumpAttackDownwardAcceleration = 6000.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="1.0", Units="cm/s", ToolTip="점프 공격의 최대 강하 속도입니다. 강하 가속도로 빨라지더라도 이 속도를 넘지 않으며 물리 볼륨의 종단 속도 제한도 적용됩니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ClampMin="1.0", Units="cm/s", ToolTip="점프 공격의 최대 강하 속도입니다. 강하 가속도로 빨라지더라도 이 속도를 넘지 않으며 물리 볼륨의 종단 속도 제한도 적용됩니다."))
 	float JumpAttackMaxDownwardSpeed = 1800.0f;
 
 	/** X: distance at the lower height. Y: distance at the upper height. Equal values give a fixed distance. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="발동 높이에 따른 전체 목표 전진 거리이며 착지 슬라이드 거리도 포함합니다. X는 낮은 높이의 거리, Y는 높은 높이의 거리입니다. 둘 다 300으로 설정하면 고정 300cm를 목표로 하며 장애물이나 중간 착지 시 짧아질 수 있습니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ClampMin="0.0", Units="cm", ToolTip="발동 높이에 따른 전체 목표 전진 거리이며 착지 슬라이드 거리도 포함합니다. X는 낮은 높이의 거리, Y는 높은 높이의 거리입니다. 둘 다 300으로 설정하면 고정 300cm를 목표로 하며 장애물이나 중간 착지 시 짧아질 수 있습니다."))
 	FVector2D JumpAttackForwardDistanceRange = FVector2D(300.0, 600.0);
 
 	/** Capsule-bottom clearance used to interpolate the forward distance. X: lower height, Y: upper height. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="전진 거리를 결정하는 발동 높이 범위입니다. X 이하에서는 거리 범위의 X, Y 이상에서는 거리 범위의 Y를 사용하고 그 사이는 보간합니다. 높이는 캡슐 발밑에서 측정합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ClampMin="0.0", Units="cm", ToolTip="전진 거리를 결정하는 발동 높이 범위입니다. X 이하에서는 거리 범위의 X, Y 이상에서는 거리 범위의 Y를 사용하고 그 사이는 보간합니다. 높이는 캡슐 발밑에서 측정합니다."))
 	FVector2D JumpAttackForwardHeightRange = FVector2D(100.0, 1000.0);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="착지 후 감속하며 미끄러질 거리입니다. 전체 목표 전진 거리 안에서 이 거리를 미리 확보하며, 0이면 슬라이드하지 않습니다. 벽이나 턱에 막히면 중단합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ClampMin="0.0", Units="cm", ToolTip="착지 후 감속하며 미끄러질 거리입니다. 전체 목표 전진 거리 안에서 이 거리를 미리 확보하며, 0이면 슬라이드하지 않습니다. 벽이나 턱에 막히면 중단합니다."))
 	float JumpAttackLandingSlideDistance = 50.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="s", ToolTip="착지 슬라이드의 감속 시간입니다. 0이면 공중 전진 속도와 슬라이드 거리로 자동 계산하여 속도를 연결합니다. 양수이면 지정한 시간에 맞춰 감속합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack|Strong", meta=(ClampMin="0.0", Units="s", ToolTip="착지 슬라이드의 감속 시간입니다. 0이면 공중 전진 속도와 슬라이드 거리로 자동 계산하여 속도를 연결합니다. 양수이면 지정한 시간에 맞춰 감속합니다."))
 	float JumpAttackLandingSlideDuration = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="1.0", Units="cm", ToolTip="점프 공격 높이를 측정하는 아래 방향 지면 검사의 최대 거리입니다. 범위 안에 지면이 없으면 발동하지 않으며 디버그에도 지면을 찾지 못했다고 표시합니다."))
@@ -136,6 +139,22 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
 	float NormalRotationSpeed = 540.0f;
+
+	/** 비락온 정지 가드에서 카메라와의 방향 차이가 이 각도에 도달하면 회전합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Turn In Place", meta=(ClampMin="0.1", ClampMax="180.0", Units="deg"))
+	float GuardTurnStartAngle = 45.0f;
+
+	/** 회전 시작 이후 방향 차이가 이 각도 이하이면 멈춥니다. 시작 각도보다 작게 설정합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Turn In Place", meta=(ClampMin="0.0", ClampMax="179.9", Units="deg"))
+	float GuardTurnStopAngle = 10.0f;
+
+	/** 커브가 없을 때의 회전 속도이며, 발 동작 재생 속도 1배의 기준입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Turn In Place", meta=(ClampMin="0.0", Units="deg/s"))
+	float GuardTurnRotationSpeed = 180.0f;
+
+	/** X: 남은 회전 각도(0~180도), Y: 회전 속도(도/초). 비어 있으면 고정 속도를 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Turn In Place")
+	TObjectPtr<UCurveFloat> GuardTurnRotationSpeedCurve;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
 	float AttackRotationSpeed = 1080.0f;
@@ -180,17 +199,62 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.01", Units="s"))
 	float DashDuration = 0.3f;
 
+	/** 대쉬 시작 시 메시의 root 위치에 한 번 생성합니다. 캐릭터를 따라가지 않으며, 비우면 생성하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(DisplayName="Smoke Effect"))
+	TObjectPtr<UNiagaraSystem> DashSmokeEffect;
+
+	/** Initial real-time duration of a just dodge: the world and the player are both slowed by the curve. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Just Dodge", meta=(ClampMin="0.0", Units="s"))
+	float JustDodgeSlowMotionDuration = 0.5f;
+
+	/** The curve's initial Y is the world multiplier, held through the initial slow motion and bullet time. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Just Dodge")
+	FRuntimeFloatCurve JustDodgeSlowMotionCurve;
+
 	/** Real seconds to emit afterimages after a successful just dodge. Zero disables emission. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s"))
 	float JustDodgeAfterimageDuration = 1.0f;
 
-	/** Time between snapshots in real seconds. Zero disables emission. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s", DisplayName="Spawn Interval"))
+	/** 지정하면 프리셋 값을 씁니다(시간은 실제 시간). 비우면 아래에 직접 넣은 값을 씁니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(DisplayName="Preset"))
+	TObjectPtr<UTerAfterimagePreset> DashAfterimagePreset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(DisplayName="Type", EditCondition="DashAfterimagePreset == nullptr"))
+	ETerAfterimageType DashAfterimageType = ETerAfterimageType::Mesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(DisplayName="Spawn Timing", EditCondition="DashAfterimagePreset == nullptr"))
+	FTerTimeValue DashAfterimageSpawnTiming = {0.05f, ETerTimeBasis::Real};
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(DisplayName="Lifetime Timing", EditCondition="DashAfterimagePreset == nullptr"))
+	FTerTimeValue DashAfterimageLifetimeTiming = {0.3f, ETerTimeBasis::Real};
+
+	/** 이전 값 확인용입니다. 런타임에서 사용하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(ClampMin="0.0", Units="s", DisplayName="Spawn Interval (Legacy)", EditCondition="DashAfterimagePreset == nullptr"))
 	float DashAfterimageSpawnInterval = 0.05f;
 
-	/** Lifetime of each snapshot in real seconds. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.01", Units="s", DisplayName="Snapshot Lifetime"))
+	/** 이전 값 확인용입니다. 런타임에서 사용하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(ClampMin="0.01", Units="s", DisplayName="Snapshot Lifetime (Legacy)", EditCondition="DashAfterimagePreset == nullptr"))
 	float DashAfterimageLifetime = 0.3f;
+
+	/** Mesh 잔상 전용. 각 잔상의 본체가 이 Niagara로 흩어지며 사라집니다. 비우면 Niagara 없이 머티리얼로만 사라집니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(DisplayName="Dissolve Niagara",
+			EditCondition="DashAfterimagePreset == nullptr && DashAfterimageType == ETerAfterimageType::Mesh"))
+	TObjectPtr<UNiagaraSystem> DashAfterimageDissolveNiagara;
+
+	/** 잔상 생성 후 Dissolve Niagara가 시작되는 시간(실제 시간). Snapshot Lifetime보다 크면 Lifetime에 맞춰 시작합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(ClampMin="0.0", Units="s", DisplayName="Dissolve Start Time",
+			EditCondition="DashAfterimagePreset == nullptr && DashAfterimageType == ETerAfterimageType::Mesh && DashAfterimageDissolveNiagara != nullptr"))
+	float DashAfterimageDissolveStartTime = 0.3f;
+
+	/** The preset's settings, or the dash values above when no preset is assigned. */
+	FTerAfterimageSettings GetDashAfterimageSettings() const;
 
 	/** Normalized dash progress at which invulnerability begins. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", ClampMax="1.0"))
@@ -206,7 +270,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="1"))
 	int32 DashMaxCharges = 2;
 
-	/** Time to restore one charge. Zero disables the recharge wait. */
+	/** Shared Player seconds to restore one charge. Zero disables the recharge wait. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", Units="s"))
 	float DashRechargeTime = 3.0f;
 

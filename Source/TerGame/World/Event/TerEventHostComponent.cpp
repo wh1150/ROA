@@ -10,10 +10,15 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "LoadingScreenManager.h"
 #include "TerLogChannels.h"
 #include "TimerManager.h"
 #include "World/Event/TerEventCinematicReceiverComponent.h"
+#include "World/Event/TerEventTransitionReceiverComponent.h"
 #include "World/Event/TerEventReceiverComponent.h"
+#include "World/Event/TerEventUIReceiverComponent.h"
+#include "World/Event/TerEventTrainingReceiverComponent.h"
+#include "World/Event/TerEventObjectiveReceiverComponent.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
@@ -58,6 +63,10 @@ void UTerEventHostComponent::BeginPlay()
 
 	EventReceiver = Owner->FindComponentByClass<UTerEventReceiverComponent>();
 	CinematicReceiver = Owner->FindComponentByClass<UTerEventCinematicReceiverComponent>();
+	TransitionReceiver = Owner->FindComponentByClass<UTerEventTransitionReceiverComponent>();
+	UIReceiver = Owner->FindComponentByClass<UTerEventUIReceiverComponent>();
+	TrainingReceiver = Owner->FindComponentByClass<UTerEventTrainingReceiverComponent>();
+	ObjectiveReceiver = Owner->FindComponentByClass<UTerEventObjectiveReceiverComponent>();
 	if (!IsValid(EventReceiver) || !IsValid(CinematicReceiver))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Event host %s: the actor needs an Event Receiver and a Cinematic Receiver component; runtime initialization skipped."),
@@ -148,6 +157,22 @@ void UTerEventHostComponent::ShutdownHost()
 	{
 		CinematicReceiver->ShutdownReceiver();
 	}
+	if (IsValid(TransitionReceiver))
+	{
+		TransitionReceiver->ShutdownReceiver();
+	}
+	if (IsValid(UIReceiver))
+	{
+		UIReceiver->ShutdownReceiver();
+	}
+	if (IsValid(TrainingReceiver))
+	{
+		TrainingReceiver->ShutdownReceiver();
+	}
+	if (IsValid(ObjectiveReceiver))
+	{
+		ObjectiveReceiver->ShutdownReceiver();
+	}
 	ResetListener.Unregister();
 	if (IsValid(WorldProgress))
 	{
@@ -177,7 +202,11 @@ bool UTerEventHostComponent::CanStartEvent() const
 	}
 
 	if (!IsValid(EventReceiver) || !EventReceiver->IsReceiverReady()
-		|| !IsValid(CinematicReceiver) || !CinematicReceiver->IsReceiverReady())
+		|| !IsValid(CinematicReceiver) || !CinematicReceiver->IsReceiverReady()
+		|| (IsValid(TransitionReceiver) && !TransitionReceiver->IsReceiverReady())
+		|| (IsValid(UIReceiver) && !UIReceiver->IsReceiverReady())
+		|| (IsValid(TrainingReceiver) && !TrainingReceiver->IsReceiverReady())
+		|| (IsValid(ObjectiveReceiver) && !ObjectiveReceiver->IsReceiverReady()))
 	{
 		return false;
 	}
@@ -486,7 +515,16 @@ void UTerEventHostComponent::TryAutoStart()
 		|| (EventReceiver->HasBegunPlay() && !EventReceiver->IsReceiverReady());
 	const bool bCinematicReceiverFailed = !IsValid(CinematicReceiver)
 		|| (CinematicReceiver->HasBegunPlay() && !CinematicReceiver->IsReceiverReady());
-	if (bEventReceiverFailed || bCinematicReceiverFailed)
+	const bool bTransitionReceiverFailed = IsValid(TransitionReceiver)
+		&& TransitionReceiver->HasBegunPlay() && !TransitionReceiver->IsReceiverReady();
+	const bool bUIReceiverFailed = IsValid(UIReceiver)
+		&& UIReceiver->HasBegunPlay() && !UIReceiver->IsReceiverReady();
+	const bool bTrainingReceiverFailed = IsValid(TrainingReceiver)
+		&& TrainingReceiver->HasBegunPlay() && !TrainingReceiver->IsReceiverReady();
+	const bool bObjectiveReceiverFailed = IsValid(ObjectiveReceiver)
+		&& ObjectiveReceiver->HasBegunPlay() && !ObjectiveReceiver->IsReceiverReady();
+	if (bEventReceiverFailed || bCinematicReceiverFailed || bTransitionReceiverFailed
+		|| bUIReceiverFailed || bTrainingReceiverFailed || bObjectiveReceiverFailed)
 	{
 		bAutoStartStopped = true;
 		Timers.ClearTimer(AutoStartTimer);
@@ -504,6 +542,11 @@ void UTerEventHostComponent::TryAutoStart()
 	}
 
 	UGameInstance* Instance = GetWorld()->GetGameInstance();
+	const ULoadingScreenManager* Loading = Instance ? Instance->GetSubsystem<ULoadingScreenManager>() : nullptr;
+	if (Loading && Loading->GetLoadingScreenDisplayStatus())
+	{
+		return;
+	}
 	APlayerController* Player = nullptr;
 	if (Instance)
 	{

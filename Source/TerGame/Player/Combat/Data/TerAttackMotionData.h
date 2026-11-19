@@ -35,7 +35,7 @@ class TERGAME_API UTerAttackMotionData : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(Categories="Ter.Item.Equipment"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(Categories="Ter.Item.Equipment", ToolTip="시트의 공격 분류 태그입니다. 카타나 약공격은 공중 공격을 포함해 Ter.Item.Equipment.Katana.Attack을 사용하며, 개별 모션은 공격 프리셋 슬롯에 연결합니다."))
 	FGameplayTag AttackTag;
 
 	/** Optional hit presentation entry replacing the reaction-stage entry; result entries remain additive. */

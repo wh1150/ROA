@@ -3,12 +3,15 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Containers/Ticker.h"
 #include "Engine/TimerHandle.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "TerPlayerCombatComponent.generated.h"
 
+class ATerCharacter;
 class ATerJustDodgeDetector;
+class UTerGuardMotionData;
 struct FOnAttributeChangeData;
 struct FGameplayEffectSpec;
 struct FActiveGameplayEffectHandle;
@@ -58,6 +61,13 @@ public:
 	/** 기존 Heavy 피격에 해당하는 넘어짐 상태입니다. */
 	bool IsHeavyReacting() const;
 	bool DoesReactionBlockMovement() const;
+	void SetGuardMotionData(const UTerGuardMotionData* Data);
+	bool IsLightGuardReaction() const;
+	/** Incoming attack classification, valid while HandleDamageResolved dispatches the guard reaction. */
+	bool IsMovingParryAttack() const { return bResolvingMovingParryAttack; }
+	bool IsPerfectGuardMontagePlaying() const;
+	void ResetPerfectGuardSequence();
+	void HandlePerfectGuardMovementInput();
 
 	/** Clears only regenerative armor recovery state; death and other combat states are unchanged. */
 	void ResetRegenerativeArmorRecovery();
@@ -80,6 +90,9 @@ public:
 	/** 억제 상태가 모두 해제되면 몽타주 루트모션을 허용합니다. */
 	void SetRootMotionSuppressed(ETerPlayerRootMotionSuppression Reason, bool bSuppressed);
 	
+	// rifle walker 확정 저스트 회피 판정에 사용
+	bool TryConfirmWarningJustDodge(AActor* Attacker, const FVector& AttackDirection);
+	
 #if !UE_BUILD_SHIPPING
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
 	bool SetCheatMode(int32 Mode);
@@ -101,36 +114,19 @@ protected:
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
 
-	/** Real-time duration. Zero disables Perfect Guard slow motion. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Perfect Guard Slow Motion", meta=(ClampMin="0.0", Units="s"))
-	float PerfectGuardSlowMotionDuration = 0.35f;
-
-	/** X: normalized progress (0-1). Y: multiplier of the original world dilation (clamped to 0.01-1). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Perfect Guard Slow Motion")
-	FRuntimeFloatCurve PerfectGuardSlowMotionCurve;
-
-	/** Initial real-time duration before the player returns to normal speed. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion", meta=(ClampMin="0.0", Units="s"))
-	float DodgeSlowMotionDuration = 0.35f;
-
-	/** With a reward, the initial Y value is held throughout. Otherwise X is normalized progress and Y is the world multiplier. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion")
-	FRuntimeFloatCurve DodgeSlowMotionCurve;
-
-	/** Real-time reward after the initial dodge slow motion: the world stays slow while the player returns to normal speed. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion", meta=(ClampMin="0.0", Units="s"))
-	float DodgeSlowMotionRewardDuration = 3.5f;
-
+	/** Delay measured in shared Player seconds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float ArmorRecoveryDelay = 3.0f;
 
+	/** Base fraction of max shield recovered per second; RegenerativeArmorRecoveryRateBonusPercent adds percentage points (10 adds 0.1). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float ArmorRecoveryRatePerSecond = 0.1f;
 
+	/** Recovery interval measured in shared Player seconds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.01"))
 	float ArmorRecoveryTickInterval = 1.0f;
 
-	/** 장갑 소진 후 마지막 HP 또는 장갑 피해부터 회복까지의 대기 시간입니다. */
+	/** 장갑 소진 후 마지막 HP 또는 장갑 피해부터 회복까지의 Player 기준 대기 시간입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float BrokenArmorRecoveryDelay = 5.0f;
 
@@ -158,6 +154,27 @@ protected:
 	float HeartbeatIntervalAtZero = 0.45f;
 
 private:
+	TWeakObjectPtr<const UTerGuardMotionData> GuardMotionData;
+	bool PlayPerfectGuardReaction(const FVector& AttackDirection);
+	void CapturePerfectGuardAfterimage(const ATerCharacter& Character, const UTerGuardMotionData& Data);
+	UAnimMontage* SelectPerfectGuardMontage(bool bUpperBody, bool bRight) const;
+	void HandlePerfectGuardMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 MontageInstanceId);
+
+	UFUNCTION()
+	void HandlePerfectGuardMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+
+	TWeakObjectPtr<UAnimInstance> PerfectGuardAnimInstance;
+	TWeakObjectPtr<UAnimMontage> ActivePerfectGuardMontage;
+	int32 PerfectGuardMontageInstanceId = INDEX_NONE;
+	double PerfectGuardSequenceStartTime = 0.0;
+	bool bResolvingMovingParryAttack = false;
+	bool bPerfectGuardAllowsMovement = false;
+	bool bPerfectGuardUsesUpperBody = false;
+	TWeakObjectPtr<UAnimMontage> LastPerfectGuardLeftMontage;
+	TWeakObjectPtr<UAnimMontage> LastPerfectGuardRightMontage;
+	TWeakObjectPtr<UAnimMontage> LastMovingPerfectGuardLeftMontage;
+	TWeakObjectPtr<UAnimMontage> LastMovingPerfectGuardRightMontage;
+
 	void UpdateRootMotionMode();
 	TSet<ETerPlayerRootMotionSuppression> RootMotionSuppressions;
 
@@ -181,7 +198,14 @@ private:
 	void DisableJustDodgeDetector();
 	void DestroyJustDodgeDetector();
 	void CancelDodgeSlowMotion();
+	void BeginJustDodgeState(float Duration);
+	void EndJustDodgeState();
+	void UpdateCombatTickEnabled();
+	void UpdateArmorRecovery();
 	void ScheduleArmorRecovery();
+	void HandleMaxArmorChanged(const FOnAttributeChangeData& Data);
+	/** 초기화 또는 데이터 복원 후 부족한 실드의 회복을 예약한다. 기존 회복·파괴 대기는 유지한다. */
+	void RefreshRegenerativeArmorRecovery();
 	void BeginArmorRecovery();
 	void RecoverArmorTick();
 	void RecoverBrokenArmor();
@@ -194,18 +218,21 @@ private:
 	FGuid DodgeInvulnerabilityHandle;
 	FGuid DodgeSlowMotionHandle;
 	FTerScreenEffectHandle JustDodgeScreenEffect;
+	FTSTicker::FDelegateHandle JustDodgeStateTickerHandle;
 	float DodgeElapsedTime = 0.0f;
 	float DodgeInvulnerabilityStartTime = 0.0f;
 	float DodgeInvulnerabilityEndTime = 0.0f;
-	FTimerHandle ArmorRecoveryDelayTimerHandle;
-	FTimerHandle ArmorRecoveryTickTimerHandle;
-	FTimerHandle BrokenArmorRecoveryTimerHandle;
+	// Deadlines on the shared Player clock; negative values mean inactive.
+	double ArmorRecoveryDelayEndTime = -1.0;
+	double NextArmorRecoveryTime = -1.0;
+	double BrokenArmorRecoveryEndTime = -1.0;
 	FTimerHandle ChargePushEndTimerHandle;
 
 	// --- 빈사: Health 변화를 구독해 단계를 판정하고, 박동마다 효과음과 화면 연출을 함께 재생한다.
 	void HandleAbilitySystemReady();
 	void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
 	// --- 회복 GE 적용 시점의 효과음·화면 연출. HP 변화와 무관하게 적용될 때마다 재생한다.
+	// 파괴 상태에서 실드 회복 GE가 적용되면 파괴 회복을 취소하고 자연 회복 대기를 시작한다. 그 외에는 회복음을 낸다.
 	void HandleEffectAppliedToSelf(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec,
 		FActiveGameplayEffectHandle Handle);
 	void HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Request);
@@ -222,6 +249,8 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> LowHealthAbilitySystem;
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle MaxHealthChangedHandle;
+	FDelegateHandle MaxArmorChangedHandle;
+	FDelegateHandle PlayerStateRestoredHandle;
 	FDelegateHandle EffectAppliedHandle;
 	FGameplayMessageListenerHandle HealthRequestListener;
 	FTimerHandle HeartbeatTimerHandle;

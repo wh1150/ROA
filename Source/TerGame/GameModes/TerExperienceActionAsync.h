@@ -42,6 +42,10 @@ private:
 	bool bCompleted = false;
 };
 
+class UNiagaraSystem;
+class UPrimitiveComponent;
+class UMaterialInterface;
+
 /** Game Feature Action that may delay experience readiness until it calls OnComplete. */
 UCLASS(Abstract, EditInlineNew)
 class TERGAME_API UTerExperienceActionAsync : public UGameFeatureAction
@@ -52,6 +56,11 @@ public:
 	virtual void OnGameFeatureActivatingAsync(
 		FGameFeatureActivatingContext& Context,
 		FSimpleDelegate OnComplete);
+
+	/** Read only already-loaded BP references after activation has completed. */
+	virtual void CollectNiagaraWarmupSystems(TArray<UNiagaraSystem*>& OutSystems) const {}
+	virtual void CollectRenderWarmup(AActor* Owner, TArray<TObjectPtr<UPrimitiveComponent>>& OutComponents,
+		TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const {}
 
 protected:
 	/** Terminal failure for the matching Experience, rather than an uncompleted success token. */

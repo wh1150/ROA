@@ -8,14 +8,6 @@ class UBoxComponent;
 class UTerInteractionAction;
 class UTerScannableComponent;
 
-UENUM(BlueprintType)
-enum class ETerInteractionApproachMode : uint8
-{
-	None,
-	FixedTransform,
-	RestSeat
-};
-
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API ATerInteractableActor : public ATerEventActiveActor, public ITerInteractable
 {
@@ -28,8 +20,21 @@ public:
 	virtual void BeginPlay() override;
 
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
-	virtual bool RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const override;
-	virtual bool TryGetInteractionApproachTransform_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option, FTransform& OutTransform) const override;
+	virtual bool TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
+		const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const override;
+	const TArray<FTerInteractionApproachPoint>& GetApproachPoints() const
+	{
+		return ApproachPoints;
+	}
+
+	float GetPointAcceptanceRadius() const
+	{
+		return PointAcceptanceRadius;
+	}
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
 	/** Authored configuration only; callers must still use the interaction admission API before execution. */
@@ -37,11 +42,16 @@ public:
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach")
-	ETerInteractionApproachMode ApproachMode = ETerInteractionApproachMode::None;
+	ETerInteractionApproachMode ApproachMode = ETerInteractionApproachMode::Instant;
 
-	/** Actor-local floor point and facing; place the location on the floor. Scale is ignored for the character. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(EditCondition="ApproachMode == ETerInteractionApproachMode::FixedTransform", EditConditionHides))
-	FTransform ApproachTransform;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(ClampMin="1.0", EditCondition="ApproachMode == ETerInteractionApproachMode::Radius", EditConditionHides))
+	float ApproachRadius = 150.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(EditCondition="ApproachMode == ETerInteractionApproachMode::Points", EditConditionHides))
+	TArray<FTerInteractionApproachPoint> ApproachPoints;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(ClampMin="1.0", EditCondition="ApproachMode == ETerInteractionApproachMode::Points", EditConditionHides))
+	float PointAcceptanceRadius = 25.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
 	TObjectPtr<UBoxComponent> InteractionBounds;
@@ -63,6 +73,10 @@ protected:
 	TArray<TObjectPtr<UTerInteractionAction>> Actions;
 
 private:
+#if WITH_EDITOR
+	void RebuildApproachPreview();
+#endif
+
 	void SyncScannableInfo();
 	mutable FName CachedInteractionId;
 	mutable FString CachedIdentity;

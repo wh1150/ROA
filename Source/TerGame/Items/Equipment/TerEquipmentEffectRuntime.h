@@ -19,6 +19,7 @@ struct FTerEquipmentEventApplication
 
 struct FTerEquipmentEventRuntime
 {
+	/** On the entry's Cooldown.Basis clock. */
 	double NextAllowedTime = 0.0;
 };
 
@@ -53,6 +54,10 @@ private:
 		const TArray<FGameplayEffectSpecHandle>& Specs);
 	void StopEventSubscriptions();
 	void HandleEquipmentEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
+	class UTerTimeControlSubsystem* GetTimeControl() const;
+	/** Current time on the entry's Cooldown basis. */
+	double GetCooldownTime(const FTerEquipmentEffectDefinition& Entry) const;
+	void HandleDurationEffectRemoved(const FGameplayEffectRemovalInfo& RemovalInfo, int32 EntryIndex, uint32 Generation);
 	int32 CountOwnedEventStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;
 	UPROPERTY()
 	FTerEquipmentEffectSource Source;

@@ -128,6 +128,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const;
 
+	/** Popup-only ownership. Existing menu/load owners retain their current lifecycle. */
+	bool AcquirePopupPause(FGuid RequestId);
+	void ReleasePopupPause(FGuid RequestId);
+
 	// --- FrontEnd extension instances register for state delivery; the controller never creates them.
 	void RegisterDeathScreen(UTerDeathScreenWidget* Widget);
 	void UnregisterDeathScreen(UTerDeathScreenWidget* Widget);
@@ -172,6 +176,7 @@ public:
 	}
 	void SetTransitionInputBlocked(bool bBlocked);
 	void PrepareForPlayerTransition();
+	bool HasCinematicOwner() const;
 
 	/** One local cinematic owns camera/input at a time, including its asynchronous load and return. */
 	bool TryAcquireCinematic(UObject* CinematicRequester, FGuid SessionId, FGuid RequestId,
@@ -179,6 +184,7 @@ public:
 	bool OwnsCinematic(const UObject* CinematicRequester, FGuid RequestId) const;
 	void SetCinematicInputActive(const UObject* CinematicRequester, FGuid RequestId, bool bActive);
 	void ReleaseCinematic(const UObject* CinematicRequester, FGuid RequestId);
+	void NotifyCinematicReadinessChanged(const UObject* Requester, FGuid RequestId);
 	void HandleCinematicKey(FKey Key, EInputEvent Event);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Cinematic")
@@ -199,6 +205,10 @@ protected:
 	virtual void OnUnPossess() override;
 	virtual void OnRep_PlayerState() override;
 	//~End of AController interface
+
+	// --- 팝업 표시 요청을 UI Extension 화면으로 연다. 로컬 PC에서만 구독한다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|UI")
+	TObjectPtr<class UTerPopupPresenterComponent> PopupPresenter;
 
 private:
 	void InitializeCinematicInput();
@@ -322,6 +332,7 @@ private:
 	FTSTicker::FDelegateHandle LoadFailureTicker;
 	int32 WatchedLoadSlot = INDEX_NONE;
 	bool bRuntimeLoadHoldsPause = false;
+	TSet<FGuid> PopupPauseRequests;
 	bool bRuntimeLoadSucceeded = false;
 	UPROPERTY(Transient) TSubclassOf<UTerSaveSlotPopupWidget> LoadFailurePopupClass;
 	UPROPERTY(Transient) TObjectPtr<UTerSaveSlotPopupWidget> LoadFailurePopup;

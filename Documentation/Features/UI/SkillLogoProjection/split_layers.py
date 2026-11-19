@@ -1,0 +1,38 @@
+import unreal
+lib=unreal.MaterialEditingLibrary
+bp=unreal.load_asset('/Game/Ter/UI/FrontEnd/Common/WBP_HUDLoadingReference')
+tree=unreal.find_object(None,bp.get_path_name()+':WidgetTree')
+def widget(name): return unreal.find_object(None,tree.get_path_name()+'.'+name)
+root=widget('ArtworkLayers')
+assert not widget('ProjectedLayers')
+retainer=unreal.new_object(unreal.RetainerBox,outer=tree,name='ProjectedLayers')
+foreground=unreal.new_object(unreal.Overlay,outer=tree,name='ProjectedArtwork')
+slot=root.add_child_to_overlay(retainer)
+slot.set_horizontal_alignment(unreal.HorizontalAlignment.H_ALIGN_FILL);slot.set_vertical_alignment(unreal.VerticalAlignment.V_ALIGN_FILL)
+retainer.add_child(foreground)
+for idx in list(range(1,8))+[10]:
+ w=widget('Overlay_'+str(idx));old=w.get_editor_property('slot')
+ attrs={n:old.get_editor_property(n) for n in ['padding','horizontal_alignment','vertical_alignment']}
+ root.remove_child(w)
+ new=foreground.add_child_to_overlay(w)
+ for n,v in attrs.items():new.set_editor_property(n,v)
+retainer.set_effect_material(unreal.load_asset('/Game/Ter/UI/Style/Materials/HUDPrimitives/Instances/MI_UI_SkillLogoProjection'))
+retainer.set_texture_parameter('Texture');retainer.set_retain_rendering(True)
+retainer.set_editor_property('render_on_phase',True);retainer.set_editor_property('render_on_invalidation',True)
+retainer.set_editor_property('phase',0);retainer.set_editor_property('phase_count',1)
+for name in ['Grid_Fine','Grid_Main']:
+ image=widget(name);old=image.get_editor_property('brush').get_editor_property('resource_object')
+ path='/Game/Ter/UI/Style/Materials/HUDPrimitives/Instances/MI_HUD_'+name+'_Concave'
+ mi=unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else unreal.EditorAssetLibrary.duplicate_asset(old.get_path_name(),path)
+ lib.set_material_instance_scalar_parameter_value(mi,'Warp',-abs(lib.get_material_instance_scalar_parameter_value(old,'Warp')))
+ image.set_brush_from_material(mi);unreal.EditorAssetLibrary.save_loaded_asset(mi)
+unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+print('Reference saved',unreal.EditorAssetLibrary.save_loaded_asset(bp))
+screen=unreal.load_asset('/Game/Ter/UI/FrontEnd/Skill/WBP_SkillScreen')
+st=unreal.find_object(None,screen.get_path_name()+':WidgetTree')
+outer=unreal.find_object(None,st.get_path_name()+'.LogoProjection')
+outer.set_effect_material(None);outer.set_retain_rendering(False)
+unreal.BlueprintEditorLibrary.compile_blueprint(screen)
+print('Screen saved',unreal.EditorAssetLibrary.save_loaded_asset(screen))
+print('foreground',foreground.get_children_count(),'root',root.get_children_count())

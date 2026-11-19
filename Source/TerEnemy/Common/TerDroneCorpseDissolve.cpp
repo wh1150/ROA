@@ -2,33 +2,6 @@
 
 #include "Components/MeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/ConstructorHelpers.h"
-
-void FTerDroneCorpseDissolve::InitializeMaterials()
-{
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Originals[] = {
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/MI_Drone02_A")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/MI_Drone02_B")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/MI_Drone02_C")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/MI_Drone02_D")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/DroneCarrier/Material/M_DC_Hull")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/DroneCarrier/Material/M_DC_Interior")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/DroneCarrier/Material/M_DC_CutFace"))
-	};
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Variants[] = {
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/Corpse/MI_Drone02_A_CorpseGlitch")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/Corpse/MI_Drone02_B_CorpseGlitch")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/Corpse/MI_Drone02_C_CorpseGlitch")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/Corpse/MI_Drone02_D_CorpseGlitch")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/Corpse/M_DC_Hull_CorpseGlitch")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/Corpse/M_DC_Interior_CorpseGlitch")),
-		ConstructorHelpers::FObjectFinder<UMaterialInterface>(TEXT("/Game/Ter/Enemy/Drone/Material/Corpse/M_DC_CutFace_CorpseGlitch"))
-	};
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Originals); ++Index)
-	{
-		if (Originals[Index].Object && Variants[Index].Object) Replacements.Add(Originals[Index].Object, Variants[Index].Object);
-	}
-}
 
 void FTerDroneCorpseDissolve::Begin(UObject* Owner, UMaterialInterface* Parent, TConstArrayView<UMeshComponent*> Meshes, const float Duration)
 {
@@ -44,8 +17,16 @@ void FTerDroneCorpseDissolve::Begin(UObject* Owner, UMaterialInterface* Parent, 
 		if (!Mesh || !Mesh->IsVisible() || Mesh->GetNumMaterials() == 0) continue;
 		FTerDroneCorpseDissolveMesh& Target = Targets.AddDefaulted_GetRef();
 		Target.Mesh = Mesh;
-		Mesh->SetCustomPrimitiveDataFloat(StartOffsetDataIndex, FMath::FRandRange(-StartTimeJitter, StartTimeJitter) / FMath::Max(Duration, UE_SMALL_NUMBER));
-		Mesh->SetCustomPrimitiveDataFloat(DurationRateDataIndex, 1.0f / FMath::FRandRange(MinDurationScale, MaxDurationScale));
+		const float StartOffset = FMath::FRandRange(-StartTimeJitter, StartTimeJitter) / FMath::Max(Duration, UE_SMALL_NUMBER);
+		const float DurationScale = FMath::FRandRange(MinDurationScale, MaxDurationScale);
+		Mesh->SetCustomPrimitiveDataFloat(StartOffsetDataIndex, StartOffset);
+		Mesh->SetCustomPrimitiveDataFloat(DurationRateDataIndex, 1.0f / DurationScale);
+		// The shader evaluates saturate((Progress - Offset) * Rate), so this piece is gone at Offset + Scale.
+		Target.EndProgress = StartOffset + DurationScale;
+		// Resting pieces stop invalidating cached (virtual) shadow pages, so the mask change would never reach the shadow.
+		Target.ShadowBehavior = Mesh->ShadowCacheInvalidationBehavior;
+		Mesh->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Always;
+		Mesh->MarkRenderStateDirty();
 		for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
 		{
 			UMaterialInterface* Original = Mesh->GetMaterial(Index);
@@ -92,7 +73,8 @@ void FTerDroneCorpseDissolve::Begin(UObject* Owner, UMaterialInterface* Parent, 
 			Mesh->SetMaterial(Index, Cached->Dissolving);
 		}
 	}
-	Update(0.0f);
+	// Only reset the shader here; the caller's first Update decides which pieces are already finished.
+	for (const auto& Entry : Materials) Entry.Dissolving->SetScalarParameterValue(TEXT("DissolveAmount"), 0.0f);
 }
 
 void FTerDroneCorpseDissolve::Update(const float Progress)
@@ -102,6 +84,13 @@ void FTerDroneCorpseDissolve::Update(const float Progress)
 	{
 		// The shader clamps after subtracting the mesh offset, so early/late pieces keep a full duration.
 		Entry.Dissolving->SetScalarParameterValue(AmountName, Progress);
+	}
+	// Remove each piece, and with it its shadow, as soon as its own dissolve completes.
+	for (FTerDroneCorpseDissolveMesh& Target : Targets)
+	{
+		if (Target.bHidden || Progress < Target.EndProgress) continue;
+		Target.bHidden = true;
+		if (UMeshComponent* Mesh = Target.Mesh.Get()) Mesh->SetVisibility(false);
 	}
 }
 
@@ -114,6 +103,9 @@ void FTerDroneCorpseDissolve::Reset()
 			Mesh->SetCustomPrimitiveDataFloat(StartOffsetDataIndex, 0.0f);
 			Mesh->SetCustomPrimitiveDataFloat(DurationRateDataIndex, 1.0f);
 			for (int32 Index = 0; Index < Target.Materials.Num(); ++Index) Mesh->SetMaterial(Index, Target.Materials[Index]);
+			Mesh->ShadowCacheInvalidationBehavior = Target.ShadowBehavior;
+			Mesh->MarkRenderStateDirty();
+			if (Target.bHidden) Mesh->SetVisibility(true);
 		}
 	}
 	Targets.Reset();

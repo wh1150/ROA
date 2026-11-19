@@ -10,7 +10,7 @@
 #include "AnimNotifyState_MotionWarping.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerEnemyCombatComponent.h"
-#include "Common/TerEnemyMontageData.h"
+#include "MontageData/TerMeleeEnemyMontageData.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Common/TerWeaponAirTrailComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -18,6 +18,8 @@
 #include "Data/TerEnemyStatusTableRow.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier.h"
+#include "Common/TerWalkerSquadSubsystem.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 ATerMeleeWalkerCharacter::ATerMeleeWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -32,12 +34,12 @@ void ATerMeleeWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void ATerMeleeWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
+bool ATerMeleeWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
-	if (!IsValid(Player) || !IsValid(AIController)) return;
+	if (!IsValid(Player) || !IsValid(AIController)) return false;
 
 	MaintainDistanceToPlayer = GetCapsuleComponent()->GetScaledCapsuleRadius() + Player->GetCapsuleComponent()->GetScaledCapsuleRadius() + AttackDistanceAdjustment;
-	Super::OnSquadEngaged(Player);
+	return Super::OnSquadJoined(Player);
 }
 
 ATerMeleeWalkerAIController* ATerMeleeWalkerCharacter::GetMeleeAIController() const
@@ -227,9 +229,102 @@ bool ATerMeleeWalkerCharacter::SetAttackWarpTarget()
 bool ATerMeleeWalkerCharacter::StartAttack()
 {
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsValid(AnimInstance) || !IsValid(ReservedAttackMontage)) return false;
+	UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem();
+	if (!IsValid(SquadSubsystem)) return false;
+	
+	if (!IsValid(AnimInstance) || !IsValid(ReservedAttackMontage))
+	{
+		SquadSubsystem->ReleaseAttackPermission(this);
+		return false;
+	}
+	
+	if (!SquadSubsystem->HasAttackPermission(this)) return false;
 
-	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MeleeWalkerAttack::StaticClass(), false);
+	// 실패 시 공격권 반납. 공격 시작에 실패했으므로 공격 완료 시각 갱신은 안한다.
+	if (!AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MeleeWalkerAttack::StaticClass(), false))
+	{
+		SquadSubsystem->ReleaseAttackPermission(this);
+		return false;
+	}
+	return true;
+}
+
+bool ATerMeleeWalkerCharacter::StartDraw()
+{
+	if (bDrawn)
+	{
+		if (!IsValid(AIController)) return false;
+		AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_DrawFinished);
+		return true;
+	}
+
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DrawMontage)) return false;
+	
+	// 이미 재생 중인 Draw 몽타주는 다시 재생하지 않는다. 재시작하면 이전 재생이 중단 처리되어 DrawFailed 가 오고,
+	// Draw 상태가 다시 진입해 몽타주를 또 재시작하는 무한 반복이 생긴다. 기존 재생의 종료 콜백이 DrawFinished 를 보낸다.
+	if (AnimInstance->Montage_IsActive(MontageData->DrawMontage)) return true;
+	
+	if (AnimInstance->Montage_Play(MontageData->DrawMontage.Get()) <= 0.f) return false;
+	
+	FOnMontageBlendedInEnded BlendedInDelegate;
+	BlendedInDelegate.BindUObject(this, &ATerMeleeWalkerCharacter::OnDrawMontageBlendedIn);
+	AnimInstance->Montage_SetBlendedInDelegate(BlendedInDelegate, MontageData->DrawMontage.Get());
+	
+	FOnMontageBlendingOutStarted BlendingOutDelegate;
+	BlendingOutDelegate.BindUObject(this, &ATerMeleeWalkerCharacter::OnDrawMontageBlendingOut);
+	AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, MontageData->DrawMontage.Get());
+
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ATerMeleeWalkerCharacter::OnDrawMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, MontageData->DrawMontage.Get());
+	
+	return true;
+}
+
+bool ATerMeleeWalkerCharacter::IsDrawMontageRunning() const
+{
+	if (!IsValid(MontageData) || !IsValid(MontageData->DrawMontage)) return false;
+
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	// 발도 종료 직전의 블렌드 아웃도 피격 자세 선택에 포함한다.
+	return IsValid(AnimInstance) && AnimInstance->GetInstanceForMontage(MontageData->DrawMontage.Get()) != nullptr;
+}
+
+bool ATerMeleeWalkerCharacter::IsWeaponSheathed() const
+{
+	return !bDrawn && IsValid(MontageData) && IsValid(MontageData->DrawMontage);
+}
+
+bool ATerMeleeWalkerCharacter::StartSheathe()
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->SheatheMontage)) return false;
+	
+	AIController->CancelCombatMovement();
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	GetCharacterMovement()->bUseControllerDesiredRotation = false;
+	
+	// Draw 와 같은 이유로 이미 재생 중인 Sheathe 몽타주는 다시 재생하지 않는다(SheatheFailed 무한 반복 방지).
+	if (AnimInstance->Montage_IsActive(MontageData->SheatheMontage)) return true;
+	
+	if (AnimInstance->Montage_Play(MontageData->SheatheMontage) <= 0.f) return false;
+	
+	FOnMontageBlendedInEnded BlendedInDelegate;
+	BlendedInDelegate.BindUObject(this, &ATerMeleeWalkerCharacter::OnSheatheMontageBlendedIn);
+	AnimInstance->Montage_SetBlendedInDelegate(BlendedInDelegate, MontageData->SheatheMontage.Get());
+	
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ThisClass::OnSheatheMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, MontageData->SheatheMontage);
+	
+	return true;
+}
+
+// 회피 몽타주는 칼을 뽑은 자세 하나뿐이므로, 칼을 아직 뽑지 않은 Walker 는 회피하지 않는다.
+bool ATerMeleeWalkerCharacter::CanDodge() const
+{
+	return !IsWeaponSheathed();
 }
 
 bool ATerMeleeWalkerCharacter::StartCharge()
@@ -303,20 +398,17 @@ void ATerMeleeWalkerCharacter::HandleAttackComboLink()
 {
 	if (!IsValid(TargetPlayer) || CombatComponent->IsDead() || CombatComponent->IsReacting()
 		|| bPlayerDead) return;
-
-	// 플레이어와 거리 체크
+	
 	const float CurrentDistance = (GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
-
-	// 최대 연속 공격 수 처리
-	if (CurrentAttackComboCount >= MaxAttackComboCount || CurrentDistance < MaintainDistanceToPlayer)
+	const float AttackComboProbability = FMath::Clamp(0.3 + 0.65 * Aggressiveness - 0.1 * CurrentAttackComboCount, 0, 0.95);
+	
+	// 연속 공격 확률, 최대 연속 공격 수, 플레이어와 거리 체크
+	if (FMath::FRand() >= AttackComboProbability || CurrentAttackComboCount >= MaxAttackComboCount 
+		|| CurrentDistance < MaintainDistanceToPlayer)
 	{
 		CurrentAttackComboCount = 0;
 		return;
 	}
-
-	// 연속 공격 확률 처리
-	float AttackComboProbability = FMath::Clamp(0.3 + 0.65 * Aggressiveness - 0.1 * CurrentAttackComboCount, 0, 0.95);
-	if (FMath::FRand() >= AttackComboProbability) return;
 
 	// GA 종료 처리
 	FGameplayAbilitySpec* Spec = AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_MeleeWalkerAttack::StaticClass());
@@ -327,4 +419,59 @@ void ATerMeleeWalkerCharacter::HandleAttackComboLink()
 
 	// 연격 이벤트를 보내 StateTree의 Attack → Approach 전환을 요청한다.
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_NextAttackComboStart);
+}
+
+void ATerMeleeWalkerCharacter::OnDrawMontageBlendedIn(UAnimMontage* Montage)
+{
+	if (Montage != MontageData->DrawMontage.Get()) return;
+	bCombatPose = true;
+}
+
+// AM_SwordEnemy_Draw 의 1500 프레임(원본 1920fps, 약 0.78초)을 지나면 칼이 손에 들어온 것으로 본다.
+static constexpr float DrawCompletePosition = 1500.f / 1920.f;
+
+// 중단 시점의 재생 위치로 칼을 뽑았는지 판단한다. 종료 콜백은 재생 인스턴스가 사라진 뒤라 위치를 읽을 수 없다.
+void ATerMeleeWalkerCharacter::OnDrawMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (!bInterrupted || !IsValid(MontageData) || Montage != MontageData->DrawMontage.Get()) return;
+
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetInstanceForMontage(Montage) : nullptr;
+	if (Instance && Instance->GetPosition() >= DrawCompletePosition) bDrawn = true;
+}
+
+void ATerMeleeWalkerCharacter::OnDrawMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (Montage != MontageData->DrawMontage.Get()) return;
+	
+	// 같은 몽타주가 다시 재생되어 끊긴 이전 재생의 종료 이벤트는 무시한다.
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (bInterrupted && AnimInstance && AnimInstance->Montage_IsActive(Montage)) return;
+
+	if (!bInterrupted) bDrawn = true;
+	
+	if (!IsValid(AIController)) return;
+	// 중단됐어도 칼을 뽑은 지점을 지났으면(bDrawn) 완료로 처리한다.
+	const FGameplayTag EventTag = bDrawn ? TerEnemyNativeGameplayTags::Enemy_DrawFinished : TerEnemyNativeGameplayTags::Enemy_DrawFailed;
+	AIController->SendAIEvent(EventTag);
+}
+
+void ATerMeleeWalkerCharacter::OnSheatheMontageBlendedIn(UAnimMontage* Montage)
+{
+	if (Montage != MontageData->SheatheMontage.Get()) return;
+	bCombatPose = false;
+}
+
+void ATerMeleeWalkerCharacter::OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (Montage != MontageData->SheatheMontage.Get()) return;
+	
+	// 같은 몽타주가 다시 재생되어 끊긴 이전 재생의 종료 이벤트는 무시한다.
+	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (bInterrupted && AnimInstance && AnimInstance->Montage_IsActive(Montage)) return;
+	if (!bInterrupted) bDrawn = false;
+	if (!IsValid(AIController)) return;
+	
+	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_SheatheFailed : TerEnemyNativeGameplayTags::Enemy_SheatheFinished;
+	AIController->SendAIEvent(EventTag);
 }

@@ -10,6 +10,8 @@ class UButton;
 class UCurveFloat;
 class UImage;
 class USceneComponent;
+class USizeBox;
+class UTerInventoryModuleLinkWidget;
 
 // --- 화면 페이즈의 식별자. 장착 슬롯이나 실제 모듈 데이터를 대체하지 않는다.
 UENUM(BlueprintType)
@@ -18,13 +20,18 @@ enum class ETerInventoryModulePhase : uint8
     Character,
     Weapon,
     Suget,
-    None UMETA(DisplayName="Overview (No Selection)")
+    None UMETA(DisplayName="Overview (No Selection)"),
+    Burst
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInventoryModulePhaseRequested,
     ETerInventoryModulePhase, Phase);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerInventoryModuleLinkHovered,
+    UTerInventoryModuleLinkWidget*, Link, bool, bHovered);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInventoryModuleLinkClicked,
+    UTerInventoryModuleLinkWidget*, Link);
 
-// --- BP 표시 입력. C++은 진행도만 제공하며 실제 Transform/가시성 적용은 BP에서 수행한다.
+// --- 모듈 링크의 도킹 표시 상태. Progress는 Preview 자리(0)에서 OverviewTarget(1)까지의 보간 비율이다.
 USTRUCT(BlueprintType)
 struct FTerInventoryModuleDockFrame
 {
@@ -37,16 +44,13 @@ struct FTerInventoryModuleDockFrame
     float Opacity = 1.0f;
 
     UPROPERTY(BlueprintReadOnly, Category="Dock")
-    float ScaleMultiplier = 1.0f;
-
-    UPROPERTY(BlueprintReadOnly, Category="Dock")
-    ESlateVisibility Visibility = ESlateVisibility::Visible;
+    ESlateVisibility Visibility = ESlateVisibility::SelfHitTestInvisible;
 
     UPROPERTY(BlueprintReadOnly, Category="Dock")
     bool bDecorationsVisible = true;
 };
 
-// --- BP가 배치한 아이콘에 리드라인과 시계방향 코너스캔을 그린다. 레이아웃은 변경하지 않는다.
+// --- BP가 배치한 아이콘에 리드라인과 시계방향 코너스캔을 그린다. 크기는 IconSize, 도킹 이동은 렌더 트랜스폼으로 처리한다.
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API UTerInventoryModuleLinkWidget : public UUserWidget
 {
@@ -76,6 +80,22 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Target")
     bool bResolveOwnerTarget = true;
 
+    // --- 아이콘 영역 크기(Slate 단위). 0인 축은 내용 크기를 따른다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module Link|Layout")
+    FVector2D IconSize = FVector2D(72.0f, 80.0f);
+
+    // --- 모듈을 선택했을 때 이 아이콘이 위치·크기를 맞출 Overview 아이콘 위젯 이름. 대상은 투명한 자리로만 쓰인다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module Link|Module", meta=(GetOptions="GetLayoutWidgetNames"))
+    FName OverviewTarget;
+
+    // --- 호버·선택 시 열 소켓 목록 위젯 이름. 비우면 해칭만 표시한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module Link|Module", meta=(GetOptions="GetLayoutWidgetNames"))
+    FName SocketList;
+
+    // --- 목록 엔트리 수. -1은 전체, 0은 목록 없이 해칭만 표시한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module Link|Module", meta=(ClampMin="-1"))
+    int32 ListEntryCount = -1;
+
     // --- 외부 표시 대상 연결. 게임플레이 객체를 변경하지 않으며 약한 참조만 보관한다.
     UFUNCTION(BlueprintCallable, Category="Module Link|Target")
     void SetLeaderTarget(USceneComponent* Component);
@@ -84,6 +104,12 @@ public:
     UPROPERTY(BlueprintAssignable, Category="Module Link|Selection")
     FTerInventoryModulePhaseRequested OnPhaseRequested;
 
+    UPROPERTY(BlueprintAssignable, Category="Module Link|Selection")
+    FTerInventoryModuleLinkHovered OnLinkHovered;
+
+    UPROPERTY(BlueprintAssignable, Category="Module Link|Selection")
+    FTerInventoryModuleLinkClicked OnLinkClicked;
+
     // --- 같은 선택 상태를 다시 적용해도 연출을 재시작하지 않는다.
     UFUNCTION(BlueprintCallable, Category="Module Link|Selection")
     void SetSelected(bool bSelected);
@@ -91,7 +117,10 @@ public:
     // --- 전신샷 탐색은 링크의 실제 버튼을 사용한다. 외부 컨테이너에는 포커스를 주지 않는다.
     UWidget* GetNavigationFocusTarget() const;
 
-    // --- 선택 변화만 BP로 알린다. 아이콘 MID의 Selected 해칭 파라미터는 BP에서 적용한다.
+    // --- 전신샷에서 방향키로 고른 링크의 해칭을 표시한다.
+    void SetNavigationHighlighted(bool bHighlighted);
+
+    // --- 선택 또는 호버의 해칭 표시를 BP로 알린다. 클릭 가능 여부는 선택 상태로 결정한다.
     UFUNCTION(BlueprintImplementableEvent, Category="Module Link|Selection")
     void OnSelectionChanged(bool bIsSelected);
 
@@ -102,11 +131,6 @@ public:
     // --- 선·코너 표시를 전환한다. 다시 표시하면 대기 후 재생하며 아이콘은 유지한다.
     UFUNCTION(BlueprintCallable, Category="Module Link|Dock")
     void SetDecorationsVisible(bool bVisible);
-
-    // --- 목적 위젯의 로컬 원점까지 좌표를 환산해 반환한다. BP가 SetRenderTransform으로 적용한다.
-    UFUNCTION(BlueprintPure, Category="Module Link|Dock")
-    FWidgetTransform GetDockRenderTransform(UWidget* Destination,
-        const FTerInventoryModuleDockFrame& Frame) const;
 
     // --- 최초 진입 시 리드라인·코너·아이콘 연출 전 대기(초). 전신샷 복귀에는 적용하지 않는다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Animation|Timing",
@@ -193,6 +217,7 @@ public:
     FLinearColor SelectedColor = FLinearColor(1.0f, 0.72f, 0.3f, 1.0f);
 
 protected:
+    virtual void NativePreConstruct() override;
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
@@ -208,9 +233,22 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
     TObjectPtr<UImage> PhaseIcon;
 
+    // --- IconSize를 적용하는 아이콘 영역. 클릭 영역(PhaseButton)을 감싼다.
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<USizeBox> IconSizeBox;
+
 private:
     UFUNCTION()
+    TArray<FString> GetLayoutWidgetNames() const;
+
+    UFUNCTION()
     void HandlePhaseClicked();
+
+    UFUNCTION()
+    void HandlePhaseHovered();
+
+    UFUNCTION()
+    void HandlePhaseUnhovered();
 
     USceneComponent* ResolveTarget() const;
     bool ProjectTarget(FVector2D& AbsolutePosition) const;
@@ -227,9 +265,9 @@ private:
     bool bBlinkOnlyReveal = false;
     bool bHasProjectedTarget = false;
     bool bSelected = false;
+    bool bIconHovered = false;
+    bool bNavigationHighlighted = false;
     bool bDecorationsVisible = true;
-    FWidgetTransform HomeRenderTransform;
-    bool bHomeTransformCaptured = false;
     // --- Paint의 최대 3점 버퍼는 위젯이 소유하고 매 프레임 재사용한다.
     mutable TArray<FVector2D> DrawPoints;
 };

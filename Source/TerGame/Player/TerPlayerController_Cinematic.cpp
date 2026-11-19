@@ -77,6 +77,14 @@ bool ATerPlayerController::TryAcquireCinematic(
 	return true;
 }
 
+void ATerPlayerController::NotifyCinematicReadinessChanged(const UObject* Requester, FGuid RequestId)
+{
+	if (OwnsCinematic(Requester, RequestId))
+	{
+		PublishCinematicSkipState();
+	}
+}
+
 bool ATerPlayerController::OwnsCinematic(const UObject* CinematicRequester, FGuid RequestId) const
 {
 	return CinematicRequestId.IsValid() && CinematicRequestId == RequestId && CinematicOwner.Get() == CinematicRequester;

@@ -11,6 +11,7 @@ class UMaterialInstanceDynamic;
 class UNamedSlot;
 class USoundBase;
 class UTerUISkinStyle;
+class UTextBlock;
 class UWidgetAnimation;
 
 /**
@@ -81,9 +82,18 @@ protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual void NativeDestruct() override;
+	virtual void NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
+	UFUNCTION()
+	void RequestHighlightRefresh();
+	void HandleSlateFocusChanging(const FFocusEvent& Event, const FWeakWidgetPath& OldPath, const TSharedPtr<SWidget>& OldWidget, const FWidgetPath& NewPath, const TSharedPtr<SWidget>& NewWidget);
+	bool bHighlightRefreshPending = true;
 
 	/** Whether the wrapped widget is hovered or focused. */
 	virtual bool ComputeHighlight() const { return false; }
+	virtual bool IsHighlightInputEnabled() const { return GetIsEnabled(); }
+	bool bLastHighlightInputEnabled = true;
 	/** Applies style padding/text style. */
 	virtual void ApplyStyle();
 	/** Pushes material parameters and content colors for the current state. */
@@ -116,7 +126,14 @@ protected:
 
 private:
 	void EnsureMaterial();
+	void SyncMaterialState();
+	void SetMaterialScalar(FName Name, float Value, TOptional<float>& AppliedValue);
 	FVector2D AppliedSize = FVector2D::ZeroVector;
+	TOptional<float> AppliedHighlight;
+	TOptional<float> AppliedBracketOffset;
+	TOptional<float> AppliedInversion;
+	TOptional<float> AppliedSelection;
+	TOptional<float> AppliedWarning;
 };
 
 /**
@@ -150,7 +167,7 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual bool ComputeHighlight() const override;
-	virtual void ApplyStyle() override;
+	virtual bool IsHighlightInputEnabled() const override;
 	virtual void ApplyVisuals() override;
 
 	UButton* GetOwningButton() const;
@@ -199,9 +216,13 @@ protected:
 	virtual bool ComputeHighlight() const override;
 	virtual void ApplyVisuals() override;
 
+	// --- 라벨: 텍스트 블록이거나, 안에 Txt_Label 텍스트를 가진 유저 위젯(예: WBP_OptionsText)이다.
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Skin", meta=(BindWidgetOptional))
-	TObjectPtr<UCommonTextBlock> Txt_Label;
+	TObjectPtr<UWidget> Txt_Label;
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Skin", meta=(BindWidgetOptional))
 	TObjectPtr<UNamedSlot> Slot_Controller;
+
+private:
+	UTextBlock* GetLabelTextBlock() const;
 };

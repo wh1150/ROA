@@ -17,6 +17,9 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 
+#include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerTags.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerSaveSlotPopupWidget)
 
 #define LOCTEXT_NAMESPACE "Ter.SaveSlots"
@@ -53,6 +56,14 @@ UTerSaveSlotPopupWidget::UTerSaveSlotPopupWidget(const FObjectInitializer& Objec
 void UTerSaveSlotPopupWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (BackHint)
+	{
+		BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::ClosePopup);
+	}
+	if (ConfirmHint)
+	{
+		ConfirmHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	}
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Back", "뒤로")); }
 	if (ConfirmHint) { ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
 	if (UGameplayMessageSubsystem::HasInstance(this))
@@ -66,6 +77,14 @@ void UTerSaveSlotPopupWidget::NativeConstruct()
 
 void UTerSaveSlotPopupWidget::NativeDestruct()
 {
+	if (BackHint)
+	{
+		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::ClosePopup);
+	}
+	if (ConfirmHint)
+	{
+		ConfirmHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	}
 	SaveListener.Unregister();
 	LoadListener.Unregister();
 	if (PendingDialog)
@@ -221,12 +240,12 @@ void UTerSaveSlotPopupWidget::HandleSaveMessage(FGameplayTag, const FTerSaveOper
 FReply UTerSaveSlotPopupWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key))
 	{
 		ClosePopup();
 		return FReply::Handled();
 	}
-	if (Key == EKeys::Gamepad_Special_Right)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Menu, Key))
 	{
 		if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()))
 		{
@@ -253,6 +272,23 @@ void UTerSaveSlotPopupWidget::ClosePopup()
 	}
 	DeactivateWidget();
 	OnClosed.Broadcast();
+}
+
+// --- 키 안내 클릭은 현재 선택된 메뉴 버튼의 동작을 실행한다.
+void UTerSaveSlotPopupWidget::HandleKeyHintConfirm()
+{
+	if (!IsActivated() || PendingDialog)
+	{
+		return;
+	}
+	for (UTerSaveSlotButton* Button : SlotButtons)
+	{
+		if (Button && Button->GetIsEnabled() && Button->HasUserFocus(GetOwningPlayer()))
+		{
+			Button->OnClicked.Broadcast();
+			return;
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

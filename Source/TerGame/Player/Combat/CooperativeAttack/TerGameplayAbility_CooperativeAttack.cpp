@@ -7,7 +7,6 @@
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackModuleData.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackPattern.h"
 #include "Player/Component/TerEquipmentActorComponent.h"
-#include "Player/Event/TerPlayerBurstEvents.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Event/TerPlayerEventTags.h"
 
@@ -28,8 +27,7 @@ bool UTerGameplayAbility_CooperativeAttack::StartScript(FName ItemRowName, FGame
 	const UTerItemDefinition* Definition = Equipment ? Equipment->GetSourceItemDefinition() : nullptr;
 	const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
 	Module = Fragment ? Cast<UTerCooperativeAttackModuleData>(Fragment->Module.Get()) : nullptr;
-	BurstNumber = Equipment ? TerEquipmentSlots::GetBurstNumber(Equipment->GetEquipmentSlot().SlotType) : 0;
-	return Module && BurstNumber != 0;
+	return Module != nullptr;
 }
 
 void UTerGameplayAbility_CooperativeAttack::GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const
@@ -47,10 +45,6 @@ void UTerGameplayAbility_CooperativeAttack::HandleScriptEvent(FGameplayTag Event
 	{
 		bBurstActive = false;
 		MotionPattern = nullptr;
-		if (EventTag != TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Used, BurstNumber))
-		{
-			return;
-		}
 		const auto* EquipmentActors = GetScriptAvatar()->FindComponentByClass<UTerEquipmentActorComponent>();
 		ATerCooperativeAttackActor* Actor = EquipmentActors
 			? Cast<ATerCooperativeAttackActor>(EquipmentActors->FindEquipmentActor(TerEquipmentActorTags::CooperativeAttack)) : nullptr;
@@ -63,8 +57,8 @@ void UTerGameplayAbility_CooperativeAttack::HandleScriptEvent(FGameplayTag Event
 		}
 		return;
 	}
-	if (EventTag == TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Ended_Completed, BurstNumber) ||
-		EventTag == TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Ended_Cancelled, BurstNumber))
+	if (EventTag.MatchesTag(TerPlayerEventTags::Burst_Ended_Completed) ||
+		EventTag.MatchesTag(TerPlayerEventTags::Burst_Ended_Cancelled))
 	{
 		// Ending a Burst only stops future requests; the actor finishes its own motion.
 		bBurstActive = false;
@@ -78,13 +72,13 @@ void UTerGameplayAbility_CooperativeAttack::HandleScriptEvent(FGameplayTag Event
 		MotionPattern = nullptr;
 		return;
 	}
-	if (EventTag == TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_FollowUp_Started, BurstNumber))
+	if (EventTag.MatchesTag(TerPlayerEventTags::Burst_FollowUp_Started))
 	{
 		const int32 Stage = UTerPlayerEventLibrary::GetBurstFollowUpStage(Payload);
 		MotionPattern = Stage > 0 ? Module->GetPattern(Stage - 1) : nullptr;
 		Actor->PrepareAttack(MotionPattern, this);
 	}
-	else if (EventTag == TerPlayerEventTags::Attack_Timing && Payload.EventMagnitude == BurstNumber && MotionPattern)
+	else if (EventTag == TerPlayerEventTags::Attack_Timing && Payload.EventMagnitude != 0.0f && MotionPattern)
 	{
 		Actor->RequestAttack(MotionPattern, this);
 	}
@@ -99,6 +93,5 @@ void UTerGameplayAbility_CooperativeAttack::StopScript()
 	RequestedActor.Reset();
 	MotionPattern = nullptr;
 	Module = nullptr;
-	BurstNumber = 0;
 	bBurstActive = false;
 }

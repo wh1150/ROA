@@ -14,6 +14,8 @@ class USoundClass;
 class UTerUIButtonSkin;
 class UTerUIPanelFrame;
 class UTerUIRowSkin;
+class UUserWidget;
+class UWorld;
 
 /**
  * One visual role of a skin (category tab, option row, action button, main panel, sub group...).
@@ -61,6 +63,22 @@ class TERUI_API UTerUIStyleSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(Config, EditAnywhere, Category="Components", meta=(ToolTip="OptionButton(TerSettingsPopupOption)과 OptionSkin을 포함하는 옵션 팝업 엔트리 WBP입니다."))
+	TSoftClassPtr<UUserWidget> OptionPopupEntryClass;
+
+	// --- 공통 기본 에셋은 UI 활성화의 비동기 프리로드에 포함한다. -----------------------------
+	UPROPERTY(Config, EditAnywhere, Category="Defaults", meta=(ToolTip="슬라이더가 별도 머티리얼을 지정하지 않았을 때 사용하는 게이지입니다."))
+	TSoftObjectPtr<UMaterialInterface> DefaultGaugeMaterial;
+
+	UPROPERTY(Config, EditAnywhere, Category="Defaults", meta=(ToolTip="타겟 정보가 별도 지정하지 않았을 때 사용하는 연결선입니다."))
+	TSoftObjectPtr<UMaterialInterface> DefaultTargetLeaderMaterial;
+
+	UPROPERTY(Config, EditAnywhere, Category="Defaults", meta=(ToolTip="로딩 화면의 기본 표시 머티리얼입니다."))
+	TSoftObjectPtr<UMaterialInterface> DefaultLoadingIndicatorMaterial;
+
+	UPROPERTY(Config, EditAnywhere, Category="Navigation", meta=(ToolTip="로딩 실패 화면에서 돌아갈 메인 메뉴 맵입니다. 이동할 때 엔진이 로드합니다."))
+	TSoftObjectPtr<UWorld> MainMenuMap;
+
 	/** MPC_UI_Global. Materials read it directly; code reads its default values. */
 	UPROPERTY(Config, EditAnywhere, Category="Palette")
 	TSoftObjectPtr<UMaterialParameterCollection> Palette;
@@ -73,14 +91,6 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category="Components")
 	TSoftClassPtr<UTerUIPanelFrame> PanelFrameClass;
-
-	/** Check box frame (M_UI_SDF_Box instance: hairline, no fill), drawn in both states. Its Size parameter is the box size. */
-	UPROPERTY(Config, EditAnywhere, Category="Toggle")
-	TSoftObjectPtr<UMaterialInterface> ToggleFrameMaterial;
-
-	/** Mark drawn over the frame while checked (M_UI_SDF_Box instance: filled, inset square of the same Size). */
-	UPROPERTY(Config, EditAnywhere, Category="Toggle")
-	TSoftObjectPtr<UMaterialInterface> ToggleCheckMaterial;
 
 	/** Sound class the skins' HighlightSound/ClickSound play in (e.g. the effects class the volume option controls). None = the sound's own class. */
 	UPROPERTY(Config, EditAnywhere, Category="Sound")

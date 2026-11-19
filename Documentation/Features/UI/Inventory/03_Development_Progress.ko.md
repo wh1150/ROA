@@ -1,4 +1,12 @@
+## 2026-11-14 · 귀·꼬리·이기어검 인벤토리 마스크
+
+기준: develop / a15a9fbf3 + 미커밋 변경.
+
+갱신 2026-11-14. SugetMesh와 기본 무기 마스크는 있었으나 귀/꼬리 깊이쓰기가 꺼져 있었다. BP_CoopBit_C_0~2는 CustomDepth=false, Owner 체인으로 플레이어에 연결됨을 확인했다. 깊이쓰기 활성화 및 clip=0으로 귀/꼬리 실루엣을 채우고, 소유 액터 일회 수집/늦은 생성 이벤트 처리/종료 시 해제를 구현했다. C++ 빌드 성공. PIE 전신 및 스겟 확대에서 귀/꼬리 내부 가로 아웃라인 제거와 외곽 유지 확인. 머티리얼 저장 후 재시작했다. 재진입/마스크 복원 검증 진행 중. 모든 시야·거리 검증은 미완료다.
+
 # 인벤토리 메뉴 개발 진행도
+
+> 2026-11-11 정리 이후 현재 경로·삭제 범위·검증 상태는 [정리 인수인계](Cleanup/01_Handoff.ko.md)를 먼저 참고한다. 아래의 Refac 및 구형 소켓 컬렉션 경로는 과거 기록이다.
 
 > 2026-10-15 소켓 컬렉션 개편 단계와 검증 기준은
 > [개편 진행도](SocketCollections/03_Development_Progress.ko.md)를 참고한다.
@@ -317,3 +325,65 @@ true이며 기존 테스트 정의 3종을 각 1개까지 보충한다. 기존 U
 - 주의: CommonUI 기본 Back 액션 미지정 로그가 남는다. 기존 수동 Esc/B 처리는 유지하며 이번 범위에서 프로젝트 전역 입력 설정은 변경하지 않았다.
 - 미검증: 패키징, 분할화면. 카메라 해제는 NativeOnDeactivated/NativeDestruct에 구현했으나 별도 자동화 테스트는 추가하지 않았다.
 - 원본 BP/Extension 백업: Saved/InventoryMenuMigration. 위젯 레이아웃은 변경하지 않았다.
+
+## 2026-11-11 — 무기 링크 페이즈·슬롯 연결 복구
+
+기준: develop / 649007e8a + 기존 미커밋 변경 포함. 사용자 승인 범위: 대검 링크 상세 화면 표시 및 클릭 시 대검 장착 정보 선택 복구.
+
+원인: WBP_InventoryPlayerWidget의 WeaponModuleLink는 Weapon 페이즈/GreatSword 슬롯, GreatSwordModuleLink는 None 페이즈/Katana 슬롯으로 저장돼 있었다. 도킹 프레임은 Link.Phase로 표시 대상을 결정하고 클릭은 Link.WeaponSlot을 ActiveWeaponSlot으로 전달하므로, 대검은 무기 상세 화면에서 숨겨지고 슬롯 선택도 잘못 전달됐다.
+
+실제 적용: /Game/Ter/UI/FrontEnd/Inventory/WBP_InventoryPlayerWidget의 두 링크를 모두 Weapon 페이즈로 설정했다. WeaponModuleLink는 Ter.Item.Equipment.Slot.Weapon.Katana[0], GreatSwordModuleLink는 Ter.Item.Equipment.Slot.Weapon.GreatSword[0]으로 연결했다. 서로 다른 슬롯 타입의 인덱스 0이며, UI의 1번/2번 무기 의미를 인덱스 0/1로 변경하지 않았다. 기존 MI_Inventory_Icon_KatanaMesh 및 MI_Inventory_Icon_GreatSword 아이콘 할당도 확인·보존했다. C++/레이아웃/VM 생성과 View Binding 연결 변경 없음.
+
+검증: PIE를 종료하고 에셋 템플릿만 수정했다. BP 컴파일 BS_UP_TO_DATE, save True 및 저장 후 두 링크 설정 재조회 확인. 수정 후 PIE/빌드 미실행. 사용자 확인: 전신샷에서 대검 클릭 → 무기 상세에 카타나·대검 두 아이콘 표시 → 대검 선택 표시 및 대검 장착 정보 → 카타나 클릭 시 카타나 장착 정보 → 빠른 반복 전환. 추가 에디터 설정 필요 없음.
+
+백업: Saved/Backups/InventoryWeaponLinkFix-20261111/WBP_InventoryPlayerWidget.uasset. 현재 에디터는 열려 있고 PIE는 종료 상태이다.
+
+## 2026-11-17 — 모듈 Preview→Overview 연동 배치
+
+요청: 모듈 링크의 이동·해칭을 레이아웃 기준으로 바꾼다. 아이콘·목록은 하나의 WBP를 재사용하며, 디자이너에 배치한 Preview(전신샷) 위젯이 연동된 Overview(선택) 위젯의 위치·크기로 보간된다. 크기는 바깥 SizeBox가 아니라 위젯 자체 설정으로 바꾼다.
+
+구현:
+- `UTerInventoryModuleLinkWidget`(WBP_ModuleLink)에 추가한 항목:
+  - `IconSize`: WBP 내부 `IconSizeBox`에 적용한다.
+  - `OverviewTarget`, `SocketList`: 이름 드롭다운으로 지정한다.
+  - `ListEntryCount`: -1은 전체, 0은 해칭만 표시한다.
+- `UTerInventoryModuleSocketListWidget`(WBP_ModuleSocketList)에 추가한 항목: `ListSize`(내부 `ListBounds`), `OverviewTarget`.
+- 다른 아이콘의 `OverviewTarget`으로 지정된 위젯은 투명한 자리가 된다. 렌더 불투명도 0, HitTestInvisible이며 레이아웃은 유지한다.
+- Preview 위젯은 선택 진행도에 따라 Overview 위젯의 좌상단과 크기로 보간한다. 축별 배율이며 피벗을 보정한다. 전신샷 순서는 페이즈 순서다.
+- 제거한 항목:
+  - 모듈 배열 `ModuleEntries`, 런타임 생성 레이어
+  - 아이콘별·그룹 WBP
+  - 링크 5개와 프리뷰 목록 바인딩
+  - `DockedIconScale`, `WeaponDockLinkGap`
+- WBP_InventoryWidget 구성:
+  - 모든 모듈을 `{모듈}ModuleOverviewBound`(Overlay) 하나로 묶었다. 그 안에 `PreviewRow`(아이콘·간격·목록)와 `OverviewRow`(아이콘 100×100·간격·목록)를 둔다.
+  - 엘리 구조는 사용자 배치를 따랐고, 바깥 SizeBox만 IconSize로 바꿨다.
+  - 무기는 일본도·대검 아이콘 두 개이며 목록이 없다.
+  - 기존 링크 인스턴스 값(머티리얼·소켓·오프셋·대기)은 Preview 아이콘으로 옮겼다.
+
+검증:
+- 완료: TerGameEditor 전체 빌드 성공, WBP 컴파일 오류 없음.
+- 완료 (HUDTest PIE):
+  - Overview 위젯은 투명하고 Preview는 제자리에 있다.
+  - 엘리를 선택하면 Preview 아이콘이 배율 (1.389, 1.25)과 피벗 보정으로 Overview 아이콘(100×100) 자리에 맞고, 목록도 Overview 목록 자리에서 표시된다.
+  - 무기를 선택하면 아이콘 두 개가 각각 Overview로 이동한다.
+  - 전신샷으로 복귀하면 모두 변환이 0으로 돌아간다.
+- 미검증: 실제 마우스 호버 연출, 해상도 변경, 패키징. BackInputRouting 테스트는 이번 구조에서 다시 실행하지 않았다.
+
+주의:
+- PIE 중에 Python set_editor_property로 런타임 위젯을 수정하면 트랜잭션이 PIE 오브젝트를 붙잡아 PIE 종료 시 크래시가 난다(2026-11-17 1회 발생).
+
+백업: Saved/Backups/InventoryModuleGroup-20261116.
+
+### 2026-11-17 후속 — 사용자 구조 변경 반영
+
+- 사용자 변경 사항:
+  - SocketHeaderLayout/SocketListBounds/SocketListOverlay/ModuleLinkDockAnchor를 삭제했다.
+  - SocketSelectionIndicator와 WBP_ElectronicGauge를 SocketBodyLayout으로 옮겼다.
+  - Overview 행을 `Overlay_0`으로 옮겼다.
+- 반영 내용:
+  - 선택 인디케이터 위치 계산의 기준을 고정 위젯(SocketListOverlay)에서 인디케이터의 실제 부모로 바꾸고, `SocketListOverlay` 바인딩을 제거했다.
+  - WGA_ModuleSocket_Open/Close에서 삭제된 위젯을 가리키던 트랙 2개를 제거했다. 두 애니메이션은 빈 상태로 남는다.
+- 검증:
+  - 빌드 성공, WBP 컴파일 오류 없음.
+  - HUDTest PIE에서 엘리를 선택하면 인디케이터가 표시되고 목록의 첫 소켓 위치에 정렬됐다.

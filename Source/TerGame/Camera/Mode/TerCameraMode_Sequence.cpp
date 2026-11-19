@@ -1,6 +1,7 @@
 #include "Camera/Mode/TerCameraMode_Sequence.h"
 
 #include "Camera/Sequence/TerSequenceCameraData.h"
+#include "Camera/Sequence/TerSequenceCameraRail.h"
 #include "Camera/TerCameraComponent.h"
 #include "Character/TerCharacter.h"
 #include "CineCameraActor.h"
@@ -20,6 +21,7 @@ namespace TerCameraModeSequencePrivate
 {
 	const FName CameraBindingTag(TEXT("TerSequenceCamera"));
 	const FName CharacterBindingTag(TEXT("TerSequenceCharacter"));
+	const FName FramingRailBindingTag(TEXT("TerSequenceFramingRail"));
 }
 
 bool UTerCameraMode_Sequence::HasProfile(FGameplayTag ProfileTag) const
@@ -42,8 +44,16 @@ void UTerCameraMode_Sequence::OnDeactivation()
 	bSessionActive = false;
 	bClosing = false;
 	ActiveProfileTag = FGameplayTag();
+	TargetLocationOffset = FVector::ZeroVector;
 	PlaybackPhase = EPlaybackPhase::None;
 	bUseSequenceCameraView = false;
+	bInternalBlendActive = false;
+}
+
+void UTerCameraMode_Sequence::ResetAfterTeleport()
+{
+	Super::ResetAfterTeleport();
+	CapturedControlRotation = GetPivotRotation();
 	bInternalBlendActive = false;
 }
 
@@ -109,7 +119,10 @@ void UTerCameraMode_Sequence::StartSession()
 
 	if (Profile->EntrySequence)
 	{
-		PlaySequence(Profile->EntrySequence, EPlaybackPhase::Entry, false, true);
+		if (PlaySequence(Profile->EntrySequence, EPlaybackPhase::Entry, false, true) && Profile->bUseProfilePath)
+		{
+			PathEntryProfileTag = ActiveProfileTag;
+		}
 	}
 	else
 	{
@@ -124,6 +137,7 @@ void UTerCameraMode_Sequence::ChangeProfile(const FGameplayTag& PreviousProfileT
 	const FGameplayTag NewProfileTag = RequestContext.ProfileTag;
 	const FTerSequenceCameraProfile* NewProfile = SequenceData ? SequenceData->FindProfile(NewProfileTag) : nullptr;
 	ActiveProfileTag = NewProfileTag;
+	bProfileChangeAfterPath = false;
 
 	if (!NewProfile)
 	{
@@ -135,17 +149,125 @@ void UTerCameraMode_Sequence::ChangeProfile(const FGameplayTag& PreviousProfileT
 		return;
 	}
 
-	if (const FTerSequenceCameraTransition* Transition = SequenceData->FindTransition(PreviousProfileTag, NewProfileTag))
+	FTerSequenceCameraPath NewPath;
+	const bool bNewPath = SequenceData->ResolveProfilePath(NewProfileTag, NewPath);
+	FTerSequenceCameraPath PreviousPath;
+	const bool bPreviousPath = SequenceData->ResolveProfilePath(PreviousProfileTag, PreviousPath);
+	// --- 같은 소켓 경로 안에서도 명시한 전환을 순환 경로보다 우선한다.
+	const FTerSequenceCameraTransition* SocketTransition = bNewPath && bPreviousPath
+		&& PreviousPath.Sequence == NewPath.Sequence
+		? SequenceData->FindTransition(PreviousProfileTag, NewProfileTag) : nullptr;
+	if (SocketTransition && SocketTransition->Sequence)
+	{
+		if (SequencePlayer && SequencePlayer->GetSequence() == SocketTransition->Sequence
+			&& PlaybackPhase == EPlaybackPhase::Transition && SequencePlayer->IsPlaying())
+		{
+			if (SocketTransition->bPlayReverse)
+			{
+				SequencePlayer->PlayReverse();
+			}
+			else
+			{
+				SequencePlayer->Play();
+			}
+			PathEntryProfileTag = NewProfileTag;
+		}
+		else
+		{
+			BeginInternalBlend(SocketTransition->BlendInTime);
+			if (PlaySequence(SocketTransition->Sequence, EPlaybackPhase::Transition, false, true, SocketTransition->bPlayReverse))
+			{
+				PathEntryProfileTag = NewProfileTag;
+			}
+		}
+		return;
+	}
+	if (bNewPath && ProfilePathSequence.Get() == NewPath.Sequence)
+	{
+		PlayProfilePath(NewPath);
+		return;
+	}
+	if (bNewPath && bPreviousPath && PreviousPath.Sequence == NewPath.Sequence
+		&& (PlaybackPhase == EPlaybackPhase::Entry || PlaybackPhase == EPlaybackPhase::Transition))
+	{
+		// 진입 연출 중 바뀐 소켓은 도착 후 최신 요청으로 이어가며 진입을 재시작하지 않는다.
+		return;
+	}
+	// --- 부위별 진입 시퀀스가 지정된 전환은 공통 앵커를 거치지 않는다.
+	if (bNewPath != bPreviousPath)
+	{
+		const FTerSequenceCameraTransition* Direct = SequenceData->FindTransition(PreviousProfileTag, NewProfileTag);
+		const FTerSequenceCameraProfile* SocketProfile = bNewPath
+			? NewProfile : SequenceData->FindProfile(PreviousProfileTag);
+		if (Direct && Direct->Sequence && SocketProfile && Direct->Sequence == SocketProfile->EntrySequence)
+		{
+			if (SequencePlayer && SequencePlayer->GetSequence() == Direct->Sequence
+				&& (PlaybackPhase == EPlaybackPhase::Entry || PlaybackPhase == EPlaybackPhase::Transition)
+				&& SequencePlayer->IsPlaying())
+			{
+				// 같은 시퀀스에서 되돌아갈 때는 현재 프레임부터 방향만 바꾼다.
+				PlaybackPhase = EPlaybackPhase::Transition;
+				if (Direct->bPlayReverse)
+				{
+					SequencePlayer->PlayReverse();
+				}
+				else
+				{
+					SequencePlayer->Play();
+				}
+			}
+			else
+			{
+				BeginInternalBlend(Direct->BlendInTime);
+				if (!PlaySequence(Direct->Sequence, EPlaybackPhase::Transition, false, true, Direct->bPlayReverse))
+				{
+					return;
+				}
+			}
+			PathEntryProfileTag = bNewPath ? NewProfileTag : FGameplayTag();
+			return;
+		}
+	}
+	// --- 부위 경로에서 경로 밖(무기·스겟 등)으로 나갈 때는 앵커까지 경로를 되감지 않는다.
+	// 앵커→목적지 전환을 재생하되, 전환 전체 길이에 걸쳐 현재 화면에서 섞어 바로 목적지로 이동한다.
+	if (bPreviousPath && !bNewPath)
+	{
+		const FTerSequenceCameraTransition* Leave = SequenceData->FindTransition(PreviousPath.AnchorProfile, NewProfileTag);
+		if (Leave && Leave->Sequence)
+		{
+			const FTerCameraModeView LeaveFromView = View;
+			if (PlaySequence(Leave->Sequence, EPlaybackPhase::Transition, false, true, Leave->bPlayReverse))
+			{
+				View = LeaveFromView;
+				BeginInternalBlend(FMath::Max(static_cast<float>(SequencePlayer->GetDuration().AsSeconds()), Leave->BlendInTime));
+			}
+			return;
+		}
+	}
+	if (ReturnToPathAnchor())
+	{
+		bProfileChangeAfterPath = true;
+		return;
+	}
+	const FGameplayTag FromTag = bPreviousPath ? PreviousPath.AnchorProfile : PreviousProfileTag;
+	const FGameplayTag ToTag = bNewPath ? NewPath.AnchorProfile : NewProfileTag;
+	if (const FTerSequenceCameraTransition* Transition = SequenceData->FindTransition(FromTag, ToTag))
 	{
 		BeginInternalBlend(Transition->BlendInTime);
-		PlaySequence(Transition->Sequence, EPlaybackPhase::Transition, false, true, Transition->bPlayReverse);
+		if (PlaySequence(Transition->Sequence, EPlaybackPhase::Transition, false, true, Transition->bPlayReverse) && bNewPath)
+		{
+			PathEntryProfileTag = ToTag;
+		}
 		return;
 	}
 
 	BeginInternalBlend(NewProfile->FallbackBlendTime);
 	if (NewProfile->EntrySequence)
 	{
-		PlaySequence(NewProfile->EntrySequence, EPlaybackPhase::Entry, false, true);
+		if (PlaySequence(NewProfile->EntrySequence, EPlaybackPhase::Entry, false, true) && bNewPath)
+		{
+			PathEntryProfileTag = NewProfileTag;
+		}
 	}
 	else
 	{
@@ -177,6 +299,32 @@ void UTerCameraMode_Sequence::BeginClose()
 void UTerCameraMode_Sequence::StartIdle()
 {
 	const FTerSequenceCameraProfile* Profile = SequenceData ? SequenceData->FindProfile(ActiveProfileTag) : nullptr;
+	FTerSequenceCameraPath Path;
+	if (Profile && Profile->bUseProfilePath)
+	{
+		if (SequenceData->ResolveProfilePath(ActiveProfileTag, Path))
+		{
+			FTerSequenceCameraPath EntryPath;
+			int32 EntryStopIndex = 0;
+			if (SequenceData->ResolveProfilePath(PathEntryProfileTag, EntryPath) && EntryPath.Sequence == Path.Sequence)
+			{
+				EntryStopIndex = EntryPath.TargetIndex;
+				// 진입 끝과 부위 마커의 촬영 자세 차이는 같은 부위 안에서 보간한다.
+				BeginInternalBlend(Profile->FallbackBlendTime);
+			}
+			if (PlayProfilePath(Path, EntryStopIndex))
+			{
+				return;
+			}
+		}
+		// 경로 해석 실패를 일반 Idle 무한 반복으로 대체하지 않는다.
+		ReadSequenceCameraView(0.0f);
+		StopPlayback();
+		PlaybackPhase = EPlaybackPhase::None;
+		bUseSequenceCameraView = false;
+		UE_LOG(LogTemp, Error, TEXT("%s cannot resolve camera path [%s]; holding the current view."), *GetName(), *ActiveProfileTag.ToString());
+		return;
+	}
 	if (Profile && Profile->IdleSequence)
 	{
 		PlaySequence(Profile->IdleSequence, EPlaybackPhase::Idle, true, true);
@@ -192,7 +340,16 @@ void UTerCameraMode_Sequence::StartIdle()
 
 void UTerCameraMode_Sequence::AdvanceFinishedSequence()
 {
-	if (!SequencePlayer || SequencePlayer->IsPlaying())
+	if (!SequencePlayer)
+	{
+		return;
+	}
+	if (PlaybackPhase == EPlaybackPhase::ProfilePath)
+	{
+		AdvanceProfilePath();
+		return;
+	}
+	if (SequencePlayer->IsPlaying())
 	{
 		return;
 	}
@@ -230,10 +387,13 @@ bool UTerCameraMode_Sequence::PlaySequence(
 	SequenceActor->bOverrideInstanceData = true;
 	SequenceActor->DefaultInstanceData = SequenceInstanceData;
 
-	SequenceCameraActor->SetActorLocationAndRotation(View.Location, View.Rotation);
+	// 촬영 결과에 반영한 이동량을 제외한 원래 시퀀스 공간에서 재생을 시작한다.
+	SequenceCameraActor->SetActorLocationAndRotation(View.Location - TargetLocationOffset, View.Rotation);
 	SequenceCameraActor->GetCineCameraComponent()->SetFieldOfView(View.FieldOfView);
 
 	const UMovieScene* MovieScene = Sequence->GetMovieScene();
+	bSequenceHasFramingRail = MovieScene && MovieScene->AllTaggedBindings().Contains(
+		TerCameraModeSequencePrivate::FramingRailBindingTag);
 	if (MovieScene && MovieScene->AllTaggedBindings().Contains(TerCameraModeSequencePrivate::CameraBindingTag))
 	{
 		TArray<AActor*> CameraBinding;
@@ -326,6 +486,14 @@ bool UTerCameraMode_Sequence::EnsurePlaybackObjects(ULevelSequence* InitialSeque
 
 void UTerCameraMode_Sequence::StopPlayback()
 {
+	FramingRail.Reset();
+	bSequenceHasFramingRail = false;
+	ProfilePathSequence.Reset();
+	ProfilePathAnchor = FGameplayTag();
+	PathEntryProfileTag = FGameplayTag();
+	bProfilePathSegmentPending = false;
+	bProfilePathWrapPending = false;
+	bProfileChangeAfterPath = false;
 	if (SequencePlayer)
 	{
 		SequencePlayer->Stop();
@@ -379,6 +547,7 @@ void UTerCameraMode_Sequence::CaptureTransformOrigin()
 		: (TargetActor ? TargetActor->GetActorRotation().Yaw : 0.0f);
 	const FVector OriginLocation = TargetActor ? TargetActor->GetActorLocation() : FVector::ZeroVector;
 	TransformOrigin = FTransform(FRotator(0.0f, OriginYaw, 0.0f), OriginLocation);
+	TargetLocationOffset = FVector::ZeroVector;
 }
 
 ACharacter* UTerCameraMode_Sequence::ResolveSequenceCharacter() const
@@ -391,8 +560,43 @@ ACharacter* UTerCameraMode_Sequence::ResolveSequenceCharacter() const
 	return Cast<ACharacter>(TargetActor);
 }
 
+// --- 시퀀스 중심 위치 추적 -----------------------------
+void UTerCameraMode_Sequence::UpdateTargetLocationOffset()
+{
+	if (!bFollowTargetLocation || !bSessionActive)
+	{
+		return;
+	}
+
+	const AActor* TargetActor = RequestContext.bTargetWasProvided
+		? RequestContext.TargetActor.Get()
+		: GetTargetActor();
+	if (!IsValid(TargetActor))
+	{
+		return;
+	}
+
+	const FVector NewOffset = TargetActor->GetActorLocation() - TransformOrigin.GetLocation();
+	if (NewOffset == TargetLocationOffset)
+	{
+		return;
+	}
+
+	const FVector OffsetDelta = NewOffset - TargetLocationOffset;
+	TargetLocationOffset = NewOffset;
+
+	// 보간의 출발점과 마지막 화면도 함께 이동시켜 전환·재생 종료 때 중심이 밀리지 않게 한다.
+	View.Location += OffsetDelta;
+	if (bInternalBlendActive)
+	{
+		InternalBlendFromView.Location += OffsetDelta;
+	}
+}
+
 void UTerCameraMode_Sequence::ReadSequenceCameraView(float DeltaTime)
 {
+	UpdateTargetLocationOffset();
+
 	if (!bUseSequenceCameraView || !SequenceCameraActor)
 	{
 		View.ControlRotation = CapturedControlRotation;
@@ -401,11 +605,23 @@ void UTerCameraMode_Sequence::ReadSequenceCameraView(float DeltaTime)
 
 	const UCineCameraComponent* CineCamera = SequenceCameraActor->GetCineCameraComponent();
 	FTerCameraModeView SequenceView;
-	SequenceView.Location = CineCamera->GetComponentLocation();
+	SequenceView.Location = CineCamera->GetComponentLocation() + TargetLocationOffset;
 	SequenceView.Rotation = CineCamera->GetComponentRotation();
 	SequenceView.ControlRotation = CapturedControlRotation;
 	SequenceView.FieldOfView = CineCamera->FieldOfView;
+	if (const ATerSequenceCameraRail* Rail = ResolveFramingRail())
+	{
+		const FTransform RailView = Rail->GetRailCameraTransform();
+		SequenceView.Location = RailView.GetLocation() + TargetLocationOffset;
+		SequenceView.Rotation = RailView.Rotator();
+		SequenceView.Rotation = Rail->CalculateFramedRotation(ResolveSequenceCharacter(),
+			SequenceView.Location, SequenceView.Rotation, SequenceView.FieldOfView, CineCamera->AspectRatio);
+	}
 
+	if (bResetInterpolation)
+	{
+		bInternalBlendActive = false;
+	}
 	if (bInternalBlendActive)
 	{
 		InternalBlendElapsed += DeltaTime;
@@ -424,10 +640,51 @@ void UTerCameraMode_Sequence::ReadSequenceCameraView(float DeltaTime)
 	View.ControlRotation = CapturedControlRotation;
 }
 
+// --- 태그로 주입한 레일을 한 번 찾고 재사용 -----------------------------
+ATerSequenceCameraRail* UTerCameraMode_Sequence::ResolveFramingRail()
+{
+	if (FramingRail.IsValid() || !bSequenceHasFramingRail || !SequenceActor || !SequencePlayer)
+	{
+		return FramingRail.Get();
+	}
+
+	for (const FMovieSceneObjectBindingID& Binding : SequenceActor->FindNamedBindings(
+		TerCameraModeSequencePrivate::FramingRailBindingTag))
+	{
+		for (UObject* BoundObject : SequencePlayer->GetBoundObjects(Binding))
+		{
+			if (ATerSequenceCameraRail* Rail = Cast<ATerSequenceCameraRail>(BoundObject))
+			{
+				FramingRail = Rail;
+				return Rail;
+			}
+		}
+	}
+	return nullptr;
+}
+
 void UTerCameraMode_Sequence::BeginInternalBlend(float Duration)
 {
 	InternalBlendFromView = View;
 	InternalBlendElapsed = 0.0f;
 	InternalBlendDuration = FMath::Max(Duration, 0.0f);
 	bInternalBlendActive = InternalBlendDuration > 0.0f;
+}
+
+void UTerCameraMode_Sequence::ApplySpatialTransition(const FTransform& Transform)
+{
+	Super::ApplySpatialTransition(Transform);
+	CapturedControlRotation.Yaw = FRotator::NormalizeAxis(
+		CapturedControlRotation.Yaw + Transform.Rotator().Yaw);
+	InternalBlendFromView.ApplySpatialTransition(Transform);
+	TransformOrigin = TransformOrigin * Transform;
+	if (SequenceInstanceData)
+	{
+		SequenceInstanceData->TransformOrigin = TransformOrigin;
+	}
+	if (SequenceCameraActor)
+	{
+		SequenceCameraActor->SetActorTransform(
+			SequenceCameraActor->GetActorTransform() * Transform, false, nullptr, ETeleportType::TeleportPhysics);
+	}
 }

@@ -11,7 +11,7 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UPrimitiveComponent;
 class UTerPlayerAttackComponent;
-class UTerAnimNotifyState_WeaponScar;
+class UTerAnimNotifyState_PlayerWeaponScar;
 class USkeletalMeshComponent;
 class USceneComponent;
 struct FAnimNotifyEventReference;
@@ -73,10 +73,10 @@ public:
 	void EndScar(int32 Handle);
 
 	// Notify state bookkeeping stays on the weapon instance, never on the shared notify asset.
-	void BeginNotifyScar(UTerAnimNotifyState_WeaponScar* Source, USkeletalMeshComponent* Mesh,
+	void BeginNotifyScar(UTerAnimNotifyState_PlayerWeaponScar* Source, USkeletalMeshComponent* Mesh,
 		USceneComponent* WeaponMesh, const FAnimNotifyEventReference& EventReference);
-	void UpdateNotifyScar(const UTerAnimNotifyState_WeaponScar* Source, const FAnimNotifyEventReference& EventReference);
-	void EndNotifyScar(const UTerAnimNotifyState_WeaponScar* Source, const FAnimNotifyEventReference& EventReference);
+	void UpdateNotifyScar(const UTerAnimNotifyState_PlayerWeaponScar* Source, const FAnimNotifyEventReference& EventReference);
+	void EndNotifyScar(const UTerAnimNotifyState_PlayerWeaponScar* Source, const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Scar")
 	bool bEnabled = true;
@@ -155,7 +155,7 @@ private:
 	void HandleAttackStarted(const FVector& Base, const FVector& Tip);
 	void HandleBladeSampled(const FVector& Base, const FVector& Tip);
 	void HandleAttackEnded();
-	bool MatchesScarNotify(const UTerAnimNotifyState_WeaponScar* Source, const FAnimNotifyEventReference& EventReference) const;
+	bool MatchesScarNotify(const UTerAnimNotifyState_PlayerWeaponScar* Source, const FAnimNotifyEventReference& EventReference) const;
 	void SampleNotifyScar();
 	void ClearNotifyScar();
 	void UpdateScarSample(int32 Handle, const FVector& RayStart, const FVector& RayEnd, bool bDensePoseSample);
@@ -194,7 +194,7 @@ private:
 	TObjectPtr<UMaterialInterface> ActiveScarMaterial;
 
 	TWeakObjectPtr<UTerPlayerAttackComponent> AttackTrace;
-	TWeakObjectPtr<UTerAnimNotifyState_WeaponScar> ScarNotifySource;
+	TWeakObjectPtr<UTerAnimNotifyState_PlayerWeaponScar> ScarNotifySource;
 	TWeakObjectPtr<USkeletalMeshComponent> ScarNotifyMesh;
 	TWeakObjectPtr<USceneComponent> ScarNotifyWeaponMesh;
 	int32 ScarNotifyInstanceId = INDEX_NONE;

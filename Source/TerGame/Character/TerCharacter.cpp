@@ -182,6 +182,13 @@ void ATerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 
 	}
 }
 
+FVector2D ATerCharacter::GetRawMoveInput() const
+{
+	const UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(InputComponent);
+	return EnhancedInputComponent && MoveInputAction
+		? EnhancedInputComponent->GetBoundActionValue(MoveInputAction).Get<FVector2D>() : FVector2D::ZeroVector;
+}
+
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
 	if (!Value.Get<FVector2D>().IsNearlyZero() && UTerGameplayAbility_Rest::ConsumeExitInput(this))
@@ -196,6 +203,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 	}
 	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
 	{
+		Combat->HandlePerfectGuardMovementInput();
 		// Moving after a guard reaction's CanMove cuts the rest of that montage.
 		Combat->StopCanMoveReactionMontage();
 		Combat->StopHitRecoveryMontage();
@@ -220,6 +228,7 @@ void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 	}
 	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
 	{
+		Combat->HandlePerfectGuardMovementInput();
 		Combat->StopCanMoveReactionMontage();
 		Combat->StopHitRecoveryMontage();
 	}

@@ -8,21 +8,6 @@ class ATerCharacter;
 class ATerPlayerState;
 class UTerGameplayAbility_Rest;
 
-/** One allowed side of a chair. Both transforms are floor points relative to the rest actor. */
-USTRUCT(BlueprintType)
-struct TERGAME_API FTerRestSeatDefinition
-{
-	GENERATED_BODY()
-
-	/** Standing floor point, outside the furniture collision. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rest", meta=(MakeEditWidget, DisplayName="Approach Ground Transform"))
-	FTransform ApproachTransform = FTransform::Identity;
-
-	/** Floor point below the seated capsule and its facing. Capsule half-height is added at runtime. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rest", meta=(MakeEditWidget, DisplayName="Seat Ground Transform"))
-	FTransform SeatTransform = FTransform::Identity;
-};
-
 /** Resolved world-space capsule transforms, fixed for the duration of a rest session. */
 struct TERGAME_API FTerRestPlacement
 {

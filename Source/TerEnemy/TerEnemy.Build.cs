@@ -18,6 +18,7 @@ public class TerEnemy : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"TerGame",
+			"GameFeatures",
 			"AIModule",
 			"GameplayTags",
 			"GameplayAbilities",
@@ -28,6 +29,7 @@ public class TerEnemy : ModuleRules
 			"ModularGameplayActors",
 			"ControlRig",
 			"RigVM",
+			"DeveloperSettings",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

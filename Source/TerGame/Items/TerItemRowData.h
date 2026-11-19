@@ -56,6 +56,9 @@ struct TERGAME_API FTerEquipmentRow : public FTableRowBase
 {
 	GENERATED_BODY()
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Item.Equipment.Slot"))
+	FGameplayTag SlotType;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(ClampMin="0", UIMin="0"))
 	float PowerCost = 0.0f;
 };

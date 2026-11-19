@@ -5,7 +5,6 @@
 #include "TerUIPalette.generated.h"
 
 class UButton;
-class UCheckBox;
 
 /**
  * Palette shared by materials and code. The values are the MPC_UI_Global defaults
@@ -36,9 +35,6 @@ namespace TerUIPalette
 
 	/** Removes a button's own brushes; a skin inside it draws the visuals. */
 	TERUI_API void ClearButtonStyle(UButton* Button);
-
-	/** Draws a check box with the toggle materials (Project Settings > Ter UI Style > Toggle); T inverts it for highlighted rows. */
-	TERUI_API void StyleCheckBox(UCheckBox* CheckBox, float T = 0.f);
 }
 
 UINTERFACE(MinimalAPI, BlueprintType)

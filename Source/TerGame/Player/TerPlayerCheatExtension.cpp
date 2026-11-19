@@ -12,10 +12,99 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/TerPlayerController.h"
+#include "Player/TerPlayerState.h"
+#include "Currency/TerCurrencyComponent.h"
+#include "Skill/TerSkillComponent.h"
+#include "Skill/TerSkillTags.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPlayerCheatExtension)
+
+void UTerPlayerCheatExtension::TerSkillLearn(const int32 SkillIndex)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* Controller = GetPlayerController();
+	if (!Controller) return;
+	if (SkillIndex < 1 || SkillIndex > 3)
+	{
+		Controller->ClientMessage(TEXT("TerSkillLearn <1|2|3>: 1 dash +1, 2 max shield +40, 3 unlock Burst 1."));
+		return;
+	}
+	const auto* PlayerState = Controller->GetPlayerState<ATerPlayerState>();
+	auto* Skills = PlayerState ? PlayerState->GetSkillComponent() : nullptr;
+	if (!Skills)
+	{
+		Controller->ClientMessage(TEXT("TerSkillLearn: skill component unavailable."));
+		return;
+	}
+	const FGameplayTag SkillTags[] = {TerSkillTags::Dash_ChargeUp1, TerSkillTags::Shield_CapacityUp1, TerSkillTags::Burst_Unlock1};
+	bool bSaveRequested = false;
+	FString Error;
+	const bool bLearned = Skills->LearnSkill(SkillTags[SkillIndex - 1], bSaveRequested, Error);
+	Controller->ClientMessage(FString::Printf(TEXT("TerSkillLearn: skill %d %s. Auto save request: %s. %s"),
+		SkillIndex, bLearned ? TEXT("learned") : TEXT("not learned"), bSaveRequested ? TEXT("accepted") : TEXT("not accepted"), *Error));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerSkillLearnAll()
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* Controller = GetPlayerController();
+	if (!Controller) return;
+	const auto* PlayerState = Controller->GetPlayerState<ATerPlayerState>();
+	auto* Skills = PlayerState ? PlayerState->GetSkillComponent() : nullptr;
+	if (!Skills)
+	{
+		Controller->ClientMessage(TEXT("TerSkillLearnAll: skill component unavailable."));
+		return;
+	}
+	int32 LearnedCount = 0;
+	bool bSaveRequested = false;
+	FString Error;
+	const bool bAllLearned = Skills->LearnAllSkills(LearnedCount, bSaveRequested, Error);
+	Controller->ClientMessage(FString::Printf(
+		TEXT("TerSkillLearnAll: %s; %d newly learned, %d total. N.U.X unchanged. Auto save request: %s. %s"),
+		bAllLearned ? TEXT("all skills learned") : TEXT("incomplete"), LearnedCount, Skills->GetLearnedSkills().Num(),
+		bSaveRequested ? TEXT("accepted") : TEXT("not requested or not accepted"), *Error));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerAddNux(const int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* Controller = GetPlayerController();
+	UTerCurrencyComponent* Currency = Controller ? UTerCurrencyComponent::GetCurrency(Controller) : nullptr;
+	if (!Currency)
+	{
+		if (Controller) Controller->ClientMessage(TEXT("TerAddNux: currency component unavailable."));
+		return;
+	}
+	const bool bChanged = Amount >= 0 ? (Currency->AddNux(Amount), true) : Currency->TrySpendNux(-Amount);
+	Controller->ClientMessage(FString::Printf(TEXT("TerAddNux: %s. N.U.X = %d"),
+		bChanged ? TEXT("applied") : TEXT("not enough to spend"), Currency->GetNux()));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerSkillReset()
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* Controller = GetPlayerController();
+	if (!Controller) return;
+	const auto* PlayerState = Controller->GetPlayerState<ATerPlayerState>();
+	auto* Skills = PlayerState ? PlayerState->GetSkillComponent() : nullptr;
+	if (!Skills)
+	{
+		Controller->ClientMessage(TEXT("TerSkillReset: skill component unavailable."));
+		return;
+	}
+	bool bSaveRequested = false;
+	FString Error;
+	const bool bReset = Skills->ResetSkills(bSaveRequested, Error);
+	Controller->ClientMessage(FString::Printf(TEXT("TerSkillReset: %s. Auto save request: %s. %s"),
+		bReset ? TEXT("skills reset") : TEXT("failed"), bSaveRequested ? TEXT("accepted") : TEXT("not accepted"), *Error));
+#endif
+}
 
 void UTerPlayerCheatExtension::AttackSpeed(const float Multiplier)
 {

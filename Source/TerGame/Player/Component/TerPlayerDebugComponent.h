@@ -9,6 +9,7 @@
 #include "TerPlayerDebugComponent.generated.h"
 
 struct FTerPlayerActionStateMessage;
+class UTerAfterimagePreset;
 
 UENUM(BlueprintType)
 enum class ETerPlayerDebugMode : uint8
@@ -40,6 +41,9 @@ public:
 	/** Controls attack trace shapes and hit markers independently of the state text DebugMode. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Attack Trace")
 	bool bShowAttackTrace = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Guard", meta=(ToolTip="RifleShot을 가드하면 타이밍과 관계없이 퍼펙트 가드로 처리합니다. 끄면 일반 퍼펙트 가드 타이밍 판정을 사용합니다."))
+	bool bAlwaysPerfectGuardRangedAttacks = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode != ETerPlayerDebugMode::Off", EditConditionHides))
 	FVector TextOffset = FVector(0.0, 0.0, 120.0);
@@ -76,6 +80,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Root Motion", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::RootMotion", EditConditionHides, ClampMin="0.001", Units="s", ToolTip="피격 넉백 처리 후 대쉬 입력까지의 게임 시간입니다. 기본 0.03초는 0.1초 넉백과 겹치며, 0.1초보다 크게 설정하면 겹치지 않는 비교 시험을 할 수 있습니다."))
 	float RootMotionDebugDashDelay = 0.03f;
 
+	/** PIE/게임에서 잔상을 실제 시간 기준으로 계속 생성합니다. 노티파이·저스트 회피 잔상이 나오는 동안은 그쪽이 우선합니다. Shipping 제외. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Afterimage", meta=(DisplayName="Always On"))
+	bool bAfterimageAlwaysOn = false;
+
+	/** 디버그 잔상에 쓸 프리셋입니다. 비우면 잔상 컴포넌트의 Default Preset(그것도 비면 Mesh, 0.05초, 0.3초)을 씁니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Afterimage", meta=(DisplayName="Preset", EditCondition="bAfterimageAlwaysOn"))
+	TObjectPtr<UTerAfterimagePreset> AfterimagePreset;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -83,6 +95,8 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	/** Starts, updates or stops the always-on afterimage window from the current debug settings. */
+	void UpdateAfterimageDebug();
 	void StartRootMotionDebug();
 	void DashRootMotionDebug();
 	void FinishRootMotionDebug();

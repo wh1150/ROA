@@ -10,12 +10,14 @@ void UTerUIStyleSettings::GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths) con
 		}
 	};
 
+	AddPath(OptionPopupEntryClass.ToSoftObjectPath());
+	AddPath(DefaultGaugeMaterial.ToSoftObjectPath());
+	AddPath(DefaultTargetLeaderMaterial.ToSoftObjectPath());
+	AddPath(DefaultLoadingIndicatorMaterial.ToSoftObjectPath());
 	AddPath(Palette.ToSoftObjectPath());
 	AddPath(ButtonSkinClass.ToSoftObjectPath());
 	AddPath(RowSkinClass.ToSoftObjectPath());
 	AddPath(PanelFrameClass.ToSoftObjectPath());
-	AddPath(ToggleFrameMaterial.ToSoftObjectPath());
-	AddPath(ToggleCheckMaterial.ToSoftObjectPath());
 	AddPath(UISoundClass.ToSoftObjectPath());
 	AddPath(CategoryTabStyle.ToSoftObjectPath());
 	AddPath(OptionRowStyle.ToSoftObjectPath());

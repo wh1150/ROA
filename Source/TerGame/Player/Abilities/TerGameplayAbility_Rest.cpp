@@ -20,6 +20,8 @@
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Interaction/TerInteractable.h"
+#include "Interaction/TerInteractableActor.h"
+#include "Interaction/TerInteractionPlacement.h"
 #include "MotionWarpingComponent.h"
 #include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
 #include "Player/Component/TerLockOnComponent.h"
@@ -34,6 +36,8 @@
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
+#include "World/Streaming/TerWorldStreamingSubsystem.h"
+#include "LoadingScreenManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameplayAbility_Rest)
 
@@ -177,7 +181,7 @@ bool UTerGameplayAbility_Rest::TryExitSeat(bool bForcedCancellation)
 	{
 		return true;
 	}
-	if (bForcedCancellation && UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Character->GetActorTransform()))
+	if (bForcedCancellation && TerInteractionPlacement::IsStandingPlacementClear(Character, Character->GetActorTransform()))
 	{
 		return true;
 	}
@@ -190,9 +194,11 @@ bool UTerGameplayAbility_Rest::TryExitSeat(bool bForcedCancellation)
 	// Normal stand follows the authored exit; cancellation needs a position that permits immediate collision restoration.
 	const int32 CandidateCount = bForcedCancellation ? UE_ARRAY_COUNT(Candidates) : 1;
 	AActor* IgnoredFurniture = bForcedCancellation ? nullptr : RestPoint.Get();
+	TArray<AActor*> IgnoredActors;
+	UTerInteractionAction_Rest::GetRestCollisionActors(IgnoredFurniture, IgnoredActors);
 	for (int32 Index = 0; Index < CandidateCount; ++Index)
 	{
-		if (UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Candidates[Index], nullptr, IgnoredFurniture)
+		if (TerInteractionPlacement::IsStandingPlacementClear(Character, Candidates[Index], nullptr, IgnoredActors)
 			&& UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
 				Character->GetActorTransform(), Candidates[Index]))
 		{
@@ -347,6 +353,18 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 
+	float ApproachAcceptanceRadius = 0.0f;
+	if (!bSeatedStart)
+	{
+		const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(RestPoint.Get());
+		if (!Actor)
+		{
+			Abort();
+			return;
+		}
+		ApproachAcceptanceRadius = Actor->GetPointAcceptanceRadius();
+	}
+
 	// Capture the actual pre-rest position before ignoring furniture or beginning approach movement.
 	LastSafeTransform = Character->GetActorTransform();
 	ExitTransform = LastSafeTransform;
@@ -402,8 +420,15 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	Option.Action = RestAction;
 	FTransform FloorGoal = RestPlacement.Approach;
 	FloorGoal.AddToTranslation(FVector(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
-	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::CreateWithGoal(this, Option,
-		FloorGoal, RestAction->GetApproachAcceptanceRadius(), 10.0f);
+	FTerInteractionApproachPlan Plan;
+	Plan.Mode = ETerInteractionApproachMode::Points;
+	Plan.ApproachFloor = FloorGoal;
+	Plan.AcceptanceRadius = ApproachAcceptanceRadius;
+	// Keep the complete resolved pair in the shared plan; Rest still owns its arrival warp targets.
+	Plan.bHasArrival = true;
+	Plan.ArrivalFloor = RestPlacement.Seat;
+	Plan.ArrivalFloor.AddToTranslation(FVector(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::CreateWithPlan(this, Option, Plan);
 	Task->Finished.AddDynamic(this, &ThisClass::HandleApproachFinished);
 	Task->ReadyForActivation();
 }
@@ -423,15 +448,17 @@ void UTerGameplayAbility_Rest::HandleApproachFinished(bool bSucceeded)
 		Abort();
 		return;
 	}
-	if (bSeatedStart && (!UTerInteractionAction_Rest::IsStandingPlacementClear(Character, RestPlacement.Approach,
-		nullptr, RestPoint.Get())
+	TArray<AActor*> IgnoredFurniture;
+	UTerInteractionAction_Rest::GetRestCollisionActors(RestPoint.Get(), IgnoredFurniture);
+	if (bSeatedStart && (!TerInteractionPlacement::IsStandingPlacementClear(Character, RestPlacement.Approach,
+		nullptr, IgnoredFurniture)
 		|| !UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
 			RestPlacement.Approach, RestPlacement.Seat)))
 	{
 		Abort();
 		return;
 	}
-	if (UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Character->GetActorTransform()))
+	if (TerInteractionPlacement::IsStandingPlacementClear(Character, Character->GetActorTransform()))
 	{
 		LastSafeTransform = Character->GetActorTransform();
 	}
@@ -620,7 +647,10 @@ void UTerGameplayAbility_Rest::NotifyFogCovered()
 
 void UTerGameplayAbility_Rest::TryProcessCoveredRest()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Covering || !bFogCovered) return;
+	if (!IsActive() || bEnding || Phase != EPhase::Covering || !bFogCovered)
+	{
+		return;
+	}
 	if (!IsSessionCurrent())
 	{
 		Abort();
@@ -635,6 +665,15 @@ void UTerGameplayAbility_Rest::TryProcessCoveredRest()
 			return;
 		}
 	}
+	if (bWaitingForWorldRestore)
+	{
+		return;
+	}
+	ContinueCoveredRest();
+}
+
+void UTerGameplayAbility_Rest::ContinueCoveredRest()
+{
 	if (!IsSessionCurrent())
 	{
 		Abort();
@@ -676,10 +715,60 @@ bool UTerGameplayAbility_Rest::ProcessRest()
 		return false;
 	}
 	UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
-	if (!Reset || !Reset->RequestWorldReset(ETerWorldResetReason::Rest))
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	if (!Reset || !Streaming)
+	{
+		return false;
+	}
+	bWaitingForWorldRestore = true;
+	WorldRestoreHandle = Streaming->OnRestorationFinished.AddUObject(this, &ThisClass::HandleWorldRestored);
+	if (!Reset->RequestWorldReset(ETerWorldResetReason::Rest))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Rest '%s': world reset request failed."), *GetNameSafe(RestPoint.Get()));
+		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);
+		bWaitingForWorldRestore = false;
+		return false;
 	}
+	ExpectedWorldRestore = Streaming->GetRestorationId();
+	return IsSessionCurrent();
+}
+
+void UTerGameplayAbility_Rest::HandleWorldRestored(FGuid RestorationId, bool bSuccess, FText Error)
+{
+	if (RestorationId != ExpectedWorldRestore || !IsActive() || bEnding
+		|| !bWaitingForWorldRestore || Phase != EPhase::Processing)
+	{
+		return;
+	}
+	GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->OnRestorationFinished.Remove(WorldRestoreHandle);
+	WorldRestoreHandle.Reset();
+	bWaitingForWorldRestore = false;
+	if (!bSuccess)
+	{
+		if (ULoadingScreenManager* Loading = GetWorld()->GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+		{
+			Loading->SetLoadingFailure(Error.ToString());
+		}
+		if (RestCharacter.IsValid())
+		{
+			if (ATerPlayerController* Controller = Cast<ATerPlayerController>(RestCharacter->GetController()))
+			{
+				Controller->SetTransitionInputBlocked(true);
+			}
+		}
+		Abort();
+		return;
+	}
+	if (!RecordRestAndSave())
+	{
+		Abort();
+		return;
+	}
+	ContinueCoveredRest();
+}
+
+bool UTerGameplayAbility_Rest::RecordRestAndSave()
+{
 	if (!IsSessionCurrent())
 	{
 		return false;
@@ -748,7 +837,9 @@ void UTerGameplayAbility_Rest::BeginRise()
 		return;
 	}
 	ATerCharacter* Character = RestCharacter.Get();
-	if (!UTerInteractionAction_Rest::IsStandingPlacementClear(Character, RestPlacement.Approach, nullptr, RestPoint.Get())
+	TArray<AActor*> IgnoredFurniture;
+	UTerInteractionAction_Rest::GetRestCollisionActors(RestPoint.Get(), IgnoredFurniture);
+	if (!TerInteractionPlacement::IsStandingPlacementClear(Character, RestPlacement.Approach, nullptr, IgnoredFurniture)
 		|| !UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
 			Character->GetActorTransform(), RestPlacement.Approach))
 	{
@@ -891,6 +982,12 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 		return;
 	}
 	bEnding = true;
+	if (UTerWorldStreamingSubsystem* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr)
+	{
+		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);
+	}
+	WorldRestoreHandle.Reset();
+	bWaitingForWorldRestore = false;
 	if (UWorld* World = RestWorld.Get())
 	{
 		World->GetTimerManager().ClearTimer(FogTimer);

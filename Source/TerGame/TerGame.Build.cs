@@ -48,6 +48,8 @@ public class TerGame : ModuleRules
 				"MovieScene",
 				"CinematicCamera",
 				"Text3D",
+				"AnimGraphRuntime",
+				"AnimationCore",
 				"PCG",
 			}
 		);
@@ -57,6 +59,8 @@ public class TerGame : ModuleRules
 			{
 				"Json",
 				"JsonUtilities",
+				"AnimGraphRuntime",  // FAnimNode_RigidBody (tail sheath load)
+				"AnimationCore",  // FABRIK (wing IK)
 				"InputCore",
 				"Slate",
 				"SlateCore",
@@ -82,7 +86,7 @@ public class TerGame : ModuleRules
 		// Uncomment if you are using Slate UI
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage"});
 		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		

@@ -34,12 +34,18 @@
 - [공격 VFX DA·스크래치 설정](Features/Combat/Attack/HitVFXProfiles.ko.md)
 - [Ribbon 무기 트레일 제작·점검 가이드](Features/VFX/WeaponTrail/RibbonVFXGuide.ko.md)
 - [검흔 시스템](Features/VFX/WeaponScar/WeaponScar.md)
+- [플레이어 잔상 시스템 사용 안내](Features/VFX/Afterimage/Afterimage.ko.md)
 - [몬스터 검흔 머티리얼 테스트](Features/VFX/WeaponScar/MonsterScarDecal.md)
 - [화면 연출 파이프라인 (ScreenEffect)](Features/Camera/ScreenEffect/ScreenEffectPipeline.ko.md)
 - [화면 디스토션 Notify](Features/Camera/CameraDistortionNotify.ko.md) (R7 이후 사용 중지, 화면 연출 파이프라인의 `Player.Attack.Emphasis` 엔트리로 대체)
 
+## 스킬
+
+- [스킬 시스템과 스킬 UI](Features/Skill/SkillSystem.ko.md)
+
 ## 기존 문서
 
+- [공통 시간·슬로모션·히트스톱 (Time Control Subsystem)](Core/TimeControl/TimeControlSubsystem.ko.md)
 - [Game Feature 개발 기준](GameFeatures.md)
 - [Experience 로딩·PSO·텍스처](Core/PSO/ExperienceLoading_PSO_Texture.md)
 - [대화 시스템](Features/Dialogue/README.md)

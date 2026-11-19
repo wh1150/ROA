@@ -1,4 +1,6 @@
-# Dialogue 이벤트 호스트 저작 (R1·R2·R3)
+# Dialogue 이벤트 호스트 저작
+
+R5 공간 전환·로딩 게이트·연출 BP 계약·유지 배치 제약은 [공간 전환 저작 안내](R5_SpatialTransition.ko.md)를 따른다. `TransitionArea`/`MovePlayer`를 사용하는 BP에는 Event Transition Receiver를 추가한다. 단독 `ATerEventHostActor`는 기본 포함한다.
 
 이벤트의 Script·역할 연결·세션·완료 기록은 **Event Host 컴포넌트**(`UTerEventHostComponent`)가 소유한다(R9, D70). 어떤 액터든 이 컴포넌트를 붙이면 호스트가 된다. 같은 액터의 `UTerEventReceiverComponent`가 `SetActive`, `Spawn`, `WaitDefeated`, `StartBossCombat`을 처리하고 `UTerEventCinematicReceiverComponent`가 `PlayCinematic`을 처리한다. Dialogue 세션의 TargetActor는 호스트 컴포넌트를 가진 액터이고, 세션 Owner는 호스트 컴포넌트다. `ATerEventHostActor`는 이 묶음을 기본으로 가진 단독 배치용 액터다. 튜토리얼 Action은 후속 R이다.
 
@@ -122,6 +124,10 @@ TerPlayerController의 시네마틱 재생 입력 활성화 시, 같은 플레�
 1. 성공 빌드 후 에디터를 재시작하고 Script를 새 schema로 컴파일·저장한다. 기존 compiled Script 재컴파일은 과거 snapshot fingerprint를 바꿀 수 있다.
 2. HUD 레이어의 입력을 차단하지 않는 테스트 자막 위젯을 만든다. 이벤트 시작 전에 `Ter.Dialogue.Message.Subtitle.Show` / `.Clear`를 `FTerDialogueSubtitleMessage`로 구독한다. World/Player를 필터링하고 최신 Show를 표시하며, Clear는 표시 중인 SessionId·PresentationId가 모두 같을 때만 적용한다. 파괴 시 구독을 해제한다. 위젯 구현은 C++ 작업에 포함하지 않는다.
 3. 위 두 그래프 예제와 대사 → PlayCinematic(Wait) 예제를 저작한다. 음성 교체, 사망·실패·리셋, 마지막 Line → End, 병렬 Action 실행 중 자막 만료를 PIE에서 확인한다. 여러 세션 음성은 별도 중재하지 않는다.
+
+## 팝업·목표 추적·장착 (R6)
+
+`ShowPopup`은 범용 UI Receiver, `TrackObjective`는 Objective Receiver, `EquipItem`은 기존 Event Receiver가 처리한다. 메시지/동기 ACK·닫힘 계약, 진행도 ViewModel, 다섯 신호 설정, 일시정지 공존과 PlayerState 자동 장착 옵션은 [R6 저작 안내](R6_PopupObjectiveEquipment.ko.md)를 따른다. 위젯 제작과 Dialogue 그래프 컴파일·저장은 사용자/UI 담당 작업이다.
 
 ## 검증과 확장 경계 (공통)
 
