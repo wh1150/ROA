@@ -4,6 +4,8 @@
 #include "Interaction/TerInteractionTypes.h"
 #include "TerGameplayAbility_Interact.generated.h"
 
+class UMotionWarpingComponent;
+
 UCLASS()
 class TERGAME_API UTerGameplayAbility_Interact : public UTerGameplayAbility
 {
@@ -15,9 +17,13 @@ public:
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
 	bool ExecuteSnapshot();
+	void ConfigureMotionWarping();
+	void ReleaseMotionWarping();
 	
 	UFUNCTION()
 	void HandleApproachFinished(bool bSucceeded);
@@ -36,5 +42,8 @@ private:
 
 	UPROPERTY(Transient)
 	FTerInteractionOption ActiveOption;
+	FTerInteractionApproachPlan ApproachPlan;
+	TWeakObjectPtr<UMotionWarpingComponent> InteractionMotionWarping;
+	bool bCreatedMotionWarping = false;
 	bool bApplied = false;
 };

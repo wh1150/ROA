@@ -84,8 +84,8 @@ FTerAfterimageSettings UTerCharacterMovementProfile::GetDashAfterimageSettings()
 	}
 	FTerAfterimageSettings Settings;
 	Settings.Type = DashAfterimageType;
-	Settings.SpawnInterval = DashAfterimageSpawnInterval;
-	Settings.Lifetime = DashAfterimageLifetime;
+	Settings.SpawnTiming = DashAfterimageSpawnTiming;
+	Settings.LifetimeTiming = DashAfterimageLifetimeTiming;
 	Settings.DissolveNiagara = DashAfterimageDissolveNiagara;
 	Settings.DissolveStartTime = DashAfterimageDissolveStartTime;
 	return Settings;

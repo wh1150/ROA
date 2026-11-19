@@ -64,8 +64,8 @@ public:
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
-	virtual bool RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const override;
-	virtual bool TryGetInteractionApproachTransform_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option, FTransform& OutTransform) const override;
+	virtual bool TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
+		const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const override;
 
 	/** 잠든 상태에서만 동작한다. 깜빡임 → 부유 위치로 상승 → Active. */
 	UFUNCTION(BlueprintCallable, Category="DroneCarrier|Power")

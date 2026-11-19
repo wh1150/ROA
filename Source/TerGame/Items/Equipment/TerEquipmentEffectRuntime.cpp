@@ -6,7 +6,9 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Engine/World.h"
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "GameplayEffect.h"
+#include "GameFramework/Actor.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/Equipment/TerEquipmentValidation.h"
 #include "Items/TerItemInstance.h"
@@ -181,7 +183,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 			const FTerEquipmentEffectDefinition& Candidate = EffectSource->Effects[Index];
 			if (!TerEquipmentEffects::IsEventEffect(Candidate.Timing) || !EventTag.MatchesTag(Candidate.EventTag) ||
 				(!Candidate.EventTagConditions.IsEmpty() && !Candidate.EventTagConditions.Matches(Event.InstigatorTags)) ||
-				World->GetTimeSeconds() < EventRuntime[Index].NextAllowedTime)
+				GetCooldownTime(Candidate) < EventRuntime[Index].NextAllowedTime)
 			{
 				continue;
 			}
@@ -220,8 +222,12 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 					UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
 					continue;
 				}
-				EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Entry.CooldownSeconds;
-				Target->ModifyActiveEffectStartTime(RefreshHandle, StartTimeDiff);
+				EventRuntime[Index].NextAllowedTime = GetCooldownTime(Entry) + Entry.Cooldown.Seconds;
+				// Player/Real durations restart their TimeControl timer; World durations restart in GAS.
+				if (Entry.Duration.Basis == ETerTimeBasis::World)
+					Target->ModifyActiveEffectStartTime(RefreshHandle, StartTimeDiff);
+				else if (auto* Time = GetTimeControl())
+					Time->RestartEffectTimer(RefreshHandle, Entry.Duration.Seconds);
 				if (!bEventSubscriptionsActive || Generation != EventGeneration)
 				{
 					return;
@@ -235,7 +241,16 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 			UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
 			continue;
 		}
-		if (const FHitResult* Hit = Event.ContextHandle.GetHitResult())
+		// GE-authored conditions (e.g. shield already full) skip silently and keep the cooldown unused.
+		if (!Spec.Data->Def->CanApply(Target->GetActiveGameplayEffects(), *Spec.Data.Get()))
+		{
+			continue;
+		}
+		// The event hit belongs to the event target. Self effects skip it so their GameplayCues
+		// place by their own socket instead of the incoming hit's impact point.
+		const FHitResult* Hit = Entry.Target == ETerEquipmentEffectTarget::EventTarget
+			? Event.ContextHandle.GetHitResult() : nullptr;
+		if (Hit)
 		{
 			Spec.Data->GetContext().AddHitResult(*Hit, true);
 		}
@@ -268,7 +283,10 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 			}
 		}
 		const double PreviousCooldown = EventRuntime[Index].NextAllowedTime;
-		EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Entry.CooldownSeconds;
+		const bool bCooldownAfterDuration = Entry.Timing == ETerEquipmentEffectTiming::EventDuration && Entry.bCooldownAfterDuration;
+		// Blocked until the removal callback starts the cooldown.
+		EventRuntime[Index].NextAllowedTime = bCooldownAfterDuration ? TNumericLimits<double>::Max()
+			: GetCooldownTime(Entry) + Entry.Cooldown.Seconds;
 		const FActiveGameplayEffectHandle Handle = SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), Target);
 		const bool bSuccess = Handle.WasSuccessfullyApplied();
 		int32 Contribution = -1;
@@ -300,8 +318,51 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 				});
 			if (Existing && Contribution > 0) Existing->Stacks += Contribution;
 			else EventApplications.Add({Target, Handle, Contribution, Index});
+			// The spec stayed infinite; without a clock the effect would never expire.
+			if (Entry.Timing == ETerEquipmentEffectTiming::EventDuration && Entry.Duration.Basis != ETerTimeBasis::World)
+			{
+				UTerTimeControlSubsystem* Time = GetTimeControl();
+				if (!Time || !Time->StartEffectTimer(*Target, Handle, Entry.Duration.Basis, Entry.Duration.Seconds))
+				{
+					UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".Duration"), TEXT("시간 기준 타이머를 시작하지 못해 효과를 제거함")));
+					Target->RemoveActiveGameplayEffect(Handle);
+					if (!bEventSubscriptionsActive || Generation != EventGeneration) return;
+				}
+			}
+		}
+		if (bSuccess && bCooldownAfterDuration)
+		{
+			// Covers GAS expiry, Ter-clock expiry and external removal alike.
+			if (auto* Removed = Handle.IsValid() ? Target->OnGameplayEffectRemoved_InfoDelegate(Handle) : nullptr)
+				Removed->AddUObject(this, &ThisClass::HandleDurationEffectRemoved, Index, Generation);
+			else EventRuntime[Index].NextAllowedTime = GetCooldownTime(Entry) + Entry.Cooldown.Seconds;
 		}
 	}
+}
+
+void UTerEquipmentEffectRuntime::HandleDurationEffectRemoved(const FGameplayEffectRemovalInfo&, int32 EntryIndex,
+	uint32 Generation)
+{
+	// Unequip bumps the generation first, so stale removals never touch a newer runtime.
+	if (Generation != EventGeneration || !EventRuntime.IsValidIndex(EntryIndex)
+		|| !Source.Effects.IsValidIndex(EntryIndex)) return;
+	const FTerEquipmentEffectDefinition& Entry = Source.Effects[EntryIndex];
+	EventRuntime[EntryIndex].NextAllowedTime = GetCooldownTime(Entry) + Entry.Cooldown.Seconds;
+}
+
+UTerTimeControlSubsystem* UTerEquipmentEffectRuntime::GetTimeControl() const
+{
+	const UAbilitySystemComponent* ASC = AppliedAbilitySystem.Get();
+	const UWorld* World = ASC ? ASC->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UTerTimeControlSubsystem>() : nullptr;
+}
+
+double UTerEquipmentEffectRuntime::GetCooldownTime(const FTerEquipmentEffectDefinition& Entry) const
+{
+	if (auto* Time = GetTimeControl()) return Time->GetTimeSeconds(Entry.Cooldown.Basis);
+	const UAbilitySystemComponent* ASC = AppliedAbilitySystem.Get();
+	const UWorld* World = ASC ? ASC->GetWorld() : nullptr;
+	return World ? World->GetTimeSeconds() : 0.0;
 }
 
 void UTerEquipmentEffectRuntime::RemoveEquipmentEffects()

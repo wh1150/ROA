@@ -5,6 +5,9 @@
 #include "GameFramework/PlayerController.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
+#include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerTags.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerConfirmDialogWidget)
 
 #define LOCTEXT_NAMESPACE "Ter.ConfirmDialog"
@@ -57,7 +60,7 @@ UWidget* UTerConfirmDialogWidget::NativeGetDesiredFocusTarget() const
 FReply UTerConfirmDialogWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Confirm, Key))
 	{
 		if (!Event.IsRepeat())
 		{
@@ -73,7 +76,7 @@ FReply UTerConfirmDialogWidget::NativeOnKeyDown(const FGeometry& Geometry, const
 		}
 		return FReply::Handled();
 	}
-	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key))
 	{
 		HandleCancel();
 		return FReply::Handled();

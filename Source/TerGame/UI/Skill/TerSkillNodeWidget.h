@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Blueprint/UserWidget.h"
 #include "GameplayTagContainer.h"
 #include "UI/Skill/TerSkillTreeTypes.h"
@@ -56,6 +57,16 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Price")
     FLinearColor PriceUnaffordableColor = FLinearColor(1.0f, 0.32f, 0.04f, 1.0f);
 
+    // --- 트리 Line Style이 Trace일 때 이 노드로 들어오는 선의 꺾이는 위치(0~1).
+    // --- 부모에서 출발한 대각선 중 직선 구간 앞에 오는 비율이다. 0이면 직선부터, 1이면 대각선을 다 간 뒤 직선이 온다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|4. Line", meta=(ClampMin="0", ClampMax="1"))
+    float LineBend = 0.5f;
+
+    // --- 이 노드를 선택했을 때 설명창(SkillDetailOverlay) 위치. 노드 중심에서 설명창 왼쪽 위 모서리까지의 거리다.
+    // --- 화면 Detail Placement가 Node Offset일 때 쓰며, 설명창은 ViewportOverlay 밖으로 나가지 않게 밀려 들어온다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|5. Detail")
+    FVector2D DetailOffset = FVector2D(60.0f, -60.0f);
+
     // --- 습득 연출로 상태가 바뀔 때 프레임·테두리·아이콘 색이 바뀌는 시간(초). 0이면 즉시 바뀐다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. FX", meta=(ClampMin="0", Units="s"))
     float StateBlendDuration = 0.35f;
@@ -101,6 +112,16 @@ public:
     static void ApplyIcon(UImage* Image, UTexture2D* Icon);
     static void ApplyIcon(UImage* Image, const TSoftObjectPtr<UTexture2D>& Icon, TSharedPtr<FStreamableHandle>& LoadHandle);
 
+    // --- 미습득 슬롯: 개방 여부와 구매 가능 여부의 색은 각각 따로 판정한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill Node|Availability", meta=(ToolTip="개방된 미습득 슬롯의 테두리 색. 기본 흰색."))
+    FLinearColor UnlockedOutlineColor = FLinearColor::White;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill Node|Availability", meta=(ToolTip="개방되어 있고 효과 연결 및 재화 조건을 충족한 슬롯의 아이콘 색. 기본 흰색."))
+    FLinearColor PurchasableIconColor = FLinearColor::White;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill Node|Availability", meta=(ToolTip="잠긴 슬롯의 테두리와 구매 불가능한 미습득 아이콘 색. 기본 진한 회색."))
+    FLinearColor UnavailableColor = FLinearColor(0.12f, 0.12f, 0.12f, 1.0f);
+
     UPROPERTY(BlueprintAssignable, Category="Skill Node")
     FTerSkillNodeWidgetClicked OnNodeClicked;
 
@@ -122,7 +143,8 @@ protected:
     virtual void NativeOnInitialized() override;
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
-    virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+    bool TickColorBlend(float DeltaTime);
+    FTSTicker::FDelegateHandle ColorBlendTicker;
     virtual void NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent) override;
     virtual void NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent) override;
 
@@ -181,6 +203,8 @@ protected:
     TObjectPtr<UImage> IconImage;
 
 private:
+    bool CanPurchase() const;
+
     UFUNCTION()
     void HandleClicked();
 
@@ -206,6 +230,8 @@ private:
     void ApplyColors(bool bBlend = false);
     // --- 지금 보이는 색(Shown*)을 아이콘·프레임에 반영한다.
     void PushColors();
+    void PushSelectionColors();
+    FLinearColor SelectionEffectColor = FLinearColor::White;
 
     UPROPERTY(Transient)
     TObjectPtr<const UTerSkillDefinition> SkillDefinition;

@@ -1,0 +1,22 @@
+// Match M_UI_TunnelPerspective ray construction exactly, then intersect a ring plane.
+float aspect=max(ScreenAspect,0.001);
+float2 screenUV=float2(ViewportMinX,ViewportMinY)+UV*float2(ViewportSizeX,ViewportSizeY);
+float2 viewUV=float2(ViewCenterX,ViewCenterY)+(screenUV-0.5)/max(ViewZoom,0.01);
+float2 p=(viewUV-0.5)*2.0;
+p.x*=aspect;p.y=-p.y;
+p*=1.0+LensDistortion*dot(p,p);
+float T=tan(radians(clamp(FOV,1.0,170.0))*0.5);
+float2 eye=float2(EyeHorizontal,EyeHeight);
+eye*=min(1.0,0.95/max(length(eye),1e-6));
+float3 f=normalize(float3(-eye,max(LookAhead,0.01)));
+float3 rt=normalize(cross(float3(0,1,0),f));
+float3 up=cross(f,rt);
+float3 ray=rt*(p.x*T)+up*(p.y*T)+f;
+float depth=clamp(round(RingIndex),1.0,max(round(RingCount),1.0))*max(RingSpacing,0.001);
+float travel=(depth-CameraDepth)/max(ray.z,1e-6);
+float2 hit=eye+ray.xy*travel;
+float2 projectedUV=float2(ReferenceCenterX,ReferenceCenterY)+float2(hit.x*ReferenceRadiusX,-hit.y*ReferenceRadiusY)-float2(OffsetX,OffsetY);
+float2 logoUV=lerp(UV,projectedUV,saturate(ProjectionStrength));
+float valid=step(0.0,logoUV.x)*step(logoUV.x,1.0)*step(0.0,logoUV.y)*step(logoUV.y,1.0);
+valid*=lerp(1.0,step(0.0,travel)*step(0.0,ray.z),step(0.0001,ProjectionStrength));
+return Texture2DSample(Texture,TextureSampler,saturate(logoUV))*valid;

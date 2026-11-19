@@ -6,7 +6,6 @@
 #include "Camera/TerCameraTags.h"
 #include "CommonInputSubsystem.h"
 #include "Engine/World.h"
-#include "EnhancedInputSubsystems.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
@@ -19,7 +18,8 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "UnrealClient.h"
-#include "UserSettings/EnhancedInputUserSettings.h"
+#include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerTags.h"
 
 namespace TerInventoryNavigation
 {
@@ -61,7 +61,7 @@ namespace TerInventoryScreenPrivate
             {
                 return false;
             }
-            if (Event.GetKey() != EKeys::Escape && Event.GetKey() != EKeys::Gamepad_FaceButton_Right)
+            if (!TerUIInput::IsActionKey(LocalPlayer, TerPlayerTags::Input_UI_Back, Event.GetKey()))
             {
                 return Owner->HandleModuleNavigationKey(*LocalPlayer, Event);
             }
@@ -75,22 +75,6 @@ namespace TerInventoryScreenPrivate
     private:
         TWeakObjectPtr<UTerInventoryScreen> Screen;
     };
-
-    bool MatchesMapping(const UEnhancedPlayerMappableKeyProfile& Profile, FName MappingName, const FKey& Key)
-    {
-        if (const FKeyMappingRow* Row = Profile.FindKeyMappingRow(MappingName))
-        {
-            for (const FPlayerKeyMapping& Mapping : Row->Mappings)
-            {
-                const FKey& CurrentKey = Mapping.GetCurrentKey();
-                if (Key == (CurrentKey.IsValid() ? CurrentKey : Mapping.GetDefaultKey()))
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
 
     void UpdateCapturedInputType(const ULocalPlayer& LocalPlayer, const FKey& Key)
     {
@@ -109,10 +93,12 @@ bool UTerInventoryScreen::HandleModuleNavigationKey(const ULocalPlayer& LocalPla
         return false;
     }
     const FKey& Key = Event.GetKey();
-    const bool bUp = Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up;
-    const bool bDown = Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down;
-    const bool bLeft = Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left;
-    const bool bRight = Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right;
+    // --- 방향·모듈 전환 키는 UI IMC의 매핑(플레이어 변경 포함)으로 판정한다.
+    const EUINavigation Direction = TerUIInput::GetDirection(&LocalPlayer, Key);
+    const bool bUp = Direction == EUINavigation::Up;
+    const bool bDown = Direction == EUINavigation::Down;
+    const bool bLeft = Direction == EUINavigation::Left;
+    const bool bRight = Direction == EUINavigation::Right;
     if ((bUp || bDown || bLeft || bRight)
         && PlayerPanel->MoveOverviewModuleSelection(bUp || bLeft ? -1 : 1))
     {
@@ -125,17 +111,8 @@ bool UTerInventoryScreen::HandleModuleNavigationKey(const ULocalPlayer& LocalPla
         TerInventoryScreenPrivate::UpdateCapturedInputType(LocalPlayer, Key);
         return true;
     }
-    const UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer.GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
-    const UEnhancedInputUserSettings* Settings = Subsystem ? Subsystem->GetUserSettings() : nullptr;
-    const UEnhancedPlayerMappableKeyProfile* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
-    if (!Profile)
-    {
-        return false;
-    }
-
-    // --- IMC_InventoryNavigation의 사용자 매핑 식별자다. 기본 키와 변경된 키는 프로필이 소유한다.
-    const bool bPrevious = TerInventoryScreenPrivate::MatchesMapping(*Profile, TerInventoryNavigation::PreviousMapping, Key);
-    if (!bPrevious && !TerInventoryScreenPrivate::MatchesMapping(*Profile, TerInventoryNavigation::NextMapping, Key))
+    const bool bPrevious = TerUIInput::IsActionKey(&LocalPlayer, TerPlayerTags::Input_UI_InventoryModule_Previous, Key);
+    if (!bPrevious && !TerUIInput::IsActionKey(&LocalPlayer, TerPlayerTags::Input_UI_InventoryModule_Next, Key))
     {
         return false;
     }
@@ -355,8 +332,7 @@ bool UTerInventoryScreen::NativeOnHandleBackAction()
 FReply UTerInventoryScreen::NativeOnPreviewKeyDown(const FGeometry& Geometry,
     const FKeyEvent& Event)
 {
-    const bool bBackKey = Event.GetKey() == EKeys::Escape
-        || Event.GetKey() == EKeys::Gamepad_FaceButton_Right;
+    const bool bBackKey = TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Event.GetKey());
     // Menu 입력에서는 게임 입력 대신 위젯이 닫기 키를 처리한다.
     if (bBackKey)
     {

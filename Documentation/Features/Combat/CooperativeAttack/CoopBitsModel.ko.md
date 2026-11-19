@@ -42,7 +42,7 @@
 - 0~1 중간값: 길이 방향 UV를 따라 칼날을 드러낸다. 실제 지오메트리가 늘어나는 방식은 아니다.
 - `BladeColor`, `EmissionStrength`: 칼날 색과 발광 강도.
 
-세 칼날 인스턴스를 분리했으므로 비트별로 설정할 수 있다. 런타임의 개별 장치 제어는 각 칼날 슬롯에 Dynamic Material Instance를 생성하고 `BladeAmount`를 변경하는 방식으로 연결한다. 현재 자동 제어는 미연결이며 기본값은 모두 1이다.
+세 칼날 인스턴스를 분리했으므로 비트별로 설정할 수 있다. 런타임에는 `ATerCooperativeBitActor.InitializeBit`가 Blueprint의 비트별 재질 설정 이후 `Blade_B` 슬롯에 Dynamic Material Instance를 한 번 생성하고 `BladeAmount=0`으로 시작한다. 준비 시작과 공격 시작에는 목표값을 1로 바꿔 칼날이 나타나고, 합체 복귀가 끝나 완전 대기(`Idle`)가 되면 목표값을 0으로 바꿔 사라진다. 0↔1 전체 전환 시간은 `BP_CoopBit`의 Class Defaults → `Cooperative Attack | Blade` → `Blade Transition Duration`에서 초 단위로 조절한다(기본 0.15초, 0이면 다음 업데이트에서 즉시 전환). 전환 도중 방향이 바뀌면 현재 값에서 이어간다. 준비 완료·공격·복귀 중에는 켜 둔다. 기존 협공 액터의 `ApplyRig` 업데이트에서 전환 중에만 값을 갱신하고, 목표값에 도달하거나 DeltaSeconds가 0이면 파라미터를 재전송하지 않는다. 별도 비트 Tick은 추가하지 않는다. 머티리얼 에셋의 기본값은 1이다.
 
 Blender에서도 각 `Blade_A/B/C` 재질의 Shader Editor에 있는 `BladeAmount` Value 노드로 표시를 조절할 수 있다. 저장된 기본 자세는 일자이며 칼날은 켜져 있다.
 

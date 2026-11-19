@@ -6,6 +6,8 @@
 #include "UI/Style/TerUIPalette.h"
 #include "TerStepSlider.generated.h"
 
+struct FStreamableHandle;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerStepSliderValueChanged, float, Value);
 
 /**
@@ -99,6 +101,7 @@ public:
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -112,6 +115,8 @@ protected:
 
 private:
 	void CommitStep(int32 NewStep);
+	void HandleDefaultGaugeLoaded();
+	TSharedPtr<FStreamableHandle> DefaultGaugeLoadHandle;
 
 	int32 Step = 10;
 	int32 PreviewStep = INDEX_NONE;

@@ -10,6 +10,7 @@
 class UCanvasPanel;
 class UImage;
 class UTerSkillComponent;
+class UTerSkillDefinition;
 class UTerSkillNodeWidget;
 class UTerSkillSet;
 
@@ -47,7 +48,14 @@ class TERGAME_API UTerSkillTreeWidget : public UUserWidget
     GENERATED_BODY()
 
 public:
+    // --- 상세 패널의 홀드/복귀 진행값으로 Node에 들어오는 선을 미리 채운다(실제 습득 상태는 변경하지 않음).
+    UFUNCTION(BlueprintCallable, Category="Skill Tree")
+    void SetLearnHoldProgress(UTerSkillNodeWidget* Node, float Progress);
+
     UTerSkillTreeWidget(const FObjectInitializer& ObjectInitializer);
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Skill UI|Selection", meta=(ToolTip="최초 선택할 스킬입니다. 트리에 없거나 비어 있으면 습득 가능한 첫 노드를 선택합니다. 노드가 보유한 에셋만 비교하며 추가 로드는 하지 않습니다."))
+    TSoftObjectPtr<UTerSkillDefinition> InitialSelection;
 
     // ===== 1. 시점(줌·이동) =========================================================================
     // --- Focus(선택 노드 확대) 배율(1 = 원래 크기). Idle Zoom보다 크게 두면 Focus 전환 때 줌인된다. 디자이너도 이 배율로 보인다.
@@ -101,6 +109,20 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View", meta=(EditCondition="bFollowSelection"))
     FVector2D FollowAnchor = FVector2D(0.5f, 0.5f);
 
+    // --- Focus에 들어갈 때 처음 선택한 노드는 Follow Anchor에 온다. 이후 다른 노드로 옮기면, Idle 화면에서 처음 노드와
+    // --- 떨어진 거리 × 이 값만큼 Follow Anchor에서 치우친다(가로, 세로 각각 0~1). 0이면 늘 Follow Anchor에 놓고,
+    // --- 1이면 처음 노드 기준의 상대 위치를 그대로 유지해, 왼쪽 노드일수록 화면이 더 왼쪽으로, 위쪽 노드일수록 위쪽으로 간다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View", meta=(ClampMin="0", ClampMax="1", EditCondition="bFollowSelection"))
+    FVector2D FocusEdgeBias = FVector2D(0.5f, 0.5f);
+
+    // --- 마우스 휠 한 칸당 확대·축소 비율(0.15 = 15%). 휠 위 = 확대, 아래 = 축소. 0이면 휠을 쓰지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View", meta=(ClampMin="0", ClampMax="1"))
+    float WheelZoomStep = 0.15f;
+
+    // --- 켜면 빈 곳을 클릭한 채 끌어 화면을 옮긴다. 화면 가운데가 트리 영역 밖으로 나가지 않게 막는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View")
+    bool bMouseDragPan = true;
+
     UFUNCTION(BlueprintSetter, Category="Skill Tree")
     void SetViewZoom(float InZoom);
 
@@ -117,6 +139,16 @@ public:
 
     UFUNCTION(BlueprintPure, Category="Skill Tree")
     ETerSkillTreeViewMode GetViewMode() const { return ViewMode; }
+
+    // --- Idle(전체 보기) 시점 대비 지금 시점. Shift = 화면 가운데가 옮겨 간 양(Idle 화면 크기 기준, 오른쪽·아래가 +).
+    // --- ZoomRatio = Idle 배율 대비 지금 배율. Idle 시점을 아직 계산하지 않았으면 false(Shift 0, ZoomRatio 1).
+    UFUNCTION(BlueprintPure, Category="Skill Tree")
+    bool GetViewShift(FVector2D& OutShift, float& OutZoomRatio) const;
+
+    // --- Idle 화면의 한 점이 지금 화면 어디에 보이는지: 지금 위치 = Idle 위치 × OutScale + OutTranslation(이 위젯 로컬 좌표).
+    // --- 배경을 트리에 고정할 때 쓴다. Idle 시점을 아직 계산하지 않았으면 false(배율 1, 이동 0).
+    UFUNCTION(BlueprintPure, Category="Skill Tree")
+    bool GetViewMapping(float& OutScale, FVector2D& OutTranslation) const;
 
     // ===== 2. 노드·선 스타일 =========================================================================
     // --- 켜면 선택 후광을 노드의 카테고리 색으로 칠한다(카테고리 색이 없는 노드는 Focus Halo Color).
@@ -146,6 +178,7 @@ public:
     float LineThickness = 2.0f;
 
     // --- 연결선 모양. Straight는 노드 중심끼리 잇고, Orthogonal은 가운데에서 직각으로 꺾는다.
+    // --- Trace는 대각선(45도)-직선-대각선으로 꺾는다. 꺾이는 위치는 자식 노드의 Line Bend로 정한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Style")
     ETerSkillLineStyle LineStyle = ETerSkillLineStyle::Straight;
 
@@ -306,6 +339,63 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0"))
     float LineHeadFadeOutScale = 1.6f;
 
+    // ===== 7-1. 등장 연결선(스킬창을 열 때 Play Line Intro) ========================================
+    // --- 모든 선이 부모 → 자식으로 동시에 뻗는다. 선마다 0~Stagger초 무작위 지연과 ±Duration Jitter 비율의 길이 차이를 둔다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", Units="s"))
+    float LineIntroDuration = 0.45f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", Units="s"))
+    float LineIntroStagger = 0.3f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", ClampMax="0.9"))
+    float LineIntroDurationJitter = 0.3f;
+
+    // --- 뻗는 속도 곡선(ease-out 강도). 클수록 빠르게 출발해 끝에서 천천히 붙는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="1", ClampMax="8"))
+    float LineIntroEaseExponent = 3.0f;
+
+    // --- 뻗는 동안 선 불투명도. 모두 이어지면 깜빡인 뒤 1이 된다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", ClampMax="1"))
+    float LineIntroOpacity = 0.5f;
+
+    // --- 다 이어진 뒤 깜빡이는 시간(초)과 횟수. 깜빡임 사이 가장 어두울 때 불투명도는 Blink Low다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", Units="s"))
+    float LineIntroBlinkDuration = 0.35f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0"))
+    int32 LineIntroBlinkCount = 2;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", ClampMax="1"))
+    float LineIntroBlinkLow = 0.15f;
+
+    // --- 등장 연결선과 노드 페이드 인을 StartDelay초 뒤에 시작한다. 노드 opacity는 들어오는 선 진행도와 함께0→원래값.
+    UFUNCTION(BlueprintCallable, Category="Skill Tree")
+    void PlayLineIntro(float StartDelay = 0.0f);
+
+    // --- 화면 종료/재구성 때 등장 연출을 끝내고 노드의 원래 opacity를 복구한다.
+    void StopLineIntro();
+
+    // --- 원래 opacity 복구 순서를 한 곳에서 관리한다(퇴장 정리 후 등장 정리).
+    void StopLinePresentation();
+
+    // --- 닫기 링 퇴장에 맞춰 시작. 화면의 전환 Tick이 AdvanceLineOutro를 호출한다.
+    void PlayLineOutro();
+    void AdvanceLineOutro(float DeltaTime);
+    void StopLineOutro();
+    bool IsLineOutroPlaying() const { return bLineOutroPlaying; }
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX|Close", meta=(ClampMin="0", Units="s", ToolTip="각 노드와 들어오는 선이 블링크하며 사라질 길이. 화면 CloseSpeed가 함께 적용됨."))
+    float LineOutroDuration = 0.35f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX|Close", meta=(ClampMin="0", Units="s", ToolTip="노드·선 쌍마다0~이 값 사이의 무작위 퇴장 지연."))
+    float LineOutroStagger = 0.25f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX|Close", meta=(ClampMin="0"))
+    int32 LineOutroBlinkCount = 3;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX|Close", meta=(ClampMin="0", ClampMax="1"))
+    float LineOutroBlinkLow = 0.05f;
+
     // --- 캔버스의 노드를 다시 모아 연결·배치한다. Pre Construct에서 자동 호출된다.
     // --- 런타임에 노드의 태그나 Child Skill Tags를 바꿨다면 호출한다.
     UFUNCTION(BlueprintCallable, Category="Skill Tree")
@@ -341,6 +431,10 @@ public:
     // --- 선택 노드의 현재 화면 영역(절대 좌표, 줌·스크롤 반영). 선택이 없거나 배치 전이면 false.
     bool GetSelectedNodeAbsoluteRect(FVector2D& OutMin, FVector2D& OutMax) const;
 
+    // --- 패널 좌/우 후보의 노드 가림 비용. 부모·자식 연결 거리가 가까운 노드를 우선 보호한다.
+    FVector2D GetDetailPanelOcclusion(const FGeometry& LayerGeometry, const FBox2D& LeftPanel, const FBox2D& RightPanel,
+        float AvoidancePadding, float RelatedWeight, float SelectedWeight, float ProximityWeight) const;
+
     // --- 노드 클릭.
     UPROPERTY(BlueprintAssignable, Category="Skill Tree")
     FTerSkillTreeNodeClicked OnSkillNodeClicked;
@@ -369,6 +463,11 @@ protected:
     virtual void NativeDestruct() override;
     virtual void ReleaseSlateResources(bool bReleaseChildren) override;
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+    virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+    virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+    virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+    virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+    virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
     virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
         const FSlateRect& CullingRect, FSlateWindowElementList& DrawElements, int32 LayerId,
         const FWidgetStyle& Style, bool bParentEnabled) const override;
@@ -400,6 +499,21 @@ private:
     // --- 노드 중심에서 Direction(단위 벡터) 방향으로 테두리까지의 거리. Radius는 외접원 반지름이다.
     float GetNodeEdgeDistance(float Radius, const FVector2D& Direction) const;
     // --- Entries[EntryIndex]로 들어오는 연결선의 점들(이 위젯 로컬 좌표). 노드가 배치 전이거나 숨겨지면 false.
+    void UpdateDetailRelationDistances() const;
+    static double GetDetailRectPenalty(const FBox2D& Panel, const FBox2D& Node, double ProximityWeight);
+    mutable TWeakObjectPtr<UTerSkillNodeWidget> DetailRelationNode;
+    mutable TArray<int32> DetailRelationDistances;
+    struct FDetailOcclusionCache
+    {
+        FBox2D Left, Right;
+        FVector2D ViewSize, ViewOrigin, AbsoluteSize, Scroll;
+        FVector4f Weights = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+        float Zoom = 0.0f;
+        FVector2D Scores = FVector2D::ZeroVector;
+        bool bValid = false;
+    };
+    mutable FDetailOcclusionCache DetailOcclusionCache;
+
     bool BuildEdgePoints(const FGeometry& Geometry, int32 EntryIndex, TArray<FVector2D>& OutPoints) const;
     // --- 꺾은선을 앞에서부터 Alpha(0~1) 길이만큼 잘라 OutPoints에 담고 끝점을 돌려준다.
     static FVector2D TrimPolyline(const TArray<FVector2D>& Points, float Alpha, TArray<FVector2D>& OutPoints);
@@ -453,6 +567,9 @@ private:
     FVector2D ScrollOffset = FVector2D::ZeroVector;
     // --- 실제 적용 중인 배율. 디자이너에서는 ViewZoom, 게임 중에는 시점 전환으로 바뀐다.
     float CurrentZoom = 1.0f;
+    // --- 마지막으로 계산한 Idle 시점. GetViewShift의 기준이다.
+    mutable FVector2D IdleViewOffset = FVector2D::ZeroVector;
+    mutable float IdleViewZoom = 0.0f;
 
     ETerSkillTreeViewMode ViewMode = ETerSkillTreeViewMode::Idle;
     bool bViewPending = false;
@@ -466,6 +583,34 @@ private:
     float ZoomVelocity = 0.0f;
     // --- 열기 연출: 첫 목표를 계산할 수 있게 되면 확대된 시작 시점을 잡고 줌아웃한다.
     bool bOpenIntroPending = false;
+    // --- 마지막 Paint 때의 이동·배율. 노드 위치가 지금 변환으로 배치된 뒤에만 시점을 다시 맞추는 데 쓴다.
+    mutable FVector2D PaintedScrollOffset = FVector2D(TNumericLimits<float>::Max());
+    mutable float PaintedZoom = -1.0f;
+    // --- 지난 Paint에서 노드와 함께 배치 계산한 NodeCanvas Geometry와, 변환 전 캔버스 원점(이 위젯 로컬 좌표).
+    mutable FGeometry PaintCanvasGeometry;
+    mutable FVector2D PaintCanvasOrigin = FVector2D::ZeroVector;
+    mutable bool bHasPaintCanvasGeometry = false;
+    // --- 노드의 Normal(0~1) 지점을 NodeCanvas 로컬 좌표(시점 변환 전)로 구한다. 배치 전이면 false.
+    bool GetNodeCanvasPoint(const UTerSkillNodeWidget* Node, const FVector2D& Normal, FVector2D& OutPoint) const;
+    // --- 변환 전 NodeCanvas 왼쪽 위의 이 위젯 로컬 좌표. 화면 위치 = 원점 + Scroll Offset + 캔버스 좌표 × 배율.
+    FVector2D GetCanvasOrigin() const;
+
+    // --- Focus에 들어갈 때 처음 선택한 노드. 이 노드가 Follow Anchor에 오고, 이후 선택은 이 노드와의 위치 차이만큼 치우친다.
+    TWeakObjectPtr<UTerSkillNodeWidget> FocusReferenceNode;
+
+    // --- 휠·드래그로 직접 정한 시점. 켜져 있으면 자동 목표 대신 이 값을 따라가고, 노드 선택·모드 전환 때 꺼진다.
+    bool bManualView = false;
+    FVector2D ManualOffset = FVector2D::ZeroVector;
+    float ManualZoom = 1.0f;
+    bool bDragging = false;
+    FVector2D LastDragPosition = FVector2D::ZeroVector;
+    // --- 마지막으로 계산한 노드 전체 영역(캔버스 좌표). 드래그·확대 한계에 쓴다.
+    mutable FBox2D CanvasBounds = FBox2D(ForceInit);
+    mutable FBox2D PaintedNodeBounds = FBox2D(ForceInit);
+    mutable bool bHasPaintedNodeBounds = false;
+    void BeginManualView();
+    // --- 화면 가운데에 보이는 캔버스 지점이 트리 영역 안에 머물도록 Manual Offset을 자른다.
+    void ClampManualOffset();
 
     // --- Paint의 선 점 버퍼는 위젯이 소유하고 재사용한다.
     mutable TArray<FVector2D> LinePoints;
@@ -482,7 +627,49 @@ private:
         bool bArrived = false;
         bool bNodeAnimPlayed = false;
     };
+    void TickLineAnimations(float DeltaTime);
+    void RemoveLineAnimation(int32 EntryIndex);
+    const FTerSkillLineAnim* FindLineAnimation(int32 EntryIndex) const;
     TArray<FTerSkillLineAnim> LineAnims;
+    int32 HoldPreviewIndex = INDEX_NONE;
+    float HoldPreviewProgress = 0.0f;
+    FLinearColor GetLineSourceColor(int32 EntryIndex, ETerSkillNodeState State) const;
+
+    // --- 등장 연결선 진행. Elapsed는 시작 지연만큼 음수에서 출발한다. 선마다 지연·길이를 Entries 순서로 담는다.
+    bool bLineIntroPlaying = false;
+    float LineIntroElapsed = 0.0f;
+    float LineIntroGrowEnd = 0.0f;
+    TArray<FVector2f> LineIntroTiming;
+    struct FNodeIntroOpacity
+    {
+        TWeakObjectPtr<UTerSkillNodeWidget> Node;
+        float OriginalOpacity = 1.0f;
+    };
+    TArray<FNodeIntroOpacity> NodeIntroOpacities;
+    static void SetNodeRenderOpacity(UTerSkillNodeWidget* Node, float Opacity);
+    void ApplyNodeIntroFade();
+    void RestoreNodeIntroOpacity();
+    struct FNodeOutroState
+    {
+        TWeakObjectPtr<UTerSkillNodeWidget> Node;
+        float OriginalOpacity = 1.0f;
+        float StartOpacity = 1.0f;
+        float LineReveal = 1.0f;
+        float Delay = 0.0f;
+        float Duration = 0.0f;
+    };
+    TArray<FNodeOutroState> NodeOutroStates;
+    float LineOutroElapsed = 0.0f;
+    float LineOutroEnd = 0.0f;
+    float LineOutroStartOpacity = 1.0f;
+    bool bLineOutroPlaying = false;
+    float GetLineOutroFactor(int32 Index) const;
+    float GetLineOutroOpacity(int32 Index) const;
+    float GetLineOutroReveal(int32 Index) const;
+    // --- 지금 등장 연출의 선 불투명도 배율(뻗는 중 Intro Opacity → 깜빡임 → 1).
+    float GetLineIntroOpacity() const;
+    // --- Entries[Index] 선이 지금 뻗은 비율(0~1). 등장 연출 중이 아니면 1.
+    float GetLineIntroReveal(int32 Index) const;
 
     // --- Paint마다 노드 위치를 배치 계산으로 구한다. 잘려서 그려지지 않은 노드도 현재 위치를 얻기 위함이다.
     // --- 아래 두 버퍼는 Paint 안에서만 쓰고 끝나기 전에 비운다(노드 Slate 위젯을 강하게 잡기 때문).

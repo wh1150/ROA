@@ -6,6 +6,7 @@
 #include "UI/Style/TerUIPanelFrame.h"
 #include "UI/Style/TerUISkinWidget.h"
 #include "UI/Style/TerUIStyleSettings.h"
+#include "UI/Style/TerUIPalette.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerMenuTabWidget.h"
 #include "UI/FrontEnd/TerSettingsKeyBindingRow.h"
@@ -25,6 +26,7 @@
 #include "Components/WidgetSwitcher.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -52,6 +54,9 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
+
+#include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerTags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerMainMenuWidget)
 
@@ -157,8 +162,6 @@ void UTerSettingsPopupOption::HandleClicked()
 namespace
 {
 	FString ResolutionLabel(FIntPoint Point) { return FString::Printf(TEXT("%d x %d"), Point.X, Point.Y); }
-
-	bool IsBackKey(const FKey& Key) { return Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right; }
 
 	/**
 	 * True when neither the widget nor any parent is collapsed or hidden. Rows sit in the named slot of a row skin, so
@@ -346,9 +349,9 @@ FReply UTerSettingsOptionRow::NativeOnPreviewMouseButtonDown(const FGeometry& Ge
 FReply UTerSettingsOptionRow::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	const bool bConfirm = Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom;
-	const bool bAdjustSlider = Cast<UTerStepSlider>(Control) &&
-		(Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right);
+	const bool bConfirm = TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Confirm, Key);
+	const EUINavigation Direction = TerUIInput::GetDirection(*this, Key);
+	const bool bAdjustSlider = Cast<UTerStepSlider>(Control) && (Direction == EUINavigation::Left || Direction == EUINavigation::Right);
 	if ((bConfirm || bAdjustSlider) && Control && Control->GetIsEnabled())
 	{
 		ActivateAppearance();
@@ -976,17 +979,27 @@ void UTerSettingsWidget::UpdateBindingDescription(const FText& ActionLabel, cons
 
 TArray<UWidget*> UTerSettingsWidget::GetFocusWidgetsForTab(const FName Tab) const
 {
-	if (Tab == TEXT("Language")) { return {Language}; }
-	if (Tab == TEXT("Camera")) { return {InvertLookX, InvertLookY, LookSpeedX, LookSpeedY, CameraDefaultDistance, CameraCombatDistance, CameraZoomSpeed}; }
-	if (Tab == TEXT("Screen")) { return {Brightness, Resolution, WindowMode, Monitor, VSync, GraphicsMode}; }
-	if (Tab == TEXT("Audio"))
-	{
-		TArray<UWidget*> Items{MusicVolume, EffectsVolume, DialogueVolume, AudioOutput};
-		if (MasterVolume) { Items.Insert(MasterVolume, 0); }
-		return Items;
-	}
-	if (Tab == TEXT("Controls")) { return TArray<UWidget*>(ScrollFocusWidgets); }
-	return {};
+    TArray<UWidget*> Items;
+    const FTerSettingsFocusPage* Page = FocusPages.Find(Tab);
+    if (!Page) { return Items; }
+    Items.Reserve(Page->ControlNames.Num());
+    for (const FName Name : Page->ControlNames)
+    {
+        UWidget* Control = FindOptionWidget(Name);
+        if (const UTerSettingsOptionRow* Row = Cast<UTerSettingsOptionRow>(Control))
+        {
+            Control = Row->GetControl();
+        }
+        if (Control) { Items.AddUnique(Control); }
+    }
+    if (Page->bIncludeKeyBindings)
+    {
+        for (UWidget* Control : ScrollFocusWidgets)
+        {
+            if (Cast<UTerSettingsKeyBindButton>(Control)) { Items.AddUnique(Control); }
+        }
+    }
+    return Items;
 }
 
 TArray<TArray<UWidget*>> UTerSettingsWidget::GetNavigationRows(const FName Tab) const
@@ -997,7 +1010,7 @@ TArray<TArray<UWidget*>> UTerSettingsWidget::GetNavigationRows(const FName Tab) 
 		if (Cast<UTerSettingsKeyBindButton>(Widget) || !IsEffectivelyVisible(Widget)) { continue; }
 		Rows.Add({Widget});
 	}
-	if (Tab == TEXT("Controls") && IsEffectivelyVisible(KeyBindingsList))
+	if (const FTerSettingsFocusPage* Page = FocusPages.Find(Tab); Page && Page->bIncludeKeyBindings && IsEffectivelyVisible(KeyBindingsList))
 	{
 		for (const TArray<TWeakObjectPtr<UWidget>>& KeyRow : KeyBindingRows)
 		{
@@ -1112,20 +1125,35 @@ void UTerSettingsWidget::TrackFocus()
 void UTerSettingsWidget::OpenChoicePopup(UTerSettingsChoiceButton* Owner)
 {
 	if (!Owner || !WidgetTree || bAwaitingConfirmation || bAwaitingRebind || Owner->GetOptionCount() == 0) { return; }
+	UClass* EntryClass = UTerUIStyleSettings::Get().OptionPopupEntryClass.Get();
+	if (!EntryClass)
+	{
+		if (PopupEntryLoadHandle) { PopupEntryLoadHandle->CancelHandle(); }
+		PendingPopupOwner = Owner;
+		PopupEntryLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			UTerUIStyleSettings::Get().OptionPopupEntryClass.ToSoftObjectPath(),
+			FStreamableDelegate::CreateUObject(this, &ThisClass::HandlePopupEntryLoaded));
+		return;
+	}
 	PopupOwner = Owner;
 	ChoicePopupList->ClearChildren();
 	PopupOptions.Reset();
 	ChoicePopupTitle->SetText(GetOptionLabel(Owner));
-	FSlateFontInfo OptionFont = PageTitle->GetFont(); OptionFont.Size = 20;
-	UTerUISkinStyle* OptionRowStyle = UTerUIStyleSettings::Get().OptionRowStyle.Get();
+
 	for (int32 Index = 0; Index < Owner->GetOptionCount(); ++Index)
 	{
-		UTerSettingsPopupOption* Option = WidgetTree->ConstructWidget<UTerSettingsPopupOption>();
+		UUserWidget* Entry = CreateWidget<UUserWidget>(GetOwningPlayer(), EntryClass);
+		UTerSettingsPopupOption* Option = Entry ? Cast<UTerSettingsPopupOption>(Entry->GetWidgetFromName(TEXT("OptionButton"))) : nullptr;
+		UTerUIButtonSkin* Skin = Entry ? Cast<UTerUIButtonSkin>(Entry->GetWidgetFromName(TEXT("OptionSkin"))) : nullptr;
+		if (!ensureMsgf(Option && Skin, TEXT("Option popup entry requires OptionButton and OptionSkin.")))
+		{
+			continue;
+		}
 		Option->OptionIndex = Index;
 		Option->OnPicked.AddUObject(this, &ThisClass::HandlePopupOptionPicked);
-		UTerUIButtonSkin::Wrap(Option, OptionRowStyle, FText::FromString(Owner->GetOptions()[Index]));
-		USizeBox* Bounds = WidgetTree->ConstructWidget<USizeBox>(); Bounds->SetHeightOverride(56.f); Bounds->AddChild(Option);
-		ChoicePopupList->AddChildToVerticalBox(Bounds)->SetPadding(FMargin(0.f, 4.f));
+		TerUIPalette::ClearButtonStyle(Option);
+		Skin->SetLabelText(FText::FromString(Owner->GetOptions()[Index]));
+		ChoicePopupList->AddChildToVerticalBox(Entry);
 		PopupOptions.Add(Option);
 		StyleItem(Option, false);
 	}
@@ -1144,8 +1172,22 @@ void UTerSettingsWidget::OpenChoicePopup(UTerSettingsChoiceButton* Owner)
 	if (UWidget* Target = NativeGetDesiredFocusTarget(); Target && GetOwningPlayer()) { Target->SetUserFocus(GetOwningPlayer()); }
 }
 
+void UTerSettingsWidget::HandlePopupEntryLoaded()
+{
+    PopupEntryLoadHandle.Reset();
+    UTerSettingsChoiceButton* Owner = PendingPopupOwner.Get();
+    PendingPopupOwner.Reset();
+    if (Owner && IsActivated() && UTerUIStyleSettings::Get().OptionPopupEntryClass.Get()) { OpenChoicePopup(Owner); }
+}
+
 void UTerSettingsWidget::CloseChoicePopup(const int32 PickedIndex)
 {
+    if (PopupEntryLoadHandle)
+    {
+        PopupEntryLoadHandle->CancelHandle();
+        PopupEntryLoadHandle.Reset();
+    }
+    PendingPopupOwner.Reset();
 	if (!IsChoicePopupOpen()) { return; }
 	UTerSettingsChoiceButton* Owner = PopupOwner;
 	PopupOwner = nullptr;
@@ -1518,12 +1560,24 @@ void UTerSettingsWidget::NativeDestruct()
 	Brightness->OnInteractionChanged.RemoveAll(this);
 	EndRebindCapture(); CloseChoicePopup(INDEX_NONE); RevertDisplay();
 	FocusedWidget.Reset(); LastFocusedItem.Reset();
+	bFocusRefreshPending = true;
 	Super::NativeDestruct();
 }
+void UTerSettingsWidget::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& Event)
+{
+	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, Event);
+	// --- 포커스 변경은 Slate 적용 전이므로 다음 프레임에 한 번만 실제 대상을 읽는다.
+	bFocusRefreshPending = true;
+}
+
 void UTerSettingsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	if (bOptionWidgetsBound) { TrackFocus(); }
+	if (bOptionWidgetsBound && bFocusRefreshPending)
+	{
+		bFocusRefreshPending = false;
+		TrackFocus();
+	}
 	// --- 오른쪽 스틱은 포커스 위치와 관계없이 설정 페이지를 스크롤한다. 입력 대기·선택 팝업 중에는 멈춘다.
 	if (StickScrollInput != 0.f && SettingsScroll && !bAwaitingRebind && !IsChoicePopupOpen())
 	{
@@ -1534,7 +1588,7 @@ void UTerSettingsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 FReply UTerSettingsWidget::NativeOnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event)
 {
-	if (Event.GetKey() == EKeys::Gamepad_RightY)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Scroll, Event.GetKey()))
 	{
 		const float Value = Event.GetAnalogValue();
 		StickScrollInput = FMath::Abs(Value) > 0.2f ? Value : 0.f;
@@ -1592,7 +1646,7 @@ bool UTerSettingsWidget::HandleRebindKeyDown(const FKeyEvent& Event)
 	if (!NewKey.IsValid() || NewKey.IsAxis1D() || NewKey.IsAxis2D() || NewKey.IsAxis3D()) { return false; }
 	CapturedRebindKeys.Add(NewKey);
 	if (Event.IsRepeat()) { return true; }
-	if (IsBackKey(NewKey)) { CancelRebind(); return true; }
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, NewKey)) { CancelRebind(); return true; }
 	const bool bExpectedGamepad = CurrentInputType == ECommonInputType::Gamepad;
 	if (NewKey.IsGamepadKey() != bExpectedGamepad)
 	{
@@ -1680,7 +1734,9 @@ FReply UTerSettingsWidget::CommitRebind(const FKey NewKey)
 FReply UTerSettingsWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	if (Key == EKeys::Gamepad_Special_Right)
+	// --- 뒤로 키가 먼저다. 뒤로 키가 아닌 메뉴 키(Start)만 일시정지 메뉴 전체를 닫는다.
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key)) { if (!Event.IsRepeat()) { HandleBackStep(); } return FReply::Handled(); }
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Menu, Key))
 	{
 		if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsPauseMenuOpen())
 		{
@@ -1688,11 +1744,10 @@ FReply UTerSettingsWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKey
 			return FReply::Handled();
 		}
 	}
-	if (IsBackKey(Key)) { if (!Event.IsRepeat()) { HandleBackStep(); } return FReply::Handled(); }
 	if (!IsChoicePopupOpen() && !Event.IsRepeat())
 	{
-		if (Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Left) { RequestReset(true); return FReply::Handled(); }
-		if (Key == EKeys::R || Key == EKeys::Gamepad_FaceButton_Top) { RequestReset(false); return FReply::Handled(); }
+		if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Option_ResetAll, Key)) { RequestReset(true); return FReply::Handled(); }
+		if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Option_Reset, Key)) { RequestReset(false); return FReply::Handled(); }
 	}
 	return Super::NativeOnKeyDown(Geometry, Event);
 }
@@ -1712,6 +1767,27 @@ void UTerMainMenuWidget::NativeConstruct()
 	StartButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ExitButton->GetButton());
 	ExitButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, StartButton->GetButton());
 }
+void UTerMainMenuWidget::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	// --- 메뉴 진입 시 시작 버튼을 선택해 첫 방향 입력부터 탐색할 수 있게 한다.
+	if (StartButton && StartButton->GetButton() && GetOwningPlayer())
+	{
+		StartButton->GetButton()->SetUserFocus(GetOwningPlayer());
+	}
+}
+
+FReply UTerMainMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
+{
+	// --- 배경이나 CommonUI가 메뉴 자체에 준 포커스를 실제 조작 버튼으로 전달한다.
+	if (UWidget* Target = NativeGetDesiredFocusTarget(); Target && GetOwningPlayer())
+	{
+		Target->SetUserFocus(GetOwningPlayer());
+		return FReply::Handled();
+	}
+	return Super::NativeOnFocusReceived(Geometry, Event);
+}
+
 UWidget* UTerMainMenuWidget::NativeGetDesiredFocusTarget() const
 {
 	// Keep the focused entry when CommonUI refocuses on an input method change (see UTerPauseMenuWidget).

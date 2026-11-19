@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/Mode/TerCameraMode.h"
@@ -33,6 +34,7 @@
 #include "Player/Component/TerInteractionComponent.h"
 #include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
+#include "Player/Input/TerUIInput.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
@@ -174,6 +176,10 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 		}
 	}
 	Super::SetPawn(InPawn);
+	if (UWorld* World = GetWorld())
+	{
+		if (auto* Time = World->GetSubsystem<UTerTimeControlSubsystem>()) Time->SetTimePlayer(InPawn);
+	}
 	InitializePawnLookInput();
 	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	HeldInputKeys.Reset();
@@ -187,14 +193,16 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		HandleCinematicKey(Params.Key, Params.Event);
 		return true;
 	}
-	if (IsLeaveGamePending() && (Params.Key == EKeys::Gamepad_Special_Right
-		|| (GetLeaveGameState() != ETerLeaveGameState::SaveFailed
-			&& (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right))))
+	// --- 뒤로·메뉴 키는 UTerInputConfig::UIMappings의 IMC로 판정한다(축 입력은 해당 없음).
+	const bool bDigitalKey = !Params.Key.IsAnalog();
+	const bool bBackKey = bDigitalKey && TerUIInput::IsActionKey(GetLocalPlayer(), TerPlayerTags::Input_UI_Back, Params.Key);
+	const bool bMenuKey = bDigitalKey && TerUIInput::IsActionKey(GetLocalPlayer(), TerPlayerTags::Input_UI_Menu, Params.Key);
+	// --- 나가기 대기 중에는 메뉴 키를 막는다. 저장 실패 안내가 뜬 뒤에는 뒤로 키가 안내까지 내려가게 둔다.
+	if (IsLeaveGamePending() && (bBackKey ? GetLeaveGameState() != ETerLeaveGameState::SaveFailed : bMenuKey))
 	{
 		return true;
 	}
-	if (IsLocalController() && Params.Event == IE_Pressed
-		&& (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right || Params.Key == EKeys::Gamepad_FaceButton_Right)
+	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey)
 		&& UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
 		return true;
@@ -237,7 +245,7 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	if (IsLocalController() && Params.Event == IE_Pressed)
 	{
 		// --- UI 밖으로 포커스가 이동해도 같은 인벤토리 뒤로 가기 경로를 사용한다.
-		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right)
+		if (bBackKey)
 		{
 			if (UTerInventoryScreen* InventoryScreen = ActiveInventoryScreen.Get())
 			{
@@ -245,15 +253,15 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 				return true;
 			}
 		}
-		// Esc/Start opens the pause menu. Once open, Esc/B step back inside the menu widgets and Start closes everything.
-		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right)
+		// The menu key opens the pause menu. Once open, back keys step back inside the menu widgets and a menu-only key (Start) closes everything.
+		if (bMenuKey)
 		{
 			if (!IsPauseMenuOpen())
 			{
 				TogglePauseMenu();
 				return true;
 			}
-			if (Params.Key == EKeys::Gamepad_Special_Right)
+			if (!bBackKey)
 			{
 				ClosePauseMenu();
 				return true;

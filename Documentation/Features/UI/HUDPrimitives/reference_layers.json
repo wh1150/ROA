@@ -1,0 +1,1155 @@
+[
+  {
+    "name": "Background_Navy",
+    "w": 1920,
+    "h": 1080,
+    "x": 0,
+    "y": 0,
+    "shape": 8,
+    "color": [
+      0.0001,
+      0.0003,
+      0.0014,
+      1
+    ],
+    "params": {
+      "SecondaryColor": [
+        0.001,
+        0.009,
+        0.038,
+        1
+      ],
+      "Vignette": 3
+    }
+  },
+  {
+    "name": "Grid_Fine",
+    "w": 1920,
+    "h": 1080,
+    "x": 0,
+    "y": 0,
+    "shape": 7,
+    "color": [
+      0.005,
+      0.045,
+      0.075,
+      0.12
+    ],
+    "params": {
+      "SecondaryColor": [
+        0.01,
+        0.14,
+        0.2,
+        0.15
+      ],
+      "GridPitch": [
+        74,
+        74,
+        0,
+        0
+      ],
+      "Stroke": 0.5,
+      "DotRadius": 0.8,
+      "Warp": 0.18
+    }
+  },
+  {
+    "name": "Grid_Main",
+    "w": 1920,
+    "h": 1080,
+    "x": 0,
+    "y": 0,
+    "shape": 7,
+    "color": [
+      0.01,
+      0.18,
+      0.25,
+      0.24
+    ],
+    "params": {
+      "SecondaryColor": [
+        0.55,
+        0.85,
+        1,
+        0.7
+      ],
+      "GridPitch": [
+        148,
+        148,
+        0,
+        0
+      ],
+      "Stroke": 0.65,
+      "DotRadius": 1.3,
+      "Warp": 0.18
+    }
+  },
+  {
+    "name": "Dust_MicroSquares",
+    "w": 1920,
+    "h": 1080,
+    "x": 0,
+    "y": 0,
+    "shape": 9,
+    "color": [
+      0.01,
+      0.27,
+      0.4,
+      0.4
+    ],
+    "params": {
+      "GridPitch": [
+        48,
+        48,
+        0,
+        0
+      ],
+      "Density": 0.16,
+      "DotRadius": 1.1,
+      "Seed": 7
+    }
+  },
+  {
+    "name": "Disc_TintedGlass",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 5,
+    "color": [
+      0.002,
+      0.035,
+      0.065,
+      0.38
+    ],
+    "params": {
+      "Radius": 174
+    }
+  },
+  {
+    "name": "Ring_OuterBand",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.01,
+      0.18,
+      0.25,
+      0.24
+    ],
+    "params": {
+      "Radius": 174,
+      "Stroke": 11
+    }
+  },
+  {
+    "name": "Ticks_OuterRadial",
+    "w": 400,
+    "h": 400,
+    "x": 0,
+    "y": 0,
+    "shape": 1,
+    "color": [
+      0.13,
+      0.53,
+      0.68,
+      0.8
+    ],
+    "params": {
+      "Radius": 174,
+      "Stroke": 11,
+      "Count": 60,
+      "DashWidth": 1.35,
+      "MajorEvery": 5,
+      "AccentColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "name": "Ring_OuterHairline",
+    "w": 340,
+    "h": 340,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.06,
+      0.47,
+      0.63,
+      0.8
+    ],
+    "params": {
+      "Radius": 147,
+      "Stroke": 1.3,
+      "GlowWidth": 2,
+      "GlowStrength": 0.15
+    }
+  },
+  {
+    "name": "Arc_Progress_Cyan",
+    "w": 340,
+    "h": 340,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.2,
+      0.88,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 146,
+      "Stroke": 10,
+      "StartAngle": 348,
+      "ArcSpan": 70,
+      "Spin": 4,
+      "GlowWidth": 5,
+      "GlowStrength": 0.35
+    }
+  },
+  {
+    "name": "Ring_Dotted_A",
+    "w": 320,
+    "h": 320,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.08,
+      0.47,
+      0.62,
+      0.9
+    ],
+    "params": {
+      "Radius": 139,
+      "Stroke": 1.6,
+      "Count": 180,
+      "DashDuty": 0.38,
+      "Spin": -2
+    }
+  },
+  {
+    "name": "Ring_Hairline_A",
+    "w": 320,
+    "h": 320,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.02,
+      0.3,
+      0.43,
+      0.85
+    ],
+    "params": {
+      "Radius": 132,
+      "Stroke": 0.8
+    }
+  },
+  {
+    "name": "Ring_Dotted_B",
+    "w": 300,
+    "h": 300,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.02,
+      0.22,
+      0.34,
+      0.6
+    ],
+    "params": {
+      "Radius": 125,
+      "Stroke": 1.3,
+      "Count": 100,
+      "DashDuty": 0.38,
+      "Spin": 2.5
+    }
+  },
+  {
+    "name": "Arc_ThinSegments_A",
+    "w": 290,
+    "h": 290,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.2,
+      0.65,
+      0.8,
+      0.7
+    ],
+    "params": {
+      "Radius": 119,
+      "Stroke": 2,
+      "StartAngle": 115,
+      "ArcSpan": 42,
+      "Spin": -3
+    }
+  },
+  {
+    "name": "Arc_ThinSegments_B",
+    "w": 290,
+    "h": 290,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.2,
+      0.65,
+      0.8,
+      0.7
+    ],
+    "params": {
+      "Radius": 119,
+      "Stroke": 2,
+      "StartAngle": 200,
+      "ArcSpan": 44,
+      "Spin": -3
+    }
+  },
+  {
+    "name": "Inner_Disc",
+    "w": 200,
+    "h": 200,
+    "x": 0,
+    "y": 0,
+    "shape": 5,
+    "color": [
+      0.001,
+      0.028,
+      0.06,
+      0.55
+    ],
+    "params": {
+      "Radius": 88
+    }
+  },
+  {
+    "name": "Ring_InnerHairline",
+    "w": 210,
+    "h": 210,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.1,
+      0.49,
+      0.64,
+      0.85
+    ],
+    "params": {
+      "Radius": 88,
+      "Stroke": 1
+    }
+  },
+  {
+    "name": "Ring_InnerMicroDash",
+    "w": 210,
+    "h": 210,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.18,
+      0.65,
+      0.77,
+      0.85
+    ],
+    "params": {
+      "Radius": 90,
+      "Stroke": 1.2,
+      "Count": 150,
+      "DashDuty": 0.46
+    }
+  },
+  {
+    "name": "Arc_Inner_Pink",
+    "w": 210,
+    "h": 210,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      1,
+      0.015,
+      0.15,
+      1
+    ],
+    "params": {
+      "Radius": 86,
+      "Stroke": 2.3,
+      "StartAngle": 192,
+      "ArcSpan": 48,
+      "Spin": -3,
+      "GlowWidth": 2,
+      "GlowStrength": 0.2
+    }
+  },
+  {
+    "name": "Arc_Outer_White_Right",
+    "w": 480,
+    "h": 480,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 216,
+      "Stroke": 1.3,
+      "StartAngle": 55,
+      "ArcSpan": 23
+    }
+  },
+  {
+    "name": "Arc_Outer_White_Left",
+    "w": 480,
+    "h": 480,
+    "x": 0,
+    "y": 0,
+    "shape": 0,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "Radius": 216,
+      "Stroke": 1.3,
+      "StartAngle": 235,
+      "ArcSpan": 23
+    }
+  },
+  {
+    "name": "Triangle_Cardinal_0",
+    "w": 16,
+    "h": 16,
+    "x": 0.0,
+    "y": -110.0,
+    "shape": 4,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        7,
+        7,
+        0,
+        0
+      ],
+      "Stroke": 1,
+      "Rotation": 0
+    }
+  },
+  {
+    "name": "Triangle_Cardinal_1",
+    "w": 16,
+    "h": 16,
+    "x": 110.0,
+    "y": -6.735557395310443e-15,
+    "shape": 4,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        7,
+        7,
+        0,
+        0
+      ],
+      "Stroke": 1,
+      "Rotation": 90
+    }
+  },
+  {
+    "name": "Triangle_Cardinal_2",
+    "w": 16,
+    "h": 16,
+    "x": 1.3471114790620885e-14,
+    "y": 110.0,
+    "shape": 4,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        7,
+        7,
+        0,
+        0
+      ],
+      "Stroke": 1,
+      "Rotation": 180
+    }
+  },
+  {
+    "name": "Triangle_Cardinal_3",
+    "w": 16,
+    "h": 16,
+    "x": -110.0,
+    "y": 2.0206672185931328e-14,
+    "shape": 4,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        7,
+        7,
+        0,
+        0
+      ],
+      "Stroke": 1,
+      "Rotation": 270
+    }
+  },
+  {
+    "name": "Marker_Corner_0",
+    "w": 24,
+    "h": 24,
+    "x": -164,
+    "y": -147,
+    "shape": 3,
+    "color": [
+      0.8,
+      0.98,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        10,
+        10,
+        0,
+        0
+      ],
+      "Stroke": 1.6,
+      "Diagonals": 0,
+      "SecondaryColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ],
+      "GlowWidth": 3,
+      "GlowStrength": 0.35
+    }
+  },
+  {
+    "name": "Marker_Corner_1",
+    "w": 24,
+    "h": 24,
+    "x": 164,
+    "y": -147,
+    "shape": 3,
+    "color": [
+      0.8,
+      0.98,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        10,
+        10,
+        0,
+        0
+      ],
+      "Stroke": 1.6,
+      "Diagonals": 1,
+      "SecondaryColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ],
+      "GlowWidth": 3,
+      "GlowStrength": 0.35
+    }
+  },
+  {
+    "name": "Marker_Corner_2",
+    "w": 24,
+    "h": 24,
+    "x": -164,
+    "y": 147,
+    "shape": 3,
+    "color": [
+      0.8,
+      0.98,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        10,
+        10,
+        0,
+        0
+      ],
+      "Stroke": 1.6,
+      "Diagonals": 0,
+      "SecondaryColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ],
+      "GlowWidth": 3,
+      "GlowStrength": 0.35
+    }
+  },
+  {
+    "name": "Marker_Corner_3",
+    "w": 24,
+    "h": 24,
+    "x": 164,
+    "y": 147,
+    "shape": 3,
+    "color": [
+      0.8,
+      0.98,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        10,
+        10,
+        0,
+        0
+      ],
+      "Stroke": 1.6,
+      "Diagonals": 1,
+      "SecondaryColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ],
+      "GlowWidth": 3,
+      "GlowStrength": 0.35
+    }
+  },
+  {
+    "name": "Marker_Inner_0",
+    "w": 22,
+    "h": 22,
+    "x": -72,
+    "y": -24,
+    "shape": 3,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        8,
+        8,
+        0,
+        0
+      ],
+      "Stroke": 1.2,
+      "Diagonals": 0,
+      "SecondaryColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "name": "Marker_Inner_1",
+    "w": 22,
+    "h": 22,
+    "x": -72,
+    "y": 24,
+    "shape": 3,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        8,
+        8,
+        0,
+        0
+      ],
+      "Stroke": 1.2,
+      "Diagonals": 1,
+      "SecondaryColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "name": "Marker_Inner_2",
+    "w": 22,
+    "h": 22,
+    "x": 72,
+    "y": -24,
+    "shape": 3,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        8,
+        8,
+        0,
+        0
+      ],
+      "Stroke": 1.2,
+      "Diagonals": 0,
+      "SecondaryColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "name": "Marker_Inner_3",
+    "w": 22,
+    "h": 22,
+    "x": 72,
+    "y": 24,
+    "shape": 3,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        8,
+        8,
+        0,
+        0
+      ],
+      "Stroke": 1.2,
+      "Diagonals": 1,
+      "SecondaryColor": [
+        0.65,
+        0.95,
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "name": "Crosshair_Horizontal_0",
+    "w": 54,
+    "h": 12,
+    "x": -266,
+    "y": 0,
+    "shape": 6,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        46,
+        1,
+        0,
+        0
+      ],
+      "Stroke": 1.2
+    }
+  },
+  {
+    "name": "Crosshair_Horizontal_1",
+    "w": 54,
+    "h": 12,
+    "x": 266,
+    "y": 0,
+    "shape": 6,
+    "color": [
+      0.65,
+      0.95,
+      1,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        46,
+        1,
+        0,
+        0
+      ],
+      "Stroke": 1.2
+    }
+  },
+  {
+    "name": "Accent_Pink_0",
+    "w": 24,
+    "h": 24,
+    "x": -480,
+    "y": -232,
+    "shape": 3,
+    "color": [
+      1,
+      0.015,
+      0.15,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        6,
+        15,
+        0,
+        0
+      ],
+      "Filled": 1,
+      "GlowWidth": 3,
+      "GlowStrength": 0.25
+    }
+  },
+  {
+    "name": "Accent_Pink_1",
+    "w": 24,
+    "h": 24,
+    "x": 480,
+    "y": -232,
+    "shape": 3,
+    "color": [
+      1,
+      0.015,
+      0.15,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        15,
+        6,
+        0,
+        0
+      ],
+      "Filled": 1,
+      "GlowWidth": 3,
+      "GlowStrength": 0.25
+    }
+  },
+  {
+    "name": "Accent_Pink_2",
+    "w": 24,
+    "h": 24,
+    "x": -480,
+    "y": 232,
+    "shape": 3,
+    "color": [
+      1,
+      0.015,
+      0.15,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        15,
+        6,
+        0,
+        0
+      ],
+      "Filled": 1,
+      "GlowWidth": 3,
+      "GlowStrength": 0.25
+    }
+  },
+  {
+    "name": "Accent_Pink_3",
+    "w": 24,
+    "h": 24,
+    "x": 480,
+    "y": 232,
+    "shape": 3,
+    "color": [
+      1,
+      0.015,
+      0.15,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        6,
+        15,
+        0,
+        0
+      ],
+      "Filled": 1,
+      "GlowWidth": 3,
+      "GlowStrength": 0.25
+    }
+  },
+  {
+    "name": "Grid_DiagonalBox_0",
+    "w": 82,
+    "h": 82,
+    "x": -250,
+    "y": -110,
+    "shape": 3,
+    "color": [
+      0.01,
+      0.12,
+      0.2,
+      0.12
+    ],
+    "params": {
+      "RectSize": [
+        72,
+        72,
+        0,
+        0
+      ],
+      "Stroke": 0.6,
+      "Diagonals": 3,
+      "SecondaryColor": [
+        0.01,
+        0.18,
+        0.27,
+        0.3
+      ]
+    }
+  },
+  {
+    "name": "Grid_DiagonalBox_1",
+    "w": 82,
+    "h": 82,
+    "x": 255,
+    "y": -185,
+    "shape": 3,
+    "color": [
+      0.01,
+      0.12,
+      0.2,
+      0.12
+    ],
+    "params": {
+      "RectSize": [
+        72,
+        72,
+        0,
+        0
+      ],
+      "Stroke": 0.6,
+      "Diagonals": 3,
+      "SecondaryColor": [
+        0.01,
+        0.18,
+        0.27,
+        0.3
+      ]
+    }
+  },
+  {
+    "name": "Grid_DiagonalBox_2",
+    "w": 82,
+    "h": 82,
+    "x": -325,
+    "y": 112,
+    "shape": 3,
+    "color": [
+      0.01,
+      0.12,
+      0.2,
+      0.12
+    ],
+    "params": {
+      "RectSize": [
+        72,
+        72,
+        0,
+        0
+      ],
+      "Stroke": 0.6,
+      "Diagonals": 3,
+      "SecondaryColor": [
+        0.01,
+        0.18,
+        0.27,
+        0.3
+      ]
+    }
+  },
+  {
+    "name": "Grid_DiagonalBox_3",
+    "w": 82,
+    "h": 82,
+    "x": 310,
+    "y": 188,
+    "shape": 3,
+    "color": [
+      0.01,
+      0.12,
+      0.2,
+      0.12
+    ],
+    "params": {
+      "RectSize": [
+        72,
+        72,
+        0,
+        0
+      ],
+      "Stroke": 0.6,
+      "Diagonals": 3,
+      "SecondaryColor": [
+        0.01,
+        0.18,
+        0.27,
+        0.3
+      ]
+    }
+  },
+  {
+    "name": "Grid_DiagonalBox_4",
+    "w": 82,
+    "h": 82,
+    "x": 40,
+    "y": 243,
+    "shape": 3,
+    "color": [
+      0.01,
+      0.12,
+      0.2,
+      0.12
+    ],
+    "params": {
+      "RectSize": [
+        72,
+        72,
+        0,
+        0
+      ],
+      "Stroke": 0.6,
+      "Diagonals": 3,
+      "SecondaryColor": [
+        0.01,
+        0.18,
+        0.27,
+        0.3
+      ]
+    }
+  },
+  {
+    "name": "Grid_DiagonalBox_5",
+    "w": 82,
+    "h": 82,
+    "x": 40,
+    "y": -328,
+    "shape": 3,
+    "color": [
+      0.01,
+      0.12,
+      0.2,
+      0.12
+    ],
+    "params": {
+      "RectSize": [
+        72,
+        72,
+        0,
+        0
+      ],
+      "Stroke": 0.6,
+      "Diagonals": 3,
+      "SecondaryColor": [
+        0.01,
+        0.18,
+        0.27,
+        0.3
+      ]
+    }
+  },
+  {
+    "name": "Label_Glow",
+    "w": 144,
+    "h": 48,
+    "x": 0,
+    "y": 0,
+    "shape": 3,
+    "color": [
+      1,
+      0.005,
+      0.12,
+      0.28
+    ],
+    "params": {
+      "RectSize": [
+        114,
+        27,
+        0,
+        0
+      ],
+      "Filled": 1,
+      "GlowWidth": 8,
+      "GlowStrength": 0.7
+    }
+  },
+  {
+    "name": "Label_PinkPanel",
+    "w": 128,
+    "h": 38,
+    "x": 0,
+    "y": 0,
+    "shape": 3,
+    "color": [
+      1,
+      0.035,
+      0.18,
+      1
+    ],
+    "params": {
+      "RectSize": [
+        112,
+        26,
+        0,
+        0
+      ],
+      "Filled": 1
+    }
+  }
+]

@@ -9,6 +9,7 @@
 #include "Engine/OverlapResult.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Interaction/TerInteractable.h"
+#include "Interaction/TerInteractionPlacement.h"
 #include "Interaction/TerInteractableActor.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "Player/TerPlayerTags.h"
@@ -97,22 +98,6 @@ UTerInteractionAction_Rest* UTerInteractionAction_Rest::FindRestAction(ATerChara
 	return nullptr;
 }
 
-FTransform UTerInteractionAction_Rest::GetGroundSeatTransform(const ATerCharacter* Interactor, const AActor* Target) const
-{
-	FVector Outward = (Interactor->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
-	if (Outward.IsNearlyZero())
-	{
-		Outward = Target->GetActorForwardVector().GetSafeNormal2D();
-	}
-	if (Outward.IsNearlyZero())
-	{
-		Outward = FVector::ForwardVector;
-	}
-	const FVector Location = Target->GetActorLocation() + Outward * CenterSeatRadius
-		+ FVector(0.0, 0.0, Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + CenterSeatHeightOffset);
-	return FTransform((-Outward).Rotation(), Location);
-}
-
 void UTerInteractionAction_Rest::GetRestCollisionActors(AActor* Target, TArray<AActor*>& OutActors)
 {
 	OutActors.Reset();
@@ -136,90 +121,6 @@ void UTerInteractionAction_Rest::GetRestCollisionActors(AActor* Target, TArray<A
 	}
 }
 
-bool UTerInteractionAction_Rest::IsStandingPlacementClear(const ATerCharacter* Interactor, const FTransform& Transform,
-	FString* OutFailureReason, AActor* IgnoredRestPoint)
-{
-	if (OutFailureReason)
-	{
-		OutFailureReason->Reset();
-	}
-	if (!IsValid(Interactor) || Transform.ContainsNaN())
-	{
-		if (OutFailureReason)
-		{
-			*OutFailureReason = TEXT("[InvalidStandingInput] invalid character or nonfinite transform");
-		}
-		return false;
-	}
-
-	const UCapsuleComponent* Capsule = Interactor->GetCapsuleComponent();
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerRestStandingPlacement), false, Interactor);
-	TArray<AActor*> Attached;
-	Interactor->GetAttachedActors(Attached, false, true);
-	Params.AddIgnoredActors(Attached);
-	if (IsValid(IgnoredRestPoint))
-	{
-		TArray<AActor*> Furniture;
-		GetRestCollisionActors(IgnoredRestPoint, Furniture);
-		Params.AddIgnoredActors(Furniture);
-	}
-	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(
-		FMath::Max(1.0f, Capsule->GetScaledCapsuleRadius() - 2.0f),
-		FMath::Max(1.0f, Capsule->GetScaledCapsuleHalfHeight() - 2.0f));
-	UWorld* World = Interactor->GetWorld();
-	if (World->OverlapBlockingTestByChannel(Transform.GetLocation(), Transform.GetRotation(),
-		Capsule->GetCollisionObjectType(), Shape, Params, Responses))
-	{
-		if (OutFailureReason)
-		{
-			*OutFailureReason = TEXT("[StandingOverlap] standing capsule overlaps a blocker");
-			TArray<FOverlapResult> Overlaps;
-			World->OverlapMultiByChannel(Overlaps, Transform.GetLocation(), Transform.GetRotation(),
-				Capsule->GetCollisionObjectType(), Shape, Params, Responses);
-			for (const FOverlapResult& Overlap : Overlaps)
-			{
-				if (!Overlap.bBlockingHit)
-				{
-					continue;
-				}
-				const UPrimitiveComponent* Blocker = Overlap.GetComponent();
-				*OutFailureReason += FString::Printf(TEXT("; Actor=%s Component=%s Profile=%s ObjectChannel=%d"),
-					*GetPathNameSafe(Overlap.GetActor()), *GetNameSafe(Blocker),
-					Blocker ? *Blocker->GetCollisionProfileName().ToString() : TEXT("None"),
-					Blocker ? int32(Blocker->GetCollisionObjectType()) : INDEX_NONE);
-			}
-		}
-		return false;
-	}
-
-	FHitResult Floor;
-	const bool bHitFloor = World->SweepSingleByChannel(Floor, Transform.GetLocation(),
-		Transform.GetLocation() - FVector(0.0f, 0.0f, 30.0f), Transform.GetRotation(),
-		Capsule->GetCollisionObjectType(), Shape, Params, Responses);
-	if (!bHitFloor)
-	{
-		if (OutFailureReason)
-		{
-			*OutFailureReason = FString::Printf(TEXT("[FloorMissing] capsule sweep Start=%s End=%s: no blocking floor within 30cm"),
-				*Transform.GetLocation().ToString(), *(Transform.GetLocation() - FVector(0.0f, 0.0f, 30.0f)).ToString());
-		}
-		return false;
-	}
-	if (!Interactor->GetCharacterMovement()->IsWalkable(Floor))
-	{
-		if (OutFailureReason)
-		{
-			*OutFailureReason = FString::Printf(TEXT("[FloorNotWalkable] Actor=%s Component=%s Impact=%s Normal=%s RequiredNormalZ=%.3f StartPenetrating=%d PenetrationDepth=%.3f Distance=%.3f"),
-				*GetPathNameSafe(Floor.GetActor()), *GetNameSafe(Floor.GetComponent()), *Floor.ImpactPoint.ToString(),
-				*Floor.ImpactNormal.ToString(), Interactor->GetCharacterMovement()->GetWalkableFloorZ(),
-				int32(Floor.bStartPenetrating), Floor.PenetrationDepth, Floor.Distance);
-		}
-		return false;
-	}
-	return true;
-}
-
 bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interactor, AActor* Target,
 	bool bDefaultSide, FTerRestPlacement& OutPlacement) const
 {
@@ -228,37 +129,40 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 		return false;
 	}
 
-	const bool bAuthoredSeats = SeatMode == ETerRestSeatMode::Chair;
-	if (bAuthoredSeats && ChairSeats.IsEmpty())
+	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(Target);
+	if (!Actor || Actor->GetApproachPoints().IsEmpty())
 	{
-		UE_LOG(LogTer, Warning, TEXT("Rest '%s': [NoChairSeats] Chair mode requires at least one ChairSeats entry. Configure approach and seat ground transforms."),
+		UE_LOG(LogTer, Warning, TEXT("Rest '%s': [NoApproachPoints] Rest requires an interactable actor with approach and arrival points."),
 			*GetNameSafe(Target));
 		return false;
 	}
-	const int32 CandidateCount = bAuthoredSeats ? ChairSeats.Num() : 1;
+	const TArray<FTerInteractionApproachPoint>& Points = Actor->GetApproachPoints();
+	const int32 CandidateCount = Points.Num();
 	const float HalfHeight = Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const FVector CapsuleOffset(0.0f, 0.0f, HalfHeight);
+	TArray<AActor*> IgnoredFurniture;
+	GetRestCollisionActors(Target, IgnoredFurniture);
 	float BestDistance = TNumericLimits<float>::Max();
 	bool bFound = false;
 	for (int32 Index = 0; Index < CandidateCount; ++Index)
 	{
 		FTerRestPlacement Candidate;
-		if (bAuthoredSeats)
+		const FTerInteractionApproachPoint& Point = Points[Index];
+		FTransform FloorApproach;
+		if (!Point.bUseArrival
+			|| !TerInteractionPlacement::ProjectApproachFloor(Target, Point.ApproachTransform,
+				Target->GetActorLocation().Z, 30.0f, 500.0f,
+				Interactor->GetCapsuleComponent()->GetCollisionObjectType(), Interactor, FloorApproach, IgnoredFurniture))
 		{
-			const FTransform FloorSeat = ChairSeats[Index].SeatTransform * Target->GetActorTransform();
-			const FTransform FloorApproach = ChairSeats[Index].ApproachTransform * Target->GetActorTransform();
-			Candidate.Seat = FTransform(FRotator(0.0f, FloorSeat.Rotator().Yaw, 0.0f),
-				FloorSeat.GetLocation() + CapsuleOffset);
-			Candidate.Approach = FTransform(FRotator(0.0f, FloorApproach.Rotator().Yaw, 0.0f),
-				FloorApproach.GetLocation() + CapsuleOffset);
+			UE_LOG(LogTer, Warning, TEXT("Rest '%s' candidate[%d] rejected: [InvalidApproachPoint] arrival disabled or floor projection failed."),
+				*GetNameSafe(Target), Index);
+			continue;
 		}
-		else
-		{
-			Candidate.Seat = GetGroundSeatTransform(Interactor, Target);
-			Candidate.Approach = Candidate.Seat;
-			// Ground rest keeps its existing standing capsule point.
-			Candidate.Approach.AddToTranslation(FVector(0.0f, 0.0f, -CenterSeatHeightOffset));
-		}
+		const FTransform FloorSeat = Point.ArrivalTransform * Target->GetActorTransform();
+		Candidate.Seat = FTransform(FRotator(0.0f, FloorSeat.Rotator().Yaw, 0.0f),
+			FloorSeat.GetLocation() + CapsuleOffset);
+		Candidate.Approach = FTransform(FRotator(0.0f, FloorApproach.Rotator().Yaw, 0.0f),
+			FloorApproach.GetLocation() + CapsuleOffset);
 
 		FString FailureReason;
 		bool bCandidateValid = false;
@@ -273,7 +177,7 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 		}
 		else
 		{
-			bCandidateValid = IsStandingPlacementClear(Interactor, Candidate.Approach, &FailureReason, Target);
+			bCandidateValid = TerInteractionPlacement::IsStandingPlacementClear(Interactor, Candidate.Approach, &FailureReason, IgnoredFurniture);
 			if (bCandidateValid)
 			{
 				bCandidateValid = IsTransitionPathClear(Interactor, Target, Candidate.Approach, Candidate.Seat, &FailureReason);
@@ -311,8 +215,9 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 bool UTerInteractionAction_Rest::CanStartSeatTransition(const ATerCharacter* Interactor, AActor* Target,
 	const FTerRestPlacement& Placement) const
 {
-	if (!IsValid(Interactor) || !IsValid(Target) || Placement.Seat.ContainsNaN()
-		|| FVector::Dist2D(Interactor->GetActorLocation(), Placement.Approach.GetLocation()) > ApproachAcceptanceRadius + 2.0f
+	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(Target);
+	if (!IsValid(Interactor) || !IsValid(Actor) || Placement.Seat.ContainsNaN()
+		|| FVector::Dist2D(Interactor->GetActorLocation(), Placement.Approach.GetLocation()) > Actor->GetPointAcceptanceRadius() + 2.0f
 		|| FMath::Abs(Interactor->GetActorLocation().Z - Placement.Approach.GetLocation().Z) > 30.0f
 		|| FVector::Dist(Interactor->GetActorLocation(), Placement.Seat.GetLocation()) > MaxSeatTransitionDistance)
 	{
@@ -391,30 +296,15 @@ bool UTerInteractionAction_Rest::IsTransitionPathClear(const ATerCharacter* Inte
 EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
-	if (!FMath::IsFinite(ApproachAcceptanceRadius) || ApproachAcceptanceRadius <= 0.0f
-		|| !FMath::IsFinite(MaxSeatTransitionDistance) || MaxSeatTransitionDistance < ApproachAcceptanceRadius)
+	if (!FMath::IsFinite(MaxSeatTransitionDistance) || MaxSeatTransitionDistance <= 0.0f)
 	{
-		Context.AddError(LOCTEXT("InvalidApproachSettings", "휴식 접근 거리와 허용 반경은 유효한 양수여야 하며 착석 전환 거리는 허용 반경 이상이어야 합니다."));
+		Context.AddError(LOCTEXT("InvalidTransitionDistance", "착석 전환 거리는 유효한 양수여야 합니다."));
 		Result = EDataValidationResult::Invalid;
-	}
-	if (SeatMode == ETerRestSeatMode::Chair && ChairSeats.IsEmpty())
-	{
-		Context.AddError(LOCTEXT("MissingChairSeats", "Chair 모드에는 ChairSeats 항목이 하나 이상 필요합니다. 접근점과 착석점을 설정하세요."));
-		Result = EDataValidationResult::Invalid;
-	}
-	for (const FTerRestSeatDefinition& Seat : ChairSeats)
-	{
-		if (Seat.ApproachTransform.ContainsNaN() || Seat.SeatTransform.ContainsNaN())
-		{
-			Context.AddError(LOCTEXT("InvalidChairSeat", "의자의 접근점과 착석점은 유한한 값이어야 합니다."));
-			Result = EDataValidationResult::Invalid;
-		}
 	}
 	if (!FMath::IsFinite(CoverTimeout) || CoverTimeout <= 0.0f || !FMath::IsFinite(RevealTimeout) || RevealTimeout <= 0.0f
-		|| !FMath::IsFinite(CenterSeatRadius) || CenterSeatRadius <= 0.0f || !FMath::IsFinite(CenterSeatHeightOffset)
 		|| !FMath::IsFinite(CoveredHoldDuration) || CoveredHoldDuration < 0.0f)
 	{
-		Context.AddError(LOCTEXT("InvalidRestSettings", "휴식 위치는 유한한 값이어야 하며 반경과 안개 제한 시간은 0보다 커야 합니다."));
+		Context.AddError(LOCTEXT("InvalidRestSettings", "안개 제한 시간은 유효한 양수이며 가림 유지 시간은 유효한 음이 아닌 값이어야 합니다."));
 		Result = EDataValidationResult::Invalid;
 	}
 	if (!GetMontage() || !SeatedLoopMontage || !StandMontage)

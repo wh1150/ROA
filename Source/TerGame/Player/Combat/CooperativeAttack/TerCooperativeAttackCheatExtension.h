@@ -3,7 +3,7 @@
 #include "GameFramework/CheatManager.h"
 #include "TerCooperativeAttackCheatExtension.generated.h"
 
-/** Development-only setup for the four cooperative attack module slots. */
+/** Development-only setup for the combined cooperative attack module. */
 UCLASS()
 class TERGAME_API UTerCooperativeAttackCheatExtension : public UCheatManagerExtension
 {

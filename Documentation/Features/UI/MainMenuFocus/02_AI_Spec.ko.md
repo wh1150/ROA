@@ -19,3 +19,8 @@ Pause/System 메뉴에는 이미 C++ 포커스 전달이 있지만 이 메뉴는
 Tick/타이머/입력 라우터 강제 변경은 없다. 속성과 이벤트 시점의 엔진 포커스 전달만 사용한다.
 시작 버튼으로 복귀하며 마지막 선택 버튼 기억 기능은 추가하지 않는다.
 사용자의 기존 MainMenu 수정은 보존하여 같은 BP에 저장했고 다른 미저장 FrontEndScreen은 저장하지 않았다.
+
+## 2026-11-18 시작 버튼 기본 포커스
+기준: develop / 36ea4015bf61a184251668478a2fda10abf7b845. 2026-11-18 KST, 미커밋 변경 포함.
+메인 메뉴 활성화 시 C++ NativeOnActivated에서 StartButton의 내부 버튼에 사용자 포커스를 준다. 메뉴 자체가 포커스를 받으면 NativeOnFocusReceived에서 NativeGetDesiredFocusTarget으로 전달한다. 새 WBP 설정이나 ViewModel/View Binding 변경은 없다. WASD는 기존 IMC_UI 방향 액션을 조회한다.
+검증: 소스 diff와 선언/정의 일치, 변경 파일 diff --check 확인. 빌드/PIE 미실행. 사용자 확인 순서: 빌드 및 에디터 재실행 → 메인 메뉴 진입 → 시작 포커스 연출 → 클릭 없이 W/S 탐색 → F/Enter 선택. 반복 메뉴 진입과 배경 클릭 후에도 버튼 조작을 확인한다.

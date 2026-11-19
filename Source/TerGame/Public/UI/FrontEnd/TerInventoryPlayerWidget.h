@@ -590,6 +590,9 @@ private:
     // --- 몸체 표시 상태와 공유 자원 -----------------------------
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> BodyOutlineMID;
+    FLinearColor AppliedOutlineColor;
+    float AppliedOutlineThickness = -1.f;
+    bool bOutlineParametersApplied = false;
 
     TWeakObjectPtr<UTerInventoryScreen> MenuOwner;
     TWeakObjectPtr<UCameraComponent> BodyOutlineCamera;

@@ -4,13 +4,6 @@
 #include "Interaction/TerRestTypes.h"
 #include "TerInteractionAction_Rest.generated.h"
 
-UENUM(BlueprintType)
-enum class ETerRestSeatMode : uint8
-{
-	FaceCenter,
-	Chair
-};
-
 /** Rest-point configuration. The PlayerState ASC owns each runtime rest session. */
 UCLASS(Blueprintable, EditInlineNew)
 class TERGAME_API UTerInteractionAction_Rest : public UTerInteractionAction
@@ -35,14 +28,8 @@ public:
 	bool ResolvePlacement(const ATerCharacter* Interactor, AActor* Target, bool bDefaultSide, FTerRestPlacement& OutPlacement) const;
 	bool CanStartSeatTransition(const ATerCharacter* Interactor, AActor* Target, const FTerRestPlacement& Placement) const;
 	static void GetRestCollisionActors(AActor* Target, TArray<AActor*>& OutActors);
-	static bool IsStandingPlacementClear(const ATerCharacter* Interactor, const FTransform& Transform,
-		FString* OutFailureReason = nullptr, AActor* IgnoredRestPoint = nullptr);
 	static bool IsTransitionPathClear(const ATerCharacter* Interactor, AActor* Target,
 		const FTransform& Start, const FTransform& End, FString* OutFailureReason = nullptr);
-	float GetApproachAcceptanceRadius() const
-	{
-		return ApproachAcceptanceRadius;
-	}
 	UAnimMontage* GetSeatedLoopMontage() const { return SeatedLoopMontage; }
 	UAnimMontage* GetStandMontage() const { return StandMontage; }
 	float GetCoverTimeout() const { return CoverTimeout; }
@@ -54,23 +41,6 @@ public:
 #endif
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat")
-	ETerRestSeatMode SeatMode = ETerRestSeatMode::FaceCenter;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(ClampMin="1.0", EditCondition="SeatMode == ETerRestSeatMode::FaceCenter"))
-	float CenterSeatRadius = 120.0f;
-
-	/** Added to the character capsule half-height above the rest-point origin. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(EditCondition="SeatMode == ETerRestSeatMode::FaceCenter"))
-	float CenterSeatHeightOffset = 0.0f;
-
-	/** One entry for a backed chair, two for opposite sides of a bench. Required in Chair mode. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(EditCondition="SeatMode == ETerRestSeatMode::Chair"))
-	TArray<FTerRestSeatDefinition> ChairSeats;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(ClampMin="1.0"))
-	float ApproachAcceptanceRadius = 25.0f;
-
 	/** Maximum capsule travel permitted during the authored sit animation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(ClampMin="1.0"))
 	float MaxSeatTransitionDistance = 150.0f;
@@ -92,6 +62,4 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Fog", meta=(ClampMin="0.0", Units="s"))
 	float CoveredHoldDuration = 0.5f;
 
-private:
-	FTransform GetGroundSeatTransform(const ATerCharacter* Interactor, const AActor* Target) const;
 };
