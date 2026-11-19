@@ -89,6 +89,12 @@ void ATerCooperativeAttackActor::BeginPlay()
 		IdlePose[Index] = RefSkeleton.GetRefBonePose()[BoneIndex];
 		TrailBoneIndices.Add(TrailPoseBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex)));
 	}
+	const FVector IdleCenter = IdlePose[1].GetLocation();
+	for (const int32 Index : {0, 2})
+	{
+		const FVector Direction = (IdlePose[Index].GetLocation() - IdleCenter).GetSafeNormal();
+		IdlePose[Index].SetLocation(IdleCenter + Direction * IdleBitSpacing);
+	}
 	FActorSpawnParameters Params;
 	Params.Owner = this;
 	Params.ObjectFlags |= RF_Transient;

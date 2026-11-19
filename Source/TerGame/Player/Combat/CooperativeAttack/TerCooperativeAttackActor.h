@@ -142,6 +142,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle")
 	FTransform IdleTargetTransform = FTransform(FVector(-30.0, 70.0, 60.0));
 
+	/** 합체 대기 자세에서 이웃한 비트 사이의 간격입니다. 가운데 비트(bit_b)에서 양옆 비트까지의 거리이며, 방향은 비트 리그 기준 자세를 따릅니다. 기본 40은 기준 자세와 같습니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle", meta=(ClampMin="0.0", Units="cm"))
+	float IdleBitSpacing = 40.0f;
+
 	/** 합체 대기 자세가 플레이어를 따라가는 방식입니다. 보간 속도, 순간이동 거리, 회피를 설정합니다. 회피는 합체 대기 상태에서만 동작합니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle")
 	FTerTransformFollowSettings IdleFollowSettings;

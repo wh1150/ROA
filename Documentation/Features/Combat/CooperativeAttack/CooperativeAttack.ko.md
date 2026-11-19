@@ -291,7 +291,7 @@ LS_CoopRig_* 에서 Control Rig 키 수정
 - 공격→준비: 끝 자세에서 첫 프레임 자세로, 출격 지점에서 현재 준비 위치로 `ReturnDuration` 동안 `ReturnAlphaCurve`로 함께 진행
 - 출격: `AttackBlendInDuration`(BP 기본 0.1초, DA `bOverrideAttackBlendIn`으로 패턴별 지정) 동안 현재 자세에서 공격 애니로 섞임. 공격 후에는 항상 준비 자세로 돌아온다.
 - 블렌드는 3개 본의 트랜스폼을 C++에서 섞는다(AnimBP 블렌드와 같은 계산). 비트별 휘어짐 복귀(`BitReturns`, `ReturnArcCurve`)와 `PreparationTransforms`, `IdleOffset`, `HoverAmplitude`는 제거했다.
-- 합체 대기 설정: `IdleTargetSocketName`(플레이어 소켓, 없으면 루트), `IdleTargetTransform`, `IdleFollowSettings`, `IdleFloatingSettings`, `IdleAvoidanceRadius`(기본 65, 막대 끝까지 감쌈). 회피는 합체 대기 상태에서만 켠다.
+- 합체 대기 설정: `IdleTargetSocketName`(플레이어 소켓, 없으면 루트), `IdleTargetTransform`, `IdleBitSpacing`(이웃 비트 간격, 기본 40cm=기준 자세), `IdleFollowSettings`, `IdleFloatingSettings`, `IdleAvoidanceRadius`(기본 65, 막대 끝까지 감쌈). 회피는 합체 대기 상태에서만 켠다.
 
 ### 준비 자세 벽 보정
 
