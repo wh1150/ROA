@@ -85,6 +85,9 @@ public:
 	 */
 	bool RequestSwitchLockOnTarget(const FVector2D& ScreenDirection);
 
+	/** Cycles in screen X order: +1 right, -1 left, wrapping at either end. */
+	bool RequestCycleLockOnTarget(int32 Step);
+
 	void InitializeLookInput(UEnhancedInputComponent* InputComponent,
 		const UInputAction* MouseAction, const UInputAction* GamepadAction);
 

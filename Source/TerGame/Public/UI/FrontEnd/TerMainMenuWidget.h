@@ -283,6 +283,12 @@ protected:
 
 	// Controls. KeyBindingsList creates one entry (its Entry Widget Class) per mapping for the current input device.
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> MouseSensitivity;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerSettingsChoiceButton> LockOnMouseSwitchMode;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> LockOnMouseSwitchPrevious;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> LockOnMouseSwitchNext;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadSensitivity;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadDeadZone;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> VibrationEnabled;
@@ -362,6 +368,11 @@ private:
 	UTerGameUserSettings* GetSettings() const;
 	UEnhancedInputUserSettings* GetInputUserSettings() const;
 	void HandleChoiceChanged(UTerSettingsChoiceButton* Choice) { ApplyChanges(); }
+	void CycleLockOnMouseSwitchMode(int32 Step);
+	UFUNCTION()
+	void OnLockOnMouseSwitchPrevious();
+	UFUNCTION()
+	void OnLockOnMouseSwitchNext();
 	void HandlePopupOptionPicked(int32 Index) { CloseChoicePopup(Index); }
 	UFUNCTION() void OnLanguageTab() { SelectTab(TEXT("Language")); FocusItems(); }
 	UFUNCTION() void OnGameplayTab() { SelectTab(TEXT("Gameplay")); FocusItems(); }
