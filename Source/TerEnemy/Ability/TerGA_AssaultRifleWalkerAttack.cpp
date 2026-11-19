@@ -254,8 +254,11 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 	const double Distance = FVector::Dist(MuzzleStart, AimLocation);
 	const double PlayerSpeed = Player->GetVelocity().Size2D();
 	const double DistanceMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadDistanceRange, Enemy->BulletSpreadDistanceMultiplierRange, Distance);
-	const double MovementMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadMovementSpeedRange, Enemy->BulletSpreadMovementMultiplierRange, PlayerSpeed);
-	BulletSpreadRadius = FMath::Max(0.f, BulletSpreadRadius * static_cast<float>(DistanceMultiplier * MovementMultiplier));
+	const double MovementMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadPlayerSpeedRange, Enemy->BulletSpreadPlayerSpeedMultiplierRange, PlayerSpeed);
+	
+	// 필중 사격 개체는 체력 보정으로 명중률을 낮추지 않는다.
+	const float HealthMultiplier = FireState == ECurrentFireState::Perfect ? 1.f : Enemy->GetBulletSpreadPlayerHealthMultiplier();
+	BulletSpreadRadius = FMath::Max(0.f, BulletSpreadRadius * static_cast<float>(DistanceMultiplier * MovementMultiplier) * HealthMultiplier);
 
 	const FVector2D Offset = FMath::RandPointInCircle(BulletSpreadRadius);
 	

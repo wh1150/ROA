@@ -1,9 +1,8 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "TerRifleWalkerCharacter.h"
+#include "Curves/CurveFloat.h"
 #include "TerAssaultRifleWalkerCharacter.generated.h"
 
 class ATerAssaultRifleWalkerAIController;
@@ -40,6 +39,7 @@ public:
 	
 	UTerGA_AssaultRifleWalkerAttack* GetActiveAssaultRifleAttackGA() const;
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
+	float GetBulletSpreadPlayerHealthMultiplier() const;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float LoseSightDistance = 1800.f;
@@ -129,13 +129,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
 	FVector2D BulletSpreadDistanceMultiplierRange = FVector2D(0.5, 1.5);
 
-	// 플레이어 이동 속도별 명중률 - near, far
+	// 플레이어 이동 속도 별 명중률 - near, far
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
-	FVector2D BulletSpreadMovementSpeedRange = FVector2D(10.0, 600.0);
+	FVector2D BulletSpreadPlayerSpeedRange = FVector2D(10.0, 600.0);
 
-	// 플레이어 이동 속도별 명중률 가중치 - near, far
+	// 플레이어 이동 속도 별 명중률 가중치 - near, far
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
-	FVector2D BulletSpreadMovementMultiplierRange = FVector2D(1.0, 1.5);
+	FVector2D BulletSpreadPlayerSpeedMultiplierRange = FVector2D(1.0, 1.5);
+	
+	// 플레이어 체력 별 명중률 커브
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
+	FRuntimeFloatCurve BulletSpreadPlayerHealthMultiplierCurve;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float FocusedFireDelay = 3.f;
@@ -143,17 +147,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float PerfectFireDelay = 3.f;
 	
-	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "1"))
-	int32 NormalFiresPerFocusedFire = 5;
-	
-	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "1"))
-	int32 NormalFiresPerPerfectFire = 10;
-	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float MinStrafeDuration = 5.f;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float MaxStrafeDuration = 7.f;
+	
+	// 삭제예정
+	int32 NormalFiresPerPerfectFire = 2;
+	int32 NormalFiresPerFocusedFire = 1;
 	
 	bool bEaseAimOnStrafeEntry = false;
 	bool bRetryPerfectFire = false;
