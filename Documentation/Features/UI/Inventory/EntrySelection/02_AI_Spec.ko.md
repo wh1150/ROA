@@ -55,3 +55,9 @@ BP 복구 백업은 Saved/InventoryEntrySelection_Backup.
 상태색 적용 대상은 SocketBarBackground MID의 Dot Color 하나뿐이다.
 선택 바/아이콘/텍스트/Texture Color/타일 그라데이션에 대한 상태색 setter는 제거했다.
 선택 바의 보이기/숨기기와 본문 오른쪽 16 이동은 유지한다.
+
+
+## 소켓 변경과 목록 첫 행 선택
+기준 develop / c7d1690be86c46bd12b014fc84c1827a56bfd464 · 2026-11-19 20:40 +09:00 · 미커밋 변경 포함
+
+UTerInventoryPlayerWidget::SelectFirstInventoryRow는 실제 ListView의 0번 항목을 선택하고 스크롤한다. 소켓 인덱스 변경 또는 무기 SelectSlot 성공 후 실제 선택 슬롯 변경 시만 실행한다. SelectSlot은 기존 EquipmentViewModel의 필터와 즉시 MVVM 리스트 바인딩을 갱신한다. OnItemSelectionChanged가 기존 바 표시를 처리하고, 빈 목록은 선택을 해제한다. 새 Tick, 타이머, 로딩 없음.
