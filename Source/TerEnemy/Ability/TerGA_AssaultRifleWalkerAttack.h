@@ -49,7 +49,7 @@ private:
 	void OnStandUpMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	void OnStandingFireMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
-	void StartPerfectFireWarning();
+	void StartFireWarning();
 	void StopPostureMontage();
 	
 	UFUNCTION()
@@ -73,6 +73,8 @@ private:
 	bool bPausedByLightReaction = false;
 	bool bSendCompletionEvent = true;
 	bool bPerfectBurstDodged = false;
+	bool bFireWarningActive = false;
+	bool bRestartFireWarningAfterReaction = false;
 	double AimWaitDeadline = 0.0;
 	int32 ShotsFired = 0;
 	int32 ShotsPerBurst = 3;
@@ -80,4 +82,5 @@ private:
 	float Damage = 0.f;
 	float PoiseDamage = 0.f;
 	float BurstLeadTime = 1.f;
+	float FireWarningDuration = 0.4f;
 };
