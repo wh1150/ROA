@@ -15,3 +15,21 @@
 - 필수 에디터 작업 없음. 복귀 조절: WBP_SkillDetail Class Defaults → Skill UI | 1. Learn → Hold Return Duration / Curve.
 
 - 최신 C2248 대응 완료: private PlayerMappingName 직접 접근을 제거하고 공개 SetPlayerMappingName(NAME_None)만 사용. 공유 KeyHint 변경 없음. 컴파일 재실행/PIE는 미실행.
+
+
+## 스킬 습득 연결선 채움 커브
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:39 +09:00 · 미커밋 변경 포함
+
+구현 및 대상 diff 정적 검토 완료. Curve Float 연결 속성은 기본 미할당이다. 에셋 지정, C++ 빌드, PIE 및 사용자 실행 검증은 미실행이다. 다음 확인은 인수인계의 WBP 경로와 홀드/해제/습득 절차를 따른다.
+
+
+## LearnHint 마우스 홀드
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:49 +09:00 · 미커밋 변경 포함
+
+LearnHint 마우스 홀드 연결 구현 및 정적 검토 완료. NarshaMCP로 LearnHint와 상세 패널 조상의 히트 테스트 설정을 확인했다. 빌드/PIE와 실제 버튼 캡처·홀드 동작은 미검증이다.
+
+
+## 습득 성공 후 키 힌트 블링크
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:54 +09:00 · 미커밋 변경 포함
+
+성공 시 LearnHint 블링크/숨김, 노드 변경·닫기 취소 및 기본 설정 노출 구현. 성공 및 실패 분기, Refresh, ResetHold, 대상 diff 정적 검토 완료. 빌드 및 PIE는 미실행.

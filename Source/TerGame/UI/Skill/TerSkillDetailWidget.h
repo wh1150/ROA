@@ -50,6 +50,8 @@ public:
     UFUNCTION(BlueprintCallable, Category="Skill Detail")
     void EndHold();
 
+    void PlayLearnHintCompletion();
+
     // --- 화면/대상 전환 때 복귀 연출 없이 홀드 상태를 즉시 정리한다.
     void ResetHold();
 
@@ -63,6 +65,14 @@ public:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill UI|1. Learn", meta=(ToolTip="복귀 시간 0~1을 복귀 비율 0~1로 바꾸는 커브. 위젯 생성 때 비동기 로드하며 비어 있거나 준비 전이면 부드러운 S자 보간."))
     TSoftObjectPtr<UCurveFloat> HoldReturnCurve;
+
+    // --- 습득 성공 후 키 힌트가 깜빡이는 시간이다. 0이면 즉시 숨긴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(ClampMin="0", Units="s"))
+    float LearnHintBlinkDuration = 0.24f;
+
+    // --- 습득 성공 후 키 힌트가 깜빡이는 횟수다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(ClampMin="1"))
+    int32 LearnHintBlinkCount = 3;
 
     // --- 길게 누르기를 시작할 때 / 다 채우기 전에 손을 뗐을 때(사운드 태그 또는 사운드 에셋).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn")
@@ -213,6 +223,10 @@ private:
 
     float HoldElapsed = 0.0f;
     bool bHolding = false;
+    bool bLearnHintCompleted = false;
+    bool bLearnHintBlinking = false;
+    float LearnHintBlinkElapsed = 0.0f;
+    float LearnHintOriginalOpacity = 1.0f;
     bool bReturningHold = false;
     float HoldReturnElapsed = 0.0f;
     float HoldReturnStart = 0.0f;
