@@ -74,6 +74,9 @@ void ATerWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
+	
 	TInlineComponentArray<UMeshComponent*> Meshes(this);
 	for (UMeshComponent* MeshComponent : Meshes)
 	{

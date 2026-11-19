@@ -185,6 +185,7 @@ private:
 		AController* NewController);
 
 	bool ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const;
+	bool IsTargetPointVisible(const AActor* Target, const FVector& TargetLocation) const;
 	AActor* FindBestTarget() const;
 	void SetLockOnTarget(AActor* NewTarget);
 	void SetLockOnSelection(AActor* NewTarget, FName PointId);

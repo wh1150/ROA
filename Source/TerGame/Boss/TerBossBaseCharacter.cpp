@@ -57,6 +57,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
 	CombatComponent->SetFinishReactionWithoutMontage(false);
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
 	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
@@ -214,6 +215,10 @@ void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 
 	TInlineComponentArray<UMeshComponent*> Meshes(this);
 	for (UMeshComponent* MeshComponent : Meshes)

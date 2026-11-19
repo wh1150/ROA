@@ -1,6 +1,7 @@
 #include "Player/Component/TerLockOnComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "CollisionQueryParams.h"
 #include "Combat/TerCombatGameplayTags.h"
 
 #include "Camera/Mode/TerCameraMode_LockOn.h"
@@ -159,7 +160,16 @@ bool UTerLockOnComponent::StartLockOnTarget(AActor* NewTarget)
 	{
 		return false;
 	}
-	if (GetLockOnTarget() == NewTarget) return true;
+
+	if (!IsTargetPointVisible(NewTarget, GetTargetPoint(NewTarget)))
+	{
+		return false;
+	}
+
+	if (GetLockOnTarget() == NewTarget)
+	{
+		return true;
+	}
 
 	SetLockOnTarget(NewTarget);
 
@@ -267,15 +277,34 @@ bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirec
 		const ITerLockOnTarget* TargetInterface = Cast<ITerLockOnTarget>(Candidate);
 		auto ConsiderPoint = [&](FName PointId, const FVector& Location)
 		{
-			if (Candidate == CurrentTarget && PointId == LockOnPointId) return;
+			if (Candidate == CurrentTarget && PointId == LockOnPointId)
+			{
+				return;
+			}
+
 			FVector2D CandidateScreenPosition;
-			if (!ProjectToScreen(Location, CandidateScreenPosition, ViewportSize)) return;
+			if (!ProjectToScreen(Location, CandidateScreenPosition, ViewportSize))
+			{
+				return;
+			}
+
+			const FVector2D Normalized = CandidateScreenPosition / ViewportSize;
+			if (Normalized.X < AcquireScreenMargin || Normalized.X > 1.0 - AcquireScreenMargin
+				|| Normalized.Y < AcquireScreenMargin || Normalized.Y > 1.0 - AcquireScreenMargin)
+			{
+				return;
+			}
+
 			const FVector2D Offset = CandidateScreenPosition - CurrentScreenPosition;
 			const double Alignment = Offset.GetSafeNormal() | Direction;
-			if (Alignment <= 0.0 || Alignment < MinAlignment) return;
+			if (Alignment <= 0.0 || Alignment < MinAlignment)
+			{
+				return;
+			}
+
 			// Preserve the existing screen distance/direction score across actors and points.
 			const double Score = Offset.Size() / Alignment;
-			if (Score < BestScore)
+			if (Score < BestScore && IsTargetPointVisible(Candidate, Location))
 			{
 				BestScore = Score;
 				BestTarget = Candidate;
@@ -366,6 +395,12 @@ bool UTerLockOnComponent::RequestCycleLockOnTarget(int32 Step)
 			{
 				return;
 			}
+
+			if (!IsTargetPointVisible(Candidate, Location))
+			{
+				return;
+			}
+
 			Candidates.Add(
 				{
 					Candidate, PointId, ScreenPosition
@@ -623,6 +658,24 @@ bool UTerLockOnComponent::ProjectToScreen(const FVector& WorldLocation, FVector2
 	return ViewportX > 0 && ViewportY > 0;
 }
 
+bool UTerLockOnComponent::IsTargetPointVisible(const AActor* Target, const FVector& TargetLocation) const
+{
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	const UWorld* World = GetWorld();
+	if (!IsValid(Target) || !PlayerController || !World)
+	{
+		return false;
+	}
+
+	FVector CameraLocation;
+	FRotator CameraRotation;
+	PlayerController->GetPlayerViewPoint(CameraLocation, CameraRotation);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerLockOnVisibility), true, GetOwner());
+	QueryParams.AddIgnoredActor(Target);
+	return !World->LineTraceTestByChannel(CameraLocation, TargetLocation, ECC_Visibility, QueryParams);
+}
+
 AActor* UTerLockOnComponent::FindBestTarget() const
 {
 	const AActor* Owner = GetOwner();
@@ -650,7 +703,8 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 
 		FVector2D ScreenPosition;
 		FVector2D ViewportSize;
-		if (!ProjectToScreen(GetTargetPoint(Candidate), ScreenPosition, ViewportSize))
+		const FVector TargetLocation = GetTargetPoint(Candidate);
+		if (!ProjectToScreen(TargetLocation, ScreenPosition, ViewportSize))
 		{
 			continue;
 		}
@@ -664,7 +718,7 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 
 		// Prefer what the player is looking at, then what is near.
 		const double Score = FVector2D::Distance(Normalized, FVector2D(0.5, 0.5)) + 0.25 * (Distance / FMath::Max(SearchRadius, 1.0f));
-		if (Score < BestScore)
+		if (Score < BestScore && IsTargetPointVisible(Candidate, TargetLocation))
 		{
 			BestScore = Score;
 			BestTarget = Candidate;
