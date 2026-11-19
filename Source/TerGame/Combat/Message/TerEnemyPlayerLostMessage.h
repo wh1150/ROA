@@ -12,4 +12,7 @@ struct TERGAME_API FTerEnemyPlayerLostMessage
 
 	UPROPERTY(BlueprintReadOnly)
 	TObjectPtr<AActor> Instigator = nullptr;
+
+	UPROPERTY(BlueprintReadOnly)
+	TObjectPtr<AActor> TargetPlayer = nullptr;
 };

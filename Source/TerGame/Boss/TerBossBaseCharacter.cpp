@@ -14,6 +14,8 @@
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Message/TerEnemyDeathMessage.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -531,6 +533,15 @@ void ABossBaseCharacter::Die()
 	{
 		AI->EndCombat();
 	}
+
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerEnemyDeathMessage Message;
+		Message.Instigator = this;
+		Message.NUX = 0.0f;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
+	}
+
 	// TODO : 임시로 사용중 - 보스 사망 시 BGM을 1초에 걸쳐 페이드아웃하고 정지한다.
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
