@@ -59,3 +59,23 @@ BP 공개 속성/함수/이벤트 이름·타입·기본값과 에셋/레이아�
 새 TerSkillTreeStates.cpp에 습득 상태 판정/홀드 선 진행/노드 도착 및 연결선 애니메이션 갱신을 모았다. 메인 TreeWidget.cpp에는 트리 구성/기본 스킬 동기화/시점/입력/그리기를 유지한다. 반복되는 종료 복구 순서는 StopLinePresentation으로 통합하고 두 검색 람다는 명명된 함수로 정리했다.
 BP 공개 속성·이벤트·기존 함수 이름·기본값과 WBP/머티리얼/입력/View Binding은 그대로다. 에셋 재연결이나 부모 변경은 필요 없다. 빌드에서 새 cpp가 TerGame 모듈에 포함되어야 한다.
 정적 함수 비교에서 이동한 도착/색/홀드 함수와 기본 스킬 세트 동기화 본문이 HEAD와 일치함을 확인했다. 상태 판정은 검색 helper 교체 외 문장이 동일하다. 중복 정의/공백 검토 완료. 빌드·UHT·자동테스트·PIE는 미실행이다. 빌드/재시작 후 기본 스킬 지급/미리보기, 홀드·취소·습득/자식 개방, 상세 패널 배치, 열기/중간닫기/재오픈을 회귀 확인한다.
+
+## 2026-11-19 F 해제 시 습득 취소 복구
+기준 develop / 452385fe5a7a6b7ca0889bfee7ff80fc26e08ec8. 이번 변경은 미커밋. 사용자 승인 범위: 스킬 습득 홀드의 키 해제 취소와 progress bar의 0 복귀 보간.
+F가 UI 확인 키로도 매핑되면 포커스된 SButton이 KeyUp을 소비할 수 있어 화면의 NativeOnKeyUp에 의존하던 취소가 누락된다. 활성 스킬 화면에서 시작 키와 Slate 사용자 번호를 기록하고, 버튼 처리 전 해제 이벤트로 EndHold를 호출하도록 변경했다. 키 판정은 기존 Input.UI.Skill.Learn의 IA/IMC 및 사용자 매핑을 유지한다.
+취소하면 습득 요청을 멈추고 기존 EndHold 복귀 타임라인으로 progress bar, LearnHint, 연결선 프리뷰를 현재 값에서 0으로 내려 보낸다. 새 ViewModel이나 View Binding은 필요 없다. WBP/공유 입력 설정 변경 없음.
+조절 위치: /Game/Ter/UI/FrontEnd/Skill/WBP_SkillDetail → Class Defaults → Skill UI | 1. Learn → Hold Return Duration(기본 0.25초), Hold Return Curve(선택 CurveFloat). 0초면 즉시 리셋되므로 보간을 원하면 양수로 설정한다. 화면에 배치된 SkillDetail 인스턴스에 별도 override가 있으면 해당 값을 함께 확인한다.
+사용자 확인: 빌드/에디터 재시작 후 습득 가능 노드에서 F를 절반 누르고 놓기 → 구매/재화 차감 없이 현재 진행률에서 0으로 복귀. 복귀 중 재입력 → 남은 표시값에서 재개. 끝까지 유지 → 한 번만 습득. F를 확인 키와 함께 매핑한 경우, 습득 키 변경, 반복 열기/닫기, 패드/마우스 기존 홀드도 확인한다.
+정적 diff/엔진 이벤트 라우팅/등록·해제와 기존 보간 연결을 확인했다. 빌드·자동 테스트·PIE는 미실행. 실제 재현 및 수정 후 실행 검증은 아직 완료되지 않았다.
+에디터 읽기 확인: 현재 Ter 프로젝트의 WBP_SkillDetail 기본값과 WBP_SkillScreen.SkillDetail 인스턴스 모두 Hold Return Duration=0.25초, Hold Return Curve=None. 따라서 별도 설정 없이 기본 S자 보간을 사용한다. 에셋 수정은 하지 않았다.
+
+## 2026-11-19 추가: IA Confirm으로 통일 (최신 정책)
+기준 develop / 452385fe5a7a6b7ca0889bfee7ff80fc26e08ec8. 위 홀드 취소 수정과 함께 미커밋.
+사용자 추가 요청에 따라 습득 시작 판정을 별도 Input.UI.Skill.Learn에서 Input.UI.Confirm으로 변경했다. 키보드/패드 장치 구분 없이 Focus 상태에서 Confirm의 IA/IMC 및 사용자 매핑을 조회한다. Idle 상태는 기존 확인 버튼의 노드 선택/확대 경로를 유지한다. 해제는 시작에 성공한 실제 키/사용자를 기록한 기존 processor로 받아 0 복귀 타임라인을 사용한다.
+WBP_SkillDetail의 LearnHint도 상세 데이터 갱신 시 현재 입력 설정의 Confirm 액션을 전달하고 과거 PlayerMappingName override를 해제한다. 공유 KeyHint/입력 설정/다른 UI는 수정하지 않았다. 액션 에셋 변경 없이 기존 SetInputAction API에 참조만 전달한다. 따라서 추가 WBP 설정은 필요 없으며 라벨·스타일·Progress/View Binding은 보존한다.
+사용자 검증: 빌드/재시작 후 Confirm에 매핑된 키보드 키와 패드 키 각각 부분 홀드→해제→0 복귀, 끝까지 홀드→1회 구매, Confirm 재매핑 반영 및 힌트 아이콘 일치, Idle에서 최초 확인은 확대만 하는지 확인한다. 빌드/PIE 미실행. 에디터 연결이 닫혀 있어 이번 변경의 라이브 에셋 확인은 수행하지 못했다.
+
+## 2026-11-19 C2248 수정
+기준 develop / 452385fe5a7a6b7ca0889bfee7ff80fc26e08ec8. 미커밋 변경 포함.
+TerSkillDetailWidget.cpp가 UTerKeyHintWidget의 private PlayerMappingName을 직접 확인하던 부분을 제거하고 공개 SetPlayerMappingName(NAME_None)만 호출하도록 수정했다. 공유 KeyHint의 접근 제어/API는 변경하지 않았다. 매핑 해제 setter는 상세 데이터 갱신 경로에서 실행하며 추가 Tick/타이머는 없다. InputAction 자체는 기존처럼 달라질 때만 setter를 호출한다. 이전의 '설정 변경 때만 모든 아이콘 갱신' 문장은 매핑 해제에는 적용되지 않는다.
+정적 확인: KeyHint 헤더에서 InputAction과 두 setter의 public 접근 확인, 스킬 코드의 PlayerMappingName 직접 접근 제거 및 diff --check. 빌드/PIE는 미실행. 사용자 빌드에서 C2248이 사라지는지, 이후 Confirm 부분 홀드/해제 복귀를 확인한다. 추가 에디터 설정 없음.

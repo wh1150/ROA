@@ -6,6 +6,7 @@
 #include "TerSkillScreenWidget.generated.h"
 
 struct FStreamableHandle;
+class IInputProcessor;
 class UButton;
 class UCurveFloat;
 class UImage;
@@ -38,7 +39,7 @@ struct FTerSkillRingReveal
 };
 
 // --- 스킬 화면: 스킬트리와 상세 패널을 묶고, 길게 누르기가 끝나면 스킬 컴포넌트로 습득한다.
-// --- 패드: 노드 포커스 = 선택, 노드에서 확인 버튼 길게 누르기 = 습득. 키보드: Learn Key(F) 길게 누르기 = 습득.
+// --- 키보드·패드: 노드 포커스 = 선택, UI Confirm 길게 누르기 = 습득, 해제 = 취소.
 // --- 마우스: 노드 클릭 = 선택, 비용 버튼 길게 누르기 = 습득.
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API UTerSkillScreenWidget : public UTerUIActivatableWidget
@@ -47,6 +48,9 @@ class TERGAME_API UTerSkillScreenWidget : public UTerUIActivatableWidget
 
 public:
     UTerSkillScreenWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- 버튼이 해제를 소비하기 전에, 이 화면에서 시작한 습득 키의 홀드를 취소한다.
+    bool HandleLearnKeyReleased(const FKeyEvent& Event);
 
     // --- 상세 패널 폭(DetailBox).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|Look", meta=(ClampMin="100"))
@@ -492,4 +496,10 @@ private:
     FDelegateHandle SkillsChangedHandle;
     // --- 이 화면이 직접 습득 중일 때는 알림 대신 습득 연출 경로로 갱신한다.
     bool bLearningFromScreen = false;
+
+    // --- 활성 화면에서만 해제를 관찰한다. 키는 IA/IMC로 시작을 판정한 시점에 보존한다.
+    TSharedPtr<IInputProcessor> LearnReleaseInputProcessor;
+    FKey ActiveLearnKey;
+    int32 ActiveLearnUserIndex = INDEX_NONE;
+    void UnregisterLearnReleaseInput();
 };

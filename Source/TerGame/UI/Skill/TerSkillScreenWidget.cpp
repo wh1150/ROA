@@ -20,6 +20,32 @@
 #include "Player/Input/TerUIInput.h"
 #include "Player/TerPlayerTags.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/IInputProcessor.h"
+
+namespace TerSkillScreenWidgetPrivate
+{
+    // --- F가 확인 키이기도 하면 SButton::OnKeyUp이 부모 화면까지 해제를 전달하지 않는다.
+    class FLearnReleaseInputProcessor : public IInputProcessor
+    {
+    public:
+        explicit FLearnReleaseInputProcessor(UTerSkillScreenWidget* InScreen) : Screen(InScreen)
+        {
+        }
+
+        virtual void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override
+        {
+        }
+
+        virtual bool HandleKeyUpEvent(FSlateApplication&, const FKeyEvent& Event) override
+        {
+            UTerSkillScreenWidget* Owner = Screen.Get();
+            return Owner && Owner->IsActivated() && Owner->HandleLearnKeyReleased(Event);
+        }
+
+    private:
+        TWeakObjectPtr<UTerSkillScreenWidget> Screen;
+    };
+}
 
 UTerSkillScreenWidget::UTerSkillScreenWidget(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -46,6 +72,11 @@ bool UTerSkillScreenWidget::NativeOnHandleBackAction()
 void UTerSkillScreenWidget::NativeOnActivated()
 {
     Super::NativeOnActivated();
+    if (!LearnReleaseInputProcessor && FSlateApplication::IsInitialized())
+    {
+        LearnReleaseInputProcessor = MakeShared<TerSkillScreenWidgetPrivate::FLearnReleaseInputProcessor>(this);
+        FSlateApplication::Get().RegisterInputPreProcessor(LearnReleaseInputProcessor, EInputPreProcessorType::PreEngine);
+    }
     InitializeBackdrop();
     DetailSideNode.Reset();
     bTreeExitStarted = false;
@@ -168,13 +199,16 @@ FReply UTerSkillScreenWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, 
         HandleBack();
         return FReply::Handled();
     }
-    // --- 키보드 습득: 습득 키를 누르고 있는 동안 선택 스킬의 길게 누르기가 진행되고, 떼면 취소된다(NativeOnKeyUp).
-    if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Skill_Learn, Key))
+    // --- 키보드·패드 모두 UI Confirm의 현재 매핑으로 습득한다. 전체 보기에서는 기존 노드 선택에 맡긴다.
+    if (SkillTree && SkillTree->GetViewMode() == ETerSkillTreeViewMode::Focus
+        && TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Confirm, Key))
     {
-        if (!Event.IsRepeat() && SkillTree && SkillDetail && SkillTree->GetViewMode() == ETerSkillTreeViewMode::Focus
+        if (!Event.IsRepeat() && !ActiveLearnKey.IsValid() && SkillTree && SkillDetail && SkillTree->GetViewMode() == ETerSkillTreeViewMode::Focus
             && SkillDetail->GetSkillNode() == SkillTree->GetSelectedNode())
         {
             SkillDetail->BeginHold();
+            ActiveLearnKey = Key;
+            ActiveLearnUserIndex = Event.GetUserIndex();
         }
         return FReply::Handled();
     }
@@ -250,6 +284,7 @@ void UTerSkillScreenWidget::NativeConstruct()
 
 void UTerSkillScreenWidget::NativeDestruct()
 {
+    UnregisterLearnReleaseInput();
     if (UTerCurrencyComponent* Currency = UTerCurrencyComponent::GetCurrency(this))
     {
         Currency->OnNuxChanged.RemoveDynamic(this, &ThisClass::HandleNuxChanged);
@@ -314,6 +349,7 @@ void UTerSkillScreenWidget::RestoreTreeFocus()
 
 void UTerSkillScreenWidget::NativeOnDeactivated()
 {
+    UnregisterLearnReleaseInput();
     // --- 다른 UI로 넘어가거나 강제로 닫혀도 진행 중이던 길게 누르기를 취소한다.
     if (SkillDetail)
     {
@@ -546,20 +582,43 @@ void UTerSkillScreenWidget::HandleNodeSelected(UTerSkillNodeWidget* Node)
 
 FReply UTerSkillScreenWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-    if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Skill_Learn, InKeyEvent.GetKey()))
+    if (HandleLearnKeyReleased(InKeyEvent))
     {
-        if (SkillDetail)
-        {
-            SkillDetail->EndHold();
-        }
         return FReply::Handled();
     }
     return Super::NativeOnKeyUp(InGeometry, InKeyEvent);
 }
 
+bool UTerSkillScreenWidget::HandleLearnKeyReleased(const FKeyEvent& Event)
+{
+    if (!ActiveLearnKey.IsValid() || Event.GetKey() != ActiveLearnKey || Event.GetUserIndex() != ActiveLearnUserIndex)
+    {
+        return false;
+    }
+    ActiveLearnKey = FKey();
+    ActiveLearnUserIndex = INDEX_NONE;
+    if (SkillDetail)
+    {
+        // --- 즉시 초기화하지 않고 기존 복귀 커브로 진행 바·키 힌트·연결선을 0까지 되돌린다.
+        SkillDetail->EndHold();
+    }
+    return true;
+}
+
+void UTerSkillScreenWidget::UnregisterLearnReleaseInput()
+{
+    if (LearnReleaseInputProcessor && FSlateApplication::IsInitialized())
+    {
+        FSlateApplication::Get().UnregisterInputPreProcessor(LearnReleaseInputProcessor);
+    }
+    LearnReleaseInputProcessor.Reset();
+    ActiveLearnKey = FKey();
+    ActiveLearnUserIndex = INDEX_NONE;
+}
+
 void UTerSkillScreenWidget::HandleNodePressed(UTerSkillNodeWidget* Node)
 {
-    // --- 노드 버튼으로 시작하는 길게 누르기는 패드(확인 버튼)만 쓴다. 키보드는 Learn Key, 마우스는 비용 버튼이다.
+    // --- 노드 버튼의 패드 확인 경로를 유지한다. Focus 상태의 Confirm 키 홀드는 PreviewKeyDown이 먼저 처리한다.
     if (SkillDetail && SkillDetail->GetSkillNode() == Node
         && TerUIKeyIcons::GetInputType(GetOwningLocalPlayer()) == ECommonInputType::Gamepad)
     {

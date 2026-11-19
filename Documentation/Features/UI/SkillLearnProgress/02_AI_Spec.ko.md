@@ -53,3 +53,23 @@ Tree SetNodeRenderOpacity가 null/동일값 비교를 통합. StopLineIntro/Outr
 RemoveLineAnimation(index)는 기존 RemoveAll 조건과 같은 항목을 뒤에서부터 순서보존 삭제하고 EAllowShrinking::No로 기존 RemoveAll처럼 capacity 유지. FindLineAnimation(index)는 기존 parent FindByPredicate와 같은 첫 일치 반환. 두 lambda 제거 외 RefreshSkillStates 문장 동일. 리베이스로 추가된 Entry.Widget->bLearnedByDefault와 SyncDefaultSkillSet은 과거 에셋 definition 방식으로 되돌리지 않음.
 StopLinePresentation은 Outro→Intro 순서의 기존 pair를 한곳으로 통합. Tree NativeDestruct/RebuildTree/PlayLineIntro, Screen NativeDestruct/Deactivated에서 사용. private helper 추가 외 기존 BP API 변경 없음. 새 runtime상태/객체/타이머/로딩 없음.
 정적 비교 결과 PlayNodeArrival/GetLineSourceColor/SetLearnHoldProgress/ApplyLineArrival 본문 동일, RefreshSkillStates는 helper 치환 외 동일, SyncDefaultSkillSet 동일. Screen/Tree 중복 정의 없음. 실제 compile/link/runtime은 미검증. 최신문맥은 이번4763 기준이며 이전 경로/line 수는 현재 소스로 다시 확인할 것.
+
+## 2026-11-19 키 해제 누락 대응
+기준 develop / 452385fe5a7a6b7ca0889bfee7ff80fc26e08ec8. 미커밋 변경 포함.
+수정 파일은 TerSkillScreenWidget.h/cpp. 기존 PreviewKeyDown에서 TerUIInput::IsActionKey(Input_UI_Skill_Learn)로 판정한 실제 FKey/UserIndex를 저장한다. 추가 매핑 키를 동시에 눌러도 최초 키를 덮어쓰지 않는다. FLearnReleaseInputProcessor(IInputProcessor)는 활성 화면에서만 등록되어 SButton/CommonUI가 소비하기 전 동일 키/사용자의 해제를 HandleLearnKeyReleased로 전달한다. 저장 키가 없는 다른 이벤트는 소비하지 않는다. 기존 NativeOnKeyUp도 같은 helper를 사용한다.
+엔진 SButton::OnKeyUp은 확인 키라면 bIsPressed가 false인 경우에도 Handled를 반환할 수 있다. Screen PreviewKeyDown이 이미 키 누름을 소비했으므로 노드 버튼 OnReleased와 부모 NativeOnKeyUp 모두 취소를 보장하지 못한다. 인벤토리의 기존 PreEngine input processor 패턴을 같은 스킬 화면 내부에 한정해 적용했다.
+EndHold는 bHolding=false로 구매 진행을 중단하고 bReturningHold로 기존 HoldReturnDuration/Curve 타임라인을 사용한다. ViewModel HoldProgress FieldNotify, UProgressBar::SetPercent, LearnHint::SetProgress, Tree::SetLearnHoldProgress 전달은 변경하지 않았다. 구매는 기존 Detail NativeTick Progress>=1 경로에서만 일어난다.
+소유자는 weak pointer이며 deactivation/destruction 양쪽에서 processor 해제, 포인터·키·사용자 상태 reset. 이벤트당 상수 비교 외 검색/로딩/할당 추가 없음. IInputProcessor Tick은 필수 구현인 빈 함수이며 별도 타이머나 진행률 polling을 추가하지 않았다. 성능 수치 미측정. 새로운 BP 공개 속성/이름 변경 없음.
+시작 시 무관한 변경은 Plugins/NarshaMCP/MCP/config/config.ini만 있었고 보존했다. C++ 빌드/런타임 검증은 요청받지 않아 실행하지 않았다.
+Narsha execute_python으로 프로젝트 경로를 재확인하고 WBP_SkillDetail CDO와 Screen.WidgetTree.SkillDetail의 HoldReturnDuration=0.25 / HoldReturnCurve=None을 읽었다. 설정값0으로 인한 즉시 리셋은 현재 저장 상태에서 배제. 에셋 저장/compile/PIE는 수행하지 않았다.
+
+## 2026-11-19 추가: IA Confirm으로 통일 (최신 정책)
+기준 develop / 452385fe5a7a6b7ca0889bfee7ff80fc26e08ec8. 위 홀드 취소 수정과 함께 미커밋.
+사용자 추가 요청에 따라 습득 시작 판정을 별도 Input.UI.Skill.Learn에서 Input.UI.Confirm으로 변경했다. 키보드/패드 장치 구분 없이 Focus 상태에서 Confirm의 IA/IMC 및 사용자 매핑을 조회한다. Idle 상태는 기존 확인 버튼의 노드 선택/확대 경로를 유지한다. 해제는 시작에 성공한 실제 키/사용자를 기록한 기존 processor로 받아 0 복귀 타임라인을 사용한다.
+WBP_SkillDetail의 LearnHint도 상세 데이터 갱신 시 현재 입력 설정의 Confirm 액션을 전달하고 과거 PlayerMappingName override를 해제한다. 공유 KeyHint/입력 설정/다른 UI는 수정하지 않았다. 액션 에셋 변경 없이 기존 SetInputAction API에 참조만 전달한다. 따라서 추가 WBP 설정은 필요 없으며 라벨·스타일·Progress/View Binding은 보존한다.
+사용자 검증: 빌드/재시작 후 Confirm에 매핑된 키보드 키와 패드 키 각각 부분 홀드→해제→0 복귀, 끝까지 홀드→1회 구매, Confirm 재매핑 반영 및 힌트 아이콘 일치, Idle에서 최초 확인은 확대만 하는지 확인한다. 빌드/PIE 미실행. 에디터 연결이 닫혀 있어 이번 변경의 라이브 에셋 확인은 수행하지 못했다.
+
+## 2026-11-19 C2248 수정
+기준 develop / 452385fe5a7a6b7ca0889bfee7ff80fc26e08ec8. 미커밋 변경 포함.
+TerSkillDetailWidget.cpp가 UTerKeyHintWidget의 private PlayerMappingName을 직접 확인하던 부분을 제거하고 공개 SetPlayerMappingName(NAME_None)만 호출하도록 수정했다. 공유 KeyHint의 접근 제어/API는 변경하지 않았다. 매핑 해제 setter는 상세 데이터 갱신 경로에서 실행하며 추가 Tick/타이머는 없다. InputAction 자체는 기존처럼 달라질 때만 setter를 호출한다. 이전의 '설정 변경 때만 모든 아이콘 갱신' 문장은 매핑 해제에는 적용되지 않는다.
+정적 확인: KeyHint 헤더에서 InputAction과 두 setter의 public 접근 확인, 스킬 코드의 PlayerMappingName 직접 접근 제거 및 diff --check. 빌드/PIE는 미실행. 사용자 빌드에서 C2248이 사라지는지, 이후 Confirm 부분 홀드/해제 복귀를 확인한다. 추가 에디터 설정 없음.

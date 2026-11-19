@@ -11,6 +11,10 @@
 #include "GameplayEffect.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
+#include "Player/Input/TerInputConfig.h"
+#include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerTags.h"
 #include "Skill/TerSkillDefinition.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/Skill/TerSkillNodeWidget.h"
@@ -168,6 +172,19 @@ void UTerSkillDetailWidget::ApplyViewModel()
     }
     if (LearnHint)
     {
+        const UGameInstance* GameInstance = GetGameInstance();
+        const UTerUIInputSubsystem* Input = GameInstance ? GameInstance->GetSubsystem<UTerUIInputSubsystem>() : nullptr;
+        const UTerInputConfig* Config = Input ? Input->GetInputConfig() : nullptr;
+        const UInputAction* ConfirmAction = Config ? Config->FindUIInputAction(TerPlayerTags::Input_UI_Confirm) : nullptr;
+        if (UTerKeyHintWidget* HintWidget = Cast<UTerKeyHintWidget>(LearnHint); HintWidget && ConfirmAction)
+        {
+            // --- KeyHint API는 저장용 비상수 포인터를 받지만 액션 에셋 자체는 수정하지 않는다.
+            if (HintWidget->InputAction != ConfirmAction)
+            {
+                HintWidget->SetInputAction(const_cast<UInputAction*>(ConfirmAction));
+            }
+            HintWidget->SetPlayerMappingName(NAME_None);
+        }
         LearnHint->SetVisibility(ViewModel->bCanLearn ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
     }
     ApplyHoldProgress();
