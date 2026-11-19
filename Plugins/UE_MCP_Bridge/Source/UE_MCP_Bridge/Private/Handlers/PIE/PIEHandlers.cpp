@@ -161,7 +161,7 @@ void FPIEHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 
 	Registry.RegisterHandler(TEXT("pie_view_trace"), &ViewTrace, {
 		MCPParam::Optional(TEXT("playerIndex"), EType::Integer, TEXT("Local player index in the selected PIE world (default 0)")),
-		MCPParam::Optional(TEXT("pieInstance"), EType::Integer, TEXT("PIE instance id; omitted selects the active PIE world")),
+		MCPSharedParam::PieInstance().Describe(TEXT("PIE instance id; omitted selects the active PIE world")),
 		MCPParam::Optional(TEXT("distance"), EType::Number, TEXT("Positive trace distance in cm (default 1000)")),
 		MCPParam::Optional(TEXT("channel"), EType::String, TEXT("Collision channel, including project-renamed channels (default Visibility)")),
 		MCPParam::Optional(TEXT("sweepRadius"), EType::Number, TEXT("Also sweep a sphere of this radius in cm when positive")),
@@ -225,7 +225,7 @@ void FPIEHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("planar"), EType::Boolean, TEXT("Steer and measure arrival on the XY plane (default true); false for flying or swimming pawns")),
 		MCPParam::Optional(TEXT("stopOnMapChange"), EType::Boolean, TEXT("End the drive as map_changed when the player arrives in another level (default false: keep driving there)")),
 		MCPParam::Optional(TEXT("playerIndex"), EType::Integer, TEXT("Local player index in the PIE world (default 0)")),
-		MCPParam::Optional(TEXT("pieInstance"), EType::Integer, PieInstanceDoc),
+		MCPSharedParam::PieInstance().Describe(PieInstanceDoc),
 		MCPParam::Optional(TEXT("driveId"), EType::String, TEXT("Caller-chosen drive id (minted when absent)")),
 		MCPParam::Optional(TEXT("wait"), EType::Boolean, TEXT("Return only when the drive ends, with its whole track (default true)")),
 		MCPParam::Optional(TEXT("timeoutSeconds"), EType::Number, TEXT("Longest wait=true waits (default durationSeconds + 30)")).Min(0),
@@ -275,6 +275,7 @@ void FPIEHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("pie_instance"), EType::Integer, PieInstanceDoc).Min(0),
 		MCPParam::Optional(TEXT("rng_seed"), EType::Number, TEXT("Seed the stream RNG for reproducible runs")),
 		MCPParam::Optional(TEXT("run_gap_frames"), EType::Integer, TEXT("Idle frames that split input runs (default 6)")),
+		MCPParam::Optional(TEXT("capture_ui_pointer"), EType::Boolean, TEXT("Also record the mouse through Slate (cursor, UMG hover, click, drag, wheel) while the cursor is shown, as ui_input steps (default false)")),
 		MCPParam::Optional(TEXT("recording_dir"), EType::String, TEXT("Recordings root (default Saved/MCPRecordings)")),
 		MCPParam::Optional(TEXT("id"), EType::String, TEXT("Recording id (default: a timestamp)")),
 	}, MCPSpec::ContractExempt(TEXT("Arms the recorder, which starts on the next PIE session")));
@@ -319,6 +320,7 @@ void FPIEHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("record_drift"), EType::Boolean, TEXT("Record drift against the source (default true)")),
 		MCPParam::Optional(TEXT("auto_stop_pie"), EType::Boolean, TEXT("End PIE when the replay completes (replay_arm default false, replay_run default true)")),
 		MCPParam::Optional(TEXT("eject"), EType::Boolean, TEXT("Eject to a spectator camera during replay")),
+		MCPParam::Optional(TEXT("lock_input"), EType::Boolean, TEXT("Block the user's keyboard, mouse and gamepad from the PIE game while the replay runs, so only the recording drives the player; Esc, Shift+F1 and F8 still work, and monitor mode ignores it (default false)")),
 		MCPParam::Optional(TEXT("time_scale"), EType::Number, TEXT("Playback speed multiplier (default 1)")),
 		MCPParam::Optional(TEXT("mode"), EType::String, TEXT("replay drives input; monitor only samples (default replay)")).Enum({ TEXT("replay"), TEXT("monitor") }),
 		MCPParam::Optional(TEXT("capture_frame_every"), EType::Integer, TEXT("Capture a viewport JPEG every N steps and build a contact sheet")).Min(0),
@@ -411,7 +413,7 @@ void FPIEHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	Registry.RegisterHandler(TEXT("pie_profile_create"), &PieProfileCreate, {
 		MCPParam::Required(TEXT("name"), EType::String, TEXT("Asset name")),
 		MCPParam::Optional(TEXT("package_path"), EType::String, TEXT("Content folder (default /Game/Observation)")),
-		MCPParam::Optional(TEXT("onConflict"), EType::String, TEXT("What to do when the asset exists (default skip)")).Enum({ TEXT("skip"), TEXT("replace") }),
+		MCPSharedParam::OnConflict().Describe(TEXT("What to do when the asset exists (default skip)")).Enum({ TEXT("skip"), TEXT("replace") }),
 		MCPParam::Optional(TEXT("tracked_values"), EType::Array, TrackedValuesDoc),
 		MCPParam::Optional(TEXT("tracked_actors"), EType::Array, TEXT("Actor ids to track")).Items(EType::String),
 		MCPParam::Optional(TEXT("tracked_widgets"), EType::Array, TEXT("Widget class names or paths, or widget names, sampled as visible true or false")).Items(EType::String),
