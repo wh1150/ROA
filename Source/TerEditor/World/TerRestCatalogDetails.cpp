@@ -93,6 +93,7 @@ namespace TerRestCatalogDetailsPrivate
 
 		TSet<FName> SeenPackages;
 		int32 Unmarked = 0;
+		int32 AttachedRests = 0;
 		for (const FAssetData& Asset : Assets)
 		{
 			if (SeenPackages.Contains(Asset.PackageName))
@@ -139,11 +140,21 @@ namespace TerRestCatalogDetailsPrivate
 			{
 				continue;
 			}
+			if (Desc->GetParentActor().IsValid())
+			{
+				Scan.bComplete = false;
+				++AttachedRests;
+				continue;
+			}
 
 			FTerRestCatalogEntry& Entry = Scan.Entries.AddDefaulted_GetRef();
 			Entry.RestId = Desc->GetGuid();
 			Entry.Map = TSoftObjectPtr<UWorld>(MapPath);
-			Entry.Location = Desc->GetActorTransform().GetLocation();
+			Entry.Location = Desc->GetActorTransformRelative().GetLocation();
+		}
+		if (AttachedRests > 0)
+		{
+			Report(Log, FString::Printf(TEXT("%s: %d rests have parent actors; world locations cannot be resolved from saved descriptors. Existing entries preserved; missing detection deferred."), *MapPackage, AttachedRests));
 		}
 		if (Unmarked > 0)
 		{
@@ -373,15 +384,34 @@ namespace TerRestCatalogDetailsPrivate
 
 	void CleanMissing(UTerRestCatalog& Catalog)
 	{
-		const FScopedTransaction Transaction(NSLOCTEXT("TerRestCatalog", "CleanTransaction", "Clean missing rest catalog entries"));
-		Catalog.Modify();
-		const int32 Removed = Catalog.Entries.RemoveAll([](const FTerRestCatalogEntry& Entry)
+		TArray<FTerRestCatalogEntry> CleanedEntries = Catalog.Entries;
+		int32 RemovedMissing = 0;
+		int32 RemovedInvalid = 0;
+		const int32 Removed = CleanedEntries.RemoveAll([&RemovedMissing, &RemovedInvalid](const FTerRestCatalogEntry& Entry)
 		{
-			return Entry.bMissingFromSource;
+			if (!Entry.RestId.IsValid())
+			{
+				++RemovedInvalid;
+				return true;
+			}
+			if (Entry.bMissingFromSource)
+			{
+				++RemovedMissing;
+				return true;
+			}
+			return false;
 		});
-		Catalog.MarkPackageDirty();
+		if (Removed > 0)
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("TerRestCatalog", "CleanTransaction", "Clean missing rest catalog entries"));
+			Catalog.Modify();
+			Catalog.Entries = MoveTemp(CleanedEntries);
+			Catalog.MarkPackageDirty();
+		}
 		FMessageLog Log(LogName);
-		Log.Info(FText::FromString(FString::Printf(TEXT("Added 0, updated 0, newly missing 0, cleaned %d. Asset is dirty; save manually."), Removed)));
+		Log.Info(FText::FromString(FString::Printf(TEXT("Added 0, updated 0, newly missing 0, cleaned %d (missing %d, invalid GUID %d; invalid entries counted once). %s"),
+			Removed, RemovedMissing, RemovedInvalid,
+			Removed > 0 ? TEXT("Asset is dirty; save manually.") : TEXT("No entries to clean; asset was not modified."))));
 		Log.Open(EMessageSeverity::Info, true);
 	}
 }

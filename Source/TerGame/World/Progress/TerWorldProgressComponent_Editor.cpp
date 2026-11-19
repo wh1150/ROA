@@ -41,11 +41,27 @@ void UTerWorldProgressComponent::SyncEditorIdentity()
 		return;
 	}
 	const UWorld* World = GetWorld();
-	// Inactive worlds are also saved by cook. Game/PIE worlds must retain their serialized copy.
-	if (!World || (World->WorldType != EWorldType::Editor && World->WorldType != EWorldType::Inactive)
-		|| Owner->HasAnyFlags(RF_Transient) || !Owner->GetLevel()) return;
+	if (!World || Owner->HasAnyFlags(RF_Transient) || !Owner->GetLevel())
+	{
+		return;
+	}
+
+	// Inactive worlds are also saved by cook. Play worlds only repair empty placed IDs.
+	const bool bEditorWorld = World->WorldType == EWorldType::Editor || World->WorldType == EWorldType::Inactive;
+	if (!bEditorWorld)
+	{
+		const bool bPlaced = Owner->HasAnyFlags(RF_WasLoaded) || bDuplicatedForPIE || Owner->IsNetStartupActor();
+		if (!World->IsGameWorld() || !bPlaced || PersistentId.IsValid())
+		{
+			return;
+		}
+	}
+
 	const FGuid& ActorGuid = Owner->GetActorGuid();
-	if (PersistentId != ActorGuid) PersistentId = ActorGuid;
+	if (ActorGuid.IsValid() && PersistentId != ActorGuid)
+	{
+		PersistentId = ActorGuid;
+	}
 	// Saving the level persists this value. Reconstruction/map load must not dirty the package.
 }
 
