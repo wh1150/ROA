@@ -9,6 +9,9 @@
 #include "TerLogChannels.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
+#include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerTags.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPopupDialogWidget)
 
 #define LOCTEXT_NAMESPACE "Ter.PopupDialog"
@@ -316,38 +319,40 @@ UWidget* UTerPopupDialogWidget::NativeGetDesiredFocusTarget() const
 FReply UTerPopupDialogWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left)
+	// 방향·확인·닫기 키는 UI IMC의 매핑으로 판정한다.
+	const EUINavigation Direction = TerUIInput::GetDirection(*this, Key);
+	if (Direction == EUINavigation::Left)
 	{
 		ShowPreviousPage();
 		return FReply::Handled();
 	}
 
-	if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)
+	if (Direction == EUINavigation::Right)
 	{
 		ShowNextPage();
 		return FReply::Handled();
 	}
 
-	if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up)
+	if (Direction == EUINavigation::Up)
 	{
 		ScrollBody(-KeyScrollStep);
 		return FReply::Handled();
 	}
 
-	if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down)
+	if (Direction == EUINavigation::Down)
 	{
 		ScrollBody(KeyScrollStep);
 		return FReply::Handled();
 	}
 
 	// 마지막 페이지 전에는 닫기 키를 소비만 하고 무시한다. 일시정지 메뉴 등으로 새지 않게 한다.
-	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key))
 	{
 		TryDismissFromInput(ETerUIDialogResult::Cancelled);
 		return FReply::Handled();
 	}
 
-	if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Confirm, Key))
 	{
 		TryDismissFromInput(ETerUIDialogResult::Confirmed);
 		return FReply::Handled();
@@ -359,7 +364,7 @@ FReply UTerPopupDialogWidget::NativeOnKeyDown(const FGeometry& Geometry, const F
 FReply UTerPopupDialogWidget::NativeOnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event)
 {
 	const float Value = Event.GetAnalogValue();
-	if (Event.GetKey() == EKeys::Gamepad_RightY && FMath::Abs(Value) > TerPopupDialogWidgetPrivate::AnalogDeadZone)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Scroll, Event.GetKey()) && FMath::Abs(Value) > TerPopupDialogWidgetPrivate::AnalogDeadZone)
 	{
 		// 스틱을 위로 밀면(양수) 위로 스크롤한다.
 		ScrollBody(-Value * AnalogScrollSpeed);

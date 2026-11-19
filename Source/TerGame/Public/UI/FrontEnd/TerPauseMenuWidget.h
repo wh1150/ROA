@@ -42,9 +42,10 @@ public:
 		meta=(Categories="Ter.UI.Extension"))
 	FGameplayTag InventoryExtensionTag;
 
-	// --- 스킬 탭이 여는 화면(WBP_SkillScreen). Skill Button이 없거나 비어 있으면 스킬 탭은 동작하지 않는다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Skill")
-	TSubclassOf<UTerUIActivatableWidget> SkillScreenClass;
+	// --- Experience의 Extension 데이터에 등록된 스킬 화면 태그. 위젯 클래스(WBP_SkillScreen)는 데이터에서 지정한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Skill",
+		meta=(Categories="Ter.UI.Extension"))
+	FGameplayTag SkillExtensionTag;
 
 protected:
 	virtual void NativeConstruct() override;

@@ -10,6 +10,10 @@ void UTerUIStyleSettings::GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths) con
 		}
 	};
 
+	AddPath(OptionPopupEntryClass.ToSoftObjectPath());
+	AddPath(DefaultGaugeMaterial.ToSoftObjectPath());
+	AddPath(DefaultTargetLeaderMaterial.ToSoftObjectPath());
+	AddPath(DefaultLoadingIndicatorMaterial.ToSoftObjectPath());
 	AddPath(Palette.ToSoftObjectPath());
 	AddPath(ButtonSkinClass.ToSoftObjectPath());
 	AddPath(RowSkinClass.ToSoftObjectPath());

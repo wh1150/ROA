@@ -158,7 +158,17 @@ private:
  * Focus moves category <-> items <-> option popup and wraps inside each column. Every change is applied and saved
  * immediately; only resolution, window mode and monitor wait for a 15-second keep/revert confirmation.
  */
-UCLASS(Abstract, Blueprintable)
+USTRUCT(BlueprintType)
+struct FTerSettingsFocusPage
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Navigation")
+    TArray<FName> ControlNames;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Navigation", meta=(ToolTip="이 페이지에 현재 입력 장치의 키 설정 버튼을 추가합니다."))
+    bool bIncludeKeyBindings = false;
+};
+
+UCLASS(Abstract, Blueprintable, Config=Game)
 class TERGAME_API UTerSettingsWidget : public UTerUIActivatableWidget
 {
 	GENERATED_BODY()
@@ -196,11 +206,14 @@ public:
 	/** Right stick scrolls the settings page wherever focus is (Slate units per second at full tilt). */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Settings", meta=(ClampMin="0"))
 	float StickScrollSpeed = 1400.f;
+	UPROPERTY(Config, EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Settings|Navigation", meta=(ToolTip="카테고리별 탐색 순서입니다. 페이지 WBP의 컨트롤 이름 또는 옵션 행 이름을 지정합니다."))
+	TMap<FName, FTerSettingsFocusPage> FocusPages;
 	static const TArray<FName>& GetTabNames();
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& Event) override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
@@ -375,6 +388,10 @@ private:
 	TArray<TObjectPtr<UButton>> Tabs;
 	TArray<TObjectPtr<UTerMenuTabWidget>> CategoryTabWidgets;
 	bool bOptionWidgetsBound = false;
+	bool bFocusRefreshPending = true;
+	void HandlePopupEntryLoaded();
+	TSharedPtr<struct FStreamableHandle> PopupEntryLoadHandle;
+	TWeakObjectPtr<UTerSettingsChoiceButton> PendingPopupOwner;
 	TWeakObjectPtr<UTerSettingsOptionRow> SelectedOptionRow;
 	FName CurrentTab = TEXT("Language");
 	EFocusColumn FocusColumn = EFocusColumn::Categories;
@@ -426,6 +443,8 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnActivated() override;
+	virtual FReply NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event) override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UOverlay> Root;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> StartButton;

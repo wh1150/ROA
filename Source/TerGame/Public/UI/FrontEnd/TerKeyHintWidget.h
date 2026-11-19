@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUserWidget.h"
+#include "Engine/DeveloperSettings.h"
 #include "Types/SlateEnums.h"
 #include "TerKeyHintWidget.generated.h"
 
@@ -13,6 +14,8 @@ class UCommonTextStyle;
 class UTexture2D;
 class ULocalPlayer;
 class UInputAction;
+class UCurveFloat;
+class UProgressBar;
 struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerKeyHintClicked);
@@ -35,7 +38,9 @@ enum class ETerUIKeyHint : uint8
 	DirectionUp UMETA(DisplayName="상"),
 	DirectionDown UMETA(DisplayName="하"),
 	DirectionLeft UMETA(DisplayName="좌"),
-	DirectionRight UMETA(DisplayName="우")
+	DirectionRight UMETA(DisplayName="우"),
+	// --- 상호작용·길게 눌러 실행(키보드 F, 패드 확인 버튼).
+	Interact UMETA(DisplayName="상호작용(F)")
 };
 
 USTRUCT()
@@ -57,6 +62,39 @@ struct FTerDirectionHintIcons
 
 	UPROPERTY()
 	TSoftObjectPtr<UTexture2D> Nintendo;
+};
+
+USTRUCT(BlueprintType)
+struct FTerKeyHintKeyIcons
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Icons")
+    FName KeyName;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Icons")
+    TSoftObjectPtr<UTexture2D> Keyboard;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Icons")
+    TSoftObjectPtr<UTexture2D> Xbox;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Icons")
+    TSoftObjectPtr<UTexture2D> PlayStation;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Icons")
+    TSoftObjectPtr<UTexture2D> Nintendo;
+};
+
+UCLASS(Config=Game, defaultconfig, meta=(DisplayName="Ter Key Icons"))
+class TERGAME_API UTerKeyIconSettings : public UDeveloperSettings
+{
+    GENERATED_BODY()
+public:
+
+	UPROPERTY(Config, EditAnywhere, Category="Ter|KeyHint|Icons", meta=(ToolTip="실제 키 이름과 장치별 아이콘의 연결입니다. 공용 UI 번들에서 비동기로 미리 로드합니다."))
+	TArray<FTerKeyHintKeyIcons> KeyIcons;
+
+	UPROPERTY(Config, EditAnywhere, Category="Ter|KeyHint|Icons")
+	TMap<ETerUIKeyHint, FName> KeyboardHintKeys;
+
+	UPROPERTY(Config, EditAnywhere, Category="Ter|KeyHint|Icons")
+	TMap<ETerUIKeyHint, FName> GamepadHintKeys;
+
 };
 
 namespace TerUIKeyIcons
@@ -95,6 +133,21 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
 	void RefreshIcon();
+
+	// --- 길게 누르기 등 진행도(0~1)를 표시한다. Progress Curve가 있으면 그 커브를 거친 값으로 진행 바를 채운다.
+	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
+	void SetProgress(float InProgress);
+
+	UFUNCTION(BlueprintPure, Category="Ter|KeyHint")
+	float GetProgress() const { return Progress; }
+
+	// --- 선택 사항. 진행도 0~1(가로)을 진행 바 값(세로)으로 바꾼다. 비우면 그대로 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|KeyHint")
+	TObjectPtr<UCurveFloat> ProgressCurve;
+
+	// --- 진행도가 바뀌었다. Curved = 커브를 거친 값. 추가 연출은 BP에서 처리한다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Ter|KeyHint")
+	void OnProgressChanged(float Linear, float Curved);
 
 	// --- 호출부가 이미 준비한 아이콘을 표시한다. nullptr이면 기본 키 아이콘으로 복귀한다.
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
@@ -153,8 +206,14 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyLabel;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> KeyHintButton;
+	// --- 진행 바. 이 이름이 없으면 위젯 안의 첫 진행 바를 쓴다.
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UProgressBar> KeyProgress;
 
 private:
+	float Progress = 0.0f;
+	// --- KeyProgress가 없으면 위젯 트리에서 첫 진행 바를 찾는다.
+	UProgressBar* FindProgressBar();
+	void ApplyProgress();
 	UFUNCTION()
 	void HandleClicked();
 	EUINavigation ResolveClickDirection() const;

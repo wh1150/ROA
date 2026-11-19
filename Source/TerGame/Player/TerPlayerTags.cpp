@@ -27,6 +27,20 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickBarSlot2, "Ter.Player.Input.QuickBarSlot2");
 	UE_DEFINE_GAMEPLAY_TAG(Input_UI_Inventory, "Ter.Player.Input.UI.Inventory");
 
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Navigate_Up, "Ter.Player.Input.UI.Navigate.Up", "Menu focus up.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Navigate_Down, "Ter.Player.Input.UI.Navigate.Down", "Menu focus down.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Navigate_Left, "Ter.Player.Input.UI.Navigate.Left", "Menu focus left.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Navigate_Right, "Ter.Player.Input.UI.Navigate.Right", "Menu focus right.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Confirm, "Ter.Player.Input.UI.Confirm", "Menu accept (Slate Accept action).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Back, "Ter.Player.Input.UI.Back", "Menu back one step (Slate Back action).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Menu, "Ter.Player.Input.UI.Menu", "Open the pause menu, or close every menu while it is open.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Scroll, "Ter.Player.Input.UI.Scroll", "Analog scroll of long menu pages.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_InventoryModule_Previous, "Ter.Player.Input.UI.InventoryModule.Previous", "Inventory previous module phase.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_InventoryModule_Next, "Ter.Player.Input.UI.InventoryModule.Next", "Inventory next module phase.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Skill_Learn, "Ter.Player.Input.UI.Skill.Learn", "Hold to learn the focused skill.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Option_Reset, "Ter.Player.Input.UI.Option.Reset", "Reset the focused option page.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Option_ResetAll, "Ter.Player.Input.UI.Option.ResetAll", "Reset every option.");
+
 	UE_DEFINE_GAMEPLAY_TAG(Message_CombatState, "Ter.Player.Message.CombatState");
 	
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Attack, "Ter.Player.State.Action.Attack");
