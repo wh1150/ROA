@@ -2,11 +2,14 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+
+const FName ATerCooperativeBitActor::BladeAmountParameter(TEXT("BladeAmount"));
 
 namespace TerCooperativeBitTrail
 {
@@ -69,6 +72,33 @@ void ATerCooperativeBitActor::InitializeBit(int32 InBitIndex)
 {
 	BitIndex = InBitIndex;
 	OnBitInitialized(BitIndex);
+	const int32 BladeSlot = Mesh->GetMaterialIndex(TEXT("Blade_B"));
+	if (BladeSlot != INDEX_NONE)
+	{
+		BladeMaterial = Mesh->CreateDynamicMaterialInstance(BladeSlot);
+	}
+	if (BladeMaterial)
+	{
+		BladeMaterial->SetScalarParameterValue(BladeAmountParameter, CurrentBladeAmount);
+	}
+}
+
+void ATerCooperativeBitActor::SetBladeVisible(const bool bVisible)
+{
+	bBladeVisible = bVisible;
+}
+
+void ATerCooperativeBitActor::UpdateBladeVisibility(const float DeltaSeconds)
+{
+	const float Target = bBladeVisible ? 1.0f : 0.0f;
+	if (!BladeMaterial || CurrentBladeAmount == Target || DeltaSeconds <= 0.0f)
+	{
+		return;
+	}
+	CurrentBladeAmount = BladeTransitionDuration > 0.0f
+		? FMath::FInterpConstantTo(CurrentBladeAmount, Target, DeltaSeconds, 1.0f / BladeTransitionDuration)
+		: Target;
+	BladeMaterial->SetScalarParameterValue(BladeAmountParameter, CurrentBladeAmount);
 }
 
 void ATerCooperativeBitActor::ApplyBitTransform(const FTransform& Transform)

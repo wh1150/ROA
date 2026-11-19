@@ -4,6 +4,7 @@
 #include "TerCooperativeBitActor.generated.h"
 
 class UNiagaraComponent;
+class UMaterialInstanceDynamic;
 class USceneComponent;
 class UStaticMeshComponent;
 
@@ -20,11 +21,17 @@ class TERGAME_API ATerCooperativeBitActor : public AActor
 public:
 	ATerCooperativeBitActor();
 
+	/** 칼날이 완전히 나타나거나 사라지는 시간입니다. 0이면 다음 업데이트에서 즉시 전환합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Cooperative Attack|Blade", meta=(ClampMin="0.0", Units="s"))
+	float BladeTransitionDuration = 0.15f;
+
 	/** Called once right after spawn. 0 = bit_a, 1 = bit_b, 2 = bit_c. */
 	void InitializeBit(int32 InBitIndex);
 
 	/** Places the bit. The transform's scale multiplies the mesh's own scale set in the Blueprint. */
 	void ApplyBitTransform(const FTransform& Transform);
+	void SetBladeVisible(bool bVisible);
+	void UpdateBladeVisibility(float DeltaSeconds);
 
 	/**
 	 * Shows or hides the trail. Showing starts a pooled copy of the Trail template attached to the bit; hiding detaches
@@ -72,6 +79,12 @@ private:
 	FVector CurrentBitScale = FVector::OneVector;
 	int32 BitIndex = INDEX_NONE;
 	bool bTrailActive = false;
+	bool bBladeVisible = false;
+	float CurrentBladeAmount = 0.0f;
+	static const FName BladeAmountParameter;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BladeMaterial;
 
 	bool bTrailAcceptsSamples = false;
 	bool bTrailAcceptsSides = false;

@@ -372,6 +372,7 @@ void ATerCooperativeAttackActor::ApplyRig(const FTransform& Root, const TArray<F
 			: FMath::VInterpTo(Offset, Target, DeltaSeconds, WallRecoverSpeed);
 		Transform.AddToTranslation(Offset);
 		Bits[Index]->ApplyBitTransform(Transform);
+		Bits[Index]->UpdateBladeVisibility(DeltaSeconds);
 	}
 }
 
@@ -467,6 +468,10 @@ void ATerCooperativeAttackActor::BeginPreparation()
 		FormationFrame = GetPreparationOrigin();
 	}
 	State = ETerCooperativeAttackState::Preparing;
+	for (ATerCooperativeBitActor* Bit : Bits)
+	{
+		Bit->SetBladeVisible(true);
+	}
 }
 
 bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pattern, UObject* Requester)
@@ -494,6 +499,7 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	for (ATerCooperativeBitActor* Bit : Bits)
 	{
 		Bit->SetTrailActive(false);
+		Bit->SetBladeVisible(true);
 	}
 	TrailPreviousPosition = -UE_KINDA_SMALL_NUMBER;
 	TrailPreviousElapsed = 0.0f;
@@ -623,6 +629,10 @@ void ATerCooperativeAttackActor::TickFormation(float DeltaSeconds)
 	else if (State == ETerCooperativeAttackState::Returning && bTransitionComplete)
 	{
 		State = ETerCooperativeAttackState::Idle;
+		for (ATerCooperativeBitActor* Bit : Bits)
+		{
+			Bit->SetBladeVisible(false);
+		}
 		ActivePattern = nullptr;
 	}
 }
