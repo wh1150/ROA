@@ -1,8 +1,7 @@
 # 진행 현황
-기준: develop / 36ea4015bf61a184251668478a2fda10abf7b845. 갱신: 2026-11-18 KST. 미커밋 변경 포함.
+기준 develop / 9495a65875cc908f104e936a36885c8d3c8339ba · 2026-11-19 18:08 KST · 미커밋 변경 포함
 
-완료: 공통 MenuTab 포커스 연출 조건 복구, IMC_UI Confirm F 추가/저장/키 목록 재조회, 메인 메뉴/옵션 구조와 공통 행/버튼 스킨 정적 확인, UI 입력 우회 경로 문서화.
-미검증: C++ 빌드, PIE 실제 포커스/선택 애니메이션. 사용자 지침에 따라 실행하지 않음.
-검토: 새 Tick/타이머/로딩/MID 변경 없음. 기존 상태 전환과 IMC 조회 재사용.
-제약: 전체 git diff --check는 무관한 B_HUDTestExperience.uasset의 git-lfs filter-process 실패로 중단됨. 대상 소스 diff를 별도로 확인한다.
-다음: 빌드 후 01_Handoff 테스트 순서 수행. 추가 BP 입력 전수 조사 또는 실제 Enhanced Input Trigger 기반 전환은 별도 범위다.
+- 완료. 공통 Confirm 키보드 아이콘을 F로 설정. IMC_UI의 Confirm에서 F, Enter, SpaceBar, 패드 하단 버튼 확인 및 에셋 저장. Pause와 SkillDetail의 기존 WBP Interact 설정을 덮는 C++ 코드 제거.
+- 정적 검토. Pause/SkillDetail/Inventory 위젯 속성, 스킬 홀드의 Confirm 입력 및 인벤토리 Slate Accept 경로, F 기본 텍스처 확인.
+- 미검증. 빌드, 에디터 재시작 후 설정 반영, PIE 입력과 아이콘 표시. 다음 단계는 01_Handoff의 메뉴별 확인 순서.
+- 제약. 전체 Git 상태는 무관한 Git LFS 필터의 쓰기 권한 오류로 확인할 수 없었으며, 소스 및 설정을 범위 지정해 diff를 검토했다.

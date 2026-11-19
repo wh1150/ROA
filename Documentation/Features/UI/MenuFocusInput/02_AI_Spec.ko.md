@@ -19,3 +19,9 @@ MenuTab은 NativeOnAddedToFocusPath/RemovedFromFocusPath가 bPreviewFocused를 �
 
 ## 조사 범위/제한
 Source/TerGame의 UI 및 Player 입력 소스, TerUI 공통 스킨 입력/포커스 소스, WBP_MainMenu/WBP_Options 구조 메타데이터, 실제 IMC_UI와 DA_InputConfig_PlayerDefault를 확인했다. 모든 BP 이벤트 그래프/다른 플러그인 입력까지 전수 조사하지 않았다. 새 F 매핑은 스킬 습득 F와 공유되지만 SkillScreen의 PreviewKeyDown이 습득을 우선 소비한다.
+
+## F 아이콘과 WBP 설정
+기준 develop / 9495a65875cc908f104e936a36885c8d3c8339ba · 2026-11-19 18:08 KST · 미커밋 변경 포함
+
+DefaultGame.ini의 TerKeyIconSettings.KeyboardHintKeys에서 Confirm 및 Interact가 F를 선택한다. 둘 다 기존 keyboard_f 소프트 참조를 사용한다. IMC_UI 기본 매핑에도 IA_UI_Confirm F가 저장됐다. 공통 Confirm 의미를 사용하는 옵션, 인벤토리 및 팝업에 적용된다.
+WBP_PauseMenu.ConfirmHint와 WBP_SkillDetail.LearnHint의 Hint는 이미 Interact다. TerPauseMenuWidget의 고정 Hint 지정과 TerSkillDetailWidget의 Confirm 액션 덮어쓰기를 제거했다. SkillDetail의 bCanLearn 표시 조건 및 HoldProgress 전달은 기존 C++에서 처리한다. 선택이나 홀드 입력은 기존 IA_UI_Confirm 조회를 유지한다. 새 프레임 작업과 동기 로딩은 없으며, 상세 패널의 데이터 갱신에서 입력 설정 조회와 아이콘 강제 갱신이 제거됐다.

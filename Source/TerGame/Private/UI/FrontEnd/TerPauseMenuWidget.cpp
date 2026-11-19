@@ -43,7 +43,7 @@ void UTerPauseMenuWidget::NativeConstruct()
 		SkillButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSkillScreen);
 	}
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
-	if (ConfirmHint) { ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
+	if (ConfirmHint) { ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
 }
 
 void UTerPauseMenuWidget::NativeDestruct()
