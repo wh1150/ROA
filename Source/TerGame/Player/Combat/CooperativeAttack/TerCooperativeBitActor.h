@@ -32,6 +32,11 @@ public:
 	 */
 	void SetTrailActive(bool bActive);
 
+	void BeginTrailFrame();
+	void AddTrailSample(const FTransform& BitTransform, float Age);
+	void FlushTrailSamples(bool bClear = false);
+	void SampleDisplayedTrail();
+
 	UFUNCTION(BlueprintPure, Category="Cooperative Attack|Bit")
 	int32 GetBitIndex() const { return BitIndex; }
 
@@ -64,10 +69,23 @@ protected:
 
 private:
 	FVector BaseMeshScale = FVector::OneVector;
+	FVector CurrentBitScale = FVector::OneVector;
 	int32 BitIndex = INDEX_NONE;
 	bool bTrailActive = false;
 
-	/** The pooled trail copy currently attached and emitting. Dropped as soon as it is detached, since the pool may reuse it. */
+	bool bTrailAcceptsSamples = false;
+	bool bTrailAcceptsSides = false;
+	bool bHasTrailSample = false;
+	FVector LastTrailBase;
+	FVector LastTrailTip;
+	TArray<FVector> TrailBaseSamples;
+	TArray<FVector> TrailTipSamples;
+	TArray<FVector> TrailSideSamples;
+	TArray<float> TrailSampleAges;
+	/** Ended windows emit their final samples this frame, then deactivate at the next frame's start. */
+	TArray<TWeakObjectPtr<UNiagaraComponent>> TrailsToFinish;
+
+	/** Current window's copy. Manual release keeps it reserved until its final sample batch is consumed. */
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> ActiveTrail;
 

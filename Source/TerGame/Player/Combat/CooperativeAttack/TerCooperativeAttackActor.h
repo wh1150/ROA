@@ -2,6 +2,7 @@
 
 #include "GameFramework/Actor.h"
 #include "Engine/EngineTypes.h"
+#include "BoneContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TerCooperativeAttackActor.generated.h"
@@ -92,6 +93,10 @@ public:
 	/** 대기에서 준비 자세로 모이는 동안 비트 트레일을 켭니다. 공격 중 트레일은 몽타주의 Ter Coop Trail 노티파이 구간으로 정합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Trail")
 	bool bShowTrailWhilePreparing = true;
+
+	/** Animation-time sampling frequency for attack trails. Preparation uses the displayed bit positions. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Trail", meta=(ClampMin="30", ClampMax="1000", Units="Hz"))
+	float TrailSampleRate = 240.0f;
 
 	/** 합체 대기 자세(막대)에서 준비 자세로 모이는 시간입니다. 패턴 DA에서 덮어쓸 수 있습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
@@ -245,6 +250,8 @@ private:
 	void BeginPreparation();
 	void BeginReturn();
 	void UpdateTrails();
+	void UpdateAttackTrails(float Position, float Elapsed, float DeltaSeconds);
+	bool SampleTrailPose(float Time, TArray<FTransform>& OutPose) const;
 	void TickFormation(float DeltaSeconds);
 	void TickAttack(float DeltaSeconds);
 	void FinishAttackAnimation();
@@ -280,6 +287,13 @@ private:
 		uint8 BitMask = 0;
 	};
 	TArray<FTrailWindow> TrailWindows;
+	FBoneContainer TrailPoseBones;
+	TArray<FCompactPoseBoneIndex> TrailBoneIndices;
+	TArray<FTransform> TrailSamplePose;
+	TArray<FVector> TrailPreviousCorrections;
+	FTransform TrailPreviousRoot;
+	float TrailPreviousPosition = -UE_KINDA_SMALL_NUMBER;
+	float TrailPreviousElapsed = 0.0f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCooperativeAttackPattern> ActivePattern;

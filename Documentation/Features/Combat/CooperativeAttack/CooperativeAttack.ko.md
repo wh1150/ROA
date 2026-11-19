@@ -29,6 +29,19 @@ migration["migrate"](dry_run=False)
 
 2026-11-19 에셋 변환을 적용했다. 통합 모듈의 네 설정과 2버스트 후속타가 원본 스냅샷과 일치함을 에디터에서 확인했다. 아이템 표시명은 `버스트 협공 모듈`이며, 저장된 아이템의 `Equipped` 번들에는 본타 네 개와 후속타의 몽타주 총 다섯 개가 포함돼 있다. 원본 세 파일은 `Saved/CooperativeAttackModuleMerge/20261119_103511_172374`에 백업했다. 게임 내 발동·판정 확인은 별도로 필요하다.
 
+## 협공 트레일 샘플링
+
+기존 `Ter Coop Trail`의 a/b/c 선택과 구간을 그대로 사용한다. `BP_CoopBit`의 기존 Niagara 템플릿과 `SM_CoopBit_Blade`의 `Blade_Base`, `Blade_Tip` 소켓을 사용하며, WeaponTrail 컴포넌트로 교체하지 않는다.
+
+- 공격 중에는 협공 리그의 세 본을 `TrailSampleRate`(기본 240 Hz, 애니메이션 시간 기준)로 한 번에 평가한다. 시작 블렌딩과 비트 메시 스케일을 반영하고, 프레임 사이 기준점 이동·위치 보정은 보간한다.
+- 노티파이 시작·끝도 샘플에 포함하므로 한 프레임 사이에 구간 전체가 지나가도 처리한다. 겹친 구간은 비트별로 합쳐 켜고, 분리된 구간은 별도 리본을 사용한다.
+- 준비 동작은 기존 `bShowTrailWhilePreparing`을 따르며, 최종 표시된 칼날 위치를 프레임당 한 번 전달한다. 복귀 중 트레일을 새로 켜는 동작은 추가하지 않는다.
+- Niagara에는 `User.BladeBaseSamples`·`BladeTipSamples`(Position 배열), `BladeSampleAges`(Float 배열), 선택적으로 `BladeSideSamples`(Vector 배열)를 전달한다. 현재 `NS_WeaponTrail_StellarThin`은 네 배열을 모두 제공한다. 배열을 지원하지 않는 기존 이펙트는 기존 부착 방식으로 재생한다.
+- Niagara는 협공 액터의 위치·샘플 갱신 뒤에 실행한다. 이전 프레임 배열은 비워 정지 중 중복 생성을 막는다. 구간 마지막 배열을 소비한 다음 프레임에 이펙트를 비활성화하고, 기존 꼬리는 수명에 따라 소멸시킨다.
+- 역방향 재생 위치 변경, 기존 `IdleFollowSettings.TeleportDistance` 기준의 순간이동, 프레임당 64개 정규 샘플을 초과하는 지연에서는 리본을 끊고 다음 샘플부터 다시 시작한다. 샘플링은 현재의 단일 슬롯·비가산 몽타주와 일반 비가산 애니메이션을 지원한다.
+
+정적 확인 및 에디터 읽기 검사: 현재 다섯 협공 몽타주의 단일 슬롯 구성, a/b/c 트레일 구간, 비트 메시 소켓, Niagara 배열 이름·타입을 확인했다. C++ 빌드와 새 코드의 게임 내 검증은 실행하지 않았다. 빌드 후 `Test-CoopAttack`으로 1~4버스트와 2버스트 후속타를 재생해 30/60 FPS에서 빠른 회전·칼끝 정렬, 준비→공격 전환, 공격 중 장착 해제 시 꼬리 정리를 확인한다. 실제 CPU 비용은 측정하지 않았다.
+
 ## 1. 구성 요약
 
 논리적으로 하나인 협공 장치가 비트 세 개를 제어한다. 평소에는 합쳐진 막대 형태로 플레이어 주변에 떠다닌다.
@@ -127,7 +140,7 @@ Pose  = Blend(복귀 시작, 준비 자리, Alpha) + 준비 기준 프레임 회
 | `Animations/A_Coop_*` | 편집 원본을 구운 AnimSequence. 시퀀스와 링크돼 자동으로 다시 구워진다. |
 | `Sequences/LS_CoopRig_Prep` / `Animations/A_CoopRig_Prep` | 공통 준비 자세. 첫 프레임만 쓴다. 칼끝 정면, 칼을 세운 자세(a·b는 바깥으로 10° 벌리고 위쪽이 바깥으로 25° 기울임, c는 똑바로) |
 | `Model/SM_CoopBit_Blade` | 게임에서 보이는 비트 메시(`BP_CoopBit`의 Mesh). 원점이 손잡이, 칼끝이 +X |
-| `BP_CoopBit` (`ATerCooperativeBitActor`) | 보이는 비트 하나. 메시·머티리얼·트레일(Niagara) 컴포넌트와 위치를 여기서 정한다. 루트는 위치·회전만 받고, 애니메이션 스케일은 Mesh의 BP 스케일에 곱해진다(트레일에는 적용 안 됨). `OnBitInitialized(Index)`로 비트별 머티리얼, `OnTrailChanged`로 트레일 외 연출을 맞춘다 |
+| `BP_CoopBit` (`ATerCooperativeBitActor`) | 보이는 비트 하나. 메시·머티리얼·트레일(Niagara) 컴포넌트와 위치를 여기서 정한다. 루트는 위치·회전만 받고, 애니메이션 스케일은 Mesh의 BP 스케일에 곱해진다. 트레일 컴포넌트 자체의 스케일은 유지하고, 칼날 샘플 좌표에는 메시 스케일을 반영한다. `OnBitInitialized(Index)`로 비트별 머티리얼, `OnTrailChanged`로 트레일 외 연출을 맞춘다 |
 | `Old/` (각 폴더 아래) | 보관용. 이전 버전 패턴(SlashLeftToRight 원본·B·C·D)과 교체 전 몽타주. 테스트 목록에서 빠져 있음 |
 | `AM_Coop_*` (Rig 바로 아래) | 런타임에 쓰는 몽타주. **판정 노티파이는 여기에 둔다.** 블렌드 인/아웃 0 |
 
