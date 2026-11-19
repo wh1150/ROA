@@ -1,8 +1,12 @@
 #include "Boss/Stalker/TerStalkerLegSweepAbility.h"
 
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/TerBossAIController.h"
+#include "Boss/TerBossAnimNotifyState.h"
 #include "Boss/TerBossBaseCharacter.h"
+#include "Boss/TerBossGameplayTags.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Boss/TerBossMovementSafety.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -49,10 +53,31 @@ void UStalkerLegSweepAbility::UpdateWindupApproach(float DeltaSeconds)
 	if (Distance <= AlignTolerance) { return; }
 	const FVector Direction = Delta / Distance;
 	if (!BossMovementSafety::GroundPath(Boss, Location, Location + Direction * FMath::Min(Distance, 200.0f))) { return; }
-	// 패턴 중에는 몸 회전이 꺼져 있어 입력 방향 그대로 옆/뒤로도 걷는다. 가까워지면 느려져 지나치지 않는다.
+	// 패턴 중에는 몸 회전이 꺼져 있어 입력 방향 그대로 옆/뒤로도 걷는다. 남은 거리를 확정까지 남은 시간에 나눠
+	// 걸으므로 멀면 빠르고 가까우면 느리다. 추적 구간을 못 찾으면 예전처럼 가까워질 때만 느려진다.
+	const float TimeToCommit = GetTimeToCommit(Boss);
+	const float WantedSpeed = TimeToCommit > 0.0f ? Distance / FMath::Max(TimeToCommit, 0.1f) : Distance * 3.0f;
 	const float MaxSpeed = FMath::Max(1.0f, Boss->GetCharacterMovement()->GetMaxSpeed());
-	Boss->AddMovementInput(Direction, FMath::Min(1.0f, FMath::Min(AlignSpeed, Distance * 3.0f) / MaxSpeed));
+	Boss->AddMovementInput(Direction, FMath::Min(1.0f, FMath::Min(AlignSpeed, WantedSpeed) / MaxSpeed));
 	bAligning = true;
+}
+
+float UStalkerLegSweepAbility::GetTimeToCommit(const ABossBaseCharacter* Boss) const
+{
+	const UAnimInstance* Anim = Boss && Boss->GetMesh() ? Boss->GetMesh()->GetAnimInstance() : nullptr;
+	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+	if (!Montage) { return -1.0f; }
+	const float Position = Anim->Montage_GetPosition(Montage);
+	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		const UBossAnimNotifyState* Window = Cast<UBossAnimNotifyState>(Event.NotifyStateClass);
+		if (Window && Window->EndEventTag == BossGameplayTags::Event_Commit
+			&& Position >= Event.GetTriggerTime() - UE_KINDA_SMALL_NUMBER && Position < Event.GetEndTriggerTime())
+		{
+			return Event.GetEndTriggerTime() - Position;
+		}
+	}
+	return -1.0f;
 }
 
 void UStalkerLegSweepAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

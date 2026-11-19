@@ -24,7 +24,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(Units="cm"))
 	FVector2D StrikePoint = FVector2D(540.0f, 30.0f);
 
-	// 맞춤 이동의 최대 속도. 0이면 움직이지 않는다. 선딜 안에 다 못 맞추면 확정 시점의 자리에서 찍는다.
+	// 맞춤 이동의 최대 속도. 0이면 움직이지 않는다. 속도는 남은 거리 ÷ 지금 추적 구간이 확정(Commit)될 때까지 남은
+	// 시간이라, 멀면 빨리 가까우면 천천히 걸어 확정 순간에 도착한다(크런치 ChaseWarp와 같은 원리, 걷기 버전).
+	// 선딜 안에 다 못 맞추면 확정 시점의 자리에서 찍는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm/s"))
 	float AlignSpeed = 400.0f;
 
@@ -44,6 +46,9 @@ protected:
 	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const override;
 
 private:
+	// 지금 재생 중인 몽타주에서 현재 추적 구간(끝 이벤트가 Commit인 Boss Gameplay Window)이 끝날 때까지 남은 시간. 없으면 -1.
+	float GetTimeToCommit(const class ABossBaseCharacter* Boss) const;
+
 	bool bAligning = false;
 	bool bMirror = false;
 };
