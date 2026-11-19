@@ -1,7 +1,33 @@
 # 공격 보조 시스템 — 협공
 
-기준일: 2026-10-22. 버스트 모듈 연결 전, 모든 플레이어 공격에 반응하는 테스트용 기반이다.
+기준일: 2026-11-19. 협공 모듈 하나에 1~4버스트별 협공 설정을 통합한다.
 요구사항 원문은 `Documentation/Features/Combat/BurstUpgradeModule/CombatUpgradeRequirements.ko.md`를 따른다.
+
+## 공용 버스트 모듈 전환
+
+`UTerCooperativeAttackModuleData.BurstPatterns[0..3]`은 각각 1~4버스트의 설정이다. 각 항목의 `MainPattern`과 `FollowUpPatterns`에 본타·후속타 협공을 지정한다. 협공 GA는 이벤트의 `EventMagnitude`(버스트 번호)와 후속타 단계로 패턴을 선택하고, 프리로드는 네 항목 전체를 수집한다.
+
+기존 `DA_CoopModule_ThrustTogether`와 `DA_BurstModule_1_Coop_ThrustTogether`를 통합 모듈·아이템으로 재사용한다. 에셋 경로는 유지한다. 기존 설정은 `scripts/CooperativeAttackModulesBeforeMerge.json`에 보존했다.
+
+| 버스트 | 본타 협공 | 첫 후속타 협공 |
+|---|---|---|
+| 1 | ThrustTogether | 없음 |
+| 2 | BodyOrbit | DownwardStrike |
+| 3 | FlurrySlash | 없음 |
+| 4 | PinRainDense | 없음 |
+
+C++ 빌드 후 에디터를 다시 열고 PIE를 종료한 상태에서 아래를 Unreal Python으로 실행한다. `dry_run=True`는 대상 확인만 수행한다. 실제 변환은 원본 파일을 `Saved/CooperativeAttackModuleMerge`에 백업한 뒤 모듈, 아이템의 `Equipped` 번들, 공통 테이블의 해당 아이템 이름·설명을 저장한다. 나머지 세 모듈·아이템 에셋은 삭제하지 않는다.
+
+```python
+import runpy, unreal
+path = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + "Documentation/Features/Combat/CooperativeAttack/scripts/MigrateCooperativeAttackModules.py"
+migration = runpy.run_path(path)
+migration["migrate"](dry_run=False)
+```
+
+변환 후 `Test-CoopAttack`은 `BurstModule[0]`에 통합 아이템 하나를 장착한다. 다른 칸의 협공 모듈은 해제하며, 다른 종류의 모듈은 유지한다. 1~4버스트의 본타와 2버스트 후속타를 각각 확인한다. 빌드와 에셋 변환 전에는 기존 에셋에 새 `BurstPatterns`가 저장되지 않은 상태다.
+
+2026-11-19 에셋 변환을 적용했다. 통합 모듈의 네 설정과 2버스트 후속타가 원본 스냅샷과 일치함을 에디터에서 확인했다. 아이템 표시명은 `버스트 협공 모듈`이며, 저장된 아이템의 `Equipped` 번들에는 본타 네 개와 후속타의 몽타주 총 다섯 개가 포함돼 있다. 원본 세 파일은 `Saved/CooperativeAttackModuleMerge/20261119_103511_172374`에 백업했다. 게임 내 발동·판정 확인은 별도로 필요하다.
 
 ## 1. 구성 요약
 
@@ -31,7 +57,7 @@
 - 출격 순간의 플레이어 전방 방향과 `OriginOffset`으로 공격 기준점을 확정한다. 비트 리그의 root가 이 기준점이다.
 - 기본은 출격 지점을 유지한다. 몽타주의 `Ter Coop Follow Player` 노티파이 구간 동안만 플레이어를 따라간다(BodyOrbit은 전체 구간).
 - 준비 유지 시간(`PreparationHoldDuration`, 기본 2초)은 협공 모션(복귀 블렌드 포함)이 끝난 순간과 마지막 플레이어 공격 시작 중 더 늦은 쪽부터 센다.
-- **패턴 선택:** 협공 모듈(`UTerCooperativeAttackModuleData`, `UTerBurstSlotUpgradeModuleData` 상속)을 아이템의 `BurstSlotUpgradeModule.Module`에 지정한다. `Equippable.SlotType`은 `Ter.Item.Equipment.Slot.BurstModule.1`~`.4` 또는 `.Common`을 허용하고, Manager가 장착한 칸 번호로 조회한다. 기존 번호별 아이템은 유지한다. `MainPattern`은 그 버스트 본 동작에, `FollowUpPatterns[i]`는 i번째 후속타에 나간다. 아이템이 부여한 협공 GA가 기존 버스트 이벤트와 번호 필터로 패턴을 선택한다. 모듈이 없거나 평타면 출격하지 않는다.
+- **패턴 선택:** 협공 모듈(`UTerCooperativeAttackModuleData`, `UTerBurstSlotUpgradeModuleData` 상속)을 아이템의 `BurstSlotUpgradeModule.Module`에 지정한다. 공용 `Ter.Item.Equipment.Slot.BurstModule` 칸 하나에 장착하며, `BurstPatterns[버스트 번호 - 1]`의 `MainPattern`은 본타에, `FollowUpPatterns[i]`는 i번째 후속타에 나간다. 모듈이 없거나 평타면 출격하지 않는다.
 - **장비 액터와 프리로드:** 모듈 `EquipmentActors`와 장비 액터 레지스트리의 키는 `Ter.Item.Equipment.Actor.CooperativeAttack`으로 지정한다. 저장된 `Ter.Equipment.Actor.CooperativeAttack`은 redirect로 읽고 에셋을 다시 저장한다. `MainPattern`·`FollowUpPatterns`의 애니메이션은 데이터 에셋 `GetPreloadAssets`를 통해 아이템 `Equipped` 번들과 GA에 같은 목록으로 전달한다. 아이템도 다시 저장해 번들을 갱신한다.
 - 패턴 DA의 애니메이션 경로를 바꾸면 그 협공 모듈을 참조하는 아이템도 다시 저장해야 `Equipped` 번들이 갱신되고, 번들 경로가 로드되지 않으면 장착과 세이브 복원이 실패한다.
 - **한 모션 안 여러 번 출격:** 플레이어 공격 모션이 이어지는 동안 그 모션의 패턴을 기억하고, `AttackTrace` 노티파이(발동 신호)가 올 때마다 협공이 공격 가능한 상태(협공 애니 중이 아니고 쿨타임 끝)면 출격한다. 기억은 플레이어가 공격 상태를 벗어나거나 다음 공격 모션이 시작될 때 지운다. 테스트 모드는 출격할 때마다 다음 테스트 패턴으로 넘어간다.
@@ -183,7 +209,7 @@ LS_CoopRig_* 에서 Control Rig 키 수정
 | | `ReturnToIdleDuration` | 준비 자세에서 막대로 합체하는 시간 |
 | | `IdleOffset`, `HoverAmplitude` | 막대 대기 위치, 부유 폭 |
 | | `bTestAllPlayerAttacks`, `bTestIgnoreCooldown`, `TestPatterns` | 테스트용. `bTestAllPlayerAttacks`가 켜져 있으면 장착된 협공 모듈 대신 테스트 패턴을 쓴다 |
-| 협공 모듈 DA (`UTerCooperativeAttackModuleData`) | `MainPattern`, `FollowUpPatterns` | 장착된 버스트 본 동작·후속타별 협공 패턴(비우면 없음). 버스트 슬롯 강화 모듈이라 `NiagaraOverrides`도 함께 쓸 수 있음 |
+| 협공 모듈 DA (`UTerCooperativeAttackModuleData`) | `BurstPatterns[0..3]`의 `MainPattern`, `FollowUpPatterns` | 1~4버스트의 본타·후속타별 협공 패턴(비우면 없음). 버스트 슬롯 강화 모듈이라 `NiagaraOverrides`도 함께 쓸 수 있음 |
 | `BP_CoopBit` | `Mesh`, `Trail` 컴포넌트 | 메시·머티리얼·스케일, 트레일 이펙트·위치. `Trail`은 원본이라 직접 켜지지 않고, 트레일 구간마다 같은 에셋·배치의 사본을 Niagara 엔진 풀(AutoRelease)에서 꺼내 붙임. 구간이 끝나면 사본을 떼어 그 자리에서 꼬리가 사라지게 하고, 다 사라지면 풀로 돌아감(순간 이동해도 꼬리가 따라가지 않음). 사용자 파라미터 덮어쓰기는 사본에 복사되지 않으니 이펙트 에셋에서 설정 |
 | `BP_CooperativeAttack` | `bShowTrailWhilePreparing` | 대기→준비로 모이는 동안(Preparing) 트레일을 켤지(기본 켬) |
 | `AM_Coop_*` | `Ter Coop Trail` 노티파이 | 공격 중 트레일 구간. 대상 비트 bit_a/b/c 선택. 협공 액터가 매 프레임 '현재 재생 중인 몽타주의 현재 위치'가 구간 안인지로 판단해서(시작/끝 이벤트 미사용) 애니 전환·중단 때 이전 몽타주 구간이 섞이지 않는다. 노티파이가 없는 패턴은 공격 중 트레일 없음. 그 외 상태(준비 유지, 복귀, 합체 대기)는 꺼짐 |
