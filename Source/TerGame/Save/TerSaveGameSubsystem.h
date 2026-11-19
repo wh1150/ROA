@@ -187,7 +187,8 @@ private:
 	void HandleSaveCompleted(const FPendingSaveRequest& Request, const FString& SlotName, const FDateTime& SavedAtUtc, bool bSuccess, ETerSaveFailureReason FailureReason, const FString& Message);
 	void BroadcastSaveOperationCompleted(const FTerSaveOperationCompletedMessage& Message);
 
-	bool BuildSaveJson(const FPendingSaveRequest& Request, FDateTime& OutSavedAtUtc, FString& OutJson, FString& OutError) const;
+	bool BuildSaveJson(const FPendingSaveRequest& Request, const FString& SlotName, FDateTime& OutSavedAtUtc,
+		FString& OutJson, bool& bOutBackUpMainFile, FString& OutError) const;
 	bool ParseSaveJson(const FString& Json, FSaveFileMetadata& OutMetadata, TArray<FPreparedSaveSection>& OutPreparedSections, FString& OutError) const;
 	bool PrepareAndValidateSaveSections(const TArray<FPreparedSaveSection>& PreparedSections, FString& OutError) const;
 	void ApplyPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections);
@@ -210,6 +211,7 @@ private:
 	bool RejectRuntimeNotReady(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGameplayTag SaveDataReason, FGuid RequestId = FGuid());
 
 	bool bSaveInProgress = false;
+	bool bDeinitialized = false;
 	ERuntimeLoadPhase RuntimeLoadPhase = ERuntimeLoadPhase::Idle;
 	/** Guards only synchronous collection/apply stacks; never set while waiting for assets. */
 	bool bExecutingRuntimeLoad = false;

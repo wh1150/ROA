@@ -42,7 +42,8 @@ bool FTerSaveSectionSerialization::JsonToStruct(const FString& Json, const UScri
 	}
 
 	FText FailureReason;
-	if (!FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), StructType, OutStructData, 0, 0, false, &FailureReason))
+	if (!FJsonObjectConverter::JsonObjectToUStruct(
+		JsonObject.ToSharedRef(), StructType, OutStructData, 0, 0, true, &FailureReason))
 	{
 		OutError = FailureReason.IsEmpty()
 			? FString::Printf(TEXT("Could not deserialize JSON into %s."), *StructType->GetName())
