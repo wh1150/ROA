@@ -1,6 +1,7 @@
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
 #include "CommonInputSubsystem.h"
+#include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/Button.h"
 #include "Components/ProgressBar.h"
@@ -157,6 +158,7 @@ UTerKeyHintWidget::UTerKeyHintWidget(const FObjectInitializer& ObjectInitializer
 void UTerKeyHintWidget::NativePreConstruct()
 {
 	Super::NativePreConstruct();
+	ApplyAppearance();
 	ApplyProgress();
 	if (KeyLabel)
 	{
@@ -173,6 +175,43 @@ void UTerKeyHintWidget::NativePreConstruct()
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 	ApplyIcon(ECommonInputType::MouseAndKeyboard, FString());
+}
+
+void UTerKeyHintWidget::ApplyAppearance()
+{
+	if (KeyIcon)
+	{
+		if (bOverrideIconColor)
+		{
+			if (!OriginalIconColor.IsSet())
+			{
+				OriginalIconColor = KeyIcon->GetColorAndOpacity();
+			}
+			KeyIcon->SetColorAndOpacity(IconColorOverride);
+		}
+		else if (OriginalIconColor.IsSet())
+		{
+			KeyIcon->SetColorAndOpacity(OriginalIconColor.GetValue());
+			OriginalIconColor.Reset();
+		}
+	}
+
+	if (Border_102)
+	{
+		if (bOverrideBackgroundColor)
+		{
+			if (!OriginalBackgroundColor.IsSet())
+			{
+				OriginalBackgroundColor = Border_102->GetBrushColor();
+			}
+			Border_102->SetBrushColor(BackgroundColorOverride);
+		}
+		else if (OriginalBackgroundColor.IsSet())
+		{
+			Border_102->SetBrushColor(OriginalBackgroundColor.GetValue());
+			OriginalBackgroundColor.Reset();
+		}
+	}
 }
 
 void UTerKeyHintWidget::NativeConstruct()
@@ -324,8 +363,18 @@ void UTerKeyHintWidget::HandleInputMethodChanged(ECommonInputType)
 
 void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FString& GamepadName)
 {
-	if (UTexture2D* Texture = IconOverride.Get())
+	UTexture2D* Texture = IconOverride.Get();
+	if (Texture || !KeyIconOverride.IsNull())
 	{
+		const FSoftObjectPath OverridePath = KeyIconOverride.ToSoftObjectPath();
+		if (!Texture)
+		{
+			Texture = KeyIconOverride.Get();
+			if (!Texture && KeyIcon)
+			{
+				RequestIcon(OverridePath);
+			}
+		}
 		if (KeyIcon)
 		{
 			KeyIcon->SetBrushFromTexture(Texture, false);
@@ -344,7 +393,7 @@ void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FStrin
 	}
 	if (!KeyIcon) { return; }
 	const FSoftObjectPath Path = TerUIKeyIcons::ResolveIconPath(Hint, InputType, GamepadName);
-	UTexture2D* Texture = Cast<UTexture2D>(Path.ResolveObject());
+	Texture = Cast<UTexture2D>(Path.ResolveObject());
 	KeyIcon->SetBrushFromTexture(Texture, false);
 	if (!Texture && Path.IsValid())
 	{

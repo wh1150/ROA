@@ -8,6 +8,8 @@
 #include "TerSkillTreeWidget.generated.h"
 
 class UCanvasPanel;
+class UCurveFloat;
+struct FStreamableHandle;
 class UImage;
 class UTerSkillComponent;
 class UTerSkillDefinition;
@@ -284,6 +286,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="1", ClampMax="8"))
     float LearnLineEaseExponent = 4.0f;
 
+    // --- 홀드 미리보기와 습득 후 연결선의 0~1 채움 진행도를 조절한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Skill UI|7. Line FX", meta=(ToolTip="입력과 출력은 0~1입니다. 비워 두면 홀드 미리보기는 등속, 습득 연출은 기존 Learn Line Ease Exponent를 사용합니다."))
+    TSoftObjectPtr<UCurveFloat> LearnLineFillCurve;
+
     // --- 선이 이만큼(화면에 보이는 길이 비율) 차오르면 도착할 노드의 Learn/Unlock Anim을 미리 재생한다. 1이면 닿을 때 재생한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|7. Line FX", meta=(ClampMin="0", ClampMax="1"))
     float NodeAnimTriggerRatio = 0.75f;
@@ -460,6 +466,7 @@ public:
 
 protected:
     virtual void NativePreConstruct() override;
+    virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
     virtual void ReleaseSlateResources(bool bReleaseChildren) override;
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -630,6 +637,8 @@ private:
     void TickLineAnimations(float DeltaTime);
     void RemoveLineAnimation(int32 EntryIndex);
     const FTerSkillLineAnim* FindLineAnimation(int32 EntryIndex) const;
+    float EvaluateLearnLineFill(float Progress, bool bHoldPreview) const;
+    TSharedPtr<FStreamableHandle> LearnLineFillCurveLoadHandle;
     TArray<FTerSkillLineAnim> LineAnims;
     int32 HoldPreviewIndex = INDEX_NONE;
     float HoldPreviewProgress = 0.0f;

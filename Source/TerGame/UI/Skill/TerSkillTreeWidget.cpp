@@ -8,6 +8,8 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Layout/ArrangedChildren.h"
@@ -172,8 +174,23 @@ void UTerSkillTreeWidget::ClearSlateCaches()
     PaintNodeGeometries.Reset();
 }
 
+void UTerSkillTreeWidget::NativeConstruct()
+{
+    Super::NativeConstruct();
+    if (!LearnLineFillCurve.IsNull() && !LearnLineFillCurveLoadHandle)
+    {
+        LearnLineFillCurveLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+            LearnLineFillCurve.ToSoftObjectPath());
+    }
+}
+
 void UTerSkillTreeWidget::NativeDestruct()
 {
+    if (LearnLineFillCurveLoadHandle)
+    {
+        LearnLineFillCurveLoadHandle->CancelHandle();
+        LearnLineFillCurveLoadHandle.Reset();
+    }
     StopLinePresentation();
     ClearSlateCaches();
     Super::NativeDestruct();
@@ -1353,11 +1370,11 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
             const float Progress = Anim.Duration > 0.0f
                 ? FMath::Clamp((Anim.Elapsed - Anim.Delay) / Anim.Duration, 0.0f, 1.0f)
                 : (Anim.Elapsed >= Anim.Delay ? 1.0f : 0.0f);
-            if (Progress <= 0.0f || !BuildEdgePoints(Geometry, Anim.EntryIndex, LinePoints))
+            const float Alpha = EvaluateLearnLineFill(Progress, false);
+            if (Alpha <= 0.0f || !BuildEdgePoints(Geometry, Anim.EntryIndex, LinePoints))
             {
                 continue;
             }
-            const float Alpha = FMath::InterpEaseOut(0.0f, 1.0f, Progress, LearnLineEaseExponent);
             const FVector2D Head = TrimPolyline(LinePoints, Alpha, TrimmedPoints);
             FLinearColor Color = GetLineSourceColor(Anim.EntryIndex, Anim.ToState) * Tint;
             Color.A *= GetLineOutroOpacity(Anim.EntryIndex);

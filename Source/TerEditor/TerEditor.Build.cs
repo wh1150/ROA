@@ -22,6 +22,7 @@ public class TerEditor : ModuleRules
 		{
 			"EditorFramework",
 			"DataValidation",
+			"MessageLog",
 			"GeometryCore",
 			"GeometryFramework",
 			"MeshDescription",

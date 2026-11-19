@@ -679,6 +679,10 @@ void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
         return;
     }
     // --- 선이 차오르는 연출이 끝나면 노드 상태가 바뀌고, 그때 상세 패널도 갱신한다(HandleLineReachedNode).
+    if (SkillDetail && SkillDetail->GetSkillNode() == Node)
+    {
+        SkillDetail->PlayLearnHintCompletion();
+    }
     if (SkillTree)
     {
         SkillTree->RefreshSkillStates(true);

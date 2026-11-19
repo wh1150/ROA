@@ -73,3 +73,21 @@ WBP_SkillDetail의 LearnHint도 상세 데이터 갱신 시 현재 입력 설정
 기준 develop / 452385fe5a7a6b7ca0889bfee7ff80fc26e08ec8. 미커밋 변경 포함.
 TerSkillDetailWidget.cpp가 UTerKeyHintWidget의 private PlayerMappingName을 직접 확인하던 부분을 제거하고 공개 SetPlayerMappingName(NAME_None)만 호출하도록 수정했다. 공유 KeyHint의 접근 제어/API는 변경하지 않았다. 매핑 해제 setter는 상세 데이터 갱신 경로에서 실행하며 추가 Tick/타이머는 없다. InputAction 자체는 기존처럼 달라질 때만 setter를 호출한다. 이전의 '설정 변경 때만 모든 아이콘 갱신' 문장은 매핑 해제에는 적용되지 않는다.
 정적 확인: KeyHint 헤더에서 InputAction과 두 setter의 public 접근 확인, 스킬 코드의 PlayerMappingName 직접 접근 제거 및 diff --check. 빌드/PIE는 미실행. 사용자 빌드에서 C2248이 사라지는지, 이후 Confirm 부분 홀드/해제 복귀를 확인한다. 추가 에디터 설정 없음.
+
+
+## 스킬 습득 연결선 채움 커브
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:39 +09:00 · 미커밋 변경 포함
+
+TerSkillTreeStates.cpp의 EvaluateLearnLineFill을 홀드 값 저장, NativePaint의 습득 선 길이, TickLineAnimations의 노드 도착 임계값이 공유한다. 끝점은 정확히 0/1, 중간 출력은 0~1로 제한한다. NativeConstruct에서 선택적 소프트 참조를 비동기 요청하고 NativeDestruct에서 취소·해제한다. 미할당·미로드 시 기존 등속 홀드/습득 ease-out을 쓴다. 신규 Tick이나 동기 로딩은 없다. 화면 등장 선과 배경 그리드는 별도 연출이다.
+
+
+## LearnHint 마우스 홀드
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:49 +09:00 · 미커밋 변경 포함
+
+UTerKeyHintWidget의 기존 내부 버튼을 C++ 접근자로 제공한다. UTerSkillDetailWidget의 NativeConstruct/NativeDestruct에서 LearnHint 버튼 OnPressed/OnReleased를 기존 HandleCostPressed/Released에 등록·해제한다. 기존 클릭 동작, 표시 조건, 홀드 및 리셋 로직을 재사용한다. 새 Tick, 타이머, 로딩은 없다.
+
+
+## 습득 성공 후 키 힌트 블링크
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:54 +09:00 · 미커밋 변경 포함
+
+TerSkillScreenWidget은 실제 구매 성공 및 현재 상세 노드 일치 시 PlayLearnHintCompletion을 호출한다. TerSkillDetailWidget은 기존 NativeTick에서만 UTerUIEffectLibrary의 GetToggleBlink와 ApplyOpacity를 사용하고 성공 연출 동안 채운 힌트를 유지한다. Refresh가 힌트를 조기에 숨기지 않도록 하고 종료 또는 ResetHold에서 기존 투명도를 복구한다. 새 Tick, 타이머, 로딩 없음.

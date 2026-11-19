@@ -78,10 +78,16 @@ void UTerInventoryPlayerWidget::RefreshWeaponSelection()
         Links[Index]->SetSelected(bActive);
         ActiveIndex = bActive ? Index : ActiveIndex;
     }
+    const bool bSlotChanged = EquipmentViewModel && (!EquipmentViewModel->bHasSelectedSlot
+        || EquipmentViewModel->SelectedSlot != ActiveWeaponSlot);
     if (EquipmentViewModel && EquipmentViewModel->SelectSlot(ActiveWeaponSlot))
     {
         SelectedModuleSocketIndex = FMath::Max(0, ActiveIndex);
         bSelectingInventoryItem = true;
+        if (bSlotChanged)
+        {
+            SelectFirstInventoryRow();
+        }
     }
 }
 

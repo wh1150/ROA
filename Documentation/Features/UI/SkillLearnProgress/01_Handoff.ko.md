@@ -79,3 +79,21 @@ WBP_SkillDetail의 LearnHint도 상세 데이터 갱신 시 현재 입력 설정
 기준 develop / 452385fe5a7a6b7ca0889bfee7ff80fc26e08ec8. 미커밋 변경 포함.
 TerSkillDetailWidget.cpp가 UTerKeyHintWidget의 private PlayerMappingName을 직접 확인하던 부분을 제거하고 공개 SetPlayerMappingName(NAME_None)만 호출하도록 수정했다. 공유 KeyHint의 접근 제어/API는 변경하지 않았다. 매핑 해제 setter는 상세 데이터 갱신 경로에서 실행하며 추가 Tick/타이머는 없다. InputAction 자체는 기존처럼 달라질 때만 setter를 호출한다. 이전의 '설정 변경 때만 모든 아이콘 갱신' 문장은 매핑 해제에는 적용되지 않는다.
 정적 확인: KeyHint 헤더에서 InputAction과 두 setter의 public 접근 확인, 스킬 코드의 PlayerMappingName 직접 접근 제거 및 diff --check. 빌드/PIE는 미실행. 사용자 빌드에서 C2248이 사라지는지, 이후 Confirm 부분 홀드/해제 복귀를 확인한다. 추가 에디터 설정 없음.
+
+
+## 스킬 습득 연결선 채움 커브
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:39 +09:00 · 미커밋 변경 포함
+
+WBP_SkillTree (부모 TerSkillTreeWidget)의 Class Defaults → Skill UI → 7. Line FX → Learn Line Fill Curve에 Curve Float 에셋을 지정한다. 입력 X는 시간 또는 홀드 비율, 출력 Y는 선이 채워진 비율이다. 두 축을 0~1로 구성한다. 홀드 미리보기와 습득 후 부모→노드 및 자식 분기에 적용한다. 비워 두면 기존 속도를 사용한다. WBP 편집 및 View Binding은 자동 적용하지 않았다. 빌드 후 커브 지정 전후에 부분 홀드, 해제, 습득 완료와 분기 도착을 비교한다.
+
+
+## LearnHint 마우스 홀드
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:49 +09:00 · 미커밋 변경 포함
+
+WBP_SkillDetail (TerSkillDetailWidget)의 기존 LearnHint(WBP_KeyHint)에서 바로 마우스로 홀드할 수 있다. 에셋 할당 및 View Binding 변경은 필요 없다. 습득 가능한 노드에서 F 아이콘을 일부만 누르고 떼어 취소되는지, 끝까지 누르면 습득되는지, 화면을 닫았다 열어도 한 번만 동작하는지 확인한다.
+
+
+## 습득 성공 후 키 힌트 블링크
+기준 develop / d6a3e5533a53de984b4653b0a56bbb8da42bee05 · 2026-11-19 19:54 +09:00 · 미커밋 변경 포함
+
+습득 성공 시 WBP_SkillDetail의 LearnHint가 깜빡인 뒤 숨는다. WBP_SkillDetail (TerSkillDetailWidget) Class Defaults의 Skill UI → 1. Learn에서 Learn Hint Blink Duration(기본 0.24초, 0은 즉시 숨김)과 Learn Hint Blink Count(기본 3회)를 조절한다. 별도 에셋 또는 View Binding 연결이 필요 없다. 성공, 홀드 중도 해제, 다른 노드 선택 및 화면 재진입을 확인한다.

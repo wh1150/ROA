@@ -29,6 +29,7 @@ namespace TerInteractableActorPrivate
 #include "Components/ArrowComponent.h"
 #include "Components/DrawSphereComponent.h"
 #include "Misc/DataValidation.h"
+#include "PropertyPairsMap.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "Ter.Interaction"
@@ -182,6 +183,13 @@ bool ATerInteractableActor::TryGetInteractionApproachPlan_Implementation(const A
 }
 
 #if WITH_EDITOR
+void ATerInteractableActor::GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const
+{
+	PropertyPairsMap.AddProperty(TEXT("Ter.RestCatalog.Kind"), TEXT("Other"));
+	// Super collects component properties; a progress component can replace Other with Rest.
+	Super::GetActorDescProperties(PropertyPairsMap);
+}
+
 EDataValidationResult ATerInteractableActor::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
