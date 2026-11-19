@@ -20,6 +20,7 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
+#include "Player/Combat/TerPlayerCombatStateComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
@@ -72,6 +73,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	DamageReceiverComponent = CreateDefaultSubobject<UTerPlayerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
+	PlayerCombatStateComponent = CreateDefaultSubobject<UTerPlayerCombatStateComponent>(TEXT("PlayerCombatStateComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
 
 	PingCameraModeClass = UTerCameraMode_SugetAim::StaticClass();
@@ -85,6 +87,11 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 UTerPlayerCombatComponent* ATerCharacter::GetPlayerCombatComponent() const
 {
 	return Cast<UTerPlayerCombatComponent>(CombatComponent);
+}
+
+UTerPlayerCombatStateComponent* ATerCharacter::GetPlayerCombatStateComponent() const
+{
+	return PlayerCombatStateComponent;
 }
 
 UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
@@ -347,6 +354,8 @@ void ATerCharacter::BeginPlay()
 
 void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	PlayerCombatStateComponent->bEndingPlay = true;
+	PlayerCombatStateComponent->UninitializeFromAbilitySystem();
 	UninitializeCameraPolicy();
 	Super::EndPlay(EndPlayReason);
 }
@@ -365,6 +374,7 @@ void ATerCharacter::InitializeAbilitySystem()
 		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		PlayerCombatStateComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
 
@@ -376,6 +386,7 @@ void ATerCharacter::InitializeAbilitySystem()
 
 void ATerCharacter::UninitializeAbilitySystem()
 {
+	PlayerCombatStateComponent->UninitializeFromAbilitySystem();
 	EquipmentActorComponent->Uninitialize();
 	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();

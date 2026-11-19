@@ -32,7 +32,6 @@
 #include "Animation/AnimMontage.h"
 #include "TimerManager.h"
 #include "Sound/TerSoundCatalogComponent.h"
-#include "Sound/TerSoundSubsystem.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "VFX/TerDamageVFXComponent.h"
@@ -478,12 +477,11 @@ void ABossBaseCharacter::FinishStagger()
 
 void ABossBaseCharacter::OnCombatStateChanged(bool bInCombat)
 {
-	if (!bInCombat || !CombatMusicTag.IsValid()) return;
+}
 
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
-	{
-		Sound->PlayMusic(CombatMusicTag, 1.0f);
-	}
+FGameplayTag ABossBaseCharacter::GetCombatMusicTag() const
+{
+	return CombatMusicTag;
 }
 
 void ABossBaseCharacter::NotifyEncounterStarted(AActor* Target)
@@ -540,12 +538,6 @@ void ABossBaseCharacter::Die()
 		Message.Instigator = this;
 		Message.NUX = 0.0f;
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
-	}
-
-	// TODO : 임시로 사용중 - 보스 사망 시 BGM을 1초에 걸쳐 페이드아웃하고 정지한다.
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
-	{
-		Sound->StopMusic(2.0f);
 	}
 	OnBossDied();
 }
