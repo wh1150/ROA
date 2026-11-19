@@ -370,13 +370,15 @@ void UTerPlayerCombatStateComponent::SetCombatState(bool bNewInCombat)
 	{
 		const UAbilitySystemComponent* ASC = PlayerASC.Get();
 		// An old pawn must not stop music that its replacement has already selected.
-		if (!ASC || !ASC->GetAvatarActor() || HasCurrentAvatar())
+		if (LastRequestedMusicTag.IsValid()
+			&& (!ASC || !ASC->GetAvatarActor() || HasCurrentAvatar()))
 		{
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 			{
 				Sound->StopMusic(MusicFadeOutSeconds);
 			}
 		}
+		LastRequestedMusicTag = FGameplayTag();
 	}
 
 	if (UAbilitySystemComponent* ASC = PlayerASC.Get())
@@ -429,20 +431,34 @@ void UTerPlayerCombatStateComponent::UpdateMusic()
 	}
 
 	FGameplayTag MusicTag = DefaultCombatMusicTag;
+	bool bHasLivingEnemy = false;
 	for (const FEnemyEvidence& Entry : Enemies)
 	{
-		const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(Entry.Enemy.Get());
-		if (Boss && IsLivingEnemy(Boss) && Boss->GetCombatMusicTag().IsValid())
+		const AActor* Enemy = Entry.Enemy.Get();
+		if (!IsLivingEnemy(Enemy))
+		{
+			continue;
+		}
+
+		bHasLivingEnemy = true;
+		const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(Enemy);
+		if (Boss && Boss->GetCombatMusicTag().IsValid())
 		{
 			MusicTag = Boss->GetCombatMusicTag();
 			break;
 		}
 	}
-	if (MusicTag.IsValid())
+	if (!bHasLivingEnemy && LastRequestedMusicTag.IsValid())
+	{
+		MusicTag = LastRequestedMusicTag;
+	}
+
+	if (MusicTag.IsValid() && MusicTag != LastRequestedMusicTag)
 	{
 		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 		{
 			Sound->PlayMusic(MusicTag, MusicFadeInSeconds);
+			LastRequestedMusicTag = MusicTag;
 		}
 	}
 }

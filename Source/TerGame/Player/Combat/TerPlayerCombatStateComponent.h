@@ -79,6 +79,7 @@ private:
 	TArray<FEnemyEvidence> Enemies;
 	TWeakObjectPtr<UAbilitySystemComponent> PlayerASC;
 	FGameplayTagContainer ExchangeEventTags;
+	FGameplayTag LastRequestedMusicTag;
 	FDelegateHandle ExchangeEventHandle;
 	FDelegateHandle DeathTagHandle;
 	FGameplayMessageListenerHandle DetectedListener;
