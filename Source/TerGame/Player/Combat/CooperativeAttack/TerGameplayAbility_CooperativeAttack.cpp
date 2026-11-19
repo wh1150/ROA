@@ -52,7 +52,7 @@ void UTerGameplayAbility_CooperativeAttack::HandleScriptEvent(FGameplayTag Event
 		if (Actor)
 		{
 			bBurstActive = true;
-			MotionPattern = Module->MainPattern;
+			MotionPattern = Module->GetPattern(static_cast<int32>(Payload.EventMagnitude), INDEX_NONE);
 			Actor->PrepareAttack(MotionPattern, this);
 		}
 		return;
@@ -75,7 +75,7 @@ void UTerGameplayAbility_CooperativeAttack::HandleScriptEvent(FGameplayTag Event
 	if (EventTag.MatchesTag(TerPlayerEventTags::Burst_FollowUp_Started))
 	{
 		const int32 Stage = UTerPlayerEventLibrary::GetBurstFollowUpStage(Payload);
-		MotionPattern = Stage > 0 ? Module->GetPattern(Stage - 1) : nullptr;
+		MotionPattern = Stage > 0 ? Module->GetPattern(static_cast<int32>(Payload.EventMagnitude), Stage - 1) : nullptr;
 		Actor->PrepareAttack(MotionPattern, this);
 	}
 	else if (EventTag == TerPlayerEventTags::Attack_Timing && Payload.EventMagnitude != 0.0f && MotionPattern)

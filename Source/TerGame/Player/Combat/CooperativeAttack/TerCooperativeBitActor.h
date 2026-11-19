@@ -1,11 +1,14 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerCooperativeBitActor.generated.h"
 
 class UNiagaraComponent;
+class UMaterialInstanceDynamic;
 class USceneComponent;
 class UStaticMeshComponent;
+class UTerHitVFXComponent;
 
 /**
  * One visible cooperative attack bit. The cooperative attack actor moves it every frame and tells it when to show
@@ -20,17 +23,36 @@ class TERGAME_API ATerCooperativeBitActor : public AActor
 public:
 	ATerCooperativeBitActor();
 
+	/** 칼날이 완전히 나타나거나 사라지는 시간입니다. 0이면 다음 업데이트에서 즉시 전환합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Cooperative Attack|Blade", meta=(ClampMin="0.0", Units="s"))
+	float BladeTransitionDuration = 0.15f;
+
+	/** 모든 협공 공격이 공유하는 순간 타격 효과와 Effect Tag입니다. Scratch 효과는 사용하지 않습니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Hit VFX")
+	FTerHitVFXRequest HitVFX;
+
+	/** Weapon Default 모드에서 사용할 비트의 기본 Attack VFX Profile입니다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Hit VFX")
+	TObjectPtr<UTerHitVFXComponent> AttackHitVFX;
+
 	/** Called once right after spawn. 0 = bit_a, 1 = bit_b, 2 = bit_c. */
 	void InitializeBit(int32 InBitIndex);
 
 	/** Places the bit. The transform's scale multiplies the mesh's own scale set in the Blueprint. */
 	void ApplyBitTransform(const FTransform& Transform);
+	void SetBladeVisible(bool bVisible);
+	void UpdateBladeVisibility(float DeltaSeconds);
 
 	/**
 	 * Shows or hides the trail. Showing starts a pooled copy of the Trail template attached to the bit; hiding detaches
 	 * that copy so its tail fades out where it is (it never follows a teleport) and returns to the Niagara pool by itself.
 	 */
 	void SetTrailActive(bool bActive);
+
+	void BeginTrailFrame();
+	void AddTrailSample(const FTransform& BitTransform, float Age);
+	void FlushTrailSamples(bool bClear = false);
+	void SampleDisplayedTrail();
 
 	UFUNCTION(BlueprintPure, Category="Cooperative Attack|Bit")
 	int32 GetBitIndex() const { return BitIndex; }
@@ -64,10 +86,29 @@ protected:
 
 private:
 	FVector BaseMeshScale = FVector::OneVector;
+	FVector CurrentBitScale = FVector::OneVector;
 	int32 BitIndex = INDEX_NONE;
 	bool bTrailActive = false;
+	bool bBladeVisible = false;
+	float CurrentBladeAmount = 0.0f;
+	static const FName BladeAmountParameter;
 
-	/** The pooled trail copy currently attached and emitting. Dropped as soon as it is detached, since the pool may reuse it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BladeMaterial;
+
+	bool bTrailAcceptsSamples = false;
+	bool bTrailAcceptsSides = false;
+	bool bHasTrailSample = false;
+	FVector LastTrailBase;
+	FVector LastTrailTip;
+	TArray<FVector> TrailBaseSamples;
+	TArray<FVector> TrailTipSamples;
+	TArray<FVector> TrailSideSamples;
+	TArray<float> TrailSampleAges;
+	/** Ended windows emit their final samples this frame, then deactivate at the next frame's start. */
+	TArray<TWeakObjectPtr<UNiagaraComponent>> TrailsToFinish;
+
+	/** Current window's copy. Manual release keeps it reserved until its final sample batch is consumed. */
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> ActiveTrail;
 

@@ -8,28 +8,37 @@
 UTerCooperativeAttackModuleData::UTerCooperativeAttackModuleData()
 {
 	GrantedAbility = UTerGameplayAbility_CooperativeAttack::StaticClass();
+	BurstPatterns.SetNum(4);
 }
 
-UTerCooperativeAttackPattern* UTerCooperativeAttackModuleData::GetPattern(const int32 FollowUpIndex) const
+UTerCooperativeAttackPattern* UTerCooperativeAttackModuleData::GetPattern(const int32 BurstNumber, const int32 FollowUpIndex) const
 {
+	if (BurstNumber < 1 || BurstNumber > 4 || !BurstPatterns.IsValidIndex(BurstNumber - 1))
+	{
+		return nullptr;
+	}
+	const FTerCooperativeAttackBurstPatterns& Patterns = BurstPatterns[BurstNumber - 1];
 	if (FollowUpIndex == INDEX_NONE)
 	{
-		return MainPattern;
+		return Patterns.MainPattern;
 	}
-	return FollowUpPatterns.IsValidIndex(FollowUpIndex) ? FollowUpPatterns[FollowUpIndex].Get() : nullptr;
+	return Patterns.FollowUpPatterns.IsValidIndex(FollowUpIndex) ? Patterns.FollowUpPatterns[FollowUpIndex].Get() : nullptr;
 }
 
 void UTerCooperativeAttackModuleData::GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const
 {
-	if (MainPattern)
+	for (const FTerCooperativeAttackBurstPatterns& Patterns : BurstPatterns)
 	{
-		MainPattern->GetAnimationPaths(OutPaths);
-	}
-	for (const UTerCooperativeAttackPattern* Pattern : FollowUpPatterns)
-	{
-		if (Pattern)
+		if (Patterns.MainPattern)
 		{
-			Pattern->GetAnimationPaths(OutPaths);
+			Patterns.MainPattern->GetAnimationPaths(OutPaths);
+		}
+		for (const UTerCooperativeAttackPattern* Pattern : Patterns.FollowUpPatterns)
+		{
+			if (Pattern)
+			{
+				Pattern->GetAnimationPaths(OutPaths);
+			}
 		}
 	}
 }
