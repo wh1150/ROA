@@ -770,10 +770,25 @@ bool ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySys
 	Params.AttackSource = TerCombatGameplayTags::AttackSource_Player;
 	Params.bHitStop = TerHitStop::Resolve(HitStopOverride, ActivePattern->bHitStop);
 	Params.Target = Target;
-	Params.HitResult = FHitResult(Target, HitComponent, Target->GetActorLocation(),
+	FVector ImpactPoint = Target->GetActorLocation();
+	if (HitComponent)
+	{
+		FVector ContactPoint;
+		if (HitComponent->GetClosestPointOnCollision(Center, ContactPoint) >= 0.0f)
+		{
+			ImpactPoint = ContactPoint;
+		}
+	}
+	Params.HitResult = FHitResult(Target, HitComponent, ImpactPoint,
 		(Center - Target->GetActorLocation()).GetSafeNormal());
 	Params.AttackDirection = GetActorForwardVector();
 	Params.FixedDamage = ActivePattern->FixedDamage;
+	if (!Bits.IsEmpty() && IsValid(Bits[0]))
+	{
+		// The area callback has no bit identity; all attacks use the shared bit Blueprint settings.
+		Params.HitVFX = Bits[0]->HitVFX;
+		Params.AttackVFXActor = Bits[0];
+	}
 	Params.AttackType = ETerAttackType::Weak;
 	Params.bCanBeGuarded = true;
 	return FTerCombatHitDispatcher::Dispatch(Params);

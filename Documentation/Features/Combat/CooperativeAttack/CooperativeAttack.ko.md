@@ -29,6 +29,19 @@ migration["migrate"](dry_run=False)
 
 2026-11-19 에셋 변환을 적용했다. 통합 모듈의 네 설정과 2버스트 후속타가 원본 스냅샷과 일치함을 에디터에서 확인했다. 아이템 표시명은 `버스트 협공 모듈`이며, 저장된 아이템의 `Equipped` 번들에는 본타 네 개와 후속타의 몽타주 총 다섯 개가 포함돼 있다. 원본 세 파일은 `Saved/CooperativeAttackModuleMerge/20261119_103511_172374`에 백업했다. 게임 내 발동·판정 확인은 별도로 필요하다.
 
+## 비트 공통 타격 VFX
+
+`BP_CoopBit`의 Class Defaults → `Cooperative Attack | Hit VFX`에서 모든 협공 공격에 사용할 `HitVFX`를 지정한다. `EffectTag`는 공격 측 효과 선택과 대상 측 피격 효과 선택에 함께 전달한다. 공격력은 기존 패턴 DA의 `FixedDamage`를 유지한다.
+
+- `Weapon Default`: 비트의 `AttackHitVFX` 컴포넌트에서 `Attack VFX Profile`을 지정한다.
+- `Preset`: `HitVFX.OverrideProfile`을 지정한다. 기존 프로필 선택 규칙에 따라 비트 기본 프로필도 참조한다.
+- `Inline Override`: `HitVFX.InlineEffect.AttackEffect`에 Niagara·배치·부착 여부를 직접 지정한다.
+- `EffectTag = Ter.VFX.Hit.None`: 기존 규칙대로 접촉 VFX를 끈다.
+
+현재 판정 콜백은 타격 비트를 구분하지 않으므로 첫 비트 인스턴스를 공통 설정과 VFX 컴포넌트의 대표로 사용한다. a/b/c별 설정 분기는 지원하지 않는다. `ScratchSystem` 등 궤적 스크래치는 연결하지 않으며, 순간 타격 효과만 사용한다. 프로필과 Niagara가 비어 있으면 공격 측 순간 효과를 생성하지 않는다.
+
+C++ 빌드 후 에디터를 다시 열어 비트 BP에 원하는 효과를 지정한다. 기존 몽타주의 `Ter Attack Area`는 그대로 사용한다. 새 설정의 게임 내 재생은 아직 검증하지 않았다.
+
 ## 협공 트레일 샘플링
 
 기존 `Ter Coop Trail`의 a/b/c 선택과 구간을 그대로 사용한다. `BP_CoopBit`의 기존 Niagara 템플릿과 `SM_CoopBit_Blade`의 `Blade_Base`, `Blade_Tip` 소켓을 사용하며, WeaponTrail 컴포넌트로 교체하지 않는다.

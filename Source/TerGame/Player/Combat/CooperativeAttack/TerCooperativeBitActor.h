@@ -1,12 +1,14 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerCooperativeBitActor.generated.h"
 
 class UNiagaraComponent;
 class UMaterialInstanceDynamic;
 class USceneComponent;
 class UStaticMeshComponent;
+class UTerHitVFXComponent;
 
 /**
  * One visible cooperative attack bit. The cooperative attack actor moves it every frame and tells it when to show
@@ -24,6 +26,14 @@ public:
 	/** 칼날이 완전히 나타나거나 사라지는 시간입니다. 0이면 다음 업데이트에서 즉시 전환합니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Cooperative Attack|Blade", meta=(ClampMin="0.0", Units="s"))
 	float BladeTransitionDuration = 0.15f;
+
+	/** 모든 협공 공격이 공유하는 순간 타격 효과와 Effect Tag입니다. Scratch 효과는 사용하지 않습니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Hit VFX")
+	FTerHitVFXRequest HitVFX;
+
+	/** Weapon Default 모드에서 사용할 비트의 기본 Attack VFX Profile입니다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Hit VFX")
+	TObjectPtr<UTerHitVFXComponent> AttackHitVFX;
 
 	/** Called once right after spawn. 0 = bit_a, 1 = bit_b, 2 = bit_c. */
 	void InitializeBit(int32 InBitIndex);

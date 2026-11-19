@@ -8,6 +8,7 @@
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "VFX/Hit/TerHitVFXComponent.h"
 
 const FName ATerCooperativeBitActor::BladeAmountParameter(TEXT("BladeAmount"));
 
@@ -52,6 +53,7 @@ ATerCooperativeBitActor::ATerCooperativeBitActor()
 	Trail = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Trail"));
 	Trail->SetupAttachment(BitRoot);
 	Trail->SetAutoActivate(false);
+	AttackHitVFX = CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("AttackHitVFX"));
 	SetActorEnableCollision(false);
 }
 
