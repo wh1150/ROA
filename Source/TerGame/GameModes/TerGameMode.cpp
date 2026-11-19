@@ -66,6 +66,7 @@ void ATerGameMode::InitGameState()
 	}
 	if (UTerSaveGameSubsystem* Save = GameInstance->GetSubsystem<UTerSaveGameSubsystem>())
 	{
+		Save->OnPendingLoadFailed.AddUniqueDynamic(this, &ThisClass::HandlePendingLoadFailed);
 		LoadStartedHandle = Save->OnRuntimeLoadStarted.AddUObject(this, &ThisClass::HandleRuntimeLoadStarted);
 		SectionsAppliedHandle = Save->OnSaveSectionsApplied.AddUObject(this, &ThisClass::HandleSaveSectionsApplied);
 		Save->CanStartRuntimeLoad.BindUObject(this, &ThisClass::CanStartPlayerLoad);
@@ -84,6 +85,31 @@ void ATerGameMode::InitGameState()
 	{
 		ExperienceManager->CallOrRegister_OnExperienceLoaded(FOnTerExperienceLoaded::FDelegate::CreateUObject(this, &ThisClass::OnExperienceLoaded));
 	}
+}
+
+void ATerGameMode::HandlePendingLoadFailed(const FString& SlotName)
+{
+	if (bIsTitleWorld || !HasAuthority() || GetNetMode() == NM_Client
+		|| bPendingLoadFailureTravelRequested || !GetWorld() || GetWorld()->bIsTearingDown)
+	{
+		return;
+	}
+
+	bPendingLoadFailureTravelRequested = true;
+	bSaveRuntimeFailureLatched = true;
+	UE_LOG(LogTer, Warning, TEXT("Queued save '%s' failed; returning to the title without saving."), *SlotName);
+	GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::ReturnToTitleAfterPendingLoadFailure);
+}
+
+void ATerGameMode::ReturnToTitleAfterPendingLoadFailure()
+{
+	if (!HasAuthority() || !GetWorld() || GetWorld()->bIsTearingDown)
+	{
+		return;
+	}
+	// PreLoadMap resets the old loading failure and keeps travel covered until the title is ready.
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this,
+		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Ter/Map/L_MainMenu.L_MainMenu"))));
 }
 
 void ATerGameMode::PostLogin(APlayerController* NewPlayer)

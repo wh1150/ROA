@@ -1,7 +1,43 @@
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
 
 #include "Save/TerSaveSectionSerialization.h"
+#include "Save/TerSaveGameSubsystem.h"
 #include "TerLogChannels.h"
+
+bool UTerGlobalWorldProgressSubsystem::ReadLastRestFromSlot(const FString& SlotName,
+	FTerWorldProgressRestPoint& OutRestPoint) const
+{
+	OutRestPoint =
+	{
+	};
+	const UTerSaveGameSubsystem* Save = SaveSubsystem.Get();
+	FString Json;
+	int32 Version = 0;
+	if (!Save || !Save->ReadSlotSection(SlotName, GetSaveCategory(), GetSaveSectionName(), Json, Version))
+	{
+		return false;
+	}
+
+	FString Error;
+	while (Version < GetSaveSectionVersion())
+	{
+		// Migration transforms only this local JSON; no session or prepared snapshot is changed.
+		if (!const_cast<UTerGlobalWorldProgressSubsystem*>(this)->MigrateSaveData(Version, Json, Error))
+		{
+			return false;
+		}
+		++Version;
+	}
+	FTerGlobalWorldProgressSaveData Data;
+	if (Version != GetSaveSectionVersion()
+		|| !FTerSaveSectionSerialization::JsonToStruct(Json, FTerGlobalWorldProgressSaveData::StaticStruct(), &Data, Error)
+		|| !Data.LastRest.Id.IsValid() || Data.LastRest.MapPackage.IsEmpty())
+	{
+		return false;
+	}
+	OutRestPoint = Data.LastRest;
+	return true;
+}
 
 bool UTerGlobalWorldProgressSubsystem::MigrateSaveData(const int32 FromVersion, FString& InOutDataJson, FString& OutError)
 {

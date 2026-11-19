@@ -1091,7 +1091,8 @@ void UTerSaveGameSubsystem::BroadcastSaveOperationCompleted(const FTerSaveOperat
 namespace TerSaveGameSubsystemPrivate
 {
 	// Inspect only the file envelope. Carry-forward must not migrate or prepare participant data.
-	bool ReadStoredCategories(const FString& Path, TSharedPtr<FJsonObject>& OutCategories, FString& OutError)
+	bool ReadStoredCategories(const FString& Path, const TSet<FString>& RegisteredSectionKeys,
+		TSharedPtr<FJsonObject>& OutCategories, FString& OutError)
 	{
 		FString Json;
 		if (!FFileHelper::LoadFileToString(Json, *Path))
@@ -1167,6 +1168,12 @@ namespace TerSaveGameSubsystemPrivate
 				const TSharedPtr<FJsonObject> SectionObject = SectionPair.Value.IsValid()
 					? SectionPair.Value->AsObject()
 					: nullptr;
+				if (SectionObject.IsValid()
+					&& !RegisteredSectionKeys.Contains(
+						FName(*CategoryPair.Key).ToString() + TEXT(".") + FName(*SectionPair.Key).ToString()))
+				{
+					continue;
+				}
 				double Version = 0.0;
 				const TSharedPtr<FJsonObject>* DataObject = nullptr;
 				if (!SectionObject.IsValid()
@@ -1187,9 +1194,82 @@ namespace TerSaveGameSubsystemPrivate
 	}
 }
 
+const FString& UTerSaveGameSubsystem::GetAutoSaveSlotName()
+{
+	static const FString SlotName(TerSaveGame::AutoSaveSlotName);
+	return SlotName;
+}
+
+bool UTerSaveGameSubsystem::HasAutoSave() const
+{
+	const FString& SlotName = GetAutoSaveSlotName();
+	return IFileManager::Get().FileExists(*GetSavePath(SlotName))
+		|| IFileManager::Get().FileExists(*GetBackupPath(SlotName));
+}
+
+bool UTerSaveGameSubsystem::ReadSlotSection(const FString& SlotName, const FName Category,
+	const FName Section, FString& OutJson, int32& OutVersion) const
+{
+	OutJson.Reset();
+	OutVersion = 0;
+	if (!IsValidSlotName(SlotName))
+	{
+		return false;
+	}
+
+	const FString CandidatePaths[] =
+	{
+		GetSavePath(SlotName), GetBackupPath(SlotName)
+	};
+	const TSet<FString> NoRegisteredSections;
+	for (const FString& Path : CandidatePaths)
+	{
+		TSharedPtr<FJsonObject> Categories;
+		FString Error;
+		if (!TerSaveGameSubsystemPrivate::ReadStoredCategories(Path, NoRegisteredSections, Categories, Error))
+		{
+			continue;
+		}
+
+		const TSharedPtr<FJsonObject>* CategoryObject = nullptr;
+		const TSharedPtr<FJsonObject>* SectionObject = nullptr;
+		const TSharedPtr<FJsonObject>* DataObject = nullptr;
+		double Version = 0.0;
+		if (!Categories->TryGetObjectField(Category.ToString(), CategoryObject)
+			|| !CategoryObject || !CategoryObject->IsValid()
+			|| !(*CategoryObject)->TryGetObjectField(Section.ToString(), SectionObject)
+			|| !SectionObject || !SectionObject->IsValid()
+			|| !(*SectionObject)->TryGetNumberField(TEXT("Version"), Version)
+			|| Version < 1.0 || Version > static_cast<double>(MAX_int32) || FMath::Frac(Version) != 0.0
+			|| !(*SectionObject)->TryGetObjectField(TEXT("Data"), DataObject)
+			|| !DataObject || !DataObject->IsValid())
+		{
+			continue;
+		}
+
+		FString DataJson;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&DataJson);
+		if (FJsonSerializer::Serialize((*DataObject).ToSharedRef(), Writer))
+		{
+			OutJson = MoveTemp(DataJson);
+			OutVersion = static_cast<int32>(Version);
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UTerSaveGameSubsystem::BuildSaveJson(const FPendingSaveRequest& Request, const FString& SlotName,
 	FDateTime& OutSavedAtUtc, FString& OutJson, bool& bOutBackUpMainFile, FString& OutError) const
 {
+	TArray<FRegisteredSaveSection> RegisteredSections;
+	GetSortedRegisteredSaveSections(RegisteredSections);
+	TSet<FString> RegisteredSectionKeys;
+	for (const FRegisteredSaveSection& RegisteredSection : RegisteredSections)
+	{
+		RegisteredSectionKeys.Add(MakeSaveSectionKey(RegisteredSection.Category, RegisteredSection.Section));
+	}
+
 	bOutBackUpMainFile = false;
 	TSharedPtr<FJsonObject> StoredCategories;
 	bool bFoundExistingFile = false;
@@ -1204,7 +1284,7 @@ bool UTerSaveGameSubsystem::BuildSaveJson(const FPendingSaveRequest& Request, co
 
 		bFoundExistingFile = true;
 		FString ReadError;
-		if (TerSaveGameSubsystemPrivate::ReadStoredCategories(Path, StoredCategories, ReadError))
+		if (TerSaveGameSubsystemPrivate::ReadStoredCategories(Path, RegisteredSectionKeys, StoredCategories, ReadError))
 		{
 			bOutBackUpMainFile = CandidateIndex == 0;
 			break;
@@ -1237,13 +1317,6 @@ bool UTerSaveGameSubsystem::BuildSaveJson(const FPendingSaveRequest& Request, co
 	TSharedRef<FJsonObject> CategoriesObject = MakeShared<FJsonObject>();
 
 	TMap<FString, TSharedRef<FJsonObject>> CategoryObjects;
-	TArray<FRegisteredSaveSection> RegisteredSections;
-	GetSortedRegisteredSaveSections(RegisteredSections);
-	TSet<FString> RegisteredSectionKeys;
-	for (const FRegisteredSaveSection& RegisteredSection : RegisteredSections)
-	{
-		RegisteredSectionKeys.Add(MakeSaveSectionKey(RegisteredSection.Category, RegisteredSection.Section));
-	}
 
 	if (StoredCategories.IsValid())
 	{
@@ -1293,9 +1366,16 @@ bool UTerSaveGameSubsystem::BuildSaveJson(const FPendingSaveRequest& Request, co
 		CategoryObject->SetObjectField(RegisteredSection.Section.ToString(), SectionObject);
 	}
 
+	bool bHasSavedSection = false;
 	for (const TPair<FString, TSharedRef<FJsonObject>>& CategoryPair : CategoryObjects)
 	{
+		bHasSavedSection |= !CategoryPair.Value->Values.IsEmpty();
 		CategoriesObject->SetObjectField(CategoryPair.Key, CategoryPair.Value);
+	}
+	if (!bHasSavedSection)
+	{
+		OutError = TEXT("Categories must contain at least one saved section.");
+		return false;
 	}
 	RootObject->SetObjectField(TEXT("Categories"), CategoriesObject);
 

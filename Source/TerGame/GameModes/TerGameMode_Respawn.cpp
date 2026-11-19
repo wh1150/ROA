@@ -1002,6 +1002,7 @@ void ATerGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		                                  : nullptr)
 	{
 		Save->OnRuntimeLoadStarted.Remove(LoadStartedHandle);
+		Save->OnPendingLoadFailed.RemoveDynamic(this, &ThisClass::HandlePendingLoadFailed);
 		Save->OnSaveSectionsApplied.Remove(SectionsAppliedHandle);
 		if (Save->CanStartRuntimeLoad.IsBoundToObject(this))
 		{

@@ -36,10 +36,13 @@ void UTerRestCatalogSubsystem::HandleCatalogLoaded(FSoftObjectPath CatalogPath)
 		UE_LOG(LogTerRestCatalog, Warning, TEXT("Rest catalog failed to load; continuing with an empty catalog."));
 	}
 	bCatalogReady = true;
+	CatalogReady.Broadcast();
+	CatalogReady.Clear();
 }
 
 void UTerRestCatalogSubsystem::Deinitialize()
 {
+	CatalogReady.Clear();
 	if (LoadHandle.IsValid())
 	{
 		LoadHandle->CancelHandle();
@@ -53,6 +56,16 @@ void UTerRestCatalogSubsystem::Deinitialize()
 bool UTerRestCatalogSubsystem::IsCatalogReady() const
 {
 	return bCatalogReady;
+}
+
+void UTerRestCatalogSubsystem::CallOrRegister_OnCatalogReady(FSimpleMulticastDelegate::FDelegate Delegate)
+{
+	if (bCatalogReady)
+	{
+		Delegate.ExecuteIfBound();
+		return;
+	}
+	CatalogReady.Add(MoveTemp(Delegate));
 }
 
 const FTerRestCatalogEntry* UTerRestCatalogSubsystem::FindRest(const FGuid& RestId) const

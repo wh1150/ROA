@@ -49,6 +49,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool RequestLoadForNextRuntime(const FString& SlotName);
 
+	bool HasAutoSave() const;
+	static const FString& GetAutoSaveSlotName();
+	bool ReadSlotSection(const FString& SlotName, FName Category, FName Section,
+		FString& OutJson, int32& OutVersion) const;
+
 	bool HasPendingLoadForNextRuntime() const { return PendingLoadSlotName.IsSet(); }
 	void ClearPendingLoadForNextRuntime() { PendingLoadSlotName.Reset(); }
 

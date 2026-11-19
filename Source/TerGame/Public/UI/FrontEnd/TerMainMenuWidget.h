@@ -438,6 +438,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|FrontEnd") void OpenSettings();
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") TSubclassOf<UTerSettingsWidget> SettingsWidgetClass;
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") TObjectPtr<UTerUserFacingExperienceDefinition> StartExperience;
+	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd")
+	TSubclassOf<UTerConfirmDialogWidget> ConfirmDialogClass;
 	/** UI-only test Experiences can start without travelling to another world. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") bool bStartInCurrentLevel = false;
 protected:
@@ -448,11 +450,19 @@ protected:
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UOverlay> Root;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> StartButton;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerMenuTabWidget> ContinueButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SettingsButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> ExitButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> MenuStatus;
 private:
 	UFUNCTION() void StartGame();
+	UFUNCTION()
+	void ContinueGame();
+	void HandleCatalogReady();
+	void ShowPendingLoadFailure();
+	bool bContinueAvailable = false;
+	bool bContinueTravelRequested = false;
 	UFUNCTION() void ExitGame();
 	UFUNCTION() void HandleSettingsClosed();
 	UPROPERTY(Transient) TObjectPtr<UTerSettingsWidget> SettingsPanel;

@@ -54,6 +54,9 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
+#include "World/Rest/TerRestCatalogSubsystem.h"
+#include "World/Rest/TerRestCatalog.h"
+#include "Save/TerSaveGameSubsystem.h"
 
 #include "Player/Input/TerUIInput.h"
 #include "Player/TerPlayerTags.h"
@@ -1761,12 +1764,82 @@ UTerMainMenuWidget::UTerMainMenuWidget(const FObjectInitializer& ObjectInitializ
 void UTerMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	StartButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::StartGame); SettingsButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
+	StartButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::StartGame);
+	SettingsButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
 	ExitButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::ExitGame);
 	// Focus wraps between the first and last menu entry, like the options categories.
 	StartButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ExitButton->GetButton());
 	ExitButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, StartButton->GetButton());
+
+	bContinueAvailable = false;
+	bContinueTravelRequested = false;
+	if (ContinueButton && ContinueButton->GetButton())
+	{
+		const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+		bContinueAvailable = Save && Save->HasAutoSave();
+		ContinueButton->SetVisibility(bContinueAvailable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		ContinueButton->SetIsEnabled(false);
+		ContinueButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::ContinueGame);
+		if (bContinueAvailable)
+		{
+			if (UTerRestCatalogSubsystem* Catalog = GetGameInstance()->GetSubsystem<UTerRestCatalogSubsystem>())
+			{
+				Catalog->CallOrRegister_OnCatalogReady(
+					FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &ThisClass::HandleCatalogReady));
+			}
+		}
+	}
+	ShowPendingLoadFailure();
 }
+
+void UTerMainMenuWidget::HandleCatalogReady()
+{
+	if (!bContinueAvailable || bContinueTravelRequested || !ContinueButton || !ContinueButton->GetButton())
+	{
+		return;
+	}
+	ContinueButton->SetIsEnabled(true);
+	ContinueButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ExitButton->GetButton());
+	ContinueButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, StartButton->GetButton());
+	StartButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ContinueButton->GetButton());
+	ExitButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, ContinueButton->GetButton());
+}
+
+void UTerMainMenuWidget::ShowPendingLoadFailure()
+{
+	if (!IsActivated())
+	{
+		return;
+	}
+	UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+	FTerSaveOperationCompletedMessage Failure;
+	if (!Save || !Save->GetLastPendingLoadFailure(Failure))
+	{
+		return;
+	}
+
+	const FText FailureText = LOCTEXT("ContinueLoadFailed", "자동 저장 데이터를 불러오지 못했습니다.");
+	MenuStatus->SetText(FailureText);
+	UTerUIManagerSubsystem* Manager = GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>();
+	if (!Manager || !Manager->IsPolicyInitialized() || !ConfirmDialogClass)
+	{
+		return;
+	}
+	UTerConfirmDialogWidget* Dialog = Cast<UTerConfirmDialogWidget>(Manager->PushWidgetForPlayer(
+		GetOwningLocalPlayer(), UITags::UI_Layer_Modal, ConfirmDialogClass));
+	if (!Dialog)
+	{
+		return;
+	}
+	FTerUIDialogDescriptor Descriptor;
+	Descriptor.Header = LOCTEXT("ContinueLoadFailedHeader", "불러오기 실패");
+	Descriptor.Body = FailureText;
+	Descriptor.ConfirmText = LOCTEXT("ContinueLoadFailedConfirm", "확인");
+	Descriptor.CancelText = LOCTEXT("ContinueLoadFailedClose", "닫기");
+	Dialog->SetupDialog(Descriptor);
+	Save->ClearLastPendingLoadFailure();
+}
+
 void UTerMainMenuWidget::NativeOnActivated()
 {
 	Super::NativeOnActivated();
@@ -1775,6 +1848,7 @@ void UTerMainMenuWidget::NativeOnActivated()
 	{
 		StartButton->GetButton()->SetUserFocus(GetOwningPlayer());
 	}
+	ShowPendingLoadFailure();
 }
 
 FReply UTerMainMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
@@ -1793,9 +1867,17 @@ UWidget* UTerMainMenuWidget::NativeGetDesiredFocusTarget() const
 	// Keep the focused entry when CommonUI refocuses on an input method change (see UTerPauseMenuWidget).
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		for (UButton* Button : {StartButton->GetButton(), SettingsButton->GetButton(), ExitButton->GetButton()})
+		UButton* Continue = ContinueButton ? ContinueButton->GetButton() : nullptr;
+		for (UButton* Button :
 		{
-			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
+			Continue, StartButton->GetButton(), SettingsButton->GetButton(), ExitButton->GetButton()
+		}
+		)
+		{
+			if (Button && Button->IsVisible() && Button->GetIsEnabled() && Button->HasUserFocus(PlayerController))
+			{
+				return Button;
+			}
 		}
 	}
 	return StartButton->GetButton();
@@ -1818,6 +1900,11 @@ void UTerMainMenuWidget::HandleSettingsClosed()
 }
 void UTerMainMenuWidget::NativeDestruct()
 {
+	bContinueAvailable = false;
+	if (ContinueButton && ContinueButton->GetButton())
+	{
+		ContinueButton->GetButton()->OnClicked.RemoveDynamic(this, &ThisClass::ContinueGame);
+	}
 	if (SettingsPanel)
 	{
 		SettingsPanel->OnClosed.RemoveDynamic(this, &ThisClass::HandleSettingsClosed);
@@ -1855,6 +1942,74 @@ void UTerMainMenuWidget::StartGame()
 	if (!TryStartNewGame()) { StartButton->SetIsEnabled(true); return; }
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TSoftObjectPtr<UWorld>(Map), true, Options);
 }
+
+void UTerMainMenuWidget::ContinueGame()
+{
+	if (!bContinueAvailable || bContinueTravelRequested)
+	{
+		return;
+	}
+	if (!StartExperience)
+	{
+		MenuStatus->SetText(LOCTEXT("NoExperience", "시작 Experience가 설정되지 않았습니다."));
+		return;
+	}
+	UGameInstance* GameInstance = GetGameInstance();
+	UTerSaveGameSubsystem* Save = GameInstance->GetSubsystem<UTerSaveGameSubsystem>();
+	const UTerGlobalWorldProgressSubsystem* Progress = GameInstance->GetSubsystem<UTerGlobalWorldProgressSubsystem>();
+	const UTerRestCatalogSubsystem* Catalog = GameInstance->GetSubsystem<UTerRestCatalogSubsystem>();
+	if (!Save || !Catalog || !Catalog->IsCatalogReady())
+	{
+		return;
+	}
+	if (Save->IsSaveInProgress() || Save->IsRuntimeLoadPending())
+	{
+		MenuStatus->SetText(LOCTEXT("ContinueBusy", "저장·불러오기 중에는 이어하기를 시작할 수 없습니다."));
+		return;
+	}
+
+	const FString& SlotName = UTerSaveGameSubsystem::GetAutoSaveSlotName();
+	if (!Save->RequestLoadForNextRuntime(SlotName))
+	{
+		MenuStatus->SetText(LOCTEXT("ContinueQueueFailed", "자동 저장 데이터를 불러올 준비를 하지 못했습니다."));
+		return;
+	}
+
+	FSoftObjectPath Map;
+	FTerWorldProgressRestPoint LastRest;
+	if (Progress && Progress->ReadLastRestFromSlot(SlotName, LastRest))
+	{
+		if (const FTerRestCatalogEntry* Entry = Catalog->FindRest(LastRest.Id))
+		{
+			Map = Entry->Map.ToSoftObjectPath();
+		}
+	}
+	if (Map.IsNull())
+	{
+		Map = UAssetManager::Get().GetPrimaryAssetPath(StartExperience->MapID);
+		if (Map.IsNull() && StartExperience->MapID.PrimaryAssetName.ToString().StartsWith(TEXT("/Game/")))
+		{
+			Map = FSoftObjectPath(StartExperience->MapID.PrimaryAssetName.ToString());
+		}
+	}
+	if (Map.IsNull())
+	{
+		Save->ClearPendingLoadForNextRuntime();
+		MenuStatus->SetText(LOCTEXT("NoMap", "시작 Experience의 맵을 찾지 못했습니다."));
+		return;
+	}
+
+	FString Options = TEXT("Experience=") + StartExperience->ExperienceID.PrimaryAssetName.ToString();
+	for (const auto& Pair : StartExperience->ExtraArgs)
+	{
+		Options += TEXT("?") + Pair.Key + TEXT("=") + Pair.Value;
+	}
+	bContinueTravelRequested = true;
+	ContinueButton->SetIsEnabled(false);
+	StartButton->SetIsEnabled(false);
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TSoftObjectPtr<UWorld>(Map), true, Options);
+}
+
 void UTerMainMenuWidget::ExitGame()
 { UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false); }
 

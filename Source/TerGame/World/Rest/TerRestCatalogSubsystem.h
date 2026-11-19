@@ -19,6 +19,7 @@ public:
 
 	/** True once loading finishes, including an absent or failed catalog. */
 	bool IsCatalogReady() const;
+	void CallOrRegister_OnCatalogReady(FSimpleMulticastDelegate::FDelegate Delegate);
 	const FTerRestCatalogEntry* FindRest(const FGuid& RestId) const;
 	const UTerRestCatalog* GetCatalog() const;
 
@@ -29,5 +30,6 @@ private:
 	TObjectPtr<UTerRestCatalog> LoadedCatalog;
 
 	TSharedPtr<FStreamableHandle> LoadHandle;
+	FSimpleMulticastDelegate CatalogReady;
 	bool bCatalogReady = false;
 };

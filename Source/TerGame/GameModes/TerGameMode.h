@@ -75,6 +75,10 @@ protected:
 
 private:
 	friend class FTerLoadingPlacementTest;
+	UFUNCTION()
+	void HandlePendingLoadFailed(const FString& SlotName);
+	void ReturnToTitleAfterPendingLoadFailure();
+	bool bPendingLoadFailureTravelRequested = false;
 	bool PrepareSaveRuntime(FString& Reason, FString& Error);
 	bool WaitForRestCatalog(FString& Reason, FString& Error);
 	void HoldStartupPlayer(ACharacter* Character);
