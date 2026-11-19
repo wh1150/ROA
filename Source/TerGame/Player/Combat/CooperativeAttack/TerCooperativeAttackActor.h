@@ -162,6 +162,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Wall", meta=(ClampMin="1.0", Units="cm", EditCondition="bAvoidWalls"))
 	float WallProbeRadius = 15.0f;
 
+	/** Ter Attack Area 노티파이 판정 한 번당 기본 대미지입니다. 패턴 DA의 Damage Multiplier를 곱해 적용합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Damage", meta=(ClampMin="0.0"))
+	float BaseDamage = 20.0f;
+
 	/** 벽과 비트 사이에 남길 여유 거리입니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Wall", meta=(ClampMin="0.0", Units="cm", EditCondition="bAvoidWalls"))
 	float WallMargin = 5.0f;

@@ -788,7 +788,7 @@ bool ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySys
 	Params.HitResult = FHitResult(Target, HitComponent, ImpactPoint,
 		(Center - Target->GetActorLocation()).GetSafeNormal());
 	Params.AttackDirection = GetActorForwardVector();
-	Params.FixedDamage = ActivePattern->FixedDamage;
+	Params.FixedDamage = BaseDamage * ActivePattern->DamageMultiplier;
 	if (!Bits.IsEmpty() && IsValid(Bits[0]))
 	{
 		// The area callback has no bit identity; all attacks use the shared bit Blueprint settings.

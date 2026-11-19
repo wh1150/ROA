@@ -31,7 +31,7 @@ migration["migrate"](dry_run=False)
 
 ## 비트 공통 타격 VFX
 
-`BP_CoopBit`의 Class Defaults → `Cooperative Attack | Hit VFX`에서 모든 협공 공격에 사용할 `HitVFX`를 지정한다. `EffectTag`는 공격 측 효과 선택과 대상 측 피격 효과 선택에 함께 전달한다. 공격력은 기존 패턴 DA의 `FixedDamage`를 유지한다.
+`BP_CoopBit`의 Class Defaults → `Cooperative Attack | Hit VFX`에서 모든 협공 공격에 사용할 `HitVFX`를 지정한다. `EffectTag`는 공격 측 효과 선택과 대상 측 피격 효과 선택에 함께 전달한다. 판정 한 번당 대미지는 `BP_CooperativeAttack`의 `BaseDamage`(기본 20) × 패턴 DA의 `DamageMultiplier`(기본 1)다.
 
 - `Weapon Default`: 비트의 `AttackHitVFX` 컴포넌트에서 `Attack VFX Profile`을 지정한다.
 - `Preset`: `HitVFX.OverrideProfile`을 지정한다. 기존 프로필 선택 규칙에 따라 비트 기본 프로필도 참조한다.
@@ -220,7 +220,7 @@ LS_CoopRig_* 에서 Control Rig 키 수정
 | `bFollowRotation` (기본 끔) | 플레이어가 보는 방향도 따라 돈다. 끄면 구간 시작 순간 방향 유지 |
 | `FollowSpeed` (기본 0) | 0이면 바로 붙어 따라가고, 값이 있으면 그 속도로 부드럽게 따라간다. |
 
-- 협공 대미지: 맞은 적에게 `FTerCombatHitDispatcher`로 약공격 + 패턴 `FixedDamage`(기본 20). 플레이어 자신은 제외.
+- 협공 대미지: 맞은 적에게 `FTerCombatHitDispatcher`로 약공격 + `BaseDamage`(협공 BP, 기본 20) × 패턴 `DamageMultiplier`(기본 1). 플레이어 자신은 제외.
 
 ## 5. 조절할 값
 
@@ -243,7 +243,7 @@ LS_CoopRig_* 에서 Control Rig 키 수정
 | | `OriginOffset` | 공격 기준점 |
 | | `PreparationTransforms`, `PreparationDuration` | 준비 자세 3개, 준비 진입 시간 |
 | | `ReturnDuration`, `ReturnAlphaCurve`, `ReturnArcCurve`, `BitReturns[].CurveOffset` | 복귀 |
-| | `FixedDamage` | 판정 한 번당 고정 대미지 |
+| | `DamageMultiplier` | 협공 BP `BaseDamage`에 곱하는 배율(판정 한 번당) |
 
 ## 6. 결정 기록
 
