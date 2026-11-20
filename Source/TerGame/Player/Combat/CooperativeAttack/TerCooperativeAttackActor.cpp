@@ -22,6 +22,7 @@
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopFollowPlayer.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopTrail.h"
+#include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopSurfaceImpact.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackDebugComponent.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackPattern.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeBitActor.h"
@@ -142,6 +143,7 @@ void ATerCooperativeAttackActor::BeginPlay()
 	TransitionFromRoot = CurrentRoot;
 	FormationFrame = GetPlayerFrame();
 	TransitionTime = ReturnToIdleDuration;
+	bEntering = EntranceAnimation && EntranceAnimation->GetPlayLength() > 0.0f;
 	Tick(0.0f);
 	SetActorTickEnabled(true);
 }
@@ -467,6 +469,7 @@ bool ATerCooperativeAttackActor::PrepareAttack(UTerCooperativeAttackPattern* Pat
 
 void ATerCooperativeAttackActor::BeginPreparation()
 {
+	FinishEntrance();
 	CaptureTransition();
 	// Keep following from where the formation already is when switching patterns mid-preparation.
 	if (State == ETerCooperativeAttackState::Idle || State == ETerCooperativeAttackState::Returning)
@@ -500,6 +503,7 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	AttackPose = FirstPose;
 	ActiveAttackBlendIn = FMath::Max(0.0f, Pattern->bOverrideAttackBlendIn ? Pattern->AttackBlendInDuration : AttackBlendInDuration);
 	ActiveAttackRequester = Requester;
+	FinishEntrance();
 	CaptureTransition();
 	AttackElapsed = 0.0f;
 	for (ATerCooperativeBitActor* Bit : Bits)
@@ -521,6 +525,18 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	FollowSource.Reset();
 	bAttackSequenceFinished = false;
 	TrailWindows.Reset();
+	SurfaceImpactWindows.Reset();
+	uint8 SurfaceImpactMask = 0;
+	if (GetNetMode() != NM_DedicatedServer && FApp::CanEverRender())
+	{
+		for (int32 Index = 0; Index < Bits.Num(); ++Index)
+		{
+			if (Bits[Index]->CanCheckSurfaceImpact())
+			{
+				SurfaceImpactMask |= 1 << Index;
+			}
+		}
+	}
 	UAnimSequenceBase* Sequence = Pattern->Animation.Get();
 	for (const FAnimNotifyEvent& Event : Sequence->Notifies)
 	{
@@ -528,6 +544,13 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 			Trail && Trail->GetBitMask() != 0 && Event.GetEndTriggerTime() > Event.GetTriggerTime())
 		{
 			TrailWindows.Add({Event.GetTriggerTime(), Event.GetEndTriggerTime(), Trail->GetBitMask()});
+		}
+		if (const UTerAnimNotifyState_CoopSurfaceImpact* Impact = Cast<UTerAnimNotifyState_CoopSurfaceImpact>(Event.NotifyStateClass);
+			Impact && (Impact->GetBitMask() & SurfaceImpactMask) != 0 &&
+			FMath::IsFinite(Impact->Radius) && Impact->Radius > 0.0f && Event.GetEndTriggerTime() > Event.GetTriggerTime())
+		{
+			SurfaceImpactWindows.Add({Event.GetTriggerTime(), Event.GetEndTriggerTime(), Impact->Radius,
+				static_cast<uint8>(Impact->GetBitMask() & SurfaceImpactMask)});
 		}
 	}
 	ActivePlayRate = Pattern->PlayRate;
@@ -553,6 +576,11 @@ void ATerCooperativeAttackActor::Tick(float DeltaSeconds)
 	{
 		Bit->BeginTrailFrame();
 	}
+	if (bEntering)
+	{
+		TickEntrance(DeltaSeconds);
+		return;
+	}
 	if (State == ETerCooperativeAttackState::Attacking)
 	{
 		TickAttack(DeltaSeconds);
@@ -569,6 +597,39 @@ void ATerCooperativeAttackActor::Tick(float DeltaSeconds)
 	}
 	TickFormation(DeltaSeconds);
 	UpdateTrails();
+}
+
+void ATerCooperativeAttackActor::TickEntrance(const float DeltaSeconds)
+{
+	EntranceElapsed = FMath::Min(EntranceElapsed + DeltaSeconds, EntranceAnimation->GetPlayLength());
+	if (!SamplePose(EntranceAnimation, EntranceElapsed, CurrentPose))
+	{
+		FinishEntrance();
+		return;
+	}
+	const FTransform TargetRoot = GetIdleRoot();
+	SetActorTransform(TargetRoot);
+	CurrentRoot = TargetRoot;
+	for (int32 Index = 0; Index < Bits.Num(); ++Index)
+	{
+		Bits[Index]->ApplyBitTransform(CurrentPose[Index] * TargetRoot);
+	}
+	if (EntranceElapsed >= EntranceAnimation->GetPlayLength())
+	{
+		FinishEntrance();
+	}
+}
+
+void ATerCooperativeAttackActor::FinishEntrance()
+{
+	if (!bEntering)
+	{
+		return;
+	}
+	bEntering = false;
+	const FTransform Root = GetIdleRoot();
+	SetActorTransform(Root);
+	ApplyRig(Root, IdlePose, 0.0f);
 }
 
 void ATerCooperativeAttackActor::TickFormation(float DeltaSeconds)
@@ -716,6 +777,7 @@ void ATerCooperativeAttackActor::TickAttack(float DeltaSeconds)
 
 void ATerCooperativeAttackActor::FinishAttackAnimation()
 {
+	SurfaceImpactWindows.Reset();
 	bAttackSequenceFinished = true;
 	AttackEndRoot = CurrentRoot;
 	AttackEndPlayerOffset = CurrentRoot.GetLocation() - GetOwner()->GetActorLocation();
@@ -868,7 +930,7 @@ bool ATerCooperativeAttackActor::SampleTrailPose(const float Time, TArray<FTrans
 
 void ATerCooperativeAttackActor::UpdateAttackTrails(const float Position, const float Elapsed, const float DeltaSeconds)
 {
-	if (TrailWindows.IsEmpty() || GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
+	if ((TrailWindows.IsEmpty() && SurfaceImpactWindows.IsEmpty()) || GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
 	{
 		return;
 	}
@@ -889,6 +951,10 @@ void ATerCooperativeAttackActor::UpdateAttackTrails(const float Position, const 
 			Bit->SetTrailActive(false);
 		}
 		TrailPreviousPosition = Position;
+		for (FSurfaceImpactWindow& Window : SurfaceImpactWindows)
+		{
+			Window.SampledBits = 0;
+		}
 	}
 	TArray<float, TInlineAllocator<64>> Times;
 	for (const FTrailWindow& Window : TrailWindows)
@@ -903,6 +969,17 @@ void ATerCooperativeAttackActor::UpdateAttackTrails(const float Position, const 
 		}
 	}
 	const int32 FirstSample = FMath::Max(0, FMath::FloorToInt(TrailPreviousPosition / Interval) + 1);
+	for (const FSurfaceImpactWindow& Window : SurfaceImpactWindows)
+	{
+		if (Window.Start > TrailPreviousPosition && Window.Start <= Position)
+		{
+			Times.Add(Window.Start);
+		}
+		if (Window.End > TrailPreviousPosition && Window.End <= Position)
+		{
+			Times.Add(Window.End);
+		}
+	}
 	for (int32 Sample = FirstSample; Sample * Interval <= Position; ++Sample)
 	{
 		Times.Add(Sample * Interval);
@@ -929,12 +1006,24 @@ void ATerCooperativeAttackActor::UpdateAttackTrails(const float Position, const 
 				}
 			}
 		}
-		if (Mask == 0)
+		uint8 ImpactMask = 0;
+		for (const FSurfaceImpactWindow& Window : SurfaceImpactWindows)
+		{
+			if (Time >= Window.Start && Time <= Window.End)
+			{
+				ImpactMask |= Window.BitMask & ~Window.HitBits;
+			}
+		}
+		if ((Mask | ImpactMask) == 0)
 		{
 			continue;
 		}
 		if (!SampleTrailPose(Time, TrailSamplePose))
 		{
+			for (FSurfaceImpactWindow& Window : SurfaceImpactWindows)
+			{
+				Window.SampledBits = 0;
+			}
 			for (ATerCooperativeBitActor* Bit : Bits)
 			{
 				Bit->SetTrailActive(false);
@@ -956,7 +1045,7 @@ void ATerCooperativeAttackActor::UpdateAttackTrails(const float Position, const 
 		{
 			ATerCooperativeBitActor* Bit = Bits[Index];
 			Bit->SetTrailActive((Mask & (1 << Index)) != 0);
-			if (Bit->IsTrailActive())
+			if (((Mask | ImpactMask) & (1 << Index)) != 0)
 			{
 				FTransform Pose = TrailSamplePose[Index];
 				if (BlendAlpha < 1.0f)
@@ -965,7 +1054,14 @@ void ATerCooperativeAttackActor::UpdateAttackTrails(const float Position, const 
 				}
 				FTransform Transform = Pose * SampleRoot;
 				Transform.AddToTranslation(FMath::Lerp(TrailPreviousCorrections[Index], Corrections[Index], Alpha));
-				Bit->AddTrailSample(Transform, (1.0f - Alpha) * FMath::Max(0.0f, DeltaSeconds));
+				if (Bit->IsTrailActive())
+				{
+					Bit->AddTrailSample(Transform, (1.0f - Alpha) * FMath::Max(0.0f, DeltaSeconds));
+				}
+				if ((ImpactMask & (1 << Index)) != 0)
+				{
+					UpdateSurfaceImpacts(Index, Time, Bit->GetBladeTipPosition(Transform));
+				}
 			}
 			Bit->SetTrailActive((ContinuingMask & (1 << Index)) != 0);
 		}
@@ -980,6 +1076,43 @@ void ATerCooperativeAttackActor::UpdateAttackTrails(const float Position, const 
 	for (int32 Index = 0; Index < Bits.Num(); ++Index)
 	{
 		TrailPreviousCorrections[Index] = Corrections[Index];
+	}
+}
+
+void ATerCooperativeAttackActor::UpdateSurfaceImpacts(const int32 BitIndex, const float Time, const FVector& Tip)
+{
+	const FCollisionObjectQueryParams ObjectParams(Bits[BitIndex]->SurfaceImpactObjectTypes);
+	if (!ObjectParams.IsValid())
+	{
+		return;
+	}
+	const uint8 BitMask = 1 << BitIndex;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerCoopSurfaceImpact), false, GetOwner());
+	Params.AddIgnoredActor(this);
+	for (FSurfaceImpactWindow& Window : SurfaceImpactWindows)
+	{
+		if (Time < Window.Start || Time > Window.End || (Window.BitMask & BitMask) == 0 || (Window.HitBits & BitMask) != 0)
+		{
+			continue;
+		}
+		const FVector From = (Window.SampledBits & BitMask) != 0 ? Window.PreviousTips[BitIndex] : Tip;
+		Window.PreviousTips[BitIndex] = Tip;
+		Window.SampledBits |= BitMask;
+		FHitResult Hit;
+		if (GetWorld()->SweepSingleByObjectType(Hit, From, Tip, FQuat::Identity,
+			ObjectParams, FCollisionShape::MakeSphere(Window.Radius), Params))
+		{
+			if (Hit.bStartPenetrating)
+			{
+				Hit.ImpactNormal = Hit.Normal.GetSafeNormal();
+				Hit.ImpactPoint = Hit.Location + Hit.ImpactNormal * (Hit.PenetrationDepth - Window.Radius);
+			}
+			if (!Hit.ImpactNormal.IsNearlyZero() && !Hit.ImpactNormal.ContainsNaN() && !Hit.ImpactPoint.ContainsNaN())
+			{
+				Window.HitBits |= BitMask;
+				Bits[BitIndex]->PlaySurfaceImpact(Hit);
+			}
+		}
 	}
 }
 
@@ -1026,6 +1159,7 @@ void ATerCooperativeAttackActor::CancelRequests(const UObject* Requester)
 	}
 	if (bOwnsAttack)
 	{
+		SurfaceImpactWindows.Reset();
 		BitRig->Stop();
 		AttackArea->EndArea();
 		FollowSource.Reset();
