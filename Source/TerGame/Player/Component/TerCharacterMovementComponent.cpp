@@ -35,6 +35,10 @@
 #include "TerLogChannels.h"
 #include "UObject/UObjectGlobals.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Player/Component/TerPlayerDebugComponent.h"
+#endif
+
 const UTerCharacterMovementProfile* UTerCharacterMovementComponent::GetLocomotionData() const
 {
 	return LocomotionData ? LocomotionData.Get() : GetDefault<UTerCharacterMovementProfile>();
@@ -323,14 +327,266 @@ bool UTerCharacterMovementComponent::GetLockOnFacingYaw(float& OutYaw) const
 	return false;
 }
 
-float UTerCharacterMovementComponent::GetAttackRotationYaw() const
+void UTerCharacterMovementComponent::BeginAttackRotation(const float SearchDistanceOverride, const float SearchHalfAngleOverride)
+{
+	bAttackRotationAllowed = true;
+	EndAttackAimAssist();
+	EndAttackAimGuide();
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	const float SearchDistance = SearchDistanceOverride > 0.0f ? SearchDistanceOverride : Data->AttackAimAssistSearchDistance;
+	const float SearchHalfAngle = SearchHalfAngleOverride > 0.0f ? SearchHalfAngleOverride : Data->AttackAimAssistSearchHalfAngle;
+	FString* DebugResult = nullptr;
+#if !UE_BUILD_SHIPPING
+	FString SearchResult;
+	UTerPlayerDebugComponent* Debug = CharacterOwner ? CharacterOwner->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+	if (Debug && Debug->DebugMode == ETerPlayerDebugMode::Targeting && CharacterOwner->IsLocallyControlled())
+	{
+		DebugResult = &SearchResult;
+	}
+#endif
+	float LockOnYaw;
+	if (HasValidData() && Data->bEnableAttackAimAssist && Data->AttackAimAssistDuration > 0.0f &&
+		Data->AttackAimAssistRotationSpeed > 0.0f && !GetLockOnFacingYaw(LockOnYaw))
+	{
+		AttackAimAssistTarget = FindAttackAimAssistTarget(SearchDistance, SearchHalfAngle, AttackAimAssistYaw, DebugResult);
+		if (AttackAimAssistTarget.IsValid())
+		{
+			AttackAimAssistTimeRemaining = Data->AttackAimAssistDuration;
+		}
+	}
+	PreviousAttackAimAssistTarget = AttackAimAssistTarget;
+	AttackAimGuideTarget = AttackAimAssistTarget;
+#if !UE_BUILD_SHIPPING
+	if (DebugResult)
+	{
+		if (SearchResult.IsEmpty())
+		{
+			SearchResult = FString::Printf(TEXT("Search SKIPPED: MovementValid=%s Enabled=%s Duration=%.3f Speed=%.1f LockOn=%s"),
+				*LexToString(HasValidData()), *LexToString(Data->bEnableAttackAimAssist), Data->AttackAimAssistDuration,
+				Data->AttackAimAssistRotationSpeed, *LexToString(HasValidData() && GetLockOnFacingYaw(LockOnYaw)));
+		}
+		Debug->RecordAttackAimAssistTarget(AttackAimAssistTarget.Get(), SearchResult);
+	}
+#endif
+}
+
+void UTerCharacterMovementComponent::EndAttackRotation()
+{
+	bAttackRotationAllowed = false;
+	EndAttackAimAssist();
+}
+
+void UTerCharacterMovementComponent::EndAttackAimAssist()
+{
+	AttackAimAssistTarget.Reset();
+	AttackAimAssistTimeRemaining = 0.0f;
+}
+
+void UTerCharacterMovementComponent::BeginAttackAimGuide(const float RotationSpeed, const float StopDistance, const float MaxAngle)
+{
+	if (!GetLocomotionData()->bEnableAttackAimAssist || !AttackAimGuideTarget.IsValid() || RotationSpeed <= 0.0f)
+	{
+		return;
+	}
+	bAttackAimGuideActive = true;
+	AttackAimGuideRotationSpeed = RotationSpeed;
+	AttackAimGuideStopDistance = StopDistance;
+	AttackAimGuideMinDot = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(MaxAngle, 0.0f, 180.0f)));
+}
+
+bool UTerCharacterMovementComponent::GetAttackAimGuideYaw(float& OutYaw)
+{
+	const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
+	AActor* Target = AttackAimGuideTarget.Get();
+	FVector TargetLocation;
+	if (LockOn && Target && LockOn->TryGetFramingTargetLocation(Target, TargetLocation))
+	{
+		const FVector Origin = CharacterOwner->GetActorLocation();
+		const FVector TargetDirection = (TargetLocation - Origin).GetSafeNormal2D();
+		float Radius, HalfHeight;
+		Target->GetSimpleCollisionCylinder(Radius, HalfHeight);
+		const double Gap = FVector::Dist2D(Origin, Target->GetActorLocation()) - Radius
+			- CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		const double Dot = FVector::DotProduct(CharacterOwner->GetActorForwardVector().GetSafeNormal2D(), TargetDirection);
+		// Stop once close enough or once the target has slipped to the side/behind, so the dash never U-turns.
+		if (!TargetDirection.IsNearlyZero() && Gap > AttackAimGuideStopDistance && Dot >= AttackAimGuideMinDot)
+		{
+			OutYaw = TargetDirection.Rotation().Yaw;
+			return true;
+		}
+	}
+	EndAttackAimGuide();
+	return false;
+}
+
+AActor* UTerCharacterMovementComponent::FindAttackAimAssistTarget(const float SearchDistance, const float SearchHalfAngle,
+	float& OutYaw, FString* OutDebugResult) const
+{
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
+	if (!LockOn || SearchDistance <= 0.0f || SearchHalfAngle <= 0.0f)
+	{
+		if (OutDebugResult)
+		{
+			*OutDebugResult = TEXT("Search aborted: missing LockOn component or nonpositive distance/half-angle");
+		}
+		return nullptr;
+	}
+	const FVector Origin = CharacterOwner->GetActorLocation();
+	const float OwnerRadius = CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const float OwnerBottom = Origin.Z - CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FVector Direction = GetWorldMovementInput().GetSafeNormal2D();
+	if (Direction.IsNearlyZero())
+	{
+		Direction = CharacterOwner->GetActorForwardVector().GetSafeNormal2D();
+	}
+	const double MinDot = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(SearchHalfAngle, 0.0f, 90.0f)));
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerAttackAimAssist), false, CharacterOwner);
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity,
+		FCollisionObjectQueryParams(TerObjectType::Enemy),
+		FCollisionShape::MakeSphere(SearchDistance + OwnerRadius), QueryParams);
+	if (OutDebugResult)
+	{
+		*OutDebugResult = FString::Printf(TEXT("Search EXECUTED: overlaps=%d range=%.0f half-angle=%.0f\n"),
+			Overlaps.Num(), SearchDistance, SearchHalfAngle);
+	}
+	FCollisionResponseParams ObstacleResponses(ECR_Ignore);
+	ObstacleResponses.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Block);
+	ObstacleResponses.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Block);
+	ObstacleResponses.CollisionResponse.SetResponse(TerObjectType::Obstacle, ECR_Block);
+	TSet<AActor*> Visited;
+	AActor* BestTarget = nullptr;
+	double BestScore = TNumericLimits<double>::Max();
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		APawn* Candidate = Cast<APawn>(Overlap.GetActor());
+		if (!Candidate || Candidate == CharacterOwner || Visited.Contains(Candidate))
+		{
+			continue;
+		}
+		Visited.Add(Candidate);
+		FVector TargetLocation;
+		if (!LockOn->TryGetFramingTargetLocation(Candidate, TargetLocation))
+		{
+			if (OutDebugResult)
+			{
+				*OutDebugResult += Candidate->GetName() + TEXT(": rejected by target eligibility (dead/appearing/interface)\n");
+			}
+			continue;
+		}
+		float Radius, HalfHeight;
+		Candidate->GetSimpleCollisionCylinder(Radius, HalfHeight);
+		const FVector CandidateOrigin = Candidate->GetActorLocation();
+		const double Distance = FMath::Max(0.0, FVector::Dist2D(Origin, CandidateOrigin) - Radius - OwnerRadius);
+		const FVector TargetDirection = (TargetLocation - Origin).GetSafeNormal2D();
+		const double Dot = FVector::DotProduct(Direction, TargetDirection);
+		const double HeightDifference = FMath::Abs(CandidateOrigin.Z - HalfHeight - OwnerBottom);
+		if (OutDebugResult)
+		{
+			*OutDebugResult += FString::Printf(TEXT("%s: gap=%.1f/%.1f angle=%.1f/%.1f height=%.1f/%.1f\n"),
+				*Candidate->GetName(), Distance, SearchDistance,
+				FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Dot, -1.0, 1.0))), SearchHalfAngle,
+				HeightDifference, Data->AttackAimAssistMaxHeightDifference);
+		}
+		if (Distance > SearchDistance || TargetDirection.IsNearlyZero() || Dot < MinDot ||
+			HeightDifference > Data->AttackAimAssistMaxHeightDifference)
+		{
+			if (OutDebugResult)
+			{
+				*OutDebugResult += FString::Printf(TEXT("  rejected: distance=%s angle=%s height=%s zero-direction=%s\n"),
+					*LexToString(Distance > SearchDistance), *LexToString(Dot < MinDot),
+					*LexToString(HeightDifference > Data->AttackAimAssistMaxHeightDifference), *LexToString(TargetDirection.IsNearlyZero()));
+			}
+			continue;
+		}
+		double Score = 0.7 * (1.0 - Dot) / FMath::Max(1.0 - MinDot, UE_DOUBLE_SMALL_NUMBER)
+			+ 0.3 * Distance / SearchDistance;
+		if (Candidate == PreviousAttackAimAssistTarget.Get())
+		{
+			Score -= FMath::Max(0.0f, Data->AttackAimAssistPreviousTargetBonus);
+		}
+		if (Score >= BestScore)
+		{
+			if (OutDebugResult)
+			{
+				*OutDebugResult += TEXT("  lower priority than current best\n");
+			}
+			continue;
+		}
+		FCollisionQueryParams VisibilityParams = QueryParams;
+		VisibilityParams.AddIgnoredActor(Candidate);
+		bool bBlocked;
+		if (OutDebugResult)
+		{
+			FHitResult ObstacleHit;
+			bBlocked = GetWorld()->LineTraceSingleByChannel(ObstacleHit, CharacterOwner->GetPawnViewLocation(),
+				TargetLocation, ECC_Visibility, VisibilityParams, ObstacleResponses);
+			if (bBlocked)
+			{
+				*OutDebugResult += FString::Printf(TEXT("  blocked by %s / %s\n"),
+					*GetNameSafe(ObstacleHit.GetActor()), *GetNameSafe(ObstacleHit.GetComponent()));
+			}
+		}
+		else
+		{
+			bBlocked = GetWorld()->LineTraceTestByChannel(CharacterOwner->GetPawnViewLocation(), TargetLocation,
+				ECC_Visibility, VisibilityParams, ObstacleResponses);
+		}
+		if (bBlocked)
+		{
+			continue;
+		}
+		BestTarget = Candidate;
+		BestScore = Score;
+		OutYaw = TargetDirection.Rotation().Yaw;
+		if (OutDebugResult)
+		{
+			*OutDebugResult += FString::Printf(TEXT("  best so far, cost=%.3f yaw=%.1f\n"), Score, OutYaw);
+		}
+	}
+	return BestTarget;
+}
+
+float UTerCharacterMovementComponent::GetAttackRotationYaw(float DeltaTime, float& OutRotationDelta)
 {
 	// Lock-on takes priority over movement input; neutral unlocked attacks keep the current facing.
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	OutRotationDelta = Data->AttackRotationSpeed * DeltaTime;
 	float LockOnYaw;
 	if (GetLockOnFacingYaw(LockOnYaw))
 	{
+		EndAttackAimAssist();
 		return LockOnYaw;
 	}
+	if (bAttackAimGuideActive)
+	{
+		float GuideYaw;
+		if (GetAttackAimGuideYaw(GuideYaw))
+		{
+			OutRotationDelta = AttackAimGuideRotationSpeed * DeltaTime;
+			return GuideYaw;
+		}
+		if (!bAttackRotationAllowed && !bAttackRotationWindowActive)
+		{
+			// The guide was the only rotation source; do not hand the rest of the window to movement input.
+			OutRotationDelta = 0.0f;
+			return CharacterOwner->GetActorRotation().Yaw;
+		}
+	}
+	if (Data->bEnableAttackAimAssist && AttackAimAssistTimeRemaining > 0.0f)
+	{
+		const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
+		FVector TargetLocation;
+		if (LockOn && LockOn->TryGetFramingTargetLocation(AttackAimAssistTarget.Get(), TargetLocation))
+		{
+			// Keep the direction captured at attack start; moving targets do not steer this attack.
+			OutRotationDelta = FMath::Max(0.0f, Data->AttackAimAssistRotationSpeed)
+				* FMath::Min(DeltaTime, AttackAimAssistTimeRemaining);
+			return AttackAimAssistYaw;
+		}
+	}
+	EndAttackAimAssist();
 	const FVector MovementDirection = GetWorldMovementInput();
 	if (!MovementDirection.IsNearlyZero())
 	{
@@ -1061,11 +1317,12 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 		const bool bIsCharging = AbilitySystem &&
 			(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
 			 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge));
-		if ((bAttackRotationAllowed || bAttackRotationWindowActive) && !bIsCharging && !bIsDashing && !bJumpAttacking && !bJumpAttackLandingSliding)
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bAttackAimGuideActive) && !bIsCharging && !bIsDashing && !bJumpAttacking && !bJumpAttackLandingSliding)
 		{
+			float RotationDelta;
+			const float TargetYaw = GetAttackRotationYaw(DeltaTime, RotationDelta);
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
-			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, GetAttackRotationYaw(),
-				GetLocomotionData()->AttackRotationSpeed * DeltaTime);
+			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, TargetYaw, RotationDelta);
 			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
 		}
 	}
@@ -1074,6 +1331,14 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 		SetSprintStateActive(false);
 	}
 
+	if (AttackAimAssistTimeRemaining > 0.0f)
+	{
+		AttackAimAssistTimeRemaining = FMath::Max(0.0f, AttackAimAssistTimeRemaining - DeltaTime);
+		if (AttackAimAssistTimeRemaining <= 0.0f)
+		{
+			EndAttackAimAssist();
+		}
+	}
 	UpdateAnimSpeedMatch(DeltaTime);
 
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);

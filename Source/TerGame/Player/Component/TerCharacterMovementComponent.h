@@ -123,8 +123,19 @@ public:
 	void ToggleWalk();
 	void ToggleStrafe();
 	void SetAimRequested(bool bRequested);
-	void BeginAttackRotation() { bAttackRotationAllowed = true; }
-	void EndAttackRotation() { bAttackRotationAllowed = false; }
+	/** Override values of 0 or less use the movement profile's Attack Aim Assist search settings. */
+	void BeginAttackRotation(float SearchDistanceOverride = 0.0f, float SearchHalfAngleOverride = 0.0f);
+	void EndAttackRotation();
+	/** Steers toward this attack's auto-selected target's current location, even after the hit starts. */
+	void BeginAttackAimGuide(float RotationSpeed, float StopDistance, float MaxAngle);
+	void EndAttackAimGuide() { bAttackAimGuideActive = false; }
+	bool IsAttackAimGuideActive() const { return bAttackAimGuideActive; }
+	/** This attack's auto-selected target; kept until the next attack starts. */
+	AActor* GetAttackAimGuideTarget() const { return AttackAimGuideTarget.Get(); }
+	void EndAttackAimAssist();
+	AActor* GetAttackAimAssistTarget() const { return AttackAimAssistTarget.Get(); }
+	float GetAttackAimAssistTimeRemaining() const { return AttackAimAssistTimeRemaining; }
+	float GetAttackAimAssistYaw() const { return AttackAimAssistYaw; }
 	void BeginAttackRotationWindow() { bAttackRotationWindowActive = true; }
 	void EndAttackRotationWindow() { bAttackRotationWindowActive = false; }
 	/** Guard forces the walk gait and faces the control rotation (lock-on target or camera). */
@@ -266,7 +277,9 @@ private:
 	void UpdateAnimSpeedMatch(float DeltaTime);
 	void UpdateSmoothedMovementReferenceYaw(float DeltaTime);
 	bool GetLockOnFacingYaw(float& OutYaw) const;
-	float GetAttackRotationYaw() const;
+	AActor* FindAttackAimAssistTarget(float SearchDistance, float SearchHalfAngle, float& OutYaw, FString* OutDebugResult) const;
+	bool GetAttackAimGuideYaw(float& OutYaw);
+	float GetAttackRotationYaw(float DeltaTime, float& OutRotationDelta);
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
 	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
 	void SetStateTag(FGameplayTag& CurrentTag, const FGameplayTag& NewTag);
@@ -354,6 +367,16 @@ private:
 	FTSTicker::FDelegateHandle DashRechargeTickerHandle;
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;
+	TWeakObjectPtr<AActor> AttackAimAssistTarget;
+	TWeakObjectPtr<AActor> PreviousAttackAimAssistTarget;
+	float AttackAimAssistYaw = 0.0f;
+	float AttackAimAssistTimeRemaining = 0.0f;
+	// Kept for the whole attack; AttackAimAssistTarget is cleared when the start-of-attack assist ends.
+	TWeakObjectPtr<AActor> AttackAimGuideTarget;
+	bool bAttackAimGuideActive = false;
+	float AttackAimGuideRotationSpeed = 0.0f;
+	float AttackAimGuideStopDistance = 0.0f;
+	float AttackAimGuideMinDot = 0.0f;
 	bool bGuardMovement = false;
 	bool bGuardTurning = false;
 	float GuardTurnDirection = 0.0f;

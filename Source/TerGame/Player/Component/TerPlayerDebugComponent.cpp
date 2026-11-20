@@ -27,6 +27,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "Engine/TargetPoint.h"
 #include "Kismet/GameplayStatics.h"
 #include "VFX/TerAfterimagePreset.h"
@@ -112,6 +113,108 @@ void UTerPlayerDebugComponent::RecordInput(FGameplayTag InputTag, const FString&
 		LastInputResult = Result;
 		RecordEvent(FString::Printf(TEXT("Input %s: %s"), *InputTag.ToString(), *Result));
 	}
+#endif
+}
+
+void UTerPlayerDebugComponent::RecordAttackAimAssistTarget(AActor* Target, const FString& SearchResult)
+{
+#if !UE_BUILD_SHIPPING
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	if (DebugMode != ETerPlayerDebugMode::Targeting || !Character || !Character->IsLocallyControlled() || !GetWorld())
+	{
+		return;
+	}
+	LastAimAssistSelection = GetNameSafe(Target);
+	LastAimAssistSearchResult = SearchResult;
+	++AimAssistAttackCount;
+	LastAimAssistSelectionTime = GetWorld()->GetTimeSeconds();
+	if (IsValid(Target))
+	{
+		LastAimAssistTarget = Target;
+		LastAimAssistTargetName = Target->GetName();
+		LastAimAssistTargetLocation = Target->GetActorLocation();
+		LastAimAssistOrigin = Character->GetActorLocation();
+		LastAimAssistYaw = Character->GetTerCharacterMovement()->GetAttackAimAssistYaw();
+	}
+#endif
+}
+
+void UTerPlayerDebugComponent::DrawTargetingDebug()
+{
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
+	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	const UTerCharacterMovementProfile* Data = Movement->GetLocomotionData();
+	const UTerLockOnComponent* LockOn = Character->FindComponentByClass<UTerLockOnComponent>();
+	AActor* LockOnTarget = LockOn ? LockOn->GetLockOnTarget() : nullptr;
+	AActor* AimTarget = Movement->GetAttackAimAssistTarget();
+	const FVector Origin = Character->GetActorLocation();
+	FVector Location;
+	if (IsValid(LockOnTarget))
+	{
+		LastLockOnTarget = LockOnTarget;
+		LastLockOnTargetName = LockOnTarget->GetName();
+		LastLockOnTargetLocation = LockOnTarget->GetActorLocation();
+		if (LockOn->GetLockOnTargetLocation(Location))
+		{
+			LastLockOnTargetLocation = Location;
+		}
+		DrawDebugSphere(GetWorld(), LastLockOnTargetLocation, 45.0f, 16, FColor::Cyan);
+		DrawDebugLine(GetWorld(), Origin, LastLockOnTargetLocation, FColor::Cyan);
+	}
+	if (IsValid(AimTarget))
+	{
+		Location = AimTarget->GetActorLocation();
+		DrawDebugSphere(GetWorld(), Location, 35.0f, 16, FColor::Green);
+		DrawDebugLine(GetWorld(), Origin, Location, FColor::Green);
+	}
+	if (!LastLockOnTargetName.IsEmpty() && !LockOnTarget)
+	{
+		if (AActor* Target = LastLockOnTarget.Get())
+		{
+			LastLockOnTargetLocation = Target->GetActorLocation();
+		}
+		DrawDebugSphere(GetWorld(), LastLockOnTargetLocation, 45.0f, 16, FColor::Cyan);
+		DrawDebugString(GetWorld(), LastLockOnTargetLocation + FVector(0.0, 0.0, 55.0),
+			TEXT("Last lock-on: ") + LastLockOnTargetName, nullptr, FColor::Cyan, 0.0f, true);
+	}
+	if (!LastAimAssistTargetName.IsEmpty())
+	{
+		if (AActor* Target = LastAimAssistTarget.Get())
+		{
+			LastAimAssistTargetLocation = Target->GetActorLocation();
+		}
+		DrawDebugSphere(GetWorld(), LastAimAssistTargetLocation, 25.0f, 16, FColor::Yellow);
+		DrawDebugString(GetWorld(), LastAimAssistTargetLocation + FVector(0.0, 0.0, 35.0),
+			TEXT("Last aim assist: ") + LastAimAssistTargetName, nullptr, FColor::Yellow, 0.0f, true);
+		const FVector End = LastAimAssistOrigin + FRotator(0.0, LastAimAssistYaw, 0.0).Vector() * 200.0f;
+		DrawDebugDirectionalArrow(GetWorld(), LastAimAssistOrigin, End, 20.0f, FColor::Yellow);
+	}
+	const bool bLastLockOnEligible = LockOn && LockOn->TryGetFramingTargetLocation(LastLockOnTarget.Get(), Location);
+	const bool bLastAimEligible = LockOn && LockOn->TryGetFramingTargetLocation(LastAimAssistTarget.Get(), Location);
+	FString Text = FString::Printf(TEXT("Targeting Debug\nLock-on [cyan]: %s\nAim assist [green]: %s (%.3fs left)\nAim assist enabled: %s\n"),
+		*GetNameSafe(LockOnTarget), *GetNameSafe(AimTarget), Movement->GetAttackAimAssistTimeRemaining(),
+		Data->bEnableAttackAimAssist ? TEXT("Yes") : TEXT("No"));
+	Text += FString::Printf(TEXT("Last lock-on: %s | Valid: %s Targetable: %s\nLast aim assist [yellow]: %s | Valid: %s Targetable: %s\n"),
+		LastLockOnTargetName.IsEmpty() ? TEXT("None") : *LastLockOnTargetName,
+		*LexToString(LastLockOnTarget.IsValid()), *LexToString(bLastLockOnEligible),
+		LastAimAssistTargetName.IsEmpty() ? TEXT("None") : *LastAimAssistTargetName,
+		*LexToString(LastAimAssistTarget.IsValid()), *LexToString(bLastAimEligible));
+	if (LastAimAssistSelectionTime >= 0.0f)
+	{
+		Text += FString::Printf(TEXT("Attack #%d selection: %s (%.2fs ago)\n%s\n"),
+			AimAssistAttackCount, *LastAimAssistSelection, GetWorld()->GetTimeSeconds() - LastAimAssistSelectionTime,
+			*LastAimAssistSearchResult);
+	}
+	if (!LastAimAssistTargetName.IsEmpty())
+	{
+		Text += FString::Printf(TEXT("Last aim target center distance: %.0f cm\n"), FVector::Dist2D(Origin, LastAimAssistTargetLocation));
+	}
+	if (!LastLockOnTargetName.IsEmpty())
+	{
+		Text += FString::Printf(TEXT("Last lock-on center distance: %.0f cm\n"), FVector::Dist2D(Origin, LastLockOnTargetLocation));
+	}
+	DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
 #endif
 }
 
@@ -369,6 +472,11 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	}
 	if (DebugMode == ETerPlayerDebugMode::Off)
 	{
+		return;
+	}
+	if (DebugMode == ETerPlayerDebugMode::Targeting)
+	{
+		DrawTargetingDebug();
 		return;
 	}
 
