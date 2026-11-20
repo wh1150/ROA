@@ -5,18 +5,16 @@
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "MontageData/TerRifleEnemyMontageData.h"
-#include "NiagaraFunctionLibrary.h"
-#include "NiagaraComponent.h"
 #include "TimerManager.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Physics/TerPhysics.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Player/TerPlayerState.h"
+#include "Squad/ARSquad/TerARSquadSubsystem.h"
 
 ATerAssaultRifleWalkerCharacter::ATerAssaultRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -285,6 +283,15 @@ float ATerAssaultRifleWalkerCharacter::GetBulletSpreadPlayerHealthMultiplier() c
 	
 	const float HealthRatio = FMath::Clamp(Attributes->GetHealth() / Attributes->GetMaxHealth(), 0.f, 1.f);
 	return FMath::Max(0.f, Curve->Eval(HealthRatio));
+}
+
+UTerARSquadSubsystem* ATerAssaultRifleWalkerCharacter::GetARSquadSubsystem()
+{
+	UTerARSquadSubsystem* SquadSubsystem = CachedARSquadSubsystem.Get();
+	if (IsValid(SquadSubsystem)) return SquadSubsystem;
+	SquadSubsystem = GetWorld()->GetSubsystem<UTerARSquadSubsystem>();
+	CachedARSquadSubsystem = SquadSubsystem;
+	return SquadSubsystem;
 }
 
 bool ATerAssaultRifleWalkerCharacter::ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const

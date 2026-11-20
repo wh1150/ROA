@@ -5,6 +5,7 @@
 #include "Curves/CurveFloat.h"
 #include "TerAssaultRifleWalkerCharacter.generated.h"
 
+class UTerARSquadSubsystem;
 class ATerAssaultRifleWalkerAIController;
 class UNiagaraComponent;
 class UTerGA_AssaultRifleWalkerAttack;
@@ -40,6 +41,7 @@ public:
 	UTerGA_AssaultRifleWalkerAttack* GetActiveAssaultRifleAttackGA() const;
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
 	float GetBulletSpreadPlayerHealthMultiplier() const;
+	UTerARSquadSubsystem* GetARSquadSubsystem();
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float LoseSightDistance = 1800.f;
@@ -153,13 +155,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float MaxStrafeDuration = 7.f;
 	
-	// 삭제예정
-	int32 NormalFiresPerPerfectFire = 2;
-	int32 NormalFiresPerFocusedFire = 1;
-	
 	bool bEaseAimOnStrafeEntry = false;
 	bool bRetryPerfectFire = false;
-	int32 NormalFireCount = 0;
 
 protected:
 	virtual void InitAbilitySystemComponent() override;
@@ -171,7 +168,7 @@ private:
 	
 	void UpdateCombatAim();
 	ATerAssaultRifleWalkerAIController* GetAssaultRifleWalkerAIController() const;
-
+	
 	FTimerHandle CombatAimTimerHandle;
 	bool bHasAimFeedbackSample = false;
 	bool bAimReferenceCaptured = false;
@@ -179,4 +176,5 @@ private:
 	double NextAllowedDodgeTime = 0.0;
 	FVector AimReferenceOffset = FVector::ZeroVector;
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity; // 메시 기준 총구, 갱신 안 된 포즈의 반복 누적 방지
+	TWeakObjectPtr<UTerARSquadSubsystem> CachedARSquadSubsystem;
 };

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Squad/ARSquad/TerARSquadTypes.h"
 #include "TerGA_AssaultRifleWalkerAttack.generated.h"
 
 struct FTerCombatReactionResult;
@@ -61,7 +62,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActivePostureMontage;
 
-	ECurrentFireState FireState = ECurrentFireState::Normal;
+	FTerARFireOrder FireOrder;
 	TWeakObjectPtr<ATerAssaultRifleWalkerCharacter> ActiveEnemy;
 	TWeakObjectPtr<ATerCharacter> TargetPlayer;
 	TWeakObjectPtr<UAnimInstance> EnemyAnimInstance;
@@ -78,7 +79,7 @@ private:
 	double AimWaitDeadline = 0.0;
 	int32 ShotsFired = 0;
 	int32 ShotsPerBurst = 3;
-	int32 CurrentNormalFireCount = 0;
+	int32 PlayerHitCount = 0;
 	float Damage = 0.f;
 	float PoiseDamage = 0.f;
 	float BurstLeadTime = 1.f;
