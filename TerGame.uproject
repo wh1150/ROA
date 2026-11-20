@@ -79,7 +79,8 @@
 		},
 		{
 			"Name": "NarshaMCP",
-			"Enabled": true
+			"Enabled": true,
+			"Optional": true
 		},
 		{
 			"Name": "UE_MCP_Bridge",

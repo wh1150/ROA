@@ -4,7 +4,15 @@
 
 This file defines how Codex should work on this Unreal Engine project.
 
-The project uses NarshaMCP tools for Unreal Engine C++, Blueprint, gameplay systems, assets, editor automation, diagnostics, and code generation.
+The project primarily uses `ue-mcp` (`UE_MCP_Bridge`) for standard Unreal Engine workflows, and optionally supports **NarshaMCP** on an **on-demand basis** (only when explicitly requested by the user).
+
+> **Important (On-Demand NarshaMCP Rule):**
+> - By default, `[mcp_servers.narshamcp]` is configured with `enabled = true` and `--no-auto-start` so that the NarshaMCP daemon does **not** auto-launch or consume resources in the background when Codex starts.
+> - Do **not** start the NarshaMCP daemon or invoke NarshaMCP tools unless the user explicitly asks to use NarshaMCP.
+> - When the user explicitly requests NarshaMCP:
+>   1. Check/start the daemon on demand via terminal: `"Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe" daemon --no-gui --project-path .`
+>   2. Once the daemon is running, `narshamcp connect` bridges automatically and you can invoke NarshaMCP tools.
+>   3. When the user asks to stop NarshaMCP, run: `"Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe" stop --project-path .`
 
 These instructions supplement the user's request. The user's explicit request always takes precedence.
 
