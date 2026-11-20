@@ -162,7 +162,7 @@ bool ATerAssaultRifleWalkerAIController::StartMoveToAttackPosition()
 		}
 	}
 
-	return (!Enemy->bRetryPerfectFire && TryFinishMoveToAttackPosition()) || StartMoveToPlayer();
+	return (TryFinishMoveToAttackPosition()) || StartMoveToPlayer();
 }
 
 void ATerAssaultRifleWalkerAIController::StopMoveToAttackPosition()
@@ -232,7 +232,7 @@ void ATerAssaultRifleWalkerAIController::CheckAttackPositionSight()
 		StopMoveToAttackPosition();
 		return;
 	}
-	if (!GetAssaultRifleWalkerCharacter()->bRetryPerfectFire) TryFinishMoveToAttackPosition();
+	TryFinishMoveToAttackPosition();
 }
 
 // Strafe 시작
@@ -342,7 +342,7 @@ void ATerAssaultRifleWalkerAIController::HandleCombatMoveCompleted(FAIRequestID 
 			return;
 		}
 
-		const bool bCanFinishMove = Result.IsSuccess() || (!Enemy->bRetryPerfectFire && Result.Code == EPathFollowingResult::Blocked);
+		const bool bCanFinishMove = Result.IsSuccess() || Result.Code == EPathFollowingResult::Blocked;
 		if (bCanFinishMove && TryFinishMoveToAttackPosition()) return;
 		
 		if (Result.IsSuccess() && !bWasApproaching)

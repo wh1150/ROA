@@ -144,7 +144,7 @@ public:
 	FRuntimeFloatCurve BulletSpreadPlayerHealthMultiplierCurve;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
-	float FocusedFireDelay = 3.f;
+	float FocusedFireDelay = 1.f;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float PerfectFireDelay = 3.f;
@@ -156,7 +156,6 @@ public:
 	float MaxStrafeDuration = 7.f;
 	
 	bool bEaseAimOnStrafeEntry = false;
-	bool bRetryPerfectFire = false;
 
 protected:
 	virtual void InitAbilitySystemComponent() override;

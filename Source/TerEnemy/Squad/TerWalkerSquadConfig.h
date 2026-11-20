@@ -30,4 +30,14 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="AR Squad | A: Precision Token")
 	float MaxNotPerfectShotAccuracy = 0.4f;
+
+
+	UPROPERTY(EditAnywhere, Category="AR Squad | B: Perfect Rotation")
+	float MinRotationDelay = 1.f;
+	
+	UPROPERTY(EditAnywhere, Category="AR Squad | B: Perfect Rotation")
+	float MaxRotationDelay = 3.f;
+	
+	UPROPERTY(EditAnywhere, Category="AR Squad | B: Perfect Rotation")
+	float AttackTimeLimit = 5.f;
 };

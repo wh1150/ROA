@@ -11,12 +11,13 @@
 #include "TerARFirePolicy.h"
 #include "Character/TerAssaultRifleWalkerCharacter.h"
 
-
 FTerARFireOrder UTerARSquadSubsystem::RequestFireOrder(const ATerAssaultRifleWalkerCharacter* Walker)
 {
 	RemoveInvalidMembers();
 	
 	FTerARFireOrder Order;
+	if (Policy && !Policy->CanStartFire(Walker)) return Order; // 사격 금지 → None 그대로 반환
+	
 	Order.Accuracy = BaseAccuracy;
 	if (Policy) Policy->FillFireOrder(Walker, Order);
 
@@ -36,12 +37,6 @@ FTerARFireOrder UTerARSquadSubsystem::RequestFireOrder(const ATerAssaultRifleWal
 void UTerARSquadSubsystem::ReportFireResult(ATerAssaultRifleWalkerCharacter* Walker, const FTerARFireResult& Result)
 {
 	if (Policy) Policy->OnFireFinished(Walker, Result);
-}
-
-bool UTerARSquadSubsystem::CanStartFire(const ATerAssaultRifleWalkerCharacter* Walker) const
-{
-	if (Policy) return Policy->CanStartFire(Walker);
-	return true;
 }
 
 void UTerARSquadSubsystem::OnSquadBegin(ATerWalkerCharacter* FirstMember)

@@ -14,7 +14,7 @@ enum class ETerARFireType : uint8 {
 struct FTerARFireOrder
 {
 	bool bPerfectDesignated = false; // 정책이 필중을 지정했는지 여부
-	ETerARFireType FireType = ETerARFireType::Normal;
+	ETerARFireType FireType = ETerARFireType::None;
 	float Accuracy = 0.f;
 };
 
@@ -22,6 +22,6 @@ struct FTerARFireOrder
 struct FTerARFireResult
 {
 	bool bCompleted = false; // 사격 취소·중단이면 false
-	ETerARFireType FireType = ETerARFireType::Normal;
+	ETerARFireType FireType = ETerARFireType::None;
 	int32 Hits = 0; // C안용, A안은 안 씀
 };

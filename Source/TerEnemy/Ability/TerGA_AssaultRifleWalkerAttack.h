@@ -76,6 +76,7 @@ private:
 	bool bPerfectBurstDodged = false;
 	bool bFireWarningActive = false;
 	bool bRestartFireWarningAfterReaction = false;
+	bool bRepositionRequested = false;
 	double AimWaitDeadline = 0.0;
 	int32 ShotsFired = 0;
 	int32 ShotsPerBurst = 3;
