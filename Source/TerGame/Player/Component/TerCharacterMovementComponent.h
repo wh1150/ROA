@@ -58,6 +58,19 @@ struct TERGAME_API FTerLocomotionInputState
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerSprintStateChanged, bool);
 
+/** Latest collision facts read by the player debug component's Capsule mode. */
+struct FTerMovementCollisionDebug
+{
+	TWeakObjectPtr<const AActor> ImpactActor;
+	FVector ImpactNormal = FVector::ZeroVector;
+	double ImpactTime = -1.0;
+	/** Airborne root motion was shortened in front of this enemy. */
+	TWeakObjectPtr<const APawn> StopPawn;
+	double StopGap = 0.0;
+	double StopRemovedSpeed = 0.0;
+	double StopTime = -1.0;
+};
+
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
 class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacterMovementComponent
@@ -132,6 +145,7 @@ public:
 	bool IsAttackAimGuideActive() const { return bAttackAimGuideActive; }
 	/** This attack's auto-selected target; kept until the next attack starts. */
 	AActor* GetAttackAimGuideTarget() const { return AttackAimGuideTarget.Get(); }
+	const FTerMovementCollisionDebug& GetCollisionDebug() const { return CollisionDebug; }
 	void EndAttackAimAssist();
 	AActor* GetAttackAimAssistTarget() const { return AttackAimAssistTarget.Get(); }
 	float GetAttackAimAssistTimeRemaining() const { return AttackAimAssistTimeRemaining; }
@@ -239,6 +253,8 @@ protected:
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
+	// Mutable because CalcAnimRootMotionVelocity is const; only debug readers use it.
+	mutable FTerMovementCollisionDebug CollisionDebug;
 	void UpdateDeferredActorCollisionRestores();
 	void ClearDeferredActorCollisionRestores();
 	TArray<TWeakObjectPtr<AActor>> PendingActorCollisionRestores;

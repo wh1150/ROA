@@ -269,6 +269,9 @@ void UTerCharacterMovementComponent::PhysFalling(float DeltaTime, int32 Iteratio
 
 void UTerCharacterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta)
 {
+	CollisionDebug.ImpactActor = Hit.GetActor();
+	CollisionDebug.ImpactNormal = Hit.ImpactNormal;
+	CollisionDebug.ImpactTime = GetWorld()->GetTimeSeconds();
 	if (bJumpAttackLandingSliding && Hit.IsValidBlockingHit() && !IsWalkable(Hit) &&
 		FVector::DotProduct(Hit.Normal, JumpAttackLandingSlideDirection) < -UE_KINDA_SMALL_NUMBER)
 	{
