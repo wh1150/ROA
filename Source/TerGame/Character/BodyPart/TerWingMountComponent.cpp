@@ -59,11 +59,35 @@ USkeletalMeshComponent* UTerWingMountComponent::FindWing() const
 	return Wing && Wing->GetSkeletalMeshAsset() ? Wing : nullptr;
 }
 
+FName UTerWingMountComponent::ResolveSeatBone(const USkeletalMeshComponent* Wing, const FTerWingSeat& Seat)
+{
+	const USkeletalMesh* Mesh = Wing ? Wing->GetSkeletalMeshAsset() : nullptr;
+	if (!Mesh)
+	{
+		return NAME_None;
+	}
+	const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+	const FName Default = Seat.bLeft ? FName(TEXT("wing_seat_l")) : FName(TEXT("wing_seat_r"));
+	for (const FName Name : {Seat.BoneName, Seat.FallbackBoneName, Default})
+	{
+		if (!Name.IsNone() && Ref.FindBoneIndex(Name) != INDEX_NONE)
+		{
+			return Name;
+		}
+	}
+	return NAME_None;
+}
+
 bool UTerWingMountComponent::SeatTransform(const USkeletalMeshComponent* Wing, const FTerWingSeat& Seat, FTransform& OutCS,
 	FTransform& OutBoneCS) const
 {
 	const FReferenceSkeleton& Ref = Wing->GetSkeletalMeshAsset()->GetRefSkeleton();
-	const int32 Bone = Ref.FindBoneIndex(Seat.BoneName);
+	const FName BoneName = ResolveSeatBone(Wing, Seat);
+	if (BoneName.IsNone())
+	{
+		return false;
+	}
+	const int32 Bone = Ref.FindBoneIndex(BoneName);
 	if (Bone == INDEX_NONE)
 	{
 		return false;
@@ -122,7 +146,7 @@ bool UTerWingMountComponent::BuildAnchors(USkeletalMeshComponent* Wing)
 			RF_Transient);
 		if (SeatTransform(Wing, Seat, SeatCS, BoneCS))
 		{
-			Anchor->SetupAttachment(Wing, Seat.BoneName);  // relative transform: ApplySeatTransforms below and every tick
+			Anchor->SetupAttachment(Wing, ResolveSeatBone(Wing, Seat));  // relative transform: ApplySeatTransforms below and every tick
 		}
 		else
 		{

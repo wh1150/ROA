@@ -21,6 +21,10 @@ struct FTerWingSeat
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Seat")
 	FName BoneName;
 
+	// BoneName이 날개에 없을 때 쓸 뼈(비우면 wing_seat_l / wing_seat_r: 메카닉 날개 Wing_Mech의 칼 거치 뼈, 2026-11-20).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Seat")
+	FName FallbackBoneName;
+
 	// 뼈의 위쪽 끝에서 가드까지(cm, + = 더 위, - = 막대 안쪽으로 내림).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Seat")
 	float AlongOffset = 0.0f;
@@ -98,6 +102,8 @@ private:
 	void NotifyPresentation() const;
 	// 레퍼런스 자세(날개 컴포넌트 공간)에서 앵커가 있을 자리.
 	bool SeatTransform(const USkeletalMeshComponent* Wing, const FTerWingSeat& Seat, FTransform& OutCS, FTransform& OutBoneCS) const;
+	// 이 날개에서 실제로 쓸 거치 뼈: BoneName, 없으면 FallbackBoneName, 없으면 wing_seat_l/_r. 하나도 없으면 NAME_None.
+	static FName ResolveSeatBone(const USkeletalMeshComponent* Wing, const FTerWingSeat& Seat);
 
 	void ApplySeatTransforms();
 
