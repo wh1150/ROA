@@ -34,6 +34,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm"))
 	float AlignTolerance = 30.0f;
 
+	// 확정(Commit) 뒤에도 이 시간 동안 거리 맞춤 걷기를 계속한다(몸 회전은 하지 않는다). 확정에서 타격까지 이 값을
+	// 주면 타겟이 확정 뒤에 앞뒤로 움직여도 타격 순간까지 찍는 거리를 붙잡는다. 0이면 확정에서 멈춘다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="s"))
+	float AlignPastCommitTime = 0.0f;
+
 	// 좌우 반전 몽타주(오른쪽으로 쓴다). 비어 있으면 늘 AttackMontage. StrikePoint의 Y도 반전해 쓴다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep")
 	TObjectPtr<UAnimMontage> MirrorMontage;
@@ -51,4 +56,6 @@ private:
 
 	bool bAligning = false;
 	bool bMirror = false;
+	bool bWasTracking = false;
+	float AlignPastCommitLeft = 0.0f;
 };
