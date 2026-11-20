@@ -40,7 +40,7 @@ public:
 	
 	UTerGA_AssaultRifleWalkerAttack* GetActiveAssaultRifleAttackGA() const;
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
-	float GetBulletSpreadPlayerHealthMultiplier() const;
+	float GetAccuracyPlayerHealthMultiplier() const;
 	UTerARSquadSubsystem* GetARSquadSubsystem();
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
@@ -111,14 +111,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.01", ClampMax = "0.45", Units = "s"))
 	float FireInterval = 0.065f;
 	
+	// 빗나간 탄이 플레이어 캡슐 윤곽 바깥으로 퍼지는 폭 - 일반 사격
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
 	float NormalBulletSpreadRadius = 90.f;
 
+	// 빗나간 탄이 플레이어 캡슐 윤곽 바깥으로 퍼지는 폭 - 집중 사격
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
 	float FocusedBulletSpreadRadius = 40.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0", Units = "cm"))
-	float PerfectBulletSpreadRadius = 2.f;
+	// 명중한 탄이 맞는 범위. 조준 뼈 기준 반경
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet", meta = (ClampMin = "0.0", Units = "cm"))
+	float HitSpreadRadius = 10.f;
+
+	// 빗나간 탄이 플레이어 캡슐 윤곽에서 최소로 떨어지는 거리
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet", meta = (ClampMin = "0.0", Units = "cm"))
+	float MissMargin = 15.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0"))
 	float DodgeCoolTime = 30.f;
@@ -127,21 +134,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
 	FVector2D BulletSpreadDistanceRange = FVector2D(300.0, 1800.0);
 
-	// 거리 별 명중률 가중치 - near, far
+	// 거리 별 명중률 배수 - near, far
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
-	FVector2D BulletSpreadDistanceMultiplierRange = FVector2D(0.5, 1.5);
+	FVector2D AccuracyDistanceMultiplierRange = FVector2D(1.0, 0.5);
 
 	// 플레이어 이동 속도 별 명중률 - near, far
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
 	FVector2D BulletSpreadPlayerSpeedRange = FVector2D(10.0, 600.0);
 
-	// 플레이어 이동 속도 별 명중률 가중치 - near, far
+	// 플레이어 이동 속도 별 명중률 배수 - slow, fast
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
-	FVector2D BulletSpreadPlayerSpeedMultiplierRange = FVector2D(1.0, 1.5);
-	
-	// 플레이어 체력 별 명중률 커브
+	FVector2D AccuracyPlayerSpeedMultiplierRange = FVector2D(1.0, 0.7);
+
+	// 플레이어 체력 비율(0~1) 별 명중률 배수 커브. 키가 없으면 1
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
-	FRuntimeFloatCurve BulletSpreadPlayerHealthMultiplierCurve;
+	FRuntimeFloatCurve AccuracyPlayerHealthMultiplierCurve;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float FocusedFireDelay = 1.f;

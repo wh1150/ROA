@@ -31,6 +31,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="AR Squad | A: Precision Token")
 	float MaxNotPerfectShotAccuracy = 0.4f;
 
+	// A안에서 필중사격 아닌 사격의 명중률이 이 값 이상이면 집중 사격, 미만이면 일반 사격
+	UPROPERTY(EditAnywhere, Category="AR Squad | A: Precision Token")
+	float FocusedAccuracyThreshold = 0.3f;
 
 	UPROPERTY(EditAnywhere, Category="AR Squad | B: Perfect Rotation")
 	float MinRotationDelay = 1.f;

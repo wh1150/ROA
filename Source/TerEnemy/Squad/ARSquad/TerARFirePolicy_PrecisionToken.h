@@ -26,4 +26,5 @@ private:
 	int32 MaxPerfectAttackTokenCount = 1;
 	float MinNotPerfectShotAccuracy = 0.2f;
 	float MaxNotPerfectShotAccuracy = 0.4f;
+	float FocusedAccuracyThreshold = 0.3f;
 };

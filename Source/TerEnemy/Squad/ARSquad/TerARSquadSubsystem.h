@@ -31,6 +31,5 @@ private:
 	UPROPERTY() 
 	TObjectPtr<UTerARFirePolicy> Policy;
 	
-	float BaseAccuracy = 1.f; // 정책에서 명중률 지정하지 않았을 때 기본 명중률. 1.0f이면 필중
-	float FocusedAccuracyThreshold = 0.3f; // 최종 명중률이 이 값 이상이면 Focused, 미만이면 Normal 사격
+	float BaseAccuracy = 1.f; // 정책이 없을 때 기본 명중률. 1.0f이면 필중
 };

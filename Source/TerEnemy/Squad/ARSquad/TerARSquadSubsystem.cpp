@@ -16,21 +16,18 @@ FTerARFireOrder UTerARSquadSubsystem::RequestFireOrder(const ATerAssaultRifleWal
 	RemoveInvalidMembers();
 	
 	FTerARFireOrder Order;
-	if (Policy && !Policy->CanStartFire(Walker)) return Order; // 사격 금지 → None 그대로 반환
-	
-	Order.Accuracy = BaseAccuracy;
-	if (Policy) Policy->FillFireOrder(Walker, Order);
+	if (!Policy)
+	{
+		// 정책 미지정 시 기본 일반 사격
+		Order.FireType = ETerARFireType::Normal;
+		Order.Accuracy = BaseAccuracy;
+		return Order;
+	}
+	if (!Policy->CanStartFire(Walker)) return Order; // 사격 금지 → None 그대로 반환
 
-	if (Order.bPerfectDesignated)
-	{
-		Order.FireType = ETerARFireType::Perfect;
-		Order.Accuracy = 1.f;
-	}
-	else
-	{
-		Order.Accuracy = FMath::Clamp(Order.Accuracy, 0.f, 1.f);
-		Order.FireType = Order.Accuracy >= FocusedAccuracyThreshold ? ETerARFireType::Focused : ETerARFireType::Normal;
-	}
+	// 사격 종류와 명중률은 정책이 정한다.
+	Policy->FillFireOrder(Walker, Order);
+	Order.Accuracy = FMath::Clamp(Order.Accuracy, 0.f, 1.f);
 	return Order;
 }
 

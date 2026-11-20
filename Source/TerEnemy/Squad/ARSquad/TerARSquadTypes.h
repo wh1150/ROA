@@ -11,9 +11,9 @@ enum class ETerARFireType : uint8 {
 	Perfect
 };
 
+// 정책이 정한 사격 지시. FireType은 사격 동작, Accuracy는 탄 1발의 명중 확률(0~1)이다.
 struct FTerARFireOrder
 {
-	bool bPerfectDesignated = false; // 정책이 필중을 지정했는지 여부
 	ETerARFireType FireType = ETerARFireType::None;
 	float Accuracy = 0.f;
 };

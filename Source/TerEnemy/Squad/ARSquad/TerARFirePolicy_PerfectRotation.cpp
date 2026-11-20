@@ -46,7 +46,8 @@ void UTerARFirePolicy_PerfectRotation::OnMemberLeft(ATerAssaultRifleWalkerCharac
 // Walker의 요청에 대해 InOutOrder에 명중률, 사격 타입 지정
 void UTerARFirePolicy_PerfectRotation::FillFireOrder(const ATerAssaultRifleWalkerCharacter* Walker, FTerARFireOrder& InOutOrder)
 {
-	InOutOrder.bPerfectDesignated = true;
+	InOutOrder.FireType = ETerARFireType::Focused;
+	InOutOrder.Accuracy = 1.f;
 	GetWorld()->GetTimerManager().ClearTimer(OnAttackTimeOverHandle);
 	GetWorld()->GetTimerManager().ClearTimer(WakeHandle);
 }

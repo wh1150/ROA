@@ -13,6 +13,7 @@ void UTerARFirePolicy_PrecisionToken::Initialize(UTerARSquadSubsystem* InSquad)
 	
 	MinNotPerfectShotAccuracy = Config->MinNotPerfectShotAccuracy;
 	MaxNotPerfectShotAccuracy = Config->MaxNotPerfectShotAccuracy;
+	FocusedAccuracyThreshold = Config->FocusedAccuracyThreshold;
 }
 
 void UTerARFirePolicy_PrecisionToken::OnMemberJoined(ATerAssaultRifleWalkerCharacter* Walker)
@@ -27,7 +28,7 @@ void UTerARFirePolicy_PrecisionToken::OnMemberLeft(ATerAssaultRifleWalkerCharact
 	UpdateMaxPerfectAttackTokenCount();
 }
 
-// Walker의 요청에 대해 InOutOrder에 필중 여부만 채워준다.
+// 필중 사격권이 있으면 필중 사격, 없으면 명중률을 뽑고 명중률에 따라 일반/집중 사격을 정한다.
 void UTerARFirePolicy_PrecisionToken::FillFireOrder(const ATerAssaultRifleWalkerCharacter* Walker, FTerARFireOrder& InOutOrder)
 {
 	// Array의 앞에서 MaxTokenCount 미만의 인덱스에 있는 개체는 필중 사격권을 가진 것으로 간주됨.
@@ -41,12 +42,16 @@ void UTerARFirePolicy_PrecisionToken::FillFireOrder(const ATerAssaultRifleWalker
 			break;
 		}
 	}
-	
-	InOutOrder.bPerfectDesignated = bPerfectDesignated;
-	if (!bPerfectDesignated)
+
+	if (bPerfectDesignated)
 	{
-		InOutOrder.Accuracy = FMath::FRandRange(MinNotPerfectShotAccuracy, MaxNotPerfectShotAccuracy);
+		InOutOrder.FireType = ETerARFireType::Perfect;
+		InOutOrder.Accuracy = 1.f;
+		return;
 	}
+
+	InOutOrder.Accuracy = FMath::FRandRange(MinNotPerfectShotAccuracy, MaxNotPerfectShotAccuracy);
+	InOutOrder.FireType = InOutOrder.Accuracy >= FocusedAccuracyThreshold ? ETerARFireType::Focused : ETerARFireType::Normal;
 }
 
 // Walker 에게서 사격 결과를 받아 처리한다. 

@@ -269,15 +269,17 @@ bool ATerAssaultRifleWalkerCharacter::ShouldPreserveAttackForReaction(const FTer
 	return Result.Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_Light && GetActiveAssaultRifleAttackGA() != nullptr;
 }
 
-// 플레이어 체력에 따른 커브 값 리턴
-float ATerAssaultRifleWalkerCharacter::GetBulletSpreadPlayerHealthMultiplier() const
+// 플레이어 체력에 따른 명중률 배수 리턴
+float ATerAssaultRifleWalkerCharacter::GetAccuracyPlayerHealthMultiplier() const
 {
+	// 커브를 지정하지 않았으면 보정 없음
+	const FRichCurve* Curve = AccuracyPlayerHealthMultiplierCurve.GetRichCurveConst();
+	if (!Curve || Curve->GetNumKeys() == 0) return 1.f;
+
 	const ATerPlayerState* TerPlayerState = IsValid(TargetPlayer) ? TargetPlayer->GetPlayerState<ATerPlayerState>() : nullptr;
 	const UTerPlayerAttributeSet* Attributes = TerPlayerState ? TerPlayerState->GetPlayerAttributes() : nullptr;
-	const FRichCurve* Curve = BulletSpreadPlayerHealthMultiplierCurve.GetRichCurveConst();
-	if (!Attributes || !Curve || Curve->GetNumKeys() == 0 || Attributes->GetMaxHealth() <= 0.f)
+	if (!Attributes || Attributes->GetMaxHealth() <= 0.f)
 	{
-		UE_LOG(LogTemp, Error, TEXT("ERR"));
 		return 1.f;
 	}
 	

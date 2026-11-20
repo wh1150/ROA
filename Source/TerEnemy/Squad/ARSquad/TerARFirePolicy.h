@@ -20,7 +20,8 @@ public:
 	
 	virtual void OnMemberJoined(ATerAssaultRifleWalkerCharacter* Walker) {}
 	virtual void OnMemberLeft(ATerAssaultRifleWalkerCharacter* Walker) {}
-	virtual void FillFireOrder(const ATerAssaultRifleWalkerCharacter* Walker, FTerARFireOrder& InOutOrder) {}
+	// 사격 종류(FireType)와 명중률(Accuracy)을 채운다. CanStartFire가 true일 때만 호출된다.
+	virtual void FillFireOrder(const ATerAssaultRifleWalkerCharacter* Walker, FTerARFireOrder& InOutOrder);
 	virtual void OnFireFinished(ATerAssaultRifleWalkerCharacter* Walker, const FTerARFireResult& Result) {}
 	virtual void Reevaluate() {}
 	

@@ -15,6 +15,49 @@
 #include "TimerManager.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Squad/ARSquad/TerARSquadSubsystem.h"
+#include "Components/CapsuleComponent.h"
+
+namespace TerAssaultRifleShot
+{
+	// 사격 방향에 수직이고 월드 위쪽에 맞춘 평면 축
+	void GetShotPlaneAxes(const FVector& Direction, FVector& OutRight, FVector& OutUp)
+	{
+		OutRight = FVector::CrossProduct(Direction, FVector::UpVector).GetSafeNormal();
+		if (OutRight.IsNearlyZero()) OutRight = FVector::CrossProduct(Direction, FVector::ForwardVector).GetSafeNormal();
+		OutUp = FVector::CrossProduct(OutRight, Direction);
+	}
+
+	// 명중 탄 목표: 조준 뼈 기준 반경 HitSpreadRadius 원 안
+	FVector GetHitTargetPoint(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& MuzzleStart, const FVector& AimLocation)
+	{
+		FVector Right;
+		FVector Up;
+		GetShotPlaneAxes((AimLocation - MuzzleStart).GetSafeNormal(), Right, Up);
+		const FVector2D Offset = FMath::RandPointInCircle(Enemy.HitSpreadRadius);
+		return AimLocation + Right * Offset.X + Up * Offset.Y;
+	}
+
+	// 빗나간 탄 목표: 총구에서 본 플레이어 캡슐 윤곽 바깥 띠 안
+	FVector GetMissTargetPoint(const ATerAssaultRifleWalkerCharacter& Enemy, const ATerCharacter& Player, const FVector& MuzzleStart, float SpreadRadius)
+	{
+		const UCapsuleComponent* Capsule = Player.GetCapsuleComponent();
+		const FVector Center = Capsule->GetComponentLocation();
+		const float Radius = Capsule->GetScaledCapsuleRadius();
+		const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+
+		FVector Right;
+		FVector Up;
+		GetShotPlaneAxes((Center - MuzzleStart).GetSafeNormal(), Right, Up);
+
+		// 캡슐은 볼록하므로 방향 (Cos, Sin)으로 가장 멀리 뻗는 거리(Support)보다 멀면 반드시 윤곽 바깥이다.
+		const float Angle = FMath::FRandRange(0.f, UE_TWO_PI);
+		const float Cos = FMath::Cos(Angle);
+		const float Sin = FMath::Sin(Angle);
+		const float Support = Radius + FMath::Abs(Sin) * FMath::Max(HalfHeight - Radius, 0.f);
+		const float Distance = Support + Enemy.MissMargin + FMath::FRandRange(0.f, SpreadRadius);
+		return Center + Right * (Cos * Distance) + Up * (Sin * Distance);
+	}
+}
 
 UTerGA_AssaultRifleWalkerAttack::UTerGA_AssaultRifleWalkerAttack()
 {
@@ -85,7 +128,7 @@ void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpec
 		FireOrder = SquadSubsystem->RequestFireOrder(Enemy);
 	}
 	// 서브 시스템 얻기 실패한 경우 방어 처리.
-	else FireOrder = { false, ETerARFireType::Normal, 1.f};
+	else FireOrder = { ETerARFireType::Normal, 1.f };
 	
 	if (FireOrder.FireType == ETerARFireType::Normal)
 	{
@@ -226,36 +269,54 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 	{
 		bFireWarningActive = false;
 		const bool bWarningDodged = Enemy->EndFireWarning(Player);
-		if (FireOrder.FireType == ETerARFireType::Perfect) bPerfectBurstDodged = bWarningDodged;
+		if (FireOrder.Accuracy >= 1.f) bPerfectBurstDodged = bWarningDodged;
 	}
 
-	// ShotDirection 방향에 수직인 두 축 DiskX, DistY 생성
-	FVector DiskX;
-	FVector DiskY;
-	ShotDirection.FindBestAxisVectors(DiskX, DiskY);
-	
-	// 원 내부의 랜덤 지점 offset 뽑기
-	float BulletSpreadRadius = 0.f;
-	if (FireOrder.FireType == ETerARFireType::Normal) BulletSpreadRadius = Enemy->NormalBulletSpreadRadius;
-	else if (FireOrder.FireType == ETerARFireType::Focused) BulletSpreadRadius = Enemy->FocusedBulletSpreadRadius;
-	else if (FireOrder.FireType == ETerARFireType::Perfect) BulletSpreadRadius = Enemy->PerfectBulletSpreadRadius;
+	// 명중 판정. 명중률만 명중 여부를 정하고, 명중률 1(필중)은 사격 종류와 상관없이 거리·이동 속도·체력 보정을 받지 않는다.
+	float Accuracy = FireOrder.Accuracy;
+	if (FireOrder.Accuracy < 1.f)
+	{
+		const double Distance = FVector::Dist(MuzzleStart, AimLocation);
+		const double PlayerSpeed = Player->GetVelocity().Size2D();
+		const double DistanceMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadDistanceRange, Enemy->AccuracyDistanceMultiplierRange, Distance);
+		const double SpeedMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadPlayerSpeedRange, Enemy->AccuracyPlayerSpeedMultiplierRange, PlayerSpeed);
+		Accuracy *= static_cast<float>(DistanceMultiplier * SpeedMultiplier) * Enemy->GetAccuracyPlayerHealthMultiplier();
+	}
+	const bool bAccuracyHit = FMath::FRand() < Accuracy;
 
-	const double Distance = FVector::Dist(MuzzleStart, AimLocation);
-	const double PlayerSpeed = Player->GetVelocity().Size2D();
-	const double DistanceMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadDistanceRange, Enemy->BulletSpreadDistanceMultiplierRange, Distance);
-	const double MovementMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadPlayerSpeedRange, Enemy->BulletSpreadPlayerSpeedMultiplierRange, PlayerSpeed);
-	
-	// 필중 사격 개체는 체력 보정으로 명중률을 낮추지 않는다.
-	const float HealthMultiplier = FireOrder.FireType == ETerARFireType::Perfect ? 1.f : Enemy->GetBulletSpreadPlayerHealthMultiplier();
-	BulletSpreadRadius = FMath::Max(0.f, BulletSpreadRadius * static_cast<float>(DistanceMultiplier * MovementMultiplier) * HealthMultiplier);
-
-	const FVector2D Offset = FMath::RandPointInCircle(BulletSpreadRadius);
-	
-	// MuzzleStart으로부터 offset의 x, y에 원판의 축 방향 DiskX, DistY을 곱한 위치를 더해서 원판 상의 지점을 목표로 한다.
-	ShotDirection = (AimLocation - MuzzleStart + DiskX * Offset.X + DiskY * Offset.Y).GetSafeNormal(UE_SMALL_NUMBER, MuzzleDirection);
+	// 명중이면 조준 뼈 주변, 빗나가면 플레이어 캡슐 윤곽 바깥을 목표로 쏜다.
+	const float MissSpreadRadius = FireOrder.FireType == ETerARFireType::Normal ? Enemy->NormalBulletSpreadRadius : Enemy->FocusedBulletSpreadRadius;
+	const FVector TargetPoint = bAccuracyHit
+		? TerAssaultRifleShot::GetHitTargetPoint(*Enemy, MuzzleStart, AimLocation)
+		: TerAssaultRifleShot::GetMissTargetPoint(*Enemy, *Player, MuzzleStart, MissSpreadRadius);
+	ShotDirection = (TargetPoint - MuzzleStart).GetSafeNormal(UE_SMALL_NUMBER, MuzzleDirection);
 	const FVector TraceEnd = MuzzleStart + ShotDirection * Enemy->FireRange;
+
 	FHitResult Hit;
-	const bool bHit = Enemy->TraceCombatLine(MuzzleStart, TraceEnd, Hit);
+	bool bHit = false;
+	bool bHitPlayer = false;
+	if (bAccuracyHit)
+	{
+		bHit = Enemy->TraceCombatLine(MuzzleStart, TraceEnd, Hit);
+
+		// 명중 판정이어도 플레이어 앞의 엄폐물에 막히면 빗나감
+		const bool bBlockedByCover = bHit && Hit.GetActor() != Player && Hit.Distance < FVector::Dist(MuzzleStart, TargetPoint);
+		bHitPlayer = !bBlockedByCover;
+		if (bHitPlayer && (!bHit || Hit.GetActor() != Player))
+		{
+			// 플레이어 충돌 형상 틈으로 빠진 경우 목표 지점을 피격 위치로 쓴다.
+			Hit = FHitResult(Player, nullptr, TargetPoint, -ShotDirection);
+			Hit.bBlockingHit = true;
+			Hit.TraceStart = MuzzleStart;
+			Hit.TraceEnd = TraceEnd;
+			bHit = true;
+		}
+	}
+	else
+	{
+		// 캡슐 밖으로 나온 팔·무기에 맞지 않도록 플레이어는 무시한다.
+		bHit = Enemy->TraceCombatLine(MuzzleStart, TraceEnd, Hit, Player);
+	}
 	const bool bLastShot = ++ShotsFired == ShotsPerBurst;
 	
 	// 사격 몽타주 재생
@@ -280,17 +341,13 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 
 	// 필중 사격일 때 플레이어가 저스트 회피 처리를 위해 첫 1발만 Dispatch하고 나머지 총알은 Dispatch 안한다.
 	// 나머지 총알은 플레이어를 통과하여 진행하도록 VFX 연출 처리함.
-	const bool bHitPlayer = bHit && Hit.GetActor() == Player;
-	const bool bPerfectHitPlayer = bHitPlayer && FireOrder.FireType == ETerARFireType::Perfect;
+	const bool bPerfectHitPlayer = bHitPlayer && FireOrder.Accuracy >= 1.f;
 	const bool bSkipPlayerHit = bPerfectHitPlayer && bPerfectBurstDodged;
 	const UTerPlayerCombatComponent* PlayerCombat = bPerfectHitPlayer && !bSkipPlayerHit ? Player->GetPlayerCombatComponent() : nullptr;
 	const bool bDodgedThisShot = PlayerCombat && PlayerCombat->IsDodgeInvulnerable();
-	
-	// 명중률 처리
-	const bool bAccuracyHit = FMath::FRandRange(0.f, 1.f) <= FireOrder.Accuracy;
-	
+
 	FHitResult ShotVFXHit = bHit ? Hit : FHitResult{};
-	if (bSkipPlayerHit || bDodgedThisShot || (bHitPlayer && !bAccuracyHit))
+	if (bSkipPlayerHit || bDodgedThisShot)
 	{
 		FHitResult PassThroughHit;
 		const bool bHitBehindPlayer = Enemy->TraceCombatLine(MuzzleStart, TraceEnd, PassThroughHit, Player);
@@ -324,10 +381,7 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 	if (bHitPlayer && !bSkipPlayerHit)
     {
         if (bDodgedThisShot) bPerfectBurstDodged = true;
-		
-		// 명중률 처리
-		if (!bAccuracyHit) return;
-		
+
 		static const FName RifleShotHitId(TEXT("RifleShot"));
 		FTerCombatHitDispatchParams Params;
 		Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
