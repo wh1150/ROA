@@ -2,7 +2,7 @@
 #include "Character/TerMeleeWalkerCharacter.h"
 #include "Character/TerCharacter.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
-#include "Common/TerWalkerSquadSubsystem.h"
+#include "Squad/MeleeSquad/TerMeleeSquadSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 
@@ -22,9 +22,9 @@ bool ATerMeleeWalkerAIController::StartApproach()
 	if (!IsValid(Enemy) || !IsValid(TargetPlayer)) return false;
 
 	// 공격권 확인
-	UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem();
+	UTerMeleeSquadSubsystem* SquadSubsystem = Enemy->GetMeleeSquadSubsystem();
 	if (!IsValid(SquadSubsystem)) return false;
-	if (!SquadSubsystem->HasAttackPermission(Enemy))
+	if (!SquadSubsystem->HasAttackToken(Enemy))
 	{
 		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_StrafeRequested);
 		return true;

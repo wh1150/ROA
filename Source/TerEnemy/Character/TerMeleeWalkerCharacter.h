@@ -8,6 +8,7 @@ class UTerMeleeEnemyMontageData;
 class ATerMeleeWalkerAIController;
 class UAIAttackTraceComponent;
 class UTerWeaponAirTrailComponent;
+class UTerMeleeSquadSubsystem;
 
 UCLASS()
 class TERENEMY_API ATerMeleeWalkerCharacter : public ATerWalkerCharacter
@@ -23,7 +24,8 @@ public:
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool StartAttack() override;
-	
+
+	UTerMeleeSquadSubsystem* GetMeleeSquadSubsystem();
 	bool StartDraw();
 	bool IsDrawMontageRunning() const;
 	bool IsWeaponSheathed() const;
@@ -100,4 +102,5 @@ private:
 	
 	float AttackContactDepth = 20.f;
 	float MaintainDistanceToPlayer = 0.f;
+	TWeakObjectPtr<UTerMeleeSquadSubsystem> CachedMeleeSquadSubsystem;
 };

@@ -18,7 +18,7 @@
 #include "Data/TerEnemyStatusTableRow.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier.h"
-#include "Common/TerWalkerSquadSubsystem.h"
+#include "Squad/MeleeSquad/TerMeleeSquadSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 ATerMeleeWalkerCharacter::ATerMeleeWalkerCharacter(const FObjectInitializer& ObjectInitializer)
@@ -229,21 +229,21 @@ bool ATerMeleeWalkerCharacter::SetAttackWarpTarget()
 bool ATerMeleeWalkerCharacter::StartAttack()
 {
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem();
+	UTerMeleeSquadSubsystem* SquadSubsystem = GetMeleeSquadSubsystem();
 	if (!IsValid(SquadSubsystem)) return false;
 	
 	if (!IsValid(AnimInstance) || !IsValid(ReservedAttackMontage))
 	{
-		SquadSubsystem->ReleaseAttackPermission(this);
+		SquadSubsystem->ReleaseAttackToken(this);
 		return false;
 	}
 	
-	if (!SquadSubsystem->HasAttackPermission(this)) return false;
+	if (!SquadSubsystem->HasAttackToken(this)) return false;
 
 	// 실패 시 공격권 반납. 공격 시작에 실패했으므로 공격 완료 시각 갱신은 안한다.
 	if (!AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MeleeWalkerAttack::StaticClass(), false))
 	{
-		SquadSubsystem->ReleaseAttackPermission(this);
+		SquadSubsystem->ReleaseAttackToken(this);
 		return false;
 	}
 	return true;
@@ -392,6 +392,15 @@ void ATerMeleeWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 M
 		const int32 SwapIndex = AttackRandomStream.RandRange(1, MontageCount - 1);
 		AttackBag.Swap(0, SwapIndex);
 	}
+}
+
+UTerMeleeSquadSubsystem* ATerMeleeWalkerCharacter::GetMeleeSquadSubsystem()
+{
+	UTerMeleeSquadSubsystem* SquadSubsystem = CachedMeleeSquadSubsystem.Get();
+	if (IsValid(SquadSubsystem)) return SquadSubsystem;
+	SquadSubsystem = GetWorld()->GetSubsystem<UTerMeleeSquadSubsystem>();
+	CachedMeleeSquadSubsystem = SquadSubsystem;
+	return SquadSubsystem;
 }
 
 void ATerMeleeWalkerCharacter::HandleAttackComboLink()

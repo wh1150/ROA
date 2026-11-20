@@ -4,7 +4,7 @@
 #include "Components/StateTreeAIComponent.h"
 #include "StateTree.h"
 #include "Character/TerWalkerCharacter.h"
-#include "Common/TerWalkerSquadSubsystem.h"
+#include "Squad/TerWalkerSquadSubsystem.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
@@ -126,9 +126,6 @@ bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
 		|| !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead()) return false;
 	if (IsValid(TargetPlayer)) return true;
 
-	UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem();
-	if (!SquadSubsystem) return false;
-
 	TArray<AActor*> PerceivedActors;
 	AIPerception->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(), PerceivedActors);
 	for (AActor* Actor : PerceivedActors)
@@ -138,7 +135,7 @@ bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
 		const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
 		if (!PlayerASC || PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) continue;
 
-		SquadSubsystem->JoinSquad(ControlledEnemy, Player);
+		UTerWalkerSquadSubsystem::JoinSquad(ControlledEnemy, Player);
 		if (TargetPlayer == Player) return true;
 	}
 
@@ -210,19 +207,7 @@ void ATerWalkerAIController::ClearTargetPlayer()
 {
 	if (IsValid(ControlledEnemy)) ControlledEnemy->TargetPlayer = nullptr;
 	TargetPlayer = nullptr;
-	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem())
-	{
-		SquadSubsystem->LeaveSquad(ControlledEnemy);
-	}
-}
-
-UTerWalkerSquadSubsystem* ATerWalkerAIController::GetSquadSubsystem()
-{
-	UTerWalkerSquadSubsystem* SquadSubsystem = CachedSquadSubsystem.Get();
-	if (IsValid(SquadSubsystem)) return SquadSubsystem;
-	SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>();
-	CachedSquadSubsystem = SquadSubsystem;
-	return SquadSubsystem;
+	UTerWalkerSquadSubsystem::LeaveSquad(ControlledEnemy);
 }
 
 void ATerWalkerAIController::BroadcastPlayerLost()
@@ -257,10 +242,7 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 		return;
 	}
 	
-	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem())
-	{
-		SquadSubsystem->JoinSquad(ControlledEnemy, Player);
-	}
+	UTerWalkerSquadSubsystem::JoinSquad(ControlledEnemy, Player);
 }
 
 // 플레이어가 근거리에서 공격 시 회피율에 따라 Dodge

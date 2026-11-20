@@ -3,7 +3,7 @@
 #include "Character/TerCharacter.h"
 #include "Character/TerWalkerCharacter.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
-#include "Common/TerWalkerSquadSubsystem.h"
+#include "Squad/TerWalkerSquadSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -62,10 +62,7 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	ATerCharacter* Player = SourceASC ? Cast<ATerCharacter>(SourceASC->GetAvatarActor()) : nullptr;
 	if (!IsValid(Enemy->TargetPlayer))
 	{
-		if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
-		{
-			SquadSubsystem->JoinSquad(Enemy, Player);
-		}
+		UTerWalkerSquadSubsystem::JoinSquad(Enemy, Player);
 	}
 }
 

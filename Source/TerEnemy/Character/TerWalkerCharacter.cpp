@@ -23,7 +23,6 @@
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "MontageData/TerCommonEnemyMontageData.h"
-#include "Common/TerWalkerSquadSubsystem.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Sound/TerSoundSubsystem.h"
@@ -388,13 +387,4 @@ void ATerWalkerCharacter::HandleHitSound(const FTerGameplayEffectContext& Effect
 	{
 		SoundSubsystem->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_Walker_Hit, Hit->ImpactPoint, this);
 	}
-}
-
-UTerWalkerSquadSubsystem* ATerWalkerCharacter::GetSquadSubsystem()
-{
-	UTerWalkerSquadSubsystem* SquadSubsystem = CachedSquadSubsystem.Get();
-	if (IsValid(SquadSubsystem)) return SquadSubsystem;
-	SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>();
-	CachedSquadSubsystem = SquadSubsystem;
-	return SquadSubsystem;
 }
