@@ -249,6 +249,7 @@ protected:
 	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
 	virtual void PhysFalling(float DeltaTime, int32 Iterations) override;
 	virtual void HandleImpact(const FHitResult& Hit, float TimeSlice = 0.0f, const FVector& MoveDelta = FVector::ZeroVector) override;
+	virtual FVector CalcAnimRootMotionVelocity(const FVector& RootMotionDeltaMove, float DeltaSeconds, const FVector& CurrentVelocity) const override;
 	virtual void PhysicsRotation(float DeltaTime) override;
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 

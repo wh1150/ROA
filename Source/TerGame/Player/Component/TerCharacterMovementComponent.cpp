@@ -267,6 +267,59 @@ void UTerCharacterMovementComponent::PhysFalling(float DeltaTime, int32 Iteratio
 	Super::PhysFalling(DeltaTime, Iterations);
 }
 
+FVector UTerCharacterMovementComponent::CalcAnimRootMotionVelocity(const FVector& RootMotionDeltaMove, float DeltaSeconds,
+	const FVector& CurrentVelocity) const
+{
+	FVector Result = Super::CalcAnimRootMotionVelocity(RootMotionDeltaMove, DeltaSeconds, CurrentVelocity);
+	const FVector Step = FVector(Result.X, Result.Y, 0.0) * DeltaSeconds;
+	if (!(IsFlying() || IsFalling()) || DeltaSeconds <= 0.0f || !CharacterOwner || Step.IsNearlyZero())
+	{
+		return Result;
+	}
+	// Airborne attack root motion rode over enemy capsules (their rounded tops) and landed late on their heads.
+	// Treat each enemy as a vertical cylinder: stop the horizontal advance at its side and keep the animated descent,
+	// so the descent never touches the capsule top.
+	// Vertical reach of the cylinder test; covers the jump height above an enemy's head.
+	constexpr double AirborneEnemyStopHalfHeight = 500.0;
+	const FVector Origin = UpdatedComponent->GetComponentLocation();
+	const float OwnRadius = CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const double Reach = OwnRadius + Step.Size();
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity, FCollisionObjectQueryParams(TerObjectType::Enemy),
+		FCollisionShape::MakeBox(FVector(Reach, Reach, AirborneEnemyStopHalfHeight)),
+		FCollisionQueryParams(SCENE_QUERY_STAT(TerAirborneRootMotionEnemyStop), false, CharacterOwner));
+	TArray<const APawn*, TInlineAllocator<4>> Visited;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		const APawn* Enemy = Cast<APawn>(Overlap.GetActor());
+		if (!Enemy || Visited.Contains(Enemy))
+		{
+			continue;
+		}
+		Visited.Add(Enemy);
+		float Radius, HalfHeight;
+		Enemy->GetSimpleCollisionCylinder(Radius, HalfHeight);
+		const FVector ToEnemy = FVector(Enemy->GetActorLocation() - Origin) * FVector(1.0, 1.0, 0.0);
+		const FVector Direction = ToEnemy.GetSafeNormal();
+		const double Toward = FVector::DotProduct(Result, Direction);
+		if (Direction.IsNearlyZero() || Toward <= 0.0)
+		{
+			continue;
+		}
+		const double Gap = ToEnemy.Size() - Radius - OwnRadius;
+		const double AllowedToward = FMath::Max(0.0, Gap) / DeltaSeconds;
+		if (Toward > AllowedToward)
+		{
+			Result -= Direction * (Toward - AllowedToward);
+			CollisionDebug.StopPawn = Enemy;
+			CollisionDebug.StopGap = Gap;
+			CollisionDebug.StopRemovedSpeed = Toward - AllowedToward;
+			CollisionDebug.StopTime = GetWorld()->GetTimeSeconds();
+		}
+	}
+	return Result;
+}
+
 void UTerCharacterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta)
 {
 	CollisionDebug.ImpactActor = Hit.GetActor();
