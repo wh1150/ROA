@@ -194,7 +194,7 @@ bool UTerEventHostComponent::HasHostAuthority() const
 bool UTerEventHostComponent::CanStartEvent() const
 {
 	const AActor* Owner = GetOwner();
-	if (!bInitialized || bEndingPlay || bStoppingSession
+	if (!bInitialized || bEndingPlay || bStoppingSession || bHandlingWorldReset
 		|| !HasHostAuthority() || Owner->IsActorBeingDestroyed()
 		|| EventState == ETerEventHostState::Running || Script.IsNull())
 	{
@@ -416,8 +416,18 @@ void UTerEventHostComponent::HandleSessionPlayerDeath(FGameplayTag Tag, int32 Co
 		return;
 	}
 
+	const bool bHadSession = ActiveSession != nullptr;
 	StopOwnedSession();
+	if (bEndingPlay)
+	{
+		return;
+	}
+
 	EventState = ETerEventHostState::NotStarted;
+	if (bHadSession)
+	{
+		OnSessionEnded.Broadcast(ETerEventSessionResult::Cancelled);
+	}
 }
 
 void UTerEventHostComponent::HandleSessionFinished(ETerDialoguePlaybackState State, FText Error)
@@ -436,32 +446,49 @@ void UTerEventHostComponent::HandleSessionFinished(ETerDialoguePlaybackState Sta
 		if (State == ETerDialoguePlaybackState::Failed)
 		{
 			UE_LOG(LogTer, Warning, TEXT("Event host %s failed: %s"), *GetPathName(), *Error.ToString());
+			OnSessionEnded.Broadcast(ETerEventSessionResult::Failed);
+		}
+		else
+		{
+			OnSessionEnded.Broadcast(ETerEventSessionResult::Cancelled);
 		}
 		return;
 	}
 
 	EventState = ETerEventHostState::Completed;
-	if (!bRecordCompletion)
-	{
-		return;
-	}
-
-	if (!IsValid(WorldProgress) || !WorldProgress->RecordCompleted())
+	if (bRecordCompletion && (!IsValid(WorldProgress) || !WorldProgress->RecordCompleted()))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Event host %s completed but could not record persistent completion."), *GetPathName());
+	}
+
+	if (!bEndingPlay)
+	{
+		OnSessionEnded.Broadcast(ETerEventSessionResult::Completed);
 	}
 }
 
 void UTerEventHostComponent::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
 {
-	if (Message.World != GetWorld() || !HasHostAuthority() || bEndingPlay || bStoppingSession)
+	if (Message.World != GetWorld() || !HasHostAuthority() || bEndingPlay || bStoppingSession || bHandlingWorldReset)
 	{
 		return;
 	}
 
+	// A reset callback cannot restart the Script before other reset listeners have restored their actors.
+	TGuardValue<bool> ResetGuard(bHandlingWorldReset, true);
+	const bool bHadSession = EventState == ETerEventHostState::Running && ActiveSession != nullptr;
 	StopOwnedSession();
+	if (bEndingPlay)
+	{
+		return;
+	}
+
 	EventState = ETerEventHostState::NotStarted;
 	// Auto start is once per level lifetime. Explicit starts still honor saved completion.
+	if (bHadSession)
+	{
+		OnSessionEnded.Broadcast(ETerEventSessionResult::Cancelled);
+	}
 }
 
 void UTerEventHostComponent::HandleProgressResolved(bool bCompleted)
@@ -471,9 +498,16 @@ void UTerEventHostComponent::HandleProgressResolved(bool bCompleted)
 		return;
 	}
 
+	bool bCancelledSession = false;
 	if (bRecordCompletion && bCompleted)
 	{
+		bCancelledSession = EventState == ETerEventHostState::Running && ActiveSession != nullptr;
 		StopOwnedSession();
+		if (bEndingPlay)
+		{
+			return;
+		}
+
 		EventState = ETerEventHostState::Completed;
 	}
 	else if (EventState == ETerEventHostState::Completed && bRecordCompletion)
@@ -481,6 +515,11 @@ void UTerEventHostComponent::HandleProgressResolved(bool bCompleted)
 		EventState = ETerEventHostState::NotStarted;
 	}
 	TryAutoStart();
+	if (bCancelledSession && !bEndingPlay)
+	{
+		// External progress completes the host, but the interrupted Script did not complete itself.
+		OnSessionEnded.Broadcast(ETerEventSessionResult::Cancelled);
+	}
 }
 
 void UTerEventHostComponent::TryAutoStart()

@@ -159,6 +159,32 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
 	float AttackRotationSpeed = 1080.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Aim Assist")
+	bool bEnableAttackAimAssist = true;
+
+	/** Maximum horizontal gap between the player and target collision cylinders. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Aim Assist", meta=(ClampMin="0.0", Units="cm", EditCondition="bEnableAttackAimAssist"))
+	float AttackAimAssistSearchDistance = 300.0f;
+
+	/** Half-angle around movement input, or current facing while input is neutral. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Aim Assist", meta=(ClampMin="0.0", ClampMax="90.0", Units="deg", EditCondition="bEnableAttackAimAssist"))
+	float AttackAimAssistSearchHalfAngle = 45.0f;
+
+	/** Maximum difference between the bottoms of the collision cylinders. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Aim Assist", meta=(ClampMin="0.0", Units="cm", EditCondition="bEnableAttackAimAssist"))
+	float AttackAimAssistMaxHeightDifference = 150.0f;
+
+	/** Aim assist also ends when the attack's hit window begins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Aim Assist", meta=(ClampMin="0.0", Units="s", EditCondition="bEnableAttackAimAssist"))
+	float AttackAimAssistDuration = 0.15f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Aim Assist", meta=(ClampMin="0.0", Units="deg/s", EditCondition="bEnableAttackAimAssist"))
+	float AttackAimAssistRotationSpeed = 360.0f;
+
+	/** Subtracted from the previous target's direction/distance cost after eligibility checks. 0 disables the preference. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Aim Assist", meta=(ClampMin="0.0", ClampMax="1.0", EditCondition="bEnableAttackAimAssist"))
+	float AttackAimAssistPreviousTargetBonus = 0.2f;
+
 	/** Input direction change that releases a held camera-relative movement basis. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", ClampMax="180.0", Units="deg"))
 	float MovementReferenceYawReleaseAngle = 20.0f;

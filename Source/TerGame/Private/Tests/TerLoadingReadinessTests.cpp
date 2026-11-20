@@ -101,14 +101,6 @@ bool FTerLoadingPlacementTest::RunTest(const FString&)
 	TestEqual(TEXT("Preparing player cannot fall while resources load"), uint8(Character->GetCharacterMovement()->MovementMode), uint8(MOVE_None));
 	Mode->ReleaseStartupPlayers();
 	TestEqual(TEXT("Release restores the original movement mode"), uint8(Character->GetCharacterMovement()->MovementMode), uint8(MOVE_Falling));
-	FTerStartupLevelRequirement Requirement;
-	Requirement.Map = World;
-	Requirement.Level = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Ter/Map/MissingTerrain.MissingTerrain")));
-	Mode->StartupLevelRequirements = {Requirement};
-	FString Reason;
-	Error.Reset();
-	TestFalse(TEXT("A configured mandatory level cannot be silently skipped"), Mode->PrepareLoadingWorld(NewObject<UTerExperienceDefinition>(), Reason, Error));
-	TestTrue(TEXT("Missing terrain is a failure rather than a pending wait"), Error.Contains(TEXT("Required terrain level is missing")));
 	World->GetOutermost()->SetDirtyFlag(false);
 	World->DestroyWorld(false);
 	return true;

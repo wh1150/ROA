@@ -163,7 +163,7 @@ void FNiagaraHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	};
 	auto OnConflictParam = []()
 	{
-		return MCPParam::Optional(TEXT("onConflict"), EType::String, TEXT("When the asset exists: skip (default, report it) | error"));
+		return MCPSharedParam::OnConflict();
 	};
 	auto PinListParam = [](const TCHAR* Name, const TCHAR* Description)
 	{
@@ -172,8 +172,8 @@ void FNiagaraHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 			MCPParam::OptionalField(TEXT("type"), EType::String, TEXT("HLSL type (default float)")),
 		});
 	};
-	const FMCPParamSpec ActorLabelParam = MCPParam::Optional(TEXT("actorLabel"), EType::String, TEXT("Editor label of the actor holding the NiagaraComponent; a label naming several actors is refused"));
-	const FMCPParamSpec ActorPathParam = MCPParam::Optional(TEXT("actorPath"), EType::String, TEXT("Full actor object path; the unambiguous selector"));
+	const FMCPParamSpec ActorLabelParam = MCPSharedParam::ActorLabel().Describe(TEXT("Editor label of the actor holding the NiagaraComponent; a label naming several actors is refused"));
+	const FMCPParamSpec ActorPathParam = MCPSharedParam::ActorPath();
 	const FMCPSpecRules ActorChoice = MCPSpec::ExactlyOne({ { TEXT("actorLabel") }, { TEXT("actorPath") } });
 	// The custom HLSL pair address a graph by script asset, or by system + stack.
 	const FMCPParamSpec HlslScriptPathParam = MCPParam::Optional(TEXT("scriptPath"), EType::String, TEXT("NiagaraScript asset holding the CustomHLSL node"));
@@ -460,8 +460,8 @@ void FNiagaraHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("tickDelta"), EType::Number, TEXT("Seconds per advanced tick (default 1/60)")),
 		MCPParam::Optional(TEXT("attributeCaptureMode"), EType::String, TEXT("All (default) | RenderingOnly | ExplicitAttributes")),
 		MCPParam::Optional(TEXT("explicitAttributes"), EType::Array, TEXT("With ExplicitAttributes: names written Emitter.Particles.Attribute")).Items(EType::String),
-		MCPParam::Optional(TEXT("world"), EType::String, TEXT("World scope: editor (default) | pie")),
-		MCPParam::Optional(TEXT("pieInstance"), EType::Integer, TEXT("Which PIE world when world is pie: 0 = server or primary, 1..N = clients")),
+		MCPSharedParam::World().Describe(TEXT("World scope: editor (default) | pie")),
+		MCPSharedParam::PieInstance().Describe(TEXT("Which PIE world when world is pie: 0 = server or primary, 1..N = clients")),
 	}, ActorChoice);
 	Registry.RegisterHandler(TEXT("read_niagara_sim_cache"), &ReadNiagaraSimCache, {
 		MCPParam::Required(TEXT("simCachePath"), EType::String, TEXT("simCachePath from capture_niagara_sim_cache, or a NiagaraSimCache asset path")),
@@ -659,7 +659,7 @@ TSharedPtr<FJsonValue> FNiagaraHandlers::CreateNiagaraEmitter(const TSharedPtr<F
 	UClass* EmitterClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraEmitter"));
 	if (!EmitterClass)
 	{
-		return MCPError(TEXT("NiagaraEmitter class not found - factory not available"));
+		return MCPPluginUnavailableError(TEXT("NiagaraEmitter class"), TEXT("Niagara"));
 	}
 
 	// Build the emitter through UNiagaraEmitterFactoryNew, not a bare NewObject.
@@ -2109,7 +2109,7 @@ TSharedPtr<FJsonValue> FNiagaraHandlers::ListModuleInputs(const TSharedPtr<FJson
 	// FNiagaraStackGraphUtilities::GetStackFunctionInputs and
 	// FNiagaraStackFunctionInputBinder are declared but not exported in 5.4, and no reflected API stands in for them.
 	return MCPUnsupportedEngineError(TEXT("Niagara module input editing"), TEXT("5.5"),
-		TEXT("The NiagaraEditor stack API it reads and writes through is not exported in 5.4."));
+		TEXT("The NiagaraEditor stack API it reads and writes through is not exported in 5.4. On 5.4, set module inputs in the Niagara editor."));
 #else
 
 	REQUIRE_ASSET(UNiagaraSystem, System, SystemPath);
@@ -2385,7 +2385,7 @@ TSharedPtr<FJsonValue> FNiagaraHandlers::SetModuleInput(const TSharedPtr<FJsonOb
 	// FNiagaraStackGraphUtilities::GetStackFunctionInputs and
 	// FNiagaraStackFunctionInputBinder are declared but not exported in 5.4, and no reflected API stands in for them.
 	return MCPUnsupportedEngineError(TEXT("Niagara module input editing"), TEXT("5.5"),
-		TEXT("The NiagaraEditor stack API it reads and writes through is not exported in 5.4."));
+		TEXT("The NiagaraEditor stack API it reads and writes through is not exported in 5.4. On 5.4, set module inputs in the Niagara editor."));
 #else
 
 	REQUIRE_ASSET(UNiagaraSystem, System, SystemPath);

@@ -85,6 +85,9 @@ public:
 	 */
 	bool RequestSwitchLockOnTarget(const FVector2D& ScreenDirection);
 
+	/** Cycles in screen X order: +1 right, -1 left, wrapping at either end. */
+	bool RequestCycleLockOnTarget(int32 Step);
+
 	void InitializeLookInput(UEnhancedInputComponent* InputComponent,
 		const UInputAction* MouseAction, const UInputAction* GamepadAction);
 
@@ -182,6 +185,7 @@ private:
 		AController* NewController);
 
 	bool ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const;
+	bool IsTargetPointVisible(const AActor* Target, const FVector& TargetLocation) const;
 	AActor* FindBestTarget() const;
 	void SetLockOnTarget(AActor* NewTarget);
 	void SetLockOnSelection(AActor* NewTarget, FName PointId);

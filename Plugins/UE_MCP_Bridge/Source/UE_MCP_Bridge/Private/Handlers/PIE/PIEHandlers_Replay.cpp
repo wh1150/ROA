@@ -167,6 +167,7 @@ namespace
 		Cfg.bEncodeGif    = OptionalBool(Params, TEXT("encode_gif"), false);
 		Cfg.bFixedTimestep = OptionalBool(Params, TEXT("fixed_timestep"), false);
 		Cfg.bEject        = OptionalBool(Params, TEXT("eject"), false);
+		Cfg.bLockInput    = OptionalBool(Params, TEXT("lock_input"), false);
 		Cfg.TimeScale     = static_cast<float>(OptionalNumber(Params, TEXT("time_scale"), 1.0));
 		const FString Mode = OptionalString(Params, TEXT("mode"), TEXT("replay")).ToLower();
 		Cfg.bMonitor = (Mode == TEXT("monitor"));
@@ -312,7 +313,7 @@ TSharedPtr<FJsonValue> FPIEHandlers::PieReplayRun(const TSharedPtr<FJsonObject>&
 	}
 	if (GEditor->PlayWorld != nullptr)
 	{
-		return MCPError(TEXT("A PIE session is already running; stop it before pie_replay_run"));
+		return MCPError(TEXT("A PIE session is already running; stop it before pie_replay_run. ") + MCPStopPlayInEditorStep());
 	}
 
 	FReplayerArmConfig Cfg;

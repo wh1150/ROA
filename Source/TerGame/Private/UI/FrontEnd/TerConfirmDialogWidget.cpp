@@ -1,6 +1,7 @@
 #include "UI/FrontEnd/TerConfirmDialogWidget.h"
 
 #include "Components/Button.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
@@ -31,8 +32,23 @@ void UTerConfirmDialogWidget::NativeConstruct()
 	{
 		Hint->SetIsFocusable(true);
 	}
-	ConfirmHint->SetNavigationRuleExplicit(EUINavigation::Right, CancelHint);
-	CancelHint->SetNavigationRuleExplicit(EUINavigation::Left, ConfirmHint);
+	if (const UPanelWidget* Layout = ConfirmHint->GetParent())
+	{
+		TArray<UWidget*, TInlineAllocator<2>> Buttons;
+		for (int32 Index = 0; Index < Layout->GetChildrenCount(); ++Index)
+		{
+			UWidget* Button = Layout->GetChildAt(Index);
+			if ((Button == ConfirmHint.Get() || Button == CancelHint.Get()) && Button->IsVisible() && Button->GetIsEnabled())
+			{
+				Buttons.Add(Button);
+			}
+		}
+		for (int32 Index = 0; Index < Buttons.Num(); ++Index)
+		{
+			Buttons[Index]->SetNavigationRuleExplicit(EUINavigation::Left, Buttons[(Index + Buttons.Num() - 1) % Buttons.Num()]);
+			Buttons[Index]->SetNavigationRuleExplicit(EUINavigation::Right, Buttons[(Index + 1) % Buttons.Num()]);
+		}
+	}
 }
 
 void UTerConfirmDialogWidget::NativeDestruct()

@@ -47,7 +47,9 @@ void UTerWalkerSquadSubsystem::JoinSquad(ATerWalkerCharacter* Walker, ATerCharac
 		}
 		
 		// 플레이어 발견 이벤트 브로드캐스트
-		const FTerEnemyPlayerDetectedMessage Message = {Walker};
+		FTerEnemyPlayerDetectedMessage Message;
+		Message.DiscovererCharacter = Walker;
+		Message.TargetPlayer = Player;
 		UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerCombatGameplayTags::Event_PlayerDetected, Message);
 	}
 }

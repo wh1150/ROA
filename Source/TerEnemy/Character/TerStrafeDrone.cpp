@@ -22,6 +22,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -173,6 +174,13 @@ UAbilitySystemComponent* ATerStrafeDrone::GetAbilitySystemComponent() const
 void ATerStrafeDrone::BeginPlay()
 {
 	Super::BeginPlay();
+
+	TInlineComponentArray<UMeshComponent*> CameraCollisionMeshes(this);
+	for (UMeshComponent* Mesh : CameraCollisionMeshes)
+	{
+		Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+
 	InitializeAimScan();
 
 	TInlineComponentArray<USkeletalMeshComponent*> Meshes(this);

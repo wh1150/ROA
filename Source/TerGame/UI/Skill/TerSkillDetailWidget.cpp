@@ -11,12 +11,9 @@
 #include "GameplayEffect.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManager.h"
-#include "Engine/GameInstance.h"
-#include "Player/Input/TerInputConfig.h"
-#include "Player/Input/TerUIInput.h"
-#include "Player/TerPlayerTags.h"
 #include "Skill/TerSkillDefinition.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "UI/Skill/TerSkillNodeWidget.h"
 #include "UI/Style/TerUIPanelFrame.h"
 #include "UI/Viewmodel/TerSkillDetailViewModel.h"
@@ -172,20 +169,11 @@ void UTerSkillDetailWidget::ApplyViewModel()
     }
     if (LearnHint)
     {
-        const UGameInstance* GameInstance = GetGameInstance();
-        const UTerUIInputSubsystem* Input = GameInstance ? GameInstance->GetSubsystem<UTerUIInputSubsystem>() : nullptr;
-        const UTerInputConfig* Config = Input ? Input->GetInputConfig() : nullptr;
-        const UInputAction* ConfirmAction = Config ? Config->FindUIInputAction(TerPlayerTags::Input_UI_Confirm) : nullptr;
-        if (UTerKeyHintWidget* HintWidget = Cast<UTerKeyHintWidget>(LearnHint); HintWidget && ConfirmAction)
+        if (!bLearnHintBlinking)
         {
-            // --- KeyHint API는 저장용 비상수 포인터를 받지만 액션 에셋 자체는 수정하지 않는다.
-            if (HintWidget->InputAction != ConfirmAction)
-            {
-                HintWidget->SetInputAction(const_cast<UInputAction*>(ConfirmAction));
-            }
-            HintWidget->SetPlayerMappingName(NAME_None);
+            LearnHint->SetVisibility(ViewModel->bCanLearn && !bLearnHintCompleted
+                ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
         }
-        LearnHint->SetVisibility(ViewModel->bCanLearn ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
     }
     ApplyHoldProgress();
 }
@@ -217,6 +205,14 @@ bool UTerSkillDetailWidget::CanAffordSkill() const
 void UTerSkillDetailWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    if (const UTerKeyHintWidget* HintWidget = Cast<UTerKeyHintWidget>(LearnHint))
+    {
+        if (UButton* HintButton = HintWidget->GetKeyHintButton())
+        {
+            HintButton->OnPressed.AddUniqueDynamic(this, &ThisClass::HandleCostPressed);
+            HintButton->OnReleased.AddUniqueDynamic(this, &ThisClass::HandleCostReleased);
+        }
+    }
     if (!HoldReturnCurve.IsNull() && !HoldReturnCurveLoadHandle)
     {
         HoldReturnCurveLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(HoldReturnCurve.ToSoftObjectPath());
@@ -246,6 +242,14 @@ void UTerSkillDetailWidget::NativeDestruct()
     {
         Currency->OnNuxChanged.RemoveDynamic(this, &ThisClass::HandleNuxChanged);
     }
+    if (const UTerKeyHintWidget* HintWidget = Cast<UTerKeyHintWidget>(LearnHint))
+    {
+        if (UButton* HintButton = HintWidget->GetKeyHintButton())
+        {
+            HintButton->OnPressed.RemoveDynamic(this, &ThisClass::HandleCostPressed);
+            HintButton->OnReleased.RemoveDynamic(this, &ThisClass::HandleCostReleased);
+        }
+    }
     Super::NativeDestruct();
 }
 
@@ -256,7 +260,7 @@ void UTerSkillDetailWidget::HandleNuxChanged(int32 OldNux, int32 NewNux)
 
 void UTerSkillDetailWidget::BeginHold()
 {
-    if (!CanLearn() || bHolding)
+    if (!CanLearn() || bHolding || bLearnHintCompleted)
     {
         return;
     }
@@ -293,8 +297,33 @@ void UTerSkillDetailWidget::EndHold()
     }
 }
 
+void UTerSkillDetailWidget::PlayLearnHintCompletion()
+{
+    bLearnHintCompleted = true;
+    if (!LearnHint)
+    {
+        return;
+    }
+
+    if (UTerKeyHintWidget* HintWidget = Cast<UTerKeyHintWidget>(LearnHint))
+    {
+        HintWidget->SetProgress(1.0f);
+    }
+    LearnHintOriginalOpacity = LearnHint->GetRenderOpacity();
+    LearnHintBlinkElapsed = 0.0f;
+    bLearnHintBlinking = LearnHintBlinkDuration > 0.0f;
+    LearnHint->SetVisibility(bLearnHintBlinking ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+}
+
 void UTerSkillDetailWidget::ResetHold()
 {
+    if (bLearnHintBlinking && LearnHint)
+    {
+        LearnHint->SetRenderOpacity(LearnHintOriginalOpacity);
+        LearnHint->SetVisibility(ESlateVisibility::Hidden);
+    }
+    bLearnHintBlinking = false;
+    bLearnHintCompleted = false;
     bHolding = false;
     bReturningHold = false;
     HoldElapsed = 0.0f;
@@ -306,6 +335,21 @@ void UTerSkillDetailWidget::ResetHold()
 void UTerSkillDetailWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
     Super::NativeTick(MyGeometry, InDeltaTime);
+    if (bLearnHintBlinking)
+    {
+        LearnHintBlinkElapsed += InDeltaTime;
+        if (LearnHintBlinkElapsed >= LearnHintBlinkDuration)
+        {
+            bLearnHintBlinking = false;
+            LearnHint->SetVisibility(ESlateVisibility::Hidden);
+            LearnHint->SetRenderOpacity(LearnHintOriginalOpacity);
+        }
+        else
+        {
+            UTerUIEffectLibrary::ApplyOpacity(LearnHint, LearnHintOriginalOpacity * UTerUIEffectLibrary::GetToggleBlink(
+                LearnHintBlinkElapsed / LearnHintBlinkDuration, LearnHintBlinkCount));
+        }
+    }
     if (bReturningHold)
     {
         HoldReturnElapsed += InDeltaTime;
@@ -351,7 +395,7 @@ void UTerSkillDetailWidget::SetHoldProgress(float Progress)
     // --- 길게 누르기 진행도를 키 힌트(LearnHint)에도 넘긴다. 커브는 키 힌트의 Progress Curve가 적용한다.
     if (UTerKeyHintWidget* HintWidget = Cast<UTerKeyHintWidget>(LearnHint))
     {
-        HintWidget->SetProgress(Progress);
+        HintWidget->SetProgress(bLearnHintBlinking ? 1.0f : Progress);
     }
     OnHoldProgressChanged.Broadcast(SkillNode, Progress);
     OnHoldProgress(Progress);

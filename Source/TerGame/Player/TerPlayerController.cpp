@@ -40,6 +40,7 @@
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "Player/Abilities/TerGameplayAbility_Portal.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
+#include "UI/FrontEnd/TerGameUserSettings.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
 #include "UI/Popup/TerPopupPresenterComponent.h"
@@ -731,9 +732,9 @@ void ATerPlayerController::SetupInputComponent()
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_Scan);
 		}
-		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_InteractionWheel)
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_CameraWheel)
 		{
-			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_InteractionWheel);
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_CameraWheel);
 		}
 		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_QuickBarSlot1)
 		{
@@ -927,8 +928,9 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 		return;
 	}
 
-	// An open interaction list owns the wheel; otherwise it zooms, wheel up moving the camera closer.
-	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions())
+	// Preserved interaction behavior; this handler is intentionally not bound to input.
+	UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr;
+	if (Interaction && Interaction->HasOptions())
 	{
 		Interaction->CycleSelection(WheelDelta > 0.0f ? -1 : 1);
 	}
@@ -936,6 +938,48 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 	{
 		CameraComponent->StepZoom(WheelDelta > 0.0f ? -1 : 1);
 	}
+}
+
+void ATerPlayerController::Input_CameraWheel(const FInputActionValue& Value)
+{
+	if (IsTransitionInputBlocked())
+	{
+		return;
+	}
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
+	{
+		return;
+	}
+	const float WheelDelta = Value.Get<float>();
+	if (FMath::IsNearlyZero(WheelDelta))
+	{
+		return;
+	}
+
+	if (TrySwitchLockOnTargetFromWheel(WheelDelta))
+	{
+		return;
+	}
+	if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetPawn()))
+	{
+		CameraComponent->StepZoom(WheelDelta > 0.0f ? -1 : 1);
+	}
+}
+
+bool ATerPlayerController::TrySwitchLockOnTargetFromWheel(float WheelDelta)
+{
+	ATerCharacter* TerCharacter = Cast<ATerCharacter>(GetPawn());
+	const UTerGameUserSettings* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+	UTerLockOnComponent* LockOn = TerCharacter ? TerCharacter->GetLockOnComponent() : nullptr;
+	if (LockOn && LockOn->IsLockedOn()
+		&& (!Settings || Settings->GetLockOnMouseSwitchMode() == ETerLockOnMouseSwitchMode::Wheel))
+	{
+		LockOn->RequestCycleLockOnTarget(WheelDelta > 0.0f ? -1 : 1);
+		return true;
+	}
+	return false;
 }
 
 void ATerPlayerController::Input_QuickBarSlot(const int32 SlotIndex)

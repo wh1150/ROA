@@ -9,6 +9,7 @@
 #include "TerPlayerDebugComponent.generated.h"
 
 struct FTerPlayerActionStateMessage;
+class UAnimMontage;
 class UTerAfterimagePreset;
 
 UENUM(BlueprintType)
@@ -20,7 +21,9 @@ enum class ETerPlayerDebugMode : uint8
 	Charge,
 	Hit,
 	JumpAttack UMETA(ToolTip="점프 공격의 현재 높이, End 전환 높이, 목표 및 실제 전진 거리와 전진 막힘 상태를 표시합니다."),
-	RootMotion UMETA(ToolTip="연속 피격 넉백 직후 대쉬를 실행하여 루트 모션 모드의 저장 및 복구 충돌을 재현합니다.")
+	RootMotion UMETA(ToolTip="연속 피격 넉백 직후 대쉬를 실행하여 루트 모션 모드의 저장 및 복구 충돌을 재현합니다."),
+	Targeting UMETA(ToolTip="현재 수동 락온 및 자동 공격 보정 대상, 마지막 대상과 보정 방향을 표시합니다."),
+	Capsule UMETA(ToolTip="플레이어 캡슐의 이동 모드·루트 모션·몽타주 구간·바닥/베이스·충돌을 표시하고, 공격 몽타주 동안의 캡슐 궤적과 주변 폰 캡슐을 그립니다.")
 };
 
 /** Draws the owning player's state, input results and recent combat events above its head. */
@@ -34,9 +37,13 @@ public:
 
 	void RecordEvent(const FString& Event);
 	void RecordInput(FGameplayTag InputTag, const FString& Result);
+	void RecordAttackAimAssistTarget(AActor* Target, const FString& SearchResult);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(ToolTip="플레이어 상태 표시 모드입니다. JumpAttack을 선택하면 현재 높이, 발동 높이, 목표 및 실제 전진 거리와 전진 막힘 여부를 표시합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(ToolTip="플레이어 상태 표시 모드입니다. JumpAttack은 점프 공격 상태를, Targeting은 현재 및 마지막 락온·공격 보정 대상과 보정 방향을 표시합니다."))
 	ETerPlayerDebugMode DebugMode = ETerPlayerDebugMode::Simple;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(ClampMin="0.01", ClampMax="1.0"))
+	float SlowMotionTimeDilation = 0.1f;
 
 	/** Controls attack trace shapes and hit markers independently of the state text DebugMode. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Attack Trace")
@@ -95,6 +102,34 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	bool bSlowMotionEnabled = false;
+	void DrawTargetingDebug();
+
+	/** One capsule pose sampled while a montage plays; kept until the next montage starts. */
+	struct FCapsuleTrailSample
+	{
+		FVector Location = FVector::ZeroVector;
+		uint8 MovementMode = 0;
+		bool bRootMotion = false;
+		bool bAirborneStop = false;
+	};
+	void DrawCapsuleDebug();
+	TArray<FCapsuleTrailSample> CapsuleTrail;
+	TWeakObjectPtr<const UAnimMontage> CapsuleTrailMontage;
+	FString CapsuleTrailEvents;
+	TWeakObjectPtr<AActor> LastLockOnTarget;
+	FString LastLockOnTargetName;
+	FVector LastLockOnTargetLocation = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> LastAimAssistTarget;
+	FString LastAimAssistTargetName;
+	FVector LastAimAssistTargetLocation = FVector::ZeroVector;
+	FString LastAimAssistSelection;
+	FString LastAimAssistSearchResult;
+	int32 AimAssistAttackCount = 0;
+	FVector LastAimAssistOrigin = FVector::ZeroVector;
+	float LastAimAssistYaw = 0.0f;
+	float LastAimAssistSelectionTime = -1.0f;
+
 	/** Starts, updates or stops the always-on afterimage window from the current debug settings. */
 	void UpdateAfterimageDebug();
 	void StartRootMotionDebug();

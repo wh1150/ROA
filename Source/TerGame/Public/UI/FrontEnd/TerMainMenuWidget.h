@@ -283,6 +283,12 @@ protected:
 
 	// Controls. KeyBindingsList creates one entry (its Entry Widget Class) per mapping for the current input device.
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> MouseSensitivity;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerSettingsChoiceButton> LockOnMouseSwitchMode;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> LockOnMouseSwitchPrevious;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> LockOnMouseSwitchNext;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadSensitivity;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadDeadZone;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> VibrationEnabled;
@@ -362,6 +368,11 @@ private:
 	UTerGameUserSettings* GetSettings() const;
 	UEnhancedInputUserSettings* GetInputUserSettings() const;
 	void HandleChoiceChanged(UTerSettingsChoiceButton* Choice) { ApplyChanges(); }
+	void CycleLockOnMouseSwitchMode(int32 Step);
+	UFUNCTION()
+	void OnLockOnMouseSwitchPrevious();
+	UFUNCTION()
+	void OnLockOnMouseSwitchNext();
 	void HandlePopupOptionPicked(int32 Index) { CloseChoicePopup(Index); }
 	UFUNCTION() void OnLanguageTab() { SelectTab(TEXT("Language")); FocusItems(); }
 	UFUNCTION() void OnGameplayTab() { SelectTab(TEXT("Gameplay")); FocusItems(); }
@@ -438,6 +449,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|FrontEnd") void OpenSettings();
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") TSubclassOf<UTerSettingsWidget> SettingsWidgetClass;
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") TObjectPtr<UTerUserFacingExperienceDefinition> StartExperience;
+	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd")
+	TSubclassOf<UTerConfirmDialogWidget> ConfirmDialogClass;
 	/** UI-only test Experiences can start without travelling to another world. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") bool bStartInCurrentLevel = false;
 protected:
@@ -448,11 +461,20 @@ protected:
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UOverlay> Root;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> StartButton;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerMenuTabWidget> ContinueButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SettingsButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> ExitButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> MenuStatus;
 private:
 	UFUNCTION() void StartGame();
+	UFUNCTION()
+	void ContinueGame();
+	void HandleCatalogReady();
+	void RefreshMenuNavigation();
+	void ShowPendingLoadFailure();
+	bool bContinueAvailable = false;
+	bool bContinueTravelRequested = false;
 	UFUNCTION() void ExitGame();
 	UFUNCTION() void HandleSettingsClosed();
 	UPROPERTY(Transient) TObjectPtr<UTerSettingsWidget> SettingsPanel;

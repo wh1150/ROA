@@ -7,6 +7,7 @@
 #include "Types/SlateEnums.h"
 #include "TerKeyHintWidget.generated.h"
 
+class UBorder;
 class UImage;
 class UButton;
 class UCommonTextBlock;
@@ -157,6 +158,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
 	void SetClickTarget(UButton* Button);
 
+	UButton* GetKeyHintButton() const { return KeyHintButton.Get(); }
+
 	UPROPERTY(BlueprintAssignable, Category="Ter|KeyHint")
 	FTerKeyHintClicked OnClicked;
 
@@ -197,12 +200,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint")
 	TSubclassOf<UCommonTextStyle> LabelTextStyle;
 
+	// --- 위젯 외형 오버라이드 -----------------------------
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance", meta=(ToolTip="키보드와 패드의 기본 아이콘 대신 표시할 텍스처입니다. 비워 두면 기존 키 매핑을 사용합니다."))
+	TSoftObjectPtr<UTexture2D> KeyIconOverride;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance", meta=(ToolTip="키 아이콘에 지정한 색을 적용합니다. 기본값은 꺼짐입니다."))
+	bool bOverrideIconColor = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance", meta=(EditCondition="bOverrideIconColor", ToolTip="키 아이콘에 적용할 색과 투명도입니다. 기본 색은 흰색입니다."))
+	FLinearColor IconColorOverride = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance", meta=(ToolTip="배경 브러시에 지정한 색을 적용합니다. 기본값은 꺼짐입니다."))
+	bool bOverrideBackgroundColor = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance", meta=(EditCondition="bOverrideBackgroundColor", ToolTip="배경 브러시에 적용할 색과 투명도입니다. 기본 색은 흰색입니다."))
+	FLinearColor BackgroundColorOverride = FLinearColor::White;
+
 protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> KeyIcon;
+	// --- WBP_KeyHint에 배치된 배경 테두리를 연결한다.
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UBorder> Border_102;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyLabel;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> KeyHintButton;
@@ -214,6 +235,9 @@ private:
 	// --- KeyProgress가 없으면 위젯 트리에서 첫 진행 바를 찾는다.
 	UProgressBar* FindProgressBar();
 	void ApplyProgress();
+	void ApplyAppearance();
+	TOptional<FLinearColor> OriginalIconColor;
+	TOptional<FLinearColor> OriginalBackgroundColor;
 	UFUNCTION()
 	void HandleClicked();
 	EUINavigation ResolveClickDirection() const;

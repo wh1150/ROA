@@ -35,9 +35,10 @@ protected:
 	void OnEventActiveChanged(bool bActive, bool bImmediate);
 	virtual void OnEventActiveChanged_Implementation(bool bActive, bool bImmediate);
 
-private:
-	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
+	/** Restores the authored start state; overrides must preserve World and lifetime checks. */
+	virtual void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 
+private:
 	UPROPERTY(Transient)
 	bool bEventActive = true;
 

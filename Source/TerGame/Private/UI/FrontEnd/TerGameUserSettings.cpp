@@ -42,6 +42,7 @@ void UTerGameUserSettings::SetToDefaults()
 	CameraDefaultDistance = CameraCombatDistance = CameraZoomSpeed = 1.f;
 	MasterVolume = MusicVolume = EffectsVolume = DialogueVolume = 1.f;
 	MouseSensitivity = GamepadSensitivity = VibrationIntensity = 1.f;
+	LockOnMouseSwitchMode = ETerLockOnMouseSwitchMode::Wheel;
 	GamepadDeadZone = 0.15f;
 	bInvertLookX = bInvertLookY = false;
 	bVibrationEnabled = true;
@@ -120,6 +121,22 @@ void UTerGameUserSettings::SanitizeInputSettings()
 	GamepadSensitivity = ValidRange(GamepadSensitivity, 0.25f, 3.f, 1.f);
 	GamepadDeadZone = ValidRange(GamepadDeadZone, 0.f, 0.5f, 0.15f);
 	VibrationIntensity = ValidRange(VibrationIntensity, 0.f, 1.f, 1.f);
+	if (LockOnMouseSwitchMode != ETerLockOnMouseSwitchMode::MouseMove
+		&& LockOnMouseSwitchMode != ETerLockOnMouseSwitchMode::Wheel)
+	{
+		LockOnMouseSwitchMode = ETerLockOnMouseSwitchMode::Wheel;
+	}
+}
+
+ETerLockOnMouseSwitchMode UTerGameUserSettings::GetLockOnMouseSwitchMode() const
+{
+	return LockOnMouseSwitchMode;
+}
+
+void UTerGameUserSettings::SetLockOnMouseSwitchMode(ETerLockOnMouseSwitchMode NewMode)
+{
+	LockOnMouseSwitchMode = NewMode;
+	SanitizeInputSettings();
 }
 
 void UTerGameUserSettings::ApplyGraphicsMode(const ETerGraphicsMode Mode)

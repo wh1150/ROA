@@ -3,6 +3,7 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "CoreGlobals.h"
+#include "Curves/CurveFloat.h"
 #include "GameFramework/Pawn.h"
 #include "Skill/TerSkillComponent.h"
 #include "UI/Skill/TerSkillNodeWidget.h"
@@ -46,6 +47,25 @@ void UTerSkillTreeWidget::PlayNodeArrival(UTerSkillNodeWidget* Node, const ETerS
     }
 }
 
+float UTerSkillTreeWidget::EvaluateLearnLineFill(float Progress, bool bHoldPreview) const
+{
+    if (Progress <= 0.0f || Progress >= 1.0f)
+    {
+        return Progress;
+    }
+
+    if (const UCurveFloat* Curve = LearnLineFillCurve.Get())
+    {
+        const float Value = Curve->GetFloatValue(Progress);
+        if (FMath::IsFinite(Value))
+        {
+            return FMath::Clamp(Value, 0.0f, 1.0f);
+        }
+    }
+
+    return bHoldPreview ? Progress : FMath::InterpEaseOut(0.0f, 1.0f, Progress, LearnLineEaseExponent);
+}
+
 void UTerSkillTreeWidget::TickLineAnimations(float DeltaTime)
 {
     if (LineAnims.IsEmpty())
@@ -64,7 +84,7 @@ void UTerSkillTreeWidget::TickLineAnimations(float DeltaTime)
             const float Progress = Anim.Duration > 0.0f
                 ? FMath::Clamp((Anim.Elapsed - Anim.Delay) / Anim.Duration, 0.0f, 1.0f)
                 : (Anim.Elapsed >= Anim.Delay ? 1.0f : 0.0f);
-            const float Shown = FMath::InterpEaseOut(0.0f, 1.0f, Progress, LearnLineEaseExponent);
+            const float Shown = EvaluateLearnLineFill(Progress, false);
             if (Progress > 0.0f && Shown >= NodeAnimTriggerRatio)
             {
                 Anim.bNodeAnimPlayed = true;
@@ -119,8 +139,9 @@ void UTerSkillTreeWidget::SetLearnHoldProgress(UTerSkillNodeWidget* Node, float 
             }
         }
     }
-    const float Value = Entries.IsValidIndex(HoldPreviewIndex)
+    const float Linear = Entries.IsValidIndex(HoldPreviewIndex)
         && Entries[HoldPreviewIndex].State == ETerSkillNodeState::Available ? FMath::Clamp(Progress, 0.0f, 1.0f) : 0.0f;
+    const float Value = EvaluateLearnLineFill(Linear, true);
     if (HoldPreviewProgress != Value)
     {
         HoldPreviewProgress = Value;

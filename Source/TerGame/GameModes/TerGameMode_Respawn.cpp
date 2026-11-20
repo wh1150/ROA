@@ -27,6 +27,8 @@
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
+#include "World/Rest/TerRestCatalog.h"
+#include "World/Rest/TerRestCatalogSubsystem.h"
 #include "World/Streaming/TerWorldStreamingSubsystem.h"
 
 namespace TerGameMode_RespawnPrivate
@@ -34,7 +36,7 @@ namespace TerGameMode_RespawnPrivate
 	// Longer than WorldStreaming's own placement deadline (60s), so its error is reported first when it can be.
 	constexpr double PlacementWaitSeconds = 75.0;
 
-	// A second start-location lookup that lands farther than this from the prepared location is reported.
+	// Report an authored approach that is unusually far from the catalog location used to prepare space.
 	constexpr double PlacementDriftTolerance = 200.0;
 
 #if !UE_BUILD_SHIPPING
@@ -106,9 +108,26 @@ bool ATerGameMode::BeginPlayerTransition(ATerPlayerController* Controller, bool 
 	bTransitionWantsSeat = false;
 	bTransitionOwnsFade = false;
 	bTransitionFromLoad = bFromLoad;
+	bTransitionInitialPlacement = bInitialWorldPreparation && !bFromLoad;
+	bTransitionPreparesInitialWorld = bInitialWorldPreparation && !bInitialWorldPrepared;
+	if (bTransitionPreparesInitialWorld)
+	{
+		bInitialPlacementStarted = true;
+	}
+	PlacementRestId.Invalidate();
+	CatalogWaitDeadline = 0.0;
 	bTransitionLoadApplied = false;
 	bTransitionWorldRestoreFailed = false;
-	TransitionState = bFromLoad ? ETerPlayerTransitionState::Loading : ETerPlayerTransitionState::FadingOut;
+	ETerPlayerTransitionState InitialState = ETerPlayerTransitionState::FadingOut;
+	if (bTransitionInitialPlacement)
+	{
+		InitialState = ETerPlayerTransitionState::Preparing;
+	}
+	else if (bFromLoad)
+	{
+		InitialState = ETerPlayerTransitionState::Loading;
+	}
+	TransitionState = InitialState;
 	TransitionCoveredFrame = 0;
 	Controller->SetTransitionInputBlocked(true);
 	if (Serial != TransitionSerial || !IsValid(Controller) || !IsPlayerTransitionPending())
@@ -121,7 +140,7 @@ bool ATerGameMode::BeginPlayerTransition(ATerPlayerController* Controller, bool 
 	}
 	PlayerTransitionTicker = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &ThisClass::TickPlayerTransition));
-	SetPlayerTransitionState(bFromLoad ? ETerPlayerTransitionState::Loading : ETerPlayerTransitionState::FadingOut);
+	SetPlayerTransitionState(InitialState);
 	return IsPlayerTransitionPending() && TransitionController == Controller;
 }
 
@@ -192,38 +211,80 @@ void ATerGameMode::HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSav
 	}
 }
 
-bool ATerGameMode::ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform,
-                                              AActor*& OutRestPoint, FTerRestPlacement& OutRestPlacement)
+bool ATerGameMode::ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform, bool bUsePlayerStart)
 {
-	// Single policy extension point. Event/boss providers belong to the later event-system stage.
-	OutRestPoint = nullptr;
-	UTerWorldProgressSubsystem* Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
-	const FTerWorldProgressRestPoint LastRest = Progress ? Progress->GetLastRestPoint() : FTerWorldProgressRestPoint();
-	if (Progress && LastRest.Id.IsValid() && LastRest.MapPackage == Progress->GetCurrentMapPackage())
+	PlacementRestId.Invalidate();
+	if (!bUsePlayerStart)
 	{
-		AActor* RestPoint = Progress->FindProgressActor(LastRest.Id);
-		ATerCharacter* Character = Cast<ATerCharacter>(Controller->GetPawn());
-		UTerInteractionAction_Rest* Action = UTerInteractionAction_Rest::FindRestAction(Character, RestPoint, false);
-		if (IsValid(RestPoint) && RestPoint->HasActorBegunPlay() && IsValid(Action) && IsValid(Character)
-			&& Action->ResolvePlacement(Character, RestPoint, true, OutRestPlacement))
+		const UTerWorldProgressSubsystem* Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+		const FTerWorldProgressRestPoint LastRest = Progress ? Progress->GetLastRestPoint() : FTerWorldProgressRestPoint();
+		const UTerRestCatalogSubsystem* Catalog = GetGameInstance()->GetSubsystem<UTerRestCatalogSubsystem>();
+		const FTerRestCatalogEntry* Entry = Catalog ? Catalog->FindRest(LastRest.Id) : nullptr;
+		const FString CurrentMap = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+		const TCHAR* FallbackReason = nullptr;
+		if (!LastRest.Id.IsValid())
 		{
-			OutRestPoint = RestPoint;
-			// Spawn outside the furniture first; the covered rest session places the seated capsule.
-			OutTransform = OutRestPlacement.Approach;
+			FallbackReason = TEXT("no rest record");
+		}
+		else if (!Entry)
+		{
+			FallbackReason = TEXT("GUID absent from the rest catalog");
+		}
+		else if (Entry->bMissingFromSource)
+		{
+			FallbackReason = TEXT("catalog entry is marked missing from source");
+		}
+		else if (Entry->Map.ToSoftObjectPath().GetLongPackageName() != CurrentMap)
+		{
+			FallbackReason = TEXT("catalog entry belongs to another persistent map");
+		}
+		else
+		{
+			PlacementRestId = LastRest.Id;
+			OutTransform = FTransform(Entry->Location);
 			return true;
 		}
+		UE_LOG(LogTer, Warning,
+			TEXT("Player start: %s; rest '%s', current map '%s', catalog map '%s'. Using PlayerStart idle; stored rest record is unchanged."),
+			FallbackReason, *LastRest.Id.ToString(), *CurrentMap,
+			Entry ? *Entry->Map.ToSoftObjectPath().GetLongPackageName() : TEXT("<none>"));
 	}
-	UE_LOG(LogTer, Warning,
-	       TEXT(
-		       "Player start: last rest '%s' in map '%s' is unavailable in the current map; using PlayerStart idle. Stored rest record is unchanged."
-	       ),
-	       *LastRest.Id.ToString(), *LastRest.MapPackage);
 	if (AActor* Start = FindPlayerStart(Controller))
 	{
 		OutTransform = Start->GetActorTransform();
 		return true;
 	}
 	return false;
+}
+
+bool ATerGameMode::ResolveTransitionRestPlacement(FTransform& OutTransform, AActor*& OutRestPoint,
+	FTerRestPlacement& OutRestPlacement)
+{
+	OutTransform = PlacementTransform;
+	OutRestPoint = nullptr;
+	if (!PlacementRestId.IsValid())
+	{
+		return true;
+	}
+
+	const UTerWorldProgressSubsystem* Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+	AActor* RestPoint = Progress ? Progress->FindProgressActor(PlacementRestId) : nullptr;
+	const ATerPlayerController* Controller = TransitionController.Get();
+	ATerCharacter* Character = Controller ? Cast<ATerCharacter>(Controller->GetPawn()) : nullptr;
+	UTerInteractionAction_Rest* Action = UTerInteractionAction_Rest::FindRestAction(Character, RestPoint, false);
+	if (!IsValid(RestPoint) || !RestPoint->HasActorBegunPlay() || !IsValid(Action) || !IsValid(Character)
+		|| !Action->ResolvePlacement(Character, RestPoint, true, OutRestPlacement))
+	{
+		UE_LOG(LogTer, Warning,
+			TEXT("Player placement: rest '%s' could not resolve after Ready (actor=%s, begunPlay=%d, action=%s, character=%s). Retrying once at PlayerStart before moving; stored rest record is unchanged."),
+			*PlacementRestId.ToString(), *GetNameSafe(RestPoint),
+			IsValid(RestPoint) && RestPoint->HasActorBegunPlay(), *GetNameSafe(Action), *GetNameSafe(Character));
+		return false;
+	}
+
+	OutRestPoint = RestPoint;
+	OutTransform = OutRestPlacement.Approach;
+	return true;
 }
 
 void ATerGameMode::BeginTransitionWorldRestore()
@@ -290,41 +351,34 @@ void ATerGameMode::HandleTransitionWorldRestored(FGuid RestorationId, bool bSucc
 		return;
 	}
 
-	if (!bInitialWorldPreparation)
-	{
-		// Respawn and save load during gameplay: the destination may be streamed out (for example after an
-		// area transition). The transition ticker places the player once WorldStreaming reports it ready.
-		BeginTransitionPlacement();
-		return;
-	}
+	BeginTransitionPlacement();
+}
 
-	// Save restoration at map start belongs to the initial load, which prepares its own terrain.
-	if (!PrepareTransitionPlayer())
+void ATerGameMode::BeginTransitionPlacement(bool bUsePlayerStart)
+{
+	FString Reason;
+	FString Error;
+	if (!WaitForRestCatalog(Reason, Error))
 	{
-		if (Serial == TransitionSerial && IsPlayerTransitionPending())
+		if (!Error.IsEmpty())
 		{
+			if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+			{
+				Loading->SetLoadingFailure(Error);
+			}
 			FinishPlayerTransition(false);
 		}
 		return;
 	}
-	if (Serial == TransitionSerial && IsPlayerTransitionPending())
-	{
-		SetPlayerTransitionState(ETerPlayerTransitionState::WaitingForSeat);
-	}
-}
 
-void ATerGameMode::BeginTransitionPlacement()
-{
 	const uint32 Serial = TransitionSerial;
 	ATerPlayerController* Controller = TransitionController.Get();
 	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
 
 	FTransform Transform;
-	AActor* RestPoint = nullptr;
-	FTerRestPlacement RestPlacement;
 	const bool bResolved = IsValid(Controller)
 		&& Streaming
-		&& ResolvePlayerStartLocation(Controller, Transform, RestPoint, RestPlacement);
+		&& ResolvePlayerStartLocation(Controller, Transform, bUsePlayerStart || bTransitionInitialPlacement);
 	if (Serial != TransitionSerial || !IsPlayerTransitionPending())
 	{
 		return;
@@ -332,17 +386,23 @@ void ATerGameMode::BeginTransitionPlacement()
 
 	if (!bResolved)
 	{
+		if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+		{
+			Loading->SetLoadingFailure(TEXT("Could not resolve the covered player placement destination."));
+		}
 		FinishPlayerTransition(false);
 		return;
 	}
 
 	PlacementLocation = Transform.GetLocation();
+	PlacementTransform = Transform;
 	bPlacementAttempted = false;
+	bPlacementCommitRejected = false;
 	PlacementAttemptFrame = 0;
 	PlacementWaitDeadline = FPlatformTime::Seconds() + TerGameMode_RespawnPrivate::PlacementWaitSeconds;
 
-	FText Error;
-	PlacementRequestId = Streaming->BeginPlacement(this, Controller, PlacementLocation, Error);
+	FText PlacementError;
+	PlacementRequestId = Streaming->BeginPlacement(this, Controller, PlacementLocation, PlacementError);
 	if (PlacementRequestId.IsValid())
 	{
 		return;
@@ -350,7 +410,7 @@ void ATerGameMode::BeginTransitionPlacement()
 
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
 	{
-		Loading->SetLoadingFailure(Error.ToString());
+		Loading->SetLoadingFailure(PlacementError.ToString());
 	}
 	FinishPlayerTransition(false);
 }
@@ -371,7 +431,7 @@ bool ATerGameMode::TickTransitionPlacement()
 
 		// The camera follows the placed pawn on the next world tick. Volume evaluation goes back to the
 		// engine only after that, or it would evaluate at the old viewpoint.
-		if (bRequestEnded && GFrameCounter >= PlacementAttemptFrame + 2)
+		if ((bRequestEnded || bPlacementCommitRejected) && GFrameCounter >= PlacementAttemptFrame + 2)
 		{
 			if (Status == ETerWorldStreamingStatus::Failed)
 			{
@@ -412,13 +472,32 @@ bool ATerGameMode::TickTransitionPlacement()
 		return false;
 	}
 
+	const uint32 Serial = TransitionSerial;
+	FTransform Transform;
+	AActor* RestPoint = nullptr;
+	FTerRestPlacement RestPlacement;
+	const bool bResolved = ResolveTransitionRestPlacement(Transform, RestPoint, RestPlacement);
+	if (Serial != TransitionSerial || !IsPlayerTransitionPending())
+	{
+		return false;
+	}
+	if (!bResolved)
+	{
+		// No pawn has moved. Clearing the rest destination makes this a single PlayerStart retry.
+		EndTransitionPlacement();
+		if (Serial == TransitionSerial && IsPlayerTransitionPending())
+		{
+			BeginTransitionPlacement(true);
+		}
+		return Serial == TransitionSerial && IsPlayerTransitionPending();
+	}
+
 	// From here on the departure space is never restored: the pawn may already stand at the destination
 	// even if the rest of the preparation fails.
 	bPlacementAttempted = true;
 	PlacementAttemptFrame = GFrameCounter;
 
-	const uint32 Serial = TransitionSerial;
-	if (!PrepareTransitionPlayer())
+	if (!PrepareTransitionPlayer(Transform, RestPoint, RestPlacement))
 	{
 		if (Serial == TransitionSerial && IsPlayerTransitionPending())
 		{
@@ -432,7 +511,9 @@ bool ATerGameMode::TickTransitionPlacement()
 		return false;
 	}
 
-	if (!Streaming->CommitPlacement(this, PlacementRequestId))
+	bPlacementCommitRejected = !Streaming->CommitPlacement(this, PlacementRequestId);
+	PlacementAttemptFrame = GFrameCounter;
+	if (bPlacementCommitRejected)
 	{
 		UE_LOG(LogTer, Warning,
 			TEXT("Player placement: commit was refused. The previous space stays loaded until the engine releases it."));
@@ -453,6 +534,7 @@ void ATerGameMode::EndTransitionPlacement()
 	const bool bPlayerPlaced = bPlacementAttempted;
 	PlacementRequestId.Invalidate();
 	bPlacementAttempted = false;
+	bPlacementCommitRejected = false;
 	PlacementAttemptFrame = 0;
 
 	UTerWorldStreamingSubsystem* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr;
@@ -462,7 +544,7 @@ void ATerGameMode::EndTransitionPlacement()
 	}
 }
 
-bool ATerGameMode::PrepareTransitionPlayer()
+bool ATerGameMode::PrepareTransitionPlayer(FTransform Transform, AActor* RestPoint, const FTerRestPlacement& RestPlacement)
 {
 	const uint32 Serial = TransitionSerial;
 	ATerPlayerController* Controller = TransitionController.Get();
@@ -475,22 +557,10 @@ bool ATerGameMode::PrepareTransitionPlayer()
 	{
 		return false;
 	}
-	FTransform Transform;
-	AActor* RestPoint = nullptr;
-	FTerRestPlacement RestPlacement;
-	if (!ResolvePlayerStartLocation(Controller, Transform, RestPoint, RestPlacement))
-	{
-		return false;
-	}
-	if (Serial != TransitionSerial || !IsValid(Controller))
-	{
-		return false;
-	}
-
 	const double PlacementDrift = FVector::Dist(Transform.GetLocation(), PlacementLocation);
 	if (bPlacementAttempted && PlacementDrift > TerGameMode_RespawnPrivate::PlacementDriftTolerance)
 	{
-		// The space was prepared around the first lookup. The placement check below still guards the result.
+		// Space was prepared around the catalog actor location; placement still validates the actual approach/seat.
 		UE_LOG(LogTer, Warning,
 			TEXT("Player placement: start location moved %.0f cm from the prepared location %s to %s."),
 			PlacementDrift, *PlacementLocation.ToString(), *Transform.GetLocation().ToString());
@@ -504,7 +574,7 @@ bool ATerGameMode::PrepareTransitionPlayer()
 		return false;
 	}
 	const UTerPlayerAbilitySystemComponent* OldASC = Controller->GetTerAbilitySystemComponent();
-	const bool bReplacePawn = !bTransitionFromLoad || !Controller->GetPawn()
+	const bool bReplacePawn = (!bTransitionFromLoad && !bTransitionInitialPlacement) || !Controller->GetPawn()
 		|| (OldASC && OldASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead));
 	if (bReplacePawn)
 	{
@@ -545,24 +615,28 @@ bool ATerGameMode::PrepareTransitionPlayer()
 		return false;
 	}
 	FString PlacementError;
-	if (RestPoint)
+	if (!RestPoint)
 	{
-		// Keep a newly spawned pawn's collision-adjusted position until the rest session owns furniture ignores.
-		// A living loaded pawn likewise stays at its current position until the covered seated restore.
-		Transform = Character->GetActorTransform();
+		if (!ValidateLoadingPlacement(Character, Transform, PlacementError))
+		{
+			if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+			{
+				Loading->SetLoadingFailure(PlacementError);
+			}
+			return false;
+		}
+		Character->SetActorTransform(Transform, false, nullptr, ETeleportType::TeleportPhysics);
 	}
-	if (!ValidateLoadingPlacement(Character, Transform, PlacementError))
-	{
-		if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->SetLoadingFailure(PlacementError);
-		return false;
-	}
-	Character->SetActorTransform(Transform, false, nullptr, ETeleportType::TeleportPhysics);
 	if (Serial != TransitionSerial || !IsValid(Character) || !IsValid(Controller))
 	{
 		return false;
 	}
 	Controller->SetControlRotation(Transform.Rotator());
 	Character->GetCharacterMovement()->SetDefaultMovementMode();
+	if (bInitialWorldPreparation && !RestPoint)
+	{
+		HoldStartupPlayer(Character);
+	}
 	if (Serial != TransitionSerial || !IsValid(Character) || !IsValid(Controller))
 	{
 		return false;
@@ -592,9 +666,23 @@ bool ATerGameMode::PrepareTransitionPlayer()
 	if (RestPoint)
 	{
 		UTerInteractionAction_Rest* Action = UTerInteractionAction_Rest::FindRestAction(Character, RestPoint);
-		return Action && UTerGameplayAbility_Rest::Start(Character, RestPoint, Action,
+		const bool bSeated = Action && UTerGameplayAbility_Rest::Start(Character, RestPoint, Action,
 			ETerRestStartMode::SeatedPresentationHeld, &RestPlacement)
 			&& UTerGameplayAbility_Rest::IsSeatedReady(Character);
+		if (!bSeated || Serial != TransitionSerial || !IsValid(Character) || !IsPlayerTransitionPending())
+		{
+			return false;
+		}
+		// The rest session owns furniture collision ignores and has validated approach/seat before moving.
+		// The old PlayerStart or departure cell need not be resident during an initial WP load.
+		if (!ValidateLoadingPlacement(Character, Character->GetActorTransform(), PlacementError))
+		{
+			if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+			{
+				Loading->SetLoadingFailure(PlacementError);
+			}
+			return false;
+		}
 	}
 	return true;
 }
@@ -612,6 +700,13 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		|| GetWorld()->bIsTearingDown || Controller->GetWorld() != GetWorld()
 		|| (TransitionPawn.IsValid() && Controller->GetPawn() != TransitionPawn.Get()))
 	{
+		if (bTransitionPreparesInitialWorld && bInitialWorldPrepared)
+		{
+			if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+			{
+				Loading->SetLoadingFailure(TEXT("Initial player transition lost its world, controller, or expected pawn after world preparation."));
+			}
+		}
 		FinishPlayerTransition(false);
 		return false;
 	}
@@ -632,6 +727,11 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 	if (PlacementRequestId.IsValid() && !TickTransitionPlacement())
 	{
 		return false;
+	}
+	if (TransitionState == ETerPlayerTransitionState::Preparing && !PlacementRequestId.IsValid())
+	{
+		BeginTransitionPlacement();
+		return Serial == TransitionSerial && IsPlayerTransitionPending();
 	}
 
 	if (TransitionState == ETerPlayerTransitionState::Loading)
@@ -704,7 +804,7 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 			Save->CompleteRuntimeLoadPresentation(this, true);
 			SetPlayerTransitionState(ETerPlayerTransitionState::WaitingForLoadingScreen);
 		}
-		else
+		else if (!bTransitionInitialPlacement)
 		{
 			if (!LoadedExperience || !LoadedExperience->bSupportsSaveRuntime)
 			{
@@ -716,6 +816,10 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 			}
 			SetPlayerTransitionState(ETerPlayerTransitionState::WaitingForLoadingScreen);
 		}
+		else
+		{
+			SetPlayerTransitionState(ETerPlayerTransitionState::WaitingForLoadingScreen);
+		}
 		return true;
 	}
 	if (TransitionState == ETerPlayerTransitionState::WaitingForLoadingScreen)
@@ -723,14 +827,27 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		if (bTransitionWantsSeat && !
 			UTerGameplayAbility_Rest::IsSeatedReady(Cast<ATerCharacter>(Controller->GetPawn())))
 		{
+			if (bTransitionPreparesInitialWorld && bInitialWorldPrepared)
+			{
+				if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+				{
+					Loading->SetLoadingFailure(TEXT("Initial player transition lost its seated rest session after world preparation."));
+				}
+			}
 			FinishPlayerTransition(false);
 			return false;
 		}
 		const ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
 		const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
-		if ((Save && Save->IsRuntimeLoadPending()) || (Loading && Loading->GetLoadingScreenDisplayStatus()))
+		if (PlacementRequestId.IsValid() || (Save && Save->IsRuntimeLoadPending())
+			|| (Loading && Loading->GetLoadingScreenDisplayStatus()))
 		{
 			return true;
+		}
+		if (bTransitionInitialPlacement)
+		{
+			FinishPlayerTransition(true);
+			return false;
 		}
 		Controller->PrepareForPlayerTransition();
 		if (Serial != TransitionSerial || !IsValid(Controller))
@@ -792,8 +909,16 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 	{
 		bSuccess = UTerGameplayAbility_Rest::EnableExitInput(Character);
 	}
+	if (bTransitionPreparesInitialWorld)
+	{
+		bInitialPlacementSucceeded = bSuccess;
+	}
 	if (!bSuccess)
 	{
+		if (bInitialWorldPreparation || bTransitionPreparesInitialWorld)
+		{
+			bSaveRuntimeFailureLatched = true;
+		}
 		UE_LOG(LogTer, Warning,
 		       TEXT(
 			       "Player transition cancelled/failed. Pending enemies resume only with a living avatar and valid world/controller."
@@ -877,6 +1002,7 @@ void ATerGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		                                  : nullptr)
 	{
 		Save->OnRuntimeLoadStarted.Remove(LoadStartedHandle);
+		Save->OnPendingLoadFailed.RemoveDynamic(this, &ThisClass::HandlePendingLoadFailed);
 		Save->OnSaveSectionsApplied.Remove(SectionsAppliedHandle);
 		if (Save->CanStartRuntimeLoad.IsBoundToObject(this))
 		{
