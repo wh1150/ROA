@@ -75,6 +75,7 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_CharacterModule_Torso);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_CharacterModule_Arm);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_CharacterModule_Leg);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Frame);
 
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Katana_Attack1);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Katana_Attack2);

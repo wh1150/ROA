@@ -127,9 +127,9 @@ void UTerItemEntryViewModel::RefreshPresentation(ATerPlayerState* PlayerState, c
     TArray<FText> Lines;
     for (const FTerItemInfoRow& Row : InfoRows)
     {
-        Lines.Add(!Row.bUseDescription
-            ? FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Row.Label, Row.Value)
-            : Row.Description);
+        // a text-only row (empty Value, e.g. an equipment passive's sentence) is its label alone, no dangling ": "
+        Lines.Add(Row.bUseDescription ? Row.Description : Row.Value.IsEmpty() ? Row.Label
+            : FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Row.Label, Row.Value));
     }
     const FText NewInfoText = FText::Join(FText::FromString(TEXT("\n")), Lines);
     if (!InfoText.EqualTo(NewInfoText))
