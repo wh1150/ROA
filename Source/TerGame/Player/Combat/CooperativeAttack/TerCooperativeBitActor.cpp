@@ -2,6 +2,9 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/HitResult.h"
+#include "Math/RotationMatrix.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
@@ -55,6 +58,8 @@ ATerCooperativeBitActor::ATerCooperativeBitActor()
 	Trail->SetAutoActivate(false);
 	AttackHitVFX = CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("AttackHitVFX"));
 	SetActorEnableCollision(false);
+	SurfaceImpactObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
+	SurfaceImpactObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldDynamic));
 }
 
 void ATerCooperativeBitActor::BeginPlay()
@@ -73,6 +78,10 @@ void ATerCooperativeBitActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ATerCooperativeBitActor::InitializeBit(int32 InBitIndex)
 {
 	BitIndex = InBitIndex;
+	if (BitMeshes.IsValidIndex(BitIndex) && BitMeshes[BitIndex])
+	{
+		Mesh->SetStaticMesh(BitMeshes[BitIndex]);
+	}
 	OnBitInitialized(BitIndex);
 	const int32 BladeSlot = Mesh->GetMaterialIndex(TEXT("Blade_B"));
 	if (BladeSlot != INDEX_NONE)
@@ -193,11 +202,7 @@ void ATerCooperativeBitActor::AddTrailSample(const FTransform& BitTransform, con
 	{
 		return;
 	}
-	FTransform MeshRelative = Mesh->GetRelativeTransform();
-	MeshRelative.SetScale3D(BaseMeshScale * BitTransform.GetScale3D());
-	FTransform Placement = BitTransform;
-	Placement.SetScale3D(FVector::OneVector);
-	const FTransform MeshWorld = MeshRelative * Placement;
+	const FTransform MeshWorld = GetMeshWorldTransform(BitTransform);
 	const FVector Base = MeshWorld.TransformPosition(Mesh->GetSocketTransform(TerCooperativeBitTrail::BaseSocket, RTS_Component).GetLocation());
 	const FVector Tip = MeshWorld.TransformPosition(Mesh->GetSocketTransform(TerCooperativeBitTrail::TipSocket, RTS_Component).GetLocation());
 	if (bHasTrailSample && Base.Equals(LastTrailBase, 0.1f) && Tip.Equals(LastTrailTip, 0.1f))
@@ -238,4 +243,35 @@ void ATerCooperativeBitActor::SampleDisplayedTrail()
 	Transform.SetScale3D(CurrentBitScale);
 	AddTrailSample(Transform, 0.0f);
 	FlushTrailSamples();
+}
+
+FTransform ATerCooperativeBitActor::GetMeshWorldTransform(const FTransform& BitTransform) const
+{
+	FTransform MeshRelative = Mesh->GetRelativeTransform();
+	MeshRelative.SetScale3D(BaseMeshScale * BitTransform.GetScale3D());
+	FTransform Placement = BitTransform;
+	Placement.SetScale3D(FVector::OneVector);
+	return MeshRelative * Placement;
+}
+
+bool ATerCooperativeBitActor::CanCheckSurfaceImpact() const
+{
+	return SurfaceImpactVFX.System && !SurfaceImpactObjectTypes.IsEmpty() &&
+		Mesh->DoesSocketExist(TerCooperativeBitTrail::TipSocket);
+}
+
+FVector ATerCooperativeBitActor::GetBladeTipPosition(const FTransform& BitTransform) const
+{
+	return GetMeshWorldTransform(BitTransform).TransformPosition(
+		Mesh->GetSocketTransform(TerCooperativeBitTrail::TipSocket, RTS_Component).GetLocation());
+}
+
+void ATerCooperativeBitActor::PlaySurfaceImpact(const FHitResult& Hit)
+{
+	AActor* Player = GetOwner() ? GetOwner()->GetOwner() : nullptr;
+	if (Player)
+	{
+		const FTransform Impact(FRotationMatrix::MakeFromZ(Hit.ImpactNormal).ToQuat(), Hit.ImpactPoint);
+		UTerHitVFXComponent::PlayEffect(SurfaceImpactVFX, Player, Hit, Impact);
+	}
 }

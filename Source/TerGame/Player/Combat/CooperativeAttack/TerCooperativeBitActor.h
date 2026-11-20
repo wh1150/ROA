@@ -1,14 +1,17 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "Engine/EngineTypes.h"
 #include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerCooperativeBitActor.generated.h"
 
 class UNiagaraComponent;
 class UMaterialInstanceDynamic;
 class USceneComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 class UTerHitVFXComponent;
+struct FHitResult;
 
 /**
  * One visible cooperative attack bit. The cooperative attack actor moves it every frame and tells it when to show
@@ -31,9 +34,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Hit VFX")
 	FTerHitVFXRequest HitVFX;
 
+	/** 바닥·벽 접촉 효과입니다. 로컬 +Z를 표면 법선에 맞춥니다. 비우면 지형 충돌 검사를 하지 않습니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Surface Impact")
+	FTerHitVFXSettings SurfaceImpactVFX;
+
+	/** 지형 타격 효과를 검사할 오브젝트 유형입니다. 비우면 검사하지 않습니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Surface Impact")
+	TArray<TEnumAsByte<EObjectTypeQuery>> SurfaceImpactObjectTypes;
+
 	/** Weapon Default 모드에서 사용할 비트의 기본 Attack VFX Profile입니다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Hit VFX")
 	TObjectPtr<UTerHitVFXComponent> AttackHitVFX;
+
+	/** 비트별 메시입니다. 0 = a, 1 = b, 2 = c. 비어 있거나 항목이 없으면 Mesh 컴포넌트에 지정한 메시를 그대로 씁니다. OnBitInitialized보다 먼저 적용합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Bit")
+	TArray<TObjectPtr<UStaticMesh>> BitMeshes;
 
 	/** Called once right after spawn. 0 = bit_a, 1 = bit_b, 2 = bit_c. */
 	void InitializeBit(int32 InBitIndex);
@@ -53,6 +68,9 @@ public:
 	void AddTrailSample(const FTransform& BitTransform, float Age);
 	void FlushTrailSamples(bool bClear = false);
 	void SampleDisplayedTrail();
+	bool CanCheckSurfaceImpact() const;
+	FVector GetBladeTipPosition(const FTransform& BitTransform) const;
+	void PlaySurfaceImpact(const FHitResult& Hit);
 
 	UFUNCTION(BlueprintPure, Category="Cooperative Attack|Bit")
 	int32 GetBitIndex() const { return BitIndex; }
@@ -113,4 +131,5 @@ private:
 	TObjectPtr<UNiagaraComponent> ActiveTrail;
 
 	void ReleaseActiveTrail();
+	FTransform GetMeshWorldTransform(const FTransform& BitTransform) const;
 };

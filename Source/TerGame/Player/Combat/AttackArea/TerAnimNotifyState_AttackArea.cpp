@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Combat/Data/TerAttackDataVersion.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Serialization/Archive.h"
 #include "TerAttackAreaComponent.h"
 #include "UObject/PropertyPortFlags.h"
@@ -84,6 +85,10 @@ void UTerAnimNotifyState_AttackArea::NotifyBegin(USkeletalMeshComponent* MeshCom
 #endif
 	if (Component)
 	{
+		if (UTerCharacterMovementComponent* Movement = Owner->FindComponentByClass<UTerCharacterMovementComponent>())
+		{
+			Movement->EndAttackAimAssist();
+		}
 		const FCollisionShape CollisionShape = AreaShape.Shape == ETerAttackAreaShape::Box
 			? FCollisionShape::MakeBox(AreaShape.BoxSize * 0.5) : FCollisionShape::MakeSphere(AreaShape.Radius);
 		FTerAttackAreaRequest Request;
