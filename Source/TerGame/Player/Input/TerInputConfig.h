@@ -52,4 +52,21 @@ public:
 	/** Actions the PlayerController binds by tag: native handlers or look values for the pawn's lock-on component. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Input", meta=(TitleProperty="InputTag"))
 	TArray<FTerInputAction> NativeInputActions;
+
+	/**
+	 * Menu input (pause, inventory, skill, options) is read from these contexts by key lookup (TerUIInput).
+	 * They are never added to the player's mapping stack, so menu keys such as WASD do not collide with gameplay actions.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Input|UI")
+	TArray<TObjectPtr<const UInputMappingContext>> UIMappings;
+
+	/** Menu actions looked up by tag. Their keys come from UIMappings, with the player's remaps applied. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Input|UI", meta=(TitleProperty="InputTag"))
+	TArray<FTerInputAction> UIInputActions;
+
+	const UInputAction* FindUIInputAction(const FGameplayTag& InputTag) const
+	{
+		const FTerInputAction* Found = UIInputActions.FindByPredicate([&InputTag](const FTerInputAction& Action) { return Action.InputTag == InputTag; });
+		return Found ? Found->InputAction.Get() : nullptr;
+	}
 };

@@ -3,36 +3,32 @@
 #include "UI/FrontEnd/TerGameUserSettings.h"
 #include "UI/FrontEnd/TerConfirmDialogWidget.h"
 #include "UI/FrontEnd/TerControllerDiagramWidget.h"
-#include "UI/Style/TerUIPalette.h"
 #include "UI/Style/TerUIPanelFrame.h"
 #include "UI/Style/TerUISkinWidget.h"
 #include "UI/Style/TerUIStyleSettings.h"
+#include "UI/Style/TerUIPalette.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerMenuTabWidget.h"
+#include "UI/FrontEnd/TerSettingsKeyBindingRow.h"
 #include "UI/FrontEnd/TerStepSlider.h"
 #include "CommonInputSubsystem.h"
-#include "Components/Border.h"
 #include "Components/Button.h"
-#include "Components/ButtonSlot.h"
 #include "Components/CheckBox.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
-#include "Components/Image.h"
 #include "Components/NamedSlot.h"
 #include "Components/Overlay.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
+#include "Components/DynamicEntryBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/AssetManager.h"
-#include "Engine/Engine.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
-#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputAction.h"
@@ -46,7 +42,6 @@
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
 #include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetInternationalizationLibrary.h"
 #include "NKMLocalizationSettings.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -59,6 +54,12 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
+#include "World/Rest/TerRestCatalogSubsystem.h"
+#include "World/Rest/TerRestCatalog.h"
+#include "Save/TerSaveGameSubsystem.h"
+
+#include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerTags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerMainMenuWidget)
 
@@ -78,10 +79,7 @@ UTerSettingsKeyBindButton::UTerSettingsKeyBindButton(const FObjectInitializer& O
 
 void UTerSettingsKeyBindButton::HandleClicked()
 {
-	if (!bLocked)
-	{
-		OnRebindRequested.Broadcast(this);
-	}
+	OnRebindRequested.Broadcast(this);
 }
 
 UTerSettingsChoiceButton::UTerSettingsChoiceButton(const FObjectInitializer& ObjectInitializer)
@@ -168,8 +166,6 @@ namespace
 {
 	FString ResolutionLabel(FIntPoint Point) { return FString::Printf(TEXT("%d x %d"), Point.X, Point.Y); }
 
-	bool IsBackKey(const FKey& Key) { return Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right; }
-
 	/**
 	 * True when neither the widget nor any parent is collapsed or hidden. Rows sit in the named slot of a row skin, so
 	 * the walk continues from a skin's root to the skin itself and on into the outer tree (e.g. the collapsed
@@ -193,6 +189,24 @@ namespace
 	}
 
 
+	// --- 위젯 트리를 패널 슬롯 순서대로 순회해 탐색 순서를 구한다.
+	void CollectLayoutOrder(const UWidget* Widget, TMap<const UWidget*, int32>& Order)
+	{
+		if (!Widget || Order.Contains(Widget)) { return; }
+		Order.Add(Widget, Order.Num());
+		if (const UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+		{
+			for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index)
+			{
+				CollectLayoutOrder(Panel->GetChildAt(Index), Order);
+			}
+		}
+		else if (const UUserWidget* UserWidget = Cast<UUserWidget>(Widget))
+		{
+			CollectLayoutOrder(UserWidget->GetRootWidget(), Order);
+		}
+	}
+
 	/** Forwards key presses to the settings panel while it waits for a new binding. */
 	class FTerRebindCaptureProcessor : public IInputProcessor
 	{
@@ -212,7 +226,7 @@ namespace
 		if (Tab == TEXT("Camera")) { return LOCTEXT("CameraCategoryDesc", "카메라 회전 방향, 회전 속도와 거리를 설정합니다."); }
 		if (Tab == TEXT("Screen")) { return LOCTEXT("ScreenCategoryDesc", "밝기, 해상도, 화면 모드와 그래픽 품질을 설정합니다."); }
 		if (Tab == TEXT("Audio")) { return LOCTEXT("AudioCategoryDesc", "음량과 사운드 출력 장치를 설정합니다."); }
-		if (Tab == TEXT("Controls")) { return LOCTEXT("ControlsCategoryDesc", "감도, 진동과 키 설정을 변경합니다. 게임패드를 사용하면 컨트롤러 그림에서 버튼을 바로 바꿀 수 있습니다."); }
+		if (Tab == TEXT("Controls")) { return LOCTEXT("ControlsCategoryDesc", "감도, 진동과 키 설정을 변경합니다. 키 목록은 현재 사용 중인 입력 장치(키보드·마우스 또는 게임패드)의 키를 보여 줍니다."); }
 		return LOCTEXT("EmptyCategoryDesc", "아직 설정 항목이 없습니다.");
 	}
 
@@ -239,6 +253,7 @@ namespace
 			{TEXT("DialogueVolume"), LOCTEXT("DialogueVolumeDesc", "대사 음량을 조절합니다.")},
 			{TEXT("AudioOutput"), LOCTEXT("AudioOutputDesc", "소리를 출력할 장치를 선택합니다. 시스템 기본값은 운영체제 설정을 따릅니다.")},
 			{TEXT("MouseSensitivity"), LOCTEXT("MouseSensitivityDesc", "마우스로 카메라를 돌릴 때의 감도를 조절합니다.")},
+			{TEXT("LockOnMouseSwitchMode"), LOCTEXT("LockOnMouseSwitchModeDesc", "락온 대상을 마우스 이동 또는 휠로 전환합니다. 마우스 휠 모드에서는 락온 중 휠 업이 이전 대상, 휠 다운이 다음 대상을 선택합니다.")},
 			{TEXT("GamepadSensitivity"), LOCTEXT("GamepadSensitivityDesc", "게임패드 스틱으로 카메라를 돌릴 때의 감도를 조절합니다.")},
 			{TEXT("GamepadDeadZone"), LOCTEXT("GamepadDeadZoneDesc", "스틱 입력을 무시하는 중앙 범위입니다. 손을 떼도 캐릭터나 카메라가 움직이면 값을 높이세요.")},
 			{TEXT("VibrationEnabled"), LOCTEXT("VibrationEnabledDesc", "게임패드 진동을 켜거나 끕니다.")},
@@ -249,7 +264,27 @@ namespace
 }
 
 UTerSettingsWidget::UTerSettingsWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
-{ InputConfig = ETerUIWidgetInputMode::Menu; SetIsFocusable(true); }
+{
+	InputConfig = ETerUIWidgetInputMode::Menu; SetIsFocusable(true);
+	// --- 인벤토리 모듈 전환은 메뉴 전용 고정 입력이다. 키 목록과 중복 검사에서 제외한다.
+	HiddenKeyMappings = {TEXT("InventoryPreviousModule"), TEXT("InventoryNextModule")};
+}
+
+namespace TerKeyBindingRules
+{
+	// --- 미할당(현재 키 없음)도 기본 키의 장치로 분류해 같은 칸에 남긴다.
+	bool BelongsToDevice(const FPlayerKeyMapping& Mapping, const bool bGamepad)
+	{
+		const FKey Key = Mapping.GetCurrentKey().IsValid() ? Mapping.GetCurrentKey() : Mapping.GetDefaultKey();
+		return Key.IsValid() && Key.IsGamepadKey() == bGamepad;
+	}
+
+	// --- 현재 키와 기본 키가 모두 없는 슬롯은 비어 있으므로 다음 할당에 재사용한다.
+	bool IsEmptySlot(const FPlayerKeyMapping& Mapping)
+	{
+		return !Mapping.GetCurrentKey().IsValid() && !Mapping.GetDefaultKey().IsValid();
+	}
+}
 
 const TArray<FName>& UTerSettingsWidget::GetTabNames()
 {
@@ -270,7 +305,15 @@ TArray<UTerStepSlider*> UTerSettingsWidget::GetSliders() const
 
 TArray<UTerSettingsChoiceButton*> UTerSettingsWidget::GetChoices() const
 {
-	return {Language, GraphicsMode, WindowMode, Resolution, Monitor, AudioOutput};
+	TArray<UTerSettingsChoiceButton*> Choices
+	{
+		Language, GraphicsMode, WindowMode, Resolution, Monitor, AudioOutput
+	};
+	if (LockOnMouseSwitchMode)
+	{
+		Choices.Add(LockOnMouseSwitchMode);
+	}
+	return Choices;
 }
 
 bool UTerSettingsWidget::IsChoicePopupOpen() const
@@ -336,9 +379,9 @@ FReply UTerSettingsOptionRow::NativeOnPreviewMouseButtonDown(const FGeometry& Ge
 FReply UTerSettingsOptionRow::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	const bool bConfirm = Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom;
-	const bool bAdjustSlider = Cast<UTerStepSlider>(Control) &&
-		(Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right);
+	const bool bConfirm = TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Confirm, Key);
+	const EUINavigation Direction = TerUIInput::GetDirection(*this, Key);
+	const bool bAdjustSlider = Cast<UTerStepSlider>(Control) && (Direction == EUINavigation::Left || Direction == EUINavigation::Right);
 	if ((bConfirm || bAdjustSlider) && Control && Control->GetIsEnabled())
 	{
 		ActivateAppearance();
@@ -411,6 +454,20 @@ bool UTerSettingsWidget::BindOptionWidgets()
 	Bind(DialogueVolume, GET_MEMBER_NAME_CHECKED(ThisClass, DialogueVolume));
 	Bind(AudioOutput, GET_MEMBER_NAME_CHECKED(ThisClass, AudioOutput));
 	Bind(MouseSensitivity, GET_MEMBER_NAME_CHECKED(ThisClass, MouseSensitivity));
+	Bind(LockOnMouseSwitchMode, GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchMode));
+	Bind(LockOnMouseSwitchPrevious, GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchPrevious));
+	Bind(LockOnMouseSwitchNext, GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchNext));
+	if (const UTerSettingsOptionRow* Row = FindOptionRow(LockOnMouseSwitchMode))
+	{
+		if (!LockOnMouseSwitchPrevious)
+		{
+			LockOnMouseSwitchPrevious = Cast<UButton>(Row->GetWidgetFromName(GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchPrevious)));
+		}
+		if (!LockOnMouseSwitchNext)
+		{
+			LockOnMouseSwitchNext = Cast<UButton>(Row->GetWidgetFromName(GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchNext)));
+		}
+	}
 	Bind(GamepadSensitivity, GET_MEMBER_NAME_CHECKED(ThisClass, GamepadSensitivity));
 	Bind(GamepadDeadZone, GET_MEMBER_NAME_CHECKED(ThisClass, GamepadDeadZone));
 	Bind(VibrationEnabled, GET_MEMBER_NAME_CHECKED(ThisClass, VibrationEnabled));
@@ -499,8 +556,24 @@ void UTerSettingsWidget::NativeConstruct()
 	for (UTerSettingsChoiceButton* Choice : GetChoices())
 	{
 		Choice->OnSelectionChanged.RemoveAll(this); Choice->OnSelectionChanged.AddUObject(this, &ThisClass::HandleChoiceChanged);
-		Choice->OnPopupRequested.RemoveAll(this); Choice->OnPopupRequested.AddUObject(this, &ThisClass::OpenChoicePopup);
+		Choice->OnPopupRequested.RemoveAll(this);
+		if (Choice != LockOnMouseSwitchMode)
+		{
+			Choice->OnPopupRequested.AddUObject(this, &ThisClass::OpenChoicePopup);
+		}
 		// --- 콤보 박스 외형은 WBP_OptionsChoiceRow의 버튼 스타일을 그대로 쓴다.
+	}
+	if (LockOnMouseSwitchPrevious)
+	{
+		LockOnMouseSwitchPrevious->OnClicked.AddUniqueDynamic(this, &ThisClass::OnLockOnMouseSwitchPrevious);
+	}
+	if (LockOnMouseSwitchNext)
+	{
+		LockOnMouseSwitchNext->OnClicked.AddUniqueDynamic(this, &ThisClass::OnLockOnMouseSwitchNext);
+	}
+	if (LockOnMouseSwitchMode)
+	{
+		LockOnMouseSwitchMode->OnClicked.AddUniqueDynamic(this, &ThisClass::OnLockOnMouseSwitchNext);
 	}
 	for (auto* Toggle : {VSync.Get(), InvertLookX.Get(), InvertLookY.Get(), VibrationEnabled.Get()})
 	{
@@ -514,8 +587,6 @@ void UTerSettingsWidget::NativeConstruct()
 	Brightness->OnValueChanged.AddUniqueDynamic(this, &ThisClass::OnBrightnessValue);
 	Brightness->OnInteractionChanged.RemoveAll(this);
 	Brightness->OnInteractionChanged.AddUObject(this, &ThisClass::HandleSliderInteraction);
-	ControllerDiagram->OnBindingSelected.RemoveAll(this); ControllerDiagram->OnBindingSelected.AddUObject(this, &ThisClass::HandleDiagramSelected);
-	ControllerDiagram->OnBindingActivated.RemoveAll(this); ControllerDiagram->OnBindingActivated.AddUObject(this, &ThisClass::HandleDiagramActivated);
 	ResetAllHint->SetHint(ETerUIKeyHint::ResetAll); ResetAllHint->SetLabel(LOCTEXT("ResetAllHint", "전체 초기화"));
 	ResetHint->SetHint(ETerUIKeyHint::Reset); ResetHint->SetLabel(LOCTEXT("ResetCategoryHint", "카테고리 초기화"));
 	ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("ConfirmHint", "결정"));
@@ -616,6 +687,27 @@ void UTerSettingsWidget::OnAudioOutputDevicesObtained(const TArray<FAudioOutputD
 	AudioOutput->SetSelectedIndex(FMath::Max(0, Saved));
 }
 
+void UTerSettingsWidget::CycleLockOnMouseSwitchMode(int32 Step)
+{
+	if (!LockOnMouseSwitchMode || LockOnMouseSwitchMode->GetOptionCount() == 0)
+	{
+		return;
+	}
+	const int32 Count = LockOnMouseSwitchMode->GetOptionCount();
+	const int32 Index = (LockOnMouseSwitchMode->GetSelectedIndex() + Step + Count) % Count;
+	LockOnMouseSwitchMode->CommitSelection(Index);
+}
+
+void UTerSettingsWidget::OnLockOnMouseSwitchPrevious()
+{
+	CycleLockOnMouseSwitchMode(-1);
+}
+
+void UTerSettingsWidget::OnLockOnMouseSwitchNext()
+{
+	CycleLockOnMouseSwitchMode(1);
+}
+
 void UTerSettingsWidget::LoadValues()
 {
 	auto* Settings = GetSettings();
@@ -626,6 +718,14 @@ void UTerSettingsWidget::LoadValues()
 	for (const FText& Text : {LOCTEXT("LowPreset", "낮음"), LOCTEXT("MediumPreset", "중간"), LOCTEXT("HighPreset", "높음"), LOCTEXT("CustomPreset", "사용자 설정")})
 	{ GraphicsMode->AddOption(Text.ToString()); }
 	GraphicsMode->SetSelectedIndex(static_cast<int32>(Settings->GraphicsMode));
+	if (LockOnMouseSwitchMode)
+	{
+		LockOnMouseSwitchMode->ClearOptions();
+		LockOnMouseSwitchMode->AddOption(LOCTEXT("LockOnMouseWheel", "휠 업/다운").ToString());
+		LockOnMouseSwitchMode->AddOption(LOCTEXT("LockOnMouseMove", "마우스 이동").ToString());
+		const int32 SelectedIndex = Settings->GetLockOnMouseSwitchMode() == ETerLockOnMouseSwitchMode::MouseMove ? 1 : 0;
+		LockOnMouseSwitchMode->SetSelectedIndex(SelectedIndex);
+	}
 	WindowMode->ClearOptions();
 	for (const FText& Text : {LOCTEXT("Fullscreen", "전체 화면"), LOCTEXT("Borderless", "테두리 없는 창"), LOCTEXT("Windowed", "창 모드")}) { WindowMode->AddOption(Text.ToString()); }
 	WindowMode->SetSelectedIndex(static_cast<int32>(Settings->GetFullscreenMode()));
@@ -731,7 +831,7 @@ UEnhancedInputUserSettings* UTerSettingsWidget::GetInputUserSettings() const
 
 void UTerSettingsWidget::SyncKeyBindingRows()
 {
-	if (!KeyBindingsList || !WidgetTree) { return; }
+	if (!KeyBindingsList) { return; }
 	KeyBindingRows.Reset();
 	ScrollFocusWidgets = {MouseSensitivity, GamepadSensitivity, GamepadDeadZone, VibrationEnabled, VibrationIntensity};
 	UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
@@ -748,42 +848,13 @@ void UTerSettingsWidget::SyncKeyBindingRows()
 	}
 	const UEnhancedPlayerMappableKeyProfile* Profile = UserSettings ? UserSettings->GetActiveKeyProfile() : nullptr;
 	const bool bGamepad = CurrentInputType == ECommonInputType::Gamepad;
-	if (bGamepad) { ScrollFocusWidgets.Add(ControllerDiagram); }
+	// --- 행은 매번 정렬 순서대로 다시 만든다. 엔트리 위젯은 DynamicEntryBox 풀에서 재사용된다.
+	KeyBindingsList->Reset();
+	KeyBindingRowWidgets.Reset();
 	if (!Profile)
 	{
-		for (TPair<FName, FTerKeyBindingRowWidgets>& Pair : KeyBindingRowWidgets)
-		{
-			if (UWidget* Root = Pair.Value.Root.Get()) { Root->SetVisibility(ESlateVisibility::Collapsed); }
-		}
-		UTextBlock* Empty = KeyBindingsEmptyMessage.Get();
-		if (!Empty)
-		{
-			Empty = WidgetTree->ConstructWidget<UTextBlock>();
-			Empty->SetText(LOCTEXT("NoMappings", "플레이어 입력 매핑을 불러오는 중입니다."));
-			KeyBindingsList->AddChildToVerticalBox(Empty)->SetPadding(FMargin(0.f, 16.f));
-			KeyBindingsEmptyMessage = Empty;
-		}
-		Empty->SetVisibility(ESlateVisibility::HitTestInvisible);
-		ControllerDiagram->SetBindings({});
+		StatusText->SetText(LOCTEXT("NoMappings", "플레이어 입력 매핑을 불러오는 중입니다."));
 		return;
-	}
-	if (UTextBlock* Empty = KeyBindingsEmptyMessage.Get()) { Empty->SetVisibility(ESlateVisibility::Collapsed); }
-
-	KeyBindingsHeader->SetText(LOCTEXT("KeyboardBindingsHeader", "키 설정     주 입력 / 보조 입력"));
-
-	const auto ResolveKey = [](const FPlayerKeyMapping& Mapping)
-	{
-		return Mapping.GetCurrentKey().IsValid() ? Mapping.GetCurrentKey() : Mapping.GetDefaultKey();
-	};
-
-	TMap<FKey, int32> KeyUsage;
-	for (const TPair<FName, FKeyMappingRow>& Row : Profile->GetPlayerMappingRows())
-	{
-		for (const FPlayerKeyMapping& Mapping : Row.Value.Mappings)
-		{
-			const FKey Key = ResolveKey(Mapping);
-			if (Key.IsValid() && Key.IsGamepadKey() == bGamepad) { KeyUsage.FindOrAdd(Key)++; }
-		}
 	}
 
 	struct FBindingRowView
@@ -791,31 +862,20 @@ void UTerSettingsWidget::SyncKeyBindingRows()
 		FName MappingName;
 		FText DisplayName;
 		FText Category;
-		TArray<const FPlayerKeyMapping*> Mappings;
-		TSet<int32> UsedSlots;
 	};
 	TArray<FBindingRowView> Rows;
 	for (const TPair<FName, FKeyMappingRow>& Pair : Profile->GetPlayerMappingRows())
 	{
 		// Saved profiles can keep rows from mappings no current IMC defines; they cannot be used, so they are hidden.
-		if (!UserSettings->FindInputActionForMapping(Pair.Key)) { continue; }
-		FBindingRowView View;
-		View.MappingName = Pair.Key;
+		if (!UserSettings->FindInputActionForMapping(Pair.Key) || HiddenKeyMappings.Contains(Pair.Key)) { continue; }
+		// --- 현재 입력 장치의 매핑(미할당 포함)이 있는 동작만 목록에 올린다.
 		for (const FPlayerKeyMapping& Mapping : Pair.Value.Mappings)
 		{
-			View.UsedSlots.Add(static_cast<int32>(Mapping.GetSlot()));
-			const FKey Key = ResolveKey(Mapping);
-			if (Key.IsValid() && Key.IsGamepadKey() == bGamepad)
+			if (TerKeyBindingRules::BelongsToDevice(Mapping, bGamepad))
 			{
-				View.Mappings.Add(&Mapping);
-				if (View.DisplayName.IsEmpty()) { View.DisplayName = Mapping.GetDisplayName(); View.Category = Mapping.GetDisplayCategory(); }
+				Rows.Add({Pair.Key, Mapping.GetDisplayName(), Mapping.GetDisplayCategory()});
+				break;
 			}
-		}
-		if (!View.Mappings.IsEmpty())
-		{
-			View.Mappings.Sort([](const FPlayerKeyMapping& A, const FPlayerKeyMapping& B)
-			{ return static_cast<int32>(A.GetSlot()) < static_cast<int32>(B.GetSlot()); });
-			Rows.Add(MoveTemp(View));
 		}
 	}
 	Rows.Sort([](const FBindingRowView& A, const FBindingRowView& B)
@@ -824,163 +884,51 @@ void UTerSettingsWidget::SyncKeyBindingRows()
 		return CategoryOrder == 0 ? A.DisplayName.ToString() < B.DisplayName.ToString() : CategoryOrder < 0;
 	});
 
-	if (bGamepad)
-	{
-		// The controller picture is the gamepad key list: one label per bound action, drawn at its button.
-		TArray<FTerControllerBindingEntry> Entries;
-		Entries.Add({EKeys::Gamepad_LeftThumbstick, LOCTEXT("MoveLocked", "이동"), NAME_None, 0, true});
-		Entries.Add({EKeys::Gamepad_RightThumbstick, LOCTEXT("CameraLocked", "카메라"), NAME_None, 0, true});
-		for (const FBindingRowView& View : Rows)
-		{
-			for (const FPlayerKeyMapping* Mapping : View.Mappings)
-			{
-				FTerControllerBindingEntry Entry;
-				Entry.Key = ResolveKey(*Mapping);
-				Entry.MappingName = View.MappingName;
-				Entry.MappingSlot = static_cast<int32>(Mapping->GetSlot());
-				Entry.Label = View.DisplayName.IsEmpty() ? FText::FromName(View.MappingName) : View.DisplayName;
-				Entries.Add(MoveTemp(Entry));
-			}
-		}
-		ControllerDiagram->SetBindings(Entries);
-		return;
-	}
-
-	FSlateFontInfo RowFont = PageTitle->GetFont(); RowFont.Size = 18;
-	const UTerUIStyleSettings& StyleSettings = UTerUIStyleSettings::Get();
-	UTerUISkinStyle* OptionRowStyle = StyleSettings.OptionRowStyle.Get();
-	UTerUISkinStyle* ActionStyle = StyleSettings.ActionStyle.Get();
-	const auto AddRow = [&](FName MappingName, const FText& DisplayName, const TArray<const FPlayerKeyMapping*>& Mappings, const TSet<int32>& UsedSlots)
-	{
-		bool bWarning = Mappings.IsEmpty() || !ResolveKey(*Mappings[0]).IsValid();
-		for (const FPlayerKeyMapping* Mapping : Mappings)
-		{
-			if (const int32* Count = KeyUsage.Find(ResolveKey(*Mapping)); Count && *Count > 1) { bWarning = true; }
-		}
-		// Same row skin as the designer rows; duplicates and unassigned keys use its warning look.
-		UTerUIRowSkin* Highlight = UTerUIRowSkin::Create(this, OptionRowStyle);
-		USizeBox* Bounds = WidgetTree->ConstructWidget<USizeBox>(); Bounds->SetHeightOverride(64.f);
-		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(); Bounds->AddChild(Row);
-		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
-		const FText ResolvedDisplayName = DisplayName.IsEmpty() ? FText::FromName(MappingName) : DisplayName;
-		Label->SetText(FText::Format(LOCTEXT("BindingRowLabel", "{0}{1}"),
-			bWarning ? FText::FromString(TEXT("!  ")) : FText(), ResolvedDisplayName));
-		Label->SetFont(RowFont);
-		UHorizontalBoxSlot* LabelSlot = Row->AddChildToHorizontalBox(Label);
-		LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); LabelSlot->SetVerticalAlignment(VAlign_Center);
-		LabelSlot->SetPadding(FMargin(0.f, 0.f, 24.f, 0.f));
-
-		TArray<const FPlayerKeyMapping*> VisibleMappings = Mappings;
-		FTerKeyBindingRowWidgets CachedRow;
-		CachedRow.DisplayName = ResolvedDisplayName;
-		CachedRow.Skin = Highlight;
-		CachedRow.Label = Label;
-		while (VisibleMappings.Num() < 2) { VisibleMappings.Add(nullptr); }
-		for (int32 Column = 0; Column < 2; ++Column)
-		{
-			const FPlayerKeyMapping* Mapping = VisibleMappings[Column];
-			int32 Slot = Mapping ? static_cast<int32>(Mapping->GetSlot()) : 0;
-			if (!Mapping)
-			{
-				while (UsedSlots.Contains(Slot) && Slot < static_cast<int32>(EPlayerMappableKeySlot::Max)) { ++Slot; }
-			}
-			UTerSettingsKeyBindButton* Button = WidgetTree->ConstructWidget<UTerSettingsKeyBindButton>();
-			Button->MappingName = MappingName; Button->MappingSlot = Slot; Button->ActionLabel = ResolvedDisplayName;
-			Button->CurrentKey = Mapping ? ResolveKey(*Mapping) : FKey();
-			Button->OnRebindRequested.AddUniqueDynamic(this, &ThisClass::OnRebindRequested);
-			UTerUIButtonSkin::Wrap(Button, ActionStyle,
-				Mapping && Button->CurrentKey.IsValid() ? Button->CurrentKey.GetDisplayName() : LOCTEXT("UnassignedKey", "미할당"));
-			USizeBox* ButtonBounds = WidgetTree->ConstructWidget<USizeBox>(); ButtonBounds->SetWidthOverride(176.f); ButtonBounds->SetHeightOverride(48.f);
-			ButtonBounds->AddChild(Button);
-			UHorizontalBoxSlot* ButtonSlot = Row->AddChildToHorizontalBox(ButtonBounds); ButtonSlot->SetVerticalAlignment(VAlign_Center);
-			if (Column == 0) { ButtonSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f)); }
-			CachedRow.Buttons.Add(Button);
-		}
-		UWidget* Root = Highlight ? static_cast<UWidget*>(Highlight) : static_cast<UWidget*>(Bounds);
-		CachedRow.Root = Root;
-		if (Highlight)
-		{
-			Highlight->SetRowContent(Bounds);
-			Highlight->SetWarning(bWarning);
-			KeyBindingsList->AddChildToVerticalBox(Root)->SetPadding(FMargin(0.f, 4.f));
-		}
-		else { KeyBindingsList->AddChildToVerticalBox(Root)->SetPadding(FMargin(0.f, 4.f)); }
-		KeyBindingRowWidgets.Add(MappingName, MoveTemp(CachedRow));
-	};
-
-	TSet<FName> DesiredMappings;
-	for (const FBindingRowView& View : Rows) { DesiredMappings.Add(View.MappingName); }
-	TArray<FName> CachedMappings;
-	KeyBindingRowWidgets.GetKeys(CachedMappings);
-	for (const FName MappingName : CachedMappings)
-	{
-		if (DesiredMappings.Contains(MappingName)) { continue; }
-		if (const FTerKeyBindingRowWidgets* Cached = KeyBindingRowWidgets.Find(MappingName))
-		{
-			if (UWidget* Root = Cached->Root.Get()) { KeyBindingsList->RemoveChild(Root); }
-		}
-		KeyBindingRowWidgets.Remove(MappingName);
-	}
-
+	// --- 행 외형은 KeyBindingsList의 Entry Widget Class(WBP_OptionsKeyBindingsRow)가 소유한다. 키·경고 표시는 RefreshKeyBindingRows가 채운다.
 	for (const FBindingRowView& View : Rows)
 	{
-		FTerKeyBindingRowWidgets* Cached = KeyBindingRowWidgets.Find(View.MappingName);
-		const bool bValidCachedRow = Cached && Cached->Root.IsValid() && Cached->Label.IsValid()
-			&& Cached->Buttons.Num() == 2 && Cached->Buttons[0].IsValid() && Cached->Buttons[1].IsValid();
-		if (!bValidCachedRow)
+		UTerSettingsKeyBindingRow* Row = KeyBindingsList->CreateEntry<UTerSettingsKeyBindingRow>();
+		if (!Row)
 		{
-			if (Cached)
-			{
-				if (UWidget* Root = Cached->Root.Get()) { KeyBindingsList->RemoveChild(Root); }
-				KeyBindingRowWidgets.Remove(View.MappingName);
-			}
-			AddRow(View.MappingName, View.DisplayName, View.Mappings, View.UsedSlots);
-			Cached = KeyBindingRowWidgets.Find(View.MappingName);
+			UE_LOG(LogTemp, Warning, TEXT("TerSettingsWidget: KeyBindingsList entry class must be a TerSettingsKeyBindingRow."));
+			break;
 		}
-		if (Cached)
-		{
-			Cached->DisplayName = View.DisplayName.IsEmpty() ? FText::FromName(View.MappingName) : View.DisplayName;
-			if (UWidget* Root = Cached->Root.Get()) { Root->SetVisibility(ESlateVisibility::Visible); }
-		}
-	}
-
-	RefreshKeyBindingRows(NAME_None);
-	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
-	{
-		const FTerKeyBindingRowWidgets* Cached = KeyBindingRowWidgets.Find(Rows[RowIndex].MappingName);
-		if (!Cached) { continue; }
-		if (UWidget* Root = Cached->Root.Get()) { KeyBindingsList->ShiftChild(RowIndex, Root); }
+		FTerKeyBindingRowWidgets CachedRow;
+		CachedRow.DisplayName = View.DisplayName.IsEmpty() ? FText::FromName(View.MappingName) : View.DisplayName;
+		CachedRow.Row = Row;
 		TArray<TWeakObjectPtr<UWidget>> RowButtons;
-		for (const TWeakObjectPtr<UTerSettingsKeyBindButton>& Button : Cached->Buttons)
+		for (int32 Column = 0; Column < UTerSettingsKeyBindingRow::SlotCount; ++Column)
 		{
-			if (Button.IsValid())
-			{
-				ScrollFocusWidgets.Add(Button.Get());
-				RowButtons.Add(Button.Get());
-			}
+			UTerSettingsKeyBindButton* Button = Row->GetKeyButton(Column);
+			Button->OnRebindRequested.AddUniqueDynamic(this, &ThisClass::OnRebindRequested);
+			CachedRow.Buttons.Add(Button);
+			ScrollFocusWidgets.Add(Button);
+			RowButtons.Add(Button);
 		}
-		if (!RowButtons.IsEmpty()) { KeyBindingRows.Add(MoveTemp(RowButtons)); }
+		KeyBindingRows.Add(MoveTemp(RowButtons));
+		KeyBindingRowWidgets.Add(View.MappingName, MoveTemp(CachedRow));
 	}
+	RefreshKeyBindingRows(NAME_None);
 }
 
 bool UTerSettingsWidget::RefreshKeyBindingRows(const FName MappingName, const FName AdditionalMappingName)
 {
-	if (CurrentInputType == ECommonInputType::Gamepad) { return false; }
+	const bool bGamepad = CurrentInputType == ECommonInputType::Gamepad;
+	FString GamepadName;
+	TerUIKeyIcons::GetInputType(GetOwningLocalPlayer(), &GamepadName);
 	const UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
 	const UEnhancedPlayerMappableKeyProfile* Profile = UserSettings ? UserSettings->GetActiveKeyProfile() : nullptr;
 	if (!Profile) { return false; }
 	const TMap<FName, FKeyMappingRow>& MappingRows = Profile->GetPlayerMappingRows();
-	const auto ResolveKey = [](const FPlayerKeyMapping& Mapping)
-	{
-		return Mapping.GetCurrentKey().IsValid() ? Mapping.GetCurrentKey() : Mapping.GetDefaultKey();
-	};
+	// --- 표시·중복 판정은 현재 키만 사용한다. 미할당 칸에 기본 키를 대신 보여 주지 않는다.
 	TMap<FKey, int32> KeyUsage;
 	for (const TPair<FName, FKeyMappingRow>& Row : MappingRows)
 	{
+		if (HiddenKeyMappings.Contains(Row.Key)) { continue; }
 		for (const FPlayerKeyMapping& Mapping : Row.Value.Mappings)
 		{
-			const FKey Key = ResolveKey(Mapping);
-			if (Key.IsValid() && !Key.IsGamepadKey()) { KeyUsage.FindOrAdd(Key)++; }
+			const FKey Key = Mapping.GetCurrentKey();
+			if (Key.IsValid() && Key.IsGamepadKey() == bGamepad) { KeyUsage.FindOrAdd(Key)++; }
 		}
 	}
 	const auto RefreshRow = [&](const FName Name)
@@ -991,8 +939,7 @@ bool UTerSettingsWidget::RefreshKeyBindingRows(const FName MappingName, const FN
 		TArray<const FPlayerKeyMapping*> Mappings;
 		for (const FPlayerKeyMapping& Mapping : MappingRow->Mappings)
 		{
-			const FKey Key = ResolveKey(Mapping);
-			if (Key.IsValid() && !Key.IsGamepadKey()) { Mappings.Add(&Mapping); }
+			if (TerKeyBindingRules::BelongsToDevice(Mapping, bGamepad)) { Mappings.Add(&Mapping); }
 		}
 		Mappings.Sort([](const FPlayerKeyMapping& A, const FPlayerKeyMapping& B)
 		{
@@ -1001,19 +948,17 @@ bool UTerSettingsWidget::RefreshKeyBindingRows(const FName MappingName, const FN
 		TSet<int32> UsedSlots;
 		for (const FPlayerKeyMapping& Mapping : MappingRow->Mappings)
 		{
-			UsedSlots.Add(static_cast<int32>(Mapping.GetSlot()));
+			if (!TerKeyBindingRules::IsEmptySlot(Mapping)) { UsedSlots.Add(static_cast<int32>(Mapping.GetSlot())); }
 		}
-		bool bWarning = Mappings.IsEmpty() || !ResolveKey(*Mappings[0]).IsValid();
+		bool bWarning = Mappings.IsEmpty() || !Mappings[0]->GetCurrentKey().IsValid();
 		for (const FPlayerKeyMapping* Mapping : Mappings)
 		{
-			if (const int32* Count = KeyUsage.Find(ResolveKey(*Mapping)); Count && *Count > 1) { bWarning = true; }
+			if (const int32* Count = KeyUsage.Find(Mapping->GetCurrentKey()); Count && *Count > 1) { bWarning = true; }
 		}
-		if (UTextBlock* Label = Widgets->Label.Get())
-		{
-			Label->SetText(FText::Format(LOCTEXT("BindingRowLabel", "{0}{1}"),
-				bWarning ? FText::FromString(TEXT("!  ")) : FText(), Widgets->DisplayName));
-		}
-		if (UTerUIRowSkin* Skin = Widgets->Skin.Get()) { Skin->SetWarning(bWarning); }
+		UTerSettingsKeyBindingRow* Row = Widgets->Row.Get();
+		if (!Row) { return false; }
+		Row->SetActionLabel(FText::Format(LOCTEXT("BindingRowLabel", "{0}{1}"),
+			bWarning ? FText::FromString(TEXT("!  ")) : FText(), Widgets->DisplayName), bWarning);
 		for (int32 ButtonIndex = 0; ButtonIndex < Widgets->Buttons.Num(); ++ButtonIndex)
 		{
 			UTerSettingsKeyBindButton* Button = Widgets->Buttons[ButtonIndex].Get();
@@ -1027,12 +972,8 @@ bool UTerSettingsWidget::RefreshKeyBindingRows(const FName MappingName, const FN
 			Button->MappingName = Name;
 			Button->MappingSlot = Slot;
 			Button->ActionLabel = Widgets->DisplayName;
-			Button->CurrentKey = Matching ? ResolveKey(*Matching) : FKey();
-			if (UTerUIButtonSkin* ButtonSkin = UTerUIButtonSkin::FindIn(Button))
-			{
-				ButtonSkin->SetLabelText(Button->CurrentKey.IsValid()
-					? Button->CurrentKey.GetDisplayName() : LOCTEXT("UnassignedKey", "미할당"));
-			}
+			Button->CurrentKey = Matching ? Matching->GetCurrentKey() : FKey();
+			Row->SetKey(ButtonIndex, Button->CurrentKey, GamepadName);
 		}
 		return true;
 	};
@@ -1065,25 +1006,24 @@ void UTerSettingsWidget::HandleInputMethodChanged(ECommonInputType NewInputType)
 void UTerSettingsWidget::UpdateDevicePresentation()
 {
 	const bool bGamepad = CurrentInputType == ECommonInputType::Gamepad;
-	FString GamepadName;
-	TerUIKeyIcons::GetInputType(GetOwningLocalPlayer(), &GamepadName);
-	const bool bPlayStation = bGamepad && TerUIKeyIcons::IsPlayStationGamepad(GamepadName);
-	const bool bNintendo = bGamepad && TerUIKeyIcons::IsNintendoGamepad(GamepadName);
-	ControllerDiagram->SetControllerLayout(bPlayStation ? ETerControllerLayout::PlayStation
-		: bNintendo ? ETerControllerLayout::Nintendo : ETerControllerLayout::Xbox);
 	ControlsDeviceTitle->SetText(bGamepad ? LOCTEXT("GamepadMode", "게임패드") : LOCTEXT("KeyboardMode", "키보드 & 마우스"));
 	const ESlateVisibility GamepadOnly = bGamepad ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
 	const ESlateVisibility KeyboardOnly = bGamepad ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible;
-	ControllerDiagram->SetVisibility(bGamepad ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	if (UWidget* DiagramBounds = ControllerDiagram->GetParent()) { DiagramBounds->SetVisibility(GamepadOnly); }
-	KeyBindingsHeader->SetVisibility(KeyboardOnly);
-	KeyBindingsList->SetVisibility(KeyboardOnly);
+	// --- 키 목록은 두 입력 장치가 함께 쓰고, 행은 현재 장치의 키 아이콘을 표시한다. 컨트롤러 그림은 쓰지 않는다.
+	ControllerDiagram->SetVisibility(ESlateVisibility::Collapsed);
+	if (UWidget* DiagramBounds = ControllerDiagram->GetParent()) { DiagramBounds->SetVisibility(ESlateVisibility::Collapsed); }
+	KeyBindingsHeader->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	KeyBindingsList->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	const auto SetOptionVisibility = [this](UWidget* Control, const ESlateVisibility RowVisibility)
 	{
 		UWidget* Bounds = FindOptionWidget(FName(*(GetOptionName(Control).ToString() + TEXT("Bounds"))));
 		if (Bounds) { Bounds->SetVisibility(RowVisibility); }
 	};
 	SetOptionVisibility(MouseSensitivity, KeyboardOnly);
+	if (UTerSettingsOptionRow* Row = FindOptionRow(LockOnMouseSwitchMode))
+	{
+		Row->SetVisibility(KeyboardOnly);
+	}
 	for (UWidget* Control : {static_cast<UWidget*>(GamepadSensitivity.Get()), static_cast<UWidget*>(GamepadDeadZone.Get()),
 		static_cast<UWidget*>(VibrationEnabled.Get()), static_cast<UWidget*>(VibrationIntensity.Get())})
 	{
@@ -1108,28 +1048,18 @@ void UTerSettingsWidget::ShowItemDescription(UWidget* Item)
 	ShowBrightnessPanel(Item == Brightness);
 	if (const UTerSettingsKeyBindButton* Binding = Cast<UTerSettingsKeyBindButton>(Item))
 	{
-		UpdateBindingDescription(Binding->ActionLabel, Binding->MappingName, Binding->bLocked);
-		return;
-	}
-	if (Item == ControllerDiagram)
-	{
-		HandleDiagramSelected(ControllerDiagram->GetSelectedIndex());
+		UpdateBindingDescription(Binding->ActionLabel, Binding->MappingName);
 		return;
 	}
 	ShowDescription(GetOptionLabel(Item), Item ? ItemDescription(GetOptionName(Item)) : FText());
 }
 
-void UTerSettingsWidget::UpdateBindingDescription(const FText& ActionLabel, const FName MappingName, const bool bLocked)
+void UTerSettingsWidget::UpdateBindingDescription(const FText& ActionLabel, const FName MappingName)
 {
 	const FText Title = ActionLabel.IsEmpty() ? LOCTEXT("BindingDetails", "키 설정") : ActionLabel;
-	if (bLocked)
-	{
-		ShowDescription(Title, LOCTEXT("LockedBindingDescription", "캐릭터의 핵심 축 조작입니다. 플레이 안정성을 위해 이 항목은 변경할 수 없습니다."));
-		return;
-	}
 	FText Description = CurrentInputType == ECommonInputType::Gamepad
-		? LOCTEXT("GamepadBindingDescription", "선택하면 입력 대기 상태가 됩니다. 새 버튼을 누르면 즉시 저장되며, 다른 동작이 쓰던 버튼이면 두 동작의 버튼을 맞바꿉니다.")
-		: LOCTEXT("GenericBindingDescription", "선택하면 입력 대기 상태가 됩니다. 새 키를 누르면 즉시 저장됩니다. 중복 또는 미할당 항목은 노란색으로 표시됩니다.");
+		? LOCTEXT("GamepadBindingDescription", "선택하면 입력 대기 상태가 됩니다. 새 버튼을 누르면 즉시 저장되며, 다른 동작이 쓰던 버튼이면 그 동작의 입력은 미할당으로 바뀝니다.")
+		: LOCTEXT("GenericBindingDescription", "선택하면 입력 대기 상태가 됩니다. 새 키를 누르면 즉시 저장되며, 다른 동작이 쓰던 키이면 그 동작의 입력은 미할당으로 바뀝니다. 미할당 항목은 노란색으로 표시됩니다.");
 	// The action's own text comes from the Input Action asset (Description > Action Description).
 	const UEnhancedInputUserSettings* UserSettings = MappingName.IsNone() ? nullptr : GetInputUserSettings();
 	if (const UInputAction* Action = UserSettings ? UserSettings->FindInputActionForMapping(MappingName) : nullptr;
@@ -1140,57 +1070,67 @@ void UTerSettingsWidget::UpdateBindingDescription(const FText& ActionLabel, cons
 	ShowDescription(Title, Description);
 }
 
-void UTerSettingsWidget::HandleDiagramSelected(const int32 BindingIndex)
-{
-	const TArray<FTerControllerBindingEntry>& Bindings = ControllerDiagram->GetBindings();
-	if (!Bindings.IsValidIndex(BindingIndex) || FocusedWidget.Get() != ControllerDiagram) { return; }
-	const FTerControllerBindingEntry& Entry = Bindings[BindingIndex];
-	UpdateBindingDescription(Entry.Label, Entry.MappingName, Entry.bLocked);
-}
-
-void UTerSettingsWidget::HandleDiagramActivated(const int32 BindingIndex)
-{
-	const TArray<FTerControllerBindingEntry>& Bindings = ControllerDiagram->GetBindings();
-	if (!Bindings.IsValidIndex(BindingIndex)) { return; }
-	const FTerControllerBindingEntry& Entry = Bindings[BindingIndex];
-	if (Entry.bLocked)
-	{
-		StatusText->SetText(LOCTEXT("LockedBindingTip", "필수 조작은 변경할 수 없습니다."));
-		return;
-	}
-	BeginRebind(Entry.MappingName, Entry.MappingSlot, false, ControllerDiagram);
-}
-
 TArray<UWidget*> UTerSettingsWidget::GetFocusWidgetsForTab(const FName Tab) const
 {
-	if (Tab == TEXT("Language")) { return {Language}; }
-	if (Tab == TEXT("Camera")) { return {InvertLookX, InvertLookY, LookSpeedX, LookSpeedY, CameraDefaultDistance, CameraCombatDistance, CameraZoomSpeed}; }
-	if (Tab == TEXT("Screen")) { return {Brightness, Resolution, WindowMode, Monitor, VSync, GraphicsMode}; }
-	if (Tab == TEXT("Audio"))
-	{
-		TArray<UWidget*> Items{MusicVolume, EffectsVolume, DialogueVolume, AudioOutput};
-		if (MasterVolume) { Items.Insert(MasterVolume, 0); }
-		return Items;
-	}
-	if (Tab == TEXT("Controls")) { return TArray<UWidget*>(ScrollFocusWidgets); }
-	return {};
+    TArray<UWidget*> Items;
+    const FTerSettingsFocusPage* Page = FocusPages.Find(Tab);
+    if (!Page) { return Items; }
+    Items.Reserve(Page->ControlNames.Num());
+    for (const FName Name : Page->ControlNames)
+    {
+        UWidget* Control = FindOptionWidget(Name);
+        if (const UTerSettingsOptionRow* Row = Cast<UTerSettingsOptionRow>(Control))
+        {
+            Control = Row->GetControl();
+        }
+        if (Control) { Items.AddUnique(Control); }
+    }
+    if (Page->bIncludeKeyBindings)
+    {
+        for (UWidget* Control : ScrollFocusWidgets)
+        {
+            if (Cast<UTerSettingsKeyBindButton>(Control)) { Items.AddUnique(Control); }
+        }
+    }
+    return Items;
 }
 
 TArray<TArray<UWidget*>> UTerSettingsWidget::GetNavigationRows(const FName Tab) const
 {
 	TArray<TArray<UWidget*>> Rows;
+	TMap<const UWidget*, int32> LayoutOrder;
+	CollectLayoutOrder(GetRootWidget(), LayoutOrder);
 	for (UWidget* Widget : GetFocusWidgetsForTab(Tab))
 	{
-		if (Cast<UTerSettingsKeyBindButton>(Widget) || !IsEffectivelyVisible(Widget)) { continue; }
+		if (Cast<UTerSettingsKeyBindButton>(Widget) || !LayoutOrder.Contains(Widget) || !IsEffectivelyVisible(Widget) || !Widget->GetIsEnabled()) { continue; }
+		if (Widget == LockOnMouseSwitchMode && LockOnMouseSwitchPrevious && LockOnMouseSwitchNext)
+		{
+			Rows.Add(
+				{
+					LockOnMouseSwitchPrevious, LockOnMouseSwitchMode, LockOnMouseSwitchNext
+				});
+			continue;
+		}
 		Rows.Add({Widget});
 	}
-	if (Tab == TEXT("Controls") && IsEffectivelyVisible(KeyBindingsList))
+	Rows.Sort([&LayoutOrder](const TArray<UWidget*>& Left, const TArray<UWidget*>& Right)
 	{
+		return LayoutOrder.FindChecked(Left[0]) < LayoutOrder.FindChecked(Right[0]);
+	});
+	if (const FTerSettingsFocusPage* Page = FocusPages.Find(Tab); Page && Page->bIncludeKeyBindings && IsEffectivelyVisible(KeyBindingsList))
+	{
+		const int32* ListOrder = LayoutOrder.Find(KeyBindingsList.Get());
+		int32 InsertIndex = 0;
+		while (ListOrder && Rows.IsValidIndex(InsertIndex) && LayoutOrder.FindChecked(Rows[InsertIndex][0]) < *ListOrder)
+		{
+			++InsertIndex;
+		}
+		if (!ListOrder) { InsertIndex = Rows.Num(); }
 		for (const TArray<TWeakObjectPtr<UWidget>>& KeyRow : KeyBindingRows)
 		{
 			TArray<UWidget*> Row;
 			for (const TWeakObjectPtr<UWidget>& Button : KeyRow) { if (Button.IsValid()) { Row.Add(Button.Get()); } }
-			if (!Row.IsEmpty()) { Rows.Add(MoveTemp(Row)); }
+			if (!Row.IsEmpty()) { Rows.Insert(MoveTemp(Row), InsertIndex++); }
 		}
 	}
 	return Rows;
@@ -1200,12 +1140,27 @@ void UTerSettingsWidget::RefreshNavigation()
 {
 	if (Tabs.IsEmpty()) { return; }
 	const TArray<TArray<UWidget*>> Rows = GetNavigationRows(CurrentTab);
-	// Categories: Up/Down wrap; Right enters the items (Accept does the same through the button click).
+	TMap<const UWidget*, int32> LayoutOrder;
+	CollectLayoutOrder(GetRootWidget(), LayoutOrder);
+	TArray<UButton*> LayoutTabs;
 	for (int32 Index = 0; Index < Tabs.Num(); ++Index)
 	{
-		UButton* Tab = Tabs[Index];
-		Tab->SetNavigationRuleExplicit(EUINavigation::Up, Tabs[(Index + Tabs.Num() - 1) % Tabs.Num()]);
-		Tab->SetNavigationRuleExplicit(EUINavigation::Down, Tabs[(Index + 1) % Tabs.Num()]);
+		UButton* Button = Tabs[Index].Get();
+		if (Button && LayoutOrder.Contains(Button) && IsEffectivelyVisible(CategoryTabWidgets[Index]) &&
+			CategoryTabWidgets[Index]->GetIsEnabled() && Button->GetIsEnabled())
+		{
+			LayoutTabs.Add(Button);
+		}
+	}
+	LayoutTabs.Sort([&LayoutOrder](const UButton& Left, const UButton& Right)
+	{
+		return LayoutOrder.FindChecked(&Left) < LayoutOrder.FindChecked(&Right);
+	});
+	for (int32 Index = 0; Index < LayoutTabs.Num(); ++Index)
+	{
+		UButton* Tab = LayoutTabs[Index];
+		Tab->SetNavigationRuleExplicit(EUINavigation::Up, LayoutTabs[(Index + LayoutTabs.Num() - 1) % LayoutTabs.Num()]);
+		Tab->SetNavigationRuleExplicit(EUINavigation::Down, LayoutTabs[(Index + 1) % LayoutTabs.Num()]);
 		Tab->SetNavigationRuleBase(EUINavigation::Left, EUINavigationRule::Stop);
 		if (Rows.IsEmpty()) { Tab->SetNavigationRuleBase(EUINavigation::Right, EUINavigationRule::Stop); }
 		else { Tab->SetNavigationRuleExplicit(EUINavigation::Right, Rows[0][0]); }
@@ -1289,15 +1244,6 @@ void UTerSettingsWidget::TrackFocus()
 		return;
 	}
 	FocusColumn = EFocusColumn::Items;
-	if (Current == ControllerDiagram)
-	{
-		// Entering the picture from the row above starts at its first label; wrapping in from below starts at the last.
-		const TArray<TArray<UWidget*>> Rows = GetNavigationRows(CurrentTab);
-		const int32 DiagramRow = Rows.IndexOfByPredicate([this](const TArray<UWidget*>& Row) { return Row.Contains(ControllerDiagram.Get()); });
-		const int32 PreviousRow = Rows.IndexOfByPredicate([Previous](const TArray<UWidget*>& Row) { return Previous && Row.Contains(Previous); });
-		if (PreviousRow != INDEX_NONE && PreviousRow < DiagramRow) { ControllerDiagram->SelectFirst(); }
-		else if (PreviousRow != INDEX_NONE) { ControllerDiagram->SelectLast(); }
-	}
 	LastFocusedItem = Current;
 	StyleItem(Current, true);
 	StyleCategories();
@@ -1308,20 +1254,35 @@ void UTerSettingsWidget::TrackFocus()
 void UTerSettingsWidget::OpenChoicePopup(UTerSettingsChoiceButton* Owner)
 {
 	if (!Owner || !WidgetTree || bAwaitingConfirmation || bAwaitingRebind || Owner->GetOptionCount() == 0) { return; }
+	UClass* EntryClass = UTerUIStyleSettings::Get().OptionPopupEntryClass.Get();
+	if (!EntryClass)
+	{
+		if (PopupEntryLoadHandle) { PopupEntryLoadHandle->CancelHandle(); }
+		PendingPopupOwner = Owner;
+		PopupEntryLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			UTerUIStyleSettings::Get().OptionPopupEntryClass.ToSoftObjectPath(),
+			FStreamableDelegate::CreateUObject(this, &ThisClass::HandlePopupEntryLoaded));
+		return;
+	}
 	PopupOwner = Owner;
 	ChoicePopupList->ClearChildren();
 	PopupOptions.Reset();
 	ChoicePopupTitle->SetText(GetOptionLabel(Owner));
-	FSlateFontInfo OptionFont = PageTitle->GetFont(); OptionFont.Size = 20;
-	UTerUISkinStyle* OptionRowStyle = UTerUIStyleSettings::Get().OptionRowStyle.Get();
+
 	for (int32 Index = 0; Index < Owner->GetOptionCount(); ++Index)
 	{
-		UTerSettingsPopupOption* Option = WidgetTree->ConstructWidget<UTerSettingsPopupOption>();
+		UUserWidget* Entry = CreateWidget<UUserWidget>(GetOwningPlayer(), EntryClass);
+		UTerSettingsPopupOption* Option = Entry ? Cast<UTerSettingsPopupOption>(Entry->GetWidgetFromName(TEXT("OptionButton"))) : nullptr;
+		UTerUIButtonSkin* Skin = Entry ? Cast<UTerUIButtonSkin>(Entry->GetWidgetFromName(TEXT("OptionSkin"))) : nullptr;
+		if (!ensureMsgf(Option && Skin, TEXT("Option popup entry requires OptionButton and OptionSkin.")))
+		{
+			continue;
+		}
 		Option->OptionIndex = Index;
 		Option->OnPicked.AddUObject(this, &ThisClass::HandlePopupOptionPicked);
-		UTerUIButtonSkin::Wrap(Option, OptionRowStyle, FText::FromString(Owner->GetOptions()[Index]));
-		USizeBox* Bounds = WidgetTree->ConstructWidget<USizeBox>(); Bounds->SetHeightOverride(56.f); Bounds->AddChild(Option);
-		ChoicePopupList->AddChildToVerticalBox(Bounds)->SetPadding(FMargin(0.f, 4.f));
+		TerUIPalette::ClearButtonStyle(Option);
+		Skin->SetLabelText(FText::FromString(Owner->GetOptions()[Index]));
+		ChoicePopupList->AddChildToVerticalBox(Entry);
 		PopupOptions.Add(Option);
 		StyleItem(Option, false);
 	}
@@ -1340,8 +1301,22 @@ void UTerSettingsWidget::OpenChoicePopup(UTerSettingsChoiceButton* Owner)
 	if (UWidget* Target = NativeGetDesiredFocusTarget(); Target && GetOwningPlayer()) { Target->SetUserFocus(GetOwningPlayer()); }
 }
 
+void UTerSettingsWidget::HandlePopupEntryLoaded()
+{
+    PopupEntryLoadHandle.Reset();
+    UTerSettingsChoiceButton* Owner = PendingPopupOwner.Get();
+    PendingPopupOwner.Reset();
+    if (Owner && IsActivated() && UTerUIStyleSettings::Get().OptionPopupEntryClass.Get()) { OpenChoicePopup(Owner); }
+}
+
 void UTerSettingsWidget::CloseChoicePopup(const int32 PickedIndex)
 {
+    if (PopupEntryLoadHandle)
+    {
+        PopupEntryLoadHandle->CancelHandle();
+        PopupEntryLoadHandle.Reset();
+    }
+    PendingPopupOwner.Reset();
 	if (!IsChoicePopupOpen()) { return; }
 	UTerSettingsChoiceButton* Owner = PopupOwner;
 	PopupOwner = nullptr;
@@ -1420,6 +1395,10 @@ void UTerSettingsWidget::ResetToDefaults(const bool bAllCategories)
 		}
 		if (Includes(TEXT("Controls")))
 		{
+			if (LockOnMouseSwitchMode)
+			{
+				LockOnMouseSwitchMode->SetSelectedIndex(0);
+			}
 			MouseSensitivity->SetValue(1.f); GamepadSensitivity->SetValue(1.f); GamepadDeadZone->SetValue(0.15f);
 			VibrationEnabled->SetIsChecked(true); VibrationIntensity->SetValue(1.f);
 		}
@@ -1469,16 +1448,24 @@ void UTerSettingsWidget::OnBrightnessValue(const float Value)
 
 void UTerSettingsWidget::OnRebindRequested(UTerSettingsKeyBindButton* Button)
 {
-	if (Button) { BeginRebind(Button->MappingName, Button->MappingSlot, Button->bLocked, Button); }
+	if (Button) { BeginRebind(Button->MappingName, Button->MappingSlot, Button); }
 }
 
-void UTerSettingsWidget::BeginRebind(const FName MappingName, const int32 MappingSlot, const bool bLocked, UWidget* ReturnFocus)
+void UTerSettingsWidget::BeginRebind(const FName MappingName, const int32 MappingSlot, UWidget* ReturnFocus)
 {
-	if (bLocked || bAwaitingConfirmation) { return; }
+	if (bAwaitingConfirmation) { return; }
 	bAwaitingRebind = true;
 	RebindMappingName = MappingName;
 	RebindSlot = MappingSlot;
 	RebindReturnFocus = ReturnFocus;
+	// --- 모달이 포커스를 가져가도 입력을 기다리는 키 칸은 펼친 상태를 유지한다.
+	RebindRow = ReturnFocus ? ReturnFocus->GetTypedOuter<UTerSettingsKeyBindingRow>() : nullptr;
+	RebindRowSlot = INDEX_NONE;
+	if (UTerSettingsKeyBindingRow* Row = RebindRow.Get())
+	{
+		RebindRowSlot = Row->GetKeyButton(0) == ReturnFocus ? 0 : Row->GetKeyButton(1) == ReturnFocus ? 1 : INDEX_NONE;
+		Row->SetKeyHeld(RebindRowSlot, true);
+	}
 	CapturedRebindKeys.Reset();
 	UpdateRebindPrompt();
 	ShowRebindModal(true);
@@ -1494,6 +1481,9 @@ void UTerSettingsWidget::BeginRebind(const FName MappingName, const int32 Mappin
 void UTerSettingsWidget::EndRebindCapture()
 {
 	bAwaitingRebind = false;
+	if (UTerSettingsKeyBindingRow* Row = RebindRow.Get()) { Row->SetKeyHeld(RebindRowSlot, false); }
+	RebindRow.Reset();
+	RebindRowSlot = INDEX_NONE;
 	CapturedRebindKeys.Reset();
 	if (RebindCaptureProcessor.IsValid() && FSlateApplication::IsInitialized())
 	{
@@ -1537,6 +1527,12 @@ void UTerSettingsWidget::ApplyChanges()
 		if (SelectedMode != ETerGraphicsMode::Custom) { Settings->ApplyGraphicsMode(SelectedMode); } else { Settings->GraphicsMode = SelectedMode; }
 	}
 	Settings->SetVSyncEnabled(VSync->IsChecked());
+	if (LockOnMouseSwitchMode)
+	{
+		const ETerLockOnMouseSwitchMode SelectedSwitchMode = LockOnMouseSwitchMode->GetSelectedIndex() == 1
+			? ETerLockOnMouseSwitchMode::MouseMove : ETerLockOnMouseSwitchMode::Wheel;
+		Settings->SetLockOnMouseSwitchMode(SelectedSwitchMode);
+	}
 
 	// Only sliders the player moved overwrite their setting, so unaligned saved values are not snapped to a step.
 	const auto Commit = [](const UTerStepSlider* Slider, float& Target) { if (Slider->ValueToStep(Target) != Slider->GetStep()) { Target = Slider->GetValue(); } };
@@ -1703,17 +1699,52 @@ void UTerSettingsWidget::NativeDestruct()
 	Brightness->OnInteractionChanged.RemoveAll(this);
 	EndRebindCapture(); CloseChoicePopup(INDEX_NONE); RevertDisplay();
 	FocusedWidget.Reset(); LastFocusedItem.Reset();
+	bFocusRefreshPending = true;
 	Super::NativeDestruct();
 }
+void UTerSettingsWidget::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& Event)
+{
+	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, Event);
+	// --- 포커스 변경은 Slate 적용 전이므로 다음 프레임에 한 번만 실제 대상을 읽는다.
+	bFocusRefreshPending = true;
+}
+
 void UTerSettingsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	if (bOptionWidgetsBound) { TrackFocus(); }
+	if (bOptionWidgetsBound && bFocusRefreshPending)
+	{
+		bFocusRefreshPending = false;
+		TrackFocus();
+	}
+	// --- 오른쪽 스틱은 포커스 위치와 관계없이 설정 페이지를 스크롤한다. 입력 대기·선택 팝업 중에는 멈춘다.
+	if (StickScrollInput != 0.f && SettingsScroll && !bAwaitingRebind && !IsChoicePopupOpen())
+	{
+		const float Offset = SettingsScroll->GetScrollOffset() - StickScrollInput * StickScrollSpeed * InDeltaTime;
+		SettingsScroll->SetScrollOffset(FMath::Clamp(Offset, 0.f, SettingsScroll->GetScrollOffsetOfEnd()));
+	}
+}
+
+FReply UTerSettingsWidget::NativeOnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event)
+{
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Scroll, Event.GetKey()))
+	{
+		const float Value = Event.GetAnalogValue();
+		StickScrollInput = FMath::Abs(Value) > 0.2f ? Value : 0.f;
+		return FReply::Handled();
+	}
+	return Super::NativeOnAnalogValueChanged(Geometry, Event);
 }
 UWidget* UTerSettingsWidget::NativeGetDesiredFocusTarget() const
 {
 	if (IsChoicePopupOpen() && !PopupOptions.IsEmpty())
 	{
+		// --- CommonUI는 마우스 입력 때도 포커스를 다시 잡는다. 누르거나 포커스된 항목을 돌려줘야 클릭이 취소되지 않는다.
+		APlayerController* PlayerController = GetOwningPlayer();
+		for (UTerSettingsPopupOption* Option : PopupOptions)
+		{
+			if (Option->IsPressed() || (PlayerController && Option->HasUserFocus(PlayerController))) { return Option; }
+		}
 		for (UTerSettingsPopupOption* Option : PopupOptions)
 		{
 			if (PopupOwner && Option->OptionIndex == PopupOwner->GetSelectedIndex()) { return Option; }
@@ -1754,7 +1785,7 @@ bool UTerSettingsWidget::HandleRebindKeyDown(const FKeyEvent& Event)
 	if (!NewKey.IsValid() || NewKey.IsAxis1D() || NewKey.IsAxis2D() || NewKey.IsAxis3D()) { return false; }
 	CapturedRebindKeys.Add(NewKey);
 	if (Event.IsRepeat()) { return true; }
-	if (IsBackKey(NewKey)) { CancelRebind(); return true; }
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, NewKey)) { CancelRebind(); return true; }
 	const bool bExpectedGamepad = CurrentInputType == ECommonInputType::Gamepad;
 	if (NewKey.IsGamepadKey() != bExpectedGamepad)
 	{
@@ -1784,37 +1815,32 @@ FReply UTerSettingsWidget::CommitRebind(const FKey NewKey)
 		ShowRebindModal(true, LOCTEXT("RebindProfileMissing", "입력 프로필을 불러올 수 없습니다."));
 		return FReply::Handled();
 	}
-	FKey OwnKey;
+	// --- 같은 장치에서 새 키를 이미 쓰던 칸을 찾는다. 메뉴 전용 고정 입력(HiddenKeyMappings)은 따로 동작하므로 제외한다.
 	const FPlayerKeyMapping* Conflict = nullptr;
 	for (const TPair<FName, FKeyMappingRow>& Row : Profile->GetPlayerMappingRows())
 	{
+		if (HiddenKeyMappings.Contains(Row.Key)) { continue; }
 		for (const FPlayerKeyMapping& Mapping : Row.Value.Mappings)
 		{
-			const FKey ExistingKey = Mapping.GetCurrentKey().IsValid() ? Mapping.GetCurrentKey() : Mapping.GetDefaultKey();
-			if (Mapping.GetMappingName() == RebindMappingName && static_cast<int32>(Mapping.GetSlot()) == RebindSlot)
+			const bool bOwnSlot = Mapping.GetMappingName() == RebindMappingName && static_cast<int32>(Mapping.GetSlot()) == RebindSlot;
+			const FKey ExistingKey = Mapping.GetCurrentKey();
+			if (!bOwnSlot && ExistingKey.IsValid() && ExistingKey.IsGamepadKey() == bGamepad && ExistingKey == NewKey)
 			{
-				OwnKey = ExistingKey;
-				continue;
+				Conflict = &Mapping;
+				break;
 			}
-			if (!Conflict && ExistingKey.IsValid() && ExistingKey.IsGamepadKey() == bGamepad && ExistingKey == NewKey) { Conflict = &Mapping; }
 		}
-	}
-	// Keyboard keep rejects duplicates. A gamepad has few buttons, so a plain button swaps with the action using it.
-	const bool bSwap = Conflict && bGamepad && OwnKey.IsValid() && OwnKey != NewKey;
-	if (Conflict && !bSwap && OwnKey != NewKey)
-	{
-		const FText Error = FText::Format(LOCTEXT("RebindConflict", "{0} 입력은 이미 다른 슬롯에 사용 중입니다."), NewKey.GetDisplayName());
-		ShowRebindModal(true, Error); StatusText->SetText(Error);
-		return FReply::Handled();
+		if (Conflict) { break; }
 	}
 	const FText ConflictName = Conflict ? Conflict->GetDisplayName() : FText();
 	const FName ConflictMappingName = Conflict ? Conflict->GetMappingName() : NAME_None;
 	FGameplayTagContainer FailureReason;
-	if (bSwap)
+	if (Conflict)
 	{
-		FMapPlayerKeyArgs SwapArgs; SwapArgs.MappingName = Conflict->GetMappingName(); SwapArgs.Slot = Conflict->GetSlot();
-		SwapArgs.NewKey = OwnKey; SwapArgs.bCreateMatchingSlotIfNeeded = true;
-		UserSettings->MapPlayerKey(SwapArgs, FailureReason);
+		// --- 중복이면 기존에 쓰던 칸을 미할당으로 바꾼다. UnMapPlayerKey는 기본 키로 되돌리므로 빈 키를 직접 할당한다.
+		FMapPlayerKeyArgs ClearArgs; ClearArgs.MappingName = Conflict->GetMappingName(); ClearArgs.Slot = Conflict->GetSlot();
+		ClearArgs.NewKey = EKeys::Invalid;
+		UserSettings->MapPlayerKey(ClearArgs, FailureReason);
 	}
 	FMapPlayerKeyArgs Args; Args.MappingName = RebindMappingName;
 	Args.Slot = static_cast<EPlayerMappableKeySlot>(RebindSlot);
@@ -1831,7 +1857,7 @@ FReply UTerSettingsWidget::CommitRebind(const FKey NewKey)
 	ShowRebindModal(false);
 	if (!RefreshKeyBindingRows(Args.MappingName, ConflictMappingName)) { SyncKeyBindingRows(); }
 	RefreshNavigation();
-	UWidget* FocusTarget = bGamepad ? static_cast<UWidget*>(ControllerDiagram.Get()) : nullptr;
+	UWidget* FocusTarget = RebindReturnFocus.Get();
 	for (UWidget* Widget : ScrollFocusWidgets)
 	{
 		if (UTerSettingsKeyBindButton* Binding = Cast<UTerSettingsKeyBindButton>(Widget);
@@ -1840,14 +1866,16 @@ FReply UTerSettingsWidget::CommitRebind(const FKey NewKey)
 	}
 	if (FocusTarget && GetOwningPlayer()) { FocusTarget->SetUserFocus(GetOwningPlayer()); }
 	FocusedWidget.Reset();
-	StatusText->SetText(bSwap ? FText::Format(LOCTEXT("RebindSwapped", "{0} 동작과 버튼을 맞바꾸고 저장했습니다."), ConflictName)
+	StatusText->SetText(Conflict ? FText::Format(LOCTEXT("RebindCleared", "{0} 동작의 기존 입력을 미할당으로 바꾸고 저장했습니다."), ConflictName)
 		: LOCTEXT("RebindSaved", "키 설정을 변경하고 저장했습니다."));
 	return FReply::Handled();
 }
 FReply UTerSettingsWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	if (Key == EKeys::Gamepad_Special_Right)
+	// --- 뒤로 키가 먼저다. 뒤로 키가 아닌 메뉴 키(Start)만 일시정지 메뉴 전체를 닫는다.
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key)) { if (!Event.IsRepeat()) { HandleBackStep(); } return FReply::Handled(); }
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Menu, Key))
 	{
 		if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsPauseMenuOpen())
 		{
@@ -1855,11 +1883,10 @@ FReply UTerSettingsWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKey
 			return FReply::Handled();
 		}
 	}
-	if (IsBackKey(Key)) { if (!Event.IsRepeat()) { HandleBackStep(); } return FReply::Handled(); }
 	if (!IsChoicePopupOpen() && !Event.IsRepeat())
 	{
-		if (Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Left) { RequestReset(true); return FReply::Handled(); }
-		if (Key == EKeys::R || Key == EKeys::Gamepad_FaceButton_Top) { RequestReset(false); return FReply::Handled(); }
+		if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Option_ResetAll, Key)) { RequestReset(true); return FReply::Handled(); }
+		if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Option_Reset, Key)) { RequestReset(false); return FReply::Handled(); }
 	}
 	return Super::NativeOnKeyDown(Geometry, Event);
 }
@@ -1873,20 +1900,139 @@ UTerMainMenuWidget::UTerMainMenuWidget(const FObjectInitializer& ObjectInitializ
 void UTerMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	StartButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::StartGame); SettingsButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
+	StartButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::StartGame);
+	SettingsButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
 	ExitButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::ExitGame);
-	// Focus wraps between the first and last menu entry, like the options categories.
-	StartButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Up, ExitButton->GetButton());
-	ExitButton->GetButton()->SetNavigationRuleExplicit(EUINavigation::Down, StartButton->GetButton());
+
+	bContinueAvailable = false;
+	bContinueTravelRequested = false;
+	if (ContinueButton && ContinueButton->GetButton())
+	{
+		const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+		bContinueAvailable = Save && Save->HasAutoSave();
+		ContinueButton->SetVisibility(bContinueAvailable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		ContinueButton->SetIsEnabled(false);
+		ContinueButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::ContinueGame);
+		if (bContinueAvailable)
+		{
+			if (UTerRestCatalogSubsystem* Catalog = GetGameInstance()->GetSubsystem<UTerRestCatalogSubsystem>())
+			{
+				Catalog->CallOrRegister_OnCatalogReady(
+					FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &ThisClass::HandleCatalogReady));
+			}
+		}
+	}
+	RefreshMenuNavigation();
+	ShowPendingLoadFailure();
 }
+
+void UTerMainMenuWidget::HandleCatalogReady()
+{
+	if (!bContinueAvailable || bContinueTravelRequested || !ContinueButton || !ContinueButton->GetButton())
+	{
+		return;
+	}
+	ContinueButton->SetIsEnabled(true);
+	RefreshMenuNavigation();
+}
+
+void UTerMainMenuWidget::RefreshMenuNavigation()
+{
+	const UPanelWidget* Layout = StartButton->GetParent();
+	if (!Layout) { return; }
+
+	TArray<UButton*, TInlineAllocator<4>> Buttons;
+	for (int32 Index = 0; Index < Layout->GetChildrenCount(); ++Index)
+	{
+		UWidget* Entry = Layout->GetChildAt(Index);
+		if (Entry != StartButton.Get() && Entry != ContinueButton.Get() && Entry != SettingsButton.Get() && Entry != ExitButton.Get()) { continue; }
+		const UTerMenuTabWidget* Tab = Cast<UTerMenuTabWidget>(Entry);
+		if (UButton* Button = Tab ? Tab->GetButton() : nullptr;
+			Button && IsEffectivelyVisible(Entry) && Entry->GetIsEnabled() && Button->GetIsEnabled())
+		{
+			Buttons.Add(Button);
+		}
+	}
+	for (int32 Index = 0; Index < Buttons.Num(); ++Index)
+	{
+		Buttons[Index]->SetNavigationRuleExplicit(EUINavigation::Up, Buttons[(Index + Buttons.Num() - 1) % Buttons.Num()]);
+		Buttons[Index]->SetNavigationRuleExplicit(EUINavigation::Down, Buttons[(Index + 1) % Buttons.Num()]);
+	}
+}
+
+void UTerMainMenuWidget::ShowPendingLoadFailure()
+{
+	if (!IsActivated())
+	{
+		return;
+	}
+	UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+	FTerSaveOperationCompletedMessage Failure;
+	if (!Save || !Save->GetLastPendingLoadFailure(Failure))
+	{
+		return;
+	}
+
+	const FText FailureText = LOCTEXT("ContinueLoadFailed", "자동 저장 데이터를 불러오지 못했습니다.");
+	MenuStatus->SetText(FailureText);
+	UTerUIManagerSubsystem* Manager = GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>();
+	if (!Manager || !Manager->IsPolicyInitialized() || !ConfirmDialogClass)
+	{
+		return;
+	}
+	UTerConfirmDialogWidget* Dialog = Cast<UTerConfirmDialogWidget>(Manager->PushWidgetForPlayer(
+		GetOwningLocalPlayer(), UITags::UI_Layer_Modal, ConfirmDialogClass));
+	if (!Dialog)
+	{
+		return;
+	}
+	FTerUIDialogDescriptor Descriptor;
+	Descriptor.Header = LOCTEXT("ContinueLoadFailedHeader", "불러오기 실패");
+	Descriptor.Body = FailureText;
+	Descriptor.ConfirmText = LOCTEXT("ContinueLoadFailedConfirm", "확인");
+	Descriptor.CancelText = LOCTEXT("ContinueLoadFailedClose", "닫기");
+	Dialog->SetupDialog(Descriptor);
+	Save->ClearLastPendingLoadFailure();
+}
+
+void UTerMainMenuWidget::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	// --- 메뉴 진입 시 시작 버튼을 선택해 첫 방향 입력부터 탐색할 수 있게 한다.
+	if (StartButton && StartButton->GetButton() && GetOwningPlayer())
+	{
+		StartButton->GetButton()->SetUserFocus(GetOwningPlayer());
+	}
+	ShowPendingLoadFailure();
+}
+
+FReply UTerMainMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
+{
+	// --- 배경이나 CommonUI가 메뉴 자체에 준 포커스를 실제 조작 버튼으로 전달한다.
+	if (UWidget* Target = NativeGetDesiredFocusTarget(); Target && GetOwningPlayer())
+	{
+		Target->SetUserFocus(GetOwningPlayer());
+		return FReply::Handled();
+	}
+	return Super::NativeOnFocusReceived(Geometry, Event);
+}
+
 UWidget* UTerMainMenuWidget::NativeGetDesiredFocusTarget() const
 {
 	// Keep the focused entry when CommonUI refocuses on an input method change (see UTerPauseMenuWidget).
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		for (UButton* Button : {StartButton->GetButton(), SettingsButton->GetButton(), ExitButton->GetButton()})
+		UButton* Continue = ContinueButton ? ContinueButton->GetButton() : nullptr;
+		for (UButton* Button :
 		{
-			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
+			Continue, StartButton->GetButton(), SettingsButton->GetButton(), ExitButton->GetButton()
+		}
+		)
+		{
+			if (Button && Button->IsVisible() && Button->GetIsEnabled() && Button->HasUserFocus(PlayerController))
+			{
+				return Button;
+			}
 		}
 	}
 	return StartButton->GetButton();
@@ -1909,6 +2055,11 @@ void UTerMainMenuWidget::HandleSettingsClosed()
 }
 void UTerMainMenuWidget::NativeDestruct()
 {
+	bContinueAvailable = false;
+	if (ContinueButton && ContinueButton->GetButton())
+	{
+		ContinueButton->GetButton()->OnClicked.RemoveDynamic(this, &ThisClass::ContinueGame);
+	}
 	if (SettingsPanel)
 	{
 		SettingsPanel->OnClosed.RemoveDynamic(this, &ThisClass::HandleSettingsClosed);
@@ -1946,6 +2097,74 @@ void UTerMainMenuWidget::StartGame()
 	if (!TryStartNewGame()) { StartButton->SetIsEnabled(true); return; }
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TSoftObjectPtr<UWorld>(Map), true, Options);
 }
+
+void UTerMainMenuWidget::ContinueGame()
+{
+	if (!bContinueAvailable || bContinueTravelRequested)
+	{
+		return;
+	}
+	if (!StartExperience)
+	{
+		MenuStatus->SetText(LOCTEXT("NoExperience", "시작 Experience가 설정되지 않았습니다."));
+		return;
+	}
+	UGameInstance* GameInstance = GetGameInstance();
+	UTerSaveGameSubsystem* Save = GameInstance->GetSubsystem<UTerSaveGameSubsystem>();
+	const UTerGlobalWorldProgressSubsystem* Progress = GameInstance->GetSubsystem<UTerGlobalWorldProgressSubsystem>();
+	const UTerRestCatalogSubsystem* Catalog = GameInstance->GetSubsystem<UTerRestCatalogSubsystem>();
+	if (!Save || !Catalog || !Catalog->IsCatalogReady())
+	{
+		return;
+	}
+	if (Save->IsSaveInProgress() || Save->IsRuntimeLoadPending())
+	{
+		MenuStatus->SetText(LOCTEXT("ContinueBusy", "저장·불러오기 중에는 이어하기를 시작할 수 없습니다."));
+		return;
+	}
+
+	const FString& SlotName = UTerSaveGameSubsystem::GetAutoSaveSlotName();
+	if (!Save->RequestLoadForNextRuntime(SlotName))
+	{
+		MenuStatus->SetText(LOCTEXT("ContinueQueueFailed", "자동 저장 데이터를 불러올 준비를 하지 못했습니다."));
+		return;
+	}
+
+	FSoftObjectPath Map;
+	FTerWorldProgressRestPoint LastRest;
+	if (Progress && Progress->ReadLastRestFromSlot(SlotName, LastRest))
+	{
+		if (const FTerRestCatalogEntry* Entry = Catalog->FindRest(LastRest.Id))
+		{
+			Map = Entry->Map.ToSoftObjectPath();
+		}
+	}
+	if (Map.IsNull())
+	{
+		Map = UAssetManager::Get().GetPrimaryAssetPath(StartExperience->MapID);
+		if (Map.IsNull() && StartExperience->MapID.PrimaryAssetName.ToString().StartsWith(TEXT("/Game/")))
+		{
+			Map = FSoftObjectPath(StartExperience->MapID.PrimaryAssetName.ToString());
+		}
+	}
+	if (Map.IsNull())
+	{
+		Save->ClearPendingLoadForNextRuntime();
+		MenuStatus->SetText(LOCTEXT("NoMap", "시작 Experience의 맵을 찾지 못했습니다."));
+		return;
+	}
+
+	FString Options = TEXT("Experience=") + StartExperience->ExperienceID.PrimaryAssetName.ToString();
+	for (const auto& Pair : StartExperience->ExtraArgs)
+	{
+		Options += TEXT("?") + Pair.Key + TEXT("=") + Pair.Value;
+	}
+	bContinueTravelRequested = true;
+	ContinueButton->SetIsEnabled(false);
+	StartButton->SetIsEnabled(false);
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TSoftObjectPtr<UWorld>(Map), true, Options);
+}
+
 void UTerMainMenuWidget::ExitGame()
 { UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false); }
 

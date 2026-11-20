@@ -112,6 +112,11 @@ void ATerSniperRifleWalkerCharacter::CancelCombatAbilities()
 
 bool ATerSniperRifleWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+
 	const FGameplayEffectSpecHandle& Spec = Request.PoiseDamageSpec.IsValid() ? Request.PoiseDamageSpec : Request.DamageSpec;
 	if (Spec.IsValid())
 	{

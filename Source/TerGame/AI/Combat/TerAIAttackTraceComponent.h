@@ -53,7 +53,7 @@ public:
 
 	bool StartTraceFromNotify(UAIAnimNotifyState_AttackTrace* Source, USkeletalMeshComponent* AnimationMesh,
 		UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference);
-	void UpdateTraceFromNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference);
+	void UpdateTraceFromNotify(UAIAnimNotifyState_AttackTrace* Source, USkeletalMeshComponent* AnimationMesh, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference);
 	void EndTraceFromNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference);
 
 	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")

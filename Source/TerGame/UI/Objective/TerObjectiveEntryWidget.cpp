@@ -13,9 +13,21 @@ void UTerObjectiveEntryWidget::SetEntry(const FTerObjectiveViewEntry& Entry, UTe
 	{
 		TitleText->SetText(Entry.Title);
 	}
+	if (DescriptionText)
+	{
+		if (Entry.Description.IsEmpty())
+		{
+			DescriptionText->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		else
+		{
+			DescriptionText->SetText(Entry.Description);
+			DescriptionText->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+	}
 	if (CountText)
 	{
-		CountText->SetVisibility(Entry.RequiredCount > 1 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		CountText->SetVisibility(Entry.bShowCount ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		CountText->SetText(FText::Format(NSLOCTEXT("TerObjective", "Count", "{0}/{1}"),
 			FText::AsNumber(Entry.Count), FText::AsNumber(Entry.RequiredCount)));
 	}

@@ -18,6 +18,11 @@ UTerCharacterMovementProfile::UTerCharacterMovementProfile()
 	RiseEnd.TangentMode = RCTM_User;
 	JumpAttackRiseCurve.GetRichCurve()->SetKeys({RiseStart, RiseEnd});
 
+	FRichCurve* JustDodgeCurve = JustDodgeSlowMotionCurve.GetRichCurve();
+	JustDodgeCurve->AddKey(0.0f, 0.2f);
+	JustDodgeCurve->AddKey(0.4f, 0.2f);
+	JustDodgeCurve->AddKey(1.0f, 1.0f);
+
 	static ConstructorHelpers::FObjectFinder<UCurveFloat> StrafeSpeedCurve(
 		TEXT("/Game/GASP/Blueprints/Data/Curve_StrafeSpeedMap.Curve_StrafeSpeedMap"));
 	StrafeSpeedMapCurve = StrafeSpeedCurve.Object;
@@ -79,8 +84,8 @@ FTerAfterimageSettings UTerCharacterMovementProfile::GetDashAfterimageSettings()
 	}
 	FTerAfterimageSettings Settings;
 	Settings.Type = DashAfterimageType;
-	Settings.SpawnInterval = DashAfterimageSpawnInterval;
-	Settings.Lifetime = DashAfterimageLifetime;
+	Settings.SpawnTiming = DashAfterimageSpawnTiming;
+	Settings.LifetimeTiming = DashAfterimageLifetimeTiming;
 	Settings.DissolveNiagara = DashAfterimageDissolveNiagara;
 	Settings.DissolveStartTime = DashAfterimageDissolveStartTime;
 	return Settings;

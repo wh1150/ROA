@@ -30,6 +30,7 @@ public:
 	bool RecordCompleted(const FString& MapPackage, const FTerWorldProgressKey& Key);
 	bool SetLastRest(const FString& MapPackage, FGuid Id);
 	const FTerWorldProgressRestPoint& GetLastRest() const { return LastRest; }
+	bool ReadLastRestFromSlot(const FString& SlotName, FTerWorldProgressRestPoint& OutRestPoint) const;
 
 	FTerGlobalProgressSnapshotReady OnSnapshotReady;
 	FTerGlobalProgressChanged OnProgressChanged;

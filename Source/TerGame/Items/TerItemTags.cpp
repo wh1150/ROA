@@ -2,6 +2,7 @@
 
 namespace TerItemTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule, "Ter.Item.Equipment.Equipped.BurstModule");
 	UE_DEFINE_GAMEPLAY_TAG(Category, "Ter.Item.Category");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Equipment, "Ter.Item.Category.Equipment");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Equipment_Katana, "Ter.Item.Category.Equipment.Katana");
@@ -28,6 +29,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Effect, "Ter.Item.Effect");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Consumable_Heal, "Ter.Item.Effect.Consumable.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_AttackPower, "Ter.Item.Effect.Equipment.AttackPower");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_AttackSpeedMultiplier, "Ter.Item.Effect.Equipment.AttackSpeedMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_ImpactPower, "Ter.Item.Effect.Equipment.ImpactPower");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_Health, "Ter.Item.Effect.Equipment.Health");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_MaxHealth, "Ter.Item.Effect.Equipment.MaxHealth");
@@ -43,10 +45,12 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_EliteTargetDamageBonus, "Ter.Item.Effect.Equipment.EliteTargetDamageBonus");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_BossTargetDamageBonus, "Ter.Item.Effect.Equipment.BossTargetDamageBonus");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_AttackPower, "Ter.Item.Data.Equipment.AttackPower");
+	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_AttackSpeedMultiplier, "Ter.Item.Data.Equipment.AttackSpeedMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_ImpactPower, "Ter.Item.Data.Equipment.ImpactPower");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_MaxHealth, "Ter.Item.Data.Equipment.MaxHealth");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_MaxPoise, "Ter.Item.Data.Equipment.MaxPoise");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_MaxRegenerativeArmor, "Ter.Item.Data.Equipment.MaxRegenerativeArmor");
+	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_RegenerativeArmor, "Ter.Item.Data.Equipment.RegenerativeArmor");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_DashDistanceMultiplier, "Ter.Item.Data.Equipment.DashDistanceMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_DashMaxChargesBonus, "Ter.Item.Data.Equipment.DashMaxChargesBonus");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_NormalTargetDamageBonus, "Ter.Item.Data.Equipment.NormalTargetDamageBonus");
@@ -69,10 +73,6 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Torso, "Ter.Item.Equipment.Equipped.CharacterModule.Torso");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Arm, "Ter.Item.Equipment.Equipped.CharacterModule.Arm");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Leg, "Ter.Item.Equipment.Equipped.CharacterModule.Leg");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_1, "Ter.Item.Equipment.Equipped.BurstModule.1");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_2, "Ter.Item.Equipment.Equipped.BurstModule.2");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_3, "Ter.Item.Equipment.Equipped.BurstModule.3");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_4, "Ter.Item.Equipment.Equipped.BurstModule.4");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack1, "Ter.Item.Equipment.Katana.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack2, "Ter.Item.Equipment.Katana.Attack2");
@@ -88,4 +88,6 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst3, "Ter.Item.Equipment.GreatSword.Burst3");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst4, "Ter.Item.Equipment.GreatSword.Burst4");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Attack2, "Ter.Item.Equipment.GreatSword.Attack2");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Equipment_RegenShield, "GameplayCue.Player.Equipment.RegenShield");
+	UE_DEFINE_GAMEPLAY_TAG(GameplayCue_Equipment_AttackSpeed, "GameplayCue.Player.Equipment.AttackSpeed");
 }

@@ -1,12 +1,14 @@
 #include "UI/FrontEnd/TerStepSlider.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Components/SizeBox.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
-#include "UObject/ConstructorHelpers.h"
+#include "UI/Style/TerUIStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerStepSlider)
 
@@ -17,19 +19,52 @@ UTerStepSlider::UTerStepSlider(const FObjectInitializer& ObjectInitializer)
 	SetVisibilityInternal(ESlateVisibility::Visible);
 	SegmentBrush.DrawAs = ESlateBrushDrawType::Box;
 	SegmentBrush.SetResourceObject(nullptr);
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Gauge(TEXT("/Game/Ter/UI/Style/Materials/M_UI_Tech_Gauge.M_UI_Tech_Gauge"));
-	GaugeMaterial = Gauge.Object;
+
 }
 
 void UTerStepSlider::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (!GaugeMaterial)
+	{
+		GaugeMaterial = UTerUIStyleSettings::Get().DefaultGaugeMaterial.Get();
+	}
+	if (!GaugeMaterial && !UTerUIStyleSettings::Get().DefaultGaugeMaterial.IsNull())
+	{
+		DefaultGaugeLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			UTerUIStyleSettings::Get().DefaultGaugeMaterial.ToSoftObjectPath(),
+			FStreamableDelegate::CreateUObject(this, &ThisClass::HandleDefaultGaugeLoaded));
+	}
 	if (GaugeMaterial && !GaugeInstance)
 	{
 		GaugeInstance = UMaterialInstanceDynamic::Create(GaugeMaterial, this);
 		GaugeBrush.DrawAs = ESlateBrushDrawType::Image;
 		GaugeBrush.SetResourceObject(GaugeInstance);
 	}
+}
+
+void UTerStepSlider::HandleDefaultGaugeLoaded()
+{
+    DefaultGaugeLoadHandle.Reset();
+    if (!GaugeMaterial) { GaugeMaterial = UTerUIStyleSettings::Get().DefaultGaugeMaterial.Get(); }
+    if (GaugeMaterial && !GaugeInstance)
+    {
+        GaugeInstance = UMaterialInstanceDynamic::Create(GaugeMaterial, this);
+        GaugeBrush.DrawAs = ESlateBrushDrawType::Image;
+        GaugeBrush.SetResourceObject(GaugeInstance);
+        SetGaugePreview(GaugePreviewPercent, GaugeFillColor, GaugeDeltaColor, bGaugeOverBudget);
+        Invalidate(EInvalidateWidgetReason::Paint);
+    }
+}
+
+void UTerStepSlider::NativeDestruct()
+{
+    if (DefaultGaugeLoadHandle)
+    {
+        DefaultGaugeLoadHandle->CancelHandle();
+        DefaultGaugeLoadHandle.Reset();
+    }
+    Super::NativeDestruct();
 }
 
 void UTerStepSlider::SetSkinInversion(const float Inversion)
@@ -94,6 +129,13 @@ float UTerStepSlider::GetValue() const
 void UTerStepSlider::SetGaugePreview(float Percent, FLinearColor FillColor, FLinearColor DeltaColor, bool bOverBudget)
 {
 	const bool bPreviewChanged = GaugePreviewPercent != Percent;
+    if (!GaugeInstance)
+    {
+        GaugeFillColor = FillColor;
+        GaugeDeltaColor = DeltaColor;
+        bGaugeOverBudget = bOverBudget;
+        bGaugeColorsInitialized = false;
+    }
 	GaugePreviewPercent = Percent;
 	if (GaugeInstance)
 	{

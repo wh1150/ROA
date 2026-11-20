@@ -77,6 +77,25 @@ void UTerInventoryPlayerWidget::RestoreInventoryListOpacity()
     PendingInventoryListOpacity.Reset();
 }
 
+void UTerInventoryPlayerWidget::SelectFirstInventoryRow()
+{
+    if (!InventoryList)
+    {
+        return;
+    }
+
+    if (UObject* FirstItem = InventoryList->GetItemAt(0))
+    {
+        InventoryList->SetSelectedItem(FirstItem);
+        InventoryList->ScrollIndexIntoView(0);
+    }
+    else
+    {
+        InventoryList->ClearSelection();
+        HandleInventoryBarSelectionChanged(nullptr);
+    }
+}
+
 void UTerInventoryPlayerWidget::ClearInventorySelection()
 {
     // --- 모듈 화면을 떠날 때 목록의 선택 표시와 정보 데이터도 함께 해제한다.

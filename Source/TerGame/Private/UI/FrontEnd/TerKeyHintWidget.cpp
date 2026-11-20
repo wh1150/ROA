@@ -1,8 +1,12 @@
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
 #include "CommonInputSubsystem.h"
+#include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/Button.h"
+#include "Components/ProgressBar.h"
+#include "Blueprint/WidgetTree.h"
+#include "Curves/CurveFloat.h"
 #include "CommonTextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
@@ -18,12 +22,18 @@ namespace TerUIKeyIcons
 {
 	namespace TerKeyHintWidgetPrivate
 	{
-		const TCHAR* IconRoot = TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon");
-
-		FSoftObjectPath MakePath(const TCHAR* Folder, const TCHAR* Name)
-		{
-			return FSoftObjectPath(FString::Printf(TEXT("%s/%s/Default/%s.%s"), IconRoot, Folder, Name, Name));
-		}
+        FSoftObjectPath FindKeyIcon(const FName KeyName, const ECommonInputType InputType, const FString& GamepadName)
+        {
+            for (const FTerKeyHintKeyIcons& Icons : GetDefault<UTerKeyIconSettings>()->KeyIcons)
+            {
+                if (Icons.KeyName != KeyName) { continue; }
+                if (InputType != ECommonInputType::Gamepad) { return Icons.Keyboard.ToSoftObjectPath(); }
+                if (IsPlayStationGamepad(GamepadName) && !Icons.PlayStation.IsNull()) { return Icons.PlayStation.ToSoftObjectPath(); }
+                if (IsNintendoGamepad(GamepadName) && !Icons.Nintendo.IsNull()) { return Icons.Nintendo.ToSoftObjectPath(); }
+                return Icons.Xbox.ToSoftObjectPath();
+            }
+            return FSoftObjectPath();
+        }
 
 		bool IsDirectionHint(ETerUIKeyHint Hint)
 		{
@@ -42,111 +52,37 @@ namespace TerUIKeyIcons
 		return GamepadName.Contains(TEXT("Nintendo"), ESearchCase::IgnoreCase) || GamepadName.Contains(TEXT("Switch"), ESearchCase::IgnoreCase);
 	}
 
-	FSoftObjectPath ResolveIconPath(const ETerUIKeyHint Hint, const ECommonInputType InputType, const FString& GamepadName)
-	{
-		if (IsDirectionHint(Hint))
-		{
-			for (const FTerDirectionHintIcons& Icons : GetDefault<UTerKeyHintWidget>()->DirectionIcons)
-			{
-				if (Icons.Hint != Hint)
-				{
-					continue;
-				}
-				if (InputType != ECommonInputType::Gamepad)
-				{
-					return Icons.Keyboard.ToSoftObjectPath();
-				}
-				if (IsPlayStationGamepad(GamepadName) && !Icons.PlayStation.IsNull())
-				{
-					return Icons.PlayStation.ToSoftObjectPath();
-				}
-				if (IsNintendoGamepad(GamepadName) && !Icons.Nintendo.IsNull())
-				{
-					return Icons.Nintendo.ToSoftObjectPath();
-				}
-				return Icons.Xbox.ToSoftObjectPath();
-			}
-			return FSoftObjectPath();
-		}
-		if (InputType != ECommonInputType::Gamepad)
-		{
-			switch (Hint)
-			{
-			case ETerUIKeyHint::Back: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_escape"));
-			case ETerUIKeyHint::Confirm: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_enter"));
-			case ETerUIKeyHint::Reset: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_r"));
-			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_backspace"));
-			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_q"));
-			case ETerUIKeyHint::TabNext: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_e"));
-			case ETerUIKeyHint::Respawn: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_r"));
-			default: break;
-			}
-		}
-		if (IsPlayStationGamepad(GamepadName))
-		{
-			switch (Hint)
-			{
-			case ETerUIKeyHint::Back: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_circle"));
-			case ETerUIKeyHint::Confirm: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_cross"));
-			case ETerUIKeyHint::Reset: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_triangle"));
-			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_square"));
-			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_trigger_l1"));
-			case ETerUIKeyHint::TabNext: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_trigger_r1"));
-			case ETerUIKeyHint::Respawn: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_cross"));
-			default: break;
-			}
-		}
-		if (IsNintendoGamepad(GamepadName))
-		{
-			// Face buttons follow the physical position Unreal reports (FaceButton_Right = A on Nintendo).
-			switch (Hint)
-			{
-			case ETerUIKeyHint::Back: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_a"));
-			case ETerUIKeyHint::Confirm: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_b"));
-			case ETerUIKeyHint::Reset: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_x"));
-			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_y"));
-			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_l"));
-			case ETerUIKeyHint::TabNext: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_r"));
-			case ETerUIKeyHint::Respawn: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_b"));
-			default: break;
-			}
-		}
-		switch (Hint)
-		{
-		case ETerUIKeyHint::Back: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_b"));
-		case ETerUIKeyHint::Confirm: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_a"));
-		case ETerUIKeyHint::Reset: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_y"));
-		case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_x"));
-		case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_lb"));
-		case ETerUIKeyHint::TabNext: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_rb"));
-		case ETerUIKeyHint::Respawn: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_a"));
-		default: break;
-		}
-		return FSoftObjectPath();
-	}
+    FSoftObjectPath ResolveIconPath(const ETerUIKeyHint Hint, const ECommonInputType InputType, const FString& GamepadName)
+    {
+        const UTerKeyHintWidget* Defaults = GetDefault<UTerKeyHintWidget>();
+        if (IsDirectionHint(Hint))
+        {
+            for (const FTerDirectionHintIcons& Icons : Defaults->DirectionIcons)
+            {
+                if (Icons.Hint != Hint) { continue; }
+                if (InputType != ECommonInputType::Gamepad) { return Icons.Keyboard.ToSoftObjectPath(); }
+                if (IsPlayStationGamepad(GamepadName) && !Icons.PlayStation.IsNull()) { return Icons.PlayStation.ToSoftObjectPath(); }
+                if (IsNintendoGamepad(GamepadName) && !Icons.Nintendo.IsNull()) { return Icons.Nintendo.ToSoftObjectPath(); }
+                return Icons.Xbox.ToSoftObjectPath();
+            }
+            return FSoftObjectPath();
+        }
+        const UTerKeyIconSettings* KeySettings = GetDefault<UTerKeyIconSettings>();
+        const TMap<ETerUIKeyHint, FName>& Keys = InputType == ECommonInputType::Gamepad
+            ? KeySettings->GamepadHintKeys : KeySettings->KeyboardHintKeys;
+        const FName* KeyName = Keys.Find(Hint);
+        return KeyName ? FindKeyIcon(*KeyName, InputType, GamepadName) : FSoftObjectPath();
+    }
 
 	void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths)
 	{
-		// Rebound letter/number keys must also be cooked and ready in the UI client bundle.
-		const FString Keys = TEXT("abcdefghijklmnopqrstuvwxyz0123456789");
-		for (TCHAR Key : Keys)
-		{
-			const FString Name = FString::Printf(TEXT("keyboard_%c"), Key);
-			OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), *Name));
-		}
-		// Default dash key; shown by the QTE prompt through the action icon lookup.
-		OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_shift")));
-		const TCHAR* TriggerFolders[] = {TEXT("Xbox_Series"), TEXT("PlayStation_Series"), TEXT("Nintendo_Switch")};
-		const TCHAR* Triggers[][2] = {{TEXT("xbox_lt"), TEXT("xbox_rt")},
-			{TEXT("playstation_trigger_l2"), TEXT("playstation_trigger_r2")},
-			{TEXT("switch_button_zl"), TEXT("switch_button_zr")}};
-		for (int32 Platform = 0; Platform < 3; ++Platform)
-		{
-			for (const TCHAR* Trigger : Triggers[Platform])
-			{
-				OutPaths.AddUnique(MakePath(TriggerFolders[Platform], Trigger));
-			}
-		}
+        for (const FTerKeyHintKeyIcons& Icons : GetDefault<UTerKeyIconSettings>()->KeyIcons)
+        {
+            for (const TSoftObjectPtr<UTexture2D>* Icon : {&Icons.Keyboard, &Icons.Xbox, &Icons.PlayStation, &Icons.Nintendo})
+            {
+                if (!Icon->IsNull()) { OutPaths.AddUnique(Icon->ToSoftObjectPath()); }
+            }
+        }
 		static constexpr ETerUIKeyHint Hints[] =
 		{
 			ETerUIKeyHint::Back,
@@ -176,9 +112,32 @@ namespace TerUIKeyIcons
 		}
 	}
 
-	UTexture2D* FindLoadedIcon(const ETerUIKeyHint Hint, const ECommonInputType InputType, const FString& GamepadName)
+	void GetActionKeys(const TArray<FKey>& MappedKeys, bool bGamepad, TArray<FKey>& OutKeys)
 	{
-		return Cast<UTexture2D>(ResolveIconPath(Hint, InputType, GamepadName).ResolveObject());
+		OutKeys.Reset();
+		for (const FKey& Mapped : MappedKeys)
+		{
+			if (!Mapped.IsValid() || Mapped.IsTouch() || Mapped.IsGamepadKey() != bGamepad)
+			{
+				continue;
+			}
+			FKey Key = Mapped;
+			if (Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_LeftY || Key == EKeys::Gamepad_LeftStick_Up
+				|| Key == EKeys::Gamepad_LeftStick_Down || Key == EKeys::Gamepad_LeftStick_Left || Key == EKeys::Gamepad_LeftStick_Right)
+			{
+				Key = EKeys::Gamepad_Left2D;
+			}
+			else if (Key == EKeys::Gamepad_RightX || Key == EKeys::Gamepad_RightY || Key == EKeys::Gamepad_RightStick_Up
+				|| Key == EKeys::Gamepad_RightStick_Down || Key == EKeys::Gamepad_RightStick_Left || Key == EKeys::Gamepad_RightStick_Right)
+			{
+				Key = EKeys::Gamepad_Right2D;
+			}
+			else if (Key == EKeys::MouseX || Key == EKeys::MouseY)
+			{
+				Key = EKeys::Mouse2D;
+			}
+			OutKeys.AddUnique(Key);
+		}
 	}
 
 	ECommonInputType GetInputType(const ULocalPlayer* LocalPlayer, FString* OutGamepadName)
@@ -199,6 +158,8 @@ UTerKeyHintWidget::UTerKeyHintWidget(const FObjectInitializer& ObjectInitializer
 void UTerKeyHintWidget::NativePreConstruct()
 {
 	Super::NativePreConstruct();
+	ApplyAppearance();
+	ApplyProgress();
 	if (KeyLabel)
 	{
 		// --- 위젯 배치는 WBP가 소유하고 기존 인스턴스의 표시 설정만 적용한다.
@@ -214,6 +175,43 @@ void UTerKeyHintWidget::NativePreConstruct()
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 	ApplyIcon(ECommonInputType::MouseAndKeyboard, FString());
+}
+
+void UTerKeyHintWidget::ApplyAppearance()
+{
+	if (KeyIcon)
+	{
+		if (bOverrideIconColor)
+		{
+			if (!OriginalIconColor.IsSet())
+			{
+				OriginalIconColor = KeyIcon->GetColorAndOpacity();
+			}
+			KeyIcon->SetColorAndOpacity(IconColorOverride);
+		}
+		else if (OriginalIconColor.IsSet())
+		{
+			KeyIcon->SetColorAndOpacity(OriginalIconColor.GetValue());
+			OriginalIconColor.Reset();
+		}
+	}
+
+	if (Border_102)
+	{
+		if (bOverrideBackgroundColor)
+		{
+			if (!OriginalBackgroundColor.IsSet())
+			{
+				OriginalBackgroundColor = Border_102->GetBrushColor();
+			}
+			Border_102->SetBrushColor(BackgroundColorOverride);
+		}
+		else if (OriginalBackgroundColor.IsSet())
+		{
+			Border_102->SetBrushColor(OriginalBackgroundColor.GetValue());
+			OriginalBackgroundColor.Reset();
+		}
+	}
 }
 
 void UTerKeyHintWidget::NativeConstruct()
@@ -365,8 +363,18 @@ void UTerKeyHintWidget::HandleInputMethodChanged(ECommonInputType)
 
 void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FString& GamepadName)
 {
-	if (UTexture2D* Texture = IconOverride.Get())
+	UTexture2D* Texture = IconOverride.Get();
+	if (Texture || !KeyIconOverride.IsNull())
 	{
+		const FSoftObjectPath OverridePath = KeyIconOverride.ToSoftObjectPath();
+		if (!Texture)
+		{
+			Texture = KeyIconOverride.Get();
+			if (!Texture && KeyIcon)
+			{
+				RequestIcon(OverridePath);
+			}
+		}
 		if (KeyIcon)
 		{
 			KeyIcon->SetBrushFromTexture(Texture, false);
@@ -385,9 +393,9 @@ void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FStrin
 	}
 	if (!KeyIcon) { return; }
 	const FSoftObjectPath Path = TerUIKeyIcons::ResolveIconPath(Hint, InputType, GamepadName);
-	UTexture2D* Texture = Cast<UTexture2D>(Path.ResolveObject());
+	Texture = Cast<UTexture2D>(Path.ResolveObject());
 	KeyIcon->SetBrushFromTexture(Texture, false);
-	if (!Texture && TerUIKeyIcons::IsDirectionHint(Hint))
+	if (!Texture && Path.IsValid())
 	{
 		RequestIcon(Path);
 	}
@@ -395,7 +403,13 @@ void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FStrin
 
 void UTerKeyHintWidget::SetInputAction(UInputAction* Action)
 {
+	SetInputActionKey(Action, 0);
+}
+
+void UTerKeyHintWidget::SetInputActionKey(UInputAction* Action, int32 KeyIndex)
+{
 	InputAction = Action;
+	ActionKeyIndex = FMath::Max(KeyIndex, 0);
 	RefreshIcon();
 }
 
@@ -412,41 +426,8 @@ void UTerKeyHintWidget::HandleMappingsRebuilt()
 
 FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FString& GamepadName)
 {
-	FString Folder = TEXT("Keyboard___Mouse");
-	FString Name;
-	if (!Key.IsGamepadKey())
-	{
-		const FString KeyName = Key.GetFName().ToString().ToLower();
-		if (KeyName.Len() == 1) Name = TEXT("keyboard_") + KeyName;
-		else if (Key == EKeys::SpaceBar) Name = TEXT("keyboard_space");
-		else if (Key == EKeys::Enter) Name = TEXT("keyboard_enter");
-		else if (Key == EKeys::Escape) Name = TEXT("keyboard_escape");
-		else if (Key == EKeys::LeftShift || Key == EKeys::RightShift) Name = TEXT("keyboard_shift");
-	}
-	else
-	{
-		const bool bPS = TerUIKeyIcons::IsPlayStationGamepad(GamepadName);
-		const bool bSwitch = TerUIKeyIcons::IsNintendoGamepad(GamepadName);
-		Folder = bPS ? TEXT("PlayStation_Series") : bSwitch ? TEXT("Nintendo_Switch") : TEXT("Xbox_Series");
-		if (Key == EKeys::Gamepad_FaceButton_Bottom)
-			Name = bPS ? TEXT("playstation_button_cross") : bSwitch ? TEXT("switch_button_b") : TEXT("xbox_button_a");
-		else if (Key == EKeys::Gamepad_FaceButton_Right)
-			Name = bPS ? TEXT("playstation_button_circle") : bSwitch ? TEXT("switch_button_a") : TEXT("xbox_button_b");
-		else if (Key == EKeys::Gamepad_FaceButton_Left)
-			Name = bPS ? TEXT("playstation_button_square") : bSwitch ? TEXT("switch_button_y") : TEXT("xbox_button_x");
-		else if (Key == EKeys::Gamepad_FaceButton_Top)
-			Name = bPS ? TEXT("playstation_button_triangle") : bSwitch ? TEXT("switch_button_x") : TEXT("xbox_button_y");
-		else if (Key == EKeys::Gamepad_LeftShoulder)
-			Name = bPS ? TEXT("playstation_trigger_l1") : bSwitch ? TEXT("switch_button_l") : TEXT("xbox_lb");
-		else if (Key == EKeys::Gamepad_RightShoulder)
-			Name = bPS ? TEXT("playstation_trigger_r1") : bSwitch ? TEXT("switch_button_r") : TEXT("xbox_rb");
-		else if (Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_LeftTriggerAxis)
-			Name = bPS ? TEXT("playstation_trigger_l2") : bSwitch ? TEXT("switch_button_zl") : TEXT("xbox_lt");
-		else if (Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Gamepad_RightTriggerAxis)
-			Name = bPS ? TEXT("playstation_trigger_r2") : bSwitch ? TEXT("switch_button_zr") : TEXT("xbox_rt");
-	}
-	return Name.IsEmpty() ? FSoftObjectPath() : FSoftObjectPath(FString::Printf(
-		TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon/%s/Default/%s.%s"), *Folder, *Name, *Name));
+    return TerUIKeyIcons::TerKeyHintWidgetPrivate::FindKeyIcon(Key.GetFName(),
+        Key.IsGamepadKey() ? ECommonInputType::Gamepad : ECommonInputType::MouseAndKeyboard, GamepadName);
 }
 
 void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FString& GamepadName)
@@ -477,13 +458,20 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 	}
 	else if (Input && InputAction)
 	{
-		for (const FKey& Bound : Input->QueryKeysMappedToAction(InputAction))
+		TArray<FKey> Keys;
+		TerUIKeyIcons::GetActionKeys(Input->QueryKeysMappedToAction(InputAction), InputType == ECommonInputType::Gamepad, Keys);
+		if (Keys.IsValidIndex(ActionKeyIndex))
 		{
-			if (Bound.IsGamepadKey() == (InputType == ECommonInputType::Gamepad) && !Bound.IsTouch())
-			{
-				Key = Bound;
-				break;
-			}
+			Key = Keys[ActionKeyIndex];
+		}
+	}
+	// Extra keys of a multi-key action (W A S D) take no room on a device that has fewer keys (one stick).
+	if (ActionKeyIndex > 0)
+	{
+		SetVisibility(Key.IsValid() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		if (!Key.IsValid())
+		{
+			return;
 		}
 	}
 	const FSoftObjectPath Path = ResolveActionIcon(Key, GamepadName);
@@ -526,4 +514,35 @@ void UTerKeyHintWidget::RequestIcon(const FSoftObjectPath& Path)
 	RequestedIcon = Path;
 	IconLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,
 		FStreamableDelegate::CreateUObject(this, &ThisClass::RefreshIcon));
+}
+
+UProgressBar* UTerKeyHintWidget::FindProgressBar()
+{
+	if (!KeyProgress && WidgetTree)
+	{
+		WidgetTree->ForEachWidget([this](UWidget* Widget)
+		{
+			if (!KeyProgress)
+			{
+				KeyProgress = Cast<UProgressBar>(Widget);
+			}
+		});
+	}
+	return KeyProgress;
+}
+
+void UTerKeyHintWidget::SetProgress(const float InProgress)
+{
+	Progress = FMath::Clamp(InProgress, 0.0f, 1.0f);
+	ApplyProgress();
+}
+
+void UTerKeyHintWidget::ApplyProgress()
+{
+	const float Curved = ProgressCurve && Progress > 0.0f && Progress < 1.0f ? ProgressCurve->GetFloatValue(Progress) : Progress;
+	if (UProgressBar* Bar = FindProgressBar())
+	{
+		Bar->SetPercent(FMath::Clamp(Curved, 0.0f, 1.0f));
+	}
+	OnProgressChanged(Progress, Curved);
 }

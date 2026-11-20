@@ -12,3 +12,13 @@ struct TERGAME_API FTerEventShowPopupPayload
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Popup Action")
 	FName PopupId;
 };
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventShowHintPayload
+{
+	GENERATED_BODY()
+
+	/** RowName in the control hint content table (the row also sets how long it stays). None hides the current hint. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hint Action")
+	FName HintId;
+};

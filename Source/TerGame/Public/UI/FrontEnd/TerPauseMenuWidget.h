@@ -42,6 +42,11 @@ public:
 		meta=(Categories="Ter.UI.Extension"))
 	FGameplayTag InventoryExtensionTag;
 
+	// --- Experience의 Extension 데이터에 등록된 스킬 화면 태그. 위젯 클래스(WBP_SkillScreen)는 데이터에서 지정한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Skill",
+		meta=(Categories="Ter.UI.Extension"))
+	FGameplayTag SkillExtensionTag;
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -53,6 +58,7 @@ protected:
 
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> InventoryButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SystemButton;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> SkillButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> BackHint;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
@@ -61,6 +67,7 @@ private:
 	UFUNCTION()
 	void HandleKeyHintConfirm();
 	UFUNCTION() void OpenInventory();
+	UFUNCTION() void OpenSkillScreen();
 	UFUNCTION() void OpenSystemMenu();
 	UFUNCTION() void HandleSystemMenuClosed();
 

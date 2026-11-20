@@ -43,7 +43,7 @@ UBossGunComponent::UBossGunComponent()
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Impact(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Concrete/NS_Impact_Concrete_Low"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HeavyImpact(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Concrete/NS_Impact_Concrete_Med"));
 	HeavyImpactFX = HeavyImpact.Object;
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Laser(TEXT("/Game/Ter/VFX/Walker/RifleWalker/NS_RifleLaser"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Laser(TEXT("/Game/Ter/VFX/Enemy/RifleWalker/NS_RifleLaser"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Smoke(TEXT("/Game/GunFX/NiagaraSystem/OverHeatSmoke/Looping/NS_OverHeat_SmokeTrail_Thick_Loop"));
 	TrailFX = Trail.Object;
 	MuzzleFX = Muzzle.Object;

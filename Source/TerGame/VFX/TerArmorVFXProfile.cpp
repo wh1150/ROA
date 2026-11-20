@@ -46,11 +46,40 @@ EDataValidationResult UTerArmorVFXProfile::IsDataValid(FDataValidationContext& C
 	Super::IsDataValid(Context);
 	bool bValid = true;
 	auto Error = [&](const FString& Message) { Context.AddError(FText::FromString(Message)); bValid = false; };
-	if (PresentationVersion != TerArmorPresentation::DataVersion) Error(TEXT("Run the armored walker optimization bake before cooking."));
-	if (!Effects || Effects->IsDataValid(Context) == EDataValidationResult::Invalid) Error(TEXT("Invalid shared armor effects."));
+	if (bHealthDriven)
+	{
+		// No armor bake; sockets are checked against the owning Blueprint's mesh.
+		if (!Effects || Effects->IsDataValid(Context) == EDataValidationResult::Invalid) Error(TEXT("Invalid shared armor effects."));
+		if (Parts.IsEmpty()) Error(TEXT("Health-driven profile has no parts."));
+		TSet<FName> PartIds;
+		for (const auto& Part : Parts)
+		{
+			if (Part.EntryId.IsNone() || PartIds.Contains(Part.EntryId)) Error(TEXT("Part EntryId must be nonempty and unique."));
+			PartIds.Add(Part.EntryId);
+			if (!FMath::IsFinite(Part.HealthThreshold) || Part.HealthThreshold <= 0.0f || Part.HealthThreshold > 1.0f)
+				Error(FString::Printf(TEXT("Part %s needs a HealthThreshold in (0, 1]."), *Part.EntryId.ToString()));
+			for (const auto* Attachment : { &Part.Smoke, &Part.Sparks })
+				if (Attachment->SocketName.IsNone() || !Attachment->Offset.IsValid()) Error(TEXT("Invalid smoke/sparks socket or transform."));
+			if (Part.TwitchAngle > 0.0f && Part.TwitchBone.IsNone())
+				Error(FString::Printf(TEXT("Part %s twitches but has no TwitchBone."), *Part.EntryId.ToString()));
+		}
+		if (!(Twitch.MinInterval > 0.0f && Twitch.MinInterval <= Twitch.MaxInterval && Twitch.Duration > 0.0f && Twitch.Frequency > 0.0f))
+			Error(TEXT("Twitch needs positive timing with MinInterval <= MaxInterval."));
+		// Without a montage the owner keeps its own death; with one, the shared death checks below apply.
+		if (!Death.Montage)
+		{
+			return bValid ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
+		}
+		if (!Death.bRigor) Error(TEXT("Health-driven deaths have no armor to sever; enable Death.bRigor."));
+	}
+	else
+	{
+		if (PresentationVersion != TerArmorPresentation::DataVersion) Error(TEXT("Run the armored walker optimization bake before cooking."));
+		if (!Effects || Effects->IsDataValid(Context) == EDataValidationResult::Invalid) Error(TEXT("Invalid shared armor effects."));
+	}
 	const USkeleton* Skeleton = Death.Montage ? Death.Montage->GetSkeleton() : nullptr;
 	if (!Skeleton) Error(TEXT("Death requires a montage with a skeleton."));
-	if (!RetainedMesh || RetainedMesh->GetSkeleton()!=Skeleton || RetainedMesh->GetLODNum()==0)
+	if (!bHealthDriven && (!RetainedMesh || RetainedMesh->GetSkeleton()!=Skeleton || RetainedMesh->GetLODNum()==0))
 		Error(TEXT("Missing merged retained mesh or incompatible skeleton."));
 	const auto HasBone = [Skeleton](FName Bone) { return Skeleton && (Skeleton->GetReferenceSkeleton().FindBoneIndex(Bone) != INDEX_NONE || Skeleton->FindSocket(Bone)); };
 	TArray<const UAnimMontage*> DeathMontages = { Death.Montage };
@@ -70,9 +99,11 @@ EDataValidationResult UTerArmorVFXProfile::IsDataValid(FDataValidationContext& C
 		else if (CueTime >= Death.MaxMalfunctionDuration) Error(FString::Printf(TEXT("Death montage %s explodes after the malfunction watchdog."), *DeathMontage->GetName()));
 	}
 	TSet<FName> Ids;
-	if (Parts.IsEmpty()) Error(TEXT("Armor profile has no parts."));
+	if (!bHealthDriven && Parts.IsEmpty()) Error(TEXT("Armor profile has no parts."));
+	// Health-driven parts were checked above and carry no break sockets or debris.
 	for (const auto& Part : Parts)
 	{
+		if (bHealthDriven) break;
 		if (Part.EntryId.IsNone() || Ids.Contains(Part.EntryId)) Error(TEXT("Armor EntryId must be nonempty and unique."));
 		Ids.Add(Part.EntryId);
 		for (const auto* Attachment : { &Part.Break, &Part.Smoke, &Part.Sparks })
@@ -83,7 +114,9 @@ EDataValidationResult UTerArmorVFXProfile::IsDataValid(FDataValidationContext& C
 				|| !Piece.Mesh->GetBodySetup() || Piece.Mesh->GetBodySetup()->AggGeom.BoxElems.IsEmpty())
 				Error(TEXT("Debris requires a valid bone, mesh and prebaked simple collision."));
 	}
-	if (!Death.Explosion || !HasBone(Death.ExplosionSocket) || !Death.ExplosionOffset.IsValid()) Error(TEXT("Invalid death explosion."));
+	// Only a profile whose every death is a rigor fall may skip the explosion.
+	const bool bCanExplode = !Death.bRigor || Death.RigorChance < 1.0f;
+	if ((bCanExplode && !Death.Explosion) || !HasBone(Death.ExplosionSocket) || !Death.ExplosionOffset.IsValid()) Error(TEXT("Invalid death explosion."));
 	if (!FMath::IsFinite(Death.ExplosionVolume) || Death.ExplosionVolume<0) Error(TEXT("Invalid death explosion sound volume."));
 	if (Death.Explosion && Death.Explosion->GetExposedParameters().IndexOf(
 		FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.ExplosionScale"))) == INDEX_NONE)
@@ -93,16 +126,30 @@ EDataValidationResult UTerArmorVFXProfile::IsDataValid(FDataValidationContext& C
 		|| !FMath::IsFinite(Death.MaxMalfunctionDuration) || Death.MaxMalfunctionDuration <= 0)
 		Error(TEXT("Death timing must be finite; dissolve/watchdog durations must be positive."));
 	if (Death.Materials.IsEmpty()) Error(TEXT("Missing corpse material mapping."));
-	TSet<FName> ImpulseBones;
-	if (Death.Impulses.IsEmpty() || !HasBone(Death.TorsoBone)) Error(TEXT("Death requires valid severed bones and torso."));
-	for (const auto& Impulse : Death.Impulses)
+	if (Death.bRigor)
 	{
-		if (!HasBone(Impulse.Bone) || Impulse.Bone==Death.TorsoBone || ImpulseBones.Contains(Impulse.Bone)
-			|| Impulse.Velocity.ContainsNaN() || Impulse.AngularVelocity.ContainsNaN()) Error(TEXT("Invalid or duplicate death impulse."));
-		ImpulseBones.Add(Impulse.Bone);
+		if (!FMath::IsFinite(Death.RigorToppleSpeed) || Death.RigorToppleSpeed < 0) Error(TEXT("Invalid rigor topple speed."));
+		if (!FMath::IsFinite(Death.RigorMaxFallTime) || Death.RigorMaxFallTime <= 0) Error(TEXT("Rigor max fall time must be positive."));
+		if (!FMath::IsFinite(Death.RigorSettleTime) || Death.RigorSettleTime < 0) Error(TEXT("Invalid rigor settle time."));
+		if (!FMath::IsFinite(Death.RigorHoldStiffness) || Death.RigorHoldStiffness <= 0
+			|| !FMath::IsFinite(Death.RigorHoldDamping) || Death.RigorHoldDamping < 0) Error(TEXT("Rigor hold needs a positive stiffness and non-negative damping."));
+		if (!FMath::IsFinite(Death.RigorVibrationAngle) || Death.RigorVibrationAngle < 0
+			|| !FMath::IsFinite(Death.RigorVibrationInterval) || Death.RigorVibrationInterval < 0.02f) Error(TEXT("Invalid rigor vibration."));
+		if (!FMath::IsFinite(Death.RigorChance) || Death.RigorChance < 0.0f || Death.RigorChance > 1.0f) Error(TEXT("Rigor chance must be in [0, 1]."));
 	}
-	if (!FMath::IsFinite(Death.TorsoSpeed) || Death.TorsoSpeed<0 || !FMath::IsFinite(Death.TorsoSpin) || Death.TorsoSpin<0
-		|| !FMath::IsFinite(Death.TorsoConeDegrees) || Death.TorsoConeDegrees<0 || Death.TorsoConeDegrees>85) Error(TEXT("Invalid torso impulse settings."));
+	if (bCanExplode)
+	{
+		TSet<FName> ImpulseBones;
+		if (Death.Impulses.IsEmpty() || !HasBone(Death.TorsoBone)) Error(TEXT("Death requires valid severed bones and torso."));
+		for (const auto& Impulse : Death.Impulses)
+		{
+			if (!HasBone(Impulse.Bone) || Impulse.Bone==Death.TorsoBone || ImpulseBones.Contains(Impulse.Bone)
+				|| Impulse.Velocity.ContainsNaN() || Impulse.AngularVelocity.ContainsNaN()) Error(TEXT("Invalid or duplicate death impulse."));
+			ImpulseBones.Add(Impulse.Bone);
+		}
+		if (!FMath::IsFinite(Death.TorsoSpeed) || Death.TorsoSpeed<0 || !FMath::IsFinite(Death.TorsoSpin) || Death.TorsoSpin<0
+			|| !FMath::IsFinite(Death.TorsoConeDegrees) || Death.TorsoConeDegrees<0 || Death.TorsoConeDegrees>85) Error(TEXT("Invalid torso impulse settings."));
+	}
 	for (const auto& Pair : Death.Materials)
 	{
 		if (!Pair.Intact || !Pair.Dissolving || Pair.Intact->GetBlendMode() != BLEND_Opaque || Pair.Dissolving->GetBlendMode() != BLEND_Masked)

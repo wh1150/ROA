@@ -7,6 +7,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "MaterialDomain.h"
+#include "MaterialShared.h"
+#include "UObject/UObjectIterator.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -214,7 +216,7 @@ void FMaterialHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	};
 	auto SpecOnConflict = []()
 	{
-		return MCPParam::Optional(TEXT("onConflict"), EType::String, TEXT("When the asset exists: skip (default, report it) | error"));
+		return MCPSharedParam::OnConflict();
 	};
 	// A material graph or a MaterialFunction graph (#1138): one or the other.
 	const FMCPParamSpec SpecGraphMaterialPath = MCPParam::Optional(TEXT("materialPath"), EType::String, TEXT("Material asset path")).Alias(TEXT("path")).Alias(TEXT("assetPath"));
@@ -224,15 +226,15 @@ void FMaterialHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	// #952: a colour arrives as value or color, shaped {r,g,b,a}, [r,g,b,a] or UE struct text.
 	const FMCPParamSpec SpecColorValue = MCPParam::Optional(TEXT("color"), EType::Color, TEXT("A colour or vector value, instead of value")).Alias(TEXT("colour"));
 	// A placed component's material (#1114, #1131): the asset, or the actor holding it.
-	const FMCPParamSpec SpecActorLabel = MCPParam::Optional(TEXT("actorLabel"), EType::String, TEXT("Label of the actor whose component material to read; a label naming several actors is refused"));
-	const FMCPParamSpec SpecActorPath = MCPParam::Optional(TEXT("actorPath"), EType::String, TEXT("Full object path of that actor; the unambiguous selector"));
+	const FMCPParamSpec SpecActorLabel = MCPSharedParam::ActorLabel().Describe(TEXT("Label of the actor whose component material to read; a label naming several actors is refused"));
+	const FMCPParamSpec SpecActorPath = MCPSharedParam::ActorPath().Describe(TEXT("Full object path of that actor; the unambiguous selector"));
 	const FMCPParamSpec SpecComponentName = MCPParam::Optional(TEXT("componentName"), EType::String, TEXT("Primitive component whose material slot to read (default: the first with material slots)"));
 	const FMCPParamSpec SpecSlotIndex = MCPParam::Optional(TEXT("slotIndex"), EType::Integer, TEXT("Material slot index on the component (default 0)"));
 	const FMCPParamSpec SpecSlotName = MCPParam::Optional(TEXT("slotName"), EType::String, TEXT("Material slot name, instead of slotIndex"));
-	const FMCPParamSpec SpecPieInstance = MCPParam::Optional(TEXT("pieInstance"), EType::Number, TEXT("Which PIE world when several run (0 = server/primary). See editor(list_pie_instances)"));
+	const FMCPParamSpec SpecPieInstance = MCPSharedParam::PieInstance();
 	auto SpecWorld = [](const TCHAR* Description)
 	{
-		return MCPParam::Optional(TEXT("world"), EType::String, Description);
+		return MCPSharedParam::World().Describe(Description);
 	};
 	const FMCPSpecRules ActorChoice = MCPSpec::ExactlyOne({ { TEXT("actorLabel") }, { TEXT("actorPath") } });
 	const FMCPSpecRules AssetOrActorChoice = MCPSpec::ExactlyOne({ { TEXT("assetPath") }, { TEXT("actorLabel") }, { TEXT("actorPath") } });
@@ -336,8 +338,8 @@ void FMaterialHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	}, InstanceReadChoice);
 	Registry.RegisterHandler(TEXT("read_material_parameter_collection"), &ReadMaterialParameterCollection, {
 		SpecAssetPath(TEXT("MaterialParameterCollection asset path")),
-		MCPParam::Optional(TEXT("world"), EType::String, TEXT("World whose live collection instance to read: editor, pie or auto. Omit for the stored defaults only")),
-		MCPParam::Optional(TEXT("pieInstance"), EType::Number, TEXT("Which PIE world when several run (0 = server/primary). See editor(list_pie_instances)")),
+		MCPSharedParam::World().Describe(TEXT("World whose live collection instance to read: editor, pie or auto. Omit for the stored defaults only")),
+		MCPSharedParam::PieInstance(),
 	});
 	Registry.RegisterHandler(TEXT("set_material_instance_parent"), &SetMaterialInstanceParent, {
 		SpecAnyAssetPath(TEXT("MaterialInstanceConstant asset path")),
@@ -441,7 +443,7 @@ void FMaterialHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	});
 	Registry.RegisterHandler(TEXT("delete_orphan_expressions"), &DeleteOrphanExpressions, {
 		SpecGraphAssetPath(),
-		MCPParam::Optional(TEXT("dryRun"), EType::Boolean, TEXT("List the orphans without deleting them (default false)")),
+		MCPSharedParam::DryRun().Describe(TEXT("List the orphans without deleting them (default false)")),
 	});
 	Registry.RegisterHandler(TEXT("render_material_preview"), &RenderMaterialPreview, {
 		SpecGraphAssetPath(),
@@ -545,15 +547,15 @@ void FMaterialHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	});
 	Registry.RegisterHandler(TEXT("add_rvt_volume"), &AddRvtVolume, {
 		SpecRvtPath(),
-		MCPParam::Optional(TEXT("actorLabel"), EType::String, TEXT("Editor label for the new volume (default RVTVolume_<rvt name>)")),
+		MCPSharedParam::ActorLabel().Describe(TEXT("Editor label for the new volume (default RVTVolume_<rvt name>)")),
 		MCPParam::Optional(TEXT("boundsMode"), EType::String, TEXT("writers (cover every primitive writing into this RVT) | alignActor (match one actor's box and rotation)")),
 		MCPParam::Optional(TEXT("boundsAlignActor"), EType::String, TEXT("Actor label or object path whose rotation and bounds the volume aligns to, typically the landscape")),
 	});
 	// The volume by name, or found from the RVT it is bound to.
 	Registry.RegisterHandler(TEXT("set_rvt_volume_bounds"), &SetRvtVolumeBounds, {
 		MCPParam::Optional(TEXT("rvtPath"), EType::String, TEXT("RuntimeVirtualTexture whose one bound volume to refit")).Alias(TEXT("assetPath")),
-		MCPParam::Optional(TEXT("actorLabel"), EType::String, TEXT("Label of the RuntimeVirtualTextureVolume")),
-		MCPParam::Optional(TEXT("actorPath"), EType::String, TEXT("Full object path of the RuntimeVirtualTextureVolume")),
+		MCPSharedParam::ActorLabel().Describe(TEXT("Label of the RuntimeVirtualTextureVolume")),
+		MCPSharedParam::ActorPath().Describe(TEXT("Full object path of the RuntimeVirtualTextureVolume")),
 		MCPParam::Optional(TEXT("boundsMode"), EType::String, TEXT("writers (default: cover every primitive writing into this RVT) | alignActor (match one actor's box and rotation)")),
 		MCPParam::Optional(TEXT("boundsAlignActor"), EType::String, TEXT("Actor label or object path whose rotation and bounds the volume aligns to, typically the landscape")),
 	}, MCPSpec::ExactlyOne({ { TEXT("rvtPath") }, { TEXT("actorLabel") }, { TEXT("actorPath") } }));
@@ -576,8 +578,8 @@ void FMaterialHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	});
 	// rvtPaths wins over rvtPath; assignMode=set with neither clears the list.
 	Registry.RegisterHandler(TEXT("assign_rvt_to_landscape"), &AssignRvtToLandscape, {
-		MCPParam::Optional(TEXT("actorLabel"), EType::String, TEXT("Label of the landscape")),
-		MCPParam::Optional(TEXT("actorPath"), EType::String, TEXT("Full object path of the landscape")),
+		MCPSharedParam::ActorLabel().Describe(TEXT("Label of the landscape")),
+		MCPSharedParam::ActorPath().Describe(TEXT("Full object path of the landscape")),
 		MCPParam::Optional(TEXT("rvtPaths"), EType::Array, TEXT("RuntimeVirtualTexture asset paths")).Items(EType::String),
 		MCPParam::Optional(TEXT("rvtPath"), EType::String, TEXT("One RuntimeVirtualTexture asset path, instead of rvtPaths")),
 		MCPParam::Optional(TEXT("assignMode"), EType::String, TEXT("set (default: replace the list) | add | remove")),
@@ -3610,6 +3612,53 @@ TSharedPtr<FJsonValue> FMaterialHandlers::SetMaterialStaticSwitch(const TSharedP
 	return MCPResult(Result);
 }
 
+namespace
+{
+	// #1441: what the renderer will draw for a material and its loaded instances
+	// that compile their own shader maps. A finished resource without a valid
+	// shader map renders as the default material. Read without blocking: a
+	// resource still compiling is reported as such, not waited on.
+	TSharedPtr<FJsonObject> DescribeMaterialShaderState(UMaterial* Material)
+	{
+		TSharedPtr<FJsonObject> State = MakeShared<FJsonObject>();
+		const FMaterialResource* Resource = Material ? Material->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
+		const bool bFinished = Resource && Resource->IsCompilationFinished();
+		State->SetBoolField(TEXT("compiling"), Resource && !bFinished);
+		if (bFinished)
+		{
+			State->SetBoolField(TEXT("validShaderMap"), Resource->HasValidGameThreadShaderMap());
+			TArray<TSharedPtr<FJsonValue>> Errors;
+			for (const FString& Error : Resource->GetCompileErrors()) Errors.Add(MakeShared<FJsonValueString>(Error));
+			State->SetArrayField(TEXT("resourceCompileErrors"), Errors);
+		}
+
+		TArray<TSharedPtr<FJsonValue>> Fallbacks;
+		int32 PermutationChildren = 0;
+		int32 ChildrenCompiling = 0;
+		for (TObjectIterator<UMaterialInstance> It; It; ++It)
+		{
+			UMaterialInstance* Instance = *It;
+			if (!Instance || !Instance->bHasStaticPermutationResource || !Instance->IsChildOf(Material)) continue;
+			++PermutationChildren;
+			const FMaterialResource* ChildResource = Instance->GetMaterialResource(GMaxRHIShaderPlatform);
+			if (!ChildResource) continue;
+			if (!ChildResource->IsCompilationFinished()) { ++ChildrenCompiling; continue; }
+			if (!ChildResource->HasValidGameThreadShaderMap())
+			{
+				Fallbacks.Add(MakeShared<FJsonValueString>(Instance->GetPathName()));
+			}
+		}
+		State->SetNumberField(TEXT("staticPermutationChildren"), PermutationChildren);
+		State->SetNumberField(TEXT("childrenCompiling"), ChildrenCompiling);
+		State->SetArrayField(TEXT("childrenWithoutShaderMap"), Fallbacks);
+		if (!bFinished || ChildrenCompiling > 0)
+		{
+			State->SetStringField(TEXT("note"), TEXT("Shaders were still compiling when this call returned. editor(get_shader_compile_status, waitUntilIdle=true) waits for them."));
+		}
+		return State;
+	}
+}
+
 TSharedPtr<FJsonValue> FMaterialHandlers::SetExpressionValue(const TSharedPtr<FJsonObject>& Params)
 {
 	// Read by the branch the node's class selects, after the graph load. x and y
@@ -3646,6 +3695,7 @@ TSharedPtr<FJsonValue> FMaterialHandlers::SetExpressionValue(const TSharedPtr<FJ
 
 	FString ExpressionClass = Expression->GetClass()->GetName();
 	bool bValueSet = false;
+	bool bTextureChanged = false;
 
 	auto Result = MCPSuccess();
 
@@ -3800,9 +3850,22 @@ TSharedPtr<FJsonValue> FMaterialHandlers::SetExpressionValue(const TSharedPtr<FJ
 				{
 					RollbackBlockedReason = TEXT("The TextureSample had no texture before this call, and set_expression_value cannot clear one: an empty texturePath is rejected as an unloadable asset.");
 				}
+				// #1441: the property-edit path a native texture swap takes. The
+				// node's PostEditChangeProperty re-derives the sampler type and
+				// texture-reference state that a bare field write leaves stale.
+				FProperty* TextureProp = TexSampleExpr->GetClass()->FindPropertyByName(TEXT("Texture"));
+				TexSampleExpr->Modify();
+				TexSampleExpr->PreEditChange(TextureProp);
 				TexSampleExpr->Texture = Texture;
+				FPropertyChangedEvent TextureChanged(TextureProp, EPropertyChangeType::ValueSet);
+				TexSampleExpr->PostEditChangeProperty(TextureChanged);
 				bValueSet = true;
+				bTextureChanged = true;
 				Result->SetStringField(TEXT("texturePath"), Texture->GetPathName());
+				if (const UEnum* SamplerEnum = StaticEnum<EMaterialSamplerType>())
+				{
+					Result->SetStringField(TEXT("samplerType"), SamplerEnum->GetNameStringByValue(static_cast<int64>(TexSampleExpr->SamplerType.GetValue())));
+				}
 			}
 			else
 			{
@@ -3906,7 +3969,18 @@ TSharedPtr<FJsonValue> FMaterialHandlers::SetExpressionValue(const TSharedPtr<FJ
 				FString PreviousValueText;
 				Prop->ExportText_Direct(PreviousValueText, ValuePtr, ValuePtr, Expression, PPF_None);
 
+				// Wrapped in the node's own edit notifications, as a details-panel
+				// edit is, so nodes that derive state from a property (a texture
+				// node's sampler type, a Noise node's outputs) rebuild it.
+				Expression->Modify();
+				Expression->PreEditChange(Prop);
 				const TCHAR* ImportResult = Prop->ImportText_Direct(*ValueStr, ValuePtr, Expression, PPF_None);
+				FPropertyChangedEvent PropertyChanged(Prop, EPropertyChangeType::ValueSet);
+				Expression->PostEditChangeProperty(PropertyChanged);
+				if (ImportResult && CastField<FObjectPropertyBase>(Prop) && Cast<UTexture>(CastField<FObjectPropertyBase>(Prop)->GetObjectPropertyValue(ValuePtr)))
+				{
+					bTextureChanged = true;
+				}
 				if (ImportResult)
 				{
 					bValueSet = true;
@@ -3959,7 +4033,27 @@ TSharedPtr<FJsonValue> FMaterialHandlers::SetExpressionValue(const TSharedPtr<FJ
 		return MCPError(FString::Printf(TEXT("Could not set value on expression of type '%s'. For known types provide standard value params; for arbitrary expressions pass 'propertyName' + 'value'."), *ExpressionClass));
 	}
 
-	Target.PostEdit();
+	// #1441: a texture write recompiles through the editor's RecompileMaterial,
+	// which also re-caches child instances with static permutations. It balances
+	// the PreEditChange taken above.
+	if (bTextureChanged && Target.Material)
+	{
+#if UE_MCP_HAS_5_8_API
+		const TArray<FString> CompileErrors = UMaterialEditingLibrary::RecompileMaterial(Target.Material);
+		TArray<TSharedPtr<FJsonValue>> ErrorValues;
+		for (const FString& Error : CompileErrors) ErrorValues.Add(MakeShared<FJsonValueString>(Error));
+		Result->SetArrayField(TEXT("compileErrors"), ErrorValues);
+#else
+		UMaterialEditingLibrary::RecompileMaterial(Target.Material);
+		Result->SetStringField(TEXT("compileErrorsNote"),
+			TEXT("compileErrors is not reported on this engine: UMaterialEditingLibrary::RecompileMaterial returns void before UE 5.8. Read the editor log for its errors."));
+#endif
+		Result->SetObjectField(TEXT("shaderState"), DescribeMaterialShaderState(Target.Material));
+	}
+	else
+	{
+		Target.PostEdit();
+	}
 
 	// #979: the value was written in memory and the package only marked dirty,
 	// so a caller who then asked something else to save it could be told the

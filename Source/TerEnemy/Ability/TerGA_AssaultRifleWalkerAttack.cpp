@@ -59,6 +59,8 @@ void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpec
 	bPausedByLightReaction = false;
 	bSendCompletionEvent = true;
 	bPerfectBurstDodged = false;
+	bFireWarningActive = false;
+	bRestartFireWarningAfterReaction = false;
 	AimWaitDeadline = 0.0;
 	Enemy->CombatComponent->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleReaction);
 	Enemy->CombatComponent->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleReactionFinished);
@@ -81,6 +83,7 @@ void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpec
 		return;
 	}
 	
+	// 사격 종류 선택
 	if (FireState == ECurrentFireState::Normal && CurrentNormalFireCount > 0)
 	{
 		if (Enemy->NormalFiresPerPerfectFire > 0 && CurrentNormalFireCount % Enemy->NormalFiresPerPerfectFire == 0)
@@ -96,10 +99,10 @@ void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpec
 		}
 	}
 
-	// 짧은 Strafe에서도 최소 절반은 이동한 뒤 격발한다.
+	// 짧은 Strafe에서도 최소 절반은 이동한 뒤 격발한다. 격발 시점은 유지하고 그 직전에 경고를 시작한다.
 	FireState = ECurrentFireState::Normal;
 	const float FirstShotDelay = StrafeDuration - FMath::Min(BurstLeadTime, StrafeDuration * 0.5f);
-	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, FirstShotDelay, false);
+	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartFireWarning, FMath::Max(FirstShotDelay - FireWarningDuration, 0.01f), false);
 }
 
 void UTerGA_AssaultRifleWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
@@ -150,9 +153,9 @@ void UTerGA_AssaultRifleWalkerAttack::StartFocusedFire()
 		return;
 	}
 		
-	// TODO: 추후 Focused 용 연출 기획 생기면 추가.
+	// 격발 시점은 유지하고 그 직전에 경고를 시작한다.
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
-	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, Enemy->FocusedFireDelay, false);
+	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartFireWarning, FMath::Max(Enemy->FocusedFireDelay - FireWarningDuration, 0.01f), false);
 }
 
 // SitDown을 마치면 호출됨. PerfectFireDelay 만큼 대기 후 격발
@@ -166,7 +169,7 @@ void UTerGA_AssaultRifleWalkerAttack::StartPerfectFire()
 	}
 	
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
-	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartPerfectFireWarning, Enemy->PerfectFireDelay, false);
+	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartFireWarning, Enemy->PerfectFireDelay, false);
 }
 
 // Strafe 종료하고 일반 / 집중 / 필중 사격에 따라 행동 실행
@@ -230,9 +233,11 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		return;
 	}
 	AimWaitDeadline = 0.0;
-	if (FireState == ECurrentFireState::Perfect && ShotsFired == 0)
+	if (ShotsFired == 0)
 	{
-		bPerfectBurstDodged = Enemy->EndFireWarning(Player);
+		bFireWarningActive = false;
+		const bool bWarningDodged = Enemy->EndFireWarning(Player);
+		if (FireState == ECurrentFireState::Perfect) bPerfectBurstDodged = bWarningDodged;
 	}
 	
 	// ShotDirection 방향에 수직인 두 축 DiskX, DistY 생성
@@ -249,8 +254,11 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 	const double Distance = FVector::Dist(MuzzleStart, AimLocation);
 	const double PlayerSpeed = Player->GetVelocity().Size2D();
 	const double DistanceMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadDistanceRange, Enemy->BulletSpreadDistanceMultiplierRange, Distance);
-	const double MovementMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadMovementSpeedRange, Enemy->BulletSpreadMovementMultiplierRange, PlayerSpeed);
-	BulletSpreadRadius = FMath::Max(0.f, BulletSpreadRadius * static_cast<float>(DistanceMultiplier * MovementMultiplier));
+	const double MovementMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadPlayerSpeedRange, Enemy->BulletSpreadPlayerSpeedMultiplierRange, PlayerSpeed);
+	
+	// 필중 사격 개체는 체력 보정으로 명중률을 낮추지 않는다.
+	const float HealthMultiplier = FireState == ECurrentFireState::Perfect ? 1.f : Enemy->GetBulletSpreadPlayerHealthMultiplier();
+	BulletSpreadRadius = FMath::Max(0.f, BulletSpreadRadius * static_cast<float>(DistanceMultiplier * MovementMultiplier) * HealthMultiplier);
 
 	const FVector2D Offset = FMath::RandPointInCircle(BulletSpreadRadius);
 	
@@ -468,20 +476,22 @@ void UTerGA_AssaultRifleWalkerAttack::OnStandingFireMontageEnded(UAnimMontage* M
 	FinishAttack();
 }
 
-void UTerGA_AssaultRifleWalkerAttack::StartPerfectFireWarning()
+// 경고 VFX 재생 후 FireWarningDuration 뒤 첫 발 격발. 일반 / 집중 / 필중 사격 공통
+void UTerGA_AssaultRifleWalkerAttack::StartFireWarning()
 {
 	if (!IsActive() || bPausedByLightReaction || TryRepositionPerfectFire()) return;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsValid(Enemy) || Enemy->bStanding)
+	if (!IsValid(Enemy) || (FireState == ECurrentFireState::Perfect && Enemy->bStanding))
 	{
 		FinishAttack();
 		return;
 	}
-	
+
 	bPerfectBurstDodged = false;
+	bFireWarningActive = true;
 	Enemy->BeginFireWarning(TargetPlayer.Get());
-	GetWorld()->GetTimerManager().SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, 0.4f, false);
+	GetWorld()->GetTimerManager().SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, FireWarningDuration, false);
 }
 
 // 현재 몽타주 정지
@@ -521,7 +531,16 @@ void UTerGA_AssaultRifleWalkerAttack::PauseForLightReaction()
 		TimerManager.ClearTimer(BurstTimerHandle);
 		StopPostureMontage();
 		Enemy->EndFireWarning();
+		bFireWarningActive = false;
 		Enemy->bStanding = true;
+	}
+	else if (bFireWarningActive)
+	{
+		// 일반 / 집중 사격 경고 중 피격 시 경고를 끄고, 복귀 후 경고부터 다시 시작한다.
+		TimerManager.ClearTimer(BurstTimerHandle);
+		Enemy->EndFireWarning();
+		bFireWarningActive = false;
+		bRestartFireWarningAfterReaction = true;
 	}
 
 	if (IsValid(Enemy->AIController)) Enemy->AIController->CancelCombatMovement();
@@ -548,6 +567,7 @@ bool UTerGA_AssaultRifleWalkerAttack::TryRepositionPerfectFire()
 
 	GetWorld()->GetTimerManager().ClearTimer(BurstTimerHandle);
 	Enemy->EndFireWarning();
+	bFireWarningActive = false;
 	Enemy->bRetryPerfectFire = true;
 	PlayStandUp();
 	return true;
@@ -618,4 +638,10 @@ void UTerGA_AssaultRifleWalkerAttack::ResumeAfterLightReaction()
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	TimerManager.UnPauseTimer(BurstTimerHandle);
 	TimerManager.UnPauseTimer(StrafeEndTimerHandle);
+
+	if (bRestartFireWarningAfterReaction)
+	{
+		bRestartFireWarningAfterReaction = false;
+		StartFireWarning();
+	}
 }

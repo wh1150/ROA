@@ -29,7 +29,6 @@ public:
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool CanDodge() const override { return false; }
-	virtual bool ShouldJoinSquad() const override { return false; }
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted) override;
 

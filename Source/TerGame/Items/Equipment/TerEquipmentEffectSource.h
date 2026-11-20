@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Combat/TerTimeTypes.h"
 #include "GameplayEffectTypes.h"
 #include "Engine/DataTable.h"
 #include "UObject/SoftObjectPtr.h"
@@ -88,9 +89,15 @@ struct TERGAME_API FTerEquipmentEffectDefinition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
 	float Magnitude = 0.0f;
 
+	/** World uses the GAS duration. Player/Real keep the GE infinite and expire it on the TimeControl clock (EventDuration only). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event",
-		meta=(Units="s", EditCondition="Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventStack"))
-	float Duration = 0.0f;
+		meta=(EditCondition="Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventStack"))
+	FTerTimeValue Duration;
+
+	/** EventDuration only. Blocks retriggering while active; Cooldown starts when the effect is removed. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event",
+		meta=(EditCondition="Timing == ETerEquipmentEffectTiming::EventDuration", EditConditionHides))
+	bool bCooldownAfterDuration = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect", meta=(MultiLine=true))
 	FText Description;
@@ -105,8 +112,9 @@ struct TERGAME_API FTerEquipmentEffectDefinition
 	UPROPERTY()
 	bool bMatchEquippedBurstNumber = false;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event", meta=(ClampMin="0", Units="s"))
-	float CooldownSeconds = 0.0f;
+	/** Measured on its own basis, independent of the GE and Duration. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event")
+	FTerTimeValue Cooldown;
 
 	/** Diagnostic locator; never used to choose gameplay data. */
 	UPROPERTY()

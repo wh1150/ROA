@@ -15,6 +15,21 @@ class TERGAME_API UTerPlayerCheatExtension : public UCheatManagerExtension
 	GENERATED_BODY()
 
 public:
+	/** Applies one initial skill effect: 1 dash charge, 2 maximum shield, 3 Burst 1 unlock. */
+	UFUNCTION(Exec)
+	void TerSkillLearn(int32 SkillIndex);
+
+	/** Learns every missing skill in the player's assigned SkillSet without spending N.U.X. */
+	UFUNCTION(Exec)
+	void TerSkillLearnAll();
+
+	UFUNCTION(Exec)
+	void TerSkillReset();
+
+	/** Adds N.U.X to the local player (negative values spend it). Not saved until the game saves. */
+	UFUNCTION(Exec)
+	void TerAddNux(int32 Amount);
+
 	/** Sets the attack speed attribute's base multiplier; applies on the next Ter Attack Speed notify. */
 	UFUNCTION(Exec)
 	void AttackSpeed(float Multiplier = 1.0f);

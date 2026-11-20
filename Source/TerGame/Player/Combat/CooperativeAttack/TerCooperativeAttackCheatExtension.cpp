@@ -4,9 +4,11 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Player/Combat/CooperativeAttack/TerCooperativeAttackModuleData.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Player/TerPlayerState.h"
@@ -18,7 +20,7 @@ namespace TerCooperativeAttackCheatExtensionPrivate
 {
 	FAutoConsoleCommandWithWorld TestCoopAttackCommand(
 		TEXT("Test-CoopAttack"),
-		TEXT("Acquire and equip the four cooperative attack modules in Burst1[0] through Burst4[0]. Reuses owned items."),
+		TEXT("Acquire and equip one combined cooperative attack module in BurstModule[0]. Reuses owned items."),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
 			APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
@@ -52,44 +54,53 @@ void UTerCooperativeAttackCheatExtension::TestCoopAttack()
 		return;
 	}
 
-	const TCHAR* ItemNames[] = {
-		TEXT("DA_BurstModule_1_Coop_ThrustTogether"),
-		TEXT("DA_BurstModule_2_Coop_BodyOrbit"),
-		TEXT("DA_BurstModule_3_Coop_FlurrySlash"),
-		TEXT("DA_BurstModule_4_Coop_PinRainDense")
-	};
-	int32 AcceptedCount = 0;
-	for (const TCHAR* ItemName : ItemNames)
+	const TCHAR* ItemName = TEXT("DA_BurstModule_1_Coop_ThrustTogether");
+	const FPrimaryAssetId ItemId(UTerItemDefinition::StaticClass()->GetFName(), FName(ItemName));
+	const FSoftObjectPath ItemPath = UAssetManager::Get().GetPrimaryAssetPath(ItemId);
+	const auto* Definition = Cast<UTerItemDefinition>(ItemPath.TryLoad());
+	const auto* Equippable = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
+	if (!Equippable)
 	{
-		const FPrimaryAssetId ItemId(UTerItemDefinition::StaticClass()->GetFName(), FName(ItemName));
-		const FSoftObjectPath ItemPath = UAssetManager::Get().GetPrimaryAssetPath(ItemId);
-		const auto* Definition = Cast<UTerItemDefinition>(ItemPath.TryLoad());
-		const auto* Equippable = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
-		if (!Equippable)
-		{
-			Controller->ClientMessage(FString::Printf(TEXT("Test-CoopAttack: cannot load equippable item %s."), ItemName));
-			continue;
-		}
-		const FTerEquipmentSlot Slot(Equippable->SlotType);
-		const UTerItemInstance* EquippedItem = Equipment->GetEquippedItem(Slot);
-		if (EquippedItem && EquippedItem->GetDefinition() == Definition)
-		{
-			++AcceptedCount;
-			continue;
-		}
-		TArray<UTerItemInstance*> Items = Inventory->GetItemsByDefinition(Definition);
-		if (Items.IsEmpty() && Inventory->AddItemDefinition(Definition, 1) == 1)
-		{
-			Items = Inventory->GetItemsByDefinition(Definition);
-		}
-		if (Items.IsEmpty() || !Equipment->EquipItem(Items[0], Slot))
-		{
-			Controller->ClientMessage(FString::Printf(TEXT("Test-CoopAttack: could not acquire/equip %s in %s."), ItemName, *Slot.ToString()));
-			continue;
-		}
-		++AcceptedCount;
+		Controller->ClientMessage(FString::Printf(TEXT("Test-CoopAttack: cannot load equippable item %s."), ItemName));
+		return;
 	}
-	Controller->ClientMessage(FString::Printf(
-		TEXT("Test-CoopAttack: %d/4 slots already equipped or equip requests accepted. Equipment loads asynchronously."), AcceptedCount));
+	TArray<UTerItemInstance*> Items = Inventory->GetItemsByDefinition(Definition);
+	if (Items.IsEmpty() && Inventory->AddItemDefinition(Definition, 1) == 1)
+	{
+		Items = Inventory->GetItemsByDefinition(Definition);
+	}
+	if (Items.IsEmpty())
+	{
+		Controller->ClientMessage(TEXT("Test-CoopAttack: could not acquire the combined module."));
+		return;
+	}
+	const FTerEquipmentSlot Slot(TerEquipmentSlotTags::BurstModule, 0);
+	for (const FTerEquipmentSlotLayout& Entry : Equipment->SlotLayout)
+	{
+		if (Entry.SlotType != TerEquipmentSlotTags::BurstModule)
+		{
+			continue;
+		}
+		for (int32 Index = 1; Index < Entry.SlotCount; ++Index)
+		{
+			const FTerEquipmentSlot OtherSlot(Entry.SlotType, Index);
+			const UTerItemDefinition* OtherDefinition = Equipment->GetItemDefinition(OtherSlot);
+			const auto* Fragment = OtherDefinition ? OtherDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
+			if (Fragment && Cast<UTerCooperativeAttackModuleData>(Fragment->Module.Get()) && !Equipment->ClearEquipment(OtherSlot))
+			{
+				Controller->ClientMessage(TEXT("Test-CoopAttack: could not clear another cooperative attack module."));
+				return;
+			}
+		}
+	}
+	const UTerItemInstance* EquippedItem = Equipment->GetEquippedItem(Slot);
+	if (EquippedItem && EquippedItem->GetDefinition() == Definition)
+	{
+		Controller->ClientMessage(TEXT("Test-CoopAttack: combined module already equipped in BurstModule[0]."));
+		return;
+	}
+	Controller->ClientMessage(Equipment->EquipItem(Items[0], Slot)
+		? TEXT("Test-CoopAttack: combined module equip request accepted. Equipment loads asynchronously.")
+		: TEXT("Test-CoopAttack: could not equip the combined module in BurstModule[0]."));
 #endif
 }

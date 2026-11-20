@@ -9,26 +9,100 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 
+#if !UE_BUILD_SHIPPING
+#include "DrawDebugHelpers.h"
+#include "HAL/IConsoleManager.h"
+
+namespace TerAbilityTask_InteractionApproachPrivate
+{
+	void DrawApproachPlan(const ATerCharacter* Player, const AActor* Target,
+		const FTerInteractionApproachPlan& Plan, const FTransform& Goal, bool bFacingOnly, float Duration)
+	{
+		static const IConsoleVariable* DebugDraw = IConsoleManager::Get().FindConsoleVariable(TEXT("ter.Interaction.DebugDraw"));
+		if (!DebugDraw || DebugDraw->GetInt() == 0 || !Player->IsPlayerControlled() || !Player->IsLocallyControlled())
+		{
+			return;
+		}
+
+		const UWorld* World = Player->GetWorld();
+		const FVector Location = Player->GetActorLocation();
+		const TCHAR* Mode = TEXT("Instant");
+		if (Plan.Mode == ETerInteractionApproachMode::Points)
+		{
+			Mode = TEXT("Points");
+		}
+		else if (Plan.Mode == ETerInteractionApproachMode::Radius)
+		{
+			Mode = TEXT("Radius");
+		}
+
+		if (bFacingOnly)
+		{
+			const FVector Facing = Target->GetActorLocation() - Location;
+			const float DesiredYaw = Facing.IsNearlyZero(0.01f) ? Player->GetActorRotation().Yaw : Facing.Rotation().Yaw;
+			DrawDebugDirectionalArrow(World, Location, Location + FRotator(0.0f, DesiredYaw, 0.0f).Vector() * 100.0f,
+				15.0f, FColor::Blue, false, Duration, 0, 2.0f);
+			DrawDebugString(World, Location + FVector(0.0f, 0.0f, 60.0f),
+				FString::Printf(TEXT("%s: no walking, target facing only"), Mode), nullptr, FColor::Blue, Duration);
+			return;
+		}
+
+		const float Radius = Plan.Mode == ETerInteractionApproachMode::Radius ? Plan.Radius : Plan.AcceptanceRadius;
+		DrawDebugString(World, Location + FVector(0.0f, 0.0f, 60.0f),
+			FString::Printf(TEXT("%s: radius %.1fcm, yaw tolerance %.1fdeg"), Mode, Radius, Plan.YawAcceptanceDegrees),
+			nullptr, FColor::Blue, Duration);
+		DrawDebugLine(World, Location, Goal.GetLocation(), FColor::Yellow, false, Duration);
+		DrawDebugSphere(World, Goal.GetLocation(), 5.0f, 8, FColor::Yellow, false, Duration);
+
+		if (Plan.Mode == ETerInteractionApproachMode::Points)
+		{
+			const FVector Floor = Plan.ApproachFloor.GetLocation();
+			DrawDebugDirectionalArrow(World, Floor, Floor + Plan.ApproachFloor.GetRotation().GetForwardVector() * 80.0f,
+				15.0f, FColor::Blue, false, Duration, 0, 2.0f);
+			DrawDebugSphere(World, Floor, 8.0f, 8, FColor::Blue, false, Duration);
+			DrawDebugCircle(World, Floor, Radius, 32, FColor::Blue, false, Duration, 0, 1.0f,
+				FVector::ForwardVector, FVector::RightVector, false);
+		}
+		else
+		{
+			DrawDebugCircle(World, Target->GetActorLocation(), Radius, 48, FColor::Blue, false, Duration, 0, 1.0f,
+				FVector::ForwardVector, FVector::RightVector, false);
+			const FVector Facing = Target->GetActorLocation() - Location;
+			const float DesiredYaw = Facing.IsNearlyZero(0.01f) ? Player->GetActorRotation().Yaw : Facing.Rotation().Yaw;
+			DrawDebugDirectionalArrow(World, Location, Location + FRotator(0.0f, DesiredYaw, 0.0f).Vector() * 80.0f,
+				15.0f, FColor::Blue, false, Duration);
+		}
+
+		if (Plan.bHasArrival)
+		{
+			const FVector Arrival = Plan.ArrivalFloor.GetLocation();
+			DrawDebugSphere(World, Arrival, 8.0f, 8, FColor::Orange, false, Duration);
+			DrawDebugDirectionalArrow(World, Arrival, Arrival + Plan.ArrivalFloor.GetRotation().GetForwardVector() * 80.0f,
+				15.0f, FColor::Orange, false, Duration, 0, 2.0f);
+		}
+	}
+}
+#endif
+
 UTerAbilityTask_InteractionApproach::UTerAbilityTask_InteractionApproach()
 {
 	bTickingTask = true;
 }
 
-UTerAbilityTask_InteractionApproach* UTerAbilityTask_InteractionApproach::Create(UGameplayAbility* Owner, const FTerInteractionOption& Option)
+UTerAbilityTask_InteractionApproach* UTerAbilityTask_InteractionApproach::Create(UGameplayAbility* Owner,
+	const FTerInteractionOption& Option)
 {
-	auto* Task = NewAbilityTask<UTerAbilityTask_InteractionApproach>(Owner);
+	UTerAbilityTask_InteractionApproach* Task = NewAbilityTask<UTerAbilityTask_InteractionApproach>(Owner);
 	Task->ActiveOption = Option;
 	return Task;
 }
 
-UTerAbilityTask_InteractionApproach* UTerAbilityTask_InteractionApproach::CreateWithGoal(UGameplayAbility* Owner,
-	const FTerInteractionOption& Option, const FTransform& FloorGoal, float AcceptanceRadius, float FacingTolerance)
+UTerAbilityTask_InteractionApproach* UTerAbilityTask_InteractionApproach::CreateWithPlan(UGameplayAbility* Owner,
+	const FTerInteractionOption& Option, const FTerInteractionApproachPlan& Plan)
 {
 	UTerAbilityTask_InteractionApproach* Task = Create(Owner, Option);
-	Task->Goal = FloorGoal;
-	Task->GoalAcceptanceRadius = FMath::Max(1.0f, AcceptanceRadius);
-	Task->GoalFacingTolerance = FMath::Max(0.0f, FacingTolerance);
-	Task->bHasGoalOverride = true;
+	Task->ApproachPlan = Plan;
+	Task->bHasPlanOverride = true;
 	return Task;
 }
 
@@ -42,31 +116,83 @@ void UTerAbilityTask_InteractionApproach::Activate()
 		Complete(false);
 		return;
 	}
-	if (!bHasGoalOverride && !ITerInteractable::Execute_RequiresInteractionApproach(Target, Player, ActiveOption))
-	{
-		Complete(true);
-		return;
-	}
 	UTerCharacterMovementComponent* Movement = Player->GetTerCharacterMovement();
-	if (!Movement || Movement->IsInteractionApproaching() || !Movement->IsMovingOnGround()
-		|| (!bHasGoalOverride && !ITerInteractable::Execute_TryGetInteractionApproachTransform(Target, Player, ActiveOption, Goal))
-		|| Goal.ContainsNaN())
+	if (!Movement || Movement->IsInteractionApproaching()
+		|| (!bHasPlanOverride && !ITerInteractable::Execute_TryGetInteractionApproachPlan(Target, Player, ActiveOption, ApproachPlan)))
 	{
 		Complete(false);
 		return;
 	}
-	// Providers author a floor point; CharacterMovement operates on the capsule center.
-	Goal.AddToTranslation(FVector(0.0f, 0.0f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
-	if (FVector::DistSquared(Player->GetActorLocation(), Goal.GetLocation()) > FMath::Square(500.0f))
+
+	if (ApproachPlan.Mode != ETerInteractionApproachMode::Radius && ApproachPlan.Mode != ETerInteractionApproachMode::Points)
+	{
+		ApproachPlan.Mode = ETerInteractionApproachMode::Instant;
+	}
+	if (ApproachPlan.Mode == ETerInteractionApproachMode::Points)
+	{
+		Goal = ApproachPlan.ApproachFloor;
+		Goal.AddToTranslation(FVector(0.0f, 0.0f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+		if (Goal.ContainsNaN() || !FMath::IsFinite(ApproachPlan.AcceptanceRadius)
+			|| FVector::DistSquared(Player->GetActorLocation(), Goal.GetLocation()) > FMath::Square(500.0f))
+		{
+			Complete(false);
+			return;
+		}
+		ApproachPlan.AcceptanceRadius = FMath::Max(1.0f, ApproachPlan.AcceptanceRadius);
+	}
+	else
+	{
+		// Radius is horizontal and refers to the target's origin, regardless of origin height.
+		Goal = Target->GetActorTransform();
+		Goal.SetLocation(FVector(Goal.GetLocation().X, Goal.GetLocation().Y, Player->GetActorLocation().Z));
+		const float Distance = FVector::Dist2D(Player->GetActorLocation(), Goal.GetLocation());
+		if (ApproachPlan.Mode == ETerInteractionApproachMode::Radius
+			&& (!FMath::IsFinite(ApproachPlan.Radius)
+				|| (Distance > FMath::Max(1.0f, ApproachPlan.Radius) && Distance > 500.0f)))
+		{
+			Complete(false);
+			return;
+		}
+		ApproachPlan.Radius = FMath::Max(1.0f, ApproachPlan.Radius);
+	}
+
+	if (!FMath::IsFinite(ApproachPlan.YawAcceptanceDegrees) || ApproachPlan.YawAcceptanceDegrees <= 0.0f)
 	{
 		Complete(false);
 		return;
 	}
-	if (UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>()) LockOn->EndLockOn();
+
+	bFacingOnly = ApproachPlan.Mode == ETerInteractionApproachMode::Instant
+		|| (ApproachPlan.Mode == ETerInteractionApproachMode::Radius
+			&& FVector::Dist2D(Player->GetActorLocation(), Goal.GetLocation()) <= ApproachPlan.Radius);
+#if !UE_BUILD_SHIPPING
+	TerAbilityTask_InteractionApproachPrivate::DrawApproachPlan(Player, Target, ApproachPlan, Goal, bFacingOnly, 0.12f);
+#endif
+	if (bFacingOnly)
+	{
+		const UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>();
+		if (!Movement->IsMovingOnGround() || Player->bUseControllerRotationYaw || (LockOn && LockOn->IsLockedOn()))
+		{
+			Complete(true);
+			return;
+		}
+		FacingYaw = Player->GetActorRotation().Yaw;
+		Player->OnCharacterMovementUpdated.AddDynamic(this, &ThisClass::HandleMovementUpdated);
+		return;
+	}
+	if (!Movement->IsMovingOnGround())
+	{
+		Complete(false);
+		return;
+	}
+
+	if (UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>())
+	{
+		LockOn->EndLockOn();
+	}
 	bPreviousControllerYaw = Player->bUseControllerRotationYaw;
 	Player->bUseControllerRotationYaw = false;
 	Player->ConsumeMovementInputVector();
-	Movement->StopMovementImmediately();
 	Movement->SetInteractionApproach(true);
 	bOwnsMovement = true;
 	LastLocation = Player->GetActorLocation();
@@ -75,14 +201,17 @@ void UTerAbilityTask_InteractionApproach::Activate()
 void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 {
 	Super::TickTask(DeltaTime);
-	if (bFinishing) return;
+	if (bFinishing)
+	{
+		return;
+	}
 	ATerCharacter* Player = Character.Get();
 	AActor* Target = ActiveOption.Target.Get();
 	UTerCharacterMovementComponent* Movement = IsValid(Player) ? Player->GetTerCharacterMovement() : nullptr;
 	UAbilitySystemComponent* ASC = AbilitySystemComponent.Get();
 	Elapsed += DeltaTime;
 	if (!Movement || !IsValid(Target) || Target->IsActorBeingDestroyed() || !Player->GetController()
-		|| !Movement->IsMovingOnGround() || Elapsed > 5.0f || !ASC
+		|| (!bFacingOnly && !Movement->IsMovingOnGround()) || Elapsed > 5.0f || !ASC
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Reacting)
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun)
@@ -91,64 +220,151 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 		Complete(false);
 		return;
 	}
-	const FVector Location = Player->GetActorLocation();
-	const FVector Delta = Goal.GetLocation() - Location;
-	const float Distance = Delta.Size2D();
-	if (FMath::Abs(Delta.Z) > 30.0f)
+
+#if !UE_BUILD_SHIPPING
+	TerAbilityTask_InteractionApproachPrivate::DrawApproachPlan(Player, Target, ApproachPlan, Goal, bFacingOnly, 0.0f);
+#endif
+	if (bFacingOnly)
 	{
-		Complete(false);
-		return;
-	}
-	const bool bAtLocation = Distance <= GoalAcceptanceRadius;
-	const float DesiredYaw = bAtLocation ? Goal.Rotator().Yaw : Delta.Rotation().Yaw;
-	const float Yaw = FMath::FixedTurn(Player->GetActorRotation().Yaw, DesiredYaw, 360.0f * DeltaTime);
-	Player->SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
-	if (bAtLocation)
-	{
-		Movement->SetInteractionApproachInput(FVector::ZeroVector);
-		Movement->StopMovementImmediately();
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, Goal.Rotator().Yaw)) <= GoalFacingTolerance)
+		const UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>();
+		if (!Movement->IsMovingOnGround() || Player->bUseControllerRotationYaw || (LockOn && LockOn->IsLockedOn()))
+		{
+			Complete(true);
+			return;
+		}
+		const FVector Facing = Target->GetActorLocation() - Player->GetActorLocation();
+		const float DesiredYaw = Facing.IsNearlyZero(0.01f) ? FacingYaw : Facing.Rotation().Yaw;
+		FacingYaw = FMath::FixedTurn(FacingYaw, DesiredYaw, 600.0f * DeltaTime);
+		Player->SetActorRotation(FRotator(0.0f, FacingYaw, 0.0f));
+		if (Elapsed >= 0.3f || FMath::Abs(FMath::FindDeltaAngleDegrees(FacingYaw, DesiredYaw)) <= ApproachPlan.YawAcceptanceDegrees)
 		{
 			Complete(true);
 		}
 		return;
 	}
-	StalledTime = FVector::DistSquared2D(Location, LastLocation) < FMath::Square(5.0f * DeltaTime) ? StalledTime + DeltaTime : 0.0f;
+
+	const FVector Location = Player->GetActorLocation();
+	const FVector Delta = Goal.GetLocation() - Location;
+	const float Distance = Delta.Size2D();
+	if (ApproachPlan.Mode == ETerInteractionApproachMode::Points && FMath::Abs(Delta.Z) > 30.0f)
+	{
+		Complete(false);
+		return;
+	}
+	const float Radius = ApproachPlan.Mode == ETerInteractionApproachMode::Radius
+		? ApproachPlan.Radius : ApproachPlan.AcceptanceRadius;
+	const bool bAtLocation = ApproachPlan.Mode == ETerInteractionApproachMode::Instant || Distance <= Radius;
+	const bool bStopped = Movement->Velocity.SizeSquared() <= FMath::Square(1.0f);
+	if (bAtLocation)
+	{
+		bBraking = true;
+	}
+	else if (bBraking && bStopped)
+	{
+		// Resume only after natural braking ends, so reducing the correction speed cannot clamp a moving capsule.
+		bBraking = false;
+		bCorrecting = true;
+	}
+
+	FVector Facing = Target->GetActorLocation() - Location;
+	float DesiredYaw = Facing.IsNearlyZero(0.01f) ? Player->GetActorRotation().Yaw : Facing.Rotation().Yaw;
+	if (ApproachPlan.Mode == ETerInteractionApproachMode::Points)
+	{
+		DesiredYaw = Goal.Rotator().Yaw;
+	}
+	if (!bAtLocation && !bBraking && !bCorrecting)
+	{
+		DesiredYaw = Delta.Rotation().Yaw;
+	}
+	const float TurnSpeed = bAtLocation || bBraking || bCorrecting ? 90.0f : 180.0f;
+	const float Yaw = FMath::FixedTurn(Player->GetActorRotation().Yaw, DesiredYaw, TurnSpeed * DeltaTime);
+	Player->SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
+
+	if (bAtLocation || bBraking)
+	{
+		Player->ConsumeMovementInputVector();
+		Movement->SetInteractionApproachInput(FVector::ZeroVector);
+		StalledTime = 0.0f;
+		LastLocation = Location;
+		if (bAtLocation && bStopped
+			&& FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, DesiredYaw)) <= ApproachPlan.YawAcceptanceDegrees)
+		{
+			Complete(true);
+		}
+		return;
+	}
+
+	StalledTime = FVector::DistSquared2D(Location, LastLocation) < FMath::Square(5.0f * DeltaTime)
+		? StalledTime + DeltaTime : 0.0f;
 	LastLocation = Location;
 	if (StalledTime > 0.6f)
 	{
 		Complete(false);
 		return;
 	}
-	Movement->SetInteractionApproachSpeed(FMath::Min(150.0f, Distance / FMath::Max(DeltaTime, 0.001f)));
+	Movement->SetInteractionApproachSpeed(bCorrecting ? 20.0f : 150.0f);
 	Movement->SetInteractionApproachInput(Delta.GetSafeNormal2D());
 	Player->AddMovementInput(Delta.GetSafeNormal2D(), 1.0f, true);
 }
 
-void UTerAbilityTask_InteractionApproach::ReleaseMovement()
+void UTerAbilityTask_InteractionApproach::ReleaseMovement(bool bStopMovement)
 {
-	if (!bOwnsMovement) return;
+	if (ATerCharacter* Player = Character.Get())
+	{
+		Player->OnCharacterMovementUpdated.RemoveDynamic(this, &ThisClass::HandleMovementUpdated);
+	}
+	if (!bOwnsMovement)
+	{
+		return;
+	}
 	bOwnsMovement = false;
 	if (ATerCharacter* Player = Character.Get())
 	{
 		Player->ConsumeMovementInputVector();
-		Player->GetTerCharacterMovement()->StopMovementImmediately();
-		Player->GetTerCharacterMovement()->SetInteractionApproach(false);
+		UTerCharacterMovementComponent* Movement = Player->GetTerCharacterMovement();
+		if (bStopMovement)
+		{
+			Movement->StopMovementImmediately();
+		}
+		Movement->SetInteractionApproach(false);
 		Player->bUseControllerRotationYaw = bPreviousControllerYaw;
 	}
 }
 
+void UTerAbilityTask_InteractionApproach::HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity)
+{
+	ATerCharacter* Player = Character.Get();
+	if (!bFacingOnly || bFinishing || !IsValid(Player))
+	{
+		return;
+	}
+	const UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>();
+	if (!Player->GetTerCharacterMovement()->IsMovingOnGround()
+		|| Player->bUseControllerRotationYaw || (LockOn && LockOn->IsLockedOn()))
+	{
+		return;
+	}
+	// CMC has finished its movement rotation. Preserve only this task's bounded facing adjustment.
+	Player->SetActorRotation(FRotator(0.0f, FacingYaw, 0.0f));
+}
+
 void UTerAbilityTask_InteractionApproach::Complete(bool bSucceeded)
 {
-	if (bFinishing) return;
+	if (bFinishing)
+	{
+		return;
+	}
 	bFinishing = true;
-	ReleaseMovement();
-	if (ShouldBroadcastAbilityTaskDelegates()) Finished.Broadcast(bSucceeded);
+	ReleaseMovement(!bSucceeded);
+	if (ShouldBroadcastAbilityTaskDelegates())
+	{
+		Finished.Broadcast(bSucceeded);
+	}
 	EndTask();
 }
 
 void UTerAbilityTask_InteractionApproach::OnDestroy(bool bInOwnerFinished)
 {
-	ReleaseMovement();
+	ReleaseMovement(true);
 	Super::OnDestroy(bInOwnerFinished);
 }

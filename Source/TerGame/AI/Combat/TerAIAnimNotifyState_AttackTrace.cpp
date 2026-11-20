@@ -57,7 +57,7 @@ void UAIAnimNotifyState_AttackTrace::NotifyTick(USkeletalMeshComponent* MeshComp
 	}
 	if (UAIAttackTraceComponent* Component = FindTraceComponent(MeshComp))
 	{
-		Component->UpdateTraceFromNotify(this, EventReference);
+		Component->UpdateTraceFromNotify(this, MeshComp, Animation, EventReference);
 	}
 }
 

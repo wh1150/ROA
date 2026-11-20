@@ -59,6 +59,7 @@
 #include "Sound/TerSoundTags.h"
 #include "TimerManager.h"
 #include "Items/TerItemTags.h"
+#include "Skill/TerSkillTags.h"
 #include "TerLogChannels.h"
 #include "TransformMotion/TerPresentationActor.h"
 
@@ -67,6 +68,27 @@ namespace TerGameplayAbilityAttackPrivate
 	const FName JumpStartSection(TEXT("Start"));
 	const FName JumpLoopSection(TEXT("Loop"));
 	const FName JumpEndSection(TEXT("End"));
+
+	bool IsStrongAttackUnlocked(const FGameplayTag AttackTag, const UAbilitySystemComponent* AbilitySystem)
+	{
+		return AttackTag != TerItemTags::Equipment_GreatSword_Attack1 ||
+			(AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerSkillTags::StrongAttack_Unlock));
+	}
+
+	bool IsBurstUnlocked(const FGameplayTag AttackTag, const UAbilitySystemComponent* AbilitySystem)
+	{
+		const int32 BurstNumber = TerPlayerBurstEvents::GetNumber(AttackTag);
+		if (BurstNumber == 0) return true;
+		const FGameplayTag UnlockTags[] = {TerSkillTags::Burst_Unlock1, TerSkillTags::Burst_Unlock2,
+			TerSkillTags::Burst_Unlock3, TerSkillTags::Burst_Unlock4};
+		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(UnlockTags[BurstNumber - 1]);
+	}
+
+	// 버스트 추가타(FollowUp 목록의 다음 공격)는 추가타 스킬을 배워야 이어진다.
+	bool IsBurstFollowUpUnlocked(const UAbilitySystemComponent* AbilitySystem)
+	{
+		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerSkillTags::Burst_FollowUp);
+	}
 
 	bool IsJumpAttack(const FGameplayTag AttackTag)
 	{
@@ -198,6 +220,8 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 		TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag, AttackData)) : FGameplayTag();
 	const UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
 	return AttackData && RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag)
+		&& TerGameplayAbilityAttackPrivate::IsBurstUnlocked(AttackTag, AbilitySystem)
+		&& TerGameplayAbilityAttackPrivate::IsStrongAttackUnlocked(AttackTag, AbilitySystem)
 		&& Movement && (bJumpAttack ? Movement->CanStartJumpAttack() : Movement->IsMovingOnGround());
 }
 
@@ -225,6 +249,8 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	const UTerAttackMotionData* AttackData = PlayerSpec ? PlayerSpec->GetAttackData(AttackTag) : nullptr;
 	const FTerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag, AttackData);
 	if (!Combo || !AttackData || !AttackData->Montage || !EquipmentSlot.IsValid() ||
+		!TerGameplayAbilityAttackPrivate::IsBurstUnlocked(AttackTag, ActorInfo->AbilitySystemComponent.Get()) ||
+		!TerGameplayAbilityAttackPrivate::IsStrongAttackUnlocked(AttackTag, ActorInfo->AbilitySystemComponent.Get()) ||
 		!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 #if !UE_BUILD_SHIPPING
@@ -233,7 +259,11 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 			const TCHAR* Reason = !Combo ? TEXT("combo component missing") :
 				!PlayerSpec ? TEXT("player spec missing") : !AttackData ? TEXT("attack data missing") :
 				!AttackData->Montage ? TEXT("montage missing") : !EquipmentSlot.IsValid() ?
-				TEXT("equipment slot unresolved") : TEXT("ability commit failed");
+				TEXT("equipment slot unresolved") :
+				!TerGameplayAbilityAttackPrivate::IsBurstUnlocked(AttackTag, ActorInfo->AbilitySystemComponent.Get()) ?
+				TEXT("burst locked") :
+				!TerGameplayAbilityAttackPrivate::IsStrongAttackUnlocked(AttackTag, ActorInfo->AbilitySystemComponent.Get()) ?
+				TEXT("strong attack locked") : TEXT("ability commit failed");
 			Debug->RecordEvent(FString::Printf(TEXT("Attack failed: %s"), Reason));
 		}
 #endif
@@ -255,8 +285,16 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		Character->GetTerCharacterMovement()->StopJumpAttackLandingSlide();
 	}
 	const UTerEquipmentManagerComponent* Equipment = PlayerState->GetEquipmentManagerComponent();
-	ActiveBurstSlotUpgradeModule = AttackData->AttackType == ETerAttackType::Burst && Equipment
-		? Equipment->GetBurstSlotUpgradeModule(TerPlayerBurstEvents::GetNumber(AttackTag)) : nullptr;
+	ActiveBurstSlotUpgradeModules.Reset();
+	if (AttackData->AttackType == ETerAttackType::Burst && Equipment)
+	{
+		TArray<UTerBurstSlotUpgradeModuleData*> Modules;
+		Equipment->GetBurstSlotUpgradeModules(Modules);
+		for (UTerBurstSlotUpgradeModuleData* Module : Modules)
+		{
+			ActiveBurstSlotUpgradeModules.Add(Module);
+		}
+	}
 	FollowUpState.Attacks.Reset();
 	FollowUpState.NextIndex = 0;
 	bBurstUseEventSent = false;
@@ -452,6 +490,7 @@ void UTerGameplayAbility_Attack::PlayFollowUpAttack(const UTerAttackMotionData* 
 	const FTerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackContext.AttackTag, AttackData);
 	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(EquipmentSlot);
 	if (!Combo || !AttackData || AttackData->AttackType != ETerAttackType::Burst || !AttackData->Montage ||
+		!TerGameplayAbilityAttackPrivate::IsBurstUnlocked(AttackContext.AttackTag, AbilitySystem) ||
 		!RequiredEquippedTag.IsValid() || !AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag))
 	{
 		OnMontageCancelled();
@@ -723,6 +762,8 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(EquipmentSlot);
 	const UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	if (!ReleasedAttack || !ReleasedAttack->Montage || !RequiredEquippedTag.IsValid() ||
+		!TerGameplayAbilityAttackPrivate::IsBurstUnlocked(AttackContext.AttackTag, AbilitySystem) ||
+		!TerGameplayAbilityAttackPrivate::IsStrongAttackUnlocked(AttackContext.AttackTag, AbilitySystem) ||
 		!AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag))
 	{
 		OnMontageCancelled();
@@ -1009,7 +1050,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		}
 	}
 	AttackContext.AttackData.Reset();
-	ActiveBurstSlotUpgradeModule = nullptr;
+	ActiveBurstSlotUpgradeModules.Reset();
 	FollowUpState.Attacks.Reset();
 	FollowUpState.NextIndex = 0;
 	AttackMontageTask = nullptr;
@@ -1251,7 +1292,8 @@ void UTerGameplayAbility_Attack::OnTransitionReady()
 	}
 	UTerComboComponent* Combo = ActiveCombo.Get();
 	if (FollowUpState.Attacks.IsValidIndex(FollowUpState.NextIndex) && Combo && Combo->GetPendingAbility() == CurrentSpecHandle &&
-		!Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+		!Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanMove) &&
+		TerGameplayAbilityAttackPrivate::IsBurstFollowUpUnlocked(GetAbilitySystemComponentFromActorInfo()))
 	{
 		const UTerAttackMotionData* FollowUpAttack = FollowUpState.Attacks[FollowUpState.NextIndex++];
 		PlayFollowUpAttack(FollowUpAttack);

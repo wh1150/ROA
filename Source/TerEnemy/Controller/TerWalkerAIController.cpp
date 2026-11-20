@@ -27,7 +27,7 @@ ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectI
 	UCrowdFollowingComponent* CrowdFollowing = CastChecked<UCrowdFollowingComponent>(GetPathFollowingComponent());
 	CrowdFollowing->SetCrowdObstacleAvoidance(true, false);
 	CrowdFollowing->SetCrowdSeparation(true, false);
-	CrowdFollowing->SetCrowdSeparationWeight(2.f, false);
+	CrowdFollowing->SetCrowdSeparationWeight(3.f, false);
 	CrowdFollowing->SetCrowdCollisionQueryRange(600.f, false);
 	CrowdFollowing->SetCrowdAvoidanceQuality(ECrowdAvoidanceQuality::Medium, false);
 	CrowdFollowing->SetCrowdRotateToVelocity(false);
@@ -58,12 +58,18 @@ void ATerWalkerAIController::SendAIEvent(const FGameplayTag EventTag) const
 	StateTreeAIComponent->SendStateTreeEvent(EventTag);
 }
 
-void ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
+bool ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 {
+	const UAbilitySystemComponent* EnemyASC = IsValid(ControlledEnemy) ? ControlledEnemy->GetAbilitySystemComponent() : nullptr;
+	if (EnemyASC && EnemyASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+
 	ATerCharacter* NewTarget = Cast<ATerCharacter>(Player);
-	if (!IsValid(NewTarget) || !NewTarget->GetAbilitySystemComponent()) return;
-	if (NewTarget->GetAbilitySystemComponent()->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
-	if (TargetPlayer == Player) return;
+	if (!IsValid(NewTarget) || !NewTarget->GetAbilitySystemComponent()
+		|| NewTarget->GetAbilitySystemComponent()->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
+		|| TargetPlayer == Player) return false;
 	
 	ClearPlayerDeathSubscription();
 	GetWorld()->GetTimerManager().ClearTimer(PlayerDeathReturnHomeTimerHandle);
@@ -86,6 +92,8 @@ void ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 		.AddUObject(this, &ThisClass::HandlePlayerDeathChanged);
 	
 	SendAIEvent(TerEnemyNativeGameplayTags::Enemy_PlayerDetected);
+	
+	return true;
 };
 
 void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
@@ -108,11 +116,17 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 // 플레이어 감지 확인
 bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
 {
+	const UAbilitySystemComponent* EnemyASC = IsValid(ControlledEnemy) ? ControlledEnemy->GetAbilitySystemComponent() : nullptr;
+	if (EnemyASC && EnemyASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+
 	if (!HasAuthority() || !IsValid(ControlledEnemy) || !IsValid(AIPerception)
 		|| !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead()) return false;
 	if (IsValid(TargetPlayer)) return true;
 
-	UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>();
+	UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem();
 	if (!SquadSubsystem) return false;
 
 	TArray<AActor*> PerceivedActors;
@@ -124,7 +138,7 @@ bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
 		const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
 		if (!PlayerASC || PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) continue;
 
-		SquadSubsystem->ReportPlayerDetected(ControlledEnemy, Player);
+		SquadSubsystem->JoinSquad(ControlledEnemy, Player);
 		if (TargetPlayer == Player) return true;
 	}
 
@@ -188,21 +202,60 @@ void ATerWalkerAIController::CleanupPossession()
 	}
 	ClearFocus(EAIFocusPriority::Gameplay);
 	SetActorTickEnabled(false);
-	if (IsValid(ControlledEnemy)) ControlledEnemy->TargetPlayer = nullptr;
-	TargetPlayer = nullptr;
+	ClearTargetPlayer();
 	ControlledEnemy = nullptr;
+}
+
+void ATerWalkerAIController::ClearTargetPlayer()
+{
+	AActor* PreviousEnemy = ControlledEnemy.Get();
+	AActor* PreviousTargetPlayer = IsValid(TargetPlayer) ? TargetPlayer.Get() : nullptr;
+
+	if (IsValid(ControlledEnemy))
+	{
+		ControlledEnemy->TargetPlayer = nullptr;
+	}
+	TargetPlayer = nullptr;
+	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem())
+	{
+		SquadSubsystem->LeaveSquad(ControlledEnemy);
+	}
+
+	if (PreviousTargetPlayer && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerEnemyPlayerLostMessage Message;
+		Message.Instigator = PreviousEnemy;
+		Message.TargetPlayer = PreviousTargetPlayer;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerLost, Message);
+	}
+}
+
+UTerWalkerSquadSubsystem* ATerWalkerAIController::GetSquadSubsystem()
+{
+	UTerWalkerSquadSubsystem* SquadSubsystem = CachedSquadSubsystem.Get();
+	if (IsValid(SquadSubsystem)) return SquadSubsystem;
+	SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>();
+	CachedSquadSubsystem = SquadSubsystem;
+	return SquadSubsystem;
 }
 
 void ATerWalkerAIController::BroadcastPlayerLost()
 {
-	if (!IsValid(ControlledEnemy)) return;
+	if (!IsValid(ControlledEnemy))
+	{
+		return;
+	}
 	SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
-	const FTerEnemyPlayerLostMessage Message = {ControlledEnemy};
-	UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerCombatGameplayTags::Event_PlayerLost, Message);
 }
 
 void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
+	const UAbilitySystemComponent* EnemyASC = IsValid(ControlledEnemy) ? ControlledEnemy->GetAbilitySystemComponent() : nullptr;
+	if (EnemyASC && EnemyASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return;
+	}
+
 	if (!IsValid(Actor) || !IsValid(ControlledEnemy) || !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead()) return;
 	if (Stimulus.Type != UAISense::GetSenseID<UAISense_Sight>()) return;
 	
@@ -219,15 +272,21 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 		return;
 	}
 	
-	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
+	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem())
 	{
-		SquadSubsystem->ReportPlayerDetected(ControlledEnemy, Player);
+		SquadSubsystem->JoinSquad(ControlledEnemy, Player);
 	}
 }
 
 // 플레이어가 근거리에서 공격 시 회피율에 따라 Dodge
 void ATerWalkerAIController::HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message)
 {
+	const UAbilitySystemComponent* EnemyASC = IsValid(ControlledEnemy) ? ControlledEnemy->GetAbilitySystemComponent() : nullptr;
+	if (EnemyASC && EnemyASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return;
+	}
+
 	if (!IsValid(TargetPlayer) || !IsValid(ControlledEnemy)) return;
 	if (!ControlledEnemy->CanDodge()) return;
 	if ((TargetPlayer->GetActorLocation() - ControlledEnemy->GetActorLocation()).Size2D() <= ControlledEnemy->MinAvoidanceDistance)
@@ -288,28 +347,13 @@ bool ATerWalkerAIController::ReturnHome()
 	SetActorTickEnabled(false);
 	PlayerAttackListener.Unregister();
 	ClearPlayerDeathSubscription();
-	TargetPlayer = nullptr;
-	ControlledEnemy->TargetPlayer = nullptr;
+	ClearTargetPlayer();
 	
 	UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement();
 	CM->bUseControllerDesiredRotation = false;
 	CM->bOrientRotationToMovement = true;
 	CM->MaxWalkSpeed = ControlledEnemy->DefaultWalkSpeed;
 	GetWorld()->GetTimerManager().ClearTimer(CheckPlayerInZOffsetTimerHandle);
-	
-	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
-	{
-		const int32* SquadIndex = SquadSubsystem->EnemyToSquadIndex.Find(ControlledEnemy);
-		if (SquadIndex && SquadSubsystem->Squads.IsValidIndex(*SquadIndex))
-		{
-			FEnemySqaud& Squad = SquadSubsystem->Squads[*SquadIndex];
-			Squad.bPlayerDiscovered = Squad.Members.ContainsByPredicate([](const ATerWalkerCharacter* Enemy)
-			{
-				return IsValid(Enemy) && Enemy->CombatComponent && !Enemy->CombatComponent->IsDead()
-					&& IsValid(Enemy->TargetPlayer);
-			});
-		}
-	}
 
 	if (Result == EPathFollowingRequestResult::Failed)
 	{
@@ -339,12 +383,7 @@ void ATerWalkerAIController::HandleWalkerDeath()
 
 	ClearFocus(EAIFocusPriority::Gameplay);
 	SetActorTickEnabled(false);
-
-	TargetPlayer = nullptr;
-	if (IsValid(ControlledEnemy))
-	{
-		ControlledEnemy->TargetPlayer = nullptr;
-	}
+	ClearTargetPlayer();
 	
 	if (IsValid(AIPerception))
 	{
@@ -366,8 +405,7 @@ void ATerWalkerAIController::ClearCombatTarget()
 	SetActorTickEnabled(false);
 	PlayerAttackListener.Unregister();
 	ClearPlayerDeathSubscription();
-	TargetPlayer = nullptr;
-	if (IsValid(ControlledEnemy)) ControlledEnemy->TargetPlayer = nullptr;
+	ClearTargetPlayer();
 }
 
 void ATerWalkerAIController::HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)

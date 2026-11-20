@@ -22,6 +22,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -173,6 +174,13 @@ UAbilitySystemComponent* ATerStrafeDrone::GetAbilitySystemComponent() const
 void ATerStrafeDrone::BeginPlay()
 {
 	Super::BeginPlay();
+
+	TInlineComponentArray<UMeshComponent*> CameraCollisionMeshes(this);
+	for (UMeshComponent* Mesh : CameraCollisionMeshes)
+	{
+		Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+
 	InitializeAimScan();
 
 	TInlineComponentArray<USkeletalMeshComponent*> Meshes(this);
@@ -1209,6 +1217,11 @@ void ATerStrafeDrone::PlayShotFX(const FVector& Start, const FVector& End)
 
 bool ATerStrafeDrone::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
+	if (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+
 	if (!IsAlive()) return false;
 
 	// 퍼펙트 가드 반격은 원거리 공격 패링이므로 드론에 영향이 없어야 한다. HitId로 반격만 골라 무시한다.

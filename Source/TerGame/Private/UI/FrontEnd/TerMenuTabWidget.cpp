@@ -1,6 +1,5 @@
 #include "UI/FrontEnd/TerMenuTabWidget.h"
 
-#include "Blueprint/WidgetTree.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -168,42 +167,14 @@ void UTerMenuTabWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusE
 
 void UTerMenuTabWidget::UpdateHover()
 {
-    // --- 같은 위젯 트리의 탭은 한 곳만 강조한다. 호버 변화가 형제 탭의 포커스 표시도 바꾸므로 함께 갱신한다.
-    if (UWidgetTree* Tree = Cast<UWidgetTree>(GetOuter()))
-    {
-        Tree->ForEachWidget([](UWidget* Widget)
-        {
-            if (UTerMenuTabWidget* Tab = Cast<UTerMenuTabWidget>(Widget))
-            {
-                Tab->RefreshHoverTarget();
-            }
-        });
-        return;
-    }
     RefreshHoverTarget();
-}
-
-bool UTerMenuTabWidget::IsSiblingTabHovered() const
-{
-    const UWidgetTree* Tree = Cast<UWidgetTree>(GetOuter());
-    if (!Tree)
-    {
-        return false;
-    }
-    bool bHovered = false;
-    Tree->ForEachWidget([this, &bHovered](UWidget* Widget)
-    {
-        const UTerMenuTabWidget* Tab = Cast<UTerMenuTabWidget>(Widget);
-        bHovered |= Tab && Tab != this && Tab->TabButton && Tab->TabButton->IsHovered();
-    });
-    return bHovered;
 }
 
 void UTerMenuTabWidget::RefreshHoverTarget()
 {
-    // --- 마우스가 올라간 탭이 우선이고, 다른 탭이 호버되지 않았을 때만 키보드·패드 포커스 탭을 강조한다.
+    // --- 키보드·패드 포커스도 마우스 호버와 같은 진입·이탈 애니메이션을 사용한다.
     const bool bShouldHover = TabButton && TabButton->GetIsEnabled() &&
-        (TabButton->IsHovered()); // || (bPreviewFocused && !IsSiblingTabHovered()));
+        (TabButton->IsHovered() || bPreviewFocused);
     if (bHoverTarget == bShouldHover)
     {
         return;
