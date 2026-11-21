@@ -272,17 +272,24 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		if (FireOrder.Accuracy >= 1.f) bPerfectBurstDodged = bWarningDodged;
 	}
 
-	// 명중 판정. 명중률만 명중 여부를 정하고, 명중률 1(필중)은 사격 종류와 상관없이 거리·이동 속도·체력 보정을 받지 않는다.
-	float Accuracy = FireOrder.Accuracy;
+	// 명중 판정 1) 정책 판정: 주문 명중률 × 거리·이동 속도 배수. 명중률 1.0(필중)은 사격 종류와 상관없이 거리/이동 속도 보정을 받지 않는다.
+	float PolicyAccuracy = FireOrder.Accuracy;
 	if (FireOrder.Accuracy < 1.f)
 	{
 		const double Distance = FVector::Dist(MuzzleStart, AimLocation);
 		const double PlayerSpeed = Player->GetVelocity().Size2D();
 		const double DistanceMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadDistanceRange, Enemy->AccuracyDistanceMultiplierRange, Distance);
 		const double SpeedMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadPlayerSpeedRange, Enemy->AccuracyPlayerSpeedMultiplierRange, PlayerSpeed);
-		Accuracy *= static_cast<float>(DistanceMultiplier * SpeedMultiplier) * Enemy->GetAccuracyPlayerHealthMultiplier();
+		PolicyAccuracy *= static_cast<float>(DistanceMultiplier * SpeedMultiplier);
 	}
-	const bool bAccuracyHit = FMath::FRand() < Accuracy;
+
+	// 정책이 최대 명중 수 차단/막판 따라잡기로 최종 결정하고, 이 결과를 정책의 명중으로 기록한다.
+	UTerARSquadSubsystem* SquadSubsystem = Enemy->GetARSquadSubsystem();
+	const bool bRolledHit = FMath::FRand() < PolicyAccuracy;
+	const bool bPolicyHit = SquadSubsystem ? SquadSubsystem->ResolveShot(Enemy, bRolledHit) : bRolledHit;
+
+	// 명중 판정 2) 체력 판정: 정책보다 우선하며 필중에도 적용된다. 여기서 빗나간 탄은 정책에는 명중으로 남는다.
+	const bool bAccuracyHit = bPolicyHit && FMath::FRand() < Enemy->GetAccuracyPlayerHealthMultiplier();
 
 	// 명중이면 조준 뼈 주변, 빗나가면 플레이어 캡슐 윤곽 바깥을 목표로 쏜다.
 	const float MissSpreadRadius = FireOrder.FireType == ETerARFireType::Normal ? Enemy->NormalBulletSpreadRadius : Enemy->FocusedBulletSpreadRadius;
@@ -378,6 +385,7 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		BurstTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::FinishAttack);
 	}
 	
+	bool bCountedHit = false;
 	if (bHitPlayer && !bSkipPlayerHit)
     {
         if (bDodgedThisShot) bPerfectBurstDodged = true;
@@ -395,11 +403,15 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		Params.bCanBeGuarded = true;
 		Params.ReactionStage = TerCombatGameplayTags::Reaction_Light;
 		
-		// C 정책에서 명중 횟수 카운트. 플레이어 회피 아닌 경우 명중 처리한다.
+		// 실제 명중 횟수 카운트. 플레이어 회피 아닌 경우 명중 처리한다.
 		const UTerPlayerCombatComponent* TargetCombat = Player->GetPlayerCombatComponent();
 		const bool bDodging = TargetCombat && TargetCombat->IsDodgeInvulnerable();
-		if (FTerCombatHitDispatcher::Dispatch(Params) && !bDodging) ++PlayerHitCount;
+		bCountedHit = FTerCombatHitDispatcher::Dispatch(Params) && !bDodging;
+		if (bCountedHit) ++PlayerHitCount;
 	}
+
+	// 체력 판정까지 통과한 탄이 엄폐물·회피로 맞지 않았으면 정책의 명중에서 뺀다.
+	if (bAccuracyHit && !bCountedHit && SquadSubsystem) SquadSubsystem->RevokeHit(Enemy);
 }
 
 bool UTerGA_AssaultRifleWalkerAttack::TraceCombatLine(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor) const

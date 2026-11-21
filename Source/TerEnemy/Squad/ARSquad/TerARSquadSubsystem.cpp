@@ -36,6 +36,16 @@ void UTerARSquadSubsystem::ReportFireResult(ATerAssaultRifleWalkerCharacter* Wal
 	if (Policy) Policy->OnFireFinished(Walker, Result);
 }
 
+bool UTerARSquadSubsystem::ResolveShot(ATerAssaultRifleWalkerCharacter* Walker, bool bRolledHit)
+{
+	return Policy ? Policy->ResolveShot(Walker, bRolledHit) : bRolledHit;
+}
+
+void UTerARSquadSubsystem::RevokeHit(ATerAssaultRifleWalkerCharacter* Walker)
+{
+	if (Policy) Policy->RevokeHit(Walker);
+}
+
 void UTerARSquadSubsystem::OnSquadBegin(ATerWalkerCharacter* FirstMember)
 {
 	const UTerWalkerSquadConfig* Config = GetSquadConfig();

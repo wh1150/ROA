@@ -17,6 +17,8 @@ class TERENEMY_API UTerARSquadSubsystem : public UTerWalkerSquadSubsystem {
 public:
 	FTerARFireOrder RequestFireOrder(const ATerAssaultRifleWalkerCharacter* Walker);
 	void ReportFireResult(ATerAssaultRifleWalkerCharacter* Walker, const FTerARFireResult& Result);
+	bool ResolveShot(ATerAssaultRifleWalkerCharacter* Walker, bool bRolledHit);
+	void RevokeHit(ATerAssaultRifleWalkerCharacter* Walker);
 
 protected:
 	virtual void OnSquadBegin(ATerWalkerCharacter* FirstMember) override;
