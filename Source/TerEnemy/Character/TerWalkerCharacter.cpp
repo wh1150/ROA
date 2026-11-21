@@ -26,6 +26,7 @@
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Squad/TerWalkerSquadSubsystem.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -171,6 +172,17 @@ bool ATerWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 
 	TargetPlayer = Player;
 	return AIController->SetCombatTarget(Player);
+}
+
+// 외부 트리거 등에서 플레이어를 강제로 인식시킨다. 피격 인식과 같은 경로(JoinSquad)를 쓴다.
+bool ATerWalkerCharacter::ForceDetectPlayer(ATerCharacter* Player)
+{
+	if (!IsValid(Player) || !IsValid(AIController) || !CombatComponent || CombatComponent->IsDead()) return false;
+	if (AIController->TargetPlayer == Player) return true;
+
+	// OnSquadJoined 는 실패해도 캐릭터 TargetPlayer 를 먼저 채우므로, 성공 시에만 설정되는 컨트롤러 타깃으로 판정한다.
+	UTerWalkerSquadSubsystem::JoinSquad(this, Player);
+	return AIController->TargetPlayer == Player;
 }
 
 bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
