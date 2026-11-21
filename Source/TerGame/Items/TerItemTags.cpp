@@ -73,6 +73,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Torso, "Ter.Item.Equipment.Equipped.CharacterModule.Torso");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Arm, "Ter.Item.Equipment.Equipped.CharacterModule.Arm");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Leg, "Ter.Item.Equipment.Equipped.CharacterModule.Leg");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Frame, "Ter.Item.Equipment.Equipped.Frame");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack1, "Ter.Item.Equipment.Katana.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack2, "Ter.Item.Equipment.Katana.Attack2");

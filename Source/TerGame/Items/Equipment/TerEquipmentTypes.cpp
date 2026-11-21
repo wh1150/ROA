@@ -14,6 +14,7 @@ namespace TerEquipmentSlotTags
 	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Leg, "Ter.Item.Equipment.Slot.CharacterModule.Leg");
 	UE_DEFINE_GAMEPLAY_TAG(BurstModule, "Ter.Item.Equipment.Slot.BurstModule");
 	UE_DEFINE_GAMEPLAY_TAG(BurstModule_Common, "Ter.Item.Equipment.Slot.BurstModule.Common");
+	UE_DEFINE_GAMEPLAY_TAG(Frame, "Ter.Item.Equipment.Slot.Frame");
 }
 
 namespace TerEquipmentActorTags
