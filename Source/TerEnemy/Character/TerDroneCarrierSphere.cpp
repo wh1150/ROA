@@ -659,6 +659,12 @@ void ATerDroneCarrierSphere::BeginPlay()
 {
 	Super::BeginPlay();
 
+	TInlineComponentArray<UMeshComponent*> Meshes(this);
+	for (UMeshComponent* Mesh : Meshes)
+	{
+		Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+
 	if (const FTerEnemyStatusTableRow* Balance = BalanceRow.IsNull() ?
 		nullptr : BalanceRow.GetRow<FTerEnemyStatusTableRow>(TEXT("EnemyStatus")))
 	{

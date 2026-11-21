@@ -29,6 +29,20 @@ migration["migrate"](dry_run=False)
 
 2026-11-19 에셋 변환을 적용했다. 통합 모듈의 네 설정과 2버스트 후속타가 원본 스냅샷과 일치함을 에디터에서 확인했다. 아이템 표시명은 `버스트 협공 모듈`이며, 저장된 아이템의 `Equipped` 번들에는 본타 네 개와 후속타의 몽타주 총 다섯 개가 포함돼 있다. 원본 세 파일은 `Saved/CooperativeAttackModuleMerge/20261119_103511_172374`에 백업했다. 게임 내 발동·판정 확인은 별도로 필요하다.
 
+## 장착 시 등장
+
+등장은 기존 협공 공격과 동일하게 FK Control Rig LevelSequence에서 편집하고 AnimSequence로 베이크한다. C++의 등장 위치·시간차·스케일 계산은 제거했다.
+
+- 편집 원본: `/Game/Ter/Player/Combat/CooperativeAttack/Rig/Sequences/LS_CoopRig_Entrance`
+- 런타임 애니메이션: `/Game/Ter/Player/Combat/CooperativeAttack/Rig/Animations/A_Coop_Entrance`
+- 재작성·베이크 스크립트: `scripts/CreateCooperativeEntrance.py`. 실행하면 등장 시퀀스의 키를 재작성하므로 수동 편집 후에는 Sequencer에서 링크된 애니메이션을 베이크한다.
+
+60 FPS·1초 구성이다. `bit_a`는 0f에 시작해 33f에, `bit_b`는 8f에 시작해 39f에, `bit_c`는 20f에 시작해 55f에 합류한다. 조립 순서는 아래(a) → 중간(b) → 위(c)다. 서로 다른 시작 위치와 곡선 경로를 사용하고, 스케일 0→1은 zero tangent cubic 키로 제어한다. b와 c는 결합 직전 짧은 거리를 정렬 후 밀어 넣는다. b가 접촉하면 먼저 자리 잡은 a가 최대 3cm 밀리고 2도 기울었다가 45f에 복원된다. c의 마지막 접촉에는 받는 쪽 a/b도 약 2cm 밀리고 전체가 1.5cm 반동 후 60f에 안정된다. 마지막에는 현재 BP의 `IdleBitSpacing=25`에 맞춘 대기 자세를 유지한다. 대기 간격을 바꾸면 시퀀스 마지막 자세도 맞춰야 한다.
+
+C++ 빌드 후 에디터를 다시 열고 `BP_CooperativeAttack`의 Class Defaults → `Cooperative Attack | Entrance` → `Entrance Animation`에 `A_Coop_Entrance`를 지정한다. 비우면 등장 연출을 생략한다. 시퀀스 좌표는 대기 기준점(`GetIdleRoot`)의 로컬 공간이며, 플레이어가 움직여도 기준점을 따라간다. 등장 중 칼날·트레일은 꺼져 있고, 준비·공격 요청이 오면 대기 배치를 완료하고 요청 동작으로 전환한다.
+
+베이크된 애니메이션의 시작 스케일 0, 비트별 합류 시점, 마지막 스케일 1과 위치(-25/0/25cm), 공격 노티파이 없음과 원본 시퀀스 링크를 확인했다. 새 속성이 로드된 에디터에서 `BP_CooperativeAttack.EntranceAnimation`에 `A_Coop_Entrance`를 연결하고 저장했다. 저장된 BP 파일의 애니메이션 참조도 확인했다. Codex는 빌드와 게임 내 재생 검증을 수행하지 않았다. 연결 전 BP는 `Saved/CooperativeEntranceApply/20261119_204040`에 백업했다.
+
 ## 비트 공통 타격 VFX
 
 `BP_CoopBit`의 Class Defaults → `Cooperative Attack | Hit VFX`에서 모든 협공 공격에 사용할 `HitVFX`를 지정한다. `EffectTag`는 공격 측 효과 선택과 대상 측 피격 효과 선택에 함께 전달한다. 판정 한 번당 대미지는 `BP_CooperativeAttack`의 `BaseDamage`(기본 20) × 패턴 DA의 `DamageMultiplier`(기본 1)다.

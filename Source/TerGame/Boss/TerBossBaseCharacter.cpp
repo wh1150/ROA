@@ -14,6 +14,8 @@
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Message/TerEnemyDeathMessage.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -25,11 +27,11 @@
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/MeshComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "TimerManager.h"
 #include "Sound/TerSoundCatalogComponent.h"
-#include "Sound/TerSoundSubsystem.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "VFX/TerDamageVFXComponent.h"
@@ -56,6 +58,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
 	CombatComponent->SetFinishReactionWithoutMontage(false);
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
 	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
@@ -213,6 +216,17 @@ void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+
+	TInlineComponentArray<UMeshComponent*> Meshes(this);
+	for (UMeshComponent* MeshComponent : Meshes)
+	{
+		MeshComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		EncounterRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
@@ -463,12 +477,11 @@ void ABossBaseCharacter::FinishStagger()
 
 void ABossBaseCharacter::OnCombatStateChanged(bool bInCombat)
 {
-	if (!bInCombat || !CombatMusicTag.IsValid()) return;
+}
 
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
-	{
-		Sound->PlayMusic(CombatMusicTag, 1.0f);
-	}
+FGameplayTag ABossBaseCharacter::GetCombatMusicTag() const
+{
+	return CombatMusicTag;
 }
 
 void ABossBaseCharacter::NotifyEncounterStarted(AActor* Target)
@@ -518,10 +531,13 @@ void ABossBaseCharacter::Die()
 	{
 		AI->EndCombat();
 	}
-	// TODO : 임시로 사용중 - 보스 사망 시 BGM을 1초에 걸쳐 페이드아웃하고 정지한다.
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+
+	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
-		Sound->StopMusic(2.0f);
+		FTerEnemyDeathMessage Message;
+		Message.Instigator = this;
+		Message.NUX = 0.0f;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
 	}
 	OnBossDied();
 }
