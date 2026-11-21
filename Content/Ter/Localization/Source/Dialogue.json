@@ -416,6 +416,17 @@
 					}
 				},
 				{
+					"key": "Text.G345C838147E9E82377599A8FDF723AE6",
+					"source": "우리를 추적하기 위해 아이기스가 병력 증원을 요청했나봐.\r\n이쪽으로는 못갈 것 같아. 돌아가보자.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_3_Spawn_Dropship",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_3_Spawn_Dropship.dialogue.json",
+						"NodeId": "Node.G345C838147E9E82377599A8FDF723AE6",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
 					"key": "Text.G39425FF04B421C82D6A63C89F9EC11CF",
 					"source": "앞 쪽으로 이동해보자.",
 					"metadata":
