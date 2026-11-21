@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 def main():
-    project_dir = Path(r"G:/unreal_projects/Ter/")
+    project_dir = Path(r"../../../../../../Users/shs/Documents/Unreal Projects/Ter/")
     project_file = project_dir / (project_dir.name + ".uproject")
     
     if not project_file.exists():
