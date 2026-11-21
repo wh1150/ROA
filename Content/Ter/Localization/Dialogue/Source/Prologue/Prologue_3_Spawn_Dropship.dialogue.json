@@ -1,0 +1,42 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Prologue.Prologue_3_Spawn_Dropship",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G97A36A194AC4D4EB731C378C0D611E5C"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G97A36A194AC4D4EB731C378C0D611E5C",
+			"type": "Action",
+			"actionId": "SpawnDropship",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.DropshipDelivery",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"DropshipRole":
+				{
+					"key": "Dropship"
+				}
+			},
+			"next": "Node.End"
+		}
+	]
+}

@@ -37,3 +37,9 @@
 기존 AddHUDToPlayerScreen 함수 이름과 ZOrder 인자는 호출 호환성을 위해 유지한다.
 현재 부착 순서·정렬은 BP에서 정하므로 ZOrder로 viewport 순서를 조절하지 않는다.
 HUDTest 레벨 BP의 과거 독립 HUD 생성은 BeginPlay 연결을 끊어 비활성화했다.
+
+
+## 이벤트 자막 전용 하단 슬롯
+기준 develop / 475b47e565ed0395d6f1749ee25e468195723b02 · 2026-11-20 22:33 +09:00 · 미커밋 변경 포함
+
+WBP_TerUIHUDScreen의 UIExtensionPointWidget_Dialogue와 DA_HUDExtensions의 WBP_EventSubtitle 항목은 Ter.UI.Extension.HUD.Dialogue.BottomCenter를 사용한다. 별도 BP 작업이나 View Binding이 필요 없다. 새 PIE에서 월드 이벤트의 CinematicOnly Timed Line이 중앙 하단에 나타나는지 확인한다.

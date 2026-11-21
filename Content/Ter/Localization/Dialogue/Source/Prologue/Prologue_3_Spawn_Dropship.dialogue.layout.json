@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Prologue.Prologue_3_Spawn_Dropship",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 300,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -320,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G97A36A194AC4D4EB731C378C0D611E5C",
+			"x": -64,
+			"y": 0
+		}
+	]
+}

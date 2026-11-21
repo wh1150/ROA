@@ -460,6 +460,17 @@
 					}
 				},
 				{
+					"key": "Text.G5F2D6C854CFB9EA09A04C182E0E33101",
+					"source": "우선, 자리를 피하자. \r\n여기는 너무 위험해.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_3_Dialogue_Start",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_3_Dialogue_Start.dialogue.json",
+						"NodeId": "Node.G5F2D6C854CFB9EA09A04C182E0E33101",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
 					"key": "Text.G68D41EDB40DE1FD70C92B0923C91C8BD",
 					"source": "앞으로 이동해보자.",
 					"metadata":
