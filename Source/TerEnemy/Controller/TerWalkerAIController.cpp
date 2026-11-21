@@ -205,17 +205,29 @@ void ATerWalkerAIController::CleanupPossession()
 
 void ATerWalkerAIController::ClearTargetPlayer()
 {
-	if (IsValid(ControlledEnemy)) ControlledEnemy->TargetPlayer = nullptr;
+	AActor* PreviousEnemy = ControlledEnemy.Get();
+	AActor* PreviousTargetPlayer = IsValid(TargetPlayer) ? TargetPlayer.Get() : nullptr;
+
+	if (IsValid(ControlledEnemy))
+	{
+		ControlledEnemy->TargetPlayer = nullptr;
+	}
 	TargetPlayer = nullptr;
 	UTerWalkerSquadSubsystem::LeaveSquad(ControlledEnemy);
+
+	if (PreviousTargetPlayer && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerEnemyPlayerLostMessage Message;
+		Message.Instigator = PreviousEnemy;
+		Message.TargetPlayer = PreviousTargetPlayer;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerLost, Message);
+	}
 }
 
 void ATerWalkerAIController::BroadcastPlayerLost()
 {
 	if (!IsValid(ControlledEnemy)) return;
 	SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
-	const FTerEnemyPlayerLostMessage Message = {ControlledEnemy};
-	UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerCombatGameplayTags::Event_PlayerLost, Message);
 }
 
 void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)

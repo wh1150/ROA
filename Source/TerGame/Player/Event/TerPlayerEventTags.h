@@ -78,7 +78,7 @@ namespace TerPlayerEventTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Activated);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Committed);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Ended);
-	// Notifications only. Combat-state ownership/detection is not implemented yet.
+	// Notifications emitted by the Pawn-owned UTerPlayerCombatStateComponent on state transitions.
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_Started);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_Ended);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(AttackType_Weak);

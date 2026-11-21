@@ -2,6 +2,7 @@
 
 #include "TerGame.h"
 #include "Modules/ModuleManager.h"
+#include "Character/BodyPart/TerBodyPartCheatExtension.h"
 #include "Dialogue/TerDialogueCheatExtension.h"
 #include "Items/Inventory/TerInventoryCheatExtension.h"
 #include "Player/TerPlayerCheatExtension.h"
@@ -28,6 +29,8 @@ public:
 			{ Manager->AddCheatManagerExtension(NewObject<UTerCooperativeAttackCheatExtension>(Manager)); }
 			if (!Manager->FindCheatManagerExtension<UTerSwordWaveCheatExtension>())
 			{ Manager->AddCheatManagerExtension(NewObject<UTerSwordWaveCheatExtension>(Manager)); }
+			if (!Manager->FindCheatManagerExtension<UTerBodyPartCheatExtension>())
+			{ Manager->AddCheatManagerExtension(NewObject<UTerBodyPartCheatExtension>(Manager)); }
 		}));
 #endif
 	}

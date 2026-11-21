@@ -19,6 +19,7 @@
 #include "Character/TerCharacter.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/MeshComponent.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -72,6 +73,15 @@ bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 void ATerWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
+	
+	TInlineComponentArray<UMeshComponent*> Meshes(this);
+	for (UMeshComponent* MeshComponent : Meshes)
+	{
+		MeshComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
 
 	// 구글 시트에서 가져온 값 세팅
 	if (const FTerEnemyStatusTableRow* Balance = BalanceRow.IsNull() ? 

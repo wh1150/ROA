@@ -50,4 +50,5 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit_Katana, "Ter.Sound.Weapon.Hit.Katana");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit_GreatSword, "Ter.Sound.Weapon.Hit.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Music_Boss_Crunch, "Ter.Sound.Boss.Crunch.BGM");
+	UE_DEFINE_GAMEPLAY_TAG(Music_InCombat, "Ter.Sound.Player.InCombat");
 }

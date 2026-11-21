@@ -27,7 +27,13 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Animation/AnimMontage.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Physics/TerPhysics.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "Engine/TargetPoint.h"
+#include "Kismet/GameplayStatics.h"
 #include "VFX/TerAfterimagePreset.h"
 #include "VFX/TerPlayerAfterimageComponent.h"
 #endif
@@ -70,6 +76,10 @@ void UTerPlayerDebugComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	ActionStateListener.Unregister();
 #if !UE_BUILD_SHIPPING
+	if (bSlowMotionEnabled)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.0f);
+	}
 	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
 	{
 		if (UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent())
@@ -107,6 +117,243 @@ void UTerPlayerDebugComponent::RecordInput(FGameplayTag InputTag, const FString&
 		LastInputResult = Result;
 		RecordEvent(FString::Printf(TEXT("Input %s: %s"), *InputTag.ToString(), *Result));
 	}
+#endif
+}
+
+void UTerPlayerDebugComponent::RecordAttackAimAssistTarget(AActor* Target, const FString& SearchResult)
+{
+#if !UE_BUILD_SHIPPING
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	if (DebugMode != ETerPlayerDebugMode::Targeting || !Character || !Character->IsLocallyControlled() || !GetWorld())
+	{
+		return;
+	}
+	LastAimAssistSelection = GetNameSafe(Target);
+	LastAimAssistSearchResult = SearchResult;
+	++AimAssistAttackCount;
+	LastAimAssistSelectionTime = GetWorld()->GetTimeSeconds();
+	if (IsValid(Target))
+	{
+		LastAimAssistTarget = Target;
+		LastAimAssistTargetName = Target->GetName();
+		LastAimAssistTargetLocation = Target->GetActorLocation();
+		LastAimAssistOrigin = Character->GetActorLocation();
+		LastAimAssistYaw = Character->GetTerCharacterMovement()->GetAttackAimAssistYaw();
+	}
+#endif
+}
+
+void UTerPlayerDebugComponent::DrawTargetingDebug()
+{
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
+	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	const UTerCharacterMovementProfile* Data = Movement->GetLocomotionData();
+	const UTerLockOnComponent* LockOn = Character->FindComponentByClass<UTerLockOnComponent>();
+	AActor* LockOnTarget = LockOn ? LockOn->GetLockOnTarget() : nullptr;
+	AActor* AimTarget = Movement->GetAttackAimAssistTarget();
+	const FVector Origin = Character->GetActorLocation();
+	FVector Location;
+	if (IsValid(LockOnTarget))
+	{
+		LastLockOnTarget = LockOnTarget;
+		LastLockOnTargetName = LockOnTarget->GetName();
+		LastLockOnTargetLocation = LockOnTarget->GetActorLocation();
+		if (LockOn->GetLockOnTargetLocation(Location))
+		{
+			LastLockOnTargetLocation = Location;
+		}
+		DrawDebugSphere(GetWorld(), LastLockOnTargetLocation, 45.0f, 16, FColor::Cyan);
+		DrawDebugLine(GetWorld(), Origin, LastLockOnTargetLocation, FColor::Cyan);
+	}
+	if (IsValid(AimTarget))
+	{
+		Location = AimTarget->GetActorLocation();
+		DrawDebugSphere(GetWorld(), Location, 35.0f, 16, FColor::Green);
+		DrawDebugLine(GetWorld(), Origin, Location, FColor::Green);
+	}
+	if (!LastLockOnTargetName.IsEmpty() && !LockOnTarget)
+	{
+		if (AActor* Target = LastLockOnTarget.Get())
+		{
+			LastLockOnTargetLocation = Target->GetActorLocation();
+		}
+		DrawDebugSphere(GetWorld(), LastLockOnTargetLocation, 45.0f, 16, FColor::Cyan);
+		DrawDebugString(GetWorld(), LastLockOnTargetLocation + FVector(0.0, 0.0, 55.0),
+			TEXT("Last lock-on: ") + LastLockOnTargetName, nullptr, FColor::Cyan, 0.0f, true);
+	}
+	if (!LastAimAssistTargetName.IsEmpty())
+	{
+		if (AActor* Target = LastAimAssistTarget.Get())
+		{
+			LastAimAssistTargetLocation = Target->GetActorLocation();
+		}
+		DrawDebugSphere(GetWorld(), LastAimAssistTargetLocation, 25.0f, 16, FColor::Yellow);
+		DrawDebugString(GetWorld(), LastAimAssistTargetLocation + FVector(0.0, 0.0, 35.0),
+			TEXT("Last aim assist: ") + LastAimAssistTargetName, nullptr, FColor::Yellow, 0.0f, true);
+		const FVector End = LastAimAssistOrigin + FRotator(0.0, LastAimAssistYaw, 0.0).Vector() * 200.0f;
+		DrawDebugDirectionalArrow(GetWorld(), LastAimAssistOrigin, End, 20.0f, FColor::Yellow);
+	}
+	const bool bLastLockOnEligible = LockOn && LockOn->TryGetFramingTargetLocation(LastLockOnTarget.Get(), Location);
+	const bool bLastAimEligible = LockOn && LockOn->TryGetFramingTargetLocation(LastAimAssistTarget.Get(), Location);
+	FString Text = FString::Printf(TEXT("Targeting Debug\nLock-on [cyan]: %s\nAim assist [green]: %s (%.3fs left)\nAim assist enabled: %s\n"),
+		*GetNameSafe(LockOnTarget), *GetNameSafe(AimTarget), Movement->GetAttackAimAssistTimeRemaining(),
+		Data->bEnableAttackAimAssist ? TEXT("Yes") : TEXT("No"));
+	Text += FString::Printf(TEXT("Last lock-on: %s | Valid: %s Targetable: %s\nLast aim assist [yellow]: %s | Valid: %s Targetable: %s\n"),
+		LastLockOnTargetName.IsEmpty() ? TEXT("None") : *LastLockOnTargetName,
+		*LexToString(LastLockOnTarget.IsValid()), *LexToString(bLastLockOnEligible),
+		LastAimAssistTargetName.IsEmpty() ? TEXT("None") : *LastAimAssistTargetName,
+		*LexToString(LastAimAssistTarget.IsValid()), *LexToString(bLastAimEligible));
+	if (LastAimAssistSelectionTime >= 0.0f)
+	{
+		Text += FString::Printf(TEXT("Attack #%d selection: %s (%.2fs ago)\n%s\n"),
+			AimAssistAttackCount, *LastAimAssistSelection, GetWorld()->GetTimeSeconds() - LastAimAssistSelectionTime,
+			*LastAimAssistSearchResult);
+	}
+	if (!LastAimAssistTargetName.IsEmpty())
+	{
+		Text += FString::Printf(TEXT("Last aim target center distance: %.0f cm\n"), FVector::Dist2D(Origin, LastAimAssistTargetLocation));
+	}
+	if (!LastLockOnTargetName.IsEmpty())
+	{
+		Text += FString::Printf(TEXT("Last lock-on center distance: %.0f cm\n"), FVector::Dist2D(Origin, LastLockOnTargetLocation));
+	}
+	DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+#endif
+}
+
+void UTerPlayerDebugComponent::DrawCapsuleDebug()
+{
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
+	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+	const UAnimInstance* AnimInstance = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	const UAnimMontage* Montage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	const FTerMovementCollisionDebug& Collision = Movement->GetCollisionDebug();
+	UWorld* World = GetWorld();
+	const double Now = World->GetTimeSeconds();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const FVector Location = Capsule->GetComponentLocation();
+	const UPrimitiveComponent* Base = Character->GetMovementBase();
+	const AActor* BaseActor = Base ? Base->GetOwner() : nullptr;
+	const bool bRecentStop = Collision.StopTime >= 0.0 && Now - Collision.StopTime < 0.05;
+	const uint8 Mode = static_cast<uint8>(Movement->MovementMode.GetValue());
+	const auto ModeColor = [](const uint8 InMode)
+	{
+		return InMode == MOVE_Walking ? FColor::Green : InMode == MOVE_Falling ? FColor::Yellow
+			: InMode == MOVE_Flying ? FColor::Cyan : FColor::White;
+	};
+	const auto ModeName = [](const uint8 InMode)
+	{
+		return InMode == MOVE_Walking ? TEXT("Walking") : InMode == MOVE_Falling ? TEXT("Falling")
+			: InMode == MOVE_Flying ? TEXT("Flying") : InMode == MOVE_None ? TEXT("None") : TEXT("Other");
+	};
+
+	// Sample every frame of the current montage; a different montage starts a new trail.
+	FString Section = TEXT("None");
+	float Position = 0.0f;
+	if (Montage)
+	{
+		Section = AnimInstance->Montage_GetCurrentSection(Montage).ToString();
+		Position = AnimInstance->Montage_GetPosition(Montage);
+		if (Montage != CapsuleTrailMontage.Get())
+		{
+			CapsuleTrail.Reset();
+			CapsuleTrailEvents.Reset();
+			CapsuleTrailMontage = Montage;
+		}
+		constexpr int32 MaxTrailSamples = 600;
+		const FCapsuleTrailSample* Previous = CapsuleTrail.IsEmpty() ? nullptr : &CapsuleTrail.Last();
+		if (!Previous || Previous->MovementMode != Mode)
+		{
+			CapsuleTrailEvents += FString::Printf(TEXT("[%.2f %s] %s  Z=%.0f\n"), Position, *Section,
+				ModeName(Mode), Location.Z);
+		}
+		if (bRecentStop && (!Previous || !Previous->bAirborneStop))
+		{
+			CapsuleTrailEvents += FString::Printf(TEXT("[%.2f] Enemy stop: %s gap=%.0f\n"), Position,
+				*GetNameSafe(Collision.StopPawn.Get()), Collision.StopGap);
+		}
+		if (Cast<APawn>(BaseActor) && (!Previous || Previous->MovementMode != MOVE_Walking))
+		{
+			CapsuleTrailEvents += FString::Printf(TEXT("[%.2f] Standing on pawn: %s\n"), Position, *GetNameSafe(BaseActor));
+		}
+		if (CapsuleTrail.Num() < MaxTrailSamples)
+		{
+			FCapsuleTrailSample& Sample = CapsuleTrail.AddDefaulted_GetRef();
+			Sample.Location = Location;
+			Sample.MovementMode = Mode;
+			Sample.bRootMotion = Movement->HasAnimRootMotion();
+			Sample.bAirborneStop = bRecentStop;
+		}
+	}
+
+	// Trail of the latest montage: line colored by movement mode, capsules every few samples and at enemy stops.
+	for (int32 Index = 0; Index < CapsuleTrail.Num(); ++Index)
+	{
+		const FCapsuleTrailSample& Sample = CapsuleTrail[Index];
+		const FColor Color = Sample.bAirborneStop ? FColor::Magenta : ModeColor(Sample.MovementMode);
+		if (Index > 0)
+		{
+			DrawDebugLine(World, CapsuleTrail[Index - 1].Location, Sample.Location, Color, false, -1.0f, 0, 2.0f);
+		}
+		if (Sample.bAirborneStop || Index % 6 == 0)
+		{
+			DrawDebugCapsule(World, Sample.Location, HalfHeight, Radius, FQuat::Identity, Color);
+		}
+	}
+	DrawDebugCapsule(World, Location, HalfHeight, Radius, Capsule->GetComponentQuat(), ModeColor(Mode),
+		false, -1.0f, 0, 2.0f);
+
+	// Nearby pawns: green capsules use the Enemy object type (airborne stop applies), red ones do not.
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByObjectType(Overlaps, Location, FQuat::Identity,
+		FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeSphere(800.0f),
+		FCollisionQueryParams(SCENE_QUERY_STAT(TerCapsuleDebug), false, Character));
+	TArray<const APawn*, TInlineAllocator<8>> Pawns;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		const APawn* Pawn = Cast<APawn>(Overlap.GetActor());
+		const UPrimitiveComponent* Root = Pawn ? Cast<UPrimitiveComponent>(Pawn->GetRootComponent()) : nullptr;
+		if (!Root || Pawns.Contains(Pawn))
+		{
+			continue;
+		}
+		Pawns.Add(Pawn);
+		float PawnRadius, PawnHalfHeight;
+		Pawn->GetSimpleCollisionCylinder(PawnRadius, PawnHalfHeight);
+		const bool bEnemyType = Root->GetCollisionObjectType() == TerObjectType::Enemy;
+		const FColor Color = bEnemyType ? FColor::Green : FColor::Red;
+		DrawDebugCapsule(World, Pawn->GetActorLocation(), PawnHalfHeight, PawnRadius, FQuat::Identity, Color);
+		DrawDebugString(World, Pawn->GetActorLocation() + FVector(0.0, 0.0, PawnHalfHeight + 20.0),
+			FString::Printf(TEXT("%s\n%s r=%.0f gap=%.0f"), *Pawn->GetName(), bEnemyType ? TEXT("Enemy") : TEXT("NOT Enemy type"),
+				PawnRadius, FVector::Dist2D(Location, Pawn->GetActorLocation()) - PawnRadius - Radius),
+			nullptr, Color, 0.0f, true);
+	}
+
+	const FFindFloorResult& Floor = Movement->CurrentFloor;
+	FString Text = TEXT("Capsule Debug  trail: green=Walking yellow=Falling cyan=Flying magenta=enemy stop\n");
+	Text += FString::Printf(TEXT("Mode: %s  Vel2D: %.0f  VelZ: %.0f  Z: %.0f\nRoot motion: %s  Montage: %s  Section: %s  Pos: %.2f\n"),
+		ModeName(Mode), Movement->Velocity.Size2D(), Movement->Velocity.Z, Location.Z,
+		Movement->HasAnimRootMotion() ? TEXT("Yes") : TEXT("No"), *GetNameSafe(Montage), *Section, Position);
+	Text += FString::Printf(TEXT("Base: %s%s\nFloor: %s  Walkable: %s  Dist: %.1f\n"),
+		*GetNameSafe(BaseActor), Cast<APawn>(BaseActor) ? TEXT("  << STANDING ON PAWN") : TEXT(""),
+		*GetNameSafe(Floor.HitResult.GetActor()), *LexToString(Floor.bWalkableFloor), Floor.FloorDist);
+	if (Collision.ImpactTime >= 0.0)
+	{
+		Text += FString::Printf(TEXT("Last impact: %s  normal Z %.2f  (%.2fs ago)\n"),
+			*GetNameSafe(Collision.ImpactActor.Get()), Collision.ImpactNormal.Z, Now - Collision.ImpactTime);
+	}
+	if (Collision.StopTime >= 0.0)
+	{
+		Text += FString::Printf(TEXT("Last enemy stop: %s  gap %.1f  removed %.0f cm/s  (%.2fs ago)\n"),
+			*GetNameSafe(Collision.StopPawn.Get()), Collision.StopGap, Collision.StopRemovedSpeed, Now - Collision.StopTime);
+	}
+	Text += FString::Printf(TEXT("Trail: %s (%d samples)\n%s"), *GetNameSafe(CapsuleTrailMontage.Get()), CapsuleTrail.Num(),
+		*CapsuleTrailEvents);
+	DrawDebugString(World, TextOffset, Text, Character, FColor::White, 0.0f, true);
 #endif
 }
 
@@ -344,6 +591,12 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		return;
 	}
+	const APlayerController* SlowMotionController = Cast<APlayerController>(Character->GetController());
+	if (SlowMotionController && SlowMotionController->WasInputKeyJustPressed(EKeys::One))
+	{
+		bSlowMotionEnabled = !bSlowMotionEnabled;
+		UGameplayStatics::SetGlobalTimeDilation(this, bSlowMotionEnabled ? SlowMotionTimeDilation : 1.0f);
+	}
 	UTerPlayerAttackComponent* Trace = Character->GetAttackTraceComponent();
 	if (Trace && Trace->DebugSettings.bShowTrace != bShowAttackTrace)
 	{
@@ -358,6 +611,16 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	}
 	if (DebugMode == ETerPlayerDebugMode::Off)
 	{
+		return;
+	}
+	if (DebugMode == ETerPlayerDebugMode::Targeting)
+	{
+		DrawTargetingDebug();
+		return;
+	}
+	if (DebugMode == ETerPlayerDebugMode::Capsule)
+	{
+		DrawCapsuleDebug();
 		return;
 	}
 

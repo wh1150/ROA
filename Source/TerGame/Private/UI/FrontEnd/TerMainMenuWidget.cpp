@@ -253,6 +253,7 @@ namespace
 			{TEXT("DialogueVolume"), LOCTEXT("DialogueVolumeDesc", "대사 음량을 조절합니다.")},
 			{TEXT("AudioOutput"), LOCTEXT("AudioOutputDesc", "소리를 출력할 장치를 선택합니다. 시스템 기본값은 운영체제 설정을 따릅니다.")},
 			{TEXT("MouseSensitivity"), LOCTEXT("MouseSensitivityDesc", "마우스로 카메라를 돌릴 때의 감도를 조절합니다.")},
+			{TEXT("LockOnMouseSwitchMode"), LOCTEXT("LockOnMouseSwitchModeDesc", "락온 대상을 마우스 이동 또는 휠로 전환합니다. 마우스 휠 모드에서는 락온 중 휠 업이 이전 대상, 휠 다운이 다음 대상을 선택합니다.")},
 			{TEXT("GamepadSensitivity"), LOCTEXT("GamepadSensitivityDesc", "게임패드 스틱으로 카메라를 돌릴 때의 감도를 조절합니다.")},
 			{TEXT("GamepadDeadZone"), LOCTEXT("GamepadDeadZoneDesc", "스틱 입력을 무시하는 중앙 범위입니다. 손을 떼도 캐릭터나 카메라가 움직이면 값을 높이세요.")},
 			{TEXT("VibrationEnabled"), LOCTEXT("VibrationEnabledDesc", "게임패드 진동을 켜거나 끕니다.")},
@@ -304,7 +305,15 @@ TArray<UTerStepSlider*> UTerSettingsWidget::GetSliders() const
 
 TArray<UTerSettingsChoiceButton*> UTerSettingsWidget::GetChoices() const
 {
-	return {Language, GraphicsMode, WindowMode, Resolution, Monitor, AudioOutput};
+	TArray<UTerSettingsChoiceButton*> Choices
+	{
+		Language, GraphicsMode, WindowMode, Resolution, Monitor, AudioOutput
+	};
+	if (LockOnMouseSwitchMode)
+	{
+		Choices.Add(LockOnMouseSwitchMode);
+	}
+	return Choices;
 }
 
 bool UTerSettingsWidget::IsChoicePopupOpen() const
@@ -445,6 +454,20 @@ bool UTerSettingsWidget::BindOptionWidgets()
 	Bind(DialogueVolume, GET_MEMBER_NAME_CHECKED(ThisClass, DialogueVolume));
 	Bind(AudioOutput, GET_MEMBER_NAME_CHECKED(ThisClass, AudioOutput));
 	Bind(MouseSensitivity, GET_MEMBER_NAME_CHECKED(ThisClass, MouseSensitivity));
+	Bind(LockOnMouseSwitchMode, GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchMode));
+	Bind(LockOnMouseSwitchPrevious, GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchPrevious));
+	Bind(LockOnMouseSwitchNext, GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchNext));
+	if (const UTerSettingsOptionRow* Row = FindOptionRow(LockOnMouseSwitchMode))
+	{
+		if (!LockOnMouseSwitchPrevious)
+		{
+			LockOnMouseSwitchPrevious = Cast<UButton>(Row->GetWidgetFromName(GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchPrevious)));
+		}
+		if (!LockOnMouseSwitchNext)
+		{
+			LockOnMouseSwitchNext = Cast<UButton>(Row->GetWidgetFromName(GET_MEMBER_NAME_CHECKED(ThisClass, LockOnMouseSwitchNext)));
+		}
+	}
 	Bind(GamepadSensitivity, GET_MEMBER_NAME_CHECKED(ThisClass, GamepadSensitivity));
 	Bind(GamepadDeadZone, GET_MEMBER_NAME_CHECKED(ThisClass, GamepadDeadZone));
 	Bind(VibrationEnabled, GET_MEMBER_NAME_CHECKED(ThisClass, VibrationEnabled));
@@ -533,8 +556,24 @@ void UTerSettingsWidget::NativeConstruct()
 	for (UTerSettingsChoiceButton* Choice : GetChoices())
 	{
 		Choice->OnSelectionChanged.RemoveAll(this); Choice->OnSelectionChanged.AddUObject(this, &ThisClass::HandleChoiceChanged);
-		Choice->OnPopupRequested.RemoveAll(this); Choice->OnPopupRequested.AddUObject(this, &ThisClass::OpenChoicePopup);
+		Choice->OnPopupRequested.RemoveAll(this);
+		if (Choice != LockOnMouseSwitchMode)
+		{
+			Choice->OnPopupRequested.AddUObject(this, &ThisClass::OpenChoicePopup);
+		}
 		// --- 콤보 박스 외형은 WBP_OptionsChoiceRow의 버튼 스타일을 그대로 쓴다.
+	}
+	if (LockOnMouseSwitchPrevious)
+	{
+		LockOnMouseSwitchPrevious->OnClicked.AddUniqueDynamic(this, &ThisClass::OnLockOnMouseSwitchPrevious);
+	}
+	if (LockOnMouseSwitchNext)
+	{
+		LockOnMouseSwitchNext->OnClicked.AddUniqueDynamic(this, &ThisClass::OnLockOnMouseSwitchNext);
+	}
+	if (LockOnMouseSwitchMode)
+	{
+		LockOnMouseSwitchMode->OnClicked.AddUniqueDynamic(this, &ThisClass::OnLockOnMouseSwitchNext);
 	}
 	for (auto* Toggle : {VSync.Get(), InvertLookX.Get(), InvertLookY.Get(), VibrationEnabled.Get()})
 	{
@@ -648,6 +687,27 @@ void UTerSettingsWidget::OnAudioOutputDevicesObtained(const TArray<FAudioOutputD
 	AudioOutput->SetSelectedIndex(FMath::Max(0, Saved));
 }
 
+void UTerSettingsWidget::CycleLockOnMouseSwitchMode(int32 Step)
+{
+	if (!LockOnMouseSwitchMode || LockOnMouseSwitchMode->GetOptionCount() == 0)
+	{
+		return;
+	}
+	const int32 Count = LockOnMouseSwitchMode->GetOptionCount();
+	const int32 Index = (LockOnMouseSwitchMode->GetSelectedIndex() + Step + Count) % Count;
+	LockOnMouseSwitchMode->CommitSelection(Index);
+}
+
+void UTerSettingsWidget::OnLockOnMouseSwitchPrevious()
+{
+	CycleLockOnMouseSwitchMode(-1);
+}
+
+void UTerSettingsWidget::OnLockOnMouseSwitchNext()
+{
+	CycleLockOnMouseSwitchMode(1);
+}
+
 void UTerSettingsWidget::LoadValues()
 {
 	auto* Settings = GetSettings();
@@ -658,6 +718,14 @@ void UTerSettingsWidget::LoadValues()
 	for (const FText& Text : {LOCTEXT("LowPreset", "낮음"), LOCTEXT("MediumPreset", "중간"), LOCTEXT("HighPreset", "높음"), LOCTEXT("CustomPreset", "사용자 설정")})
 	{ GraphicsMode->AddOption(Text.ToString()); }
 	GraphicsMode->SetSelectedIndex(static_cast<int32>(Settings->GraphicsMode));
+	if (LockOnMouseSwitchMode)
+	{
+		LockOnMouseSwitchMode->ClearOptions();
+		LockOnMouseSwitchMode->AddOption(LOCTEXT("LockOnMouseWheel", "휠 업/다운").ToString());
+		LockOnMouseSwitchMode->AddOption(LOCTEXT("LockOnMouseMove", "마우스 이동").ToString());
+		const int32 SelectedIndex = Settings->GetLockOnMouseSwitchMode() == ETerLockOnMouseSwitchMode::MouseMove ? 1 : 0;
+		LockOnMouseSwitchMode->SetSelectedIndex(SelectedIndex);
+	}
 	WindowMode->ClearOptions();
 	for (const FText& Text : {LOCTEXT("Fullscreen", "전체 화면"), LOCTEXT("Borderless", "테두리 없는 창"), LOCTEXT("Windowed", "창 모드")}) { WindowMode->AddOption(Text.ToString()); }
 	WindowMode->SetSelectedIndex(static_cast<int32>(Settings->GetFullscreenMode()));
@@ -952,6 +1020,10 @@ void UTerSettingsWidget::UpdateDevicePresentation()
 		if (Bounds) { Bounds->SetVisibility(RowVisibility); }
 	};
 	SetOptionVisibility(MouseSensitivity, KeyboardOnly);
+	if (UTerSettingsOptionRow* Row = FindOptionRow(LockOnMouseSwitchMode))
+	{
+		Row->SetVisibility(KeyboardOnly);
+	}
 	for (UWidget* Control : {static_cast<UWidget*>(GamepadSensitivity.Get()), static_cast<UWidget*>(GamepadDeadZone.Get()),
 		static_cast<UWidget*>(VibrationEnabled.Get()), static_cast<UWidget*>(VibrationIntensity.Get())})
 	{
@@ -1031,6 +1103,14 @@ TArray<TArray<UWidget*>> UTerSettingsWidget::GetNavigationRows(const FName Tab) 
 	for (UWidget* Widget : GetFocusWidgetsForTab(Tab))
 	{
 		if (Cast<UTerSettingsKeyBindButton>(Widget) || !LayoutOrder.Contains(Widget) || !IsEffectivelyVisible(Widget) || !Widget->GetIsEnabled()) { continue; }
+		if (Widget == LockOnMouseSwitchMode && LockOnMouseSwitchPrevious && LockOnMouseSwitchNext)
+		{
+			Rows.Add(
+				{
+					LockOnMouseSwitchPrevious, LockOnMouseSwitchMode, LockOnMouseSwitchNext
+				});
+			continue;
+		}
 		Rows.Add({Widget});
 	}
 	Rows.Sort([&LayoutOrder](const TArray<UWidget*>& Left, const TArray<UWidget*>& Right)
@@ -1315,6 +1395,10 @@ void UTerSettingsWidget::ResetToDefaults(const bool bAllCategories)
 		}
 		if (Includes(TEXT("Controls")))
 		{
+			if (LockOnMouseSwitchMode)
+			{
+				LockOnMouseSwitchMode->SetSelectedIndex(0);
+			}
 			MouseSensitivity->SetValue(1.f); GamepadSensitivity->SetValue(1.f); GamepadDeadZone->SetValue(0.15f);
 			VibrationEnabled->SetIsChecked(true); VibrationIntensity->SetValue(1.f);
 		}
@@ -1443,6 +1527,12 @@ void UTerSettingsWidget::ApplyChanges()
 		if (SelectedMode != ETerGraphicsMode::Custom) { Settings->ApplyGraphicsMode(SelectedMode); } else { Settings->GraphicsMode = SelectedMode; }
 	}
 	Settings->SetVSyncEnabled(VSync->IsChecked());
+	if (LockOnMouseSwitchMode)
+	{
+		const ETerLockOnMouseSwitchMode SelectedSwitchMode = LockOnMouseSwitchMode->GetSelectedIndex() == 1
+			? ETerLockOnMouseSwitchMode::MouseMove : ETerLockOnMouseSwitchMode::Wheel;
+		Settings->SetLockOnMouseSwitchMode(SelectedSwitchMode);
+	}
 
 	// Only sliders the player moved overwrite their setting, so unaligned saved values are not snapped to a step.
 	const auto Commit = [](const UTerStepSlider* Slider, float& Target) { if (Slider->ValueToStep(Target) != Slider->GetStep()) { Target = Slider->GetValue(); } };

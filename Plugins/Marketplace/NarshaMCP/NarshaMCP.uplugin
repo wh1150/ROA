@@ -1,0 +1,113 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.13.7",
+	"FriendlyName": "NarshaMCP - AI-Powered C++ Development Tools",
+	"Description": "High-performance MCP server for UE C++ development. 24x faster PDB symbol search, 95%+ auto error resolution, 69 AI tools. Works with Claude Code, Cursor, Windsurf, and any MCP client.",
+	"Category": "Developer Tools",
+	"CreatedBy": "Claude + KangHyunWoo",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EngineVersion": "5.8.0",
+	"CanContainContent": true,
+	"Installed": true,
+	"Modules": [
+		{
+			"Name": "NarshaMCP",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [
+				"Win64"
+			]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "GameplayAbilities",
+			"Enabled": false
+		},
+		{
+			"Name": "StateTree",
+			"Enabled": false
+		},
+		{
+			"Name": "GameplayStateTree",
+			"Enabled": false
+		},
+		{
+			"Name": "EnhancedInput",
+			"Enabled": false
+		},
+		{
+			"Name": "PCG",
+			"Enabled": false
+		},
+		{
+			"Name": "RigVM",
+			"Enabled": false
+		},
+		{
+			"Name": "ControlRig",
+			"Enabled": false
+		},
+		{
+			"Name": "WebSocketNetworking",
+			"Enabled": true
+		},
+		{
+			"Name": "RemoteControl",
+			"Enabled": true
+		},
+		{
+			"Name": "Niagara",
+			"Enabled": false
+		},
+		{
+			"Name": "GameplayCameras",
+			"Enabled": false
+		},
+		{
+			"Name": "Metasound",
+			"Enabled": false
+		},
+		{
+			"Name": "LevelSequenceEditor",
+			"Enabled": false
+		},
+		{
+			"Name": "MovieSceneAnimMixer",
+			"Enabled": false
+		},
+		{
+			"Name": "MovieSceneMixedControlRig",
+			"Enabled": false
+		},
+		{
+			"Name": "HierarchyTable",
+			"Enabled": false
+		},
+		{
+			"Name": "HierarchyTableAnimation",
+			"Enabled": false
+		},
+		{
+			"Name": "SequencerScripting",
+			"Enabled": false
+		},
+		{
+			"Name": "PluginWarden",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
+			"Name": "PropertyBindingUtils",
+			"Enabled": false
+		},
+		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": false
+		}
+	]
+}
