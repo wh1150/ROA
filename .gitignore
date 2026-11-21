@@ -258,3 +258,6 @@ Source/**/*FTTemp*.h
 !/Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe
 /Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe.WebView2/
 /Plugins/Marketplace/NarshaMCP/MCP/config/config.ini
+
+# Local quarantined MapAssets backup
+/_Quarantine_MapAssets/
