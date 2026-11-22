@@ -160,6 +160,7 @@ void UTerGA_SpearWalkerCharge::HandleAttackTraceHit(const FHitResult& Hit, FName
 {
 	ATerMeleeWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsActive() || !IsValid(Enemy) || !IsValid(Hit.GetActor())) return;
+	if (Hit.GetActor()->IsA<ATerWalkerCharacter>()) return;   // Walker끼리는 피격되지 않는다
 	
 	const bool bLoopHit = HitId == TEXT("ChargeLoop");
 	if (bLoopHit && bRepeatDamageStarted) return;

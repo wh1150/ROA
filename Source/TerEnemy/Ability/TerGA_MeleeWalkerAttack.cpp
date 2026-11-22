@@ -131,7 +131,8 @@ void UTerGA_MeleeWalkerAttack::HandleAttackTraceHit(const FHitResult& Hit, FName
 {
 	ATerMeleeWalkerCharacter* Enemy = Cast<ATerMeleeWalkerCharacter>(GetAvatarActorFromActorInfo());
 	if (!IsValid(Enemy) || !IsValid(Hit.GetActor())) return;
-
+	if (Hit.GetActor()->IsA<ATerWalkerCharacter>()) return;   // Walker끼리는 피격되지 않는다
+	
 	FTerCombatHitDispatchParams Params;
 	Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	Params.Target = Hit.GetActor();
