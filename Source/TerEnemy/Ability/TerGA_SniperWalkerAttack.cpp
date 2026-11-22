@@ -52,7 +52,7 @@ void UTerGA_SniperWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandle
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
-	bPausedByLightReaction = false;
+	bPausedByHitReaction = false;
 	bSendCompletionEvent = true;
 	bLostTarget = false;
 
@@ -91,7 +91,7 @@ void UTerGA_SniperWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Hand
 {
 	if (!IsActive()) return;
 
-	bPausedByLightReaction = false;
+	bPausedByHitReaction = false;
 
 	ATerSniperRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
 	CancelFireWarning(Enemy);
@@ -149,8 +149,8 @@ void UTerGA_SniperWalkerAttack::TickAttack()
 	const float DeltaTime = static_cast<float>(Now - LastTickTime);
 	LastTickTime = Now;
 
-	// Light 피격 중에는 조준 방향을 그대로 두고 경고만 낮춘다. 레이저는 계속 총열 선을 따른다.
-	if (bPausedByLightReaction)
+	// 피격 중에는 조준 방향을 그대로 두고 경고만 낮춘다. 레이저는 계속 총열 선을 따른다.
+	if (bPausedByHitReaction)
 	{
 		UpdateWarning(*Enemy, false, DeltaTime);
 		Enemy->HoldAim(DeltaTime);
@@ -430,12 +430,12 @@ void UTerGA_SniperWalkerAttack::FinishLostTarget()
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
-// Light 피격 시 추적을 멈춘다. 레이저는 계속 보인다.
-void UTerGA_SniperWalkerAttack::PauseForLightReaction()
+// 피격 시 추적을 멈춘다. 레이저는 계속 보인다.
+void UTerGA_SniperWalkerAttack::PauseForHitReaction()
 {
-	if (!IsActive() || bPausedByLightReaction) return;
+	if (!IsActive() || bPausedByHitReaction) return;
 
-	bPausedByLightReaction = true;
+	bPausedByHitReaction = true;
 	ResetAimAcquire();
 
 	ATerSniperRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
@@ -450,17 +450,17 @@ void UTerGA_SniperWalkerAttack::PauseForLightReaction()
 
 void UTerGA_SniperWalkerAttack::HandleReactionFinished(FTerCombatReactionResult Result)
 {
-	if (!IsActive() || !bPausedByLightReaction) return;
+	if (!IsActive() || !bPausedByHitReaction) return;
 
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	TimerManager.ClearTimer(ResumeAfterReactionTimerHandle);
-	ResumeAfterReactionTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::ResumeAfterLightReaction);
+	ResumeAfterReactionTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::ResumeAfterHitReaction);
 }
 
 // 피격 모션이 끝나면 재조준부터 다시 추적한다.
-void UTerGA_SniperWalkerAttack::ResumeAfterLightReaction()
+void UTerGA_SniperWalkerAttack::ResumeAfterHitReaction()
 {
-	if (!IsActive() || !bPausedByLightReaction) return;
+	if (!IsActive() || !bPausedByHitReaction) return;
 
 	ATerSniperRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsValid(Enemy) || Enemy->CombatComponent->IsDead())
@@ -472,7 +472,7 @@ void UTerGA_SniperWalkerAttack::ResumeAfterLightReaction()
 	// 같은 프레임에 새 피격으로 교체됐으면 아직 재개하지 않는다.
 	if (Enemy->CombatComponent->IsReacting()) return;
 
-	bPausedByLightReaction = false;
+	bPausedByHitReaction = false;
 	ResetAimAcquire();
 	// 넉백이 공격 종료까지 미뤄 둔 루트모션을 되돌린다. 격발은 이동 모션이 없으므로 GA 종료까지 기다릴 필요가 없고,
 	// 기다리면 발견 상태 내내 Turn 애니가 몸을 돌리지 못한다.

@@ -51,6 +51,7 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	if (bStrongHitReaction)
 	{
 		EndKnockback(); // 강한 넉백 모션은 자체 루트모션 있어서 넉백 적용 안함
+		NotifyAttackEnd(); // 공격이 일시정지로 유지돼도 강한 경직 몽타주의 루트모션은 써야 한다
 	}
 	else if (bShouldApplyKnockback)
 	{
@@ -221,13 +222,13 @@ bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionRes
 	ATerAssaultRifleWalkerCharacter* Enemy = Cast<ATerAssaultRifleWalkerCharacter>(GetOwner());
 	if (IsValid(Enemy) && Enemy->ShouldPreserveAttackForReaction(Result))
 	{
-		Enemy->GetActiveAssaultRifleAttackGA()->PauseForLightReaction();
+		Enemy->GetActiveAssaultRifleAttackGA()->PauseForHitReaction();
 	}
 
 	ATerSniperRifleWalkerCharacter* Sniper = Cast<ATerSniperRifleWalkerCharacter>(GetOwner());
 	if (IsValid(Sniper) && Sniper->ShouldPreserveAttackForReaction(Result))
 	{
-		Sniper->GetActiveSniperAttackGA()->PauseForLightReaction();
+		Sniper->GetActiveSniperAttackGA()->PauseForHitReaction();
 	}
 
 	// 장갑 파괴 반응처럼 피격 데이터가 지정한 1회용 몽타주는 칼을 뽑은 자세용이므로,

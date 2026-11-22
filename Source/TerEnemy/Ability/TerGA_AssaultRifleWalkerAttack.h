@@ -19,7 +19,7 @@ public:
 	UTerGA_AssaultRifleWalkerAttack();
 	void SetAttackDamage(float InDamage, float InPoiseDamage);
 	void AbortAttackGA(bool bNotifyStateTree = false);
-	void PauseForLightReaction();
+	void PauseForHitReaction();
 	bool TryRepositionPerfectFire();
 	
 protected:
@@ -39,7 +39,7 @@ private:
 	void StopStrafeAndSelectNextTask();
 	void FireOnce();
 	void FinishAttack();
-	void ResumeAfterLightReaction();
+	void ResumeAfterHitReaction();
 	bool TraceCombatLine(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor = nullptr) const;
 
 	void PlaySitDown();
@@ -71,7 +71,7 @@ private:
 	FTimerHandle StrafeEndTimerHandle;
 	FTimerHandle ResumeAfterReactionTimerHandle;
 	bool bResumeStrafeAfterReaction = false;
-	bool bPausedByLightReaction = false;
+	bool bPausedByHitReaction = false;
 	bool bSendCompletionEvent = true;
 	bool bPerfectBurstDodged = false;
 	bool bFireWarningActive = false;

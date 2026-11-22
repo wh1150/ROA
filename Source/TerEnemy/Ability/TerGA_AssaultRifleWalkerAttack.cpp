@@ -102,7 +102,7 @@ void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpec
 	ShotsFired = 0;
 	FireOrder = FTerARFireOrder();
 	PlayerHitCount = 0;
-	bPausedByLightReaction = false;
+	bPausedByHitReaction = false;
 	bSendCompletionEvent = true;
 	bPerfectBurstDodged = false;
 	bFireWarningActive = false;
@@ -224,7 +224,7 @@ void UTerGA_AssaultRifleWalkerAttack::StopStrafeAndSelectNextTask()
 
 void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 {
-	if (!IsActive() || bPausedByLightReaction) return;
+	if (!IsActive() || bPausedByHitReaction) return;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
 	ATerCharacter* Player = TargetPlayer.Get();
@@ -498,7 +498,7 @@ void UTerGA_AssaultRifleWalkerAttack::PlayStandUp()
 void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
 {
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 	if (bInterrupted || !IsValid(Enemy))
 	{
 		FinishAttack();
@@ -510,7 +510,7 @@ void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageBlendingOut(UAnimMontage* 
 void UTerGA_AssaultRifleWalkerAttack::OnStandUpMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
 {
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 	if (bInterrupted || !IsValid(Enemy))
 	{
 		FinishAttack();
@@ -521,7 +521,7 @@ void UTerGA_AssaultRifleWalkerAttack::OnStandUpMontageBlendingOut(UAnimMontage* 
 
 void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 	ActivePostureMontage = nullptr;
 	if (bInterrupted) FinishAttack();
 	else StartPerfectFire();
@@ -529,14 +529,14 @@ void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageEnded(UAnimMontage* Montag
 
 void UTerGA_AssaultRifleWalkerAttack::OnStandUpMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 	ActivePostureMontage = nullptr;
 	FinishAttack();
 }
 
 void UTerGA_AssaultRifleWalkerAttack::OnStandingFireMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 
 	ActivePostureMontage = nullptr;
 	FinishAttack();
@@ -545,7 +545,7 @@ void UTerGA_AssaultRifleWalkerAttack::OnStandingFireMontageEnded(UAnimMontage* M
 // 경고 VFX 재생 후 FireWarningDuration 뒤 첫 발 격발. 일반 / 집중 / 필중 사격 공통
 void UTerGA_AssaultRifleWalkerAttack::StartFireWarning()
 {
-	if (!IsActive() || bPausedByLightReaction || TryRepositionPerfectFire()) return;
+	if (!IsActive() || bPausedByHitReaction || TryRepositionPerfectFire()) return;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsValid(Enemy) || (FireOrder.FireType == ETerARFireType::Perfect && Enemy->bStanding))
@@ -578,11 +578,11 @@ void UTerGA_AssaultRifleWalkerAttack::FinishAttack()
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
-void UTerGA_AssaultRifleWalkerAttack::PauseForLightReaction()
+void UTerGA_AssaultRifleWalkerAttack::PauseForHitReaction()
 {
-	if (!IsActive() || bPausedByLightReaction) return;
+	if (!IsActive() || bPausedByHitReaction) return;
 
-	bPausedByLightReaction = true;
+	bPausedByHitReaction = true;
 	AimWaitDeadline = 0.0;
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	bResumeStrafeAfterReaction = TimerManager.TimerExists(StrafeEndTimerHandle);
@@ -621,7 +621,7 @@ void UTerGA_AssaultRifleWalkerAttack::PauseForLightReaction()
 // perfect 사격에 적합하지 않은 상태이거나 플레이어가 일정 각도 이상 돌아가지 않았으면 false 리턴
 bool UTerGA_AssaultRifleWalkerAttack::TryRepositionPerfectFire()
 {
-	if (!IsActive() || bPausedByLightReaction || FireOrder.FireType != ETerARFireType::Perfect
+	if (!IsActive() || bPausedByHitReaction || FireOrder.FireType != ETerARFireType::Perfect
 		|| ShotsFired > 0 || IsValid(ActivePostureMontage)) return false;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
@@ -648,16 +648,16 @@ void UTerGA_AssaultRifleWalkerAttack::HandleReaction(FTerCombatReactionResult Re
 
 void UTerGA_AssaultRifleWalkerAttack::HandleReactionFinished(FTerCombatReactionResult Result)
 {
-	if (!IsActive() || !bPausedByLightReaction) return;
+	if (!IsActive() || !bPausedByHitReaction) return;
 
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	TimerManager.ClearTimer(ResumeAfterReactionTimerHandle);
-	ResumeAfterReactionTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::ResumeAfterLightReaction);
+	ResumeAfterReactionTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::ResumeAfterHitReaction);
 }
 
-void UTerGA_AssaultRifleWalkerAttack::ResumeAfterLightReaction()
+void UTerGA_AssaultRifleWalkerAttack::ResumeAfterHitReaction()
 {
-	if (!IsActive() || !bPausedByLightReaction) return;
+	if (!IsActive() || !bPausedByHitReaction) return;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
 	ATerAssaultRifleWalkerAIController* Controller = IsValid(Enemy) ? Cast<ATerAssaultRifleWalkerAIController>(Enemy->AIController) : nullptr;
@@ -669,7 +669,7 @@ void UTerGA_AssaultRifleWalkerAttack::ResumeAfterLightReaction()
 	}
 	if (Enemy->CombatComponent->IsReacting()) return;
 
-	bPausedByLightReaction = false;
+	bPausedByHitReaction = false;
 	
 	// 마지막 발 직후 피격 시 공격 종료
 	if (FireOrder.FireType != ETerARFireType::Perfect && ShotsFired == ShotsPerBurst)

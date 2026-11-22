@@ -263,10 +263,10 @@ UTerGA_AssaultRifleWalkerAttack* ATerAssaultRifleWalkerCharacter::GetActiveAssau
 	return AttackGA && AttackGA->IsActive() ? AttackGA : nullptr;
 }
 
-// Light 피격 시 true 리턴. 공격 복구에 사용
+// 피격 시 true 리턴. 공격 복구에 사용
 bool ATerAssaultRifleWalkerCharacter::ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const
 {
-	return Result.Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_Light && GetActiveAssaultRifleAttackGA() != nullptr;
+	return Result.Reaction == ETerCombatReaction::PoiseBroken && GetActiveAssaultRifleAttackGA() != nullptr;
 }
 
 // 플레이어 체력에 따른 명중률 배수 리턴
