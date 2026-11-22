@@ -46,6 +46,25 @@ void UTerARSquadSubsystem::RevokeHit(ATerAssaultRifleWalkerCharacter* Walker)
 	if (Policy) Policy->RevokeHit(Walker);
 }
 
+void UTerARSquadSubsystem::ReserveFlankDestination(const ATerAssaultRifleWalkerCharacter* Walker, const FVector& Destination)
+{
+	if (IsValid(Walker)) FlankDestinations.Add(Walker, Destination);
+}
+
+void UTerARSquadSubsystem::ClearFlankDestination(const ATerAssaultRifleWalkerCharacter* Walker)
+{
+	FlankDestinations.Remove(Walker);
+}
+
+void UTerARSquadSubsystem::GetOtherFlankDestinations(const ATerAssaultRifleWalkerCharacter* Walker, TArray<FVector>& OutDestinations) const
+{
+	OutDestinations.Reset();
+	for (const TPair<TWeakObjectPtr<const ATerAssaultRifleWalkerCharacter>, FVector>& Pair : FlankDestinations)
+	{
+		if (Pair.Key.IsValid() && Pair.Key.Get() != Walker) OutDestinations.Add(Pair.Value);
+	}
+}
+
 void UTerARSquadSubsystem::OnSquadBegin(ATerWalkerCharacter* FirstMember)
 {
 	const UTerWalkerSquadConfig* Config = GetSquadConfig();
@@ -61,6 +80,7 @@ void UTerARSquadSubsystem::OnSquadEnd()
 {
 	if (Policy) GetWorld()->GetTimerManager().ClearAllTimersForObject(Policy);
 	Policy = nullptr;
+	FlankDestinations.Reset();
 }
 
 bool UTerARSquadSubsystem::CanAccept(const ATerWalkerCharacter* Walker) const
@@ -77,6 +97,7 @@ void UTerARSquadSubsystem::OnMemberAdded(ATerWalkerCharacter* Walker)
 void UTerARSquadSubsystem::OnMemberRemoved(ATerWalkerCharacter* Walker)
 {
 	if (Policy) Policy->OnMemberLeft(Cast<ATerAssaultRifleWalkerCharacter>(Walker));
+	FlankDestinations.Remove(Cast<ATerAssaultRifleWalkerCharacter>(Walker));
 	QueueReevaluate();
 }
 

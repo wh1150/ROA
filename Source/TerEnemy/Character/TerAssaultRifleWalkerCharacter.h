@@ -33,6 +33,10 @@ public:
 	FVector GetAimReferenceLocation(float AimYaw) const;
 	void UpdateAimFeedback(const FVector& MuzzleStart, const FVector& MuzzleDirection);
 	bool GetPlayerAimLocation(FVector& OutLocation) const;
+	// 시야 판정 기준점. 높이는 총구, 수평 위치는 몸 중심으로 고정해 조준 자세에 따라 판정이 바뀌지 않게 한다.
+	bool GetSightOrigin(FVector& OutLocation) const;
+	// 조준 갱신에서 마지막으로 판정한 플레이어 시야 여부(0.1초 주기)
+	bool IsAimTargetVisible() const { return bAimTargetVisible; }
 	
 	UAnimMontage* GetFireMontage() const;
 	UAnimMontage* GetSitDownMontage() const;
@@ -163,6 +167,8 @@ public:
 	float MaxStrafeDuration = 7.f;
 	
 	bool bEaseAimOnStrafeEntry = false;
+	// Strafe 중 시야를 잃어 중단됐을 때 남은 Strafe 시간. 다음 공격에서 이어서 쓴다. 없으면 음수.
+	float SavedStrafeRemaining = -1.f;
 
 protected:
 	virtual void InitAbilitySystemComponent() override;
@@ -173,6 +179,8 @@ private:
 	TObjectPtr<UTerRifleEnemyMontageData> MontageData;
 	
 	void UpdateCombatAim();
+	// 조준 대상 위치. 플레이어가 총구 높이에서 보이면 플레이어, 가려지면 마지막으로 보인 위치를 유지한다.
+	bool ResolveAimTargetLocation(FVector& OutLocation);
 	ATerAssaultRifleWalkerAIController* GetAssaultRifleWalkerAIController() const;
 	
 	FTimerHandle CombatAimTimerHandle;
@@ -181,6 +189,10 @@ private:
 	double AimReferenceReadyTime = 0.0;
 	double NextAllowedDodgeTime = 0.0;
 	FVector AimReferenceOffset = FVector::ZeroVector;
+	FVector LastSeenAimLocation = FVector::ZeroVector;
+	double NextAimVisibilityCheckTime = 0.0;
+	bool bAimTargetVisible = true;
+	bool bHasLastSeenAimLocation = false;
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity; // 메시 기준 총구, 갱신 안 된 포즈의 반복 누적 방지
 	TWeakObjectPtr<UTerARSquadSubsystem> CachedARSquadSubsystem;
 };

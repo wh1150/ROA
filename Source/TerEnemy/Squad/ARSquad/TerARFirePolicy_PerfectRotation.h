@@ -25,6 +25,8 @@ private:
 	
 	void RotateAndScheduleWake(float Delay);
 	void WakeFront();
+	// 사격권을 줄 개체의 순번. 플레이어가 보이고 바로 사격으로 바꿀 수 있는 개체 > 플레이어가 보이는 개체 순으로 고른다. 없으면 INDEX_NONE.
+	int32 FindReadyIndex() const;
 	void OnAttackTimeOver();
 	void ScheduleWake();
 	

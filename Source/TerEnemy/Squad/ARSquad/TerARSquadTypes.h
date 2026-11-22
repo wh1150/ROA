@@ -16,6 +16,8 @@ struct FTerARFireOrder
 {
 	ETerARFireType FireType = ETerARFireType::None;
 	float Accuracy = 0.f;
+	// 이 공격의 Strafe 최대 시간(초). 음수면 제한 없음(기본 Strafe 시간 사용). B안에서 사격권을 받은 개체가 바로 쏘게 할 때 쓴다.
+	float MaxStrafeDuration = -1.f;
 };
 
 // 사격이 끝난 뒤 GA가 보고하는 결과
