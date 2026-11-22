@@ -358,6 +358,12 @@ void ATerWalkerAIController::HandleWalkerDeath()
 	CancelCombatMovement();
 	PlayerAttackListener.Unregister();
 
+	// 시체가 군중 회피 대상으로 남아 살아 있는 Walker의 이동을 막지 않게 한다. 이동을 멈춘(Idle) 뒤에만 해제된다.
+	if (UCrowdFollowingComponent* CrowdFollowing = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent()))
+	{
+		CrowdFollowing->SetCrowdSimulationState(ECrowdSimulationState::Disabled);
+	}
+
 	ClearPlayerDeathSubscription();
 
 	ClearFocus(EAIFocusPriority::Gameplay);
