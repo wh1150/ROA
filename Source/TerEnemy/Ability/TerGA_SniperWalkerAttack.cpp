@@ -398,7 +398,7 @@ void UTerGA_SniperWalkerAttack::FireOnce(bool bWarningDodged)
 			Params.FixedDamage = Damage;
 			Params.PoiseDamage = PoiseDamage;
 			Params.bCanBeGuarded = true;
-			Params.ReactionStage = TerCombatGameplayTags::Reaction_Light;
+			Params.ReactionStage = TerCombatGameplayTags::Reaction_Large;
 			FTerCombatHitDispatcher::Dispatch(Params);
 		}
 	}
