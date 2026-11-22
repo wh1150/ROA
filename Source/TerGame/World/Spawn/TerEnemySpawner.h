@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "TimerManager.h"
+#include "World/Spawn/TerSpawnAppearanceLock.h"
 #include "TerEnemySpawner.generated.h"
 
 class AAIController;
@@ -15,8 +16,6 @@ class UTerExperienceDefinition;
 class UTerWorldProgressComponent;
 class UTerSpawnAppearanceDefinition;
 class UTerTransitionDitherComponent;
-class UAIPerceptionComponent;
-class UBrainComponent;
 struct FTerWorldResetMessage;
 struct FStreamableHandle;
 
@@ -88,6 +87,10 @@ private:
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
 	TSoftObjectPtr<UTerSpawnAppearanceDefinition> SpawnAppearance;
 
+	/** Replay the configured appearance when this spawner creates a Pawn in response to a world reset. */
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
+	bool bReplayAppearanceOnReset = true;
+
 	/** Relative to the spawner. Also drives the editor preview. */
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner", meta=(MakeEditWidget=true))
 	FTransform SpawnTransform = FTransform::Identity;
@@ -139,16 +142,18 @@ private:
 	float AppearanceSpeed = 0.0f;
 	float AppearanceBand = 0.0f;
 	UTerTransitionDitherComponent* ApplyReleaseAppearance(APawn* Enemy);
-	void BeginSpawnAppearance(APawn* Enemy);
+	void BeginSpawnAppearance(APawn* Enemy, bool bSummoningPawn, bool bResetSpawn);
+	bool IsCurrentAppearance(uint64 Generation, const APawn* Enemy) const;
+	void HandleAppearanceTimeout(uint64 Generation, TWeakObjectPtr<APawn> Enemy,
+		TWeakObjectPtr<const UTerSpawnAppearanceDefinition> Definition);
 	void FinishSpawnAppearance(uint64 Generation);
 	void InvalidateSpawnAppearance();
 
 	FTimerHandle AppearanceTimer;
 	uint64 AppearanceGeneration = 0;
 	bool bAppearanceInProgress = false;
-	bool bRestoreSight = false;
-	TWeakObjectPtr<UBrainComponent> AppearanceBrain;
-	TWeakObjectPtr<UAIPerceptionComponent> AppearancePerception;
+	bool bAppearanceTimeoutStarted = false;
+	FTerSpawnAppearanceLock AppearanceLock;
 
 	TWeakObjectPtr<UAbilitySystemComponent> EnemyAbilitySystem;
 	FDelegateHandle EnemyDeathHandle;

@@ -1,9 +1,6 @@
 #include "World/Spawn/TerEnemySpawner.h"
 
 #include "AIController.h"
-#include "BrainComponent.h"
-#include "Perception/AIPerceptionComponent.h"
-#include "Perception/AISense_Sight.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemInterface.h"
@@ -25,6 +22,7 @@
 #include "World/Event/TerTransitionDitherComponent.h"
 #include "World/Spawn/TerEnemySpawnPreviewComponent.h"
 #include "World/Spawn/TerSpawnAppearanceDefinition.h"
+#include "World/Spawn/TerSummoningPawn.h"
 
 ATerEnemySpawner::ATerEnemySpawner()
 {
@@ -303,6 +301,7 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	UClass* Class = EnemyClass.Get();
 	if (!Class) return;
 	TGuardValue<bool> SpawnGuard(bProcessingSpawn, true);
+	const bool bResetSpawn = bResetRequested;
 	bResetRequested = false;
 	bInitialized = true;
 	DestroySpawnedEnemy();
@@ -322,8 +321,13 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	Enemy->ReceiveControllerChangedDelegate.AddDynamic(this, &ThisClass::HandleEnemyControllerChanged);
 	Enemy->FinishSpawning(WorldTransform);
 	if (bEndingPlay || IsActorBeingDestroyed() || !IsValid(Enemy) || SpawnedEnemy != Enemy) return;
-	if (AAIController* Controller = Cast<AAIController>(Enemy->GetController())) SpawnedController = Controller;
-	if (!SpawnedController)
+	if (AAIController* Controller = Cast<AAIController>(Enemy->GetController()))
+	{
+		SpawnedController = Controller;
+	}
+
+	const bool bSummoningPawn = Enemy->GetClass()->ImplementsInterface(UTerSummoningPawn::StaticClass());
+	if (!SpawnedController && !bSummoningPawn)
 	{
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s: spawned enemy has no AI controller. Check AutoPossessAI and AIControllerClass in its Blueprint."), *GetPathName());
 		DestroySpawnedEnemy();
@@ -353,81 +357,136 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	EnemyDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnemyDeath);
 	HandleEnemyDeath(TerCombatGameplayTags::State_Dead, ASC->GetTagCount(TerCombatGameplayTags::State_Dead));
-	BeginSpawnAppearance(Enemy);
+	BeginSpawnAppearance(Enemy, bSummoningPawn, bResetSpawn);
 }
 
-void ATerEnemySpawner::BeginSpawnAppearance(APawn* Enemy)
+void ATerEnemySpawner::BeginSpawnAppearance(APawn* Enemy, bool bSummoningPawn, bool bResetSpawn)
 {
 	if (bEndingPlay || bResetRequested || bDeathNotified || !IsValid(Enemy) || Enemy != SpawnedEnemy)
 	{
 		return;
 	}
+	if (bSummoningPawn)
+	{
+		AppearanceMaterial.Reset();
+	}
+
 	const bool bReleaseAppearance = AppearanceMaterial.IsValid();
 	const UTerSpawnAppearanceDefinition* Definition = SpawnAppearance.Get();
-	if (!bReleaseAppearance && !Definition)
+	const bool bSkipAppearance = bResetSpawn && !bReplayAppearanceOnReset;
+	const bool bInvalidDuration = Definition &&
+		(!FMath::IsFinite(Definition->MaxDuration) || Definition->MaxDuration <= 0.0f);
+	if (!bReleaseAppearance && (!Definition || bSkipAppearance || (bSummoningPawn && bInvalidDuration)))
 	{
+		if (Definition)
+		{
+			if (!bSkipAppearance)
+			{
+				UE_LOG(LogTer, Warning, TEXT("Enemy spawner %s: appearance has invalid MaxDuration."), *GetPathName());
+			}
+			Definition->SkipAppearance(Enemy);
+		}
+
 		NotifyCombatReady(Enemy);
 		return;
 	}
 
 	const uint64 Generation = ++AppearanceGeneration;
 	bAppearanceInProgress = true;
-	UAbilitySystemComponent* ASC = EnemyAbilitySystem.Get();
-	ASC->AddLooseGameplayTag(TerCombatGameplayTags::State_Appearing);
-	// Tag observers can reset or destroy this spawn synchronously.
-	if (!bAppearanceInProgress || Generation != AppearanceGeneration || Enemy != SpawnedEnemy || !IsValid(Enemy))
+	bAppearanceTimeoutStarted = false;
+	const auto GetController = [this]()
 	{
-		return;
-	}
-	AAIController* Controller = SpawnedController;
-	AppearanceBrain = Controller ? Controller->GetBrainComponent() : nullptr;
-	AppearancePerception = Controller ? Controller->GetPerceptionComponent() : nullptr;
-	if (UAIPerceptionComponent* Perception = AppearancePerception.Get())
+		return SpawnedController.Get();
+	};
+	const auto IsCurrent = [this, Generation, Enemy]()
 	{
-		bRestoreSight = Perception->IsSenseEnabled(UAISense_Sight::StaticClass());
-		if (bRestoreSight)
-		{
-			Perception->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
-		}
-	}
-	if (UBrainComponent* Brain = AppearanceBrain.Get())
-	{
-		Brain->PauseLogic(TEXT("Spawn appearance"));
-	}
-	if (!bAppearanceInProgress || Generation != AppearanceGeneration || !IsValid(Enemy) || Enemy != SpawnedEnemy)
+		return IsCurrentAppearance(Generation, Enemy);
+	};
+	if (!AppearanceLock.Begin(*EnemyAbilitySystem.Get(), GetController, IsCurrent))
 	{
 		return;
 	}
 
-	const FTimerDelegate Finish = FTimerDelegate::CreateWeakLambda(this, [this, Generation]()
-	{
-		FinishSpawnAppearance(Generation);
-	});
 	if (bReleaseAppearance)
 	{
 		UTerTransitionDitherComponent* Dither = ApplyReleaseAppearance(Enemy);
+		if (!IsCurrent())
+		{
+			return;
+		}
+
 		const double Remaining = Dither ? Dither->GetEndTime() - GetWorld()->GetTimeSeconds() : 0.0;
 		if (Remaining <= 0.0)
 		{
 			FinishSpawnAppearance(Generation);
 			return;
 		}
+
+		const FTimerDelegate Finish = FTimerDelegate::CreateWeakLambda(this, [this, Generation]()
+		{
+			FinishSpawnAppearance(Generation);
+		});
 		GetWorldTimerManager().SetTimer(AppearanceTimer, Finish, static_cast<float>(Remaining), false);
 		return;
 	}
 
-	if (!FMath::IsFinite(Definition->MaxDuration) || Definition->MaxDuration <= 0.0f)
+	if (bInvalidDuration)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Enemy spawner %s: appearance has invalid MaxDuration."), *GetPathName());
 		FinishSpawnAppearance(Generation);
 		return;
 	}
-	GetWorldTimerManager().SetTimer(AppearanceTimer, Finish, Definition->MaxDuration, false);
+
 	const FSimpleDelegate Finished = FSimpleDelegate::CreateWeakLambda(this, [this, Generation]()
 	{
 		FinishSpawnAppearance(Generation);
 	});
-	if (!Definition->StartAppearance(Enemy, Finished))
+	const TWeakObjectPtr<APawn> WeakEnemy = Enemy;
+	const TWeakObjectPtr<const UTerSpawnAppearanceDefinition> WeakDefinition = Definition;
+	const FTimerDelegate Timeout = FTimerDelegate::CreateUObject(this, &ThisClass::HandleAppearanceTimeout,
+		Generation, WeakEnemy, WeakDefinition);
+
+	const float MaxDuration = Definition->MaxDuration;
+	const FSimpleDelegate StartTimeout = FSimpleDelegate::CreateWeakLambda(this,
+		[this, Generation, WeakEnemy, Timeout, MaxDuration]()
+		{
+			if (bAppearanceTimeoutStarted || !IsCurrentAppearance(Generation, WeakEnemy.Get()))
+			{
+				return;
+			}
+
+			bAppearanceTimeoutStarted = true;
+			GetWorldTimerManager().SetTimer(AppearanceTimer, Timeout, MaxDuration, false);
+		});
+	if (!Definition->StartAppearanceWithTimeout(Enemy, Finished, StartTimeout))
+	{
+		FinishSpawnAppearance(Generation);
+	}
+}
+
+bool ATerEnemySpawner::IsCurrentAppearance(uint64 Generation, const APawn* Enemy) const
+{
+	return bAppearanceInProgress && Generation == AppearanceGeneration && Enemy == SpawnedEnemy && IsValid(Enemy);
+}
+
+void ATerEnemySpawner::HandleAppearanceTimeout(uint64 Generation, TWeakObjectPtr<APawn> Enemy,
+	TWeakObjectPtr<const UTerSpawnAppearanceDefinition> Definition)
+{
+	APawn* CurrentEnemy = Enemy.Get();
+	if (!IsCurrentAppearance(Generation, CurrentEnemy))
+	{
+		return;
+	}
+
+	// The one-shot timer is already expiring. A synchronous completion must not clear its running delegate.
+	AppearanceTimer.Invalidate();
+	const UTerSpawnAppearanceDefinition* TimedOutDefinition = Definition.Get();
+	if (TimedOutDefinition && !bEndingPlay && !bResetRequested && !bDeathNotified &&
+		!CurrentEnemy->IsActorBeingDestroyed())
+	{
+		TimedOutDefinition->OnAppearanceTimedOut(CurrentEnemy);
+	}
+	if (IsCurrentAppearance(Generation, Enemy.Get()))
 	{
 		FinishSpawnAppearance(Generation);
 	}
@@ -442,39 +501,19 @@ void ATerEnemySpawner::FinishSpawnAppearance(uint64 Generation)
 	// Invalidate before any delegate, ResumeLogic or readiness observer can reenter.
 	bAppearanceInProgress = false;
 	GetWorldTimerManager().ClearTimer(AppearanceTimer);
+
 	const TWeakObjectPtr<APawn> Enemy = SpawnedEnemy;
-	const TWeakObjectPtr<UBrainComponent> Brain = AppearanceBrain;
-	const TWeakObjectPtr<UAIPerceptionComponent> Perception = AppearancePerception;
-	const bool bEnableSight = bRestoreSight;
-	AppearanceBrain.Reset();
-	AppearancePerception.Reset();
-	bRestoreSight = false;
 	if (bEndingPlay || bResetRequested || bDeathNotified || !Enemy.IsValid() || Enemy->IsActorBeingDestroyed())
 	{
+		AppearanceLock.Reset();
 		return;
 	}
-	if (UAbilitySystemComponent* ASC = EnemyAbilitySystem.Get())
+
+	const auto IsCurrent = [this, Generation, Enemy]()
 	{
-		ASC->RemoveLooseGameplayTag(TerCombatGameplayTags::State_Appearing);
-	}
-	if (Generation != AppearanceGeneration || Enemy.Get() != SpawnedEnemy || !Enemy.IsValid())
-	{
-		return;
-	}
-	if (Brain.IsValid())
-	{
-		Brain->ResumeLogic(TEXT("Spawn appearance complete"));
-	}
-	if (Generation != AppearanceGeneration || Enemy.Get() != SpawnedEnemy || !Enemy.IsValid())
-	{
-		return;
-	}
-	if (bEnableSight && Perception.IsValid())
-	{
-		Perception->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
-		Perception->RequestStimuliListenerUpdate();
-	}
-	if (Generation == AppearanceGeneration)
+		return Generation == AppearanceGeneration && Enemy.IsValid() && Enemy.Get() == SpawnedEnemy;
+	};
+	if (AppearanceLock.End(EnemyAbilitySystem.Get(), IsCurrent))
 	{
 		NotifyCombatReady(Enemy.Get());
 	}
@@ -485,9 +524,7 @@ void ATerEnemySpawner::InvalidateSpawnAppearance()
 	++AppearanceGeneration;
 	bAppearanceInProgress = false;
 	GetWorldTimerManager().ClearTimer(AppearanceTimer);
-	AppearanceBrain.Reset();
-	AppearancePerception.Reset();
-	bRestoreSight = false;
+	AppearanceLock.Reset();
 }
 
 UTerTransitionDitherComponent* ATerEnemySpawner::ApplyReleaseAppearance(APawn* Enemy)
