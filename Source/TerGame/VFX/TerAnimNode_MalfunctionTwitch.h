@@ -4,6 +4,21 @@
 #include "VFX/TerArmorVFXComponent.h"
 #include "TerAnimNode_MalfunctionTwitch.generated.h"
 
+/** A bone outside the twitched chain that keeps its pose relative to a bone inside it (e.g. ik_hand_r following hand_r). */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerTwitchFollowBone
+{
+	GENERATED_BODY()
+
+	/** Bone moved by the twitch, such as hand_r. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings")
+	FName SourceBone;
+
+	/** Bone that follows it. Must not be a descendant of SourceBone, which already follows. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings")
+	FName FollowBone;
+};
+
 /** Shakes the bones of damaged parts that the owner's UTerArmorVFXComponent marks as twitching. Passes the pose through otherwise. */
 USTRUCT(BlueprintInternalUseOnly)
 struct TERGAME_API FTerAnimNode_MalfunctionTwitch : public FAnimNode_Base
@@ -12,6 +27,10 @@ struct TERGAME_API FTerAnimNode_MalfunctionTwitch : public FAnimNode_Base
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Links")
 	FPoseLink Source;
+
+	/** Bones that carry the twitch of another bone, for weapons held on IK bones. Evaluated only while a twitch runs. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PinHiddenByDefault))
+	TArray<FTerTwitchFollowBone> FollowBones;
 
 	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
