@@ -4,13 +4,6 @@
 #include "Misc/DataValidation.h"
 #endif
 
-bool UTerSpawnAppearanceDefinition::StartAppearanceWithTimeout(APawn* Enemy,
-	FSimpleDelegate OnFinished, FSimpleDelegate StartTimeout) const
-{
-	StartTimeout.ExecuteIfBound();
-	return StartAppearance(Enemy, MoveTemp(OnFinished));
-}
-
 void UTerSpawnAppearanceDefinition::SkipAppearance(APawn* Enemy) const
 {
 }

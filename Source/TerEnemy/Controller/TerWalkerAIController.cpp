@@ -17,6 +17,7 @@
 #include "Navigation/CrowdFollowingComponent.h"
 #include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "TimerManager.h"
 
 ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
@@ -157,7 +158,71 @@ void ATerWalkerAIController::OnPossess(APawn* InPawn)
 	if (!ControlledEnemy) return;
 	AIPerception->OnTargetPerceptionUpdated.AddUniqueDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
 	AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
+
+	if (UAbilitySystemComponent* ASC = ControlledEnemy->GetAbilitySystemComponent())
+	{
+		if (ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+		{
+			return;
+		}
+
+		if (ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+		{
+			SpawnAppearanceAbilitySystem = ASC;
+			SpawnAppearanceHandle = ASC->RegisterGameplayTagEvent(
+				TerCombatGameplayTags::State_Appearing, EGameplayTagEventType::NewOrRemoved)
+				.AddUObject(this, &ThisClass::HandleSpawnAppearanceChanged);
+			return;
+		}
+	}
+
 	StateTreeAIComponent->StartLogic();
+}
+
+void ATerWalkerAIController::HandleSpawnAppearanceChanged(const FGameplayTag Tag, int32 Count)
+{
+	if (Count == 0 && !DeferredStateTreeStart.IsValid())
+	{
+		DeferredStateTreeStart = GetWorldTimerManager().SetTimerForNextTick(
+			FTimerDelegate::CreateUObject(this, &ThisClass::StartStateTreeAfterAppearance));
+	}
+}
+
+void ATerWalkerAIController::StartStateTreeAfterAppearance()
+{
+	DeferredStateTreeStart.Invalidate();
+	UAbilitySystemComponent* ASC = SpawnAppearanceAbilitySystem.Get();
+	if (!ASC || !IsValid(ControlledEnemy) || GetPawn() != ControlledEnemy.Get() ||
+		ControlledEnemy->GetAbilitySystemComponent() != ASC ||
+		ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+	{
+		ClearSpawnAppearanceSubscription();
+		return;
+	}
+
+	if (ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return;
+	}
+
+	ClearSpawnAppearanceSubscription();
+	if (IsValid(StateTreeAIComponent))
+	{
+		StateTreeAIComponent->StartLogic();
+	}
+}
+
+void ATerWalkerAIController::ClearSpawnAppearanceSubscription()
+{
+	GetWorldTimerManager().ClearTimer(DeferredStateTreeStart);
+	if (UAbilitySystemComponent* ASC = SpawnAppearanceAbilitySystem.Get())
+	{
+		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Appearing, EGameplayTagEventType::NewOrRemoved)
+			.Remove(SpawnAppearanceHandle);
+	}
+
+	SpawnAppearanceHandle.Reset();
+	SpawnAppearanceAbilitySystem.Reset();
 }
 
 void ATerWalkerAIController::OnUnPossess()
@@ -184,6 +249,7 @@ void ATerWalkerAIController::ClearPlayerDeathSubscription()
 
 void ATerWalkerAIController::CleanupPossession()
 {
+	ClearSpawnAppearanceSubscription();
 	if (IsValid(StateTreeAIComponent)) StateTreeAIComponent->StopLogic(TEXT("Unpossess"));
 	PlayerAttackListener.Unregister();
 	ClearPlayerDeathSubscription();

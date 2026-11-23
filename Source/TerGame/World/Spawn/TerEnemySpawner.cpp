@@ -22,6 +22,8 @@
 #include "World/Event/TerTransitionDitherComponent.h"
 #include "World/Spawn/TerEnemySpawnPreviewComponent.h"
 #include "World/Spawn/TerSpawnAppearanceDefinition.h"
+#include "World/DropPod/TerDropPod.h"
+#include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 #include "World/Spawn/TerSummoningPawn.h"
 
 ATerEnemySpawner::ATerEnemySpawner()
@@ -307,6 +309,16 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	DestroySpawnedEnemy();
 	if (bEndingPlay || IsActorBeingDestroyed() || IsCompleted()) return;
 	bDeathNotified = false;
+
+	const bool bDropPodClass = Class->IsChildOf(ATerDropPod::StaticClass());
+	const bool bSpawnAnim = SpawnAppearance.Get() && SpawnAppearance.Get()->IsA<UTerSpawnAppearance_SpawnAnim>();
+	if (bDropPodClass != bSpawnAnim)
+	{
+		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s must pair a DropPod class with a SpawnAnim definition."), *GetPathName());
+		FailSpawn();
+		return;
+	}
+
 	const FTransform WorldTransform = SpawnTransform * GetActorTransform();
 	APawn* Enemy = GetWorld()->SpawnActorDeferred<APawn>(Class, WorldTransform, this, nullptr,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -351,7 +363,16 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 		// Reach detection is off; a zero box keeps actor bounds (spawn dither reach) unchanged.
 		ObjectiveTarget->InitBoxExtent(FVector::ZeroVector);
 		ObjectiveTarget->SetupAttachment(Enemy->GetRootComponent());
+		if (ATerDropPod* Pod = Cast<ATerDropPod>(Enemy))
+		{
+			Pod->SpawnerObjective = ObjectiveTarget;
+		}
+
 		ObjectiveTarget->RegisterComponent();
+		if (bEndingPlay || bResetRequested || !IsValid(Enemy) || SpawnedEnemy != Enemy)
+		{
+			return;
+		}
 	}
 	EnemyAbilitySystem = ASC;
 	EnemyDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
@@ -393,7 +414,6 @@ void ATerEnemySpawner::BeginSpawnAppearance(APawn* Enemy, bool bSummoningPawn, b
 
 	const uint64 Generation = ++AppearanceGeneration;
 	bAppearanceInProgress = true;
-	bAppearanceTimeoutStarted = false;
 	const auto GetController = [this]()
 	{
 		return SpawnedController.Get();
@@ -446,19 +466,8 @@ void ATerEnemySpawner::BeginSpawnAppearance(APawn* Enemy, bool bSummoningPawn, b
 	const FTimerDelegate Timeout = FTimerDelegate::CreateUObject(this, &ThisClass::HandleAppearanceTimeout,
 		Generation, WeakEnemy, WeakDefinition);
 
-	const float MaxDuration = Definition->MaxDuration;
-	const FSimpleDelegate StartTimeout = FSimpleDelegate::CreateWeakLambda(this,
-		[this, Generation, WeakEnemy, Timeout, MaxDuration]()
-		{
-			if (bAppearanceTimeoutStarted || !IsCurrentAppearance(Generation, WeakEnemy.Get()))
-			{
-				return;
-			}
-
-			bAppearanceTimeoutStarted = true;
-			GetWorldTimerManager().SetTimer(AppearanceTimer, Timeout, MaxDuration, false);
-		});
-	if (!Definition->StartAppearanceWithTimeout(Enemy, Finished, StartTimeout))
+	GetWorldTimerManager().SetTimer(AppearanceTimer, Timeout, Definition->MaxDuration, false);
+	if (!Definition->StartAppearance(Enemy, Finished))
 	{
 		FinishSpawnAppearance(Generation);
 	}

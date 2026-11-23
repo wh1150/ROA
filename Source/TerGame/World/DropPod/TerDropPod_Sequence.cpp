@@ -1,0 +1,232 @@
+#include "World/DropPod/TerDropPod.h"
+
+#include "DefaultLevelSequenceInstanceData.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
+#include "Evaluation/EventTriggerControlPlaybackCapability.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "LevelSequence.h"
+#include "LevelSequenceActor.h"
+#include "LevelSequencePlayer.h"
+#include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
+
+bool ATerDropPod::CreateSequence(const UTerSpawnAppearance_SpawnAnim& Definition, const FTransform& Origin, uint64 Generation)
+{
+	if (!Definition.Sequence)
+	{
+		return false;
+	}
+
+	FMovieSceneSequencePlaybackSettings Settings;
+	Settings.bPauseAtEnd = true;
+	Settings.FinishCompletionStateOverride = EMovieSceneCompletionModeOverride::ForceRestoreState;
+
+	ALevelSequenceActor* NewActor = nullptr;
+	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(
+		this, Definition.Sequence, Settings, NewActor);
+	if (!IsCurrent(Generation))
+	{
+		if (IsValid(NewActor))
+		{
+			NewActor->Destroy();
+		}
+
+		return false;
+	}
+
+	SequenceActor = NewActor;
+	if (!IsValid(Player) || !IsValid(NewActor) || Player->GetDuration().Time <= FFrameTime(0))
+	{
+		return false;
+	}
+
+	UDefaultLevelSequenceInstanceData* InstanceData = NewObject<UDefaultLevelSequenceInstanceData>(NewActor);
+	InstanceData->TransformOrigin = Origin;
+	NewActor->DefaultInstanceData = InstanceData;
+	NewActor->bOverrideInstanceData = true;
+
+	NewActor->SetBindingByTag(Definition.SpawnedActorBindingTag, { this });
+	const FString SummonPrefix = Definition.SummonBindingTagPrefix.ToString();
+	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
+	{
+		const FName BindingTag(*FString::Printf(TEXT("%s%d"), *SummonPrefix, Index));
+		if (ACharacter* Enemy = SpawnedSummons[Index].Get())
+		{
+			NewActor->SetBindingByTag(BindingTag, { Enemy });
+		}
+	}
+
+	Player->OnFinished.AddUniqueDynamic(this, &ThisClass::HandleSequenceFinished);
+	return IsCurrent(Generation);
+}
+
+void ATerDropPod::HandleSequenceFinished()
+{
+	if (Phase != EAppearancePhase::Playing || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	const uint64 Generation = AppearanceGeneration;
+	Phase = EAppearancePhase::Readying;
+	FinishSequence(false, Generation);
+	if (IsCurrent(Generation))
+	{
+		StartReadyMontages(Generation);
+	}
+}
+
+void ATerDropPod::HandleAppearanceTimeout()
+{
+	const uint64 Generation = AppearanceGeneration;
+	if (Phase == EAppearancePhase::Playing)
+	{
+		Phase = EAppearancePhase::Readying;
+		FinishSequence(true, Generation);
+	}
+
+	if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation))
+	{
+		return;
+	}
+
+	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
+	{
+		StopReadyMontage(Index);
+		if (!IsCurrent(Generation))
+		{
+			return;
+		}
+	}
+
+	ReleaseSummons(false, Generation);
+}
+
+void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
+{
+	ULevelSequencePlayer* Player = IsValid(SequenceActor) ? SequenceActor->GetSequencePlayer() : nullptr;
+	if (!IsValid(Player))
+	{
+		FailAppearance(TEXT("The Level Sequence player was lost during appearance."));
+		return;
+	}
+
+	Player->OnFinished.RemoveDynamic(this, &ThisClass::HandleSequenceFinished);
+	if (bJump)
+	{
+		// Match GetLastValidTime in the player's input rate, using the exclusive duration.
+		const FFrameTime Duration = Player->GetDuration().Time;
+		FFrameTime LastValidTime = Player->GetStartTime().Time;
+		if (Duration.GetFrame().Value > 0)
+		{
+			if (Duration.GetSubFrame() > 0.0f)
+			{
+				LastValidTime += Duration;
+			}
+			else
+			{
+				LastValidTime += FFrameTime(Duration.GetFrame() - 1, 0.99999994f);
+			}
+		}
+
+		// A stopped player has not enabled global capture through PlayInternal.
+		if (!Player->IsPlaying() && !Player->IsPaused())
+		{
+			Player->GetEvaluationTemplate().EnableGlobalPreAnimatedStateCapture();
+		}
+
+		// The forward jump still evaluates event keys at the destination frame.
+		UE::MovieScene::FEventTriggerControlPlaybackCapability& EventControl = Player->GetSharedPlaybackState()
+			->SetOrAddCapability<UE::MovieScene::FEventTriggerControlPlaybackCapability>();
+		EventControl.DisableEventTriggersUntilTime = FFrameTime(MAX_int32);
+		Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(LastValidTime, EUpdatePositionMethod::Jump));
+		if (!IsCurrent(Generation))
+		{
+			return;
+		}
+
+		Player->Pause();
+	}
+
+	const FTransform PodTransform = GetActorTransform();
+	TArray<FTransform> SummonTransforms;
+	SummonTransforms.SetNum(SpawnedSummons.Num());
+	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
+	{
+		if (const ACharacter* Enemy = SpawnedSummons[Index].Get())
+		{
+			SummonTransforms[Index] = Enemy->GetActorTransform();
+		}
+	}
+
+	StopSequence();
+	if (!IsCurrent(Generation))
+	{
+		return;
+	}
+
+	SetActorTransform(PodTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	if (!IsCurrent(Generation))
+	{
+		return;
+	}
+
+	SetActorHiddenInGame(false);
+	SetActorEnableCollision(true);
+	if (!IsCurrent(Generation))
+	{
+		return;
+	}
+
+	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
+	{
+		ACharacter* Enemy = SpawnedSummons[Index].Get();
+		if (!IsValid(Enemy))
+		{
+			continue;
+		}
+
+		Enemy->SetActorTransform(SummonTransforms[Index], false, nullptr, ETeleportType::TeleportPhysics);
+		if (!IsCurrentSummon(Generation, Index, Enemy))
+		{
+			if (!IsCurrent(Generation))
+			{
+				return;
+			}
+
+			continue;
+		}
+
+		Enemy->SetActorHiddenInGame(false);
+		if (!DeadSummons.Contains(Index))
+		{
+			Enemy->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		}
+
+		if (!IsCurrent(Generation))
+		{
+			return;
+		}
+	}
+}
+
+void ATerDropPod::StopSequence()
+{
+	ALevelSequenceActor* Actor = SequenceActor;
+	SequenceActor = nullptr;
+	if (!IsValid(Actor))
+	{
+		return;
+	}
+
+	if (ULevelSequencePlayer* Player = Actor->GetSequencePlayer())
+	{
+		Player->OnFinished.RemoveDynamic(this, &ThisClass::HandleSequenceFinished);
+		Player->Stop();
+	}
+
+	if (IsValid(Actor))
+	{
+		Actor->Destroy();
+	}
+}

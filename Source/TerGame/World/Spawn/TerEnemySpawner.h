@@ -152,7 +152,6 @@ private:
 	FTimerHandle AppearanceTimer;
 	uint64 AppearanceGeneration = 0;
 	bool bAppearanceInProgress = false;
-	bool bAppearanceTimeoutStarted = false;
 	FTerSpawnAppearanceLock AppearanceLock;
 
 	TWeakObjectPtr<UAbilitySystemComponent> EnemyAbilitySystem;
