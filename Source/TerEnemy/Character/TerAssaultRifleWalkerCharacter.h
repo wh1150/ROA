@@ -178,11 +178,11 @@ public:
 	float AttackMoveFrontChance = 0.5f;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (InlineEditConditionToggle))
-	bool bUseFlankFrontChance = false;
+	bool bUseHiddenRepositionFrontChance = false;
 	
 	// 플레이어가 가려졌을 때 우회 목표를 플레이어 전방에서 고를 확률. 다른 개체와의 분산 점수와 함께 계산한다.
-	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (EditCondition = "bUseFlankFrontChance", ClampMin = "0.0", ClampMax = "1.0"))
-	float FlankFrontChance = 0.5f;
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (EditCondition = "bUseHiddenRepositionFrontChance", ClampMin = "0.0", ClampMax = "1.0"))
+	float HiddenRepositionFrontChance = 0.5f;
 	
 	// 플레이어 카메라 방향 기준 전방으로 보는 좌우 각도
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (ClampMin = "0.0", ClampMax = "180.0", Units = "deg"))

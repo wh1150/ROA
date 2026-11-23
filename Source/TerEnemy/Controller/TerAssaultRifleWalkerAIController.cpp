@@ -232,7 +232,7 @@ bool ATerAssaultRifleWalkerAIController::StartFlankMove(const FVector& AimLocati
 	// 플레이어가 조금 움직여도 계속 보이는 자리인지 확인할 플레이어 주변 지점
 	static const FVector RobustnessOffsets[] = { FVector(200.0, 0.0, 0.0), FVector(-200.0, 0.0, 0.0), FVector(0.0, 200.0, 0.0), FVector(0.0, -200.0, 0.0) };
 	const float AngleOffset = FMath::FRandRange(0.f, 360.f / DirectionCount);
-	const TOptional<bool> bPreferFront = Enemy->RollFrontPreference(Enemy->bUseFlankFrontChance, Enemy->FlankFrontChance);
+	const TOptional<bool> bPreferFront = Enemy->RollFrontPreference(Enemy->bUseHiddenRepositionFrontChance, Enemy->HiddenRepositionFrontChance);
 
 	bool bFound = false;
 	double BestScore = -UE_DOUBLE_BIG_NUMBER;
