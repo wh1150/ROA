@@ -264,8 +264,17 @@ void ATerDropPod::CheckDoorBlast(uint64 Generation)
 				continue;
 			}
 
-			const FVector LocalContact = SegmentEnd.InverseTransformPosition(Player->GetActorLocation()).BoundToBox(-BoxExtent, BoxExtent);
+			const FVector PlayerLocation = Player->GetActorLocation();
+			const FVector LocalContact = SegmentEnd.InverseTransformPosition(PlayerLocation).BoundToBox(-BoxExtent, BoxExtent);
 			const FVector DoorMotion = SegmentEnd.TransformPosition(LocalContact) - SegmentStart.TransformPosition(LocalContact);
+			constexpr double MinDoorHorizontalMotion = 1.0;
+			FVector AttackDirection = DoorMotion.GetSafeNormal();
+			if (DoorMotion.SizeSquared2D() < FMath::Square(MinDoorHorizontalMotion))
+			{
+				const FVector DoorCenterAtHit = FMath::Lerp(StartLocation, EndLocation, Hit.Time);
+				AttackDirection = (PlayerLocation - DoorCenterAtHit).GetSafeNormal2D();
+			}
+
 			StopDoorBlast();
 
 			FTerCombatHitDispatchParams Params;
@@ -273,7 +282,7 @@ void ATerDropPod::CheckDoorBlast(uint64 Generation)
 			Params.Target = Player;
 			Params.HitResult = Hit;
 			Params.HitId = TEXT("DropPodDoorBlast");
-			Params.AttackDirection = DoorMotion.GetSafeNormal();
+			Params.AttackDirection = AttackDirection;
 			Params.FixedDamage = DoorDamage;
 			Params.PoiseDamage = DoorPoiseDamage;
 			Params.ReactionStage = DoorReactionStage;

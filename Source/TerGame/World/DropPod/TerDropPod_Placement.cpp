@@ -34,8 +34,13 @@ namespace TerDropPod_PlacementPrivate
 
 	bool FindSeparationLocation(const ACharacter& Character, const AActor& PlacedActor, FVector& OutLocation)
 	{
+		const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+		if (!Movement)
+		{
+			return false;
+		}
+
 		const UCapsuleComponent& Capsule = *Character.GetCapsuleComponent();
-		const UCharacterMovementComponent& Movement = *Character.GetCharacterMovement();
 		const UWorld& World = *Character.GetWorld();
 		const FVector Origin = Capsule.GetComponentLocation();
 		FVector Outward = (Origin - PlacedActor.GetActorLocation()).GetSafeNormal2D();
@@ -56,23 +61,37 @@ namespace TerDropPod_PlacementPrivate
 		constexpr float StepUp = 30.0f;
 		constexpr float FloorSearchDistance = 90.0f;
 
+		const bool bIsFalling = Movement->IsFalling();
+		float CandidateFloorSearchDistance = FloorSearchDistance;
+		if (bIsFalling)
+		{
+			CandidateFloorSearchDistance = FMath::Max(FloorSearchDistance, Capsule.GetScaledCapsuleHalfHeight() * 2.0f);
+		}
+
 		for (int32 Ring = 1; Ring <= SearchRings; ++Ring)
 		{
 			for (const float Angle : Angles)
 			{
 				const FVector Direction = Outward.RotateAngleAxis(Angle, FVector::UpVector);
 				FVector Candidate = Origin + Direction * (Ring * SearchStep);
-				Candidate.Z += StepUp;
+				if (!bIsFalling)
+				{
+					Candidate.Z += StepUp;
+				}
 
 				FFindFloorResult Floor;
-				Movement.ComputeFloorDist(Candidate, FloorSearchDistance, FloorSearchDistance,
+				Movement->ComputeFloorDist(Candidate, CandidateFloorSearchDistance, CandidateFloorSearchDistance,
 					Floor, Capsule.GetScaledCapsuleRadius());
 				if (!Floor.IsWalkableFloor() || Floor.HitResult.GetActor() == &PlacedActor)
 				{
 					continue;
 				}
 
-				Candidate.Z += 2.0f - Floor.GetDistanceToFloor();
+				if (!bIsFalling)
+				{
+					Candidate.Z += 2.0f - Floor.GetDistanceToFloor();
+				}
+
 				if (World.OverlapBlockingTestByChannel(Candidate, Capsule.GetComponentQuat(),
 					Capsule.GetCollisionObjectType(), CapsuleShape, DestinationQuery, Responses))
 				{
@@ -154,20 +173,29 @@ bool ATerDropPod::ResolvePlacementOverlaps(AActor& PlacedActor, uint64 Generatio
 			continue;
 		}
 
-		FVector Location;
-		bool bIsSummon = false;
-		for (const TWeakObjectPtr<ACharacter>& Summon : SpawnedSummons)
+		const int32 OccupantSlot = SpawnedSummons.IndexOfByPredicate([Occupant](const TWeakObjectPtr<ACharacter>& Summon)
 		{
-			if (Summon.Get() == Occupant)
+			return Summon.Get() == Occupant;
+		});
+		if (OccupantSlot != INDEX_NONE)
+		{
+			const int32 PlacedSlot = SpawnedSummons.IndexOfByPredicate([&PlacedActor](const TWeakObjectPtr<ACharacter>& Summon)
 			{
-				bIsSummon = true;
-				break;
+				return Summon.Get() == &PlacedActor;
+			});
+			if (PlacedSlot != INDEX_NONE)
+			{
+				FailAppearance(*FString::Printf(TEXT("No clear placement for summon slot %d (%s) overlapping summon slot %d (%s)."),
+					PlacedSlot, *GetNameSafe(&PlacedActor), OccupantSlot, *GetNameSafe(Occupant)));
+				return false;
 			}
 		}
 
+		const UCharacterMovementComponent* Movement = Occupant->GetCharacterMovement();
 		const bool bImmovableEnemy = !Occupant->IsA<ATerCharacter>() &&
-			Occupant->GetCharacterMovement()->MovementMode == MOVE_None;
-		if (bIsSummon || bImmovableEnemy ||
+			Movement && Movement->MovementMode == MOVE_None;
+		FVector Location;
+		if (OccupantSlot != INDEX_NONE || !Movement || bImmovableEnemy ||
 			!TerDropPod_PlacementPrivate::FindSeparationLocation(*Occupant, PlacedActor, Location))
 		{
 			FailAppearance(*FString::Printf(TEXT("No clear placement for %s overlapping %s."),

@@ -156,6 +156,7 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 		TWeakObjectPtr<USceneComponent> Component;
 		FTransform RelativeTransform;
 		bool bHiddenInGame;
+		bool bVisible;
 	};
 
 	TInlineComponentArray<USceneComponent*> PodComponents(this);
@@ -165,7 +166,13 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 	{
 		if (IsValid(Component) && Component != GetRootComponent())
 		{
-			ComponentSnapshots.Add({ Component, Component->GetRelativeTransform(), Component->bHiddenInGame != 0 });
+			ComponentSnapshots.Add(
+			{
+				Component,
+				Component->GetRelativeTransform(),
+				Component->bHiddenInGame != 0,
+				Component->IsVisible()
+			});
 		}
 	}
 
@@ -204,6 +211,7 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 			if (Snapshot.Component.IsValid())
 			{
 				Component->SetHiddenInGame(Snapshot.bHiddenInGame, false);
+				Component->SetVisibility(Snapshot.bVisible, false);
 			}
 		}
 	}
