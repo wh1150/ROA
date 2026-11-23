@@ -40,6 +40,33 @@ void FTerAnimNode_MalfunctionTwitch::PreUpdate(const UAnimInstance* InAnimInstan
 	}
 }
 
+namespace TerMalfunctionTwitch
+{
+static FCompactPoseBoneIndex FindBone(const FBoneContainer& Bones, FName Name)
+{
+	const int32 MeshIndex = Bones.GetPoseBoneIndexForBoneName(Name);
+	return MeshIndex == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex));
+}
+
+static FTransform GetComponentTransform(const FCompactPose& Pose, FCompactPoseBoneIndex Index)
+{
+	FTransform Result = Pose[Index];
+	for (FCompactPoseBoneIndex Parent = Pose.GetParentBoneIndex(Index); Parent != INDEX_NONE; Parent = Pose.GetParentBoneIndex(Parent))
+	{
+		Result *= Pose[Parent];
+	}
+	return Result;
+}
+
+struct FFollowState
+{
+	FCompactPoseBoneIndex Source;
+	FCompactPoseBoneIndex Follow;
+	FTransform SourceBefore;
+	FTransform FollowBefore;
+};
+}
+
 void FTerAnimNode_MalfunctionTwitch::Evaluate_AnyThread(FPoseContext& Output)
 {
 	Source.Evaluate(Output);
@@ -48,6 +75,22 @@ void FTerAnimNode_MalfunctionTwitch::Evaluate_AnyThread(FPoseContext& Output)
 		return;
 	}
 	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+
+	// Record follow pairs before the twitch so each follower can keep its pose relative to its source.
+	TArray<TerMalfunctionTwitch::FFollowState, TInlineAllocator<2>> Follows;
+	for (const FTerTwitchFollowBone& Pair : FollowBones)
+	{
+		const FCompactPoseBoneIndex SourceIndex = TerMalfunctionTwitch::FindBone(Bones, Pair.SourceBone);
+		const FCompactPoseBoneIndex FollowIndex = TerMalfunctionTwitch::FindBone(Bones, Pair.FollowBone);
+		if (SourceIndex == INDEX_NONE || FollowIndex == INDEX_NONE)
+		{
+			continue;
+		}
+		Follows.Add({ SourceIndex, FollowIndex,
+			TerMalfunctionTwitch::GetComponentTransform(Output.Pose, SourceIndex),
+			TerMalfunctionTwitch::GetComponentTransform(Output.Pose, FollowIndex) });
+	}
+
 	for (const FTerMalfunctionTwitch& Twitch : Active)
 	{
 		const int32 MeshIndex = Bones.GetPoseBoneIndexForBoneName(Twitch.Bone);
@@ -68,6 +111,16 @@ void FTerAnimNode_MalfunctionTwitch::Evaluate_AnyThread(FPoseContext& Output)
 			FMath::PerlinNoise1D(Phase + 67.3f) * Scale);
 		FTransform& Local = Output.Pose[Index];
 		Local.SetRotation((Local.GetRotation() * Delta.Quaternion()).GetNormalized());
+	}
+
+	for (const TerMalfunctionTwitch::FFollowState& Follow : Follows)
+	{
+		const FTransform SourceAfter = TerMalfunctionTwitch::GetComponentTransform(Output.Pose, Follow.Source);
+		const FTransform FollowAfter = Follow.FollowBefore.GetRelativeTransform(Follow.SourceBefore) * SourceAfter;
+		const FCompactPoseBoneIndex Parent = Output.Pose.GetParentBoneIndex(Follow.Follow);
+		Output.Pose[Follow.Follow] = Parent == INDEX_NONE
+			? FollowAfter
+			: FollowAfter.GetRelativeTransform(TerMalfunctionTwitch::GetComponentTransform(Output.Pose, Parent));
 	}
 }
 

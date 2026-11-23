@@ -8,6 +8,7 @@
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "AI/Perception/TerSightHeightPolicy.h"
+#include "World/Event/TerEventPlayerDetection.h"
 #include "TerWalkerCharacter.generated.h"
 
 class UTerCommonEnemyMontageData;
@@ -28,7 +29,7 @@ struct FTerCombatHitData;
 struct FTerDamageResolution;
 
 UCLASS()
-class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy
+class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy, public ITerEventPlayerDetection
 {
 	GENERATED_BODY()
 
@@ -49,7 +50,7 @@ public:
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	virtual bool OnSquadJoined(ATerCharacter* Player);
-	bool ForceDetectPlayer(ATerCharacter* Player);
+	virtual bool ForceDetectPlayer(ATerCharacter* Player) override;
 	virtual bool StartAttack() { return true; }
 	virtual bool CanDodge() const { return true; }
 	virtual bool StartDodge();

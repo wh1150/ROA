@@ -33,6 +33,14 @@ public:
 	FVector GetAimReferenceLocation(float AimYaw) const;
 	void UpdateAimFeedback(const FVector& MuzzleStart, const FVector& MuzzleDirection);
 	bool GetPlayerAimLocation(FVector& OutLocation) const;
+	// 시야 판정 기준점. 높이는 총구, 수평 위치는 몸 중심으로 고정해 조준 자세에 따라 판정이 바뀌지 않게 한다.
+	bool GetSightOrigin(FVector& OutLocation) const;
+	// 조준 갱신에서 마지막으로 판정한 플레이어 시야 여부(0.1초 주기)
+	bool IsAimTargetVisible() const { return bAimTargetVisible; }
+	// Location이 플레이어 카메라 방향 기준 전방 범위(FrontHalfAngle) 안인지
+	bool IsInPlayerFront(const FVector& Location) const;
+	// 전방 선호를 켰으면 이번 목표 위치를 전방에서 고를지 확률로 정한다. 껐으면 값 없음(기존과 같이 동작).
+	TOptional<bool> RollFrontPreference(bool bEnabled, float Chance) const;
 	
 	UAnimMontage* GetFireMontage() const;
 	UAnimMontage* GetSitDownMontage() const;
@@ -162,7 +170,27 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta = (ClampMin = "0.0"))
 	float MaxStrafeDuration = 7.f;
 	
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (InlineEditConditionToggle))
+	bool bUseAttackMoveFrontChance = false;
+	
+	// 공격 위치 이동·Strafe 목표를 플레이어 전방에서 고를 확률. 해당 구역에 쓸 후보가 없으면 다른 구역 후보를 쓴다.
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (EditCondition = "bUseAttackMoveFrontChance", ClampMin = "0.0", ClampMax = "1.0"))
+	float AttackMoveFrontChance = 0.5f;
+	
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (InlineEditConditionToggle))
+	bool bUseHiddenRepositionFrontChance = false;
+	
+	// 플레이어가 가려졌을 때 우회 목표를 플레이어 전방에서 고를 확률. 다른 개체와의 분산 점수와 함께 계산한다.
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (EditCondition = "bUseHiddenRepositionFrontChance", ClampMin = "0.0", ClampMax = "1.0"))
+	float HiddenRepositionFrontChance = 0.5f;
+	
+	// 플레이어 카메라 방향 기준 전방으로 보는 좌우 각도
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Positioning", meta = (ClampMin = "0.0", ClampMax = "180.0", Units = "deg"))
+	float FrontHalfAngle = 60.f;
+	
 	bool bEaseAimOnStrafeEntry = false;
+	// Strafe 중 시야를 잃어 중단됐을 때 남은 Strafe 시간. 다음 공격에서 이어서 쓴다. 없으면 음수.
+	float SavedStrafeRemaining = -1.f;
 
 protected:
 	virtual void InitAbilitySystemComponent() override;
@@ -173,6 +201,8 @@ private:
 	TObjectPtr<UTerRifleEnemyMontageData> MontageData;
 	
 	void UpdateCombatAim();
+	// 조준 대상 위치. 플레이어가 총구 높이에서 보이면 플레이어, 가려지면 마지막으로 보인 위치를 유지한다.
+	bool ResolveAimTargetLocation(FVector& OutLocation);
 	ATerAssaultRifleWalkerAIController* GetAssaultRifleWalkerAIController() const;
 	
 	FTimerHandle CombatAimTimerHandle;
@@ -181,6 +211,10 @@ private:
 	double AimReferenceReadyTime = 0.0;
 	double NextAllowedDodgeTime = 0.0;
 	FVector AimReferenceOffset = FVector::ZeroVector;
+	FVector LastSeenAimLocation = FVector::ZeroVector;
+	double NextAimVisibilityCheckTime = 0.0;
+	bool bAimTargetVisible = true;
+	bool bHasLastSeenAimLocation = false;
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity; // 메시 기준 총구, 갱신 안 된 포즈의 반복 누적 방지
 	TWeakObjectPtr<UTerARSquadSubsystem> CachedARSquadSubsystem;
 };

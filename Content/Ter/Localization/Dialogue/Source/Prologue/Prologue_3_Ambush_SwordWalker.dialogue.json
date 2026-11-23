@@ -26,7 +26,7 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
-			"waitPolicy": "FireAndForget",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
@@ -34,7 +34,8 @@
 				"Role":
 				{
 					"key": "Wave1"
-				}
+				},
+				"bForceDetectPlayerAfterSpawn": true
 			},
 			"next": "Node.End"
 		}

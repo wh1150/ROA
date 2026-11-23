@@ -53,10 +53,10 @@
 namespace TerArmorBake
 {
 static const TCHAR* BlueprintPaths[] = {
-	TEXT("/Game/Ter/Enemy/SwordWalker/Blueprint/BP_SwordWalker_Armor_A"),
-	TEXT("/Game/Ter/Enemy/SwordWalker/Blueprint/BP_SwordWalker_Armor_B"),
-	TEXT("/Game/Ter/Enemy/SpearWalker/Blueprint/BP_SpearEnemy_Armor_A"),
-	TEXT("/Game/Ter/Enemy/SpearWalker/Blueprint/BP_SpearEnemy_Armor_B") };
+	TEXT("/Game/Ter/Enemy/Walker/SwordWalker/Blueprint/BP_SwordWalker_Armor_A"),
+	TEXT("/Game/Ter/Enemy/Walker/SwordWalker/Blueprint/BP_SwordWalker_Armor_B"),
+	TEXT("/Game/Ter/Enemy/Walker/SpearWalker/Blueprint/BP_SpearWalker_Armor_A"),
+	TEXT("/Game/Ter/Enemy/Walker/SpearWalker/Blueprint/BP_SpearWalker_Armor_B") };
 static const TCHAR* ProfileNames[] = { TEXT("Sword_A"), TEXT("Sword_B"), TEXT("Spear_A"), TEXT("Spear_B") };
 static const TCHAR* Regions[] = { TEXT("Body"), TEXT("Head"), TEXT("Left_Arm"), TEXT("Right_Arm"), TEXT("Left_Leg"), TEXT("Right_Leg") };
 static const FString MeshRoot(TEXT("/Game/Ter/Enemy/Walker/Mesh/ArmorParts/"));

@@ -155,6 +155,10 @@ bool ATerAssaultRifleWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 	bAimReferenceCaptured = false;
 	ContinuousAimYaw = 0.f;
 	AimReferenceReadyTime = GetWorld()->GetTimeSeconds() + 0.2;
+	bHasLastSeenAimLocation = false;
+	bAimTargetVisible = true;
+	NextAimVisibilityCheckTime = 0.0;
+	SavedStrafeRemaining = -1.f;
 	FVector MuzzleStart;
 	FVector MuzzleDirection;
 	if (GetMuzzleRay(MuzzleStart, MuzzleDirection)) InitializeAimReference(MuzzleStart, MuzzleDirection);
@@ -171,7 +175,7 @@ bool ATerAssaultRifleWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 
 void ATerAssaultRifleWalkerCharacter::UpdateCombatAim()
 {
-	FVector PlayerAimLocation;
+	FVector TargetAimLocation;
 	const ATerAssaultRifleWalkerAIController* RifleController = GetAssaultRifleWalkerAIController();
 	if (bPlayerDead || CombatComponent->IsDead() || !IsValid(RifleController)
 		|| RifleController->TargetPlayer != TargetPlayer || !IsValid(TargetPlayer))
@@ -184,9 +188,11 @@ void ATerAssaultRifleWalkerCharacter::UpdateCombatAim()
 	if (RifleController->IsMovingToAttackPosition())
 	{
 		bAimOffsetEnabled = false;
+		// 이동 중 저장된 시야 판정은 낡았으므로 조준이 다시 켜지면 바로 다시 판정한다.
+		NextAimVisibilityCheckTime = 0.0;
 		return;
 	}
-	if (!GetPlayerAimLocation(PlayerAimLocation)) return;
+	if (!ResolveAimTargetLocation(TargetAimLocation)) return;
 
 	FVector MuzzleStart;
 	FVector MuzzleDirection;
@@ -204,13 +210,13 @@ void ATerAssaultRifleWalkerCharacter::UpdateCombatAim()
 		}
 	}
 
-	PlayerAimLocation -= FVector::UpVector * TargetAimHeightOffset;
-	const float ReferenceYaw = (PlayerAimLocation - GetActorLocation()).Rotation().Yaw;
+	TargetAimLocation -= FVector::UpVector * TargetAimHeightOffset;
+	const float ReferenceYaw = (TargetAimLocation - GetActorLocation()).Rotation().Yaw;
 	const FVector AimOrigin = GetAimReferenceLocation(ReferenceYaw);
-	const FVector ToPlayer = PlayerAimLocation - AimOrigin;
-	FRotator AimDirection = ToPlayer.IsNearlyZero() ? GetActorRotation() : ToPlayer.Rotation();
+	const FVector ToTarget = TargetAimLocation - AimOrigin;
+	FRotator AimDirection = ToTarget.IsNearlyZero() ? GetActorRotation() : ToTarget.Rotation();
 	AimDirection.Pitch = FMath::Clamp(AimDirection.Pitch, -MaxAimPitch, MaxAimPitch);
-	AimTargetWorldLocation = AimOrigin + AimDirection.Vector() * FMath::Max(ToPlayer.Size(), MinAimDistance);
+	AimTargetWorldLocation = AimOrigin + AimDirection.Vector() * FMath::Max(ToTarget.Size(), MinAimDistance);
 	AimWorldRotation = GetAimPoseRotation(AimTargetWorldLocation, ReferenceYaw);
 	bAimOffsetEnabled = true;
 	
@@ -218,6 +224,59 @@ void ATerAssaultRifleWalkerCharacter::UpdateCombatAim()
 	{
 		Attack->TryRepositionPerfectFire();
 	}
+}
+
+bool ATerAssaultRifleWalkerCharacter::ResolveAimTargetLocation(FVector& OutLocation)
+{
+	FVector PlayerAimLocation;
+	if (!GetPlayerAimLocation(PlayerAimLocation)) return false;
+
+	// 시야 검사는 조준 갱신(0.02초)보다 드물게 한다.
+	constexpr double AimVisibilityCheckInterval = 0.1;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now >= NextAimVisibilityCheckTime)
+	{
+		NextAimVisibilityCheckTime = Now + AimVisibilityCheckInterval;
+		const ATerAssaultRifleWalkerAIController* RifleController = GetAssaultRifleWalkerAIController();
+		FVector SightOrigin;
+		// 기준점을 구할 수 없으면 검사를 건너뛰고 플레이어를 그대로 조준한다.
+		bAimTargetVisible = !IsValid(RifleController) || !GetSightOrigin(SightOrigin)
+			|| !RifleController->IsAimBlockedByWorld(SightOrigin, PlayerAimLocation, *this, *TargetPlayer);
+	}
+
+	// 벽 너머 플레이어를 따라가지 않도록 가려진 동안에는 마지막으로 보인 위치를 유지한다.
+	if (bAimTargetVisible || !bHasLastSeenAimLocation)
+	{
+		LastSeenAimLocation = PlayerAimLocation;
+		bHasLastSeenAimLocation = true;
+	}
+	OutLocation = LastSeenAimLocation;
+	return true;
+}
+
+bool ATerAssaultRifleWalkerCharacter::IsInPlayerFront(const FVector& Location) const
+{
+	if (!IsValid(TargetPlayer)) return false;
+	const FVector Forward = FRotator(0.f, TargetPlayer->GetControlRotation().Yaw, 0.f).Vector();
+	const FVector ToLocation = (Location - TargetPlayer->GetActorLocation()).GetSafeNormal2D();
+	return FVector::DotProduct(Forward, ToLocation) >= FMath::Cos(FMath::DegreesToRadians(FrontHalfAngle));
+}
+
+TOptional<bool> ATerAssaultRifleWalkerCharacter::RollFrontPreference(bool bEnabled, float Chance) const
+{
+	if (!bEnabled || !IsValid(TargetPlayer)) return {};
+	return FMath::FRand() < Chance;
+}
+
+bool ATerAssaultRifleWalkerCharacter::GetSightOrigin(FVector& OutLocation) const
+{
+	FVector MuzzleStart;
+	FVector MuzzleDirection;
+	if (!GetMuzzleRay(MuzzleStart, MuzzleDirection)) return false;
+
+	const FVector ActorLocation = GetActorLocation();
+	OutLocation = FVector(ActorLocation.X, ActorLocation.Y, MuzzleStart.Z);
+	return true;
 }
 
 ATerAssaultRifleWalkerAIController* ATerAssaultRifleWalkerCharacter::GetAssaultRifleWalkerAIController() const
@@ -263,10 +322,10 @@ UTerGA_AssaultRifleWalkerAttack* ATerAssaultRifleWalkerCharacter::GetActiveAssau
 	return AttackGA && AttackGA->IsActive() ? AttackGA : nullptr;
 }
 
-// Light 피격 시 true 리턴. 공격 복구에 사용
+// 피격 시 true 리턴. 공격 복구에 사용
 bool ATerAssaultRifleWalkerCharacter::ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const
 {
-	return Result.Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_Light && GetActiveAssaultRifleAttackGA() != nullptr;
+	return Result.Reaction == ETerCombatReaction::PoiseBroken && GetActiveAssaultRifleAttackGA() != nullptr;
 }
 
 // 플레이어 체력에 따른 명중률 배수 리턴
