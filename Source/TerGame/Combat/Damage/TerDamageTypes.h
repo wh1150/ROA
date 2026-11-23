@@ -38,6 +38,8 @@ struct TERGAME_API FTerCombatHitRequest
 {
 	GENERATED_BODY()
 
+	bool bUseAttackOriginForGuard = false;
+
 	// Native, synchronous routing state; never serialized or applied as an HP/Poise effect.
 	bool bArmorOnly = false;
 	FGameplayEffectContextHandle ArmorHitContext;

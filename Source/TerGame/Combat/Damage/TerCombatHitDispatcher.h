@@ -20,6 +20,7 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	FName HitId = NAME_None;
 	FGameplayTag AttackSource;
 	FVector AttackDirection = FVector::ZeroVector;
+	TOptional<FVector> AttackOrigin;
 	bool bCanBeGuarded = false;
 	/** The attack decides hit stop; the target applies it only to unblocked damaging hits. */
 	bool bHitStop = false;

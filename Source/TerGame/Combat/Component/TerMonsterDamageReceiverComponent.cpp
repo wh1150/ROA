@@ -59,7 +59,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 		&& Request.PoiseDamageSpec.Data->Def
 		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
 	const bool bGuarding = CombatHitData.CanBeGuarded()
-		&& IsSourceInGuardArc(EffectContext)
+		&& IsSourceInGuardArc(EffectContext, Request.bUseAttackOriginForGuard)
 		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
 
 	FTerDamageResolution Resolution;

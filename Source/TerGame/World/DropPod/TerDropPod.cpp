@@ -8,6 +8,7 @@
 #include "LevelSequencePlayer.h"
 #include "TerLogChannels.h"
 #include "World/DropPod/TerDropPodTags.h"
+#include "World/DropPod/TerDropPodDoor.h"
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 
 ATerDropPod::ATerDropPod()
@@ -50,7 +51,10 @@ void ATerDropPod::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Phase = EAppearancePhase::Ending;
 	++AppearanceGeneration;
 	AppearanceFinished.Unbind();
-	StopDoorBlast();
+	if (ATerDropPodDoor* Door = LaunchedDoor.Get())
+	{
+		Door->Destroy();
+	}
 
 	if (auto* Landed = AbilitySystem->GenericGameplayEventCallbacks.Find(TerDropPodTags::Event_Landed))
 	{

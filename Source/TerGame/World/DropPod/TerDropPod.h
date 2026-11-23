@@ -17,6 +17,9 @@ class UBoxComponent;
 class UTerObjectiveTargetComponent;
 class UTerSpawnAppearance_SpawnAnim;
 class ATerEnemySpawner;
+class ATerDropPodDoor;
+class UGeometryCollection;
+class UStaticMeshComponent;
 struct FGameplayEventData;
 
 USTRUCT(BlueprintType)
@@ -41,6 +44,10 @@ public:
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
+	/** Replaces the intact visual with independent Chaos debris after placement, or on a standalone pod. */
+	UFUNCTION(BlueprintCallable, Category="Drop Pod|Presentation")
+	bool PlayExplosionPresentation(UGeometryCollection* FracturedPod);
+
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
@@ -51,6 +58,7 @@ protected:
 
 private:
 	friend class ATerEnemySpawner;
+	friend class ATerDropPodDoor;
 	friend class UTerSpawnAppearance_SpawnAnim;
 
 	enum class EAppearancePhase : uint8
@@ -98,6 +106,15 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Door Blast", meta=(ClampMin="0.001", Units="s"))
 	float DoorCheckInterval = 0.02f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Door Blast", meta=(Units="cm/s"))
+	FVector DoorLaunchVelocity = FVector(100.0, 1650.0, 410.0);
+
+	UPROPERTY(EditDefaultsOnly, Category="Door Blast")
+	FVector DoorSpinDegreesPerSecond = FVector(-140.0, 95.0, 330.0);
+
+	UPROPERTY(EditDefaultsOnly, Category="Door Blast")
+	FTransform DoorRestTransform = FTransform(FRotator(-58.0, -76.0, 0.0), FVector(324.0, 1045.0, -74.0));
+
 	UPROPERTY(Transient)
 	TObjectPtr<ALevelSequenceActor> SequenceActor;
 
@@ -114,11 +131,10 @@ private:
 	FDelegateHandle LandedHandle;
 	FDelegateHandle DoorBlastHandle;
 	static const FName DoorHitboxComponentTag;
-	TWeakObjectPtr<UBoxComponent> DoorHitbox;
+	TWeakObjectPtr<ATerDropPodDoor> LaunchedDoor;
+	TWeakObjectPtr<UStaticMeshComponent> AttachedDoor;
+	// Appearance can end the attack while the detached door continues its physical flight.
 	FTimerHandle DoorCheckTimer;
-	FTransform PreviousDoorTransform;
-	double PreviousDoorSampleTime = 0.0;
-	double DoorHitDeadline = 0.0;
 	EAppearancePhase Phase = EAppearancePhase::Idle;
 	uint64 AppearanceGeneration = 0;
 	bool bSummonsRegistered = false;
@@ -126,6 +142,7 @@ private:
 	bool bReportedDead = false;
 	bool bLandedHandled = false;
 	bool bDoorBlastHandled = false;
+	bool bExplosionPresentationPlayed = false;
 
 	bool BeginAppearance(const UTerSpawnAppearance_SpawnAnim& Definition, FSimpleDelegate OnFinished, bool bSkip);
 	bool SpawnSummons(const FTransform& SpawnTransform, bool bLock, uint64 Generation);
@@ -148,8 +165,8 @@ private:
 
 	void HandleLanded(const FGameplayEventData* Payload);
 	void HandleDoorBlast(const FGameplayEventData* Payload);
-	void CheckDoorBlast(uint64 Generation);
-	void StopDoorBlast();
+	void CreateDetachedDoor(bool bLaunch);
+	void HideAttachedDoor() const;
 	bool ResolvePlacementOverlaps(AActor& PlacedActor, uint64 Generation, bool bPlayerOnly);
 	void HandleSummonDead(const FGameplayTag Tag, int32 Count, int32 Index, uint64 Generation);
 	void TryReportDead();

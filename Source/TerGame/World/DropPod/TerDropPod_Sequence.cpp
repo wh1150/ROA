@@ -8,6 +8,7 @@
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
+#include "TimerManager.h"
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 
 bool ATerDropPod::CreateSequence(const UTerSpawnAppearance_SpawnAnim& Definition, const FTransform& Origin, uint64 Generation)
@@ -104,7 +105,7 @@ void ATerDropPod::HandleAppearanceTimeout()
 
 void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 {
-	StopDoorBlast();
+	GetWorldTimerManager().ClearTimer(DoorCheckTimer);
 
 	ULevelSequencePlayer* Player = IsValid(SequenceActor) ? SequenceActor->GetSequencePlayer() : nullptr;
 	if (!IsValid(Player))
@@ -171,7 +172,7 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 				Component,
 				Component->GetRelativeTransform(),
 				Component->bHiddenInGame != 0,
-				Component->IsVisible()
+				Component->GetVisibleFlag()
 			});
 		}
 	}
@@ -216,6 +217,11 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 		}
 	}
 
+	if (!AttachedDoor.IsValid())
+	{
+		CreateDetachedDoor(false);
+	}
+	HideAttachedDoor();
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
 	if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation) ||

@@ -7,13 +7,14 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Physics/TerPhysics.h"
 #include "TerLogChannels.h"
-#include "TimerManager.h"
+#include "World/DropPod/TerDropPodDoor.h"
 
 namespace TerDropPod_ContactPrivate
 {
@@ -151,15 +152,25 @@ void ATerDropPod::HandleLanded(const FGameplayEventData* Payload)
 
 void ATerDropPod::HandleDoorBlast(const FGameplayEventData* Payload)
 {
-	const uint64 Generation = AppearanceGeneration;
-	if (bDoorBlastHandled || Phase != EAppearancePhase::Playing || !IsCurrent(Generation))
+	if (bDoorBlastHandled || Phase != EAppearancePhase::Playing || !IsCurrent(AppearanceGeneration))
 	{
 		return;
 	}
 
 	bDoorBlastHandled = true;
-	if (!FMath::IsFinite(DoorHitWindow) || DoorHitWindow <= 0.0f ||
-		!FMath::IsFinite(DoorCheckInterval) || DoorCheckInterval <= 0.0f)
+	CreateDetachedDoor(true);
+}
+
+void ATerDropPod::CreateDetachedDoor(bool bLaunch)
+{
+	if (!HasAuthority() || LaunchedDoor.IsValid() || !FMath::IsFinite(DoorHitWindow) || DoorHitWindow <= 0.0f)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || (bLaunch && (DoorLaunchVelocity.ContainsNaN() || DoorSpinDegreesPerSecond.ContainsNaN() ||
+		!FMath::IsFinite(DoorCheckInterval) || DoorCheckInterval <= 0.0f)))
 	{
 		return;
 	}
@@ -168,142 +179,56 @@ void ATerDropPod::HandleDoorBlast(const FGameplayEventData* Payload)
 	UBoxComponent* Hitbox = nullptr;
 	for (UBoxComponent* Box : Boxes)
 	{
-		if (!IsValid(Box) || !Box->ComponentHasTag(DoorHitboxComponentTag))
+		if (IsValid(Box) && Box->ComponentHasTag(DoorHitboxComponentTag))
 		{
-			continue;
-		}
+			if (Hitbox)
+			{
+				Hitbox = nullptr;
+				break;
+			}
 
-		if (Hitbox)
-		{
-			Hitbox = nullptr;
-			break;
+			Hitbox = Box;
 		}
-
-		Hitbox = Box;
 	}
 
-	if (!Hitbox)
+	UStaticMeshComponent* SourceMesh = Hitbox ? Cast<UStaticMeshComponent>(Hitbox->GetAttachParent()) : nullptr;
+	if (!IsValid(SourceMesh) || !SourceMesh->GetStaticMesh())
 	{
-		UE_LOG(LogTer, Warning, TEXT("Drop pod %s requires one box with component tag %s."),
-			*GetPathName(), *DoorHitboxComponentTag.ToString());
+		UE_LOG(LogTer, Warning, TEXT("Drop pod %s requires one tagged door hitbox attached to the door mesh."), *GetPathName());
 		return;
 	}
 
-	DoorHitbox = Hitbox;
-	PreviousDoorTransform = Hitbox->GetComponentTransform();
-	PreviousDoorSampleTime = GetWorld()->GetTimeSeconds();
-	DoorHitDeadline = PreviousDoorSampleTime + DoorHitWindow;
+	const FTransform HitboxRelative = Hitbox->GetComponentTransform().GetRelativeTransform(SourceMesh->GetComponentTransform());
+	const FTransform DoorTransform = bLaunch ? Hitbox->GetComponentTransform() : HitboxRelative * DoorRestTransform * GetActorTransform();
+	ATerDropPodDoor* Door = World->SpawnActorDeferred<ATerDropPodDoor>(ATerDropPodDoor::StaticClass(),
+		DoorTransform, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!IsValid(Door))
+	{
+		return;
+	}
 
-	FTimerManagerTimerParameters TimerParameters;
-	TimerParameters.bLoop = true;
-	TimerParameters.bMaxOncePerFrame = true;
-	GetWorldTimerManager().SetTimer(DoorCheckTimer, FTimerDelegate::CreateUObject(this, &ThisClass::CheckDoorBlast, Generation),
-		FMath::Min(DoorCheckInterval, DoorHitWindow), TimerParameters);
+	Door->Initialize(*this, *SourceMesh, *Hitbox);
+	Door->FinishSpawning(DoorTransform);
+	if (!Door->Start(bLaunch))
+	{
+		Door->Destroy();
+		UE_LOG(LogTer, Warning, TEXT("Drop pod %s could not create a physics body for its door."), *GetPathName());
+		return;
+	}
+
+	LaunchedDoor = Door;
+	DoorCheckTimer = Door->AttackTimer;
+	AttachedDoor = SourceMesh;
+	HideAttachedDoor();
 }
 
-void ATerDropPod::CheckDoorBlast(uint64 Generation)
+void ATerDropPod::HideAttachedDoor() const
 {
-	const UBoxComponent* Hitbox = DoorHitbox.Get();
-	if (!Hitbox || Phase != EAppearancePhase::Playing || !IsCurrent(Generation))
+	if (UStaticMeshComponent* Door = AttachedDoor.Get())
 	{
-		StopDoorBlast();
-		return;
+		Door->SetCanEverAffectNavigation(false);
+		Door->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Door->SetHiddenInGame(true, false);
+		Door->SetVisibility(false, false);
 	}
-
-	const double Now = GetWorld()->GetTimeSeconds();
-	const double SampleTime = FMath::Min(Now, DoorHitDeadline);
-	if (SampleTime <= PreviousDoorSampleTime)
-	{
-		return;
-	}
-
-	const FTransform Start = PreviousDoorTransform;
-	const FTransform Current = Hitbox->GetComponentTransform();
-	FTransform End = Current;
-	const bool bExpired = Now >= DoorHitDeadline;
-	if (Now > DoorHitDeadline)
-	{
-		const float Fraction = static_cast<float>((SampleTime - PreviousDoorSampleTime) / (Now - PreviousDoorSampleTime));
-		End.Blend(Start, Current, Fraction);
-	}
-
-	PreviousDoorTransform = End;
-	PreviousDoorSampleTime = SampleTime;
-	if (bExpired)
-	{
-		StopDoorBlast();
-	}
-
-	// A box sweep uses a fixed rotation. Subdivide turns while sweeping the full translation.
-	const double Angle = Start.GetRotation().AngularDistance(End.GetRotation());
-	const int32 Segments = FMath::Clamp(FMath::CeilToInt(Angle / FMath::DegreesToRadians(15.0)), 1, 12);
-	const FCollisionQueryParams Query(SCENE_QUERY_STAT(DropPodDoorBlast), false, this);
-	const FVector BoxExtent = Hitbox->GetUnscaledBoxExtent();
-	TArray<FHitResult> Hits;
-	for (int32 Index = 0; Index < Segments; ++Index)
-	{
-		FTransform SegmentStart;
-		FTransform SegmentEnd;
-		SegmentStart.Blend(Start, End, static_cast<float>(Index) / Segments);
-		SegmentEnd.Blend(Start, End, static_cast<float>(Index + 1) / Segments);
-		const FVector StartLocation = SegmentStart.GetLocation();
-		const FVector EndLocation = SegmentEnd.GetLocation();
-		const FVector Extent = BoxExtent * SegmentEnd.GetScale3D().GetAbs();
-		if (Extent.GetMin() <= UE_SMALL_NUMBER)
-		{
-			continue;
-		}
-
-		GetWorld()->SweepMultiByProfile(Hits, StartLocation, EndLocation, SegmentEnd.GetRotation(),
-			TerDropPod_ContactPrivate::EnemyAttackProfile, FCollisionShape::MakeBox(Extent), Query);
-		for (const FHitResult& Hit : Hits)
-		{
-			ATerCharacter* Player = Cast<ATerCharacter>(Hit.GetActor());
-			if (!TerDropPod_ContactPrivate::IsLivePlayer(Player))
-			{
-				continue;
-			}
-
-			const FVector PlayerLocation = Player->GetActorLocation();
-			const FVector LocalContact = SegmentEnd.InverseTransformPosition(PlayerLocation).BoundToBox(-BoxExtent, BoxExtent);
-			const FVector DoorMotion = SegmentEnd.TransformPosition(LocalContact) - SegmentStart.TransformPosition(LocalContact);
-			constexpr double MinDoorHorizontalMotion = 1.0;
-			FVector AttackDirection = DoorMotion.GetSafeNormal();
-			if (DoorMotion.SizeSquared2D() < FMath::Square(MinDoorHorizontalMotion))
-			{
-				const FVector DoorCenterAtHit = FMath::Lerp(StartLocation, EndLocation, Hit.Time);
-				AttackDirection = (PlayerLocation - DoorCenterAtHit).GetSafeNormal2D();
-			}
-
-			StopDoorBlast();
-
-			FTerCombatHitDispatchParams Params;
-			Params.SourceAbilitySystem = GetAbilitySystemComponent();
-			Params.Target = Player;
-			Params.HitResult = Hit;
-			Params.HitId = TEXT("DropPodDoorBlast");
-			Params.AttackDirection = AttackDirection;
-			Params.FixedDamage = DoorDamage;
-			Params.PoiseDamage = DoorPoiseDamage;
-			Params.ReactionStage = DoorReactionStage;
-			Params.bCanBeGuarded = bDoorCanBeGuarded;
-			FTerCombatHitDispatcher::Dispatch(Params);
-			if (Phase != EAppearancePhase::Playing || !IsCurrent(Generation))
-			{
-				return;
-			}
-
-			return;
-		}
-	}
-}
-
-void ATerDropPod::StopDoorBlast()
-{
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(DoorCheckTimer);
-	}
-
-	DoorHitbox.Reset();
 }
