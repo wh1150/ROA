@@ -1,6 +1,7 @@
 #include "World/Event/TerEventReceiverComponent.h"
 
 #include "Boss/TerBossAIController.h"
+#include "Character/TerCharacter.h"
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -9,6 +10,7 @@
 #include "TerLogChannels.h"
 #include "World/Event/TerEventActivatable.h"
 #include "World/Event/TerEventHostComponent.h"
+#include "World/Event/TerEventPlayerDetection.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Event/TerEventEquipItem.h"
 #include "World/Spawn/TerEnemySpawner.h"
@@ -233,6 +235,13 @@ void UTerEventReceiverComponent::HandleSpawnerAction(FTerDialogueActionRequest R
 		return;
 	}
 
+	if (Request.ActionTag == TerEventTags::Action_Spawn && Payload->bForceDetectPlayerAfterSpawn && !Request.bWaitForCompletion)
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("Force Detect Player After Spawn requires WaitForCompletion.")));
+		return;
+	}
+
 	TArray<AActor*> Actors;
 	FText Error;
 	if (!Host->ResolveRole(Payload->Role, Actors, Error))
@@ -383,10 +392,52 @@ void UTerEventReceiverComponent::EvaluateSpawnerRequest(FGuid RequestId)
 			|| (Request.ActionTag == TerEventTags::Action_Spawn && Result == ETerEnemySpawnResult::CombatReady);
 		bAllSatisfied &= bSatisfied;
 	}
-	if (bAllSatisfied)
+	if (!bAllSatisfied)
 	{
-		FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
+		return;
 	}
+
+	const FTerEventSpawnerPayload* Payload = Request.Payload.GetPtr<FTerEventSpawnerPayload>();
+	if (Request.ActionTag == TerEventTags::Action_Spawn && Payload && Payload->bForceDetectPlayerAfterSpawn)
+	{
+		TArray<TWeakObjectPtr<APawn>, TInlineAllocator<4>> Enemies;
+		for (const FSpawnerObservation& Observation : Wait->Observations)
+		{
+			const ATerEnemySpawner* Spawner = Observation.Spawner.Get();
+			if (Spawner->GetSpawnResult() == ETerEnemySpawnResult::AlreadyDefeated)
+			{
+				continue;
+			}
+			APawn* Enemy = Spawner->GetSpawnedEnemy();
+			if (!IsValid(Enemy) || !Cast<ITerEventPlayerDetection>(Enemy))
+			{
+				FinishRequest(Request, ETerDialogueActionStatus::Failed,
+					FText::FromString(FString::Printf(TEXT("Spawner '%s' has no enemy supporting forced player detection."), *Spawner->GetPathName())));
+				return;
+			}
+			Enemies.AddUnique(Enemy);
+		}
+
+		// --- 인식 콜백 중 스폰 상태가 다시 바뀌어도 같은 요청을 재실행하지 않는다.
+		ClearSpawnerRequest(RequestId);
+		for (const TWeakObjectPtr<APawn>& Enemy : Enemies)
+		{
+			if (!ActiveRequests.Contains(RequestId))
+			{
+				return;
+			}
+			ATerCharacter* Player = Host ? Cast<ATerCharacter>(Host->GetSessionPlayerPawn(Request.SessionId)) : nullptr;
+			ITerEventPlayerDetection* Detection = Cast<ITerEventPlayerDetection>(Enemy.Get());
+			if (!IsValid(Player) || Player->IsActorBeingDestroyed() || Player->GetWorld() != GetWorld()
+				|| !Detection || !Detection->ForceDetectPlayer(Player))
+			{
+				FinishRequest(Request, ETerDialogueActionStatus::Failed,
+					FText::FromString(TEXT("Spawned enemy could not detect the session player.")));
+				return;
+			}
+		}
+	}
+	FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
 }
 
 void UTerEventReceiverComponent::ClearSpawnerRequest(FGuid RequestId)
