@@ -46,3 +46,8 @@ BP_Dropship의 DeliveryCameraShakeSource에서 Inner/Outer Attenuation Radius, A
 기준 develop / e18e56be271277646f297e48082b3d2a679231a4 · 2026-11-23 · 미커밋 변경 포함
 
 BP_Dropship → Dropship → Cargo에서 Cargo Launch Forward Speed와 Cargo Launch Up Speed를 조정한다. 기본값은 250/120 cm/s다. Old City PIE에서 적이 문 바깥쪽으로 짧게 뛰어 나온 뒤 낙하하는지 확인하고, 드롭십 Yaw를 바꿔도 방향이 함께 돌아가는지 확인한다.
+
+## 드롭십 자동 시작
+기준 develop / b7159152eee8a184a9e03af960aa0c25ce3cc628 · 2026-11-24 · 미커밋 변경 포함
+
+레벨에 배치된 BP_Dropship에서 Dropship → Flight → Auto Start를 켠다. Delivery Sequence와 Cargo를 지정하고 PIE를 시작해 진입, 적 투하, 출발 순서를 확인한다. 체크를 끈 배치 인스턴스는 기존 이벤트 호출을 기다린다.

@@ -46,3 +46,8 @@ CargoDropSequence는 선택적 soft reference다. BeginPlay의 비동기 프리�
 기준 develop / e18e56be271277646f297e48082b3d2a679231a4 · 2026-11-23 · 미커밋 변경 포함
 
 승인 범위는 드롭십 카고 스폰이다. SpawnNextCargo에서 컨트롤러 할당 뒤 ACharacter에 LaunchCharacter를 한 번 호출한다. 수평 방향은 기존 스폰 Yaw(+Y 기수 방향)를 재사용하고 수직은 월드 +Z다. 두 속도가 0이면 호출을 생략한다. 캐릭터가 아닌 APawn은 기존 투하를 유지한다.
+
+## 드롭십 자동 시작
+기준 develop / b7159152eee8a184a9e03af960aa0c25ce3cc628 · 2026-11-24 · 미커밋 변경 포함
+
+승인 범위는 드롭십 컴포넌트의 자동 시작이다. BeginPlay의 기존 비동기 프리로드에 UObject 완료 콜백을 붙이고 권한 있는 인스턴스만 기존 StartDelivery를 한 번 호출한다. 카고 로드 실패는 경고를 남기고 자동 시작을 중단한다. 수동 시작, 취소, EndPlay는 대기 중인 자동 시작을 무효화한다.

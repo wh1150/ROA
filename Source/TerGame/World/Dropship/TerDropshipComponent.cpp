@@ -50,17 +50,47 @@ void UTerDropshipComponent::BeginPlay()
 	{
 		if (!Entry.EnemyClass.IsNull()) { Paths.AddUnique(Entry.EnemyClass.ToSoftObjectPath()); }
 	}
-	if (Paths.Num() > 0)
-	{
-		PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate());
-	}
-
 	SetDropshipHidden(bHiddenUntilDelivery);
 	RegisterDialogueRoute();
+
+	bAutoStartPending = bAutoStart && Owner->HasAuthority();
+	if (!Paths.IsEmpty())
+	{
+		FStreamableDelegate OnLoaded;
+		if (bAutoStartPending)
+		{
+			OnLoaded = FStreamableDelegate::CreateUObject(this, &ThisClass::HandleDeliveryAssetsLoaded);
+		}
+		PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, MoveTemp(OnLoaded));
+	}
+	if (bAutoStartPending && !PreloadHandle.IsValid())
+	{
+		HandleDeliveryAssetsLoaded();
+	}
+}
+
+void UTerDropshipComponent::HandleDeliveryAssetsLoaded()
+{
+	if (!bAutoStartPending)
+	{
+		return;
+	}
+	bAutoStartPending = false;
+	for (const FTerDropshipCargo& Entry : Cargo)
+	{
+		if (Entry.Count > 0 && !Entry.EnemyClass.IsNull() && !Entry.EnemyClass.Get())
+		{
+			UE_LOG(LogTer, Warning, TEXT("Dropship %s: auto start could not load cargo %s."),
+				*GetPathName(), *Entry.EnemyClass.ToString());
+			return;
+		}
+	}
+	StartDelivery();
 }
 
 void UTerDropshipComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bAutoStartPending = false;
 	UnregisterDialogueRoute();
 	ClearSequence();
 	if (PreloadHandle.IsValid())
@@ -87,6 +117,7 @@ bool UTerDropshipComponent::StartDelivery()
 		UE_LOG(LogTer, Warning, TEXT("Dropship %s: delivery sequence is not loaded."), *GetPathName());
 		return false;
 	}
+	bAutoStartPending = false;
 	PendingCargo.Reset();
 	for (const FTerDropshipCargo& Entry : Cargo)
 	{
@@ -116,6 +147,7 @@ bool UTerDropshipComponent::StartDelivery()
 
 void UTerDropshipComponent::CancelDelivery()
 {
+	bAutoStartPending = false;
 	if (bCancelling)
 	{
 		return;
