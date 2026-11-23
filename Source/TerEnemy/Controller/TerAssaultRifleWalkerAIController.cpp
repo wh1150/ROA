@@ -149,10 +149,27 @@ bool ATerAssaultRifleWalkerAIController::StartMoveToAttackPosition()
 	const FVector OrbitDirection = ToEnemy.GetSafeNormal2D();
 	const double OrbitRadius = FMath::Clamp(ToEnemy.Size2D(), 750.0, 850.0);
 	const float Angle = FMath::RandRange(30.f, 100.f) * (FMath::RandBool() ? 1.f : -1.f);
+	TArray<float, TInlineAllocator<8>> CandidateAngles = { Angle, -Angle };
+	// 전방 선호를 켰으면 후보 각도를 늘리고, 이번에 정한 구역(전방 / 비전방)의 후보부터 시도한다.
+	const TOptional<bool> bPreferFront = Enemy->RollFrontPreference(Enemy->bUseAttackMoveFrontChance, Enemy->AttackMoveFrontChance);
+	if (bPreferFront.IsSet())
+	{
+		for (const float Extra : {30.f, 65.f, 100.f})
+		{
+			CandidateAngles.Add(Extra);
+			CandidateAngles.Add(-Extra);
+		}
+		CandidateAngles.StableSort([&](const float A, const float B)
+		{
+			const bool bAMatches = Enemy->IsInPlayerFront(PlayerFeet + OrbitDirection.RotateAngleAxis(A, FVector::UpVector) * OrbitRadius) == bPreferFront.GetValue();
+			const bool bBMatches = Enemy->IsInPlayerFront(PlayerFeet + OrbitDirection.RotateAngleAxis(B, FVector::UpVector) * OrbitRadius) == bPreferFront.GetValue();
+			return bAMatches && !bBMatches;
+		});
+	}
 	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	if (Navigation)
 	{
-		for (const float CandidateAngle : {Angle, -Angle})
+		for (const float CandidateAngle : CandidateAngles)
 		{
 			const FVector Candidate = PlayerFeet + OrbitDirection.RotateAngleAxis(CandidateAngle, FVector::UpVector) * OrbitRadius;
 			FNavLocation Projected;
@@ -215,6 +232,7 @@ bool ATerAssaultRifleWalkerAIController::StartFlankMove(const FVector& AimLocati
 	// 플레이어가 조금 움직여도 계속 보이는 자리인지 확인할 플레이어 주변 지점
 	static const FVector RobustnessOffsets[] = { FVector(200.0, 0.0, 0.0), FVector(-200.0, 0.0, 0.0), FVector(0.0, 200.0, 0.0), FVector(0.0, -200.0, 0.0) };
 	const float AngleOffset = FMath::FRandRange(0.f, 360.f / DirectionCount);
+	const TOptional<bool> bPreferFront = Enemy->RollFrontPreference(Enemy->bUseFlankFrontChance, Enemy->FlankFrontChance);
 
 	bool bFound = false;
 	double BestScore = -UE_DOUBLE_BIG_NUMBER;
@@ -248,7 +266,9 @@ bool ATerAssaultRifleWalkerAIController::StartFlankMove(const FVector& AimLocati
 				MinSeparation = FMath::Min(MinSeparation, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ToCandidate, ToOther), -1.0, 1.0))));
 			}
 
-			const double Score = VisibleCount / 4.0 + FMath::Min(MinSeparation, 90.0) / 90.0 - 0.5 * Path->GetPathLength() / 1500.0;
+			double Score = VisibleCount / 4.0 + FMath::Min(MinSeparation, 90.0) / 90.0 - 0.5 * Path->GetPathLength() / 1500.0;
+			// 전방 선호를 켰으면 이번에 정한 구역(전방 / 비전방)의 후보에 가산점을 준다.
+			if (bPreferFront.IsSet() && Enemy->IsInPlayerFront(Projected.Location) == bPreferFront.GetValue()) Score += 1.0;
 			if (Score > BestScore)
 			{
 				BestScore = Score;
@@ -432,11 +452,23 @@ bool ATerAssaultRifleWalkerAIController::RequestAttackStrafeMove()
 		const double MuzzleHeight = MuzzleLocation.Z - EnemyFeet.Z;
 		const float AcceptanceRadius = static_cast<float>(FMath::Min(20.0, StrafeDistance * 0.1));
 		
+		// 전방 선호를 켰으면 이번에 정한 구역(전방 / 비전방) 쪽으로 가는 방향을 먼저 시도한다.
+		const TOptional<bool> bPreferFront = Enemy->RollFrontPreference(Enemy->bUseAttackMoveFrontChance, Enemy->AttackMoveFrontChance);
+
 		// 후보 탐색
 		for (int32 Try = 0; Try < 3; ++Try)
 		{
 			const double MaxAngle = FMath::Min(30.0, FMath::RadiansToDegrees(StrafeDistance / Distance));
-			const double Angle = FMath::RandBool() ? MaxAngle : -MaxAngle;
+			double Angle = FMath::RandBool() ? MaxAngle : -MaxAngle;
+			if (bPreferFront.IsSet())
+			{
+				// 양쪽 끝 후보 중 플레이어 카메라 방향과의 각도가 원하는 쪽(전방이면 작은 쪽, 비전방이면 큰 쪽)을 먼저 둔다.
+				const FVector Forward = FRotator(0.f, TargetPlayer->GetControlRotation().Yaw, 0.f).Vector();
+				const double PositiveDot = FVector::DotProduct(Forward, OrbitDirection.RotateAngleAxis(MaxAngle, FVector::UpVector));
+				const double NegativeDot = FVector::DotProduct(Forward, OrbitDirection.RotateAngleAxis(-MaxAngle, FVector::UpVector));
+				const bool bPositiveCloserToFront = PositiveDot >= NegativeDot;
+				Angle = bPositiveCloserToFront == bPreferFront.GetValue() ? MaxAngle : -MaxAngle;
+			}
 			for (const double CandidateAngle : {Angle, -Angle, Angle * 0.5, -Angle * 0.5, Angle * 0.25, -Angle * 0.25})
 			{
 				const FVector Candidate = OrbitCenter + OrbitDirection.RotateAngleAxis(CandidateAngle, FVector::UpVector) * Distance;

@@ -254,6 +254,20 @@ bool ATerAssaultRifleWalkerCharacter::ResolveAimTargetLocation(FVector& OutLocat
 	return true;
 }
 
+bool ATerAssaultRifleWalkerCharacter::IsInPlayerFront(const FVector& Location) const
+{
+	if (!IsValid(TargetPlayer)) return false;
+	const FVector Forward = FRotator(0.f, TargetPlayer->GetControlRotation().Yaw, 0.f).Vector();
+	const FVector ToLocation = (Location - TargetPlayer->GetActorLocation()).GetSafeNormal2D();
+	return FVector::DotProduct(Forward, ToLocation) >= FMath::Cos(FMath::DegreesToRadians(FrontHalfAngle));
+}
+
+TOptional<bool> ATerAssaultRifleWalkerCharacter::RollFrontPreference(bool bEnabled, float Chance) const
+{
+	if (!bEnabled || !IsValid(TargetPlayer)) return {};
+	return FMath::FRand() < Chance;
+}
+
 bool ATerAssaultRifleWalkerCharacter::GetSightOrigin(FVector& OutLocation) const
 {
 	FVector MuzzleStart;
