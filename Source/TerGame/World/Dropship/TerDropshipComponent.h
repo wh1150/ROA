@@ -8,9 +8,9 @@
 
 class ALevelSequenceActor;
 class APawn;
+class UCameraShakeSourceComponent;
 class ULevelSequence;
 class USkeletalMeshComponent;
-class UTerDropshipAnimInstance;
 class UTerEventHostComponent;
 struct FStreamableHandle;
 
@@ -19,11 +19,11 @@ enum class ETerDropshipState : uint8
 {
 	Idle,
 	Arriving,
-	Hovering,
-	DoorOpening,
+	Hovering UMETA(Hidden),
+	DoorOpening UMETA(Hidden),
 	Dropping,
 	AfterDrop,
-	DoorClosing,
+	DoorClosing UMETA(Hidden),
 	Departing,
 	Finished
 };
@@ -44,9 +44,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerDropshipEvent);
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerDropshipNativeEvent, class UTerDropshipComponent*);
 
 /**
- * Flies the owning dropship A -> B (Level Sequence or points), opens the ramp, drops cargo enemies,
- * closes the ramp and leaves. Booster angle and rear flame size follow the actual motion every frame,
- * so they also react when a Sequence or anything else moves the actor.
+ * Plays a single delivery sequence and repeats its drop range while cargo remains.
  *
  * Dialogue: listens on the DropshipDelivery message channel itself and registers as that Action's
  * completion owner on every event host that binds this dropship in a role. The host's event receiver is untouched.
@@ -98,52 +96,30 @@ public:
 
 	// ---- Flight ---------------------------------------------------------------
 
-	/** Flown A -> B when set. Bind the dropship by possession or with SequenceBindingTag. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Flight")
-	TSoftObjectPtr<ULevelSequence> ArriveSequence;
+	// --- 하나의 시퀀스에서 진입, 투하 반복, 출발을 재생한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dropship|Flight", meta=(ToolTip="Arrival, Drop, Depart 마커가 있는 드롭십 시퀀스입니다."))
+	TSoftObjectPtr<ULevelSequence> DeliverySequence;
 
-	/** Flown B -> exit when set; otherwise the dropship flies to ExitPoint. */
+	/** 레벨에 배치된 위치와 회전을 시퀀스의 투하 기준으로 사용합니다. */
 	UPROPERTY(EditAnywhere, Category="Dropship|Flight")
-	TSoftObjectPtr<ULevelSequence> DepartSequence;
+	bool bOffsetSequenceFromPlacement = true;
 
-	/** Optional binding tag in the sequences; None relies on the sequence possessing this actor. */
+	/** 시퀀스에서 저작한 투하 지점입니다. 투하가 원점에 있으면 (0, 0, 0)을 사용합니다. */
+	UPROPERTY(EditAnywhere, Category="Dropship|Flight", meta=(EditCondition="bOffsetSequenceFromPlacement", Units="cm"))
+	FVector SequenceAuthoredLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dropship|Flight")
+	FName ArrivalMarker = TEXT("Arrival");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dropship|Flight")
+	FName DropMarker = TEXT("Drop");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dropship|Flight")
+	FName DepartMarker = TEXT("Depart");
+
+	/** Optional actor binding tag in the delivery sequence and its sub-sequences. */
 	UPROPERTY(EditAnywhere, Category="Dropship|Flight")
 	FName SequenceBindingTag;
-
-	// Hard references on purpose: World Partition loads referenced actors together with the dropship,
-	// so far-away A/C points are resolvable when the delivery starts.
-
-	/** A: start transform when ArriveSequence is not set. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Dropship|Flight")
-	TObjectPtr<AActor> StartPoint;
-
-	/** B: hover/drop transform when ArriveSequence is not set. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Dropship|Flight")
-	TObjectPtr<AActor> DropPoint;
-
-	/** C: exit transform when DepartSequence is not set. Empty keeps hovering at B. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Dropship|Flight")
-	TObjectPtr<AActor> ExitPoint;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Flight", meta=(ClampMin="0.1", Units="s"))
-	float ArriveDuration = 4.0f;
-
-	/** Higher arrives faster and brakes harder near B. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Flight", meta=(ClampMin="1.0"))
-	float ArriveEaseExponent = 3.0f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Flight", meta=(ClampMin="0.1", Units="s"))
-	float DepartDuration = 4.0f;
-
-	/** Higher leaves slower at first and accelerates harder. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Flight", meta=(ClampMin="1.0"))
-	float DepartEaseExponent = 2.5f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Flight", meta=(ClampMin="0", Units="cm"))
-	float HoverBobAmplitude = 20.0f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Flight", meta=(ClampMin="0", Units="s"))
-	float HoverBobPeriod = 3.0f;
 
 	UPROPERTY(EditAnywhere, Category="Dropship|Flight")
 	bool bHiddenUntilDelivery = true;
@@ -151,20 +127,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Dropship|Flight")
 	bool bHideAfterDeparture = true;
 
-	// ---- Ramp and cargo -------------------------------------------------------
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Cargo", meta=(ClampMin="0", Units="s"))
-	float HoverBeforeDoor = 0.6f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Cargo", meta=(ClampMin="0.05", Units="s"))
-	float DoorOpenTime = 1.6f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Cargo", meta=(ClampMin="0.05", Units="s"))
-	float DoorCloseTime = 1.4f;
-
-	/** -62 lowers the ramp just above the landing pad bottom. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Cargo", meta=(Units="deg"))
-	float DoorOpenAngle = -62.0f;
+	// ---- Cargo ---------------------------------------------------------------
 
 	UPROPERTY(EditAnywhere, Category="Dropship|Cargo")
 	TArray<FTerDropshipCargo> Cargo;
@@ -191,85 +154,22 @@ public:
 	UPROPERTY(EditAnywhere, Category="Dropship|Cargo", meta=(ClampMin="0", Units="s"))
 	float DropInterval = 0.35f;
 
-	UPROPERTY(EditAnywhere, Category="Dropship|Cargo", meta=(ClampMin="0", Units="s"))
-	float DepartDelayAfterDrop = 1.5f;
+	/** 카고 캐릭터가 드롭십 문 바깥쪽으로 뛰어나가는 수평 속도입니다. */
+	UPROPERTY(EditAnywhere, Category="Dropship|Cargo", meta=(ClampMin="0", Units="cm/s"))
+	float CargoLaunchForwardSpeed = 250.0f;
 
-	// ---- Boosters and flames --------------------------------------------------
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(Units="deg"))
-	float BoosterForwardAngle = -32.0f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(Units="deg"))
-	float BoosterHoverAngle = 58.0f;
-
-	/** 148 points the exhaust forward; past ~100 the booster mesh crosses the lower rail. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(Units="deg"))
-	float BoosterBackwardAngle = 148.0f;
-
-	/** At or below this forward speed the dropship counts as hovering. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="0", Units="cm/s"))
-	float HoverSpeed = 150.0f;
-
-	/** Forward speed at which the booster reaches the full forward/backward angle. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="1", Units="cm/s"))
-	float FullTiltSpeed = 1500.0f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="0"))
-	float BoosterTurnSpeed = 3.0f;
-
-	/** Rear flames (child actors attached to Boost_Upper/Lower sockets) use this size while cruising or hovering. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="0"))
-	float RearFlameCruiseSize = 1.0f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="0"))
-	float RearFlameMaxSize = 1.8f;
-
-	/** Used while braking or reversing. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="0"))
-	float RearFlameMinSize = 0.35f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="1", Units="cm/s^2"))
-	float FullFlameAcceleration = 600.0f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="0", Units="s"))
-	float FlameResponseTime = 0.25f;
-
-	/** Flame actor spawned on each front booster; it must expose SetBoostSize(NewSize). */
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters")
-	TSubclassOf<AActor> FrontFlameClass;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="0"))
-	float FrontFlameScale = 0.6f;
-
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters", meta=(ClampMin="0"))
-	float FrontFlameSize = 1.0f;
-
-	/** Rotation from the front socket to the flame actor; the flame fires along its +X, the sockets aim +Z. */
-	UPROPERTY(EditAnywhere, Category="Dropship|Boosters")
-	FRotator FrontFlameRotation = FRotator(90.0f, 0.0f, 0.0f);
+	/** 카고 캐릭터가 뛰어오르는 수직 속도입니다. 두 속도가 0이면 기존 투하 방식으로 동작합니다. */
+	UPROPERTY(EditAnywhere, Category="Dropship|Cargo", meta=(ClampMin="0", Units="cm/s"))
+	float CargoLaunchUpSpeed = 120.0f;
 
 private:
-	struct FFlameTarget
-	{
-		TWeakObjectPtr<AActor> Actor;
-		UFunction* Function = nullptr;
-	};
-
 	void SetState(ETerDropshipState NewState);
-	void UpdateMotion(float DeltaTime);
 	void UpdateDelivery(float DeltaTime);
-	void UpdateBoosterAndFlames(float DeltaTime);
-	void GatherRearFlames();
-	void SpawnFrontFlames();
-	void ApplyFlameSize(const FFlameTarget& Target, float Size) const;
 	void SetDropshipHidden(bool bHidden);
-	void BeginArrive();
-	void BeginDepart();
-	bool PlaySequence(ULevelSequence* Sequence, bool bArrive);
+	bool PlayDeliverySequence(ULevelSequence* Sequence);
 	void ClearSequence();
 	void SpawnNextCargo();
 	void FinishDelivery();
-	FTransform GetPointTransform(const AActor* Point, const TCHAR* Label, bool& bOutValid) const;
 
 	UFUNCTION()
 	void HandleSequenceFinished();
@@ -301,38 +201,16 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<APawn>> DroppedEnemies;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<AActor>> FrontFlames;
-
-	TArray<FFlameTarget> RearFlameTargets;
-	TArray<FFlameTarget> FrontFlameTargets;
 	TArray<TSoftClassPtr<APawn>> PendingCargo;
 	TSharedPtr<FStreamableHandle> PreloadHandle;
+	TWeakObjectPtr<UCameraShakeSourceComponent> DeliveryShakeSource;
 
 	ETerDropshipState State = ETerDropshipState::Idle;
-	float StateTime = 0.0f;
+	FTransform InitialPlacementTransform = FTransform::Identity;
+	FFrameTime DropFrame;
+	FFrameTime DepartFrame;
 	float DropTimer = 0.0f;
-	float BobTime = 0.0f;
 	int32 DropIndex = 0;
-	bool bStayedAtDrop = false;
 	bool bCancelling = false;
-	FTransform FlightFrom;
-	FTransform FlightTo;
-	FTransform HoverBase;
-	FTransform SequenceFinalTransform;
-	bool bSequenceIsArrive = false;
 	bool bSequenceFinished = false;
-	bool bFlyingByPoints = false;
-
-	FVector PreviousLocation = FVector::ZeroVector;
-	FVector SmoothedVelocity = FVector::ZeroVector;
-	FVector PreviousVelocity = FVector::ZeroVector;
-	FVector SmoothedAcceleration = FVector::ZeroVector;
-	bool bHasMotionSample = false;
-	float ForwardSpeed = 0.0f;
-	float ForwardAcceleration = 0.0f;
-	float BoosterAngle = 0.0f;
-	float RearFlameSize = 1.0f;
-	float AppliedRearFlameSize = -1.0f;
-	float DoorAngle = 0.0f;
 };
