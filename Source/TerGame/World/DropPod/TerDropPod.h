@@ -115,6 +115,17 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Door Blast")
 	FTransform DoorRestTransform = FTransform(FRotator(-58.0, -76.0, 0.0), FVector(324.0, 1045.0, -74.0));
 
+	/**
+	 * Seconds the explosion debris stays before it dissolves; 0 keeps it until the pod is removed.
+	 * The debris materials receive DissolveStartTime (world time, matches the material Time node) and DissolveDuration once;
+	 * the material computes the fade. The debris is destroyed when the dissolve ends.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Explosion", meta=(ClampMin="0.0", Units="s"))
+	float DebrisLifetime = 10.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Explosion", meta=(ClampMin="0.01", Units="s"))
+	float DebrisDissolveDuration = 2.0f;
+
 	UPROPERTY(Transient)
 	TObjectPtr<ALevelSequenceActor> SequenceActor;
 

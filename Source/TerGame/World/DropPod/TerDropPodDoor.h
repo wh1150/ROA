@@ -34,11 +34,14 @@ private:
 	double PreviousSampleTime = 0.0;
 	double AttackDeadline = 0.0;
 	double RestDeadline = 0.0;
+	double ForceSettleDeadline = 0.0;
 
 	void Initialize(ATerDropPod& Source, const UStaticMeshComponent& SourceMesh, const UBoxComponent& Hitbox);
 	bool Start(bool bLaunch);
 	void SampleAttack();
 	void ResolveContact(ATerCharacter& Player, const FHitResult& Hit, const FTransform& Start, const FTransform& End);
 	void TrySettle();
+	bool HasFloorBelow() const;
+	bool OverlapsCharacter() const;
 	void Settle();
 };

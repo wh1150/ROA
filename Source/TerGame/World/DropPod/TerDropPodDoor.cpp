@@ -18,7 +18,11 @@ namespace TerDropPodDoorPrivate
 {
 	const FName EnemyAttackProfile(TEXT("EnemyAttack"));
 	const FName HitId(TEXT("DropPodDoorBlast"));
+	// Until RestCheckDuration the door settles only on a floor and clear of characters; after it, on a floor even if a
+	// character overlaps it.
 	constexpr double RestCheckDuration = 8.0;
+	// A door still moving at this point settles where it is.
+	constexpr double ForceSettleDuration = 20.0;
 }
 
 ATerDropPodDoor::ATerDropPodDoor()
@@ -69,6 +73,7 @@ bool ATerDropPodDoor::Start(bool bLaunch)
 
 	const double Now = GetWorld()->GetTimeSeconds();
 	RestDeadline = Now + TerDropPodDoorPrivate::RestCheckDuration;
+	ForceSettleDeadline = Now + TerDropPodDoorPrivate::ForceSettleDuration;
 	if (bLaunch)
 	{
 		Collision->SetSimulatePhysics(true);
@@ -227,20 +232,35 @@ void ATerDropPodDoor::ResolveContact(ATerCharacter& Player, const FHitResult& Hi
 
 void ATerDropPodDoor::TrySettle()
 {
-	const UWorld* World = GetWorld();
-	if (World->GetTimeSeconds() >= RestDeadline)
+	// While the door still simulates, characters push it around (character movement applies forces to simulated
+	// bodies), so it must stop simulating as soon as it is at rest.
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now >= ForceSettleDeadline)
 	{
-		GetWorldTimerManager().ClearTimer(RestTimer);
+		Settle();
 		return;
 	}
 
-	if (Collision->IsSimulatingPhysics() &&
+	const bool bSimulating = Collision->IsSimulatingPhysics();
+	if (bSimulating &&
 		(Collision->GetPhysicsLinearVelocity().SizeSquared() > FMath::Square(8.0) ||
 		 Collision->GetPhysicsAngularVelocityInDegrees().SizeSquared() > FMath::Square(15.0)))
 	{
 		return;
 	}
 
+	// A door placed directly at its rest pose (no launch) needs no floor check. After RestDeadline a character standing
+	// in the door no longer blocks settling (character movement pushes it out); a door without a floor still waits.
+	if ((bSimulating && !HasFloorBelow()) || (Now < RestDeadline && OverlapsCharacter()))
+	{
+		return;
+	}
+
+	Settle();
+}
+
+bool ATerDropPodDoor::HasFloorBelow() const
+{
 	FVector Center;
 	FVector Extent;
 	GetActorBounds(true, Center, Extent);
@@ -252,19 +272,20 @@ void ATerDropPodDoor::TrySettle()
 
 	FHitResult Floor;
 	const FVector FloorEnd = Center - FVector::UpVector * (Extent.Z + 24.0);
-	if (!World->LineTraceSingleByChannel(Floor, Center, FloorEnd, ECC_WorldStatic, Query) || Floor.ImpactNormal.Z < 0.5)
-	{
-		return;
-	}
+	return GetWorld()->LineTraceSingleByChannel(Floor, Center, FloorEnd, ECC_WorldStatic, Query) && Floor.ImpactNormal.Z >= 0.5;
+}
 
+bool ATerDropPodDoor::OverlapsCharacter() const
+{
+	// Test the door's own rotated box: the axis-aligned bounds of a tilted door are far larger and kept it from settling
+	// while a character merely stood nearby.
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(DropPodDoorRest), false, this);
 	FCollisionObjectQueryParams Characters;
 	Characters.AddObjectTypesToQuery(ECC_Pawn);
 	Characters.AddObjectTypesToQuery(TerObjectType::Player);
 	Characters.AddObjectTypesToQuery(TerObjectType::Enemy);
-	if (!World->OverlapAnyTestByObjectType(Center, FQuat::Identity, Characters, FCollisionShape::MakeBox(Extent), Query))
-	{
-		Settle();
-	}
+	return GetWorld()->OverlapAnyTestByObjectType(Collision->GetComponentLocation(), Collision->GetComponentQuat(), Characters,
+		FCollisionShape::MakeBox(Collision->GetScaledBoxExtent()), Query);
 }
 
 void ATerDropPodDoor::Settle()

@@ -37,6 +37,12 @@ public:
 
 	/** Random start delay for one appearance, clamped to a valid non-negative range. */
 	float PickStartDelay() const;
+	
+	UPROPERTY(EditAnywhere, Category="Appearance")
+	FRotator RandomRotation;
+
+	/** Random Rotator offset for one appearance, in degrees. */
+	FRotator PickRotationOffset() const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

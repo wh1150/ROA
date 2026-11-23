@@ -5,6 +5,13 @@
 #include "GeometryCollection/GeometryCollectionActor.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+namespace TerDropPod_ExplosionPrivate
+{
+	const FName DissolveStartTimeParameter(TEXT("DissolveStartTime"));
+	const FName DissolveDurationParameter(TEXT("DissolveDuration"));
+}
 
 bool ATerDropPod::PlayExplosionPresentation(UGeometryCollection* FracturedPod)
 {
@@ -70,6 +77,28 @@ bool ATerDropPod::PlayExplosionPresentation(UGeometryCollection* FracturedPod)
 
 	bExplosionPresentationPlayed = true;
 	ExplosionDebris = Debris;
+	if (FMath::IsFinite(DebrisLifetime) && DebrisLifetime > 0.0f)
+	{
+		const float DissolveDuration = FMath::IsFinite(DebrisDissolveDuration) ? FMath::Max(0.01f, DebrisDissolveDuration) : 0.01f;
+		const float DissolveStartTime = static_cast<float>(World->GetTimeSeconds()) + DebrisLifetime;
+		for (int32 MaterialIndex = 0; MaterialIndex < Collection->GetNumMaterials(); ++MaterialIndex)
+		{
+			if (UMaterialInstanceDynamic* Material = Collection->CreateDynamicMaterialInstance(MaterialIndex))
+			{
+				Material->SetScalarParameterValue(TerDropPod_ExplosionPrivate::DissolveStartTimeParameter, DissolveStartTime);
+				Material->SetScalarParameterValue(TerDropPod_ExplosionPrivate::DissolveDurationParameter, DissolveDuration);
+			}
+		}
+
+		Debris->SetLifeSpan(DebrisLifetime + DissolveDuration);
+		// EndPlay destroys the debris, so a pod outside a spawner appearance (e.g. a Level Sequence spawnable with
+		// External ownership) stays until its debris has dissolved. Spawner pods stay until the spawner removes them,
+		// because EndPlay also destroys their summons.
+		if (Phase == EAppearancePhase::Idle)
+		{
+			SetLifeSpan(DebrisLifetime + DissolveDuration);
+		}
+	}
 	TInlineComponentArray<UActorComponent*> PodComponents(this);
 	for (UActorComponent* Component : PodComponents)
 	{

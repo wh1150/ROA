@@ -41,6 +41,19 @@ float UTerSpawnAppearance_SpawnAnim::PickStartDelay() const
 	return FMath::FRandRange(Min, Max);
 }
 
+FRotator UTerSpawnAppearance_SpawnAnim::PickRotationOffset() const
+{
+	FRotator PickedRotation = FRotator::ZeroRotator;
+	const float PitchRange = FMath::IsFinite(RandomRotation.Pitch) ? FMath::Clamp(RandomRotation.Pitch, 0.0f, 180.0f) : 0.0f;
+	const float YawRange = FMath::IsFinite(RandomRotation.Yaw) ? FMath::Clamp(RandomRotation.Yaw, 0.0f, 180.0f) : 0.0f;
+	const float RollRange = FMath::IsFinite(RandomRotation.Roll) ? FMath::Clamp(RandomRotation.Roll, 0.0f, 180.0f) : 0.0f;
+	PickedRotation.Pitch = PitchRange > 0.0f ? FMath::FRandRange(-PitchRange, PitchRange) : 0.0f;
+	PickedRotation.Yaw = YawRange > 0.0f ? FMath::FRandRange(-YawRange, YawRange) : 0.0f;
+	PickedRotation.Roll = RollRange > 0.0f ? FMath::FRandRange(-RollRange, RollRange) : 0.0f;
+	
+	return PickedRotation;
+}
+
 #if WITH_EDITOR
 EDataValidationResult UTerSpawnAppearance_SpawnAnim::IsDataValid(FDataValidationContext& Context) const
 {

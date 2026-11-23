@@ -125,7 +125,8 @@ bool ATerDropPod::BeginAppearance(const UTerSpawnAppearance_SpawnAnim& Definitio
 	AppearanceFinished = MoveTemp(OnFinished);
 
 	const FTransform SpawnTransform = GetActorTransform();
-	const FTransform Origin(FRotator(0.0, SpawnTransform.Rotator().Yaw, 0.0), SpawnTransform.GetLocation());
+	FRotator PickRotation = Definition.PickRotationOffset();
+	const FTransform Origin(FRotator(PickRotation.Pitch, SpawnTransform.Rotator().Yaw + PickRotation.Yaw, PickRotation.Roll), SpawnTransform.GetLocation());
 	if (!SpawnSummons(SpawnTransform, !bSkip, Generation) || !CreateSequence(Definition, Origin, Generation))
 	{
 		if (IsCurrent(Generation))
