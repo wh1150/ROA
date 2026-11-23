@@ -1,6 +1,6 @@
 #include "World/Dropship/TerDropshipComponent.h"
 
-#include "Components/ChildActorComponent.h"
+#include "Camera/CameraShakeSourceComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
@@ -13,43 +13,16 @@
 #include "World/Event/TerEventDropshipPayload.h"
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
+#include "DefaultLevelSequenceInstanceData.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
+#include "MovieScene.h"
+#include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "TerLogChannels.h"
-#include "World/Dropship/TerDropshipAnimInstance.h"
-
-namespace TerDropshipPrivate
-{
-	const FName SetBoostSizeName(TEXT("SetBoostSize"));
-	const FName NewSizeName(TEXT("NewSize"));
-	const TCHAR* FrontSocketPrefix = TEXT("Boost_Front");
-
-	struct FFrontBooster
-	{
-		FName Socket;
-		FName Bone;
-	};
-	const FFrontBooster FrontBoosters[] = {
-		{TEXT("Boost_Front_L"), TEXT("def_booster_L")},
-		{TEXT("Boost_Front_R"), TEXT("def_booster_R")},
-	};
-
-	float SmoothStep01(float Alpha)
-	{
-		Alpha = FMath::Clamp(Alpha, 0.0f, 1.0f);
-		return Alpha * Alpha * (3.0f - 2.0f * Alpha);
-	}
-
-	FTransform BlendTransforms(const FTransform& From, const FTransform& To, float Alpha)
-	{
-		return FTransform(
-			FQuat::Slerp(From.GetRotation(), To.GetRotation(), Alpha),
-			FMath::Lerp(From.GetLocation(), To.GetLocation(), Alpha),
-			From.GetScale3D());
-	}
-}
 
 UTerDropshipComponent::UTerDropshipComponent()
 {
@@ -68,16 +41,11 @@ void UTerDropshipComponent::BeginPlay()
 		SetComponentTickEnabled(false);
 		return;
 	}
-	if (Mesh->GetAnimClass() != UTerDropshipAnimInstance::StaticClass())
-	{
-		Mesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-		Mesh->SetAnimInstanceClass(UTerDropshipAnimInstance::StaticClass());
-	}
-
+	InitialPlacementTransform = FTransform(Owner->GetActorQuat(), Owner->GetActorLocation());
+	DeliveryShakeSource = Owner->FindComponentByClass<UCameraShakeSourceComponent>();
 	// Preload sequences and cargo so the dialogue trigger never stalls on first use.
 	TArray<FSoftObjectPath> Paths;
-	if (!ArriveSequence.IsNull()) { Paths.Add(ArriveSequence.ToSoftObjectPath()); }
-	if (!DepartSequence.IsNull()) { Paths.Add(DepartSequence.ToSoftObjectPath()); }
+	if (!DeliverySequence.IsNull()) { Paths.Add(DeliverySequence.ToSoftObjectPath()); }
 	for (const FTerDropshipCargo& Entry : Cargo)
 	{
 		if (!Entry.EnemyClass.IsNull()) { Paths.AddUnique(Entry.EnemyClass.ToSoftObjectPath()); }
@@ -87,11 +55,6 @@ void UTerDropshipComponent::BeginPlay()
 		PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate());
 	}
 
-	GatherRearFlames();
-	SpawnFrontFlames();
-	PreviousLocation = Mesh->GetComponentLocation();
-	bHasMotionSample = true;
-	BoosterAngle = BoosterHoverAngle;
 	SetDropshipHidden(bHiddenUntilDelivery);
 	RegisterDialogueRoute();
 }
@@ -100,16 +63,6 @@ void UTerDropshipComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	UnregisterDialogueRoute();
 	ClearSequence();
-	for (AActor* Flame : FrontFlames)
-	{
-		if (IsValid(Flame))
-		{
-			Flame->Destroy();
-		}
-	}
-	FrontFlames.Reset();
-	FrontFlameTargets.Reset();
-	RearFlameTargets.Reset();
 	if (PreloadHandle.IsValid())
 	{
 		PreloadHandle->CancelHandle();
@@ -124,6 +77,14 @@ bool UTerDropshipComponent::StartDelivery()
 	if (!IsValid(Mesh) || !IsValid(Owner) || !Owner->HasAuthority()
 		|| (State != ETerDropshipState::Idle && State != ETerDropshipState::Finished))
 	{
+		UE_LOG(LogTer, Warning, TEXT("Dropship %s: cannot start (mesh=%d, authority=%d, state=%d)."),
+			*GetPathName(), IsValid(Mesh), IsValid(Owner) && Owner->HasAuthority(), static_cast<int32>(State));
+		return false;
+	}
+	ULevelSequence* Sequence = DeliverySequence.Get();
+	if (!Sequence)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Dropship %s: delivery sequence is not loaded."), *GetPathName());
 		return false;
 	}
 	PendingCargo.Reset();
@@ -139,11 +100,17 @@ bool UTerDropshipComponent::StartDelivery()
 	}
 	DroppedEnemies.Reset();
 	DropIndex = 0;
-	DoorAngle = 0.0f;
-	bStayedAtDrop = false;
-	BobTime = 0.0f;
+	SetState(ETerDropshipState::Arriving);
 	SetDropshipHidden(false);
-	BeginArrive();
+	if (!PlayDeliverySequence(Sequence))
+	{
+		CancelDelivery();
+		return false;
+	}
+	if (UCameraShakeSourceComponent* ShakeSource = DeliveryShakeSource.Get(); ShakeSource && ShakeSource->CameraShake)
+	{
+		ShakeSource->Start();
+	}
 	return true;
 }
 
@@ -157,8 +124,6 @@ void UTerDropshipComponent::CancelDelivery()
 	const bool bWasRunning = State != ETerDropshipState::Idle && State != ETerDropshipState::Finished;
 	ClearSequence();
 	PendingCargo.Reset();
-	DoorAngle = 0.0f;
-	bFlyingByPoints = false;
 	SetState(ETerDropshipState::Idle);
 	SetDropshipHidden(bHiddenUntilDelivery);
 	if (bWasRunning)
@@ -178,316 +143,188 @@ void UTerDropshipComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		return;
 	}
 	UpdateDelivery(DeltaTime);
-	UpdateMotion(DeltaTime);
-	UpdateBoosterAndFlames(DeltaTime);
 }
 
 void UTerDropshipComponent::SetState(ETerDropshipState NewState)
 {
 	State = NewState;
-	StateTime = 0.0f;
-}
-
-void UTerDropshipComponent::UpdateMotion(float DeltaTime)
-{
-	const FVector Location = Mesh->GetComponentLocation();
-	const FVector Displacement = Location - PreviousLocation;
-	PreviousLocation = Location;
-	// A sequence cut or a teleport restarts the estimate instead of producing a huge spike.
-	if (!bHasMotionSample || Displacement.SizeSquared() > FMath::Square(20000.0f * DeltaTime + 500.0f))
-	{
-		bHasMotionSample = true;
-		SmoothedVelocity = PreviousVelocity = SmoothedAcceleration = FVector::ZeroVector;
-		return;
-	}
-	const float Blend = 1.0f - FMath::Exp(-DeltaTime / 0.1f);
-	SmoothedVelocity = FMath::Lerp(SmoothedVelocity, Displacement / DeltaTime, Blend);
-	const FVector Acceleration = (SmoothedVelocity - PreviousVelocity) / DeltaTime;
-	PreviousVelocity = SmoothedVelocity;
-	SmoothedAcceleration = FMath::Lerp(SmoothedAcceleration, Acceleration, Blend);
-
-	const FVector Nose = Mesh->GetComponentTransform().TransformVectorNoScale(FVector::YAxisVector).GetSafeNormal();
-	ForwardSpeed = FVector::DotProduct(SmoothedVelocity, Nose);
-	ForwardAcceleration = FVector::DotProduct(SmoothedAcceleration, Nose);
-}
-
-void UTerDropshipComponent::UpdateBoosterAndFlames(float DeltaTime)
-{
-	// Front boosters: forward -> exhaust back, hover -> straight down, reverse -> exhaust forward.
-	float TargetAngle = BoosterHoverAngle;
-	const float Speed = FMath::Abs(ForwardSpeed);
-	if (Speed > HoverSpeed)
-	{
-		const float Alpha = FMath::Clamp((Speed - HoverSpeed) / FMath::Max(FullTiltSpeed - HoverSpeed, 1.0f), 0.0f, 1.0f);
-		TargetAngle = FMath::Lerp(BoosterHoverAngle, ForwardSpeed > 0.0f ? BoosterForwardAngle : BoosterBackwardAngle, Alpha);
-	}
-	BoosterAngle = FMath::FInterpTo(BoosterAngle, TargetAngle, DeltaTime, BoosterTurnSpeed);
-
-	// Rear flames: grow while accelerating forward, shrink while braking or reversing.
-	float TargetSize = RearFlameCruiseSize;
-	const float AccelAlpha = FMath::Clamp(ForwardAcceleration / FullFlameAcceleration, -1.0f, 1.0f);
-	if (ForwardSpeed < -HoverSpeed)
-	{
-		TargetSize = RearFlameMinSize;
-	}
-	else if (AccelAlpha > 0.05f)
-	{
-		TargetSize = FMath::Lerp(RearFlameCruiseSize, RearFlameMaxSize, AccelAlpha);
-	}
-	else if (AccelAlpha < -0.05f)
-	{
-		TargetSize = FMath::Lerp(RearFlameCruiseSize, RearFlameMinSize, -AccelAlpha);
-	}
-	const float FlameBlend = FlameResponseTime > UE_SMALL_NUMBER ? 1.0f - FMath::Exp(-DeltaTime / FlameResponseTime) : 1.0f;
-	RearFlameSize = FMath::Lerp(RearFlameSize, TargetSize, FlameBlend);
-	if (FMath::Abs(RearFlameSize - AppliedRearFlameSize) > 0.01f)
-	{
-		AppliedRearFlameSize = RearFlameSize;
-		for (const FFlameTarget& Target : RearFlameTargets)
-		{
-			ApplyFlameSize(Target, RearFlameSize);
-		}
-	}
-
-	if (UTerDropshipAnimInstance* Anim = Cast<UTerDropshipAnimInstance>(Mesh->GetAnimInstance()))
-	{
-		Anim->BoosterAngle = BoosterAngle;
-		Anim->DoorAngle = DoorAngle;
-	}
 }
 
 void UTerDropshipComponent::UpdateDelivery(float DeltaTime)
 {
-	using namespace TerDropshipPrivate;
-	AActor* Owner = GetOwner();
-	StateTime += DeltaTime;
-	const bool bBobbing = State == ETerDropshipState::Hovering || State == ETerDropshipState::DoorOpening
-		|| State == ETerDropshipState::Dropping || State == ETerDropshipState::AfterDrop
-		|| State == ETerDropshipState::DoorClosing || (State == ETerDropshipState::Finished && bStayedAtDrop);
-	if (bBobbing && HoverBobAmplitude > 0.0f && HoverBobPeriod > UE_SMALL_NUMBER)
+	ULevelSequencePlayer* Player = IsValid(SequenceActor) ? SequenceActor->GetSequencePlayer() : nullptr;
+	if (!IsValid(Player))
 	{
-		BobTime += DeltaTime;
-		const float Offset = HoverBobAmplitude * FMath::Sin(UE_TWO_PI * BobTime / HoverBobPeriod);
-		Owner->SetActorLocation(HoverBase.GetLocation() + FVector(0.0, 0.0, Offset));
+		CancelDelivery();
+		return;
 	}
 
-	switch (State)
+	if (State == ETerDropshipState::Arriving && Player->IsPaused() && Player->GetCurrentTime().Time >= DropFrame)
 	{
-	case ETerDropshipState::Arriving:
-		if (bFlyingByPoints)
-		{
-			const float Alpha = FMath::Clamp(StateTime / ArriveDuration, 0.0f, 1.0f);
-			const float Eased = 1.0f - FMath::Pow(1.0f - Alpha, ArriveEaseExponent);
-			Owner->SetActorTransform(BlendTransforms(FlightFrom, FlightTo, Eased));
-			if (Alpha >= 1.0f)
-			{
-				bFlyingByPoints = false;
-				HoverBase = Owner->GetActorTransform();
-				SetState(ETerDropshipState::Hovering);
-				OnArrived.Broadcast();
-			}
-		}
-		else if (bSequenceFinished)
-		{
-			ClearSequence();
-			Owner->SetActorTransform(SequenceFinalTransform);
-			HoverBase = SequenceFinalTransform;
-			SetState(ETerDropshipState::Hovering);
-			OnArrived.Broadcast();
-		}
-		break;
+		DropTimer = 0.0f;
+		SetState(ETerDropshipState::Dropping);
+		Player->PlayTo(FMovieSceneSequencePlaybackParams(DepartFrame, EUpdatePositionMethod::Play), {});
+		OnArrived.Broadcast();
+		return;
+	}
 
-	case ETerDropshipState::Hovering:
-		if (StateTime >= HoverBeforeDoor)
-		{
-			SetState(ETerDropshipState::DoorOpening);
-		}
-		break;
-
-	case ETerDropshipState::DoorOpening:
-		DoorAngle = DoorOpenAngle * SmoothStep01(StateTime / DoorOpenTime);
-		if (StateTime >= DoorOpenTime)
-		{
-			DoorAngle = DoorOpenAngle;
-			DropTimer = 0.0f;
-			SetState(ETerDropshipState::Dropping);
-		}
-		break;
-
-	case ETerDropshipState::Dropping:
+	if (State == ETerDropshipState::Dropping)
+	{
 		DropTimer -= DeltaTime;
-		if (PendingCargo.Num() > 0)
+		if (!PendingCargo.IsEmpty() && DropTimer <= 0.0f)
 		{
-			if (DropTimer <= 0.0f)
-			{
-				SpawnNextCargo();
-				DropTimer = DropInterval;
-			}
+			SpawnNextCargo();
+			DropTimer = DropInterval;
 		}
-		else
+		if (State == ETerDropshipState::Dropping && PendingCargo.IsEmpty())
 		{
 			SetState(ETerDropshipState::AfterDrop);
 			CompleteDialogueAction(true, FText());
 			OnCargoDropped.Broadcast();
 			OnCargoDroppedNative.Broadcast(this);
 		}
-		break;
+	}
 
-	case ETerDropshipState::AfterDrop:
-		if (StateTime >= DepartDelayAfterDrop)
+	if (IsValid(SequenceActor) && SequenceActor->GetSequencePlayer() == Player && Player->IsPaused()
+		&& Player->GetCurrentTime().Time >= DepartFrame)
+	{
+		if (State == ETerDropshipState::Dropping)
 		{
-			SetState(ETerDropshipState::DoorClosing);
-		}
-		break;
-
-	case ETerDropshipState::DoorClosing:
-		DoorAngle = DoorOpenAngle * (1.0f - SmoothStep01(StateTime / DoorCloseTime));
-		if (StateTime >= DoorCloseTime)
-		{
-			DoorAngle = 0.0f;
-			BeginDepart();
-		}
-		break;
-
-	case ETerDropshipState::Departing:
-		if (bFlyingByPoints)
-		{
-			const float Alpha = FMath::Clamp(StateTime / DepartDuration, 0.0f, 1.0f);
-			Owner->SetActorTransform(BlendTransforms(FlightFrom, FlightTo, FMath::Pow(Alpha, DepartEaseExponent)));
-			if (Alpha >= 1.0f)
+			Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(DropFrame, EUpdatePositionMethod::Jump));
+			if (IsValid(SequenceActor) && SequenceActor->GetSequencePlayer() == Player && State == ETerDropshipState::Dropping)
 			{
-				bFlyingByPoints = false;
-				FinishDelivery();
+				Player->PlayTo(FMovieSceneSequencePlaybackParams(DepartFrame, EUpdatePositionMethod::Play), {});
 			}
 		}
-		else if (bSequenceFinished)
+		else if (State == ETerDropshipState::AfterDrop)
 		{
-			ClearSequence();
-			Owner->SetActorTransform(SequenceFinalTransform);
-			FinishDelivery();
+			SetState(ETerDropshipState::Departing);
+			Player->Play();
 		}
-		break;
-
-	default:
-		break;
+	}
+	if (State == ETerDropshipState::Departing && bSequenceFinished)
+	{
+		FinishDelivery();
 	}
 }
 
-void UTerDropshipComponent::BeginArrive()
+bool UTerDropshipComponent::PlayDeliverySequence(ULevelSequence* Sequence)
 {
-	AActor* Owner = GetOwner();
-	SetState(ETerDropshipState::Arriving);
-	bSequenceFinished = false;
-	bFlyingByPoints = false;
-	if (!ArriveSequence.IsNull())
-	{
-		ULevelSequence* Sequence = ArriveSequence.Get();
-		if (!Sequence)
-		{
-			UE_LOG(LogTer, Warning, TEXT("Dropship %s: arrive sequence was not preloaded; loading synchronously."), *GetPathName());
-			Sequence = ArriveSequence.LoadSynchronous();
-		}
-		if (PlaySequence(Sequence, true))
-		{
-			return;
-		}
-	}
-	bool bHasStart = false;
-	bool bHasDrop = false;
-	const FTransform Start = GetPointTransform(StartPoint, TEXT("Start"), bHasStart);
-	const FTransform Drop = GetPointTransform(DropPoint, TEXT("Drop"), bHasDrop);
-	if (bHasStart != bHasDrop)
-	{
-		UE_LOG(LogTer, Warning, TEXT("Dropship %s: both Start and Drop points are needed to fly; delivering in place."), *GetPathName());
-	}
-	if (bHasStart && bHasDrop)
-	{
-		FlightFrom = Start;
-		FlightTo = Drop;
-		bFlyingByPoints = true;
-		Owner->SetActorTransform(FlightFrom);
-		bHasMotionSample = false;
-		return;
-	}
-	// Nothing to fly: deliver from where the dropship already is.
-	HoverBase = Owner->GetActorTransform();
-	SetState(ETerDropshipState::Hovering);
-	OnArrived.Broadcast();
-}
-
-void UTerDropshipComponent::BeginDepart()
-{
-	AActor* Owner = GetOwner();
-	SetState(ETerDropshipState::Departing);
-	bSequenceFinished = false;
-	bFlyingByPoints = false;
-	Owner->SetActorLocation(HoverBase.GetLocation());
-	if (!DepartSequence.IsNull())
-	{
-		ULevelSequence* Sequence = DepartSequence.Get();
-		if (!Sequence)
-		{
-			UE_LOG(LogTer, Warning, TEXT("Dropship %s: depart sequence was not preloaded; loading synchronously."), *GetPathName());
-			Sequence = DepartSequence.LoadSynchronous();
-		}
-		if (PlaySequence(Sequence, false))
-		{
-			return;
-		}
-	}
-	bool bHasExit = false;
-	const FTransform Exit = GetPointTransform(ExitPoint, TEXT("Exit"), bHasExit);
-	if (bHasExit)
-	{
-		FlightFrom = Owner->GetActorTransform();
-		FlightTo = Exit;
-		bFlyingByPoints = true;
-		return;
-	}
-	bStayedAtDrop = true;
-	FinishDelivery();
-}
-
-bool UTerDropshipComponent::PlaySequence(ULevelSequence* Sequence, bool bArrive)
-{
-	if (!Sequence)
+	const UMovieScene* MovieScene = Sequence->GetMovieScene();
+	if (!MovieScene || !MovieScene->GetPlaybackRange().HasLowerBound() || !MovieScene->GetPlaybackRange().HasUpperBound())
 	{
 		return false;
 	}
-	ClearSequence();
+
+	const FMovieSceneMarkedFrame* Arrival = nullptr;
+	const FMovieSceneMarkedFrame* Drop = nullptr;
+	const FMovieSceneMarkedFrame* Depart = nullptr;
+	for (const FMovieSceneMarkedFrame& Mark : MovieScene->GetMarkedFrames())
+	{
+		const FName Label(*Mark.Label);
+		if (Label == ArrivalMarker && !Arrival)
+		{
+			Arrival = &Mark;
+		}
+		else if (Label == DropMarker && !Drop)
+		{
+			Drop = &Mark;
+		}
+		else if (Label == DepartMarker && !Depart)
+		{
+			Depart = &Mark;
+		}
+	}
+	const TRange<FFrameNumber> Range = MovieScene->GetPlaybackRange();
+	if (!Arrival || !Drop || !Depart || !Range.Contains(Arrival->FrameNumber) || !Range.Contains(Depart->FrameNumber)
+		|| Arrival->FrameNumber >= Drop->FrameNumber || Drop->FrameNumber >= Depart->FrameNumber)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Dropship %s: expected ordered Arrival, Drop and Depart markers within the playback range."), *GetPathName());
+		return false;
+	}
+
+	const FFrameRate TickRate = MovieScene->GetTickResolution();
+	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	const FFrameTime ArrivalFrame = FFrameRate::TransformTime(Arrival->FrameNumber, TickRate, DisplayRate);
+	DropFrame = FFrameRate::TransformTime(Drop->FrameNumber, TickRate, DisplayRate);
+	DepartFrame = FFrameRate::TransformTime(Depart->FrameNumber, TickRate, DisplayRate);
+
 	FMovieSceneSequencePlaybackSettings Settings;
+	Settings.bPauseAtEnd = true;
+	Settings.FinishCompletionStateOverride = EMovieSceneCompletionModeOverride::ForceRestoreState;
 	ALevelSequenceActor* OutActor = nullptr;
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(this, Sequence, Settings, OutActor);
-	if (!Player || !OutActor)
+	if (!IsValid(Player) || !IsValid(OutActor))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Dropship %s: could not create a player for %s."), *GetPathName(), *Sequence->GetPathName());
+		UE_LOG(LogTer, Warning, TEXT("Dropship %s: could not create the delivery sequence player."), *GetPathName());
+		if (IsValid(OutActor))
+		{
+			OutActor->Destroy();
+		}
 		return false;
 	}
-	SequenceActor = OutActor;
+	if (bOffsetSequenceFromPlacement)
+	{
+		if (UDefaultLevelSequenceInstanceData* InstanceData = Cast<UDefaultLevelSequenceInstanceData>(OutActor->DefaultInstanceData))
+		{
+			FTransform Origin = InitialPlacementTransform;
+			Origin.SetTranslation(InitialPlacementTransform.TransformPositionNoScale(-SequenceAuthoredLocation));
+			InstanceData->TransformOrigin = Origin;
+			OutActor->bOverrideInstanceData = true;
+		}
+	}
 	if (!SequenceBindingTag.IsNone())
 	{
-		OutActor->SetBindingByTag(SequenceBindingTag, {GetOwner()});
+		for (const FMovieSceneObjectBindingID& Binding : Sequence->FindBindingsByTag(SequenceBindingTag))
+		{
+			OutActor->SetBinding(Binding, {GetOwner()}, false);
+		}
+		if (const FMovieSceneSequenceHierarchy* Hierarchy = Player->GetEvaluationTemplate().GetHierarchy())
+		{
+			for (const auto& [SequenceID, Data] : Hierarchy->AllSubSequenceData())
+			{
+				if (const UMovieSceneSequence* SubSequence = Data.GetSequence())
+				{
+					for (const FMovieSceneObjectBindingID& Binding : SubSequence->FindBindingsByTag(SequenceBindingTag))
+					{
+						const FMovieSceneObjectBindingID RootBinding(UE::MovieScene::FFixedObjectBindingID(Binding.GetGuid(), SequenceID));
+						OutActor->SetBinding(RootBinding, {GetOwner()}, false);
+					}
+				}
+			}
+		}
 	}
-	bSequenceIsArrive = bArrive;
+	SequenceActor = OutActor;
 	bSequenceFinished = false;
 	Player->OnFinished.AddDynamic(this, &ThisClass::HandleSequenceFinished);
-	bHasMotionSample = false;
+	// --- 재생 전 상태를 잡은 뒤 진입 시작 프레임으로 이동한다.
 	Player->Play();
+	if (SequenceActor != OutActor || !IsValid(OutActor))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Dropship %s: delivery player was released during startup."), *GetPathName());
+		return false;
+	}
+	Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(ArrivalFrame, EUpdatePositionMethod::Jump));
+	if (SequenceActor != OutActor || !IsValid(OutActor))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Dropship %s: delivery player was released at the Arrival marker."), *GetPathName());
+		return false;
+	}
+	Player->PlayTo(FMovieSceneSequencePlaybackParams(DropFrame, EUpdatePositionMethod::Play), {});
 	return true;
 }
 
 void UTerDropshipComponent::HandleSequenceFinished()
 {
-	// Keep the last evaluated transform; stopping the player may restore the pre-play state.
-	if (const AActor* Owner = GetOwner())
-	{
-		SequenceFinalTransform = Owner->GetActorTransform();
-	}
 	bSequenceFinished = true;
 }
 
 void UTerDropshipComponent::ClearSequence()
 {
+	if (UCameraShakeSourceComponent* ShakeSource = DeliveryShakeSource.Get())
+	{
+		ShakeSource->StopAllCameraShakes();
+	}
 	ALevelSequenceActor* Actor = SequenceActor;
 	SequenceActor = nullptr;
 	if (!IsValid(Actor))
@@ -549,137 +386,33 @@ void UTerDropshipComponent::SpawnNextCargo()
 	{
 		Enemy->SpawnDefaultController();
 	}
+	if (ACharacter* Character = Cast<ACharacter>(Enemy); Character && (CargoLaunchForwardSpeed > 0.0f || CargoLaunchUpSpeed > 0.0f))
+	{
+		const FVector LaunchVelocity = Rotation.Vector() * CargoLaunchForwardSpeed + FVector::UpVector * CargoLaunchUpSpeed;
+		Character->LaunchCharacter(LaunchVelocity, true, true);
+	}
 	DroppedEnemies.Add(Enemy);
 }
 
 void UTerDropshipComponent::FinishDelivery()
 {
 	SetState(ETerDropshipState::Finished);
-	if (bHideAfterDeparture && !bStayedAtDrop)
+	AActor* Owner = GetOwner();
+	const FTransform FinalTransform = Owner->GetActorTransform();
+	const bool bWasHidden = Owner->IsHidden();
+	ClearSequence();
+	Owner->SetActorTransform(FinalTransform);
+	if (bHideAfterDeparture)
 	{
 		SetDropshipHidden(true);
 	}
-	OnDeliveryFinished.Broadcast();
-	OnDeliveryEndedNative.Broadcast(this);
-}
-
-FTransform UTerDropshipComponent::GetPointTransform(const AActor* Point, const TCHAR* Label, bool& bOutValid) const
-{
-	bOutValid = IsValid(Point) && !Point->IsActorBeingDestroyed();
-	if (!bOutValid)
-	{
-		if (Point)
-		{
-			UE_LOG(LogTer, Warning, TEXT("Dropship %s: %s point is set but no longer valid."), *GetPathName(), Label);
-		}
-		return FTransform::Identity;
-	}
-	return FTransform(Point->GetActorQuat(), Point->GetActorLocation(), GetOwner()->GetActorScale3D());
-}
-
-void UTerDropshipComponent::GatherRearFlames()
-{
-	using namespace TerDropshipPrivate;
-	RearFlameTargets.Reset();
-	TArray<UChildActorComponent*> Children;
-	GetOwner()->GetComponents<UChildActorComponent>(Children);
-	for (UChildActorComponent* Child : Children)
-	{
-		AActor* Flame = Child ? Child->GetChildActor() : nullptr;
-		if (!IsValid(Flame) || Child->GetAttachSocketName().ToString().StartsWith(FrontSocketPrefix))
-		{
-			continue;
-		}
-		if (UFunction* Function = Flame->FindFunction(SetBoostSizeName))
-		{
-			RearFlameTargets.Add({Flame, Function});
-		}
-	}
-}
-
-void UTerDropshipComponent::SpawnFrontFlames()
-{
-	using namespace TerDropshipPrivate;
-	// Flames already placed on the front sockets (child actors named or attached Boost_Front_*) are moved onto the
-	// booster bones, keeping their authored world transform, so they turn with the boosters.
-	TArray<UChildActorComponent*> Children;
-	GetOwner()->GetComponents<UChildActorComponent>(Children);
-	for (UChildActorComponent* Child : Children)
-	{
-		if (!Child)
-		{
-			continue;
-		}
-		const FString Socket = Child->GetAttachSocketName().ToString();
-		const FString Name = Child->GetName();
-		const bool bFront = Socket.StartsWith(FrontSocketPrefix) || Name.StartsWith(FrontSocketPrefix);
-		if (!bFront)
-		{
-			continue;
-		}
-		const bool bLeft = Socket.EndsWith(TEXT("_L")) || (!Socket.EndsWith(TEXT("_R")) && Name.EndsWith(TEXT("_L")));
-		const FName Bone = bLeft ? FrontBoosters[0].Bone : FrontBoosters[1].Bone;
-		if (Mesh->GetBoneIndex(Bone) != INDEX_NONE)
-		{
-			Child->AttachToComponent(Mesh, FAttachmentTransformRules::KeepWorldTransform, Bone);
-		}
-	}
-	if (!FrontFlameClass)
-	{
-		return;
-	}
-	for (const FFrontBooster& Booster : FrontBoosters)
-	{
-		if (!Mesh->DoesSocketExist(Booster.Socket) || Mesh->GetBoneIndex(Booster.Bone) == INDEX_NONE)
-		{
-			continue;
-		}
-		// The mesh is still in its rest pose here, so the socket offset from the booster bone is the authored one.
-		const FTransform Socket = Mesh->GetSocketTransform(Booster.Socket);
-		const FTransform Desired(Socket.GetRotation() * FrontFlameRotation.Quaternion(), Socket.GetLocation(),
-			Mesh->GetComponentScale() * FrontFlameScale);
-		FActorSpawnParameters Params;
-		Params.Owner = GetOwner();
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AActor* Flame = GetWorld()->SpawnActor<AActor>(FrontFlameClass, Desired, Params);
-		if (!IsValid(Flame))
-		{
-			continue;
-		}
-		Flame->AttachToComponent(Mesh, FAttachmentTransformRules::KeepWorldTransform, Booster.Bone);
-		FrontFlames.Add(Flame);
-		if (UFunction* Function = Flame->FindFunction(SetBoostSizeName))
-		{
-			const FFlameTarget Target{Flame, Function};
-			FrontFlameTargets.Add(Target);
-			ApplyFlameSize(Target, FrontFlameSize);
-		}
-	}
-}
-
-void UTerDropshipComponent::ApplyFlameSize(const FFlameTarget& Target, float Size) const
-{
-	AActor* Flame = Target.Actor.Get();
-	if (!IsValid(Flame) || !Target.Function)
-	{
-		return;
-	}
-	uint8* Params = static_cast<uint8*>(FMemory_Alloca(FMath::Max<int32>(Target.Function->ParmsSize, 1)));
-	FMemory::Memzero(Params, Target.Function->ParmsSize);
-	const FProperty* Property = Target.Function->FindPropertyByName(TerDropshipPrivate::NewSizeName);
-	if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(Property))
-	{
-		DoubleProperty->SetPropertyValue_InContainer(Params, Size);
-	}
-	else if (const FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
-	{
-		FloatProperty->SetPropertyValue_InContainer(Params, Size);
-	}
 	else
 	{
-		return;
+		Owner->SetActorHiddenInGame(bWasHidden);
 	}
-	Flame->ProcessEvent(Target.Function, Params);
+	SetComponentTickEnabled(false);
+	OnDeliveryFinished.Broadcast();
+	OnDeliveryEndedNative.Broadcast(this);
 }
 
 void UTerDropshipComponent::SetDropshipHidden(bool bHidden)
@@ -697,8 +430,7 @@ void UTerDropshipComponent::SetDropshipHidden(bool bHidden)
 		}
 	}
 	// Nothing moves while hidden and idle; tick resumes with the next delivery.
-	SetComponentTickEnabled(!bHidden);
-	bHasMotionSample = false;
+	SetComponentTickEnabled(!bHidden && State != ETerDropshipState::Idle && State != ETerDropshipState::Finished);
 }
 
 // ---- Dialogue route ----------------------------------------------------------
