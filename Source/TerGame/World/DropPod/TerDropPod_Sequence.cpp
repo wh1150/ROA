@@ -106,6 +106,7 @@ void ATerDropPod::HandleAppearanceTimeout()
 void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 {
 	GetWorldTimerManager().ClearTimer(DoorCheckTimer);
+	GetWorldTimerManager().ClearTimer(StartDelayTimer);
 
 	ULevelSequencePlayer* Player = IsValid(SequenceActor) ? SequenceActor->GetSequencePlayer() : nullptr;
 	if (!IsValid(Player))

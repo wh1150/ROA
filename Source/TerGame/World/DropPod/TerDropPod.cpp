@@ -7,6 +7,7 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "TerLogChannels.h"
+#include "TimerManager.h"
 #include "World/DropPod/TerDropPodTags.h"
 #include "World/DropPod/TerDropPodDoor.h"
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
@@ -51,9 +52,15 @@ void ATerDropPod::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Phase = EAppearancePhase::Ending;
 	++AppearanceGeneration;
 	AppearanceFinished.Unbind();
+	GetWorldTimerManager().ClearTimer(StartDelayTimer);
 	if (ATerDropPodDoor* Door = LaunchedDoor.Get())
 	{
 		Door->Destroy();
+	}
+	
+	if (AActor* Debris = ExplosionDebris.Get())
+	{
+		Debris->Destroy();
 	}
 
 	if (auto* Landed = AbilitySystem->GenericGameplayEventCallbacks.Find(TerDropPodTags::Event_Landed))
@@ -140,14 +147,36 @@ bool ATerDropPod::BeginAppearance(const UTerSpawnAppearance_SpawnAnim& Definitio
 	}
 	else
 	{
-		SetActorHiddenInGame(false);
-		if (IsCurrent(Generation) && IsValid(SequenceActor))
+		// The pod and its summons stay hidden and locked while waiting; the wait counts toward MaxDuration.
+		const float StartDelay = Definition.PickStartDelay();
+		if (StartDelay > 0.0f)
 		{
-			SequenceActor->GetSequencePlayer()->Play();
+			SetActorHiddenInGame(true);
+			SetActorEnableCollision(false);
+			GetWorldTimerManager().SetTimer(StartDelayTimer,
+				FTimerDelegate::CreateUObject(this, &ThisClass::PlaySequence, Generation), StartDelay, false);
+		}
+		else
+		{
+			PlaySequence(Generation);
 		}
 	}
 
 	return true;
+}
+
+void ATerDropPod::PlaySequence(uint64 Generation)
+{
+	if (Phase != EAppearancePhase::Playing || !IsCurrent(Generation))
+	{
+		return;
+	}
+
+	SetActorHiddenInGame(false);
+	if (IsValid(SequenceActor))
+	{
+		SequenceActor->GetSequencePlayer()->Play();
+	}
 }
 
 bool ATerDropPod::IsCurrent(uint64 Generation) const

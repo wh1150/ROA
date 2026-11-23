@@ -24,8 +24,22 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Appearance")
 	FName SummonBindingTagPrefix = TEXT("Summon");
+	
+	/**
+	 * Each spawned actor waits a random time in [MinRandomDelay, MaxRandomDelay] before the sequence plays.
+	 * The wait counts toward MaxDuration. Skipped appearances (reset placement) do not wait.
+	 */
+	UPROPERTY(EditAnywhere, Category="Appearance", meta = (ClampMin = 0.0f, UIMIN = 0.0f, Units="s"))
+	float MinRandomDelay = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Appearance", meta = (ClampMin = 0.0f, UIMIN = 0.0f, Units="s"))
+	float MaxRandomDelay = 0.0f;
+
+	/** Random start delay for one appearance, clamped to a valid non-negative range. */
+	float PickStartDelay() const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+	
 };

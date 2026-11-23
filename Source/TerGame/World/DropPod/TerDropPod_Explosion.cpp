@@ -23,7 +23,7 @@ bool ATerDropPod::PlayExplosionPresentation(UGeometryCollection* FracturedPod)
 
 	const FTransform PodTransform = GetActorTransform();
 	AGeometryCollectionActor* Debris = World->SpawnActorDeferred<AGeometryCollectionActor>(
-		AGeometryCollectionActor::StaticClass(), PodTransform, nullptr, nullptr,
+		AGeometryCollectionActor::StaticClass(), PodTransform, this, nullptr,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Debris)
 	{
@@ -69,6 +69,7 @@ bool ATerDropPod::PlayExplosionPresentation(UGeometryCollection* FracturedPod)
 	}
 
 	bExplosionPresentationPlayed = true;
+	ExplosionDebris = Debris;
 	TInlineComponentArray<UActorComponent*> PodComponents(this);
 	for (UActorComponent* Component : PodComponents)
 	{

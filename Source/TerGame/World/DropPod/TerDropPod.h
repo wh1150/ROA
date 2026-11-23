@@ -132,9 +132,11 @@ private:
 	FDelegateHandle DoorBlastHandle;
 	static const FName DoorHitboxComponentTag;
 	TWeakObjectPtr<ATerDropPodDoor> LaunchedDoor;
+	TWeakObjectPtr<AActor> ExplosionDebris;
 	TWeakObjectPtr<UStaticMeshComponent> AttachedDoor;
 	// Appearance can end the attack while the detached door continues its physical flight.
 	FTimerHandle DoorCheckTimer;
+	FTimerHandle StartDelayTimer;
 	EAppearancePhase Phase = EAppearancePhase::Idle;
 	uint64 AppearanceGeneration = 0;
 	bool bSummonsRegistered = false;
@@ -150,6 +152,8 @@ private:
 	bool IsCurrent(uint64 Generation) const;
 	bool IsCurrentSummon(uint64 Generation, int32 Index, const ACharacter* Enemy) const;
 	void FailAppearance(const TCHAR* Reason);
+
+	void PlaySequence(uint64 Generation);
 
 	UFUNCTION()
 	void HandleSequenceFinished();

@@ -1,6 +1,7 @@
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 
 #include "LevelSequence.h"
+#include "MovieScene.h"
 #include "World/DropPod/TerDropPod.h"
 
 #if WITH_EDITOR
@@ -33,14 +34,41 @@ void UTerSpawnAppearance_SpawnAnim::OnAppearanceTimedOut(APawn* Enemy) const
 	}
 }
 
+float UTerSpawnAppearance_SpawnAnim::PickStartDelay() const
+{
+	const float Min = FMath::IsFinite(MinRandomDelay) ? FMath::Max(0.0f, MinRandomDelay) : 0.0f;
+	const float Max = FMath::IsFinite(MaxRandomDelay) ? FMath::Max(Min, MaxRandomDelay) : Min;
+	return FMath::FRandRange(Min, Max);
+}
+
 #if WITH_EDITOR
 EDataValidationResult UTerSpawnAppearance_SpawnAnim::IsDataValid(FDataValidationContext& Context) const
 {
-	const EDataValidationResult Result = Super::IsDataValid(Context);
+	EDataValidationResult Result = Super::IsDataValid(Context);
 	if (!Sequence)
 	{
 		Context.AddError(NSLOCTEXT("TerSpawnAppearance", "MissingSpawnSequence", "Spawn animation requires a Level Sequence."));
 		return EDataValidationResult::Invalid;
+	}
+
+	if (MinRandomDelay > MaxRandomDelay)
+	{
+		Context.AddError(NSLOCTEXT("TerSpawnAppearance", "InvalidRandomDelay", "MinRandomDelay must not exceed MaxRandomDelay."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	if (const UMovieScene* MovieScene = Sequence->GetMovieScene())
+	{
+		const TRange<FFrameNumber> Range = MovieScene->GetPlaybackRange();
+		const double SequenceSeconds = Range.HasLowerBound() && Range.HasUpperBound()
+			? MovieScene->GetTickResolution().AsSeconds(Range.Size<FFrameNumber>())
+			: 0.0;
+		if (MaxDuration < MaxRandomDelay + SequenceSeconds)
+		{
+			Context.AddWarning(FText::Format(NSLOCTEXT("TerSpawnAppearance", "ShortMaxDurationForDelay",
+				"MaxDuration ({0} s) is shorter than MaxRandomDelay + sequence length ({1} s); the timeout can cut the appearance short."),
+				FText::AsNumber(MaxDuration), FText::AsNumber(MaxRandomDelay + SequenceSeconds)));
+		}
 	}
 
 	return Result;
