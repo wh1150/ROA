@@ -4,7 +4,7 @@
 #include "Boss/TerBossGunComponent.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "AbilitySystemComponent.h"
-#include "TimerManager.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 namespace StalkerBossCharacterPrivate
 {
@@ -62,10 +62,20 @@ void AStalkerBossCharacter::BeginPlay()
 
 void AStalkerBossCharacter::OnStaggeredTagChanged(const FGameplayTag Tag, int32 Count)
 {
-	GetWorldTimerManager().ClearTimer(FallbackStaggerTimer);
-	// 경직 Ability(몽타주)가 있으면 그쪽이 경직을 끝낸다. 없으면 경직이 끝나지 않으므로 시간으로 끝낸다.
-	if (Count > 0 && !StaggerAbilityClass && HasAuthority())
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!Movement) { return; }
+	if (Count > 0 && !bStaggerRotationLocked)
 	{
-		GetWorldTimerManager().SetTimer(FallbackStaggerTimer, this, &ThisClass::FinishStagger, FallbackStaggerDuration, false);
+		bSavedOrientRotationToMovement = Movement->bOrientRotationToMovement;
+		bSavedUseControllerDesiredRotation = Movement->bUseControllerDesiredRotation;
+		Movement->bOrientRotationToMovement = false;
+		Movement->bUseControllerDesiredRotation = false;
+		bStaggerRotationLocked = true;
+	}
+	else if (Count == 0 && bStaggerRotationLocked)
+	{
+		Movement->bOrientRotationToMovement = bSavedOrientRotationToMovement;
+		Movement->bUseControllerDesiredRotation = bSavedUseControllerDesiredRotation;
+		bStaggerRotationLocked = false;
 	}
 }
