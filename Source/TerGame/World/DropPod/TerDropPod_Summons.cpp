@@ -97,6 +97,12 @@ bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uin
 		}
 
 		Enemy->SetActorHiddenInGame(true);
+		Enemy->SetActorEnableCollision(false);
+		if (!IsCurrentSummon(Generation, Index, Enemy))
+		{
+			return false;
+		}
+
 		Enemy->GetCharacterMovement()->SetMovementMode(MOVE_None);
 		if (!IsCurrentSummon(Generation, Index, Enemy))
 		{

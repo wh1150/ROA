@@ -104,6 +104,8 @@ void ATerDropPod::HandleAppearanceTimeout()
 
 void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 {
+	StopDoorBlast();
+
 	ULevelSequencePlayer* Player = IsValid(SequenceActor) ? SequenceActor->GetSequencePlayer() : nullptr;
 	if (!IsValid(Player))
 	{
@@ -149,6 +151,24 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 	}
 
 	const FTransform PodTransform = GetActorTransform();
+	struct FComponentSnapshot
+	{
+		TWeakObjectPtr<USceneComponent> Component;
+		FTransform RelativeTransform;
+		bool bHiddenInGame;
+	};
+
+	TInlineComponentArray<USceneComponent*> PodComponents(this);
+	TArray<FComponentSnapshot> ComponentSnapshots;
+	ComponentSnapshots.Reserve(PodComponents.Num());
+	for (USceneComponent* Component : PodComponents)
+	{
+		if (IsValid(Component) && Component != GetRootComponent())
+		{
+			ComponentSnapshots.Add({ Component, Component->GetRelativeTransform(), Component->bHiddenInGame != 0 });
+		}
+	}
+
 	TArray<FTransform> SummonTransforms;
 	SummonTransforms.SetNum(SpawnedSummons.Num());
 	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
@@ -160,20 +180,38 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 	}
 
 	StopSequence();
-	if (!IsCurrent(Generation))
+	if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation))
 	{
 		return;
 	}
 
 	SetActorTransform(PodTransform, false, nullptr, ETeleportType::TeleportPhysics);
-	if (!IsCurrent(Generation))
+	if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation))
 	{
 		return;
 	}
 
+	for (const FComponentSnapshot& Snapshot : ComponentSnapshots)
+	{
+		if (USceneComponent* Component = Snapshot.Component.Get())
+		{
+			Component->SetRelativeTransform(Snapshot.RelativeTransform, false, nullptr, ETeleportType::TeleportPhysics);
+			if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation))
+			{
+				return;
+			}
+
+			if (Snapshot.Component.IsValid())
+			{
+				Component->SetHiddenInGame(Snapshot.bHiddenInGame, false);
+			}
+		}
+	}
+
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
-	if (!IsCurrent(Generation))
+	if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation) ||
+		!ResolvePlacementOverlaps(*this, Generation, false))
 	{
 		return;
 	}
@@ -187,6 +225,11 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 		}
 
 		Enemy->SetActorTransform(SummonTransforms[Index], false, nullptr, ETeleportType::TeleportPhysics);
+		if (Phase != EAppearancePhase::Readying)
+		{
+			return;
+		}
+
 		if (!IsCurrentSummon(Generation, Index, Enemy))
 		{
 			if (!IsCurrent(Generation))
@@ -198,12 +241,29 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 		}
 
 		Enemy->SetActorHiddenInGame(false);
+		if (!IsCurrentSummon(Generation, Index, Enemy))
+		{
+			if (!IsCurrent(Generation))
+			{
+				return;
+			}
+
+			continue;
+		}
+
 		if (!DeadSummons.Contains(Index))
 		{
+			Enemy->SetActorEnableCollision(true);
+			if (Phase != EAppearancePhase::Readying || !IsCurrentSummon(Generation, Index, Enemy) ||
+				!ResolvePlacementOverlaps(*Enemy, Generation, false))
+			{
+				return;
+			}
+
 			Enemy->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 		}
 
-		if (!IsCurrent(Generation))
+		if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation))
 		{
 			return;
 		}

@@ -37,7 +37,7 @@ EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Cont
 
 	const UTerSpawnAppearance_SpawnAnim* SpawnAnim = Cast<UTerSpawnAppearance_SpawnAnim>(SpawnAppearance.LoadSynchronous());
 	const ATerDropPod* PodDefaults = Class ? Cast<ATerDropPod>(Class->GetDefaultObject()) : nullptr;
-	if ((PodDefaults != nullptr) != (SpawnAnim != nullptr))
+	if (!EnemyClass.IsNull() && ((PodDefaults != nullptr) != (SpawnAnim != nullptr)))
 	{
 		Context.AddError(NSLOCTEXT("TerEnemySpawner", "InvalidDropPodPair", "EnemyClass must pair a DropPod with a SpawnAnim definition."));
 		Result = EDataValidationResult::Invalid;

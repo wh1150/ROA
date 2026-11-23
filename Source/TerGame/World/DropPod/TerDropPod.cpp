@@ -17,6 +17,7 @@ ATerDropPod::ATerDropPod()
 	AutoPossessAI = EAutoPossessAI::Disabled;
 	AIControllerClass = nullptr;
 	AbilitySystem = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystem"));
+	DoorReactionStage = TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
 }
 
 UAbilitySystemComponent* ATerDropPod::GetAbilitySystemComponent() const
@@ -49,6 +50,7 @@ void ATerDropPod::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Phase = EAppearancePhase::Ending;
 	++AppearanceGeneration;
 	AppearanceFinished.Unbind();
+	StopDoorBlast();
 
 	if (auto* Landed = AbilitySystem->GenericGameplayEventCallbacks.Find(TerDropPodTags::Event_Landed))
 	{
@@ -159,22 +161,4 @@ void ATerDropPod::FailAppearance(const TCHAR* Reason)
 {
 	UE_LOG(LogTer, Error, TEXT("Drop pod %s: %s"), *GetPathName(), Reason);
 	Destroy();
-}
-
-void ATerDropPod::HandleLanded(const FGameplayEventData* Payload)
-{
-	if (Phase == EAppearancePhase::Playing)
-	{
-		SetActorEnableCollision(true);
-	}
-}
-
-void ATerDropPod::HandleDoorBlast(const FGameplayEventData* Payload)
-{
-	if (Phase != EAppearancePhase::Playing)
-	{
-		return;
-	}
-
-	// Door hit gameplay belongs to the door blast event.
 }
