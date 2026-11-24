@@ -247,6 +247,7 @@ bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionRes
 		// 피격이 끝났을 때도 발도 피격에 사용한 자세를 유지한다.
 		Walker->bDrawn = true;
 		Walker->bCombatPose = true;
+		Walker->SyncSwordAttachment();
 	}
 	return bPlaying;
 }
