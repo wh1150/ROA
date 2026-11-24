@@ -257,3 +257,5 @@ Source/**/*FTTemp*.h
 !/Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe
 /Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe.WebView2/
 /Plugins/Marketplace/NarshaMCP/MCP/config/config.ini
+/Plugins/Marketplace/NarshaMCP/Content/Python/extract_blueprint_metadata.py
+/Plugins/Marketplace/NarshaMCP/Content/Python/extract_ability_tags.py
