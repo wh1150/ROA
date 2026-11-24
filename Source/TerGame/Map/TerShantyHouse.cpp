@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Map/TerShantyHouse.h"
+#include "Map/TerSlumUtilities.h"
 
 #include "Components/ArrowComponent.h"
 #include "Components/BoxComponent.h"
@@ -82,7 +83,7 @@ bool ATerShantyHouse::GetBlueprintLayout(TSubclassOf<ATerShantyHouse> HouseClass
 			FTransform LayoutTransform = Component->GetRelativeTransform();
 			if (!Script->GetRootNodes().Contains(Node) || !TerShanty::IsAttachedToRoot(*Node, Defaults->Root))
 			{
-				const USCS_Node* Parent = !bBounds && Node->AttachToName.IsNone() ? Script->FindParentNode(Node) : nullptr;
+				const USCS_Node* Parent = Node->AttachToName.IsNone() ? Script->FindParentNode(Node) : nullptr;
 				const USceneComponent* Group = Parent ? Cast<USceneComponent>(Parent->GetActualComponentTemplate(GeneratedClass)) : nullptr;
 				if (!Group || !Group->ComponentHasTag(TerShanty::GroupTag) || !TerShanty::IsAttachedToRoot(*Parent, Defaults->Root))
 				{
@@ -126,7 +127,7 @@ bool ATerShantyHouse::GetBlueprintLayout(TSubclassOf<ATerShantyHouse> HouseClass
 	});
 	if (!bValid || !Bounds || !Door || !Wire)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("%s: Blueprint shanty layout requires unique bounds, door and wire markers; bounds attach to Root, and other layout components attach to Root or a shanty group."), *GetNameSafe(GeneratedClass));
+		UE_LOG(LogTemp, Warning, TEXT("%s: Blueprint shanty layout requires unique bounds, door and wire markers; layout components attach to Root or a shanty group."), *GetNameSafe(GeneratedClass));
 		return false;
 	}
 
@@ -247,6 +248,7 @@ void ATerShantyHouse::Rebuild()
 	ClearGeneratedPieces();
 	UpdateAuthoredPieces();
 	BuildHouse();
+	TerSlumUtilities::RefreshHousePowerDrop(this);
 }
 
 bool ATerShantyHouse::UsesAuthoredPieces() const

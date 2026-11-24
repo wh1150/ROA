@@ -8,8 +8,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "Map/TerPoleActor.h"
+#include "Map/TerShantyHouse.h"
+#include "Map/TerSlumUtilities.h"
 #include "UObject/UObjectIterator.h"
 #if WITH_EDITOR
 #include "Editor.h"
@@ -337,6 +340,10 @@ void ATerSplineActor::RebuildDependents()
 				break;
 			}
 		}
+	}
+	for (TActorIterator<ATerShantyHouse> It(World); It; ++It)
+	{
+		TerSlumUtilities::RefreshHousePowerDrop(*It);
 	}
 #endif
 }
