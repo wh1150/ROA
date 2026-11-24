@@ -23,6 +23,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Info_SlotType, "Ter.Item.Info.SlotType");
 	UE_DEFINE_GAMEPLAY_TAG(Info_PowerCost, "Ter.Item.Info.PowerCost");
 	UE_DEFINE_GAMEPLAY_TAG(Message_InventoryChanged, "Ter.Item.Message.InventoryChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Acquired, "Ter.Item.Message.Acquired");
 	UE_DEFINE_GAMEPLAY_TAG(Message_EquipmentChanged, "Ter.Item.Message.EquipmentChanged");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Apply, "Ter.Item.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Data_HealAmount, "Ter.Item.Data.HealAmount");

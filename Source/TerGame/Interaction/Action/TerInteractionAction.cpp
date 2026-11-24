@@ -1,5 +1,13 @@
 #include "Interaction/Action/TerInteractionAction.h"
 
+void UTerInteractionAction::OnTargetBeginPlay(AActor* Target)
+{
+}
+
+void UTerInteractionAction::OnTargetEndPlay()
+{
+}
+
 UWorld* UTerInteractionAction::GetWorld() const
 {
 	return HasAnyFlags(RF_ClassDefaultObject) || !GetOuter() ? nullptr : GetOuter()->GetWorld();

@@ -86,8 +86,15 @@ void UTerGameplayAbility_Interact::HandleApproachFinished(bool bSucceeded)
 	if (!IsActive()) return;
 	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 	const UTerInteractionComponent* Interaction = Character ? Character->GetInteractionComponent() : nullptr;
-	if (!bSucceeded || !Interaction || !Interaction->IsCurrentOptionValid(ActiveOption))
+	if (!bSucceeded || !Interaction)
 	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		return;
+	}
+	if (!Interaction->IsCurrentOptionValid(ActiveOption))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.Interaction: Option for '%s' was invalid at approach completion."),
+			*GetNameSafe(ActiveOption.Target.Get()));
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 		return;
 	}
@@ -163,8 +170,18 @@ bool UTerGameplayAbility_Interact::ExecuteSnapshot()
 	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 	AActor* Target = ActiveOption.Target.Get();
 	const UTerInteractionComponent* Interaction = Character ? Character->GetInteractionComponent() : nullptr;
-	if (!Character || !Interaction || !Interaction->IsCurrentOptionValid(ActiveOption)
-		|| !IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
+	if (!Character || !Interaction)
+	{
+		return false;
+	}
+	if (!Interaction->IsCurrentOptionValid(ActiveOption))
+	{
+		const TCHAR* Phase = bReceivedApplyEvent ? TEXT("Apply") : TEXT("immediate execution");
+		UE_LOG(LogTer, Warning, TEXT("Ter.Interaction: Option for '%s' was invalid at %s."),
+			*GetNameSafe(Target), Phase);
+		return false;
+	}
+	if (!IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
 	{
 		return false;
 	}

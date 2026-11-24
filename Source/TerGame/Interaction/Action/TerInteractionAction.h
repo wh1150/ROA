@@ -36,6 +36,11 @@ public:
 	UAnimMontage* GetMontage() const { return Montage; }
 
 protected:
+	friend class ATerInteractableActor;
+
+	virtual void OnTargetBeginPlay(AActor* Target);
+	virtual void OnTargetEndPlay();
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Action")
 	FText Verb;
 

@@ -58,6 +58,27 @@ void ATerInteractableActor::BeginPlay()
 {
 	Super::BeginPlay();
 	SyncScannableInfo();
+
+	for (UTerInteractionAction* Action : Actions)
+	{
+		if (IsValid(Action))
+		{
+			Action->OnTargetBeginPlay(this);
+		}
+	}
+}
+
+void ATerInteractableActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	for (UTerInteractionAction* Action : Actions)
+	{
+		if (IsValid(Action))
+		{
+			Action->OnTargetEndPlay();
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 bool ATerInteractableActor::CanInteract_Implementation(const ATerCharacter* Interactor) const

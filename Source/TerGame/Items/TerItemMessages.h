@@ -1,10 +1,26 @@
 #pragma once
 
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Items/TerItemGrant.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "TerItemMessages.generated.h"
 
 class ATerPlayerState;
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerItemAcquiredMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Item|Message")
+	TObjectPtr<ATerPlayerState> PlayerState;
+
+	UPROPERTY(BlueprintReadOnly, Category="Item|Message")
+	TArray<FTerItemGrant> Items;
+
+	UPROPERTY(BlueprintReadOnly, Category="Item|Message")
+	int32 Nux = 0;
+};
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEquipmentChangedMessage
