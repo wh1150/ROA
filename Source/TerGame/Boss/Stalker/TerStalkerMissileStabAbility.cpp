@@ -20,7 +20,7 @@ void UStalkerMissileStabAbility::ActivateAbility(const FGameplayAbilitySpecHandl
 	StabsStarted = 0;
 	ClearArmedMissiles();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
-	if (!IsActive()) { return; }
+	if (!IsActive() || IsRepositioning()) { return; }
 	// 더블스탭 부모가 활성화 때 다리 추적을 시작하지만, 이 패턴은 미사일부터 쏘므로 Stab 섹션에 들어갈 때 새로 시작한다.
 	StopTracking();
 	EnterSection(MissileSection);

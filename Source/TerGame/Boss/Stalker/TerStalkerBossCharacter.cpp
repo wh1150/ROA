@@ -4,7 +4,7 @@
 #include "Boss/TerBossGunComponent.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "AbilitySystemComponent.h"
-#include "TimerManager.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 namespace StalkerBossCharacterPrivate
 {
@@ -23,6 +23,21 @@ AStalkerBossCharacter::AStalkerBossCharacter(const FObjectInitializer& ObjectIni
 	// pelvis/turrete는 로컬 Y가 위, 로컬 Z가 뒤쪽이다.
 	AddHurtbox(TEXT("Hurtbox_Body"), EAIHitRegion::Body, TEXT("pelvis"), FVector(110, 60, 140), FVector(0, 20, 0));
 	AddHurtbox(TEXT("Hurtbox_Turret"), EAIHitRegion::Head, TEXT("turrete"), FVector(60, 50, 110), FVector(0, 40, 0));
+	// 머리/집게팔(2026-11-16 추가 메시). 이 뼈들은 로컬 -Y로 뻗는다. 크기는 메시 정점 범위에서 쟀다.
+	// 오른쪽 뼈는 로컬 X가 왼쪽과 반대라 X 오프셋만 부호가 바뀐다.
+	AddHurtbox(TEXT("Hurtbox_Head"), EAIHitRegion::Head, TEXT("head"), FVector(50, 43, 36), FVector(0, -32, 16));
+	for (const TCHAR* Suffix : { TEXT("l"), TEXT("r") })
+	{
+		const bool bLeft = Suffix[0] == TEXT('l');
+		const EAIHitRegion Region = bLeft ? EAIHitRegion::LeftArm : EAIHitRegion::RightArm;
+		const float Side = bLeft ? 1.0f : -1.0f;
+		AddHurtbox(*FString::Printf(TEXT("Hurtbox_ClawArm_%s"), Suffix), Region, *FString::Printf(TEXT("claw_upper_%s"), Suffix),
+			FVector(26, 73, 30), FVector(Side * -2, -73, 3));
+		AddHurtbox(*FString::Printf(TEXT("Hurtbox_ClawOuter_%s"), Suffix), Region, *FString::Printf(TEXT("claw_outer_%s"), Suffix),
+			FVector(28, 90, 16), FVector(Side * -2, -80, 3));
+		AddHurtbox(*FString::Printf(TEXT("Hurtbox_ClawInner_%s"), Suffix), Region, *FString::Printf(TEXT("claw_inner_%s"), Suffix),
+			FVector(25, 82, 11), FVector(Side * -1, -77, -4));
+	}
 	for (const TCHAR* Suffix : LegSuffixes)
 	{
 		const bool bLeft = Suffix[0] == TEXT('l');
@@ -47,10 +62,20 @@ void AStalkerBossCharacter::BeginPlay()
 
 void AStalkerBossCharacter::OnStaggeredTagChanged(const FGameplayTag Tag, int32 Count)
 {
-	GetWorldTimerManager().ClearTimer(FallbackStaggerTimer);
-	// 경직 Ability(몽타주)가 있으면 그쪽이 경직을 끝낸다. 없으면 경직이 끝나지 않으므로 시간으로 끝낸다.
-	if (Count > 0 && !StaggerAbilityClass && HasAuthority())
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!Movement) { return; }
+	if (Count > 0 && !bStaggerRotationLocked)
 	{
-		GetWorldTimerManager().SetTimer(FallbackStaggerTimer, this, &ThisClass::FinishStagger, FallbackStaggerDuration, false);
+		bSavedOrientRotationToMovement = Movement->bOrientRotationToMovement;
+		bSavedUseControllerDesiredRotation = Movement->bUseControllerDesiredRotation;
+		Movement->bOrientRotationToMovement = false;
+		Movement->bUseControllerDesiredRotation = false;
+		bStaggerRotationLocked = true;
+	}
+	else if (Count == 0 && bStaggerRotationLocked)
+	{
+		Movement->bOrientRotationToMovement = bSavedOrientRotationToMovement;
+		Movement->bUseControllerDesiredRotation = bSavedUseControllerDesiredRotation;
+		bStaggerRotationLocked = false;
 	}
 }

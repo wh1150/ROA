@@ -144,6 +144,14 @@ struct TERGAME_API FTerAnimNode_ProceduralGait : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Settings")
 	FName GatherCurve = TEXT("LegGather");
 
+	// 입력 애니메이션 커브(메시 공간 cm): 앞다리 한 쌍(좌우에서 기본 위치가 가장 앞인 다리)의 기본 발 위치를
+	// 앞쪽(+)/몸 중심선 쪽(+)으로 옮긴다. 절차적 걸음이 그 자리로 발을 옮겨 딛고, 그 자리 기준으로 걷는다. 커브가 없으면 0.
+	UPROPERTY(EditAnywhere, Category="Settings")
+	FName FrontForwardCurve = TEXT("LegFrontForward");
+
+	UPROPERTY(EditAnywhere, Category="Settings")
+	FName FrontInwardCurve = TEXT("LegFrontInward");
+
 	UPROPERTY(EditAnywhere, Category="Settings", meta=(ClampMin="0"))
 	float TeleportDistance = 500.0f;
 
