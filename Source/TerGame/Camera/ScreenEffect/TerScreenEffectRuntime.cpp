@@ -209,6 +209,7 @@ int32 UTerCameraModifier_ScreenEffect::Play(const FTerScreenEffectRequest& Reque
 	FTerScreenEffectPlayback Next;
 	Next.Library = Library;
 	Next.bAllowDuringCinematic = Entry->bAllowDuringCinematic;
+	Next.bSuppressAlign = Request.bSuppressAlign;
 	Next.EntryTag = Request.EntryTag;
 	Next.Instigator = Request.Instigator;
 	Next.Target = Request.Target;
@@ -931,7 +932,7 @@ void UTerCameraModifier_ScreenEffect::SelectElements(FTerScreenEffectState*& Off
 			{
 				Offset = &State;
 			}
-			else if (State.Kind == ETerScreenEffectKind::Align)
+			else if (State.Kind == ETerScreenEffectKind::Align && !Playback.bSuppressAlign)
 			{
 				Align = &State;
 			}

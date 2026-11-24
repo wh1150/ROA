@@ -32,6 +32,9 @@
 #include "Engine/OverlapResult.h"
 #include "Physics/TerPhysics.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/TerPlayerState.h"
+#include "Skill/TerSkillComponent.h"
+#include "TerLogChannels.h"
 #include "Engine/TargetPoint.h"
 #include "Kismet/GameplayStatics.h"
 #include "VFX/TerAfterimagePreset.h"
@@ -54,6 +57,11 @@ void UTerPlayerDebugComponent::BeginPlay()
 		{
 			Trace->DebugSettings.bShowTrace = bShowAttackTrace;
 		}
+	}
+	if (bLearnAllSkillsOnStart && GetOwner()->HasAuthority() && GetWorld())
+	{
+		bLearnAllSkillsPending = true;
+		LearnAllSkillsDeadline = GetWorld()->GetTimeSeconds() + 10.0;
 	}
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -236,7 +244,7 @@ void UTerPlayerDebugComponent::DrawCapsuleDebug()
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 	const FVector Location = Capsule->GetComponentLocation();
-	const UPrimitiveComponent* Base = Character->GetMovementBase();
+	const UPrimitiveComponent* Base = Cast<UPrimitiveComponent>(Character->GetMovementBaseObject());
 	const AActor* BaseActor = Base ? Base->GetOwner() : nullptr;
 	const bool bRecentStop = Collision.StopTime >= 0.0 && Now - Collision.StopTime < 0.05;
 	const uint8 Mode = static_cast<uint8>(Movement->MovementMode.GetValue());
@@ -561,6 +569,34 @@ void UTerPlayerDebugComponent::OnActionStateChanged(FGameplayTag Channel, const 
 #endif
 }
 
+void UTerPlayerDebugComponent::TryLearnAllSkillsOnStart()
+{
+#if !UE_BUILD_SHIPPING
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const ATerPlayerState* PlayerState = Pawn ? Pawn->GetPlayerState<ATerPlayerState>() : nullptr;
+	UTerSkillComponent* Skills = PlayerState ? PlayerState->GetSkillComponent() : nullptr;
+	int32 LearnedCount = 0;
+	bool bSaveRequested = false;
+	FString Error;
+	// Before the PlayerState, attributes and save runtime are ready nothing is learned; retry until the deadline.
+	const bool bAllLearned = Skills && Skills->LearnAllSkills(LearnedCount, bSaveRequested, Error);
+	if (bAllLearned || LearnedCount > 0)
+	{
+		bLearnAllSkillsPending = false;
+		if (LearnedCount > 0 || !Error.IsEmpty())
+		{
+			UE_LOG(LogTer, Log, TEXT("PLAYER DEBUG: Learn All Skill on start: %d newly learned. %s"), LearnedCount, *Error);
+		}
+	}
+	else if (GetWorld()->GetTimeSeconds() >= LearnAllSkillsDeadline)
+	{
+		bLearnAllSkillsPending = false;
+		UE_LOG(LogTer, Warning, TEXT("PLAYER DEBUG: Learn All Skill on start gave up: %s"),
+			Skills ? *Error : TEXT("skill component unavailable."));
+	}
+#endif
+}
+
 void UTerPlayerDebugComponent::UpdateAfterimageDebug()
 {
 #if !UE_BUILD_SHIPPING
@@ -585,6 +621,12 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+#if !UE_BUILD_SHIPPING
+	if (bLearnAllSkillsPending)
+	{
+		TryLearnAllSkillsOnStart();
+	}
+#endif
 #if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	if (!Character || !Character->IsLocallyControlled())

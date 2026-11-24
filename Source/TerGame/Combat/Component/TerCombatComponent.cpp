@@ -166,8 +166,9 @@ void UTerCombatComponent::HandleDamageResolved(
 		}
 		else if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
 		{
+			// 퍼펙트 가드 전용 공격을 막아 내면 가장 큰 가드 모션(밀려나기)으로 받는다.
 			BeginGuardReaction(ETerCombatReaction::PerfectGuard, CombatHitData.GetAttackDirection(), Resolution.IncomingPoiseDamage,
-				TerCombatReactionStages::NormalizeAttackStage(CombatHitData.GetReactionStage()));
+				TerCombatReactionStages::NormalizeAttackStage(CombatHitData.GetReactionStage()), CombatHitData.IsPerfectGuardOnly());
 		}
 		else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
 		{
@@ -664,7 +665,7 @@ void UTerCombatComponent::SetGuardReactionPlayRate(const float PlayRate)
 }
 
 void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection,
-	const float IncomingPoiseDamage, const FGameplayTag ReactionStage)
+	const float IncomingPoiseDamage, const FGameplayTag ReactionStage, const bool bHeavyPerfectGuard)
 {
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead || ActiveReactionResult.Reaction != ETerCombatReaction::None)
@@ -674,7 +675,8 @@ void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, 
 
 	// Guard stun rule: during a heavy guard, only another GuardKnockback restarts the reaction. Weaker guarded
 	// hits are absorbed: listeners still get the request (effects, sound) but the montage, pushback and state stay.
-	const bool bHeavyGuard = Reaction == ETerCombatReaction::GuardHit && HeavyGuardHitMontage
+	const bool bHeavyGuard = (Reaction == ETerCombatReaction::GuardHit
+			|| (Reaction == ETerCombatReaction::PerfectGuard && bHeavyPerfectGuard)) && HeavyGuardHitMontage
 		&& ReactionStage == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
 	if (!bHeavyGuard && ActiveGuardReaction != ETerCombatReaction::None
 		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_HeavyGuard))
@@ -688,7 +690,7 @@ void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, 
 	ActiveGuardReaction = Reaction;
 	GuardImpactPoiseDamage = IncomingPoiseDamage;
 	GuardImpactReactionStage = ReactionStage;
-	if (Reaction == ETerCombatReaction::GuardHit)
+	if (Reaction == ETerCombatReaction::GuardHit || bHeavyGuard)
 	{
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardStun, 1);
 	}

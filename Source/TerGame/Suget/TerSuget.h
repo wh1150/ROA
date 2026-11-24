@@ -103,6 +103,8 @@ public:
 	UTerSugetStateTreeComponent* GetBehaviorStateTree() const { return BehaviorStateTree; }
 	ATerSuget(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	float GetFollowSpeed() const { return FollowSpeed; }
+
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,

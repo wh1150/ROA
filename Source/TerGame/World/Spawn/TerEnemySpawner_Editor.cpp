@@ -6,9 +6,12 @@
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "GameFramework/Pawn.h"
+#include "LevelSequence.h"
 #include "Misc/DataValidation.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressTags.h"
+#include "World/DropPod/TerDropPod.h"
+#include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 
 EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Context) const
 {
@@ -21,7 +24,8 @@ EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Cont
 		Context.AddError(NSLOCTEXT("TerEnemySpawner", "InvalidEnemyClass", "EnemyClass must be a concrete Pawn class with AbilitySystemInterface."));
 		Result = EDataValidationResult::Invalid;
 	}
-	if (Class && Class->IsChildOf(APawn::StaticClass()))
+	if (Class && Class->IsChildOf(APawn::StaticClass()) &&
+		!Class->ImplementsInterface(UTerSummoningPawn::StaticClass()))
 	{
 		const APawn* Defaults = Class->GetDefaultObject<APawn>();
 		if (Defaults && (Defaults->AutoPossessAI == EAutoPossessAI::Disabled || Defaults->AutoPossessAI == EAutoPossessAI::PlacedInWorld))
@@ -30,6 +34,34 @@ EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Cont
 			Result = EDataValidationResult::Invalid;
 		}
 	}
+
+	const UTerSpawnAppearance_SpawnAnim* SpawnAnim = Cast<UTerSpawnAppearance_SpawnAnim>(SpawnAppearance.LoadSynchronous());
+	const ATerDropPod* PodDefaults = Class ? Cast<ATerDropPod>(Class->GetDefaultObject()) : nullptr;
+	if (!EnemyClass.IsNull() && ((PodDefaults != nullptr) != (SpawnAnim != nullptr)))
+	{
+		Context.AddError(NSLOCTEXT("TerEnemySpawner", "InvalidDropPodPair", "EnemyClass must pair a DropPod with a SpawnAnim definition."));
+		Result = EDataValidationResult::Invalid;
+	}
+	else if (PodDefaults && SpawnAnim->Sequence)
+	{
+		const auto CheckBinding = [&Context, SpawnAnim](FName Tag)
+		{
+			if (SpawnAnim->Sequence->FindBindingsByTag(Tag).IsEmpty())
+			{
+				Context.AddWarning(FText::Format(
+					NSLOCTEXT("TerEnemySpawner", "MissingSpawnBinding", "Spawn animation sequence has no binding tagged {0}."),
+					FText::FromName(Tag)));
+			}
+		};
+
+		CheckBinding(SpawnAnim->SpawnedActorBindingTag);
+		const FString SummonPrefix = SpawnAnim->SummonBindingTagPrefix.ToString();
+		for (int32 Index = 0; Index < PodDefaults->Summons.Num(); ++Index)
+		{
+			CheckBinding(FName(*FString::Printf(TEXT("%s%d"), *SummonPrefix, Index)));
+		}
+	}
+
 	if (SpawnTransform.ContainsNaN())
 	{
 		Context.AddError(NSLOCTEXT("TerEnemySpawner", "InvalidSpawnTransform", "SpawnTransform contains nonfinite values."));

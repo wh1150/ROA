@@ -52,6 +52,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Guard", meta=(ToolTip="RifleShot을 가드하면 타이밍과 관계없이 퍼펙트 가드로 처리합니다. 끄면 일반 퍼펙트 가드 타이밍 판정을 사용합니다."))
 	bool bAlwaysPerfectGuardRangedAttacks = true;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Skill", meta=(DisplayName="Learn All Skill", ToolTip="게임 시작 시 TerSkillLearnAll과 같이 스킬 세트의 모든 스킬을 무료로 습득합니다. 세이브 런타임과 어트리뷰트가 준비될 때까지 최대 10초간 재시도합니다. Shipping 제외."))
+	bool bLearnAllSkillsOnStart = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode != ETerPlayerDebugMode::Off", EditConditionHides))
 	FVector TextOffset = FVector(0.0, 0.0, 120.0);
 
@@ -103,6 +106,10 @@ protected:
 
 private:
 	bool bSlowMotionEnabled = false;
+	/** Retries the start-of-game learn-all until the skill component accepts changes or the deadline passes. */
+	void TryLearnAllSkillsOnStart();
+	bool bLearnAllSkillsPending = false;
+	double LearnAllSkillsDeadline = 0.0;
 	void DrawTargetingDebug();
 
 	/** One capsule pose sampled while a montage plays; kept until the next montage starts. */

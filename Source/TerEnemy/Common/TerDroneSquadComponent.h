@@ -37,6 +37,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="DroneSquad")
 	void StopSquad();
 
+	/** 대상 사망 시 공격을 멈추고 정상 비행 중인 드론을 해치로 회수한다. */
+	void RecallSquad();
+
 	UFUNCTION(BlueprintPure, Category="DroneSquad")
 	int32 GetRemainingDrones() const { return RemainingDrones; }
 
@@ -116,6 +119,8 @@ protected:
 	float MinStrafeStartDistance = 700.0f;
 
 private:
+	friend class FTerDroneCarrierReengagementTest;
+	void UpdateRecall();
 	friend class FTerDroneCarrierAvoidanceTest;
 	bool HasClearCarrierLine(const ATerStrafeDrone* Drone, const FVector& TargetPoint) const;
 	friend class FTerDroneSquadTest;
@@ -157,6 +162,7 @@ private:
 	FVector PendingStrafeTargetLocation = FVector::ZeroVector;
 	float PendingStrafeTime = 0.0f;
 	bool bActive = false;
+	bool bRecalling = false;
 	int32 RemainingDrones = 0;
 	float NextLaunchTime = 0.0f;
 	float NextAttackTime = 0.0f;

@@ -11,11 +11,6 @@ namespace TerDropshipAnimPrivate
 	};
 
 	// Axes come from the Blender rig converted to Unreal space (Y flipped).
-	const FDrivenBone Boosters[] = {
-		{TEXT("def_booster_L"), FVector(1, 0, 0)},
-		{TEXT("def_booster_R"), FVector(1, 0, 0)},
-	};
-	const FDrivenBone Door = {TEXT("def_porte"), FVector(1, 0, 0)};
 	const FDrivenBone BigFans[] = {
 		{TEXT("def_turbinemain_L"), FVector(0, -1, 0)},
 		{TEXT("def_turbine1_L"), FVector(0, -1, 0)},
@@ -70,8 +65,6 @@ void FTerDropshipAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, flo
 	FAnimInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
 	if (const UTerDropshipAnimInstance* Instance = Cast<UTerDropshipAnimInstance>(InAnimInstance))
 	{
-		BoosterAngle = Instance->BoosterAngle;
-		DoorAngle = Instance->DoorAngle;
 		const float Turn = UE_TWO_PI * Instance->FanTurnsPerSecond * DeltaSeconds;
 		BigFanAngle = FMath::Fmod(BigFanAngle + Turn, UE_TWO_PI);
 		SmallFanAngle = FMath::Fmod(SmallFanAngle + 2.0f * Turn, UE_TWO_PI);
@@ -82,11 +75,6 @@ bool FTerDropshipAnimInstanceProxy::Evaluate(FPoseContext& Output)
 {
 	using namespace TerDropshipAnimPrivate;
 	Output.ResetToRefPose();
-	for (const FDrivenBone& Bone : Boosters)
-	{
-		RotateBone(Output, Bone, FMath::DegreesToRadians(BoosterAngle));
-	}
-	RotateBone(Output, Door, FMath::DegreesToRadians(DoorAngle));
 	for (const FDrivenBone& Bone : BigFans)
 	{
 		RotateBone(Output, Bone, -BigFanAngle);

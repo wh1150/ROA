@@ -69,6 +69,13 @@ protected:
 private:
 	void ClearPlayerDeathSubscription();
 	void CleanupPossession();
+	void HandleSpawnAppearanceChanged(const FGameplayTag Tag, int32 Count);
+	void StartStateTreeAfterAppearance();
+	void ClearSpawnAppearanceSubscription();
+
+	TWeakObjectPtr<UAbilitySystemComponent> SpawnAppearanceAbilitySystem;
+	FDelegateHandle SpawnAppearanceHandle;
+	FTimerHandle DeferredStateTreeStart;
 	void ClearTargetPlayer();
 	
 	FTimerHandle CheckPlayerInZOffsetTimerHandle;

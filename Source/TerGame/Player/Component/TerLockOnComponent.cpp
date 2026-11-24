@@ -686,6 +686,15 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 
 	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
+	double BestScreenCenterDistance = TNumericLimits<double>::Max();
+
+	const FVector OwnerLocation = Owner->GetActorLocation();
+	constexpr double OffScreenAcquireRadius = 500.0;
+	const FVector2D ScreenCenter(0.5, 0.5);
+	const double MaxScreenCenterDistance = ScreenCenter.Size();
+	const double DistanceWeight = FMath::Clamp(AutoTargetDistanceWeight, 0.0f, 1.0f);
+	const double ScreenCenterWeight = 1.0 - DistanceWeight;
+	const double DistanceScorePerCm = SearchRadius > 0.0f ? DistanceWeight / SearchRadius : 0.0;
 
 	// Lock-on candidates must be Pawns; non-Pawn interface implementers are excluded.
 	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
@@ -695,8 +704,14 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 			continue;
 		}
 
-		const double Distance = FVector::Dist(Owner->GetActorLocation(), Candidate->GetActorLocation());
+		const double Distance = FVector::Dist(OwnerLocation, Candidate->GetActorLocation());
 		if (Distance > SearchRadius)
+		{
+			continue;
+		}
+
+		const double WeightedDistance = Distance * DistanceScorePerCm;
+		if (WeightedDistance > BestScore)
 		{
 			continue;
 		}
@@ -704,23 +719,27 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 		FVector2D ScreenPosition;
 		FVector2D ViewportSize;
 		const FVector TargetLocation = GetTargetPoint(Candidate);
-		if (!ProjectToScreen(TargetLocation, ScreenPosition, ViewportSize))
+		const bool bProjected = ProjectToScreen(TargetLocation, ScreenPosition, ViewportSize);
+		const FVector2D Normalized = bProjected ? ScreenPosition / ViewportSize : FVector2D::ZeroVector;
+		const bool bWithinScreenMargin = bProjected
+			&& Normalized.X >= AcquireScreenMargin && Normalized.X <= 1.0 - AcquireScreenMargin
+			&& Normalized.Y >= AcquireScreenMargin && Normalized.Y <= 1.0 - AcquireScreenMargin;
+
+		if (!bWithinScreenMargin && Distance > OffScreenAcquireRadius)
 		{
 			continue;
 		}
 
-		const FVector2D Normalized = ScreenPosition / ViewportSize;
-		if (Normalized.X < AcquireScreenMargin || Normalized.X > 1.0 - AcquireScreenMargin
-			|| Normalized.Y < AcquireScreenMargin || Normalized.Y > 1.0 - AcquireScreenMargin)
-		{
-			continue;
-		}
-
-		// Prefer what the player is looking at, then what is near.
-		const double Score = FVector2D::Distance(Normalized, FVector2D(0.5, 0.5)) + 0.25 * (Distance / FMath::Max(SearchRadius, 1.0f));
-		if (Score < BestScore && IsTargetPointVisible(Candidate, TargetLocation))
+		const double ScreenCenterDistance = bWithinScreenMargin
+			? FVector2D::Distance(Normalized, ScreenCenter)
+			: MaxScreenCenterDistance;
+		const double Score = WeightedDistance + ScreenCenterWeight * (ScreenCenterDistance / MaxScreenCenterDistance);
+		const bool bIsBetterTarget = Score < BestScore
+			|| (Score == BestScore && ScreenCenterDistance < BestScreenCenterDistance);
+		if (bIsBetterTarget && IsTargetPointVisible(Candidate, TargetLocation))
 		{
 			BestScore = Score;
+			BestScreenCenterDistance = ScreenCenterDistance;
 			BestTarget = Candidate;
 		}
 	}

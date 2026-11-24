@@ -35,6 +35,8 @@ void UTerDroneSquadComponent::StartSquad(AActor* NewTarget)
 void UTerDroneSquadComponent::StopSquad()
 {
 	bActive = false;
+	bRecalling = false;
+	Target.Reset();
 	PendingStrafeDrone.Reset();
 	AimedAttacker.Reset();
 	SetComponentTickEnabled(false);
@@ -42,6 +44,33 @@ void UTerDroneSquadComponent::StopSquad()
 	{
 		if (IsValid(Drone) && Drone->IsAlive()) Drone->PowerDown();
 	}
+}
+
+void UTerDroneSquadComponent::RecallSquad()
+{
+	bActive = false;
+	bRecalling = true;
+	Target.Reset();
+	PendingStrafeDrone.Reset();
+	AimedAttacker.Reset();
+	for (int32& Slot : DroneSlots) Slot = INDEX_NONE;
+	UpdateRecall();
+}
+
+void UTerDroneSquadComponent::UpdateRecall()
+{
+	const FVector Center = GetBodyCenter();
+	const FVector Entry = Center + FVector::UpVector * (BodyHalfHeight + AvoidMargin + 100.0f);
+	bool bHasReturningDrone = false;
+	for (ATerStrafeDrone* Drone : Drones)
+	{
+		if (!IsValid(Drone) || !Drone->IsAlive()) continue;
+		Drone->SetAvoidSphere(Center, BodyHalfHeight + AvoidMargin, GetOwner()->GetActorForwardVector());
+		Drone->ReturnToCarrier(Entry, Center);
+		bHasReturningDrone |= Drone->GetState() == ETerStrafeDroneState::Returning;
+	}
+	bRecalling = bHasReturningDrone;
+	SetComponentTickEnabled(bActive || bRecalling);
 }
 
 void UTerDroneSquadComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -59,6 +88,11 @@ void UTerDroneSquadComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UTerDroneSquadComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (bRecalling)
+	{
+		UpdateRecall();
+		return;
+	}
 	if (!bActive) return;
 
 	int32 Alive = 0;
