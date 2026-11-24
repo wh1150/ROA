@@ -124,6 +124,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Dropship|Flight")
 	bool bHiddenUntilDelivery = true;
 
+	/** BeginPlay에서 시퀀스와 카고를 준비한 뒤 자동으로 투하를 시작합니다. */
+	UPROPERTY(EditAnywhere, Category="Dropship|Flight")
+	bool bAutoStart = false;
+
 	UPROPERTY(EditAnywhere, Category="Dropship|Flight")
 	bool bHideAfterDeparture = true;
 
@@ -163,6 +167,7 @@ public:
 	float CargoLaunchUpSpeed = 120.0f;
 
 private:
+	void HandleDeliveryAssetsLoaded();
 	void SetState(ETerDropshipState NewState);
 	void UpdateDelivery(float DeltaTime);
 	void SetDropshipHidden(bool bHidden);
@@ -203,6 +208,7 @@ private:
 
 	TArray<TSoftClassPtr<APawn>> PendingCargo;
 	TSharedPtr<FStreamableHandle> PreloadHandle;
+	bool bAutoStartPending = false;
 	TWeakObjectPtr<UCameraShakeSourceComponent> DeliveryShakeSource;
 
 	ETerDropshipState State = ETerDropshipState::Idle;
