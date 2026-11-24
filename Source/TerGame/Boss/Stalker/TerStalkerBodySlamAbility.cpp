@@ -29,7 +29,7 @@ void UStalkerBodySlamAbility::HandleBossEvent(const FGameplayEventData& EventDat
 	else if (EventData.EventTag == BossGameplayTags::Event_AttackWindow_Begin)
 	{
 		if (bAirborne) { Land(); }
-		ApplyHit();
+		if (bApplyLandingSphereHit) { ApplyHit(); }
 	}
 }
 
@@ -71,12 +71,24 @@ void UStalkerBodySlamAbility::LiftOff()
 	LiftOffTime = Anim->Montage_GetPosition(AttackMontage);
 	bAirborne = true;
 	Boss->SetAttackTracking(false);
-	Boss->GetCharacterMovement()->StopMovementImmediately();
-	Boss->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+	UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
+	Movement->StopMovementImmediately();
+	if (bFlightFromRootMotion)
+	{
+		// 애니메이션이 그린 비행 구간의 수평 거리(월드 단위)를 실제 착지 거리에 맞춘다. 높이는 그대로 둔다.
+		const FVector Authored = Boss->GetMesh()->GetComponentTransform().TransformVector(
+			AttackMontage->ExtractRootMotionFromTrackRange(LiftOffTime, LiftOffTime + AirTime,
+				FAnimExtractContext(static_cast<double>(LiftOffTime), true)).GetTranslation());
+		const double AuthoredDistance = Authored.Size2D();
+		FlightHorizontalScale = AuthoredDistance > 1.0 ? static_cast<float>(FVector::Dist2D(Start, Landing) / AuthoredDistance) : 1.0f;
+		PreviousRootMotionPostConvert = Movement->ProcessRootMotionPostConvertToWorld;
+		Movement->ProcessRootMotionPostConvertToWorld.BindUObject(this, &ThisClass::ScaleFlightRootMotion);
+	}
+	Movement->SetMovementMode(MOVE_Flying);
 #if ENABLE_DRAW_DEBUG
 	if (bShowDebug)
 	{
-		DrawDebugSphere(Boss->GetWorld(), JumpLanding, HitRadius, 24, FColor::Orange, false, AirTime + 1.0f);
+		DrawDebugSphere(Boss->GetWorld(), JumpLanding + Direction * HitForwardOffset, HitRadius, 24, FColor::Orange, false, AirTime + 1.0f);
 	}
 #endif
 }
@@ -94,6 +106,12 @@ void UStalkerBodySlamAbility::UpdateWindupApproach(float DeltaSeconds)
 	}
 	// 몽타주 위치로 진행도를 잡아 애니메이션 공중 자세와 맞춘다.
 	const float Alpha = FMath::Clamp((Anim->Montage_GetPosition(AttackMontage) - LiftOffTime) / AirTime, 0.0f, 1.0f);
+	if (bFlightFromRootMotion)
+	{
+		// 이동은 루트 모션(ScaleFlightRootMotion)이 한다. 애니메이션 비행 구간이 끝나면 내려놓는다.
+		if (Alpha >= 1.0f) { Land(); }
+		return;
+	}
 	const FVector2D Curve = AirCurve(Alpha);
 	FVector Location = FMath::Lerp(JumpStart, JumpLanding, Curve.X);
 	Location.Z = FMath::Lerp(JumpStart.Z, JumpLanding.Z, Alpha) + JumpHeight * Curve.Y;
@@ -106,9 +124,33 @@ void UStalkerBodySlamAbility::Land()
 	bAirborne = false;
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 	if (!Boss) { return; }
+	UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
+	if (bFlightFromRootMotion)
+	{
+		if (Movement->ProcessRootMotionPostConvertToWorld.IsBoundToObject(this))
+		{
+			Movement->ProcessRootMotionPostConvertToWorld = PreviousRootMotionPostConvert;
+		}
+		PreviousRootMotionPostConvert.Unbind();
+		// 루트 모션이 착지 높이까지 내려와 있다. Falling이 바닥을 찾아 Walking으로 돌린다.
+		Movement->SetMovementMode(MOVE_Falling);
+		return;
+	}
 	Boss->SetActorLocation(JumpLanding);
-	Boss->GetCharacterMovement()->StopMovementImmediately();
-	Boss->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Movement->StopMovementImmediately();
+	Movement->SetMovementMode(MOVE_Walking);
+}
+
+FTransform UStalkerBodySlamAbility::ScaleFlightRootMotion(const FTransform& RootMotion,
+	UCharacterMovementComponent* Movement, float DeltaSeconds)
+{
+	FTransform Result = PreviousRootMotionPostConvert.IsBound()
+		? PreviousRootMotionPostConvert.Execute(RootMotion, Movement, DeltaSeconds) : RootMotion;
+	FVector Translation = Result.GetTranslation();
+	Translation.X *= FlightHorizontalScale;
+	Translation.Y *= FlightHorizontalScale;
+	Result.SetTranslation(Translation);
+	return Result;
 }
 
 void UStalkerBodySlamAbility::ApplyHit()
@@ -118,7 +160,7 @@ void UStalkerBodySlamAbility::ApplyHit()
 	const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
 	const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
 	if (!Pattern) { return; }
-	const FVector Origin = Boss->GetActorLocation();
+	const FVector Origin = Boss->GetActorLocation() + Boss->GetActorForwardVector().GetSafeNormal2D() * HitForwardOffset;
 #if ENABLE_DRAW_DEBUG
 	if (bShowDebug) { DrawDebugSphere(Boss->GetWorld(), Origin, HitRadius, 24, FColor::Red, false, 1.0f); }
 #endif

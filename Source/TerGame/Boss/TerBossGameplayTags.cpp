@@ -2,6 +2,8 @@
 
 namespace BossGameplayTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Event_Grab_QTE, "Boss.Event.Grab.QTE");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Grab_Release, "Boss.Event.Grab.Release");
 	UE_DEFINE_GAMEPLAY_TAG(MeleeAttack, "MeleeAttack");
 	UE_DEFINE_GAMEPLAY_TAG(State_Attacking, "Boss.State.Attacking");
 	UE_DEFINE_GAMEPLAY_TAG(State_Staggered, "Boss.State.Staggered");

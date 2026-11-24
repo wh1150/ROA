@@ -6,6 +6,8 @@
 #include "GameplayAbilitySpecHandle.h"
 #include "TerPlayerAbilitySystemComponent.generated.h"
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerPlayerInputTagPressed, FGameplayTag);
+
 /** Player ability input routing and held-guard restoration. */
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerPlayerAbilitySystemComponent : public UTerAbilitySystemComponent
@@ -23,6 +25,8 @@ public:
 	/** Rechecks buffered dash attack and held guard after action cleanup. */
 	void RequestActionEvaluation();
 	void ResetActionInput();
+	/** Fresh action button presses, available to a grab QTE while normal abilities are blocked. */
+	FTerPlayerInputTagPressed OnInputTagPressed;
 	/** Actual button press time; automatic held-guard restoration does not update it. */
 	double GetLastGuardInputTime() const { return LastGuardInputTime; }
 	bool IsGuardInputHeld() const { return bGuardInputHeld; }

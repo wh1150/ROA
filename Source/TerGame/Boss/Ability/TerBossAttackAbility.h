@@ -154,6 +154,7 @@ public:
 	void OnAttackFinished(bool bWasCancelled);
 
 protected:
+	void StopPatternMovement();
 	virtual bool UsesPreparation() const { return true; }
 	virtual bool CanAttackFrom(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
 		const FVector& Start) const;
@@ -212,7 +213,6 @@ private:
 	void PlayPatternMontage(UAnimMontage* Montage, bool bPreparation);
 	void StartAttackMontage();
 	void StartPatternMovement();
-	void StopPatternMovement();
 
 	UFUNCTION()
 	void OnPreparationCompleted();

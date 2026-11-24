@@ -5,6 +5,8 @@
 #include "Boss/Crunch/TerCrunchBossCharacter.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Engine/Blueprint.h"
+#include "Engine/World.h"
+#include "Misc/ScopeExit.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -31,6 +33,17 @@ bool FBossArmorBalanceParserTest::RunTest(const FString& Parameters)
 	Leg.EntryId = TEXT("Left_Leg");
 	Leg.MaxArmor = 20.0f;
 	Armor->ArmorEntries.Add(Leg);
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	ABossBaseCharacter* FollowerBoss = World->SpawnActor<ABossBaseCharacter>(Blueprint->GeneratedClass);
+	ABossBaseCharacter* OverrideBoss = World->SpawnActor<ABossBaseCharacter>(Blueprint->GeneratedClass);
+	if (!TestNotNull(TEXT("Follower spawned"), FollowerBoss) || !TestNotNull(TEXT("Override spawned"), OverrideBoss)) { return false; }
+	UBossArmorComponent* Follower = FollowerBoss->Armor;
+	UBossArmorComponent* Override = OverrideBoss->Armor;
+	Override->ArmorEntries[0].MaxArmor = 777.0f;
+	Override->ArmorEntries[0].HurtBoxes = {TEXT("CustomHurtbox")};
+	Override->ArmorEntries[1].MaxArmor = 888.0f;
+	Override->ArmorEntries.Swap(0, 1);
 	UDataTable* Table = NewObject<UDataTable>(Package, NAME_None, RF_Transactional);
 	Table->RowStruct = FBossArmorBalanceTableRow::StaticStruct();
 	UBossArmorBalanceDataParser* Parser = NewObject<UBossArmorBalanceDataParser>();
@@ -47,6 +60,14 @@ bool FBossArmorBalanceParserTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Hurtbox link preserved"), Armor->ArmorEntries[0].HurtBoxes[0], FName(TEXT("Hurtbox_UpperArm_L")));
 	TestEqual(TEXT("Display label preserved"), Armor->ArmorEntries[0].DisplayName.ToString(), FString(TEXT("Left arm")));
 	TestEqual(TEXT("Unlisted entry preserved"), Armor->ArmorEntries[1].MaxArmor, 20.0f);
+	TestEqual(TEXT("Existing instance follows max armor"), Follower->ArmorEntries[0].MaxArmor, 300.0f);
+	TestEqual(TEXT("Existing instance follows reduction"), Follower->ArmorEntries[0].MaxDamageReduction, 0.8f);
+	TestEqual(TEXT("Existing instance follows destroyed multiplier"), Follower->ArmorEntries[0].DestroyedDamageMultiplier, 1.2f);
+	TestEqual(TEXT("Unlisted instance entry preserved"), Follower->ArmorEntries[1].MaxArmor, 20.0f);
+	TestEqual(TEXT("Instance numeric override preserved"), Override->ArmorEntries[1].MaxArmor, 777.0f);
+	TestEqual(TEXT("Reordered instance follows entry ID"), Override->ArmorEntries[1].MaxDamageReduction, 0.8f);
+	TestEqual(TEXT("Instance hurtbox override preserved"), Override->ArmorEntries[1].HurtBoxes[0], FName(TEXT("CustomHurtbox")));
+	TestEqual(TEXT("Unlisted instance override preserved"), Override->ArmorEntries[0].MaxArmor, 888.0f);
 	const FBossArmorBalanceTableRow* Imported = Table->FindRow<FBossArmorBalanceTableRow>(TEXT("Crunch_Left_Arm"), TEXT("Test"));
 	if (!TestNotNull(TEXT("DT row added"), Imported)) { return false; }
 	TestEqual(TEXT("DT has same armor"), Imported->MaxArmor, 300.0f);

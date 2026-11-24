@@ -2,6 +2,11 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Player/TerPlayerTags.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "UI/QTE/TerQTEPromptWidget.h"
+#include "Components/InputComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Combat/TerTimeControlSubsystem.h"
@@ -49,6 +54,24 @@ bool UTerQTEGate::Start(const FTerQTEGateParams& Params, FSimpleDelegate OnInput
 	// Only a new application counts: a tag that is already held must be released and applied again.
 	InputTagHandle = ASC->RegisterGameplayTagEvent(InputTag, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleInputTagChanged);
+	// A dash already in progress (or a jump preventing a new dash) cannot add its owned tag again.
+	// A fresh matching press must still release the gate so normal movement can finish.
+	RawInputTag = InputTag;
+	if (InputTag == TerPlayerTags::State_Action_Dash) { RawInputTag = TerPlayerTags::Input_Dash; }
+	else if (InputTag == TerPlayerTags::State_Action_Guard) { RawInputTag = TerPlayerTags::Input_Guard; }
+	RawInputASC = Cast<UTerPlayerAbilitySystemComponent>(ASC);
+	if (Params.InputKey.IsValid() && PromptPlayer.IsValid() && PromptPlayer->IsLocalController())
+	{
+		KeyInput = NewObject<UInputComponent>(PromptPlayer.Get(), TEXT("QTEKeyInput"));
+		KeyInput->Priority = 1000;
+		KeyInput->RegisterComponent();
+		KeyInput->BindKey(Params.InputKey, IE_Pressed, this, &ThisClass::HandleKeyPressed).bConsumeInput = true;
+		PromptPlayer->PushInputComponent(KeyInput);
+	}
+	else if (!Params.InputKey.IsValid() && RawInputASC.IsValid())
+	{
+		RawInputHandle = RawInputASC->OnInputTagPressed.AddUObject(this, &ThisClass::SubmitInput);
+	}
 
 	for (AActor* Actor : Params.FreezeActors)
 	{
@@ -65,9 +88,27 @@ bool UTerQTEGate::Start(const FTerQTEGateParams& Params, FSimpleDelegate OnInput
 		}
 	}
 
-	FRichCurve Curve;
-	Curve.AddKey(0.0f, Params.TimeMultiplier);
-	SlowMotionHandle = TimeControl->RequestSlowMotion(Curve, TerQTEGatePrivate::HoldDuration, Params.Priority);
+	if (Params.bAffectTime)
+	{
+		FRichCurve Curve;
+		Curve.AddKey(0.0f, Params.TimeMultiplier);
+		SlowMotionHandle = TimeControl->RequestSlowMotion(Curve, TerQTEGatePrivate::HoldDuration, Params.Priority);
+	}
+	if (Params.PromptWidgetClass && PromptPlayer.IsValid() && PromptPlayer->IsLocalController())
+	{
+		TArray<UUserWidget*> Widgets;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, Params.PromptWidgetClass, false);
+		const bool bHasPrompt = Widgets.ContainsByPredicate([this](const UUserWidget* Widget)
+		{
+			return Widget->GetOwningPlayer() == PromptPlayer.Get()
+				&& (Widget->IsInViewport() || Widget->GetParent() != nullptr);
+		});
+		if (!bHasPrompt)
+		{
+			OwnedPrompt = CreateWidget<UTerQTEPromptWidget>(PromptPlayer.Get(), Params.PromptWidgetClass);
+			if (OwnedPrompt) { OwnedPrompt->AddToPlayerScreen(100); }
+		}
+	}
 	PublishPrompt(true, ETerQTEPromptEndReason::None);
 	return true;
 }
@@ -90,6 +131,16 @@ void UTerQTEGate::Cancel()
 	Restore(ETerQTEPromptEndReason::Cancelled, true);
 }
 
+void UTerQTEGate::SubmitInput(FGameplayTag Tag)
+{
+	if (bActive && Tag == RawInputTag) { HandleInputTagChanged(InputTag, 1); }
+}
+
+void UTerQTEGate::HandleKeyPressed()
+{
+	HandleInputTagChanged(InputTag, 1);
+}
+
 void UTerQTEGate::Restore(ETerQTEPromptEndReason Reason, bool bPublishPrompt)
 {
 	if (!bActive)
@@ -97,6 +148,16 @@ void UTerQTEGate::Restore(ETerQTEPromptEndReason Reason, bool bPublishPrompt)
 		return;
 	}
 	bActive = false;
+	if (KeyInput)
+	{
+		if (PromptPlayer.IsValid()) { PromptPlayer->PopInputComponent(KeyInput); }
+		KeyInput->DestroyComponent();
+		KeyInput = nullptr;
+	}
+	if (RawInputASC.IsValid()) { RawInputASC->OnInputTagPressed.Remove(RawInputHandle); }
+	RawInputASC.Reset();
+	RawInputHandle.Reset();
+	RawInputTag = FGameplayTag();
 	if (UAbilitySystemComponent* ASC = PlayerASC.Get())
 	{
 		ASC->RegisterGameplayTagEvent(InputTag, EGameplayTagEventType::NewOrRemoved).Remove(InputTagHandle);
@@ -126,7 +187,9 @@ void UTerQTEGate::Restore(ETerQTEPromptEndReason Reason, bool bPublishPrompt)
 	if (bPublishPrompt)
 	{
 		PublishPrompt(false, Reason);
+		if (OwnedPrompt) { OwnedPrompt->RemoveFromParent(); }
 	}
+	OwnedPrompt = nullptr;
 	PlayerASC.Reset();
 	PromptPlayer.Reset();
 	GateWorld.Reset();
