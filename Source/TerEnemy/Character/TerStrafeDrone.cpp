@@ -280,7 +280,7 @@ void ATerStrafeDrone::UpdateLed()
 	LedFlashRemaining = bAttack ? LedFlashDuration : 0.0f;
 	ApplyLedFlash();
 	const bool bAlert = State == ETerStrafeDroneState::Launching || State == ETerStrafeDroneState::Holding
-		|| State == ETerStrafeDroneState::Recovering || State == ETerStrafeDroneState::Startled;
+		|| State == ETerStrafeDroneState::Recovering || State == ETerStrafeDroneState::Returning || State == ETerStrafeDroneState::Startled;
 	const bool bOn = bAttack || bAlert;
 	LedMesh->SetVisibility(bOn, true);
 	if (!bOn) return;
@@ -330,6 +330,42 @@ void ATerStrafeDrone::Launch(const FVector& Start, const FVector& Side)
 	HoldVelocity = FVector::ZeroVector;
 	SmoothedHoldVelocity = FVector::ZeroVector;
 	SetState(ETerStrafeDroneState::Launching);
+}
+
+void ATerStrafeDrone::ReturnToCarrier(const FVector& Entry, const FVector& Hatch)
+{
+	if (!IsAlive() || bPoweredDown) return;
+	HoldPoint = Entry;
+	ReturnHatch = Hatch;
+	if (State == ETerStrafeDroneState::Returning) return;
+	FocusTarget.Reset();
+	StrafeTarget.Reset();
+	HoldVelocity = SmoothedHoldVelocity = FVector::ZeroVector;
+	bFiring = false;
+	BarrelTarget = 0.0f;
+	bReturnEntering = false;
+	SetState(ETerStrafeDroneState::Returning);
+}
+
+void ATerStrafeDrone::TickReturn(const float DeltaSeconds)
+{
+	if (!bReturnEntering)
+	{
+		TickHold(DeltaSeconds);
+		if (FVector::DistSquared(GetActorLocation(), HoldPoint) <= FMath::Square(60.0))
+		{
+			bReturnEntering = true;
+			Velocity = FVector::ZeroVector;
+		}
+		return;
+	}
+	// 구체를 우회해 해치 위에 도착한 뒤에만 본체 안으로 진입한다.
+	const FVector Previous = GetActorLocation();
+	const FVector Next = FMath::VInterpConstantTo(Previous, ReturnHatch, DeltaSeconds, HoldMaxSpeed * 0.4f);
+	SetActorLocation(Next);
+	Velocity = DeltaSeconds > UE_SMALL_NUMBER ? (Next - Previous) / DeltaSeconds : FVector::ZeroVector;
+	SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(-60.0f, GetActorRotation().Yaw, 0.0f), DeltaSeconds, 3.0f));
+	if (FVector::DistSquared(Next, ReturnHatch) <= FMath::Square(15.0)) Deactivate();
 }
 
 float ATerStrafeDrone::GetCorpseDissolveEndDelay() const
@@ -458,6 +494,7 @@ void ATerStrafeDrone::Tick(const float DeltaSeconds)
 	case ETerStrafeDroneState::AimCharging:
 	case ETerStrafeDroneState::AimBurst: TickAimedAttack(DeltaSeconds); break;
 	case ETerStrafeDroneState::Recovering: TickRecover(DeltaSeconds); break;
+	case ETerStrafeDroneState::Returning: TickReturn(DeltaSeconds); break;
 	case ETerStrafeDroneState::Startled: TickStartled(DeltaSeconds); break;
 	case ETerStrafeDroneState::Ridden: TickRidden(DeltaSeconds); break;
 	case ETerStrafeDroneState::Thrown: TickThrown(DeltaSeconds); break;
@@ -587,7 +624,7 @@ void ATerStrafeDrone::TickHold(const float DeltaSeconds)
 		FMath::Sin(Time * 0.71 + FloatPhase.Y) * FloatAmplitude.Y,
 		FMath::Sin(Time * 0.97 + FloatPhase.Z) * FloatAmplitude.Z);
 	const FVector Location = GetActorLocation();
-	FVector Goal = HoldPoint + Float;
+	FVector Goal = HoldPoint + (State == ETerStrafeDroneState::Returning ? FVector::ZeroVector : Float);
 	const double RouteRadius = AvoidRadius + 20.0;
 	if (AvoidRadius > 0.0f && FVector::DistSquared(Goal, AvoidCenter) < FMath::Square(RouteRadius))
 	{

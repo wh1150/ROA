@@ -408,6 +408,9 @@ struct TERGAME_API FTerScreenEffectRequest
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(EditCondition="bHasImpactPoint"))
 	FVector ImpactPoint = FVector::ZeroVector;
+
+	/** Play the other outputs without rotating the controller. */
+	bool bSuppressAlign = false;
 };
 
 USTRUCT(BlueprintType)

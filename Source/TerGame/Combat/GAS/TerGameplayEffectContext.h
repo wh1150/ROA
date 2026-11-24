@@ -29,6 +29,12 @@ struct TERGAME_API FTerCombatHitData
 
 	void SetCanBeGuarded(const bool bInCanBeGuarded) { bCanBeGuarded = bInCanBeGuarded; }
 	bool CanBeGuarded() const { return bCanBeGuarded; }
+	void SetUseAttackDirectionForGuard(const bool bUseDirection) { bUseAttackDirectionForGuard = bUseDirection; }
+	bool UsesAttackDirectionForGuard() const { return bUseAttackDirectionForGuard; }
+
+	/** A normal guard does not block this hit; only a perfect guard does (and plays the heavy guard motion). */
+	void SetPerfectGuardOnly(const bool bInPerfectGuardOnly) { bPerfectGuardOnly = bInPerfectGuardOnly; }
+	bool IsPerfectGuardOnly() const { return bPerfectGuardOnly; }
 
 	void SetReactionStage(FGameplayTag InStage) { ReactionStage = TerCombatReactionStages::NormalizeAttackStage(InStage); }
 	FGameplayTag GetReactionStage() const { return TerCombatReactionStages::NormalizeAttackStage(ReactionStage); }
@@ -62,6 +68,12 @@ private:
 
 	UPROPERTY()
 	bool bHitStop = false;
+
+	UPROPERTY()
+	bool bPerfectGuardOnly = false;
+
+	UPROPERTY()
+	bool bUseAttackDirectionForGuard = false;
 };
 
 template<>
