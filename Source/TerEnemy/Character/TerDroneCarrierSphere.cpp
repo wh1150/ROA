@@ -8,6 +8,9 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/Message/TerEnemyDeathMessage.h"
+#include "Combat/Message/TerEnemyPlayerDetectedMessage.h"
+#include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "Common/TerDroneSquadComponent.h"
 #include "Common/TerDroneCarrierDeathComponent.h"
 #include "Data/TerEnemyAttributeSet.h"
@@ -28,6 +31,7 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 
@@ -461,18 +465,36 @@ void ATerDroneCarrierSphere::BeginAlert(AActor* Target)
 	bAlerting = true;
 	AlertElapsed = 0.0f;
 	SetActorTickEnabled(true);
+
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyPlayerDetectedMessage Message = {this, Target};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerDetected, Message);
+	}
 }
 
 void ATerDroneCarrierSphere::ClearPerceivedTarget()
 {
-	if (AActor* Target = PerceivedTarget.Get()) Target->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleTargetEndPlay);
+	AActor* PreviousTarget = PerceivedTarget.Get();
+	if (PreviousTarget)
+	{
+		PreviousTarget->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleTargetEndPlay);
+	}
+
 	if (UAbilitySystemComponent* ASC = PerceivedTargetASC.Get())
 	{
 		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(TargetDeathHandle);
 	}
+
 	TargetDeathHandle.Reset();
 	PerceivedTargetASC.Reset();
 	PerceivedTarget.Reset();
+
+	if (PreviousTarget && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyPlayerLostMessage Message = {this, PreviousTarget};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerLost, Message);
+	}
 }
 
 void ATerDroneCarrierSphere::HandleTargetDeathTag(FGameplayTag Tag, const int32 NewCount)
@@ -935,6 +957,13 @@ void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Resul
 	SetActorTickEnabled(false);
 	DroneSquad->StopSquad();
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyDeathMessage Message = {this, KillNuxReward};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
+	}
+
 	OnDroneCarrierDied(AttackDirection);
 	if (!IsValid(this) || IsActorBeingDestroyed())
 	{

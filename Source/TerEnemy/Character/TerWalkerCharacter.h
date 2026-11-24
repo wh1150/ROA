@@ -40,6 +40,7 @@ public:
 	FGameplayTag TargetRankTag;
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	float GetKillNuxReward() const;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -139,6 +140,9 @@ public:
 	// -------------------------------
 	
 protected:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
+	float KillNuxReward = 50.0f;
+
 	virtual void InitAbilitySystemComponent();
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const { return true; }
 	

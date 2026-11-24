@@ -91,10 +91,15 @@ void UTerEnemyCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
 	EndKnockback();
 	Super::EnterDeath(AttackDirection);
-	if (!IsDead()) return;
-	
-	// TODO: 재화 시스템 추가 후 몬스터가 드랍하는 NUX 값 세팅하기.
-	const FTerEnemyDeathMessage Message = {GetOwner(), 50.f};
+	if (!IsDead())
+	{
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	const ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(Owner);
+	const ATerWalkerCharacter* RewardSource = Walker ? Walker : GetDefault<ATerWalkerCharacter>();
+	const FTerEnemyDeathMessage Message = {Owner, RewardSource->GetKillNuxReward()};
 	UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
 }
 

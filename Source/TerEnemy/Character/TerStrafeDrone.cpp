@@ -8,6 +8,7 @@
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/Message/TerEnemyDeathMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Common/TerDroneGroup.h"
 #include "Common/TerDroneStandaloneComponent.h"
@@ -27,6 +28,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
@@ -1283,6 +1285,13 @@ bool ATerStrafeDrone::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 		}
 	}
 	StartCrash(Push);
+
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyDeathMessage Message = {this, KillNuxReward};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
+	}
+
 	return true;
 }
 

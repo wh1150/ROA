@@ -66,6 +66,11 @@ UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
 	return AbilitySystemComponent;
 }
 
+float ATerWalkerCharacter::GetKillNuxReward() const
+{
+	return KillNuxReward;
+}
+
 bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
 	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);

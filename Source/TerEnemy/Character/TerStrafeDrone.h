@@ -182,6 +182,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
+	float KillNuxReward = 0.0f;
+
 	/** 탑승자가 붙는 위치. 드론 기준 앞이 +X, 위가 +Z다. 캐릭터 캡슐 중심이 놓이므로 BP에서 발이 기체 위에 오도록 옮긴다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone|Ride")
 	TObjectPtr<USceneComponent> RideAnchor;

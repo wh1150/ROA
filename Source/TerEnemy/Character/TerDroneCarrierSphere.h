@@ -171,6 +171,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0", Units="s"))
 	float DeathLifeSpan = 3.0f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
+	float KillNuxReward = 300.0f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LockOn")
 	FVector LockOnOffset = FVector::ZeroVector;
 
