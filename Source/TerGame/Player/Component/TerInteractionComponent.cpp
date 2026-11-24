@@ -1,6 +1,7 @@
 #include "Player/Component/TerInteractionComponent.h"
 
 #include "Character/TerCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -18,20 +19,41 @@
 
 #if !UE_BUILD_SHIPPING
 #include "DrawDebugHelpers.h"
+#endif
 
 namespace TerInteractionComponentPrivate
 {
+	void QueryInteractionOverlaps(const UWorld& World, const UCapsuleComponent* Capsule,
+		const FCollisionQueryParams& Params, TArray<FOverlapResult>& Overlaps)
+	{
+		if (!Capsule)
+		{
+			return;
+		}
+
+		FCollisionObjectQueryParams ObjectQuery;
+		ObjectQuery.AddObjectTypesToQuery(TerObjectType::Interactable);
+		World.OverlapMultiByObjectType(
+			Overlaps,
+			Capsule->GetComponentLocation(),
+			Capsule->GetComponentQuat(),
+			ObjectQuery,
+			Capsule->GetCollisionShape(),
+			Params);
+	}
+
+#if !UE_BUILD_SHIPPING
 	TAutoConsoleVariable<int32> CVarInteractionDebugDraw(
 		TEXT("ter.Interaction.DebugDraw"),
 		0,
-		TEXT("Draw local interaction search range, approach plans, and rejected Points candidates."));
+		TEXT("Draw the local interaction capsule, approach plans, and rejected Points candidates."));
 
 	TAutoConsoleVariable<int32> CVarInteractionDebugOverlay(
 		TEXT("ter.Interaction.DebugOverlay"),
 		1,
 		TEXT("Draw the local player's interaction candidates, selection, wheel input, and refresh counters."));
-}
 #endif
+}
 
 UTerInteractionComponent::UTerInteractionComponent()
 {
@@ -117,28 +139,41 @@ void UTerInteractionComponent::RefreshOptions()
 #endif
 		return;
 	}
+	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
 #if !UE_BUILD_SHIPPING
-	if (Character->IsPlayerControlled() && TerInteractionComponentPrivate::CVarInteractionDebugDraw.GetValueOnGameThread() != 0)
+	if (Capsule && Character->IsPlayerControlled()
+		&& TerInteractionComponentPrivate::CVarInteractionDebugDraw.GetValueOnGameThread() != 0)
 	{
-		DrawDebugSphere(World, Character->GetActorLocation(), SearchRadius, 32, FColor::Cyan, false, 0.12f);
+		DrawDebugCapsule(
+			World,
+			Capsule->GetComponentLocation(),
+			Capsule->GetScaledCapsuleHalfHeight(),
+			Capsule->GetScaledCapsuleRadius(),
+			Capsule->GetComponentQuat(),
+			FColor::Cyan,
+			false,
+			0.12f);
 	}
 #endif
 	const TWeakObjectPtr<AActor> PreviousTarget = GetSelectedOption() ? GetSelectedOption()->Target.Get() : nullptr;
 	const TWeakObjectPtr<UTerInteractionAction> PreviousAction = GetSelectedOption() ? GetSelectedOption()->Action.Get() : nullptr;
 	OverlapScratch.Reset();
-	auto& Overlaps = OverlapScratch;
-	FCollisionObjectQueryParams Query;
-	Query.AddObjectTypesToQuery(TerObjectType::Interactable);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteraction), false, Character);
-	World->OverlapMultiByObjectType(Overlaps, Character->GetActorLocation(), FQuat::Identity, Query, FCollisionShape::MakeSphere(SearchRadius), Params);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteraction), false, Character);
+	TerInteractionComponentPrivate::QueryInteractionOverlaps(*World, Capsule, Params, OverlapScratch);
+
 	PendingOptions.Reset();
 	ProcessedTargets.Reset();
 	NearbyTargets.Reset();
-	for (const FOverlapResult& Overlap : Overlaps)
+
+	for (const FOverlapResult& Overlap : OverlapScratch)
 	{
 		AActor* Target = Overlap.GetActor();
 		if (!IsValid(Target) || ProcessedTargets.Contains(Target)
-			|| !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass())) continue;
+			|| !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
+		{
+			continue;
+		}
+
 		ProcessedTargets.Add(Target);
 		NearbyTargets.Add(Target);
 		TargetOptions.Reset();
@@ -246,11 +281,17 @@ bool UTerInteractionComponent::IsCurrentOptionValid(const FTerInteractionOption&
 		|| !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass())) return false;
 
 	TArray<FOverlapResult> Overlaps;
-	FCollisionObjectQueryParams Query;
-	Query.AddObjectTypesToQuery(TerObjectType::Interactable);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteractionValidation), false, Character);
-	World->OverlapMultiByObjectType(Overlaps, Character->GetActorLocation(), FQuat::Identity, Query, FCollisionShape::MakeSphere(SearchRadius), Params);
-	if (!Overlaps.ContainsByPredicate([Target](const FOverlapResult& Overlap) { return Overlap.GetActor() == Target; })) return false;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteractionValidation), false, Character);
+	TerInteractionComponentPrivate::QueryInteractionOverlaps(*World, Character->GetCapsuleComponent(), Params, Overlaps);
+
+	const bool bOverlapsTarget = Overlaps.ContainsByPredicate([Target](const FOverlapResult& Overlap)
+	{
+		return Overlap.GetActor() == Target;
+	});
+	if (!bOverlapsTarget)
+	{
+		return false;
+	}
 
 	TArray<FTerInteractionOption> CurrentOptions;
 	ITerInteractable::Execute_GetInteractionOptions(Target, Character, CurrentOptions);

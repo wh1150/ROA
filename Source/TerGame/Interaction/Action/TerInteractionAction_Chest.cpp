@@ -25,11 +25,11 @@ bool UTerInteractionAction_Chest::CanExecute_Implementation(const ATerCharacter*
 	return !bOpened && IsValid(Interactor) && IsValid(Target) && !Items.IsEmpty();
 }
 
-void UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
+bool UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
 {
 	if (!CanExecute(Interactor, Target))
 	{
-		return;
+		return false;
 	}
 
 	for (int32 ItemIndex = 0; ItemIndex < Items.Num(); ++ItemIndex)
@@ -41,14 +41,14 @@ void UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interact
 			UE_LOG(LogTer, Warning, TEXT("Chest '%s' has invalid item data at index %d (Definition='%s', Quantity=%d, MaxStackCount=%d). Nothing was granted."),
 				*GetNameSafe(Target), ItemIndex, *GetNameSafe(Item.Definition), Item.Quantity,
 				CommonData ? CommonData->MaxStackCount : 0);
-			return;
+			return false;
 		}
 	}
 
 	// Inventory mutation is authority-only. Interaction execution must reach this action on authority.
 	if (!ensureMsgf(Interactor->HasAuthority() && Target->HasAuthority(), TEXT("Chest interaction must execute on authority.")))
 	{
-		return;
+		return false;
 	}
 
 	ATerPlayerState* PlayerState = Interactor->GetPlayerState<ATerPlayerState>();
@@ -56,7 +56,7 @@ void UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interact
 	if (!Inventory)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Chest '%s' failed: player inventory is unavailable."), *GetNameSafe(Target));
-		return;
+		return false;
 	}
 
 	int32 GrantedItemCount = 0;
@@ -83,11 +83,12 @@ void UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interact
 					*GetNameSafe(Target), *GetNameSafe(GrantedItem.Definition), RemovedQuantity, GrantedItem.Quantity);
 			}
 		}
-		return;
+		return false;
 	}
 
 	bOpened = true;
 	OnOpened.Broadcast(Target);
+	return true;
 }
 
 #if WITH_EDITOR

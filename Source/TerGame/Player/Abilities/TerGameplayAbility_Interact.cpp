@@ -4,11 +4,9 @@
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Interaction/Action/TerInteractionAction.h"
 #include "Interaction/TerInteractable.h"
 #include "MotionWarpingComponent.h"
-#include "Interaction/Action/TerInteractionAction_Rest.h"
-#include "Interaction/Action/TerInteractionAction_Portal.h"
-#include "Interaction/Action/TerInteractionAction_Pickup.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Component/TerInteractionComponent.h"
 #include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
@@ -58,10 +56,12 @@ void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHan
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
+
 	ActiveOption = *SelectedOption;
 	bApplied = false;
-	if (ActiveOption.Action && (ActiveOption.Action->IsA<UTerInteractionAction_Rest>()
-		|| ActiveOption.Action->IsA<UTerInteractionAction_Portal>()))
+	bReceivedApplyEvent = false;
+
+	if (ActiveOption.Action && ActiveOption.Action->GetExecutionMode() == ETerInteractionExecutionMode::Delegated)
 	{
 		// Session abilities own approach and presentation before the generic apply notify.
 		ExecuteSnapshot();
@@ -170,10 +170,7 @@ bool UTerGameplayAbility_Interact::ExecuteSnapshot()
 	}
 
 	// Execution can clear ActiveOption or destroy Target. Capture before calling the action.
-	const bool bNotifyInteraction = ActiveOption.Action
-		&& !ActiveOption.Action->IsA<UTerInteractionAction_Rest>()
-		&& !ActiveOption.Action->IsA<UTerInteractionAction_Portal>()
-		&& !ActiveOption.Action->IsA<UTerInteractionAction_Pickup>();
+	const bool bNotifyInteraction = ActiveOption.Action && ActiveOption.Action->ShouldBroadcastCompleted();
 	FGameplayEventData Event;
 	Event.Target = Target;
 	Event.Instigator = Character;
@@ -187,13 +184,18 @@ bool UTerGameplayAbility_Interact::ExecuteSnapshot()
 
 void UTerGameplayAbility_Interact::HandleApplyEvent(FGameplayEventData Payload)
 {
-	if (!IsActive()) return;
+	if (!IsActive())
+	{
+		return;
+	}
+
+	bReceivedApplyEvent = true;
 	ExecuteSnapshot();
 }
 
 void UTerGameplayAbility_Interact::HandleMontageCompleted()
 {
-	if (!bApplied)
+	if (!bReceivedApplyEvent)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Ter.Interaction: Montage '%s' completed without receiving the apply event '%s'."),
 			*GetNameSafe(ActiveOption.Montage), *TerPlayerTags::Event_Interaction_Apply.GetTag().ToString());

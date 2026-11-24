@@ -13,5 +13,6 @@ public:
 	UTerInteractionAction_Pickup();
 
 	virtual bool CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const override;
-	virtual void Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+	virtual bool Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+	virtual bool ShouldBroadcastCompleted() const override;
 };

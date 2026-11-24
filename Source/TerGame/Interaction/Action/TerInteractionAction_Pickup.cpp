@@ -23,18 +23,23 @@ bool UTerInteractionAction_Pickup::CanExecute_Implementation(const ATerCharacter
 		&& IsValid(PickupActor->GetItemDefinition()) && PickupActor->GetQuantity() > 0;
 }
 
-void UTerInteractionAction_Pickup::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
+bool UTerInteractionAction_Pickup::ShouldBroadcastCompleted() const
+{
+	return false;
+}
+
+bool UTerInteractionAction_Pickup::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
 {
 	ATerItemPickupActor* PickupActor = Cast<ATerItemPickupActor>(Target);
-	if (!CanExecute(Interactor, Target))
+	if (!IsValid(PickupActor) || !CanExecute(Interactor, Target))
 	{
-		return;
+		return false;
 	}
 
 	// Inventory mutation is authority-only. Interaction execution must reach this action on authority.
 	if (!ensureMsgf(Interactor->HasAuthority() && PickupActor->HasAuthority(), TEXT("Pickup interaction must execute on authority.")))
 	{
-		return;
+		return false;
 	}
 
 	ATerPlayerState* PlayerState = Interactor->GetPlayerState<ATerPlayerState>();
@@ -43,7 +48,7 @@ void UTerInteractionAction_Pickup::Execute_Implementation(ATerCharacter* Interac
 	if (!Inventory)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Pickup '%s' failed: player inventory is unavailable."), *GetNameSafe(PickupActor));
-		return;
+		return false;
 	}
 
 	const int32 AddedQuantity = Inventory->AddItemDefinition(PickupActor->GetItemDefinition(), Quantity);
@@ -51,10 +56,11 @@ void UTerInteractionAction_Pickup::Execute_Implementation(ATerCharacter* Interac
 	{
 		UE_LOG(LogTer, Warning, TEXT("Pickup '%s' failed to grant '%s' x%d (added %d)."),
 			*GetNameSafe(PickupActor), *GetNameSafe(PickupActor->GetItemDefinition()), Quantity, AddedQuantity);
-		return;
+		return false;
 	}
 
 	PickupActor->NotifyCollected(Interactor);
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
