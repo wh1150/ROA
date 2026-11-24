@@ -42,3 +42,9 @@ TerUIUserWidget의 bUseWorldTime은 기본 false이며 HUD 계열에서만 활�
 BP Tick에는 월드 delta를 전달한다. BP 애니메이션은 엔진의 보호된 GetAnimationState로 조회하고
 Playing인 상태만 Paused로 저장한다. 다시 진행할 때 현재도 Paused인 상태만 Playing으로 복귀한다.
 Stop/재생성된 상태를 강제로 재생하거나 재생 시간을 초기화하지 않는다.
+
+
+## 이벤트 자막 전용 하단 슬롯
+기준 develop / 475b47e565ed0395d6f1749ee25e468195723b02 · 2026-11-20 22:33 +09:00 · 미커밋 변경 포함
+
+기존 HUD BottomCenter와 다이얼로그 전용 슬롯이 같은 태그였고 자막 등록 데이터는 이미 전용 태그였다. 기존 사용자 배치를 보존하면서 HUD 디자이너 슬롯의 ExtensionPointTag만 등록 태그와 맞췄다. 일반 BottomCenter와 Combat.BottomCenter 및 메시지 구독은 기존 경로를 사용한다. C++과 반복 실행 비용 변경 없음.

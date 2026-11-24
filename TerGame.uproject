@@ -22,6 +22,11 @@
 			]
 		},
 		{
+			"Name": "TerAnimationGraph",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "TerEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

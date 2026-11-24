@@ -78,6 +78,7 @@ public class TerGame : ModuleRules
 				"RHI",
 				"GeometryCore",
 				"GeometryFramework",
+				"GeometryCollectionEngine",
 				"CableComponent",
 				"Landscape",
 			}

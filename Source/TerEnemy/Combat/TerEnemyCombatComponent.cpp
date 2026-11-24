@@ -3,7 +3,7 @@
 #include "Character/TerCharacter.h"
 #include "Character/TerWalkerCharacter.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
-#include "Common/TerWalkerSquadSubsystem.h"
+#include "Squad/TerWalkerSquadSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -51,6 +51,7 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	if (bStrongHitReaction)
 	{
 		EndKnockback(); // 강한 넉백 모션은 자체 루트모션 있어서 넉백 적용 안함
+		NotifyAttackEnd(); // 공격이 일시정지로 유지돼도 강한 경직 몽타주의 루트모션은 써야 한다
 	}
 	else if (bShouldApplyKnockback)
 	{
@@ -62,10 +63,7 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	ATerCharacter* Player = SourceASC ? Cast<ATerCharacter>(SourceASC->GetAvatarActor()) : nullptr;
 	if (!IsValid(Enemy->TargetPlayer))
 	{
-		if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
-		{
-			SquadSubsystem->JoinSquad(Enemy, Player);
-		}
+		UTerWalkerSquadSubsystem::JoinSquad(Enemy, Player);
 	}
 }
 
@@ -93,10 +91,15 @@ void UTerEnemyCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
 	EndKnockback();
 	Super::EnterDeath(AttackDirection);
-	if (!IsDead()) return;
-	
-	// TODO: 재화 시스템 추가 후 몬스터가 드랍하는 NUX 값 세팅하기.
-	const FTerEnemyDeathMessage Message = {GetOwner(), 50.f};
+	if (!IsDead())
+	{
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	const ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(Owner);
+	const ATerWalkerCharacter* RewardSource = Walker ? Walker : GetDefault<ATerWalkerCharacter>();
+	const FTerEnemyDeathMessage Message = {Owner, RewardSource->GetKillNuxReward()};
 	UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
 }
 
@@ -224,13 +227,13 @@ bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionRes
 	ATerAssaultRifleWalkerCharacter* Enemy = Cast<ATerAssaultRifleWalkerCharacter>(GetOwner());
 	if (IsValid(Enemy) && Enemy->ShouldPreserveAttackForReaction(Result))
 	{
-		Enemy->GetActiveAssaultRifleAttackGA()->PauseForLightReaction();
+		Enemy->GetActiveAssaultRifleAttackGA()->PauseForHitReaction();
 	}
 
 	ATerSniperRifleWalkerCharacter* Sniper = Cast<ATerSniperRifleWalkerCharacter>(GetOwner());
 	if (IsValid(Sniper) && Sniper->ShouldPreserveAttackForReaction(Result))
 	{
-		Sniper->GetActiveSniperAttackGA()->PauseForLightReaction();
+		Sniper->GetActiveSniperAttackGA()->PauseForHitReaction();
 	}
 
 	// 장갑 파괴 반응처럼 피격 데이터가 지정한 1회용 몽타주는 칼을 뽑은 자세용이므로,
@@ -249,6 +252,7 @@ bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionRes
 		// 피격이 끝났을 때도 발도 피격에 사용한 자세를 유지한다.
 		Walker->bDrawn = true;
 		Walker->bCombatPose = true;
+		Walker->SyncSwordAttachment();
 	}
 	return bPlaying;
 }

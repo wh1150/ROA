@@ -7,7 +7,6 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "TerWalkerAIController.generated.h"
 
-class UTerWalkerSquadSubsystem;
 class ATerCharacter;
 struct FTerPlayerAttackStartedMessage;
 struct FGameplayTag;
@@ -41,7 +40,6 @@ public:
 	virtual void CancelCombatMovement();
 	bool ReturnHome();
 	void HandleWalkerDeath();
-	UTerWalkerSquadSubsystem* GetSquadSubsystem();
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 
@@ -71,6 +69,13 @@ protected:
 private:
 	void ClearPlayerDeathSubscription();
 	void CleanupPossession();
+	void HandleSpawnAppearanceChanged(const FGameplayTag Tag, int32 Count);
+	void StartStateTreeAfterAppearance();
+	void ClearSpawnAppearanceSubscription();
+
+	TWeakObjectPtr<UAbilitySystemComponent> SpawnAppearanceAbilitySystem;
+	FDelegateHandle SpawnAppearanceHandle;
+	FTimerHandle DeferredStateTreeStart;
 	void ClearTargetPlayer();
 	
 	FTimerHandle CheckPlayerInZOffsetTimerHandle;
@@ -83,7 +88,6 @@ private:
 	
 	FDelegateHandle PlayerDeathHandle;
 	TWeakObjectPtr<UAbilitySystemComponent> PlayerDeathAbilitySystem;
-	TWeakObjectPtr<UTerWalkerSquadSubsystem> CachedSquadSubsystem;
 	void HandlePlayerDeathChanged(const FGameplayTag Tag, int32 NewCount);
 
 };

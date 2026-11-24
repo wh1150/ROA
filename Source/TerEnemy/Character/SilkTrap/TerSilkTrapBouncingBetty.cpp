@@ -1,0 +1,372 @@
+#include "Character/SilkTrap/TerSilkTrapBouncingBetty.h"
+#include "Character/TerMuleCarrier.h"
+
+#include "Animation/AnimSequence.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/OverlapResult.h"
+#include "Curves/CurveFloat.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Physics/TerPhysics.h"
+#include "TimerManager.h"
+
+ATerSilkTrapBouncingBetty::ATerSilkTrapBouncingBetty(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	ExplosionHitId = TEXT("SilkTrapBouncingBetty");
+	KnockFuseTime = 10.0f;
+	BellyWarningLED = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BellyWarningLED"));
+	BellyWarningLED->SetupAttachment(GetMesh(), TEXT("body"));
+	BellyWarningLED->SetRelativeLocation(FVector(0.0, 14.0, 0.0));
+	BellyWarningLED->SetRelativeScale3D(FVector(0.05f));
+	BellyWarningLED->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BellyWarningLED->SetGenerateOverlapEvents(false);
+	BellyWarningLED->SetCanEverAffectNavigation(false);
+	BellyWarningLED->SetCastShadow(false);
+	BellyWarningLED->SetVisibility(false);
+	FRichCurve* Slide = PrimedSlideCurve.GetRichCurve();
+	const FKeyHandle Start = Slide->AddKey(0.0f, 0.0f);
+	const FKeyHandle End = Slide->AddKey(1.0f, 1.0f);
+	Slide->SetKeyInterpMode(Start, RCIM_Cubic);
+	Slide->GetKey(Start).TangentMode = RCTM_User;
+	Slide->GetKey(Start).LeaveTangent = 3.0f;
+	Slide->GetKey(End).TangentMode = RCTM_User;
+	Slide->GetKey(End).ArriveTangent = 0.0f;
+}
+
+void ATerSilkTrapBouncingBetty::ApplyCarrierScale(const float Scale)
+{
+	if (Scale <= 0.0f) return;
+	Super::ApplyCarrierScale(Scale);
+	PrimedContactRadius *= Scale;
+	// 쳐냈을 때 떨어지는 거리(ExplosionRadius * KnockDistanceScale)는 원래대로 둔다.
+	KnockDistanceScale /= Scale;
+}
+
+void ATerSilkTrapBouncingBetty::BeginPlay()
+{
+	Super::BeginPlay();
+	EnterBuried();
+}
+
+void ATerSilkTrapBouncingBetty::TickTrap(const float DeltaSeconds, APawn* Player)
+{
+	switch (GetTrapState())
+	{
+	case ETerSilkTrapState::Buried:
+		if (Player && FVector::Dist2D(Player->GetActorLocation(), GetActorLocation()) <= TriggerRadius) Pop(Player);
+		break;
+
+	case ETerSilkTrapState::Airborne:
+		if (bKnocked)
+		{
+			if (IsPrimedForCarrier() && !bSlideContactPending && HasAuthority())
+			{
+				const bool bWasSliding = bSliding;
+				const FVector PreviousBody = GetPrimedLocation();
+				if (bWasSliding) TickPrimedSlide(DeltaSeconds);
+				const FVector Body = GetPrimedLocation();
+				CarrierCandidates.Reset();
+				FCollisionQueryParams Params(SCENE_QUERY_STAT(BettyPrimedCarrier), false, this);
+				GetWorld()->OverlapMultiByObjectType(CarrierCandidates, (PreviousBody + Body) * 0.5, FQuat::Identity,
+					FCollisionObjectQueryParams(TerObjectType::Enemy), FCollisionShape::MakeSphere(1000.0f + FVector::Dist(PreviousBody, Body) * 0.5f), Params);
+				for (const FOverlapResult& Candidate : CarrierCandidates)
+					if (ATerMuleCarrier* Mule = Cast<ATerMuleCarrier>(Candidate.GetActor()); Mule
+						&& (bWasSliding ? Mule->TryHitSlidingBetty(this, PreviousBody, Body) : Mule->TryCrushPrimedBetty(this))) break;
+				CarrierCandidates.Reset();
+				if (bWasSliding && !bSliding && !bSlideContactPending && IsPrimedForCarrier()) ClearSlideHeat();
+			}
+		}
+		else if (PopCurve)
+		{
+			TickPopCurve(DeltaSeconds);
+		}
+		else if (GetVelocity().Z < 0.0f && GetActorLocation().Z <= ExplodeZ)
+		{
+			Explode(true, false);
+		}
+		break;
+
+	default:
+		break;
+	}
+}
+
+void ATerSilkTrapBouncingBetty::Pop(const APawn* Player)
+{
+	LeaveBuried(ETerSilkTrapState::Airborne);
+
+	// 최고점 = 플레이어 발 + 키 * 배율. 폭발 높이는 튀어 오르는 순간의 플레이어 높이로 고정한다.
+	const float PlayerHeight = GetCharacterHeight(Player);
+	const float PlayerCenterZ = Player->GetActorLocation().Z;
+	const float ApexZ = PlayerCenterZ - PlayerHeight * 0.5f + PlayerHeight * PopHeightScale;
+	ExplodeZ = PlayerCenterZ + PlayerHeight * 0.5f * ExplodeHeightRatio;
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const float Rise = FMath::Max(ApexZ - GetActorLocation().Z, 50.0f);
+	PopStartZ = GetActorLocation().Z;
+	if (PopCurve)
+	{
+		// 커브가 높이를 정한다. 중력을 쓰지 않도록 이동 컴포넌트를 끈다.
+		PopRise = Rise;
+		PopElapsed = 0.0f;
+		Movement->StopMovementImmediately();
+		Movement->DisableMovement();
+	}
+	else
+	{
+		const float Gravity = FMath::Abs(Movement->GetGravityZ());
+		Movement->SetMovementMode(MOVE_Falling);
+		LaunchCharacter(FVector(0.0, 0.0, FMath::Sqrt(2.0f * Gravity * Rise)), true, true);
+	}
+
+	PlayAnim(PopAnim, false, PopPlayRate);
+	if (PopAnim && AirLoopAnim)
+	{
+		GetWorldTimerManager().SetTimer(AirLoopTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			PlayAnim(AirLoopAnim, true);
+		}), PopAnim->GetPlayLength() / PopPlayRate, false);
+	}
+}
+
+bool ATerSilkTrapBouncingBetty::HandleCombatHit(const FVector& HitDirection, AActor* Attacker)
+{
+	if (IsPrimedForCarrier())
+	{
+		if (bSlideContactPending) return false;
+		SlideDirection = HitDirection.GetSafeNormal2D();
+		if (SlideDirection.IsNearlyZero()) return false;
+		SlideElapsed = SlideProgress = 0.0f;
+		bSliding = true;
+		AimPrimedSlide();
+		GetCharacterMovement()->StopMovementImmediately();
+		PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.0f);
+		return true;
+	}
+	const bool bWasBuried = GetTrapState() == ETerSilkTrapState::Buried;
+	if (bKnocked || (!bWasBuried && GetTrapState() != ETerSilkTrapState::Airborne)) return false;
+	if (bWasBuried)
+	{
+		PopStartZ = GetActorLocation().Z;
+		LeaveBuried(ETerSilkTrapState::Airborne);
+	}
+
+	bKnocked = true;
+	// The stomp uses the animated body position, even while this short-lived warning is off camera.
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	GetWorldTimerManager().ClearTimer(AirLoopTimer);
+
+	// 날아가는 방향은 때린 캐릭터가 바라보는 방향이다.
+	FVector Dir = Attacker ? Attacker->GetActorForwardVector().GetSafeNormal2D() : FVector::ZeroVector;
+	if (Dir.IsNearlyZero()) Dir = HitDirection;
+
+	// 떨어질 지점: 때린 캐릭터에서 그 방향으로 폭발 반경의 KnockDistanceScale배 떨어진 바닥.
+	// 애니메이션이 몸통을 KnockAnimTravel만큼 더 굴리므로 액터는 그만큼 덜 날린다. 단, 지금 위치보다 앞쪽이어야 한다.
+	const FVector Start = GetActorLocation();
+	const FVector Origin = Attacker ? Attacker->GetActorLocation() : Start;
+	const float AheadDistance = FVector::DotProduct(Start - Origin, Dir) + 50.0f;
+	const float AimDistance = FMath::Max(ExplosionRadius * KnockDistanceScale - KnockAnimTravel, AheadDistance);
+	FVector Target = Origin + Dir * AimDistance;
+	Target.Z = PopStartZ;
+	FHitResult Floor;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerSilkTrapKnockFloor), false, this);
+	if (Attacker) Params.AddIgnoredActor(Attacker);
+	if (GetWorld()->LineTraceSingleByChannel(Floor, FVector(Target.X, Target.Y, Start.Z + 100.0f),
+		FVector(Target.X, Target.Y, Start.Z - 2000.0f), ECC_Visibility, Params))
+	{
+		Target.Z = Floor.ImpactPoint.Z + GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	}
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	// 중력을 먼저 바꿔야 아래 포물선 계산(GetGravityZ)이 같은 중력으로 목표 지점에 떨어진다.
+	Movement->GravityScale = KnockGravityScale;
+	FVector Velocity;
+	if (!UGameplayStatics::SuggestProjectileVelocity_CustomArc(this, Velocity, Start, Target, Movement->GetGravityZ(), KnockArc))
+	{
+		Velocity = Dir * 600.0f + FVector(0.0, 0.0, 300.0);
+	}
+
+	// 뒤로 넘어지는 애니메이션이 자연스럽게 보이도록 때린 쪽을 바라보며 날아간다.
+	Movement->bOrientRotationToMovement = false;
+	SetActorRotation(FRotator(0.0, (-Dir).Rotation().Yaw, 0.0));
+	Movement->StopMovementImmediately();
+	Movement->SetMovementMode(MOVE_Falling);
+	LaunchCharacter(Velocity, true, true);
+
+	// 몸통이 뒤집혀 바닥에 닿는 애니메이션 시점이 실제 착지와 맞도록 재생 속도를 정한다.
+	const double HorizontalSpeed = Velocity.Size2D();
+	const float FlightTime = HorizontalSpeed > UE_KINDA_SMALL_NUMBER ? FVector::Dist2D(Start, Target) / HorizontalSpeed : 0.0f;
+	const float KnockPlayRate = FlightTime > 0.0f ? FMath::Clamp(KnockAnimLandTime / FlightTime, 0.25f, 4.0f) : 1.0f;
+	PlayAnim(KnockAnim, false, KnockPlayRate);
+	return true;
+}
+
+void ATerSilkTrapBouncingBetty::AimPrimedSlide()
+{
+	const FVector Body = GetPrimedLocation();
+	const FVector OriginalDirection = SlideDirection;
+	constexpr double AimConeDot = 0.7071067811865476; // cos(45 degrees)
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BettySlideAim), false, this);
+	CarrierCandidates.Reset();
+	GetWorld()->OverlapMultiByObjectType(CarrierCandidates, Body, FQuat::Identity,
+		FCollisionObjectQueryParams(TerObjectType::Enemy), FCollisionShape::MakeSphere(PrimedSlideDistance + 500.0f), Params);
+	double BestDistanceSquared = TNumericLimits<double>::Max();
+	for (const FOverlapResult& Candidate : CarrierCandidates)
+	{
+		const ATerMuleCarrier* Mule = Cast<ATerMuleCarrier>(Candidate.GetActor());
+		FVector Left, Right;
+		if (!Mule || !Mule->GetBettySlideTarget(Left, Right)) continue;
+		const FVector ToMule = Mule->GetActorLocation() - Body;
+		if (FVector::DotProduct(OriginalDirection, ToMule.GetSafeNormal2D()) < AimConeDot) continue;
+		const FVector ToFeet = (Left + Right) * 0.5 - Body;
+		if (ToFeet.SizeSquared2D() >= BestDistanceSquared || ToFeet.IsNearlyZero()) continue;
+		const FVector Assisted = FMath::Lerp(OriginalDirection, ToFeet.GetSafeNormal2D(), 0.35).GetSafeNormal2D();
+		if (!Mule->IsBettySlideInReach(*this, Body, Body + Assisted * PrimedSlideDistance)) continue;
+		BestDistanceSquared = ToFeet.SizeSquared2D();
+		SlideDirection = Assisted;
+	}
+	bool bPredictsContact = false;
+	for (const FOverlapResult& Candidate : CarrierCandidates)
+	{
+		const ATerMuleCarrier* Mule = Cast<ATerMuleCarrier>(Candidate.GetActor());
+		if (Mule && Mule->IsBettySlideInReach(*this, Body, Body + SlideDirection * PrimedSlideDistance))
+		{
+			bPredictsContact = true;
+			break;
+		}
+	}
+	CarrierCandidates.Reset();
+	if (bPredictsContact) BeginSlideHeat();
+	else ClearSlideHeat();
+}
+
+void ATerSilkTrapBouncingBetty::BeginSlideHeat()
+{
+	if (GetMesh()->GetOverlayMaterial()) return;
+	SlideHeatStartTime = GetWorld()->GetTimeSeconds();
+	StartKnockHeat(0.15f);
+	SlideHeatOverlay = GetMesh()->GetOverlayMaterial();
+}
+
+void ATerSilkTrapBouncingBetty::ClearSlideHeat()
+{
+	if (SlideHeatOverlay.IsValid() && GetMesh()->GetOverlayMaterial() == SlideHeatOverlay.Get())
+		GetMesh()->SetOverlayMaterial(nullptr);
+	SlideHeatOverlay.Reset();
+}
+
+void ATerSilkTrapBouncingBetty::DetonateSlidingContact(ATerMuleCarrier* Mule)
+{
+	if (bSlideContactPending) return;
+	BeginSlideHeat();
+	const float Delay = SlideHeatOverlay.IsValid() ? FMath::Max(0.15 - (GetWorld()->GetTimeSeconds() - SlideHeatStartTime), 0.0) : 0.0f;
+	if (Delay <= UE_KINDA_SMALL_NUMBER)
+	{
+		DetonatePrimed();
+		Mule->ApplyMineLandingDamage();
+		return;
+	}
+	bSlideContactPending = true;
+	bSliding = false;
+	PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.05f);
+	ClearKnockFuse();
+	FTimerHandle ContactTimer;
+	GetWorldTimerManager().SetTimer(ContactTimer, FTimerDelegate::CreateWeakLambda(this, [this, Target = TWeakObjectPtr<ATerMuleCarrier>(Mule)]()
+	{
+		if (!IsPrimedForCarrier()) return;
+		DetonatePrimed();
+		if (ATerMuleCarrier* Carrier = Target.Get()) Carrier->ApplyMineLandingDamage();
+	}), Delay, false);
+}
+
+void ATerSilkTrapBouncingBetty::TickPrimedSlide(const float DeltaSeconds)
+{
+	SlideElapsed += DeltaSeconds;
+	const float Alpha = FMath::Clamp(SlideElapsed / FMath::Max(PrimedSlideDuration, 0.05f), 0.0f, 1.0f);
+	const float Progress = FMath::Max(SlideProgress, FMath::Clamp(PrimedSlideCurve.GetRichCurveConst()->Eval(Alpha), 0.0f, 1.0f));
+	FHitResult Hit;
+	AddActorWorldOffset(SlideDirection * (PrimedSlideDistance * (Progress - SlideProgress)), true, &Hit);
+	SlideProgress = Progress;
+	if (Hit.bBlockingHit || Alpha >= 1.0f)
+	{
+		bSliding = false;
+		PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.05f);
+	}
+}
+
+void ATerSilkTrapBouncingBetty::TickPopCurve(const float DeltaSeconds)
+{
+	PopElapsed += DeltaSeconds;
+	float MinTime = 0.0f;
+	float MaxTime = 0.0f;
+	PopCurve->GetTimeRange(MinTime, MaxTime);
+
+	const FVector Location = GetActorLocation();
+	const float PrevZ = Location.Z;
+	const float TargetZ = PopStartZ + PopCurve->GetFloatValue(PopElapsed) * PopRise;
+	FHitResult Hit;
+	SetActorLocation(FVector(Location.X, Location.Y, TargetZ), true, &Hit);
+	const float NewZ = GetActorLocation().Z;
+
+	// 내려가다 폭발 높이에 닿거나, 내려가다 바닥에 막히거나(Landed와 같음), 커브가 끝나면 폭발한다.
+	if ((Hit.bBlockingHit && TargetZ < PrevZ) || (NewZ < PrevZ && NewZ <= ExplodeZ) || PopElapsed >= MaxTime)
+	{
+		Explode(true, false);
+	}
+}
+
+void ATerSilkTrapBouncingBetty::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	if (GetTrapState() != ETerSilkTrapState::Airborne) return;
+	if (bKnocked)
+	{
+		if (IsPrimedForCarrier()) return;
+		GetCharacterMovement()->StopMovementImmediately();
+		bPrimedForCarrier = true;
+		// Center movement collision on the visible inverted body, preserving its current world pose.
+		const FTransform MeshWorld = GetMesh()->GetComponentTransform();
+		const FVector Body = GetPrimedLocation();
+		SetActorLocation(FVector(Body.X, Body.Y, GetActorLocation().Z));
+		GetMesh()->SetWorldTransform(MeshWorld);
+		Hurtbox->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("body"));
+		SetHurtboxEnabled(true);
+		PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.05f);
+		const float FuseTime = FMath::Max(KnockFuseTime, 0.01f);
+		if (OverturnedStruggleAnim) PlayAnim(OverturnedStruggleAnim, false, OverturnedStruggleAnim->GetPlayLength() / FuseTime);
+		BellyWarningLED->SetVisibility(true);
+		if (UMaterialInstanceDynamic* Warning = BellyWarningLED->CreateDynamicMaterialInstance(0))
+		{
+			static const FName StartParameter(TEXT("FuseStartTime"));
+			static const FName DurationParameter(TEXT("FuseDuration"));
+			Warning->SetScalarParameterValue(StartParameter, GetWorld()->GetTimeSeconds());
+			Warning->SetScalarParameterValue(DurationParameter, FuseTime);
+		}
+		StartKnockFuse();
+		return;
+	}
+	// 폭발 높이에 닿기 전에 바닥에 떨어진 경우(경사·플레이어가 높이 있음)에도 터뜨린다.
+	Explode(true, false);
+}
+
+FVector ATerSilkTrapBouncingBetty::GetPrimedLocation() const
+{
+	static const FName BodyBone(TEXT("body"));
+	return GetMesh()->DoesSocketExist(BodyBone) ? GetMesh()->GetSocketLocation(BodyBone) : GetActorLocation();
+}
+
+void ATerSilkTrapBouncingBetty::DetonatePrimed()
+{
+	if (!IsPrimedForCarrier()) return;
+	bPrimedForCarrier = false;
+	bSliding = false;
+	const FVector At = GetPrimedLocation();
+	// 밟기는 모체가 공유 장갑에 한 번만 적용한다. 범위 폭발로 중복 피해나 플레이어 피해를 내지 않는다.
+	Explode(false, false, &At);
+}

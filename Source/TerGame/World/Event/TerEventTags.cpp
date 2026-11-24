@@ -19,4 +19,5 @@ namespace TerEventTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_ShowHint, "Ter.Dialogue.Action.Event.UI.ShowHint", "Show a non-pausing control hint; completes right after sending it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_EquipItem, "Ter.Dialogue.Action.Event.Item.EquipItem", "v2: grant one if unowned, optionally request immediate equip.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_TrainingDemo, "Ter.Dialogue.Action.Event.Combat.TrainingDemo", "Training dummy attack with a QTE time stop; completes on the expected real defense result.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_DropshipDelivery, "Ter.Dialogue.Action.Event.World.DropshipDelivery", "Fly the role's dropship in, open the ramp and drop its cargo; completes once every enemy has dropped.");
 }

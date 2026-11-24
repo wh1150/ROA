@@ -53,7 +53,7 @@ struct TERGAME_API FTerEventSetActivePayload
 	bool bImmediate = false;
 };
 
-/** Shared key-only payload for the three spawner Actions (schema version 1). */
+/** Shared payload for the three spawner Actions (schema version 1). */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEventSpawnerPayload
 {
@@ -61,4 +61,7 @@ struct TERGAME_API FTerEventSpawnerPayload
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Event Action")
 	FTerEventRole Role;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Event Action", meta=(ToolTip="World.Spawn에서만 사용합니다. 스폰 완료 후 적이 이벤트 플레이어를 인식합니다. Wait For Completion이 필요합니다."))
+	bool bForceDetectPlayerAfterSpawn = false;
 };

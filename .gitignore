@@ -251,13 +251,9 @@ Source/**/*FTTemp*.h
 
 # Machine-local Fab plugin copy used for project-scoped incremental builds
 /Plugins/NarshaMCP/
-/Plugins/Tripo3DUEBridge-UE5.8-Win64/
 
 # NarshaMCP plugin: track plugin source & narshamcp.exe in Git so teammates get it via git pull,
 # while ignoring machine-specific auto-mutated config.ini and WebView2 runtime cache
 !/Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe
 /Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe.WebView2/
 /Plugins/Marketplace/NarshaMCP/MCP/config/config.ini
-
-# Local quarantined MapAssets backup
-/_Quarantine_MapAssets/

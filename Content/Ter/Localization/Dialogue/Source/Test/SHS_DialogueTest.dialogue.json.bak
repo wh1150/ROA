@@ -1,0 +1,63 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "Dialogue",
+	"dialogueId": "Test.SHS_DialogueTest",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.GA1A7D84B44164628229317A4049797EC"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.GA1A7D84B44164628229317A4049797EC",
+			"type": "Line",
+			"speakerId": "Ellie",
+			"text":
+			{
+				"textId": "Text.GA1A7D84B44164628229317A4049797EC",
+				"source": "Hello"
+			},
+			"presentation":
+			{
+				"textFormat": "RichText"
+			},
+			"advancePolicy": "Manual",
+			"voiceAsset": "/Game/GASP/Audio/Foley/SoundWaves/Sneaker/Concrete/Foley_fs_1p_sneaker_concrete_land_12.Foley_fs_1p_sneaker_concrete_land_12",
+			"next": "Node.G4C401FFA452A5983F364678AB50BF4FF"
+		},
+		{
+			"nodeId": "Node.G4C401FFA452A5983F364678AB50BF4FF",
+			"type": "Delay",
+			"seconds": 3,
+			"next": "Node.G8B501146463F0663CD4D79B3FBCB5CBB"
+		},
+		{
+			"nodeId": "Node.G8B501146463F0663CD4D79B3FBCB5CBB",
+			"type": "Line",
+			"speakerId": "Suget",
+			"text":
+			{
+				"textId": "Text.G8B501146463F0663CD4D79B3FBCB5CBB",
+				"source": "Hello"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Manual",
+			"voiceAsset": "/Game/GASP/Audio/Foley/SoundWaves/Sneaker/Concrete/Foley_fs_1p_sneaker_concrete_land_12.Foley_fs_1p_sneaker_concrete_land_12",
+			"next": "Node.End"
+		}
+	]
+}

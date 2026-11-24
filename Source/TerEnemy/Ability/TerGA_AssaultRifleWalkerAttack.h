@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Squad/ARSquad/TerARSquadTypes.h"
 #include "TerGA_AssaultRifleWalkerAttack.generated.h"
 
 struct FTerCombatReactionResult;
@@ -18,7 +19,13 @@ public:
 	UTerGA_AssaultRifleWalkerAttack();
 	void SetAttackDamage(float InDamage, float InPoiseDamage);
 	void AbortAttackGA(bool bNotifyStateTree = false);
-	void PauseForLightReaction();
+	// Strafe 중 시야를 잃어 중단. 남은 Strafe 시간을 저장해 다음 공격에서 이어서 쓴다.
+	void AbortForSightLoss();
+	// 사격권 없이(None) Strafe 중인 공격인지. 이 경우 공격을 다시 시작하지 않고 바로 사격으로 바꿀 수 있다.
+	bool CanGrantFireOrderNow() const;
+	// 진행 중인 None 공격에서 스쿼드에 사격 지시를 다시 받아, Strafe를 끝내고 바로 사격한다. B안 사격권 순환에서 쓴다.
+	bool GrantFireOrderNow();
+	void PauseForHitReaction();
 	bool TryRepositionPerfectFire();
 	
 protected:
@@ -38,7 +45,7 @@ private:
 	void StopStrafeAndSelectNextTask();
 	void FireOnce();
 	void FinishAttack();
-	void ResumeAfterLightReaction();
+	void ResumeAfterHitReaction();
 	bool TraceCombatLine(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor = nullptr) const;
 
 	void PlaySitDown();
@@ -51,6 +58,9 @@ private:
 	
 	void StartFireWarning();
 	void StopPostureMontage();
+	// 집중 / 필중 사격 중 플레이어가 가려졌으면 Retry를 다시 예약해 잠시 기다리고, 계속 안 보이면 공격을 끝낸다(필중은 일어선 뒤).
+	// 기다리거나 종료를 시작했으면 true.
+	bool WaitWhileTargetHidden(void (UTerGA_AssaultRifleWalkerAttack::*Retry)());
 	
 	UFUNCTION()
 	void HandleReaction(FTerCombatReactionResult Result, FVector AttackDirection);
@@ -61,7 +71,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActivePostureMontage;
 
-	ECurrentFireState FireState = ECurrentFireState::Normal;
+	FTerARFireOrder FireOrder;
 	TWeakObjectPtr<ATerAssaultRifleWalkerCharacter> ActiveEnemy;
 	TWeakObjectPtr<ATerCharacter> TargetPlayer;
 	TWeakObjectPtr<UAnimInstance> EnemyAnimInstance;
@@ -70,15 +80,17 @@ private:
 	FTimerHandle StrafeEndTimerHandle;
 	FTimerHandle ResumeAfterReactionTimerHandle;
 	bool bResumeStrafeAfterReaction = false;
-	bool bPausedByLightReaction = false;
+	bool bPausedByHitReaction = false;
 	bool bSendCompletionEvent = true;
 	bool bPerfectBurstDodged = false;
 	bool bFireWarningActive = false;
 	bool bRestartFireWarningAfterReaction = false;
+	bool bRepositionRequested = false;
 	double AimWaitDeadline = 0.0;
+	double HiddenTargetDeadline = 0.0;
 	int32 ShotsFired = 0;
 	int32 ShotsPerBurst = 3;
-	int32 CurrentNormalFireCount = 0;
+	int32 PlayerHitCount = 0;
 	float Damage = 0.f;
 	float PoiseDamage = 0.f;
 	float BurstLeadTime = 1.f;

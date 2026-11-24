@@ -38,18 +38,15 @@ bool UTerInteractionAction_StartEvent::CanExecute_Implementation(const ATerChara
 	return Player && Player->IsLocalController() && Host->CanStartEvent();
 }
 
-void UTerInteractionAction_StartEvent::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
+bool UTerInteractionAction_StartEvent::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
 {
 	UTerEventHostComponent* Host = ResolveHost(Target);
 	if (!Host)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Start Event Host %s: interaction target '%s' has no event host component."),
 			*GetPathName(), *GetNameSafe(Target));
-		return;
+		return false;
 	}
 
-	if (CanExecute(Interactor, Target))
-	{
-		Host->StartEvent(Interactor);
-	}
+	return CanExecute(Interactor, Target) && Host->StartEvent(Interactor);
 }

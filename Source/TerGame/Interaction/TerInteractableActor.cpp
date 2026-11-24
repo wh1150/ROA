@@ -58,6 +58,27 @@ void ATerInteractableActor::BeginPlay()
 {
 	Super::BeginPlay();
 	SyncScannableInfo();
+
+	for (UTerInteractionAction* Action : Actions)
+	{
+		if (IsValid(Action))
+		{
+			Action->OnTargetBeginPlay(this);
+		}
+	}
+}
+
+void ATerInteractableActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	for (UTerInteractionAction* Action : Actions)
+	{
+		if (IsValid(Action))
+		{
+			Action->OnTargetEndPlay();
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 bool ATerInteractableActor::CanInteract_Implementation(const ATerCharacter* Interactor) const
@@ -326,9 +347,13 @@ void ATerInteractableActor::GetInteractionOptions_Implementation(const ATerChara
 bool ATerInteractableActor::ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option)
 {
 	UTerInteractionAction* Action = Option.Action.Get();
-	if (!ITerInteractable::Execute_CanInteract(this, Interactor) || Option.Target != this || !Actions.Contains(Action) || !IsValid(Action) || !Action->CanExecute(Interactor, this)) return false;
-	Action->Execute(Interactor, this);
-	return true;
+	if (!ITerInteractable::Execute_CanInteract(this, Interactor) || Option.Target != this
+		|| !Actions.Contains(Action) || !IsValid(Action) || !Action->CanExecute(Interactor, this))
+	{
+		return false;
+	}
+
+	return Action->Execute(Interactor, this);
 }
 
 void ATerInteractableActor::SyncScannableInfo()

@@ -45,6 +45,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|BodyPart")
 	USkeletalMeshComponent* GetPartComponent(FName Slot) const;
 
+	// 슬롯에 지금 지정된 정의(로딩 중이어도 지정돼 있으면 돌려줌, 비었으면 null).
+	TSoftObjectPtr<UTerBodyPartDefinition> GetPartDefinition(FName Slot) const;
+
 	// BeginPlay에 서버가 장착할 기본 파츠.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
 	TArray<FTerBodyPartSlot> DefaultParts;

@@ -71,7 +71,8 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag
 	// Interactions consume action input without buffering attacks or held guard.
 	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Interact)
 		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
-		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
+		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)
+		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Execution))
 	{
 		return;
 	}

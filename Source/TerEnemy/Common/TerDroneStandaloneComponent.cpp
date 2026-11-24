@@ -1,6 +1,8 @@
 #include "Common/TerDroneStandaloneComponent.h"
 
+#include "AbilitySystemComponent.h"
 #include "Character/TerStrafeDrone.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Common/TerDroneGroup.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -81,6 +83,12 @@ void UTerDroneStandaloneComponent::TickComponent(const float DeltaTime, const EL
 		return;
 	}
 	if (!Drone->IsAlive()) return;
+
+	const UAbilitySystemComponent* AbilitySystem = Drone->GetAbilitySystemComponent();
+	if (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return;
+	}
 
 	UpdatePerception(*Drone);
 	if (AActor* TargetActor = Target.Get()) TickCombat(*Drone, *TargetActor);

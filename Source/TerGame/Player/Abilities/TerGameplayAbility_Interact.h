@@ -46,4 +46,5 @@ private:
 	TWeakObjectPtr<UMotionWarpingComponent> InteractionMotionWarping;
 	bool bCreatedMotionWarping = false;
 	bool bApplied = false;
+	bool bReceivedApplyEvent = false;
 };

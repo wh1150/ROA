@@ -18,6 +18,10 @@ public:
 	/** 이 HurtBox에 맞은 체력 피해에 곱한다(약점 노출 구간 등). 1이면 해제. */
 	void SetHurtBoxDamageMultiplier(const UPrimitiveComponent* HurtBox, float DamageMultiplier);
 
+	/** false면 전투 피격이 소유자의 장갑을 깎지 않는다(장갑은 소유자가 직접 바꾼다). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Armor")
+	bool bHitsConsumeArmor = true;
+
 protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Guard", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float GuardDamageMultiplier = 0.5f;

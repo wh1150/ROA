@@ -59,7 +59,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 		&& Request.PoiseDamageSpec.Data->Def
 		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
 	const bool bGuarding = CombatHitData.CanBeGuarded()
-		&& IsSourceInGuardArc(EffectContext)
+		&& IsHitInGuardArc(EffectContext, CombatHitData, Request.bUseAttackOriginForGuard)
 		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
 
 	FTerDamageResolution Resolution;
@@ -89,7 +89,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	}
 	UBossArmorComponent* MonsterArmor = MonsterArmorComponent.Get();
 	bool bHadApplicableArmor = false;
-	if (MonsterArmor)
+	if (MonsterArmor && bHitsConsumeArmor)
 	{
 		// D9: one scalar, captured after guard and before any armor multiplier.
 		const float ArmorDamage = FMath::IsFinite(FinalDamage) ? FMath::Max(0.0f, FinalDamage) : 0.0f;
@@ -146,7 +146,12 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 	{
 		return true;
 	}
-	
+	// 장갑을 피격으로 깎지 않는 소유자에게는 장갑 전용 후속 접촉이 아무것도 하지 않는다.
+	if (!bHitsConsumeArmor)
+	{
+		return false;
+	}
+
 	UBossArmorComponent* Armor = MonsterArmorComponent.Get();
 	const FHitResult* Hit = EffectContext.GetHitResult();
 	if (!Armor || !Hit || !Cast<UAIHurtboxComponent>(Hit->GetComponent())

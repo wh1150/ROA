@@ -1,0 +1,146 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Test.ObjectiveTest",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G46FC60BB47A6D2789190AB99282A99F6"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G46FC60BB47A6D2789190AB99282A99F6",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Test1",
+				"bResetProgress": false
+			},
+			"next": "Node.GFCEE943F4454508ECCEDE79AF3B4CD36"
+		},
+		{
+			"nodeId": "Node.GC667BB5440461DE4D51FF19629CC082C",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Test2",
+				"bResetProgress": false
+			},
+			"next": "Node.G0F25E80E48BC1F6D93FFB4AC6201C07B"
+		},
+		{
+			"nodeId": "Node.GF7CA3F0948E1289453ADB5B5CE709CB5",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Test3",
+				"bResetProgress": false
+			},
+			"next": "Node.G56FF4B104EF81BB5890EBF9CFABBD332"
+		},
+		{
+			"nodeId": "Node.GFCEE943F4454508ECCEDE79AF3B4CD36",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.GC667BB5440461DE4D51FF19629CC082C"
+		},
+		{
+			"nodeId": "Node.G0F25E80E48BC1F6D93FFB4AC6201C07B",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.GF7CA3F0948E1289453ADB5B5CE709CB5"
+		},
+		{
+			"nodeId": "Node.G56FF4B104EF81BB5890EBF9CFABBD332",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CompleteObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Test1"
+			},
+			"next": "Node.G50AD7D8A4627256FCB5882B8BB1E99A4"
+		},
+		{
+			"nodeId": "Node.G50AD7D8A4627256FCB5882B8BB1E99A4",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.G4B9C6344446CDE04CC75CFA1792B4E5D"
+		},
+		{
+			"nodeId": "Node.GBD5A328C491BAFCF1D811A8D5D1CD131",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.G77A8F0FD42A2E3499DA2F19FD9C3DAFA"
+		},
+		{
+			"nodeId": "Node.G4B9C6344446CDE04CC75CFA1792B4E5D",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CompleteObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Test2"
+			},
+			"next": "Node.GBD5A328C491BAFCF1D811A8D5D1CD131"
+		},
+		{
+			"nodeId": "Node.G77A8F0FD42A2E3499DA2F19FD9C3DAFA",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CompleteObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Test3"
+			},
+			"next": "Node.End"
+		}
+	]
+}

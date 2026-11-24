@@ -31,6 +31,15 @@ namespace TerDronePreloadPrivate
 		return Material;
 	}
 
+	template <typename T>
+	T* CreateWarmupMesh(AActor* Owner)
+	{
+		T* Mesh = NewObject<T>(Owner);
+		// SetStaticMesh can update the navigation octree before the component is registered.
+		Mesh->SetCanEverAffectNavigation(false);
+		return Mesh;
+	}
+
 	void RegisterMesh(UMeshComponent* Mesh, const TArray<UMaterialInterface*>& Materials,
 		const FTerDroneCorpseDissolve* Dissolve, TArray<TObjectPtr<UPrimitiveComponent>>& OutComponents,
 		TArray<TObjectPtr<UMaterialInterface>>& OutMaterials)
@@ -44,7 +53,6 @@ namespace TerDronePreloadPrivate
 		Mesh->SetVisibility(false);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetGenerateOverlapEvents(false);
-		Mesh->SetCanEverAffectNavigation(false);
 		Mesh->SetComponentTickEnabled(false);
 		Mesh->RegisterComponent();
 		OutComponents.Add(Mesh);
@@ -56,7 +64,7 @@ namespace TerDronePreloadPrivate
 		if (const USkeletalMeshComponent* Skeletal = Cast<USkeletalMeshComponent>(Source))
 		{
 			if (!Skeletal->GetSkeletalMeshAsset()) return;
-			USkeletalMeshComponent* Mesh = NewObject<USkeletalMeshComponent>(Owner);
+			USkeletalMeshComponent* Mesh = CreateWarmupMesh<USkeletalMeshComponent>(Owner);
 			Mesh->SetSkeletalMeshAsset(Skeletal->GetSkeletalMeshAsset());
 			RegisterMesh(Mesh, Source->GetMaterials(), Dissolve, OutComponents, OutMaterials);
 		}
@@ -66,13 +74,19 @@ namespace TerDronePreloadPrivate
 			UStaticMeshComponent* Mesh;
 			if (const UInstancedStaticMeshComponent* Instanced = Cast<UInstancedStaticMeshComponent>(Source))
 			{
-				UInstancedStaticMeshComponent* Instances = NewObject<UInstancedStaticMeshComponent>(Owner);
+				UInstancedStaticMeshComponent* Instances = CreateWarmupMesh<UInstancedStaticMeshComponent>(Owner);
 				Instances->SetNumCustomDataFloats(FMath::Max(1, Instanced->NumCustomDataFloats));
 				Instances->AddInstance(FTransform::Identity);
 				Mesh = Instances;
 			}
-			else if (Source->IsA<USplineMeshComponent>()) Mesh = NewObject<USplineMeshComponent>(Owner);
-			else Mesh = NewObject<UStaticMeshComponent>(Owner);
+			else if (Source->IsA<USplineMeshComponent>())
+			{
+				Mesh = CreateWarmupMesh<USplineMeshComponent>(Owner);
+			}
+			else
+			{
+				Mesh = CreateWarmupMesh<UStaticMeshComponent>(Owner);
+			}
 			Mesh->SetStaticMesh(Static->GetStaticMesh());
 			RegisterMesh(Mesh, Source->GetMaterials(), Dissolve, OutComponents, OutMaterials);
 		}
@@ -208,7 +222,7 @@ void UTerGameFeatureAction_PreloadDroneAssets::CollectRenderWarmup(AActor* Owner
 				}
 				for (const FTerDroneCorpseDissolve* Dissolve : { static_cast<const FTerDroneCorpseDissolve*>(nullptr), &Death->CorpseDissolve })
 				{
-					UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(Owner);
+					UStaticMeshComponent* Mesh = CreateWarmupMesh<UStaticMeshComponent>(Owner);
 					Mesh->SetMobility(EComponentMobility::Movable);
 					Mesh->SetStaticMesh(Asset);
 					RegisterMesh(Mesh, Materials, Dissolve, OutComponents, OutMaterials);
@@ -223,7 +237,7 @@ void UTerGameFeatureAction_PreloadDroneAssets::CollectRenderWarmup(AActor* Owner
 			AddPiece(Death->PowerCoreMesh, false, true);
 			if (Death->DebrisLightningMesh && Death->DebrisLightningMaterial)
 			{
-				USplineMeshComponent* Beam = NewObject<USplineMeshComponent>(Owner);
+				USplineMeshComponent* Beam = CreateWarmupMesh<USplineMeshComponent>(Owner);
 				Beam->SetStaticMesh(Death->DebrisLightningMesh);
 				RegisterMesh(Beam, { Death->DebrisLightningMaterial.Get() }, nullptr, OutComponents, OutMaterials);
 			}

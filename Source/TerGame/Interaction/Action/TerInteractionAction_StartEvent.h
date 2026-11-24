@@ -13,7 +13,7 @@ class TERGAME_API UTerInteractionAction_StartEvent : public UTerInteractionActio
 public:
 	UTerInteractionAction_StartEvent();
 	virtual bool CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const override;
-	virtual void Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+	virtual bool Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
 
 protected:
 	/** Leave empty to start the Event Host component on the interaction target. Set only to start another actor's Event Host. */

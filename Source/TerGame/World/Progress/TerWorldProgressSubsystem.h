@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/PrimaryAssetId.h"
 #include "World/Progress/TerWorldProgressTypes.h"
 #include "TerWorldProgressSubsystem.generated.h"
 
@@ -65,6 +66,12 @@ public:
 	bool CaptureSaveData(FString& OutDataJson, FString& OutError) const;
 
 private:
+	friend class ATerEnemySpawner;
+
+	int32 GetDropCount(FGuid SpawnerId, const FPrimaryAssetId& ItemId) const;
+	uint64 GetDropSnapshotGeneration() const;
+	void RecordDrop(FGuid SpawnerId, const FPrimaryAssetId& ItemId, uint64 DropSnapshotGeneration);
+
 	UTerGlobalWorldProgressSubsystem* GetGlobalProgress() const;
 	bool EnsureGlobalConnection();
 	void HandleGlobalSnapshotReady(bool bNewSnapshot);

@@ -1,12 +1,16 @@
 #include "TerDroneCarrierSphere.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Combat/Component/TerAdaptivePoiseComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/Message/TerEnemyDeathMessage.h"
+#include "Combat/Message/TerEnemyPlayerDetectedMessage.h"
+#include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "Common/TerDroneSquadComponent.h"
 #include "Common/TerDroneCarrierDeathComponent.h"
 #include "Data/TerEnemyAttributeSet.h"
@@ -27,6 +31,7 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 
@@ -420,14 +425,21 @@ void ATerDroneCarrierSphere::SetStatusPower(const float Power) const
 
 void ATerDroneCarrierSphere::CheckPerception()
 {
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return;
+	}
+
 	const double RadiusSquared = FMath::Square(static_cast<double>(PerceptionRadius));
 	const FVector Origin = HoverPivot->GetComponentLocation();
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		const APlayerController* Player = It->Get();
 		APawn* Pawn = Player ? Player->GetPawn() : nullptr;
-		if (Pawn && FVector::DistSquared(Pawn->GetActorLocation(), Origin) <= RadiusSquared)
+		if (IsValid(Pawn) && FVector::DistSquared(Pawn->GetActorLocation(), Origin) <= RadiusSquared)
 		{
+			const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn, true);
+			if (ASC && ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) continue;
 			BeginAlert(Pawn);
 			return;
 		}
@@ -436,13 +448,80 @@ void ATerDroneCarrierSphere::CheckPerception()
 
 void ATerDroneCarrierSphere::BeginAlert(AActor* Target)
 {
-	if (bAlerting || bInCombat) return;
+	if (bAlerting || bInCombat || !IsValid(Target)) return;
+	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target, true);
+	if (ASC && ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
 
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
+	ClearPerceivedTarget();
 	PerceivedTarget = Target;
+	PerceivedTargetASC = ASC;
+	Target->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleTargetEndPlay);
+	if (ASC)
+	{
+		TargetDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleTargetDeathTag);
+	}
 	bAlerting = true;
 	AlertElapsed = 0.0f;
 	SetActorTickEnabled(true);
+
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyPlayerDetectedMessage Message = {this, Target};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerDetected, Message);
+	}
+}
+
+void ATerDroneCarrierSphere::ClearPerceivedTarget()
+{
+	AActor* PreviousTarget = PerceivedTarget.Get();
+	if (PreviousTarget)
+	{
+		PreviousTarget->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleTargetEndPlay);
+	}
+
+	if (UAbilitySystemComponent* ASC = PerceivedTargetASC.Get())
+	{
+		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(TargetDeathHandle);
+	}
+
+	TargetDeathHandle.Reset();
+	PerceivedTargetASC.Reset();
+	PerceivedTarget.Reset();
+
+	if (PreviousTarget && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyPlayerLostMessage Message = {this, PreviousTarget};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerLost, Message);
+	}
+}
+
+void ATerDroneCarrierSphere::HandleTargetDeathTag(FGameplayTag Tag, const int32 NewCount)
+{
+	if (NewCount > 0) ReturnToIdle();
+}
+
+void ATerDroneCarrierSphere::HandleTargetEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason)
+{
+	if (!PerceivedTarget.IsValid() || PerceivedTarget.Get() == Actor) ReturnToIdle();
+}
+
+void ATerDroneCarrierSphere::ReturnToIdle()
+{
+	ClearPerceivedTarget();
+	bAlerting = false;
+	bInCombat = false;
+	AlertElapsed = 0.0f;
+	CombatVelocity = FVector::ZeroVector;
+	if (PowerState != ETerDroneCarrierPowerState::Active || CombatComponent->IsDead()) return;
+	SetHologram(HologramIdleColor, 1.0f);
+	DroneSquad->RecallSquad();
+	SetActorTickEnabled(bHoverEnabled);
+	if (PerceptionRadius > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(PerceptionTimer, this, &ThisClass::CheckPerception, 0.25f, true);
+	}
 }
 
 void ATerDroneCarrierSphere::UpdateCombatMove(const float DeltaSeconds)
@@ -681,6 +760,11 @@ void ATerDroneCarrierSphere::BeginPlay()
 	GetWorldTimerManager().SetTimer(FluidShellBindTimer, this, &ThisClass::TryBindFluidShell, 0.1f, true, 0.0f);
 
 	InitStatusMaterials();
+	// 사망 조각은 자기 메시의 Hull 머티리얼로 LED MID를 만든다. 본체 LED와 같은 상태(전원·상태색)를 받도록
+	// 첫 상태 갱신(InitHologram, 전원 켜기·끄기) 전에 만들어 상태 MID 목록에 넣는다.
+	// 컴포넌트의 다음 틱 준비는 이미 만들어졌으면 그냥 끝난다.
+	DeathComponent->PrepareArmorPieces();
+	StatusMIDs.Append(DeathComponent->GetPieceHullMaterials());
 	InitHologram();
 	HurtboxCollision = Hurtbox->GetCollisionEnabled();
 	if (!bStartDormant)
@@ -782,6 +866,7 @@ void ATerDroneCarrierSphere::TryBindFluidShell()
 
 void ATerDroneCarrierSphere::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearPerceivedTarget();
 	GetWorldTimerManager().ClearTimer(FluidShellBindTimer);
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
@@ -802,11 +887,13 @@ void ATerDroneCarrierSphere::Tick(float DeltaSeconds)
 		return;
 	}
 
+	if ((bAlerting || bInCombat) && !PerceivedTarget.IsValid()) ReturnToIdle();
+
 	if (bAlerting)
 	{
 		UpdateAlert(DeltaSeconds);
 	}
-	if (bInCombat)
+	if (bInCombat && !AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
 	{
 		UpdateCombatMove(DeltaSeconds);
 	}
@@ -863,16 +950,60 @@ void ATerDroneCarrierSphere::DebugKill()
 
 void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
-	if (Result.Reaction != ETerCombatReaction::Death) return;
+	if (Result.Reaction != ETerCombatReaction::Death)
+	{
+		return;
+	}
 
+	PendingDrop.DeathTransform = GetActorTransform();
+	ClearPerceivedTarget();
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	bAlerting = false;
 	SetActorTickEnabled(false);
 	DroneSquad->StopSquad();
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyDeathMessage Message = {this, KillNuxReward};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
+	}
+
 	OnDroneCarrierDied(AttackDirection);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
 	// 조각 메시가 준비돼 있으면 사망 연출이 끝난 뒤 스스로 정리한다.
-	if (!DeathComponent->BeginDeath(AttackDirection) && DeathLifeSpan > 0.0f) SetLifeSpan(DeathLifeSpan);
+	if (!DeathComponent->BeginDeath(AttackDirection) && DeathLifeSpan > 0.0f)
+	{
+		SetLifeSpan(DeathLifeSpan);
+	}
+}
+
+void ATerDroneCarrierSphere::SetPendingDrop(const FTerPendingDrop& Drop)
+{
+	if (!bDeathDropConsumed)
+	{
+		PendingDrop = Drop;
+	}
+}
+
+FTerPendingDrop ATerDroneCarrierSphere::ConsumePendingDrop()
+{
+	if (bDeathDropConsumed)
+	{
+		return {};
+	}
+
+	bDeathDropConsumed = true;
+	return MoveTemp(PendingDrop);
+}
+
+void ATerDroneCarrierSphere::SetDeathDropFallbackLocation(const FVector& Location)
+{
+	PendingDrop.DeathTransform.SetLocation(Location);
 }
 
 void ATerDroneCarrierSphere::InitAbilitySystemComponent()
