@@ -65,11 +65,28 @@ void UTerGlobalWorldProgressSubsystem::EndGameplaySession()
 void UTerGlobalWorldProgressSubsystem::ResetSession(const bool bStartSession)
 {
 	CompletedByMap.Reset();
+	DropCountsByMap.Reset();
+	++DropSnapshotGeneration;
 	LastRest = {};
 	PreparedData.Reset();
 	bSessionActive = bStartSession;
 	bSnapshotReady = bStartSession;
 	if (bStartSession) OnSnapshotReady.Broadcast(true);
+}
+
+int32 UTerGlobalWorldProgressSubsystem::GetDropCount(const FString& MapPackage, const FString& DropKey) const
+{
+	const TMap<FString, int32>* Counts = DropCountsByMap.Find(MapPackage);
+	return Counts ? Counts->FindRef(DropKey) : 0;
+}
+
+void UTerGlobalWorldProgressSubsystem::RecordDrop(const FString& MapPackage, const FString& DropKey)
+{
+	int32& Count = DropCountsByMap.FindOrAdd(MapPackage).FindOrAdd(DropKey);
+	if (Count < MAX_int32)
+	{
+		++Count;
+	}
 }
 
 bool UTerGlobalWorldProgressSubsystem::IsCompleted(const FString& MapPackage, const FTerWorldProgressKey& Key) const

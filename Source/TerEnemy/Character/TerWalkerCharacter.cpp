@@ -20,6 +20,7 @@
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -337,16 +338,45 @@ bool ATerWalkerCharacter::RequestDodge()
 	return true;
 }
 
+void ATerWalkerCharacter::SetPendingDrop(const FTerPendingDrop& Drop)
+{
+	if (!bDeathDropConsumed)
+	{
+		PendingDrop = Drop;
+	}
+}
+
+FTerPendingDrop ATerWalkerCharacter::ConsumePendingDrop()
+{
+	if (bDeathDropConsumed)
+	{
+		return {};
+	}
+
+	bDeathDropConsumed = true;
+	return MoveTemp(PendingDrop);
+}
+
 // 피격 시 호출됨
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
 	bIsDodging = false;
-	if (!IsValid(AIController)) return;
-	
 	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::Death)
 	{
-		AIController->HandleWalkerDeath();
+		PendingDrop.DeathTransform = GetActorTransform();
+		USceneComponent* Anchor = DropAttachSocket.IsNone() ? nullptr : GetMesh();
+		ReleaseDeathDrop(this, Anchor, DropAttachSocket);
+
+		if (!IsActorBeingDestroyed() && IsValid(AIController))
+		{
+			AIController->HandleWalkerDeath();
+		}
+		return;
+	}
+
+	if (!IsValid(AIController))
+	{
 		return;
 	}
 

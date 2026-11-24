@@ -109,6 +109,7 @@ bool UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interact
 		{
 			PendingPickup = &SpawnedPickup;
 			PickupCollectedHandle = SpawnedPickup.OnPickupCollected.AddUObject(this, &ThisClass::HandlePickupCollected);
+			SpawnedPickup.OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandlePickupDestroyed);
 		});
 
 	if (!IsValid(Pickup) || StateRevision != OpeningRevision || !TargetActor.IsValid())
@@ -133,6 +134,7 @@ void UTerInteractionAction_Chest::HandlePickupCollected(ATerItemPickupActor* Pic
 	}
 
 	Pickup->OnPickupCollected.Remove(PickupCollectedHandle);
+	Pickup->OnDestroyed.RemoveDynamic(this, &ThisClass::HandlePickupDestroyed);
 	PickupCollectedHandle.Reset();
 	PendingPickup.Reset();
 
@@ -144,6 +146,24 @@ void UTerInteractionAction_Chest::HandlePickupCollected(ATerItemPickupActor* Pic
 			Component->RecordCompleted();
 		}
 	}
+}
+
+void UTerInteractionAction_Chest::HandlePickupDestroyed(AActor* Actor)
+{
+	ATerItemPickupActor* Pickup = PendingPickup.Get();
+	if (!Pickup || Pickup != Actor || !bOpened || bCollected)
+	{
+		return;
+	}
+
+	// The acquired message can destroy the pickup after inventory commit, before NotifyCollected.
+	if (Pickup->bGrantCommitted)
+	{
+		HandlePickupCollected(Pickup);
+		return;
+	}
+
+	ApplyProgressState(false);
 }
 
 void UTerInteractionAction_Chest::HandleProgressResolved(bool bCompleted)
@@ -216,7 +236,11 @@ void UTerInteractionAction_Chest::DestroyPendingPickup()
 	if (Pickup)
 	{
 		Pickup->OnPickupCollected.Remove(Handle);
-		Pickup->Destroy();
+		Pickup->OnDestroyed.RemoveDynamic(this, &ThisClass::HandlePickupDestroyed);
+		if (!Pickup->IsActorBeingDestroyed())
+		{
+			Pickup->Destroy();
+		}
 	}
 }
 

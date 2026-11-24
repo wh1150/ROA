@@ -6,6 +6,7 @@
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "GameFramework/Pawn.h"
+#include "Items/TerItemDefinition.h"
 #include "LevelSequence.h"
 #include "Misc/DataValidation.h"
 #include "World/Progress/TerWorldProgressComponent.h"
@@ -67,7 +68,8 @@ EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Cont
 		Context.AddError(NSLOCTEXT("TerEnemySpawner", "InvalidSpawnTransform", "SpawnTransform contains nonfinite values."));
 		Result = EDataValidationResult::Invalid;
 	}
-	if (bNeverRespawnAfterDefeat)
+	const bool bHasLimitedDrops = HasLimitedDropEntries();
+	if (bNeverRespawnAfterDefeat || bHasLimitedDrops)
 	{
 		int32 DefeatedComponents = 0;
 		TInlineComponentArray<UTerWorldProgressComponent*> Components(this);
@@ -90,16 +92,53 @@ EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Cont
 				}
 			}
 		}
+		if (bHasLimitedDrops && Components.IsEmpty())
+		{
+			Context.AddError(NSLOCTEXT("TerEnemySpawner", "MissingDropProgress",
+				"A drop with MaxTotalCount requires a WorldProgressComponent on this spawner."));
+			Result = EDataValidationResult::Invalid;
+		}
+
 		for (const UTerWorldProgressComponent* Component : Components)
 		{
-			if (Component->GetProgressKey().Kind == TerWorldProgressTags::Kind_Defeated) ++DefeatedComponents;
+			if (Component->GetProgressKey().Kind == TerWorldProgressTags::Kind_Defeated)
+			{
+				++DefeatedComponents;
+			}
 		}
-		if (DefeatedComponents != 1)
+
+		if (bNeverRespawnAfterDefeat && DefeatedComponents != 1)
 		{
 			Context.AddError(NSLOCTEXT("TerEnemySpawner", "MissingDefeatedProgress", "NeverRespawnAfterDefeat requires exactly one WorldProgressComponent with Kind.Defeated on this spawner."));
 			Result = EDataValidationResult::Invalid;
 		}
 	}
+
+	TMap<FPrimaryAssetId, bool> SeenDropItems;
+	for (const FTerEnemyDropEntry& Entry : DropEntries)
+	{
+		const bool bLimited = Entry.MaxTotalCount > 0;
+		if (!IsValid(Entry.Item) || Entry.Quantity <= 0 || !FMath::IsWithinInclusive(Entry.Probability, 0.0f, 1.0f)
+			|| Entry.MaxTotalCount < 0 || (bLimited && !Entry.Item->GetPrimaryAssetId().IsValid()))
+		{
+			Context.AddError(NSLOCTEXT("TerEnemySpawner", "InvalidDropEntry",
+				"Each drop needs a valid item, positive quantity, probability between 0 and 1, and a nonnegative total limit. Limited items need a Primary Asset ID."));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+
+		const FPrimaryAssetId ItemId = Entry.Item->GetPrimaryAssetId();
+		const bool* bPreviousLimited = SeenDropItems.Find(ItemId);
+		if (bPreviousLimited && (*bPreviousLimited || bLimited))
+		{
+			Context.AddError(FText::Format(NSLOCTEXT("TerEnemySpawner", "DuplicateLimitedDropItem",
+				"Drop item {0} must use a single entry when it has a total limit."),
+				FText::FromString(ItemId.ToString())));
+			Result = EDataValidationResult::Invalid;
+		}
+		SeenDropItems.Add(ItemId, bLimited || (bPreviousLimited && *bPreviousLimited));
+	}
+
 	return CombineDataValidationResults(Result, EDataValidationResult::Valid);
 }
 #endif

@@ -9,6 +9,7 @@
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "World/Event/TerEventPlayerDetection.h"
+#include "World/Spawn/TerDeathDropSource.h"
 #include "TerWalkerCharacter.generated.h"
 
 class UTerCommonEnemyMontageData;
@@ -29,7 +30,7 @@ struct FTerCombatHitData;
 struct FTerDamageResolution;
 
 UCLASS()
-class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy, public ITerEventPlayerDetection
+class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy, public ITerEventPlayerDetection, public ITerDeathDropSource
 {
 	GENERATED_BODY()
 
@@ -142,6 +143,17 @@ protected:
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const { return true; }
 	
 private:
+	virtual void SetPendingDrop(const FTerPendingDrop& Drop) override;
+	virtual FTerPendingDrop ConsumePendingDrop() override;
+
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Drop")
+	FName DropAttachSocket;
+
+	UPROPERTY(Transient)
+	FTerPendingDrop PendingDrop;
+
+	bool bDeathDropConsumed = false;
+
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerCommonEnemyMontageData> CommonMontageData;
 	

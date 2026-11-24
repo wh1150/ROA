@@ -12,9 +12,11 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameModes/TerExperienceManagerComponent.h"
+#include "Items/TerItemDefinition.h"
 #include "TerLogChannels.h"
 #include "World/Objective/TerObjectiveTargetComponent.h"
 #include "World/Progress/TerWorldProgressComponent.h"
+#include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Progress/TerWorldProgressTags.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
@@ -61,23 +63,37 @@ void ATerEnemySpawner::BeginPlay()
 	}
 	ResetListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerWorldResetMessage>(
 		TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
-	if (bNeverRespawnAfterDefeat)
+	const bool bHasLimitedDrops = HasLimitedDropEntries();
+	if (bNeverRespawnAfterDefeat || bHasLimitedDrops)
 	{
-		TInlineComponentArray<UTerWorldProgressComponent*> Components(this);
+		const TInlineComponentArray<UTerWorldProgressComponent*> Components(this);
 		for (UTerWorldProgressComponent* Component : Components)
 		{
-			if (Component->GetProgressKey().Kind == TerWorldProgressTags::Kind_Defeated)
+			const bool bDefeatedProgress = Component->GetProgressKey().Kind == TerWorldProgressTags::Kind_Defeated;
+			if ((bNeverRespawnAfterDefeat && bDefeatedProgress)
+				|| (!bNeverRespawnAfterDefeat && Component->IsPersistentParticipant()))
 			{
 				ProgressComponent = Component;
 				break;
 			}
 		}
-		if (!ProgressComponent)
-		{
-			UE_LOG(LogTer, Error, TEXT("Enemy spawner %s requires a Defeated world-progress component."), *GetPathName());
-			FailSpawn();
-			return;
-		}
+	}
+
+	if (bNeverRespawnAfterDefeat && !ProgressComponent)
+	{
+		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s requires a Defeated world-progress component."), *GetPathName());
+		FailSpawn();
+		return;
+	}
+
+	if (bHasLimitedDrops && (!ProgressComponent || !ProgressComponent->IsPersistentParticipant()))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Enemy spawner %s will skip limited drops without a persistent progress component."),
+			*GetPathName());
+	}
+
+	if (ProgressComponent)
+	{
 		ProgressComponent->OnProgressResolved.AddUniqueDynamic(this, &ThisClass::HandleProgressResolved);
 	}
 	else
@@ -331,6 +347,10 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	SpawnedEnemy = Enemy;
 	Enemy->OnDestroyed.AddDynamic(this, &ThisClass::HandleSpawnedEnemyDestroyed);
 	Enemy->ReceiveControllerChangedDelegate.AddDynamic(this, &ThisClass::HandleEnemyControllerChanged);
+	if (!bDropPodClass)
+	{
+		AssignDeathDrop(Enemy);
+	}
 	Enemy->FinishSpawning(WorldTransform);
 	if (bEndingPlay || IsActorBeingDestroyed() || !IsValid(Enemy) || SpawnedEnemy != Enemy) return;
 	if (AAIController* Controller = Cast<AAIController>(Enemy->GetController()))
@@ -618,6 +638,7 @@ void ATerEnemySpawner::UnbindEnemyDeath()
 
 void ATerEnemySpawner::DestroySpawnedEnemy()
 {
+	ReservedDropItems.Reset();
 	InvalidateSpawnAppearance();
 	bCombatReady = false;
 	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
@@ -638,7 +659,12 @@ void ATerEnemySpawner::DestroySpawnedEnemy()
 
 void ATerEnemySpawner::HandleSpawnedEnemyDestroyed(AActor* Actor)
 {
-	if (Actor != SpawnedEnemy) return;
+	if (Actor != SpawnedEnemy)
+	{
+		return;
+	}
+
+	ReservedDropItems.Reset();
 	InvalidateSpawnAppearance();
 	if (!bDeathNotified)
 	{
@@ -652,6 +678,122 @@ void ATerEnemySpawner::HandleSpawnedEnemyDestroyed(AActor* Actor)
 	bCombatReady = false;
 	if (IsValid(Controller)) Controller->Destroy();
 	NotifySpawnStateChanged();
+}
+
+bool ATerEnemySpawner::HasLimitedDropEntries() const
+{
+	return DropEntries.ContainsByPredicate([](const FTerEnemyDropEntry& Entry)
+	{
+		return Entry.MaxTotalCount > 0;
+	});
+}
+
+void ATerEnemySpawner::AssignDeathDrop(APawn* Enemy)
+{
+	ITerDeathDropSource* Source = Cast<ITerDeathDropSource>(Enemy);
+	if (!Source || DropEntries.IsEmpty())
+	{
+		return;
+	}
+
+	const UTerWorldProgressSubsystem* Progress = nullptr;
+	FGuid SpawnerId;
+	if (ProgressComponent && ProgressComponent->IsPersistentParticipant())
+	{
+		Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+		SpawnerId = ProgressComponent->GetPersistentId();
+	}
+
+	FTerPendingDrop Drop;
+	Drop.PickupClass = DropPickupClass;
+	Drop.Spawner = this;
+	for (const FTerEnemyDropEntry& Entry : DropEntries)
+	{
+		if (MaxItemsPerKill > 0 && Drop.Items.Num() >= MaxItemsPerKill)
+		{
+			break;
+		}
+
+		if (!IsValid(Entry.Item) || Entry.Quantity <= 0 || Entry.Probability <= 0.0f)
+		{
+			continue;
+		}
+
+		FPrimaryAssetId ItemId;
+		if (Entry.MaxTotalCount > 0)
+		{
+			ItemId = Entry.Item->GetPrimaryAssetId();
+			if (!Progress || !Progress->IsProgressReady() || !ItemId.IsValid() || ReservedDropItems.Contains(ItemId))
+			{
+				continue;
+			}
+
+			const int32 Count = Progress->GetDropCount(SpawnerId, ItemId);
+			if (static_cast<int64>(Count) + ReleasingDropItems.FindRef(ItemId) >= Entry.MaxTotalCount)
+			{
+				continue;
+			}
+		}
+
+		if (Entry.Probability < 1.0f && FMath::FRand() >= Entry.Probability)
+		{
+			continue;
+		}
+
+		FTerItemGrant& Grant = Drop.Items.AddDefaulted_GetRef();
+		Grant.Definition = Entry.Item;
+		Grant.Quantity = Entry.Quantity;
+		if (ItemId.IsValid())
+		{
+			ReservedDropItems.Add(ItemId);
+		}
+	}
+
+	Source->SetPendingDrop(Drop);
+}
+
+TSet<FPrimaryAssetId> ATerEnemySpawner::BeginDeathDropRelease(const AActor* Enemy, FGuid& OutSpawnerId,
+	uint64& OutSnapshotGeneration)
+{
+	if (Enemy != SpawnedEnemy || ReservedDropItems.IsEmpty() || !ProgressComponent)
+	{
+		return {};
+	}
+
+	const UTerWorldProgressSubsystem* Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+	if (!Progress)
+	{
+		return {};
+	}
+
+	OutSpawnerId = ProgressComponent->GetPersistentId();
+	OutSnapshotGeneration = Progress->GetDropSnapshotGeneration();
+	for (const FPrimaryAssetId& ItemId : ReservedDropItems)
+	{
+		++ReleasingDropItems.FindOrAdd(ItemId);
+	}
+
+	return MoveTemp(ReservedDropItems);
+}
+
+void ATerEnemySpawner::FinishDeathDropRelease(const TSet<FPrimaryAssetId>& ReleasedItems, FGuid SpawnerId,
+	uint64 DropSnapshotGeneration, bool bPickupSpawned)
+{
+	UTerWorldProgressSubsystem* Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+	for (const FPrimaryAssetId& ItemId : ReleasedItems)
+	{
+		int32& InFlightCount = ReleasingDropItems.FindChecked(ItemId);
+		--InFlightCount;
+		if (InFlightCount == 0)
+		{
+			ReleasingDropItems.Remove(ItemId);
+		}
+
+		if (bPickupSpawned && Progress)
+		{
+			Progress->RecordDrop(SpawnerId, ItemId, DropSnapshotGeneration);
+		}
+	}
 }
 
 void ATerEnemySpawner::HandleEnemyControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)

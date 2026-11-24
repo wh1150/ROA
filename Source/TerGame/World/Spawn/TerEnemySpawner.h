@@ -3,6 +3,8 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "TimerManager.h"
+#include "UObject/PrimaryAssetId.h"
+#include "World/Spawn/TerDeathDropSource.h"
 #include "World/Spawn/TerSpawnAppearanceLock.h"
 #include "TerEnemySpawner.generated.h"
 
@@ -13,6 +15,7 @@ class UAbilitySystemComponent;
 class UMaterialInterface;
 class UTerEnemySpawnPreviewComponent;
 class UTerExperienceDefinition;
+class UTerItemDefinition;
 class UTerWorldProgressComponent;
 class UTerSpawnAppearanceDefinition;
 class UTerTransitionDitherComponent;
@@ -31,6 +34,25 @@ enum class ETerEnemySpawnResult : uint8
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerEnemySpawnStateChanged, class ATerEnemySpawner*);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSpawnedEnemyDefeated, APawn*, Enemy);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSpawnedEnemyCombatReady, APawn*, Enemy);
+
+USTRUCT()
+struct FTerEnemyDropEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Drop")
+	TObjectPtr<UTerItemDefinition> Item;
+
+	UPROPERTY(EditAnywhere, Category="Drop", meta=(ClampMin="1"))
+	int32 Quantity = 1;
+
+	UPROPERTY(EditAnywhere, Category="Drop", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float Probability = 1.0f;
+
+	/** Number of successful releases across respawns. Zero is unlimited. */
+	UPROPERTY(EditAnywhere, Category="Drop", meta=(ClampMin="0"))
+	int32 MaxTotalCount = 0;
+};
 
 /** One placed spawner owns one enemy, including its corpse and AI controller. */
 UCLASS(Blueprintable)
@@ -77,6 +99,18 @@ public:
 #endif
 
 private:
+	friend TERGAME_API ATerItemPickupActor* ReleaseDeathDrop(AActor* Source, USceneComponent* AnchorComponent, FName SocketName);
+
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner|Drop")
+	TArray<FTerEnemyDropEntry> DropEntries;
+
+	/** Number of selected entries per enemy. Zero is unlimited. */
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner|Drop", meta=(ClampMin="0"))
+	int32 MaxItemsPerKill = 0;
+
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner|Drop")
+	TSubclassOf<ATerItemPickupActor> DropPickupClass;
+
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
 	TSoftClassPtr<APawn> EnemyClass;
 
@@ -126,6 +160,15 @@ private:
 	void HandleEnemyDeath(FGameplayTag Tag, int32 NewCount);
 	void FailSpawn();
 	void NotifySpawnStateChanged();
+
+	bool HasLimitedDropEntries() const;
+	void AssignDeathDrop(APawn* Enemy);
+	TSet<FPrimaryAssetId> BeginDeathDropRelease(const AActor* Enemy, FGuid& OutSpawnerId, uint64& OutSnapshotGeneration);
+	void FinishDeathDropRelease(const TSet<FPrimaryAssetId>& ReleasedItems, FGuid SpawnerId,
+		uint64 DropSnapshotGeneration, bool bPickupSpawned);
+
+	TSet<FPrimaryAssetId> ReservedDropItems;
+	TMap<FPrimaryAssetId, int32> ReleasingDropItems;
 
 	UFUNCTION()
 	void HandleProgressResolved(bool bCompleted);

@@ -48,6 +48,9 @@ private:
 	UFUNCTION()
 	void HandleProgressResolved(bool bCompleted);
 
+	UFUNCTION()
+	void HandlePickupDestroyed(AActor* Actor);
+
 	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 	void HandlePickupCollected(ATerItemPickupActor* Pickup);
 	void ApplyProgressState(bool bCompleted);

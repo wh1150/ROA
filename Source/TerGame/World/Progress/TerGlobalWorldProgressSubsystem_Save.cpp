@@ -1,7 +1,12 @@
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
 
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Save/TerSaveSectionSerialization.h"
 #include "Save/TerSaveGameSubsystem.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "TerLogChannels.h"
 
 bool UTerGlobalWorldProgressSubsystem::ReadLastRestFromSlot(const FString& SlotName,
@@ -41,6 +46,40 @@ bool UTerGlobalWorldProgressSubsystem::ReadLastRestFromSlot(const FString& SlotN
 
 bool UTerGlobalWorldProgressSubsystem::MigrateSaveData(const int32 FromVersion, FString& InOutDataJson, FString& OutError)
 {
+	if (FromVersion == 2)
+	{
+		TSharedPtr<FJsonObject> Data;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(InOutDataJson);
+		const TSharedPtr<FJsonObject>* Maps = nullptr;
+		if (!FJsonSerializer::Deserialize(Reader, Data) || !Data.IsValid()
+			|| !Data->TryGetObjectField(TEXT("Maps"), Maps) || !Maps || !Maps->IsValid())
+		{
+			OutError = TEXT("World.Progress v2 has invalid map data.");
+			return false;
+		}
+
+		for (const auto& Map : (*Maps)->Values)
+		{
+			const TSharedPtr<FJsonObject>* MapData = nullptr;
+			if (!Map.Value.IsValid() || !Map.Value->TryGetObject(MapData) || !MapData || !MapData->IsValid())
+			{
+				OutError = TEXT("World.Progress v2 contains an invalid map record.");
+				return false;
+			}
+			(*MapData)->SetObjectField(TEXT("dropCounts"), MakeShared<FJsonObject>());
+		}
+
+		FString MigratedJson;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&MigratedJson);
+		if (!FJsonSerializer::Serialize(Data.ToSharedRef(), Writer))
+		{
+			OutError = TEXT("World.Progress v2 migration could not write the upgraded section.");
+			return false;
+		}
+		InOutDataJson = MoveTemp(MigratedJson);
+		return true;
+	}
+
 	if (FromVersion != 1)
 	{
 		OutError = FString::Printf(TEXT("World.Progress cannot migrate version %d."), FromVersion);
@@ -61,10 +100,29 @@ bool UTerGlobalWorldProgressSubsystem::CaptureSaveData(FString& OutDataJson, FSt
 	FTerGlobalWorldProgressSaveData Data;
 	TArray<FString> MapNames;
 	CompletedByMap.GetKeys(MapNames);
+	for (const auto& DropMap : DropCountsByMap)
+	{
+		if (!CompletedByMap.Contains(DropMap.Key))
+		{
+			MapNames.Add(DropMap.Key);
+		}
+	}
 	MapNames.Sort();
 	for (const FString& Map : MapNames)
 	{
 		FTerWorldProgressMapSaveData& MapData = Data.Maps.Add(Map);
+		if (const TMap<FString, int32>* Counts = DropCountsByMap.Find(Map))
+		{
+			MapData.DropCounts = *Counts;
+			MapData.DropCounts.KeySort(TLess<FString>());
+		}
+
+		const TSet<FTerWorldProgressKey>* Completed = CompletedByMap.Find(Map);
+		if (!Completed)
+		{
+			continue;
+		}
+
 		struct FSortableCompletion
 		{
 			FTerWorldProgressKey Key;
@@ -72,8 +130,8 @@ bool UTerGlobalWorldProgressSubsystem::CaptureSaveData(FString& OutDataJson, FSt
 			FString Id;
 		};
 		TArray<FSortableCompletion> Completions;
-		Completions.Reserve(CompletedByMap.FindChecked(Map).Num());
-		for (const FTerWorldProgressKey& Key : CompletedByMap.FindChecked(Map))
+		Completions.Reserve(Completed->Num());
+		for (const FTerWorldProgressKey& Key : *Completed)
 		{
 			FSortableCompletion& Completion = Completions.AddDefaulted_GetRef();
 			Completion.Key = Key;
@@ -151,10 +209,16 @@ void UTerGlobalWorldProgressSubsystem::ApplyPreparedSaveData()
 {
 	check(PreparedData.IsSet());
 	CompletedByMap.Reset();
-	for (const auto& Map : PreparedData->Maps)
+	DropCountsByMap.Reset();
+	++DropSnapshotGeneration;
+	for (auto& Map : PreparedData->Maps)
 	{
 		TSet<FTerWorldProgressKey>& Completed = CompletedByMap.Add(Map.Key);
 		for (const FTerWorldProgressKey& Key : Map.Value.Completed) Completed.Add(Key);
+		if (!Map.Value.DropCounts.IsEmpty())
+		{
+			DropCountsByMap.Add(Map.Key, MoveTemp(Map.Value.DropCounts));
+		}
 	}
 	LastRest = PreparedData->LastRest;
 	// Notify only after the save subsystem has applied every section.
