@@ -29,15 +29,16 @@ private:
 	void StopListening();
 	void HandleAcquisition(FGameplayTag Channel, const FTerItemAcquiredMessage& Message);
 	void AdvanceMajor();
-	void AddMinorLines(TArray<FText>&& Lines);
+	void AddMinorLines(TArray<FTerAcquisitionBannerEntry>&& Lines);
 	void ExpireMinorLines();
 	void ScheduleMinorExpiry();
 
+	/** Quantity 0 when no Major banner is showing. */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Transient, Category="Acquisition Banner", meta=(AllowPrivateAccess="true"))
-	FText MajorText;
+	FTerAcquisitionBannerEntry MajorEntry;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Transient, Category="Acquisition Banner", meta=(AllowPrivateAccess="true"))
-	TArray<FText> MinorTexts;
+	TArray<FTerAcquisitionBannerEntry> MinorEntries;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UTerAcquisitionBannerSettings> Settings;
@@ -47,8 +48,8 @@ private:
 	FGameplayMessageListenerHandle AcquisitionListener;
 	FTimerHandle ExpiryTimer;
 	ETerAcquisitionBannerKind Kind = ETerAcquisitionBannerKind::Minor;
-	TArray<FText> MajorQueue;
+	TArray<FTerAcquisitionBannerEntry> MajorQueue;
 
-	// One deadline per visible line, in the same order as MinorTexts.
+	// One deadline per visible line, in the same order as MinorEntries.
 	TArray<double> MinorExpiryTimes;
 };

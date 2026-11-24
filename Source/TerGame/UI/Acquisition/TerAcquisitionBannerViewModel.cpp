@@ -41,6 +41,19 @@ namespace TerAcquisitionBannerViewModelPrivate
 
 		return ETerAcquisitionBannerKind::Minor;
 	}
+
+	FTerAcquisitionBannerEntry MakeEntry(const UTerItemDefinition& Definition, int32 Quantity)
+	{
+		FTerAcquisitionBannerEntry Entry;
+		Entry.DisplayName = Definition.GetDisplayName();
+		Entry.Description = Definition.GetDescription();
+		Entry.Quantity = Quantity;
+		if (const UTerItemFragment_UI* Fragment = Definition.FindFragment<UTerItemFragment_UI>())
+		{
+			Entry.Icon = Fragment->Icon;
+		}
+		return Entry;
+	}
 }
 
 void UTerAcquisitionBannerViewModel::StartListening(
@@ -76,9 +89,9 @@ void UTerAcquisitionBannerViewModel::StopListening()
 	TimerWorld.Reset();
 	Settings = nullptr;
 	MajorQueue.Reset();
-	MajorText = FText::GetEmpty();
+	MajorEntry = FTerAcquisitionBannerEntry();
 	MinorExpiryTimes.Reset();
-	MinorTexts.Reset();
+	MinorEntries.Reset();
 }
 
 void UTerAcquisitionBannerViewModel::BeginDestroy()
@@ -95,7 +108,7 @@ void UTerAcquisitionBannerViewModel::HandleAcquisition(FGameplayTag Channel, con
 		return;
 	}
 
-	TArray<FText> Lines;
+	TArray<FTerAcquisitionBannerEntry> Lines;
 	for (const FTerItemGrant& Item : Message.Items)
 	{
 		if (!Item.Definition || Item.Quantity <= 0
@@ -104,15 +117,14 @@ void UTerAcquisitionBannerViewModel::HandleAcquisition(FGameplayTag Channel, con
 			continue;
 		}
 
-		Lines.Add(FText::Format(
-			LOCTEXT("ItemQuantity", "{0} ×{1}"),
-			Item.Definition->GetDisplayName(),
-			FText::AsNumber(Item.Quantity)));
+		Lines.Add(TerAcquisitionBannerViewModelPrivate::MakeEntry(*Item.Definition, Item.Quantity));
 	}
 
 	if (Kind == ETerAcquisitionBannerKind::Minor && Message.Nux > 0)
 	{
-		Lines.Add(FText::Format(LOCTEXT("NuxQuantity", "+{0} NUX"), FText::AsNumber(Message.Nux)));
+		FTerAcquisitionBannerEntry& Nux = Lines.AddDefaulted_GetRef();
+		Nux.DisplayName = LOCTEXT("NuxName", "NUX");
+		Nux.Quantity = Message.Nux;
 	}
 
 	if (Lines.IsEmpty())
@@ -123,7 +135,7 @@ void UTerAcquisitionBannerViewModel::HandleAcquisition(FGameplayTag Channel, con
 	if (Kind == ETerAcquisitionBannerKind::Major)
 	{
 		MajorQueue.Append(MoveTemp(Lines));
-		if (MajorText.IsEmpty())
+		if (!MajorEntry.IsSet())
 		{
 			AdvanceMajor();
 		}
@@ -144,21 +156,21 @@ void UTerAcquisitionBannerViewModel::AdvanceMajor()
 
 	if (MajorQueue.IsEmpty())
 	{
-		MajorText = FText::GetEmpty();
+		MajorEntry = FTerAcquisitionBannerEntry();
 	}
 	else
 	{
-		MajorText = MoveTemp(MajorQueue[0]);
+		MajorEntry = MoveTemp(MajorQueue[0]);
 		MajorQueue.RemoveAt(0, EAllowShrinking::No);
 
 		const float Duration = FMath::Max(0.01f, Settings->MajorDisplaySeconds);
 		World->GetTimerManager().SetTimer(ExpiryTimer, this, &ThisClass::AdvanceMajor, Duration, false);
 	}
 
-	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(MajorText);
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(MajorEntry);
 }
 
-void UTerAcquisitionBannerViewModel::AddMinorLines(TArray<FText>&& Lines)
+void UTerAcquisitionBannerViewModel::AddMinorLines(TArray<FTerAcquisitionBannerEntry>&& Lines)
 {
 	const UWorld* World = TimerWorld.Get();
 	if (!World)
@@ -168,21 +180,21 @@ void UTerAcquisitionBannerViewModel::AddMinorLines(TArray<FText>&& Lines)
 
 	const int32 IncomingCount = Lines.Num();
 	const double Deadline = World->GetTimeSeconds() + FMath::Max(0.01f, Settings->MinorDisplaySeconds);
-	MinorTexts.Append(MoveTemp(Lines));
+	MinorEntries.Append(MoveTemp(Lines));
 	for (int32 Index = 0; Index < IncomingCount; ++Index)
 	{
 		MinorExpiryTimes.Add(Deadline);
 	}
 
-	const int32 Overflow = MinorTexts.Num() - FMath::Max(1, Settings->MaxMinorEntries);
+	const int32 Overflow = MinorEntries.Num() - FMath::Max(1, Settings->MaxMinorEntries);
 	if (Overflow > 0)
 	{
-		MinorTexts.RemoveAt(0, Overflow, EAllowShrinking::No);
+		MinorEntries.RemoveAt(0, Overflow, EAllowShrinking::No);
 		MinorExpiryTimes.RemoveAt(0, Overflow, EAllowShrinking::No);
 	}
 
 	ScheduleMinorExpiry();
-	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(MinorTexts);
+	UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(MinorEntries);
 }
 
 void UTerAcquisitionBannerViewModel::ExpireMinorLines()
@@ -202,14 +214,14 @@ void UTerAcquisitionBannerViewModel::ExpireMinorLines()
 
 	if (ExpiredCount > 0)
 	{
-		MinorTexts.RemoveAt(0, ExpiredCount, EAllowShrinking::No);
+		MinorEntries.RemoveAt(0, ExpiredCount, EAllowShrinking::No);
 		MinorExpiryTimes.RemoveAt(0, ExpiredCount, EAllowShrinking::No);
 	}
 
 	ScheduleMinorExpiry();
 	if (ExpiredCount > 0)
 	{
-		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(MinorTexts);
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(MinorEntries);
 	}
 }
 

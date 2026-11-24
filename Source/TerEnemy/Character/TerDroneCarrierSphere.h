@@ -11,6 +11,7 @@
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "World/Spawn/TerDeathDropSource.h"
+#include "World/Spawn/TerSelfDrivenEnemy.h"
 #include "TerDroneCarrierSphere.generated.h"
 
 class UAIHurtboxComponent;
@@ -43,7 +44,8 @@ class UTerMonsterDamageReceiverComponent;
 /** 드론을 거느리는 부유 구체 엘리트 몬스터. 시각 컴포넌트는 BP에서 HoverPivot 아래에 붙인다. */
 UCLASS()
 class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemInterface, public ITerDamageable,
-	public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable, public ITerDeathDropSource
+	public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable, public ITerDeathDropSource,
+	public ITerSelfDrivenEnemy
 {
 	GENERATED_BODY()
 	friend class FTerDroneCarrierWeakPointTest;

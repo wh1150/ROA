@@ -1,7 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/SoftObjectPtr.h"
 #include "TerAcquisitionBannerTypes.generated.h"
+
+class UTexture2D;
 
 UENUM(BlueprintType)
 enum class ETerAcquisitionBannerKind : uint8
@@ -16,4 +19,26 @@ enum class ETerAcquisitionBannerOverride : uint8
 	UseCategoryRule,
 	Major,
 	Minor
+};
+
+/** One acquired item (or the NUX gain) as a banner shows it. Quantity 0 means "nothing to show". */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerAcquisitionBannerEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
+	FText DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
+	FText Description;
+
+	/** Loaded asynchronously by the widget; null hides the icon. */
+	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
+	TSoftObjectPtr<UTexture2D> Icon;
+
+	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
+	int32 Quantity = 0;
+
+	bool IsSet() const { return Quantity > 0; }
 };

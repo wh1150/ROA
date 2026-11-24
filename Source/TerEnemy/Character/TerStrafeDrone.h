@@ -9,6 +9,7 @@
 #include "Player/Component/TerLockOnTarget.h"
 #include "Common/TerDroneCorpseDissolve.h"
 #include "Combat/Damage/TerDroneParryChain.h"
+#include "World/Spawn/TerSelfDrivenEnemy.h"
 #include "TerStrafeDrone.generated.h"
 
 class UAIHurtboxComponent;
@@ -70,7 +71,8 @@ enum class ETerStrafeDroneState : uint8
  * 이동은 물리 없이 직접 계산한다. 시각 메시(DroneMesh/MinigunMesh)와 MuzzleFlash는 BP에 있다.
  */
 UCLASS()
-class TERENEMY_API ATerStrafeDrone : public APawn, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerRideable, public ITerInteractable
+class TERENEMY_API ATerStrafeDrone : public APawn, public IAbilitySystemInterface, public ITerDamageable,
+	public ITerLockOnTarget, public ITerRideable, public ITerInteractable, public ITerSelfDrivenEnemy
 {
 	GENERATED_BODY()
 

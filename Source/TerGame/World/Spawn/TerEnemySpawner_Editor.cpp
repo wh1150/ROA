@@ -12,6 +12,7 @@
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressTags.h"
 #include "World/DropPod/TerDropPod.h"
+#include "World/Spawn/TerSelfDrivenEnemy.h"
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 
 EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Context) const
@@ -26,7 +27,8 @@ EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Cont
 		Result = EDataValidationResult::Invalid;
 	}
 	if (Class && Class->IsChildOf(APawn::StaticClass()) &&
-		!Class->ImplementsInterface(UTerSummoningPawn::StaticClass()))
+		!Class->ImplementsInterface(UTerSummoningPawn::StaticClass()) &&
+		!Class->ImplementsInterface(UTerSelfDrivenEnemy::StaticClass()))
 	{
 		const APawn* Defaults = Class->GetDefaultObject<APawn>();
 		if (Defaults && (Defaults->AutoPossessAI == EAutoPossessAI::Disabled || Defaults->AutoPossessAI == EAutoPossessAI::PlacedInWorld))

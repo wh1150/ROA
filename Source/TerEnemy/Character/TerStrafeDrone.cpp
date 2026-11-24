@@ -35,6 +35,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
+#include "World/Spawn/TerEnemySpawner.h"
 
 namespace TerStrafeDronePrivate
 {
@@ -230,9 +231,10 @@ void ATerStrafeDrone::BeginPlay()
 	HoldResponseScale = FMath::FRandRange(0.45f, 0.85f);
 	CurrentWreckLifetime = WreckLifetime;
 
-	// 분대가 소환한 드론은 Launch 전까지 숨겨 둔다. 레벨에 직접 둔 드론과 드론 무리가 소환한 드론은 그 자리에서 떠 순찰을 시작한다.
+	// 분대가 소환한 드론은 Launch 전까지 숨겨 둔다. 레벨 배치, 드론 무리, 적 스포너의 단독 드론은 그 자리에서 순찰을 시작한다.
 	// (모체 폭발 때 튀어나오는 시체 드론도 Owner가 없지만 곧바로 분해되므로 순찰·공격하지 않는다.)
-	if (GetOwner() && !GetOwner()->IsA<ATerDroneGroup>())
+	const AActor* SpawnOwner = GetOwner();
+	if (SpawnOwner && !SpawnOwner->IsA<ATerDroneGroup>() && !SpawnOwner->IsA<ATerEnemySpawner>())
 	{
 		Deactivate();
 	}
@@ -272,6 +274,12 @@ void ATerStrafeDrone::SetState(const ETerStrafeDroneState NewState)
 		AimedTarget.Reset();
 	}
 	UpdateLed();
+
+	if ((NewState == ETerStrafeDroneState::Crashing || NewState == ETerStrafeDroneState::Wrecked)
+		&& HasAuthority() && GetOwner<ATerEnemySpawner>())
+	{
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Dead, 1);
+	}
 }
 
 void ATerStrafeDrone::UpdateLed()

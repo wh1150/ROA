@@ -23,6 +23,7 @@
 #include "World/Reset/TerWorldResetSubsystem.h"
 #include "World/Event/TerTransitionDitherComponent.h"
 #include "World/Spawn/TerEnemySpawnPreviewComponent.h"
+#include "World/Spawn/TerSelfDrivenEnemy.h"
 #include "World/Spawn/TerSpawnAppearanceDefinition.h"
 #include "World/DropPod/TerDropPod.h"
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
@@ -395,7 +396,8 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	}
 
 	const bool bSummoningPawn = Enemy->GetClass()->ImplementsInterface(UTerSummoningPawn::StaticClass());
-	if (!SpawnedController && !bSummoningPawn)
+	const bool bSelfDrivenEnemy = Enemy->GetClass()->ImplementsInterface(UTerSelfDrivenEnemy::StaticClass());
+	if (!SpawnedController && !bSummoningPawn && !bSelfDrivenEnemy)
 	{
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s: spawned enemy has no AI controller. Check AutoPossessAI and AIControllerClass in its Blueprint."), *GetPathName());
 		DestroySpawnedEnemy();

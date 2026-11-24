@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Interaction/Action/TerInteractionAction.h"
 #include "Interaction/TerInteractable.h"
+#include "Interaction/TerInteractionDisplayBounds.h"
 #include "Physics/TerPhysics.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerController.h"
@@ -175,9 +176,14 @@ void UTerInteractionComponent::RefreshOptions()
 		}
 
 		ProcessedTargets.Add(Target);
-		NearbyTargets.Add(Target);
 		TargetOptions.Reset();
 		ITerInteractable::Execute_GetInteractionOptions(Target, Character, TargetOptions);
+		if (TargetOptions.IsEmpty())
+		{
+			continue;
+		}
+
+		NearbyTargets.Add(Target);
 		for (int32 OptionIndex = 0; OptionIndex < TargetOptions.Num(); ++OptionIndex)
 		{
 			FTerInteractionOption& Option = TargetOptions[OptionIndex];
@@ -220,10 +226,12 @@ int32 UTerInteractionComponent::FindScreenCenteredOption() const
 	{
 		const int32 OptionIndex = Options.IndexOfByPredicate(
 			[Target](const FTerInteractionOption& Option) { return Option.Target == Target; });
-		if (OptionIndex == INDEX_NONE || !IsValid(Target)) continue;
-		FVector Origin;
-		FVector Extent;
-		Target->GetActorBounds(false, Origin, Extent);
+		if (OptionIndex == INDEX_NONE || !IsValid(Target))
+		{
+			continue;
+		}
+
+		const FVector Origin = GetInteractionDisplayBounds(*Target).GetCenter();
 		FVector2D Screen;
 		if (!Player->ProjectWorldLocationToScreen(Origin, Screen)
 			|| Screen.X < 0 || Screen.X > Width || Screen.Y < 0 || Screen.Y > Height) continue;
