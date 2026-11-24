@@ -62,7 +62,7 @@ public class TerEditor : ModuleRules
 			"UMGEditor",
 			"PhysicsUtilities",
 			"AnimGraph",
-			"Landscape"
+			"Landscape",
 			"TerAnimationGraph",
 			"AnimGraphRuntime"
 		});
