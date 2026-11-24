@@ -8,6 +8,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "World/Objective/TerObjectiveTargetComponent.h"
+#include "World/Spawn/TerEnemySpawner.h"
 
 bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uint64 Generation)
 {
@@ -28,13 +29,13 @@ bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uin
 
 	for (int32 Index = 0; Index < NumSummons; ++Index)
 	{
-		const TSubclassOf<ACharacter> EnemyClass = Summons[Index].EnemyClass;
+		const TSubclassOf<APawn> EnemyClass = Summons[Index].EnemyClass;
 		if (!EnemyClass)
 		{
 			return false;
 		}
 
-		ACharacter* Enemy = GetWorld()->SpawnActorDeferred<ACharacter>(
+		APawn* Enemy = GetWorld()->SpawnActorDeferred<APawn>(
 			EnemyClass, SpawnTransform, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!IsValid(Enemy))
 		{
@@ -54,6 +55,15 @@ bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uin
 		if (bLock)
 		{
 			ASC->AddLooseGameplayTag(TerCombatGameplayTags::State_Appearing);
+			if (!IsCurrentSummon(Generation, Index, Enemy))
+			{
+				return false;
+			}
+		}
+
+		if (ATerEnemySpawner* Spawner = DropSpawner.Get())
+		{
+			Spawner->AssignSummonDeathDrop(*this, *Enemy);
 			if (!IsCurrentSummon(Generation, Index, Enemy))
 			{
 				return false;
@@ -103,10 +113,13 @@ bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uin
 			return false;
 		}
 
-		Enemy->GetCharacterMovement()->SetMovementMode(MOVE_None);
-		if (!IsCurrentSummon(Generation, Index, Enemy))
+		if (ACharacter* Character = Cast<ACharacter>(Enemy))
 		{
-			return false;
+			Character->GetCharacterMovement()->SetMovementMode(MOVE_None);
+			if (!IsCurrentSummon(Generation, Index, Enemy))
+			{
+				return false;
+			}
 		}
 
 		if (const UTerObjectiveTargetComponent* Source = SpawnerObjective.Get())
@@ -136,7 +149,7 @@ void ATerDropPod::HandleSummonControllerChanged(APawn* Pawn, AController* OldCon
 		return;
 	}
 
-	const int32 Index = SpawnedSummons.IndexOfByPredicate([Pawn](const TWeakObjectPtr<ACharacter>& Enemy)
+	const int32 Index = SpawnedSummons.IndexOfByPredicate([Pawn](const TWeakObjectPtr<APawn>& Enemy)
 	{
 		return Enemy.Get() == Pawn;
 	});
@@ -174,7 +187,7 @@ void ATerDropPod::HandleSummonDestroyed(AActor* Actor)
 		return;
 	}
 
-	const int32 Index = SpawnedSummons.IndexOfByPredicate([Actor](const TWeakObjectPtr<ACharacter>& Enemy)
+	const int32 Index = SpawnedSummons.IndexOfByPredicate([Actor](const TWeakObjectPtr<APawn>& Enemy)
 	{
 		return Enemy.GetEvenIfUnreachable() == Actor;
 	});

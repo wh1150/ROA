@@ -129,6 +129,8 @@ bool ATerDropPod::ResolvePlacementOverlaps(AActor& PlacedActor, uint64 Generatio
 	TInlineComponentArray<UPrimitiveComponent*> Components(&PlacedActor);
 	TArray<FOverlapResult> Overlaps;
 	TArray<TWeakObjectPtr<ACharacter>> Occupants;
+	const bool bPlacedNonCharacterSummon = !bPlayerOnly && &PlacedActor != this && !PlacedActor.IsA<ACharacter>();
+	TArray<FOverlapResult> ComponentOverlaps;
 
 	for (const UPrimitiveComponent* Component : Components)
 	{
@@ -149,6 +151,28 @@ bool ATerDropPod::ResolvePlacementOverlaps(AActor& PlacedActor, uint64 Generatio
 			Objects, FCollisionShape::MakeBox(Extent), Query);
 		for (const FOverlapResult& Overlap : Overlaps)
 		{
+			APawn* Pawn = Cast<APawn>(Overlap.GetActor());
+			UPrimitiveComponent* OtherComponent = Overlap.GetComponent();
+			if (!bPlayerOnly && IsValid(Pawn) && !Pawn->IsActorBeingDestroyed() && IsValid(OtherComponent))
+			{
+				const bool bNonCharacterSummon = !Pawn->IsA<ACharacter>() &&
+					SpawnedSummons.Contains(TWeakObjectPtr<APawn>(Pawn));
+				if ((bPlacedNonCharacterSummon || bNonCharacterSummon) &&
+					Component->GetCollisionResponseToChannel(OtherComponent->GetCollisionObjectType()) == ECR_Block &&
+					OtherComponent->GetCollisionResponseToChannel(Component->GetCollisionObjectType()) == ECR_Block)
+				{
+					const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
+					if ((!ASC || !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) &&
+						OtherComponent->ComponentOverlapComponentWithResult(
+							Component, Component->GetComponentLocation(), Component->GetComponentQuat(), Query, ComponentOverlaps))
+					{
+						FailAppearance(*FString::Printf(TEXT("No clear placement for %s overlapping %s."),
+							*GetNameSafe(&PlacedActor), *GetNameSafe(Pawn)));
+						return false;
+					}
+				}
+			}
+
 			ACharacter* Occupant = Cast<ACharacter>(Overlap.GetActor());
 			if (IsValid(Occupant) && Overlap.GetComponent() == Occupant->GetCapsuleComponent() &&
 				(!bPlayerOnly || Occupant->IsA<ATerCharacter>()))
@@ -173,13 +197,13 @@ bool ATerDropPod::ResolvePlacementOverlaps(AActor& PlacedActor, uint64 Generatio
 			continue;
 		}
 
-		const int32 OccupantSlot = SpawnedSummons.IndexOfByPredicate([Occupant](const TWeakObjectPtr<ACharacter>& Summon)
+		const int32 OccupantSlot = SpawnedSummons.IndexOfByPredicate([Occupant](const TWeakObjectPtr<APawn>& Summon)
 		{
 			return Summon.Get() == Occupant;
 		});
 		if (OccupantSlot != INDEX_NONE)
 		{
-			const int32 PlacedSlot = SpawnedSummons.IndexOfByPredicate([&PlacedActor](const TWeakObjectPtr<ACharacter>& Summon)
+			const int32 PlacedSlot = SpawnedSummons.IndexOfByPredicate([&PlacedActor](const TWeakObjectPtr<APawn>& Summon)
 			{
 				return Summon.Get() == &PlacedActor;
 			});

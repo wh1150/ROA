@@ -10,6 +10,7 @@
 #include "Math/RandomStream.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
+#include "World/Spawn/TerDeathDropSource.h"
 #include "TerDroneCarrierSphere.generated.h"
 
 class UAIHurtboxComponent;
@@ -41,7 +42,8 @@ class UTerMonsterDamageReceiverComponent;
 
 /** 드론을 거느리는 부유 구체 엘리트 몬스터. 시각 컴포넌트는 BP에서 HoverPivot 아래에 붙인다. */
 UCLASS()
-class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable
+class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemInterface, public ITerDamageable,
+	public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable, public ITerDeathDropSource
 {
 	GENERATED_BODY()
 	friend class FTerDroneCarrierWeakPointTest;
@@ -308,6 +310,14 @@ protected:
 	TMap<FName, TSubclassOf<AActor>> FluidChildConfigs;
 
 private:
+	virtual void SetPendingDrop(const FTerPendingDrop& Drop) override;
+	virtual FTerPendingDrop ConsumePendingDrop() override;
+
+	UPROPERTY(Transient)
+	FTerPendingDrop PendingDrop;
+
+	bool bDeathDropConsumed = false;
+
 	friend class FTerDroneCarrierReengagementTest;
 	UFUNCTION()
 	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);

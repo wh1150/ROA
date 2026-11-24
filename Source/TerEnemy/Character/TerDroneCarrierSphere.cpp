@@ -421,6 +421,11 @@ void ATerDroneCarrierSphere::SetStatusPower(const float Power) const
 
 void ATerDroneCarrierSphere::CheckPerception()
 {
+	if (AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return;
+	}
+
 	const double RadiusSquared = FMath::Square(static_cast<double>(PerceptionRadius));
 	const FVector Origin = HoverPivot->GetComponentLocation();
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -861,7 +866,7 @@ void ATerDroneCarrierSphere::Tick(float DeltaSeconds)
 	{
 		UpdateAlert(DeltaSeconds);
 	}
-	if (bInCombat)
+	if (bInCombat && !AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
 	{
 		UpdateCombatMove(DeltaSeconds);
 	}
@@ -918,8 +923,12 @@ void ATerDroneCarrierSphere::DebugKill()
 
 void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
-	if (Result.Reaction != ETerCombatReaction::Death) return;
+	if (Result.Reaction != ETerCombatReaction::Death)
+	{
+		return;
+	}
 
+	PendingDrop.DeathTransform = GetActorTransform();
 	ClearPerceivedTarget();
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	bAlerting = false;
@@ -927,8 +936,35 @@ void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Resul
 	DroneSquad->StopSquad();
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	OnDroneCarrierDied(AttackDirection);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
 	// 조각 메시가 준비돼 있으면 사망 연출이 끝난 뒤 스스로 정리한다.
-	if (!DeathComponent->BeginDeath(AttackDirection) && DeathLifeSpan > 0.0f) SetLifeSpan(DeathLifeSpan);
+	if (!DeathComponent->BeginDeath(AttackDirection) && DeathLifeSpan > 0.0f)
+	{
+		SetLifeSpan(DeathLifeSpan);
+	}
+}
+
+void ATerDroneCarrierSphere::SetPendingDrop(const FTerPendingDrop& Drop)
+{
+	if (!bDeathDropConsumed)
+	{
+		PendingDrop = Drop;
+	}
+}
+
+FTerPendingDrop ATerDroneCarrierSphere::ConsumePendingDrop()
+{
+	if (bDeathDropConsumed)
+	{
+		return {};
+	}
+
+	bDeathDropConsumed = true;
+	return MoveTemp(PendingDrop);
 }
 
 void ATerDroneCarrierSphere::InitAbilitySystemComponent()

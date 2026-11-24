@@ -9,7 +9,6 @@
 #include "TerDropPod.generated.h"
 
 class AAIController;
-class ACharacter;
 class ALevelSequenceActor;
 class UAnimInstance;
 class UAnimMontage;
@@ -28,7 +27,7 @@ struct FTerDropPodSummon
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category="Summon")
-	TSubclassOf<ACharacter> EnemyClass;
+	TSubclassOf<APawn> EnemyClass;
 
 	UPROPERTY(EditAnywhere, Category="Summon")
 	TObjectPtr<UAnimMontage> ReadyMontage;
@@ -130,8 +129,9 @@ private:
 	TObjectPtr<ALevelSequenceActor> SequenceActor;
 
 	TWeakObjectPtr<UTerObjectiveTargetComponent> SpawnerObjective;
+	TWeakObjectPtr<ATerEnemySpawner> DropSpawner;
 	// Slot indices match Summons and remain stable after a corpse is removed.
-	TArray<TWeakObjectPtr<ACharacter>> SpawnedSummons;
+	TArray<TWeakObjectPtr<APawn>> SpawnedSummons;
 	TArray<TWeakObjectPtr<AAIController>> SummonControllers;
 	TArray<TWeakObjectPtr<UAbilitySystemComponent>> SummonAbilitySystems;
 	TArray<FDelegateHandle> SummonDeathHandles;
@@ -161,7 +161,7 @@ private:
 	bool SpawnSummons(const FTransform& SpawnTransform, bool bLock, uint64 Generation);
 	bool CreateSequence(const UTerSpawnAppearance_SpawnAnim& Definition, const FTransform& Origin, uint64 Generation);
 	bool IsCurrent(uint64 Generation) const;
-	bool IsCurrentSummon(uint64 Generation, int32 Index, const ACharacter* Enemy) const;
+	bool IsCurrentSummon(uint64 Generation, int32 Index, const APawn* Enemy) const;
 	void FailAppearance(const TCHAR* Reason);
 
 	void PlaySequence(uint64 Generation);

@@ -11,6 +11,7 @@
 class AAIController;
 class AController;
 class APawn;
+class ATerDropPod;
 class UAbilitySystemComponent;
 class UMaterialInterface;
 class UTerEnemySpawnPreviewComponent;
@@ -100,6 +101,7 @@ public:
 
 private:
 	friend TERGAME_API ATerItemPickupActor* ReleaseDeathDrop(AActor* Source, USceneComponent* AnchorComponent, FName SocketName);
+	friend class ATerDropPod;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner|Drop")
 	TArray<FTerEnemyDropEntry> DropEntries;
@@ -163,12 +165,21 @@ private:
 
 	bool HasLimitedDropEntries() const;
 	void AssignDeathDrop(APawn* Enemy);
-	TSet<FPrimaryAssetId> BeginDeathDropRelease(const AActor* Enemy, FGuid& OutSpawnerId, uint64& OutSnapshotGeneration);
+	void AssignSummonDeathDrop(const ATerDropPod& Pod, APawn& Enemy);
+	void ClearDeathDropReservations();
+	TSet<FPrimaryAssetId> TakeDeathDropReservation(AActor* Enemy);
+	TSet<FPrimaryAssetId> BeginDeathDropRelease(AActor* Enemy, FGuid& OutSpawnerId, uint64& OutSnapshotGeneration);
 	void FinishDeathDropRelease(const TSet<FPrimaryAssetId>& ReleasedItems, FGuid SpawnerId,
 		uint64 DropSnapshotGeneration, bool bPickupSpawned);
 
-	TSet<FPrimaryAssetId> ReservedDropItems;
+	TMap<TWeakObjectPtr<AActor>, TSet<FPrimaryAssetId>> ReservedDropItemsByEnemy;
 	TMap<FPrimaryAssetId, int32> ReleasingDropItems;
+
+	UFUNCTION()
+	void HandleDropSourceDestroyed(AActor* Actor);
+
+	UFUNCTION()
+	void HandleDropSourceEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
 	UFUNCTION()
 	void HandleProgressResolved(bool bCompleted);

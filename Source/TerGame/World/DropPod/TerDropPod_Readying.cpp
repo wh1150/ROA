@@ -11,7 +11,7 @@ void ATerDropPod::StartReadyMontages(uint64 Generation)
 	bStartingReadyMontages = true;
 	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
 	{
-		ACharacter* Enemy = SpawnedSummons[Index].Get();
+		ACharacter* Enemy = Cast<ACharacter>(SpawnedSummons[Index].Get());
 		UAnimMontage* Montage = Summons[Index].ReadyMontage;
 		if (!Enemy || !Montage || DeadSummons.Contains(Index))
 		{
@@ -88,7 +88,7 @@ void ATerDropPod::ReleaseSummons(bool bNotifySpawner, uint64 Generation)
 	Phase = EAppearancePhase::Finished;
 	for (int32 Index = 0; Index < SummonLocks.Num(); ++Index)
 	{
-		ACharacter* Enemy = SpawnedSummons[Index].Get();
+		APawn* Enemy = SpawnedSummons[Index].Get();
 		if (!Enemy)
 		{
 			SummonLocks[Index].Reset();

@@ -5,6 +5,7 @@
 #include "Common/TerDroneCorpseDissolve.h"
 #include "TerDroneCarrierDeathComponent.generated.h"
 
+class ATerItemPickupActor;
 class ATerStrafeDrone;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -53,6 +54,18 @@ enum class ETerDroneCarrierDeathPhase : uint8
 	Falling,
 	/** 바닥에서 폭발해 LED 줄을 따라 크게 조각났다. */
 	Exploded
+};
+
+UENUM()
+enum class ETerDroneCarrierDropPiece : uint8
+{
+	None,
+	PowerCore,
+	ShellChunk,
+	ArmorPanel,
+	InnerShell,
+	FloorPiece,
+	CeilingPiece
 };
 
 /**
@@ -327,6 +340,35 @@ protected:
 	float CutFaceMinHeat = 0.12f;
 
 private:
+	UPROPERTY(EditAnywhere, Category="Death|Drop")
+	ETerDroneCarrierDropPiece DropPiece = ETerDroneCarrierDropPiece::None;
+
+	UPROPERTY(EditAnywhere, Category="Death|Drop", meta=(ClampMin="0"))
+	int32 DropPieceIndex = 0;
+
+	UPROPERTY(EditAnywhere, Category="Death|Drop")
+	FName DropAttachSocket;
+
+	UPROPERTY(EditAnywhere, Category="Death|Drop", meta=(ClampMin="0", Units="s"))
+	float MaxDropHoldTime = 0.0f;
+
+	UStaticMeshComponent* FindDropAnchor() const;
+	void ClearDropHold();
+	void EndDropHold();
+	void ScheduleCorpseCleanup();
+
+	UFUNCTION()
+	void HandleDropDestroyed(AActor* Actor);
+
+	void HandleDropCollected(ATerItemPickupActor* Pickup);
+
+	TWeakObjectPtr<ATerItemPickupActor> HeldDrop;
+	FDelegateHandle DropCollectedHandle;
+	FTimerHandle DropHoldTimer;
+	double ExplosionTime = 0.0;
+	double CorpseDissolveStartTime = 0.0;
+	float CorpseDissolveLeadIn = 0.0f;
+
 	friend class UTerGameFeatureAction_PreloadDroneAssets;
 	friend class FTerDroneDebrisLightningTest;
 	void InitializeDebrisLightning();

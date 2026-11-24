@@ -347,7 +347,11 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	SpawnedEnemy = Enemy;
 	Enemy->OnDestroyed.AddDynamic(this, &ThisClass::HandleSpawnedEnemyDestroyed);
 	Enemy->ReceiveControllerChangedDelegate.AddDynamic(this, &ThisClass::HandleEnemyControllerChanged);
-	if (!bDropPodClass)
+	if (ATerDropPod* Pod = Cast<ATerDropPod>(Enemy))
+	{
+		Pod->DropSpawner = this;
+	}
+	else
 	{
 		AssignDeathDrop(Enemy);
 	}
@@ -638,7 +642,7 @@ void ATerEnemySpawner::UnbindEnemyDeath()
 
 void ATerEnemySpawner::DestroySpawnedEnemy()
 {
-	ReservedDropItems.Reset();
+	ClearDeathDropReservations();
 	InvalidateSpawnAppearance();
 	bCombatReady = false;
 	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
@@ -664,7 +668,7 @@ void ATerEnemySpawner::HandleSpawnedEnemyDestroyed(AActor* Actor)
 		return;
 	}
 
-	ReservedDropItems.Reset();
+	ClearDeathDropReservations();
 	InvalidateSpawnAppearance();
 	if (!bDeathNotified)
 	{
@@ -688,6 +692,15 @@ bool ATerEnemySpawner::HasLimitedDropEntries() const
 	});
 }
 
+void ATerEnemySpawner::AssignSummonDeathDrop(const ATerDropPod& Pod, APawn& Enemy)
+{
+	if (HasAuthority() && !bEndingPlay && !bResetRequested && SpawnedEnemy == &Pod
+		&& !Pod.IsActorBeingDestroyed() && IsValid(&Enemy) && !Enemy.IsActorBeingDestroyed())
+	{
+		AssignDeathDrop(&Enemy);
+	}
+}
+
 void ATerEnemySpawner::AssignDeathDrop(APawn* Enemy)
 {
 	ITerDeathDropSource* Source = Cast<ITerDeathDropSource>(Enemy);
@@ -707,6 +720,7 @@ void ATerEnemySpawner::AssignDeathDrop(APawn* Enemy)
 	FTerPendingDrop Drop;
 	Drop.PickupClass = DropPickupClass;
 	Drop.Spawner = this;
+	TSet<FPrimaryAssetId> ReservedItems;
 	for (const FTerEnemyDropEntry& Entry : DropEntries)
 	{
 		if (MaxItemsPerKill > 0 && Drop.Items.Num() >= MaxItemsPerKill)
@@ -723,13 +737,22 @@ void ATerEnemySpawner::AssignDeathDrop(APawn* Enemy)
 		if (Entry.MaxTotalCount > 0)
 		{
 			ItemId = Entry.Item->GetPrimaryAssetId();
-			if (!Progress || !Progress->IsProgressReady() || !ItemId.IsValid() || ReservedDropItems.Contains(ItemId))
+			if (!Progress || !Progress->IsProgressReady() || !ItemId.IsValid() || ReservedItems.Contains(ItemId))
 			{
 				continue;
 			}
 
-			const int32 Count = Progress->GetDropCount(SpawnerId, ItemId);
-			if (static_cast<int64>(Count) + ReleasingDropItems.FindRef(ItemId) >= Entry.MaxTotalCount)
+			int64 Count = Progress->GetDropCount(SpawnerId, ItemId);
+			Count += ReleasingDropItems.FindRef(ItemId);
+			for (const auto& Reservation : ReservedDropItemsByEnemy)
+			{
+				if (Reservation.Value.Contains(ItemId))
+				{
+					++Count;
+				}
+			}
+
+			if (Count >= Entry.MaxTotalCount)
 			{
 				continue;
 			}
@@ -745,17 +768,61 @@ void ATerEnemySpawner::AssignDeathDrop(APawn* Enemy)
 		Grant.Quantity = Entry.Quantity;
 		if (ItemId.IsValid())
 		{
-			ReservedDropItems.Add(ItemId);
+			ReservedItems.Add(ItemId);
 		}
+	}
+
+	if (!ReservedItems.IsEmpty())
+	{
+		ReservedDropItemsByEnemy.Add(TWeakObjectPtr<AActor>(Enemy), MoveTemp(ReservedItems));
+		Enemy->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandleDropSourceDestroyed);
+		Enemy->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleDropSourceEndPlay);
 	}
 
 	Source->SetPendingDrop(Drop);
 }
 
-TSet<FPrimaryAssetId> ATerEnemySpawner::BeginDeathDropRelease(const AActor* Enemy, FGuid& OutSpawnerId,
+void ATerEnemySpawner::ClearDeathDropReservations()
+{
+	for (const auto& Reservation : ReservedDropItemsByEnemy)
+	{
+		if (AActor* Enemy = Reservation.Key.Get())
+		{
+			Enemy->OnDestroyed.RemoveDynamic(this, &ThisClass::HandleDropSourceDestroyed);
+			Enemy->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleDropSourceEndPlay);
+		}
+	}
+
+	ReservedDropItemsByEnemy.Reset();
+}
+
+TSet<FPrimaryAssetId> ATerEnemySpawner::TakeDeathDropReservation(AActor* Enemy)
+{
+	TSet<FPrimaryAssetId> ReservedItems;
+	if (ReservedDropItemsByEnemy.RemoveAndCopyValue(TWeakObjectPtr<AActor>(Enemy), ReservedItems))
+	{
+		Enemy->OnDestroyed.RemoveDynamic(this, &ThisClass::HandleDropSourceDestroyed);
+		Enemy->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleDropSourceEndPlay);
+	}
+
+	return ReservedItems;
+}
+
+void ATerEnemySpawner::HandleDropSourceDestroyed(AActor* Actor)
+{
+	TakeDeathDropReservation(Actor);
+}
+
+void ATerEnemySpawner::HandleDropSourceEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason)
+{
+	TakeDeathDropReservation(Actor);
+}
+
+TSet<FPrimaryAssetId> ATerEnemySpawner::BeginDeathDropRelease(AActor* Enemy, FGuid& OutSpawnerId,
 	uint64& OutSnapshotGeneration)
 {
-	if (Enemy != SpawnedEnemy || ReservedDropItems.IsEmpty() || !ProgressComponent)
+	TSet<FPrimaryAssetId> ReservedItems = TakeDeathDropReservation(Enemy);
+	if (ReservedItems.IsEmpty() || !ProgressComponent)
 	{
 		return {};
 	}
@@ -768,12 +835,12 @@ TSet<FPrimaryAssetId> ATerEnemySpawner::BeginDeathDropRelease(const AActor* Enem
 
 	OutSpawnerId = ProgressComponent->GetPersistentId();
 	OutSnapshotGeneration = Progress->GetDropSnapshotGeneration();
-	for (const FPrimaryAssetId& ItemId : ReservedDropItems)
+	for (const FPrimaryAssetId& ItemId : ReservedItems)
 	{
 		++ReleasingDropItems.FindOrAdd(ItemId);
 	}
 
-	return MoveTemp(ReservedDropItems);
+	return ReservedItems;
 }
 
 void ATerEnemySpawner::FinishDeathDropRelease(const TSet<FPrimaryAssetId>& ReleasedItems, FGuid SpawnerId,

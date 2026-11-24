@@ -51,7 +51,7 @@ bool ATerDropPod::CreateSequence(const UTerSpawnAppearance_SpawnAnim& Definition
 	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
 	{
 		const FName BindingTag(*FString::Printf(TEXT("%s%d"), *SummonPrefix, Index));
-		if (ACharacter* Enemy = SpawnedSummons[Index].Get())
+		if (APawn* Enemy = SpawnedSummons[Index].Get())
 		{
 			NewActor->SetBindingByTag(BindingTag, { Enemy });
 		}
@@ -182,7 +182,7 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 	SummonTransforms.SetNum(SpawnedSummons.Num());
 	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
 	{
-		if (const ACharacter* Enemy = SpawnedSummons[Index].Get())
+		if (const APawn* Enemy = SpawnedSummons[Index].Get())
 		{
 			SummonTransforms[Index] = Enemy->GetActorTransform();
 		}
@@ -233,7 +233,7 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 
 	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
 	{
-		ACharacter* Enemy = SpawnedSummons[Index].Get();
+		APawn* Enemy = SpawnedSummons[Index].Get();
 		if (!IsValid(Enemy))
 		{
 			continue;
@@ -275,7 +275,10 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 				return;
 			}
 
-			Enemy->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+			if (ACharacter* Character = Cast<ACharacter>(Enemy))
+			{
+				Character->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+			}
 		}
 
 		if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation))

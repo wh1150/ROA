@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "World/DropPod/TerDropPodTags.h"
 #include "World/DropPod/TerDropPodDoor.h"
+#include "World/Spawn/TerEnemySpawner.h"
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 
 ATerDropPod::ATerDropPod()
@@ -52,6 +53,18 @@ void ATerDropPod::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Phase = EAppearancePhase::Ending;
 	++AppearanceGeneration;
 	AppearanceFinished.Unbind();
+	if (ATerEnemySpawner* Spawner = DropSpawner.Get())
+	{
+		for (const TWeakObjectPtr<APawn>& Summon : SpawnedSummons)
+		{
+			if (APawn* Enemy = Summon.Get())
+			{
+				Spawner->TakeDeathDropReservation(Enemy);
+			}
+		}
+	}
+
+	DropSpawner.Reset();
 	GetWorldTimerManager().ClearTimer(StartDelayTimer);
 	if (ATerDropPodDoor* Door = LaunchedDoor.Get())
 	{
@@ -81,7 +94,7 @@ void ATerDropPod::EndPlay(const EEndPlayReason::Type EndPlayReason)
 				.Remove(SummonDeathHandles[Index]);
 		}
 
-		if (ACharacter* Enemy = SpawnedSummons[Index].Get())
+		if (APawn* Enemy = SpawnedSummons[Index].Get())
 		{
 			Enemy->OnDestroyed.RemoveDynamic(this, &ThisClass::HandleSummonDestroyed);
 			Enemy->ReceiveControllerChangedDelegate.RemoveDynamic(this, &ThisClass::HandleSummonControllerChanged);
@@ -99,7 +112,7 @@ void ATerDropPod::EndPlay(const EEndPlayReason::Type EndPlayReason)
 			SummonLocks[Index].Reset();
 		}
 
-		if (ACharacter* Enemy = SpawnedSummons[Index].Get())
+		if (APawn* Enemy = SpawnedSummons[Index].Get())
 		{
 			Enemy->Destroy();
 		}
@@ -185,7 +198,7 @@ bool ATerDropPod::IsCurrent(uint64 Generation) const
 	return Generation == AppearanceGeneration && Phase != EAppearancePhase::Ending && !IsActorBeingDestroyed();
 }
 
-bool ATerDropPod::IsCurrentSummon(uint64 Generation, int32 Index, const ACharacter* Enemy) const
+bool ATerDropPod::IsCurrentSummon(uint64 Generation, int32 Index, const APawn* Enemy) const
 {
 	return IsCurrent(Generation) && SpawnedSummons.IsValidIndex(Index) && IsValid(Enemy) &&
 		!Enemy->IsActorBeingDestroyed() && SpawnedSummons[Index].Get() == Enemy;

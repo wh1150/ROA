@@ -97,9 +97,9 @@ void ATerDropPod::HandleLanded(const FGameplayEventData* Payload)
 	}
 
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(DropPodLandingEnemies), false, this);
-	for (const TWeakObjectPtr<ACharacter>& Summon : SpawnedSummons)
+	for (const TWeakObjectPtr<APawn>& Summon : SpawnedSummons)
 	{
-		if (const ACharacter* Enemy = Summon.Get())
+		if (const APawn* Enemy = Summon.Get())
 		{
 			Query.AddIgnoredActor(Enemy);
 		}
