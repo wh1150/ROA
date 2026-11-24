@@ -1,5 +1,6 @@
 #include "Common/TerDroneCarrierDeathComponent.h"
 
+#include "Character/TerDroneCarrierSphere.h"
 #include "Character/TerStrafeDrone.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/LightComponent.h"
@@ -878,6 +879,11 @@ void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
 			Corpse->BlowApart(Out * CorpseEjectSpeed + FVector(0.0, 0.0, ChunkUpSpeed), DebrisLifetime);
 			Corpse->SetLifeSpan(DebrisLifetime + FMath::Max(1.0f, Corpse->GetCorpseDissolveEndDelay()));
 		}
+	}
+
+	if (ATerDroneCarrierSphere* Carrier = Cast<ATerDroneCarrierSphere>(Owner))
+	{
+		Carrier->SetDeathDropFallbackLocation(GroundPoint);
 	}
 
 	ATerItemPickupActor* Pickup = ReleaseDeathDrop(Owner, FindDropAnchor(), DropAttachSocket);

@@ -967,6 +967,11 @@ FTerPendingDrop ATerDroneCarrierSphere::ConsumePendingDrop()
 	return MoveTemp(PendingDrop);
 }
 
+void ATerDroneCarrierSphere::SetDeathDropFallbackLocation(const FVector& Location)
+{
+	PendingDrop.DeathTransform.SetLocation(Location);
+}
+
 void ATerDroneCarrierSphere::InitAbilitySystemComponent()
 {
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);

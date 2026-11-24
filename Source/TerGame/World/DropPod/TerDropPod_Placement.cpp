@@ -153,7 +153,8 @@ bool ATerDropPod::ResolvePlacementOverlaps(AActor& PlacedActor, uint64 Generatio
 		{
 			APawn* Pawn = Cast<APawn>(Overlap.GetActor());
 			UPrimitiveComponent* OtherComponent = Overlap.GetComponent();
-			if (!bPlayerOnly && IsValid(Pawn) && !Pawn->IsActorBeingDestroyed() && IsValid(OtherComponent))
+			if (!bPlayerOnly && IsValid(Pawn) && Pawn != this && !Pawn->IsA<ATerCharacter>() &&
+				!Pawn->IsActorBeingDestroyed() && IsValid(OtherComponent))
 			{
 				const bool bNonCharacterSummon = !Pawn->IsA<ACharacter>() &&
 					SpawnedSummons.Contains(TWeakObjectPtr<APawn>(Pawn));

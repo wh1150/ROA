@@ -8,7 +8,11 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "World/Objective/TerObjectiveTargetComponent.h"
-#include "World/Spawn/TerEnemySpawner.h"
+
+void ATerDropPod::InitializeSummoningContext(const FTerSummoningContext& Context)
+{
+	SummoningContext = Context;
+}
 
 bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uint64 Generation)
 {
@@ -61,15 +65,15 @@ bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uin
 			}
 		}
 
-		if (ATerEnemySpawner* Spawner = DropSpawner.Get())
+		// Pending drop assignment can end the appearance and clear the stored context.
+		const TDelegate<void(APawn&)> AssignDeathDrop = SummoningContext.AssignDeathDrop;
+		AssignDeathDrop.ExecuteIfBound(*Enemy);
+		if (!IsCurrentSummon(Generation, Index, Enemy))
 		{
-			Spawner->AssignSummonDeathDrop(*this, *Enemy);
-			if (!IsCurrentSummon(Generation, Index, Enemy))
-			{
-				return false;
-			}
+			return false;
 		}
 
+		const TWeakObjectPtr<UTerObjectiveTargetComponent> Objective(SummoningContext.SpawnerObjective.Get());
 		Enemy->FinishSpawning(SpawnTransform);
 		if (!IsCurrentSummon(Generation, Index, Enemy))
 		{
@@ -122,7 +126,7 @@ bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uin
 			}
 		}
 
-		if (const UTerObjectiveTargetComponent* Source = SpawnerObjective.Get())
+		if (const UTerObjectiveTargetComponent* Source = Objective.Get())
 		{
 			UTerObjectiveTargetComponent* Target = NewObject<UTerObjectiveTargetComponent>(Enemy);
 			Target->TargetId = Source->TargetId;

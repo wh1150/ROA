@@ -10,7 +10,6 @@
 #include "TimerManager.h"
 #include "World/DropPod/TerDropPodTags.h"
 #include "World/DropPod/TerDropPodDoor.h"
-#include "World/Spawn/TerEnemySpawner.h"
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 
 ATerDropPod::ATerDropPod()
@@ -53,18 +52,18 @@ void ATerDropPod::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Phase = EAppearancePhase::Ending;
 	++AppearanceGeneration;
 	AppearanceFinished.Unbind();
-	if (ATerEnemySpawner* Spawner = DropSpawner.Get())
+	if (SummoningContext.ReleaseDropReservation.IsBound())
 	{
 		for (const TWeakObjectPtr<APawn>& Summon : SpawnedSummons)
 		{
 			if (APawn* Enemy = Summon.Get())
 			{
-				Spawner->TakeDeathDropReservation(Enemy);
+				SummoningContext.ReleaseDropReservation.ExecuteIfBound(*Enemy);
 			}
 		}
 	}
 
-	DropSpawner.Reset();
+	SummoningContext = {};
 	GetWorldTimerManager().ClearTimer(StartDelayTimer);
 	if (ATerDropPodDoor* Door = LaunchedDoor.Get())
 	{

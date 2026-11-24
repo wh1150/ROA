@@ -347,14 +347,46 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	SpawnedEnemy = Enemy;
 	Enemy->OnDestroyed.AddDynamic(this, &ThisClass::HandleSpawnedEnemyDestroyed);
 	Enemy->ReceiveControllerChangedDelegate.AddDynamic(this, &ThisClass::HandleEnemyControllerChanged);
-	if (ATerDropPod* Pod = Cast<ATerDropPod>(Enemy))
+	AssignDeathDrop(Enemy);
+
+	TWeakObjectPtr<UTerObjectiveTargetComponent> DeferredObjectiveTarget;
+	if (ITerSummoningPawn* Summoner = Cast<ITerSummoningPawn>(Enemy))
 	{
-		Pod->DropSpawner = this;
+		FTerSummoningContext Context;
+		if (!ObjectiveTargetId.IsNone())
+		{
+			// Hand out the reference now and keep registration after FinishSpawning.
+			UTerObjectiveTargetComponent* ObjectiveTarget = NewObject<UTerObjectiveTargetComponent>(Enemy);
+			ObjectiveTarget->bAutoRegister = false;
+			DeferredObjectiveTarget = ObjectiveTarget;
+			Context.SpawnerObjective = DeferredObjectiveTarget;
+		}
+
+		const TWeakObjectPtr<APawn> SummonerReference(Enemy);
+		Context.AssignDeathDrop = TDelegate<void(APawn&)>::CreateWeakLambda(
+			this, [this, SummonerReference](APawn& Summon)
+			{
+				const APawn* CurrentSummoner = SummonerReference.Get();
+				if (HasAuthority() && !bEndingPlay && !bResetRequested && CurrentSummoner &&
+					SpawnedEnemy == CurrentSummoner && !CurrentSummoner->IsActorBeingDestroyed() &&
+					IsValid(&Summon) && !Summon.IsActorBeingDestroyed())
+				{
+					AssignDeathDrop(&Summon);
+				}
+			});
+		Context.ReleaseDropReservation = TDelegate<void(APawn&)>::CreateWeakLambda(
+			this, [this](APawn& Summon)
+			{
+				TakeDeathDropReservation(&Summon);
+			});
+
+		Summoner->InitializeSummoningContext(Context);
+		if (bEndingPlay || IsActorBeingDestroyed() || !IsValid(Enemy) || SpawnedEnemy != Enemy)
+		{
+			return;
+		}
 	}
-	else
-	{
-		AssignDeathDrop(Enemy);
-	}
+
 	Enemy->FinishSpawning(WorldTransform);
 	if (bEndingPlay || IsActorBeingDestroyed() || !IsValid(Enemy) || SpawnedEnemy != Enemy) return;
 	if (AAIController* Controller = Cast<AAIController>(Enemy->GetController()))
@@ -381,16 +413,18 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	// Attach before the death check: its observers may reset or destroy this spawn synchronously.
 	if (!ObjectiveTargetId.IsNone())
 	{
-		UTerObjectiveTargetComponent* ObjectiveTarget = NewObject<UTerObjectiveTargetComponent>(Enemy);
+		UTerObjectiveTargetComponent* ObjectiveTarget = DeferredObjectiveTarget.Get();
+		if (!ObjectiveTarget)
+		{
+			ObjectiveTarget = NewObject<UTerObjectiveTargetComponent>(Enemy);
+		}
+
+		ObjectiveTarget->bAutoRegister = true;
 		ObjectiveTarget->TargetId = ObjectiveTargetId;
 		ObjectiveTarget->bDetectReach = false;
 		// Reach detection is off; a zero box keeps actor bounds (spawn dither reach) unchanged.
 		ObjectiveTarget->InitBoxExtent(FVector::ZeroVector);
 		ObjectiveTarget->SetupAttachment(Enemy->GetRootComponent());
-		if (ATerDropPod* Pod = Cast<ATerDropPod>(Enemy))
-		{
-			Pod->SpawnerObjective = ObjectiveTarget;
-		}
 
 		ObjectiveTarget->RegisterComponent();
 		if (bEndingPlay || bResetRequested || !IsValid(Enemy) || SpawnedEnemy != Enemy)
@@ -690,15 +724,6 @@ bool ATerEnemySpawner::HasLimitedDropEntries() const
 	{
 		return Entry.MaxTotalCount > 0;
 	});
-}
-
-void ATerEnemySpawner::AssignSummonDeathDrop(const ATerDropPod& Pod, APawn& Enemy)
-{
-	if (HasAuthority() && !bEndingPlay && !bResetRequested && SpawnedEnemy == &Pod
-		&& !Pod.IsActorBeingDestroyed() && IsValid(&Enemy) && !Enemy.IsActorBeingDestroyed())
-	{
-		AssignDeathDrop(&Enemy);
-	}
 }
 
 void ATerEnemySpawner::AssignDeathDrop(APawn* Enemy)

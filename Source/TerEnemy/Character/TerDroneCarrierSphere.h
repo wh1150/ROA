@@ -310,8 +310,11 @@ protected:
 	TMap<FName, TSubclassOf<AActor>> FluidChildConfigs;
 
 private:
+	friend class UTerDroneCarrierDeathComponent;
+
 	virtual void SetPendingDrop(const FTerPendingDrop& Drop) override;
 	virtual FTerPendingDrop ConsumePendingDrop() override;
+	void SetDeathDropFallbackLocation(const FVector& Location);
 
 	UPROPERTY(Transient)
 	FTerPendingDrop PendingDrop;

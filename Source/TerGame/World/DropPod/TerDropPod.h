@@ -13,9 +13,7 @@ class ALevelSequenceActor;
 class UAnimInstance;
 class UAnimMontage;
 class UBoxComponent;
-class UTerObjectiveTargetComponent;
 class UTerSpawnAppearance_SpawnAnim;
-class ATerEnemySpawner;
 class ATerDropPodDoor;
 class UGeometryCollection;
 class UStaticMeshComponent;
@@ -56,9 +54,15 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+#if WITH_EDITOR
+	// The spawner's asset validation reads the authored summon slots.
 	friend class ATerEnemySpawner;
+#endif
+
 	friend class ATerDropPodDoor;
 	friend class UTerSpawnAppearance_SpawnAnim;
+
+	virtual void InitializeSummoningContext(const FTerSummoningContext& Context) override;
 
 	enum class EAppearancePhase : uint8
 	{
@@ -128,8 +132,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<ALevelSequenceActor> SequenceActor;
 
-	TWeakObjectPtr<UTerObjectiveTargetComponent> SpawnerObjective;
-	TWeakObjectPtr<ATerEnemySpawner> DropSpawner;
+	FTerSummoningContext SummoningContext;
 	// Slot indices match Summons and remain stable after a corpse is removed.
 	TArray<TWeakObjectPtr<APawn>> SpawnedSummons;
 	TArray<TWeakObjectPtr<AAIController>> SummonControllers;
