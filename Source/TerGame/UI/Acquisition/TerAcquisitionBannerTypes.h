@@ -40,5 +40,8 @@ struct TERGAME_API FTerAcquisitionBannerEntry
 	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
 	int32 Quantity = 0;
 
+	/** Increasing per banner line so widgets can tell new lines from ones already on screen. 0 = unassigned. */
+	int32 Serial = 0;
+
 	bool IsSet() const { return Quantity > 0; }
 };

@@ -249,7 +249,24 @@ void UTerDroneCarrierDeathComponent::UpdateFallingDebris()
 	}
 }
 
-UStaticMeshComponent* UTerDroneCarrierDeathComponent::AddPiece(UStaticMesh* Mesh, const FTransform& Relative, UMaterialInterface* HullMaterial)
+UMaterialInterface* UTerDroneCarrierDeathComponent::FindOrCreatePieceHullMaterial(UMaterialInterface* Source)
+{
+	float Unused = 0.0f;
+	if (!Source || !Source->GetScalarParameterValue(FHashedMaterialParameterInfo(TerDroneCarrierDeathPrivate::PowerName), Unused))
+	{
+		return Source;
+	}
+	for (UMaterialInstanceDynamic* MID : PieceHullMIDs)
+	{
+		if (MID->Parent == Source) return MID;
+	}
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Source, this);
+	PieceHullMIDs.Add(MID);
+	HullMIDs.AddUnique(MID);
+	return MID;
+}
+
+UStaticMeshComponent* UTerDroneCarrierDeathComponent::AddPiece(UStaticMesh* Mesh, const FTransform& Relative, bool bArmorHull)
 {
 	UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(GetOwner());
 	Piece->SetMobility(EComponentMobility::Movable);
@@ -263,14 +280,15 @@ UStaticMeshComponent* UTerDroneCarrierDeathComponent::AddPiece(UStaticMesh* Mesh
 	Piece->SetRelativeTransform(Relative);
 	Piece->RegisterComponent();
 
-	// 바깥면은 본체의 상태 LED MID를 그대로, 내부·절단면은 공용 MID를 쓴다.
+	// 바깥면은 조각 메시 자신의 머티리얼로 만든 공유 LED MID를, 내부·절단면은 공용 MID를 쓴다.
+	// 본체의 실행 중 머티리얼(스폰 디더·디졸브 등)은 읽지 않는다.
 	const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{
 		const FName Slot = Slots[Index].MaterialSlotName;
 		if (Slot == InteriorSlotName) Piece->SetMaterial(Index, InteriorMID);
 		else if (Slot == CutSlotName) Piece->SetMaterial(Index, CutMID);
-		else if (HullMaterial) Piece->SetMaterial(Index, HullMaterial);
+		else if (bArmorHull) Piece->SetMaterial(Index, FindOrCreatePieceHullMaterial(Slots[Index].MaterialInterface));
 	}
 	return Piece;
 }
@@ -314,25 +332,24 @@ bool UTerDroneCarrierDeathComponent::PrepareArmorPieces()
 	if (CutParent) CutMID = UMaterialInstanceDynamic::Create(CutParent, this);
 
 	// 본체를 같은 모양의 조각 묶음으로 바꿔치기한다(무늬는 로컬 좌표라 그대로 이어진다).
-	UMaterialInterface* Hull = Body->GetMaterial(0);
 	const FTransform BodyRelative = Body->GetRelativeTransform();
 	for (UStaticMesh* Mesh : ShellChunkMeshes)
 	{
-		if (Mesh) Chunks.Add(AddPiece(Mesh, BodyRelative, Hull));
+		if (Mesh) Chunks.Add(AddPiece(Mesh, BodyRelative, true));
 	}
 	for (UStaticMesh* Mesh : ArmorPanelMeshes)
 	{
-		if (Mesh) Panels.Add(AddPiece(Mesh, BodyRelative, Hull));
+		if (Mesh) Panels.Add(AddPiece(Mesh, BodyRelative, true));
 	}
 	for (UStaticMesh* Mesh : InnerShellMeshes)
 	{
-		if (Mesh) InnerChunks.Add(AddPiece(Mesh, BodyRelative, Hull));
+		if (Mesh) InnerChunks.Add(AddPiece(Mesh, BodyRelative, true));
 	}
 	if (CoreMesh)
 	{
 		FTransform CoreRelative = BodyRelative;
 		CoreRelative.SetScale3D(BodyRelative.GetScale3D() * CoreScale);
-		Core = AddPiece(CoreMesh, CoreRelative, nullptr);
+		Core = AddPiece(CoreMesh, CoreRelative, false);
 		for (int32 Index = 0; Index < Core->GetNumMaterials(); ++Index) Core->SetMaterial(Index, InteriorMID);
 	}
 	// 안쪽 방: 바닥·천장 파편의 면은 내부 MID, 테두리·깨진 면은 절단면 MID. 동력 코어는 자기 머티리얼을 그대로 쓴다.
@@ -340,10 +357,10 @@ bool UTerDroneCarrierDeathComponent::PrepareArmorPieces()
 	{
 		for (UStaticMesh* Mesh : *Deck)
 		{
-			if (Mesh) DeckPieces.Add(AddPiece(Mesh, BodyRelative, nullptr));
+			if (Mesh) DeckPieces.Add(AddPiece(Mesh, BodyRelative, false));
 		}
 	}
-	if (PowerCoreMesh) PowerCore = AddPiece(PowerCoreMesh, BodyRelative, nullptr);
+	if (PowerCoreMesh) PowerCore = AddPiece(PowerCoreMesh, BodyRelative, false);
 	for (UStaticMeshComponent* Piece : Chunks) Piece->SetVisibility(false);
 	for (UStaticMeshComponent* Piece : Panels) Piece->SetVisibility(false);
 	for (UStaticMeshComponent* Piece : InnerChunks) Piece->SetVisibility(false);

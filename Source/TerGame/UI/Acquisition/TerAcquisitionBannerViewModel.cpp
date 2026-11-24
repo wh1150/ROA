@@ -132,6 +132,11 @@ void UTerAcquisitionBannerViewModel::HandleAcquisition(FGameplayTag Channel, con
 		return;
 	}
 
+	for (FTerAcquisitionBannerEntry& Line : Lines)
+	{
+		Line.Serial = ++NextSerial;
+	}
+
 	if (Kind == ETerAcquisitionBannerKind::Major)
 	{
 		MajorQueue.Append(MoveTemp(Lines));

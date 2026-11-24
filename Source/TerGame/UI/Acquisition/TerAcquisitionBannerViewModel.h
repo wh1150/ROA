@@ -49,6 +49,7 @@ private:
 	FTimerHandle ExpiryTimer;
 	ETerAcquisitionBannerKind Kind = ETerAcquisitionBannerKind::Minor;
 	TArray<FTerAcquisitionBannerEntry> MajorQueue;
+	int32 NextSerial = 0;
 
 	// One deadline per visible line, in the same order as MinorEntries.
 	TArray<double> MinorExpiryTimes;

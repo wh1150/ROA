@@ -6,12 +6,12 @@
 #include "TerAcquisitionBannerWidget.generated.h"
 
 class UCommonTextBlock;
-class UCommonTextStyle;
-class UHorizontalBox;
+class UDynamicEntryBox;
 class UImage;
 class UTerAcquisitionBannerSettings;
+class UTerAcquisitionBannerEntryWidget;
 class UTerAcquisitionBannerViewModel;
-class UVerticalBox;
+class UWidgetAnimation;
 
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
 class TERGAME_API UTerAcquisitionBannerWidget : public UTerUIUserWidget
@@ -28,14 +28,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Acquisition Banner")
 	TObjectPtr<UTerAcquisitionBannerSettings> BannerSettings;
 
-	/** Minor row item name ("+ Name"). */
-	UPROPERTY(EditDefaultsOnly, Category="Acquisition Banner")
-	TSubclassOf<UCommonTextStyle> MinorTextStyle;
-
-	/** Minor row quantity ("×N"), usually smaller than the name. Falls back to MinorTextStyle. */
-	UPROPERTY(EditDefaultsOnly, Category="Acquisition Banner")
-	TSubclassOf<UCommonTextStyle> MinorQuantityStyle;
-
 	/** Major item name. */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UCommonTextBlock> MajorLabel;
@@ -48,24 +40,47 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UImage> MajorIcon;
 
+	/** Minor lines. Its EntryWidgetClass (a UTerAcquisitionBannerEntryWidget WBP) owns the line layout. */
 	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UVerticalBox> MinorEntries;
+	TObjectPtr<UDynamicEntryBox> MinorEntryBox;
+
+	/** Optional WBP animation played each time a new Major item is shown (e.g. unfold from the center, text flash). */
+	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> MajorAppear;
+
+	/** Optional WBP animation played before the shown Major item leaves; the next item (or hiding) waits for it. */
+	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> MajorDisappear;
 
 private:
 	void HandleBannerChanged(UObject* ViewModel, UE::FieldNotification::FFieldId FieldId);
 	void RefreshBanner();
-	void RefreshMajor(const FTerAcquisitionBannerEntry& Entry);
-	void RefreshMinorRows();
+	void RefreshMajor();
+	void ShowMajor(const FTerAcquisitionBannerEntry& Entry);
+	void RefreshMinorEntries();
+	void HandleMinorEntryLeft(UTerAcquisitionBannerEntryWidget* Widget);
+	void UpdateBannerVisibility();
+
+	UFUNCTION()
+	void HandleMajorDisappearFinished();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerAcquisitionBannerViewModel> BannerViewModel;
 
+	/** Minor line widgets on screen, oldest first, with the Serial of the line each shows. */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UHorizontalBox>> MinorRows;
+	TArray<TObjectPtr<UTerAcquisitionBannerEntryWidget>> MinorWidgets;
+	TArray<int32> MinorSerials;
 
+	/** Minor lines playing their disappear animation; removed from the entry box when it ends. */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UCommonTextBlock>> MinorNames;
+	TArray<TObjectPtr<UTerAcquisitionBannerEntryWidget>> LeavingMinorWidgets;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UCommonTextBlock>> MinorQuantities;
+	/** Serial of the Major item on screen (0 = none). */
+	int32 ShownMajorSerial = 0;
+	bool bMajorLeaving = false;
+	bool bMajorFinishBound = false;
+
+	/** Newest Minor line Serial already given a widget; later lines are new arrivals. */
+	int32 LastMinorSerial = 0;
 };

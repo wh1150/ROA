@@ -760,6 +760,11 @@ void ATerDroneCarrierSphere::BeginPlay()
 	GetWorldTimerManager().SetTimer(FluidShellBindTimer, this, &ThisClass::TryBindFluidShell, 0.1f, true, 0.0f);
 
 	InitStatusMaterials();
+	// 사망 조각은 자기 메시의 Hull 머티리얼로 LED MID를 만든다. 본체 LED와 같은 상태(전원·상태색)를 받도록
+	// 첫 상태 갱신(InitHologram, 전원 켜기·끄기) 전에 만들어 상태 MID 목록에 넣는다.
+	// 컴포넌트의 다음 틱 준비는 이미 만들어졌으면 그냥 끝난다.
+	DeathComponent->PrepareArmorPieces();
+	StatusMIDs.Append(DeathComponent->GetPieceHullMaterials());
 	InitHologram();
 	HurtboxCollision = Hurtbox->GetCollisionEnabled();
 	if (!bStartDormant)

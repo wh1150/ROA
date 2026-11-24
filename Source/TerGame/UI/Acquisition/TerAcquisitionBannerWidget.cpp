@@ -1,11 +1,10 @@
 #include "UI/Acquisition/TerAcquisitionBannerWidget.h"
 
-#include "Blueprint/WidgetTree.h"
+#include "Animation/WidgetAnimation.h"
 #include "CommonTextBlock.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
+#include "Components/DynamicEntryBox.h"
 #include "Components/Image.h"
-#include "Components/VerticalBox.h"
+#include "UI/Acquisition/TerAcquisitionBannerEntryWidget.h"
 #include "UI/Acquisition/TerAcquisitionBannerSettings.h"
 #include "UI/Acquisition/TerAcquisitionBannerViewModel.h"
 
@@ -27,7 +26,7 @@ void UTerAcquisitionBannerWidget::NativeConstruct()
 	SetVisibility(ESlateVisibility::Collapsed);
 
 	const bool bIsMajor = BannerKind == ETerAcquisitionBannerKind::Major;
-	const bool bHasRequiredWidget = bIsMajor ? IsValid(MajorLabel.Get()) : IsValid(MinorEntries.Get());
+	const bool bHasRequiredWidget = bIsMajor ? IsValid(MajorLabel.Get()) : IsValid(MinorEntryBox.Get());
 	if (!ensureMsgf(BannerSettings && bHasRequiredWidget,
 		TEXT("%s requires BannerSettings and the binding for its banner kind."), *GetName()))
 	{
@@ -52,6 +51,22 @@ void UTerAcquisitionBannerWidget::NativeDestruct()
 		BannerViewModel = nullptr;
 	}
 
+	if (MajorDisappear && bMajorFinishBound)
+	{
+		UnbindAllFromAnimationFinished(MajorDisappear);
+	}
+	bMajorFinishBound = false;
+	LastMinorSerial = 0;
+	if (MinorEntryBox)
+	{
+		MinorEntryBox->Reset();
+	}
+	MinorWidgets.Reset();
+	MinorSerials.Reset();
+	LeavingMinorWidgets.Reset();
+	ShownMajorSerial = 0;
+	bMajorLeaving = false;
+
 	Super::NativeDestruct();
 }
 
@@ -62,23 +77,82 @@ void UTerAcquisitionBannerWidget::HandleBannerChanged(UObject* ViewModel, UE::Fi
 
 void UTerAcquisitionBannerWidget::RefreshBanner()
 {
-	bool bHasEntries = false;
 	if (BannerKind == ETerAcquisitionBannerKind::Major)
 	{
-		RefreshMajor(BannerViewModel->MajorEntry);
-		bHasEntries = BannerViewModel->MajorEntry.IsSet();
+		RefreshMajor();
 	}
 	else
 	{
-		RefreshMinorRows();
-		bHasEntries = !BannerViewModel->MinorEntries.IsEmpty();
+		RefreshMinorEntries();
 	}
 
-	SetVisibility(bHasEntries ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	UpdateBannerVisibility();
 }
 
-void UTerAcquisitionBannerWidget::RefreshMajor(const FTerAcquisitionBannerEntry& Entry)
+void UTerAcquisitionBannerWidget::UpdateBannerVisibility()
 {
+	// Stays visible while a disappear animation is still playing.
+	const bool bHasContent = BannerKind == ETerAcquisitionBannerKind::Major
+		? ShownMajorSerial != 0 || bMajorLeaving
+		: !MinorWidgets.IsEmpty() || !LeavingMinorWidgets.IsEmpty();
+	SetVisibility(bHasContent ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
+void UTerAcquisitionBannerWidget::RefreshMajor()
+{
+	if (bMajorLeaving)
+	{
+		// The latest VM entry is applied when the disappear animation ends.
+		return;
+	}
+
+	const FTerAcquisitionBannerEntry& Entry = BannerViewModel->MajorEntry;
+	if (ShownMajorSerial != 0 && Entry.Serial != ShownMajorSerial && MajorDisappear)
+	{
+		if (!bMajorFinishBound)
+		{
+			FWidgetAnimationDynamicEvent Finished;
+			Finished.BindDynamic(this, &ThisClass::HandleMajorDisappearFinished);
+			BindToAnimationFinished(MajorDisappear, Finished);
+			bMajorFinishBound = true;
+		}
+		bMajorLeaving = true;
+		PlayAnimation(MajorDisappear);
+		return;
+	}
+
+	ShowMajor(Entry);
+}
+
+void UTerAcquisitionBannerWidget::HandleMajorDisappearFinished()
+{
+	if (!bMajorLeaving)
+	{
+		return;
+	}
+
+	bMajorLeaving = false;
+	ShownMajorSerial = 0;
+	if (BannerViewModel)
+	{
+		ShowMajor(BannerViewModel->MajorEntry);
+	}
+	UpdateBannerVisibility();
+}
+
+void UTerAcquisitionBannerWidget::ShowMajor(const FTerAcquisitionBannerEntry& Entry)
+{
+	if (!Entry.IsSet())
+	{
+		ShownMajorSerial = 0;
+		return;
+	}
+	if (Entry.Serial == ShownMajorSerial)
+	{
+		return;
+	}
+
+	ShownMajorSerial = Entry.Serial;
 	MajorLabel->SetText(Entry.Quantity > 1
 		? FText::Format(LOCTEXT("MajorNameQuantity", "{0} {1}"), Entry.DisplayName,
 			TerAcquisitionBannerWidgetPrivate::FormatQuantity(Entry.Quantity))
@@ -104,48 +178,71 @@ void UTerAcquisitionBannerWidget::RefreshMajor(const FTerAcquisitionBannerEntry&
 			MajorIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
 	}
+
+	if (MajorAppear)
+	{
+		PlayAnimation(MajorAppear);
+	}
 }
 
-void UTerAcquisitionBannerWidget::RefreshMinorRows()
+void UTerAcquisitionBannerWidget::RefreshMinorEntries()
 {
+	// Lines leave from the front (expiry, overflow) and arrive at the back. Only the changed lines are touched so a line
+	// already on screen does not replay its appear animation; a leaving line plays its disappear animation first.
 	const TArray<FTerAcquisitionBannerEntry>& Lines = BannerViewModel->MinorEntries;
-	while (MinorRows.Num() < Lines.Num())
+	for (int32 Index = MinorWidgets.Num() - 1; Index >= 0; --Index)
 	{
-		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
-		UCommonTextBlock* Name = WidgetTree->ConstructWidget<UCommonTextBlock>();
-		UCommonTextBlock* Quantity = WidgetTree->ConstructWidget<UCommonTextBlock>();
-		if (MinorTextStyle)
+		const int32 Serial = MinorSerials[Index];
+		if (Lines.ContainsByPredicate([Serial](const FTerAcquisitionBannerEntry& Line) { return Line.Serial == Serial; }))
 		{
-			Name->SetStyle(MinorTextStyle);
-		}
-		if (MinorQuantityStyle || MinorTextStyle)
-		{
-			Quantity->SetStyle(MinorQuantityStyle ? MinorQuantityStyle : MinorTextStyle);
+			continue;
 		}
 
-		Row->AddChildToHorizontalBox(Name)->SetVerticalAlignment(VAlign_Bottom);
-		UHorizontalBoxSlot* QuantitySlot = Row->AddChildToHorizontalBox(Quantity);
-		QuantitySlot->SetVerticalAlignment(VAlign_Bottom);
-		QuantitySlot->SetPadding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-		MinorEntries->AddChildToVerticalBox(Row);
-		MinorRows.Add(Row);
-		MinorNames.Add(Name);
-		MinorQuantities.Add(Quantity);
-	}
-
-	for (int32 Index = 0; Index < MinorRows.Num(); ++Index)
-	{
-		if (Lines.IsValidIndex(Index))
+		UTerAcquisitionBannerEntryWidget* Widget = MinorWidgets[Index];
+		MinorWidgets.RemoveAt(Index);
+		MinorSerials.RemoveAt(Index);
+		if (!Widget)
 		{
-			MinorNames[Index]->SetText(FText::Format(LOCTEXT("MinorName", "+ {0}"), Lines[Index].DisplayName));
-			MinorQuantities[Index]->SetText(TerAcquisitionBannerWidgetPrivate::FormatQuantity(Lines[Index].Quantity));
-			MinorRows[Index]->SetVisibility(ESlateVisibility::HitTestInvisible);
+			continue;
+		}
+		if (Widget->PlayDisappear(FTerAcquisitionBannerEntryLeft::CreateUObject(this, &ThisClass::HandleMinorEntryLeft)))
+		{
+			LeavingMinorWidgets.Add(Widget);
 		}
 		else
 		{
-			MinorRows[Index]->SetVisibility(ESlateVisibility::Collapsed);
+			MinorEntryBox->RemoveEntry(Widget);
 		}
 	}
+
+	for (const FTerAcquisitionBannerEntry& Line : Lines)
+	{
+		if (Line.Serial <= LastMinorSerial)
+		{
+			continue;
+		}
+		LastMinorSerial = Line.Serial;
+		if (UTerAcquisitionBannerEntryWidget* Widget = MinorEntryBox->CreateEntry<UTerAcquisitionBannerEntryWidget>())
+		{
+			Widget->SetEntry(Line, true);
+			MinorWidgets.Add(Widget);
+			MinorSerials.Add(Line.Serial);
+		}
+	}
+}
+
+void UTerAcquisitionBannerWidget::HandleMinorEntryLeft(UTerAcquisitionBannerEntryWidget* Widget)
+{
+	if (LeavingMinorWidgets.Remove(Widget) == 0)
+	{
+		return;
+	}
+
+	if (MinorEntryBox)
+	{
+		MinorEntryBox->RemoveEntry(Widget);
+	}
+	UpdateBannerVisibility();
 }
 
 #undef LOCTEXT_NAMESPACE
