@@ -5,7 +5,7 @@
 #include "UI/Foundation/TerHUDAnimationLibrary.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/DynamicEntryBox.h"
-#include "Components/MeshComponent.h"
+#include "Interaction/TerInteractionDisplayBounds.h"
 #include "MVVMSubsystem.h"
 #include "View/MVVMView.h"
 #include "GameFramework/PlayerController.h"
@@ -125,15 +125,12 @@ bool UTerInteractionTargetWidget::ProjectBounds(const FGeometry& Geometry, FBox2
 {
 	AActor* Target = GetTargetActor();
 	APlayerController* Player = GetOwningPlayer();
-	if (!IsValid(Target) || !Player) return false;
-	FBox WorldBounds(ForceInit);
-	TInlineComponentArray<UMeshComponent*> Meshes(Target);
-	for (const UMeshComponent* Mesh : Meshes)
+	if (!IsValid(Target) || !Player)
 	{
-		if (Mesh->IsVisible()) WorldBounds += Mesh->Bounds.GetBox();
+		return false;
 	}
-	if (!WorldBounds.IsValid) WorldBounds = Target->GetComponentsBoundingBox(true);
-	if (!WorldBounds.IsValid) return false;
+
+	const FBox WorldBounds = GetInteractionDisplayBounds(*Target);
 	const FGeometry Viewport = UWidgetLayoutLibrary::GetViewportWidgetGeometry(this);
 	Bounds = FBox2D(ForceInit);
 	for (int32 Corner = 0; Corner < 8; ++Corner)

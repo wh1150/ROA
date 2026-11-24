@@ -10,6 +10,8 @@
 #include "Engine/World.h"
 #include "FABRIK.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerTags.h"
 
@@ -153,6 +155,15 @@ void UTerWingAnimInstance::NativeInitializeAnimation()
 	Setup();
 }
 
+UTerWingMechAnimInstance::UTerWingMechAnimInstance()
+{
+	OpenAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_Open.A_Ellie_WingMech_Open")));
+	CloseAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_Close.A_Ellie_WingMech_Close")));
+	TransformAnim.Reset();
+	ReturnAnim.Reset();
+	DashAnim.Reset();
+}
+
 ETerWingClip UTerWingAnimInstance::ClipFor(const ETerWingBodyState State)
 {
 	switch (State)
@@ -276,17 +287,33 @@ void UTerWingAnimInstance::Setup()
 		const FString Name = Ref.GetBoneName(B).ToString();
 		BoneSide[B] = Name.EndsWith(TerWing::Suffix[0]) ? 0 : Name.EndsWith(TerWing::Suffix[1]) ? 1 : -1;
 	}
+	// chain per layout: 0 = Wing_Block (upper-mid-lower-blade), 1 = Wing_Mech (humerus-forearm-hand-tip, 2026-11-20)
+	const TCHAR* Chains[2][4] = {
+		{TEXT("wing_upper"), TEXT("wing_mid"), TEXT("wing_lower"), TEXT("wing_blade")},
+		{TEXT("wing_humerus"), TEXT("wing_forearm"), TEXT("wing_hand"), TEXT("wing_tip")}};
 	for (int32 S = 0; S < 2; ++S)
 	{
 		FTerWingAnimInstanceProxy::FSideBones& B = SideBones[S];
-		B.Upper = Ref.FindBoneIndex(TerWing::Bone(TEXT("wing_upper"), S));
-		B.Mid = Ref.FindBoneIndex(TerWing::Bone(TEXT("wing_mid"), S));
-		B.Lower = Ref.FindBoneIndex(TerWing::Bone(TEXT("wing_lower"), S));
-		B.Blade = Ref.FindBoneIndex(TerWing::Bone(TEXT("wing_blade"), S));
+		int32 Layout = INDEX_NONE;
+		for (int32 L = 0; L < 2 && Layout == INDEX_NONE; ++L)
+		{
+			B.Upper = Ref.FindBoneIndex(TerWing::Bone(Chains[L][0], S));
+			B.Mid = Ref.FindBoneIndex(TerWing::Bone(Chains[L][1], S));
+			B.Lower = Ref.FindBoneIndex(TerWing::Bone(Chains[L][2], S));
+			B.Blade = Ref.FindBoneIndex(TerWing::Bone(Chains[L][3], S));
+			Layout = B.IsValid() ? L : INDEX_NONE;
+		}
 		BladeBone[S] = B.Blade;
-		if (!B.IsValid())
+		// the mech tip never turns locally (its parent hand does): openness reads the forearm, which folds 155 deg
+		OpennessBone[S] = Layout == 1 ? B.Mid : B.Blade;
+		if (Layout == INDEX_NONE)
 		{
 			UE_LOG(LogTerWing, Warning, TEXT("%s: wing bones%s missing on %s"), *GetNameSafe(GetClass()), TerWing::Suffix[S], *Mesh->GetName());
+		}
+		else
+		{
+			UE_LOG(LogTerWing, Log, TEXT("%s: wing%s chain %s-%s-%s-%s (openness %s)"), *GetNameSafe(GetClass()), TerWing::Suffix[S],
+				Chains[Layout][0], Chains[Layout][1], Chains[Layout][2], Chains[Layout][3], Layout == 1 ? Chains[Layout][1] : Chains[Layout][3]);
 		}
 		Side[S] = FSideState();
 	}
@@ -325,11 +352,11 @@ void UTerWingAnimInstance::Setup()
 	FTerWingClipTable& Close = Tables[static_cast<int32>(ETerWingClip::Close)];
 	for (int32 S = 0; S < 2; ++S)
 	{
-		if (!Open.IsValid() || !Close.IsValid() || BladeBone[S] == INDEX_NONE)
+		if (!Open.IsValid() || !Close.IsValid() || OpennessBone[S] == INDEX_NONE)
 		{
 			continue;
 		}
-		const int32 Bb = BladeBone[S];
+		const int32 Bb = OpennessBone[S];
 		const FQuat Folded = Close.Locals[(Close.Samples - 1) * BoneCount + Bb].GetRotation();
 		const FQuat Opened = Open.Locals[(Open.Samples - 1) * BoneCount + Bb].GetRotation();
 		const float Total = FMath::Max(static_cast<float>(Folded.AngularDistance(Opened)), KINDA_SMALL_NUMBER);
@@ -358,6 +385,17 @@ void UTerWingAnimInstance::Setup()
 	ComposeLocals();
 	UE_LOG(LogTerWing, Log, TEXT("%s on %s: %d bones, clips%s, blade arc error %.2f deg"), *GetNameSafe(GetClass()), *Mesh->GetName(),
 		BoneCount, *Summary, BladeArcErrorDeg);
+	OnSetupExtra();
+}
+
+void UTerWingAnimInstance::UpdateWingPose(const float DeltaSeconds)
+{
+	UpdateBody(DeltaSeconds, bCharging, bDashing);
+	for (int32 S = 0; S < 2; ++S)
+	{
+		UpdateOpenClose(S, DeltaSeconds);
+	}
+	ComposeLocals();
 }
 
 void UTerWingAnimInstance::UpdateOpenClose(const int32 S, const float DeltaSeconds)
@@ -614,17 +652,15 @@ void UTerWingAnimInstance::NativeUpdateAnimation(const float DeltaSeconds)
 	{
 		Side[S].bDrawn = Weapons && Weapons->IsStowedTargetDrawn(Sockets[S]);
 	}
-	UpdateBody(DeltaSeconds, bCharging, bDashing);
+	UpdateWingPose(DeltaSeconds);
 	const FTransform ComponentToWorld = Comp->GetComponentTransform();
 	for (int32 S = 0; S < 2; ++S)
 	{
-		UpdateOpenClose(S, DeltaSeconds);
 		if (SideBones[S].IsValid() && bEnableSway)
 		{
 			UpdateSway(S, DeltaSeconds, ComponentToWorld);
 		}
 	}
-	ComposeLocals();
 	FTerWingAnimInstanceProxy& Proxy = GetProxyOnGameThread<FTerWingAnimInstanceProxy>();
 	Proxy.bEnableIK = bEnableIK;
 	Proxy.Locals = ComposedLocals;
@@ -639,4 +675,208 @@ void UTerWingAnimInstance::NativeUpdateAnimation(const float DeltaSeconds)
 	SwayOffsetR = Side[1].Offset;
 	bDrawnL = Side[0].bDrawn;
 	bDrawnR = Side[1].bDrawn;
+}
+
+// ---------------------------------------------------------------- mech wing: locomotion poses (2026-11-20)
+
+void UTerWingMechAnimInstance::OnSetupExtra()
+{
+	const TSoftObjectPtr<UAnimSequence>* Sources[PoseCount] = {&RunPose, &GlidePose, &DashPose, &TurnInPose, &TurnOutPose};
+	const TCHAR* Names[PoseCount] = {TEXT("Run"), TEXT("Glide"), TEXT("Dash"), TEXT("TurnIn"), TEXT("TurnOut")};
+	PoseAffectedBones.Reset();
+	FString Summary;
+	for (int32 P = 0; P < PoseCount; ++P)
+	{
+		BuildTable(Sources[P]->LoadSynchronous(), PoseTables[P]);
+		int32 Count = 0;
+		for (const bool bA : PoseTables[P].Affects)
+		{
+			Count += bA ? 1 : 0;
+		}
+		PoseAffectedBones.Add(PoseTables[P].IsValid() ? Count : -1);
+		Summary += FString::Printf(TEXT(" %s %d"), Names[P], PoseTables[P].IsValid() ? Count : -1);
+		if (!PoseTables[P].IsValid())
+		{
+			UE_LOG(LogTerWing, Warning, TEXT("%s: pose %s missing (%s)"), *GetNameSafe(GetClass()), Names[P], *Sources[P]->ToString());
+		}
+	}
+	for (float& W : Weights)
+	{
+		W = 0.f;
+	}
+	Weights[PoseGlide] = 1.f;  // the pose a fold starts from before any state was seen
+	Openness = 0.f;
+	CloseTimer = 0.f;
+	bHasYaw = false;
+	YawRateDeg = 0.f;
+	LateralAmount = 0.f;
+	ComposeMech();
+	UE_LOG(LogTerWing, Log, TEXT("%s mech poses (bones moved):%s"), *GetNameSafe(GetClass()), *Summary);
+}
+
+ETerWingMechState UTerWingMechAnimInstance::ReadState(bool& bOutSprint) const
+{
+	bOutSprint = false;
+	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
+	const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
+	const UCharacterMovementComponent* Move = Owner ? Owner->FindComponentByClass<UCharacterMovementComponent>() : nullptr;
+	const UTerCharacterMovementComponent* TerMove = Cast<UTerCharacterMovementComponent>(Move);
+	if (bDashing || (TerMove && TerMove->IsDashing()))
+	{
+		return ETerWingMechState::Dash;
+	}
+	if (Move && Move->IsFalling())
+	{
+		return ETerWingMechState::Air;
+	}
+	const ETerLocomotionGait Gait = TerMove ? TerMove->GetLocomotionGait() : ETerLocomotionGait::Run;
+	if (Move && Move->IsMovingOnGround() && Gait != ETerLocomotionGait::Walk && Move->Velocity.Size2D() > MinRunSpeed)
+	{
+		bOutSprint = Gait == ETerLocomotionGait::Sprint || (TerMove && TerMove->IsSprintStateActive());
+		return bOutSprint ? ETerWingMechState::Sprint : ETerWingMechState::Run;
+	}
+	return ETerWingMechState::Folded;
+}
+
+void UTerWingMechAnimInstance::UpdateTurn(const float DeltaSeconds)
+{
+	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
+	const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
+	if (Owner)
+	{
+		const float Yaw = Owner->GetActorRotation().Yaw;
+		float Rate = 0.f;
+		if (bHasYaw && DeltaSeconds > KINDA_SMALL_NUMBER)
+		{
+			// unwound delta; a one-frame snap (respawn, camera reset) is clamped instead of read as a spin
+			Rate = FMath::Clamp(FMath::FindDeltaAngleDegrees(PrevYaw, Yaw) / DeltaSeconds, -1080.f, 1080.f);
+		}
+		PrevYaw = Yaw;
+		bHasYaw = true;
+		const float Alpha = TurnSmoothTime > 0.f ? 1.f - FMath::Exp(-DeltaSeconds / TurnSmoothTime) : 1.f;
+		YawRateDeg += (Rate - YawRateDeg) * Alpha;
+		// sideways movement against a facing that does not follow the movement (strafe, aim, lock-on, fixed-facing dash):
+		// straight ahead = 0. With orient-to-movement the facing leads the velocity in a turn, so the sideways part has the
+		// opposite sign of the turn; the yaw rate alone reads those turns.
+		const FVector Velocity = Owner->GetVelocity();
+		const float Speed = Velocity.Size2D();
+		const UCharacterMovementComponent* Move = Owner->FindComponentByClass<UCharacterMovementComponent>();
+		float Lateral = 0.f;
+		if (Speed > MinRunSpeed * 0.5f && (!Move || !Move->bOrientRotationToMovement))
+		{
+			const float Right = FVector::DotProduct(Velocity, Owner->GetActorRightVector()) / Speed;
+			Lateral = FMath::Clamp(Right / FMath::Sin(FMath::DegreesToRadians(LateralFullAngle)), -1.f, 1.f);
+		}
+		LateralAmount += (Lateral - LateralAmount) * Alpha;
+	}
+	TurnAmount = bDebugOverrideTurn ? FMath::Clamp(DebugTurn, -1.f, 1.f)
+		: FMath::Clamp(YawRateDeg / TurnRateFull + LateralAmount, -1.f, 1.f);
+}
+
+void UTerWingMechAnimInstance::UpdateWingPose(const float DeltaSeconds)
+{
+	bool bSprint = false;
+	MechState = bDebugForceState ? DebugState : ReadState(bSprint);  // bSprint: kept for readers, the state carries it
+
+	// state pose weights follow their target; folded keeps the last pose so the wing folds from where it was
+	if (MechState != ETerWingMechState::Folded)
+	{
+		float Target[3] = {0.f, 0.f, 0.f};
+		switch (MechState)
+		{
+		case ETerWingMechState::Run:
+			Target[PoseRun] = 1.f;
+			break;
+		case ETerWingMechState::Sprint:
+			Target[PoseRun] = 1.f - SprintDashBlend;
+			Target[PoseDash] = SprintDashBlend;
+			break;
+		case ETerWingMechState::Air:
+			Target[PoseGlide] = 1.f;
+			break;
+		default:
+			Target[PoseDash] = 1.f;
+			break;
+		}
+		const float Step = DeltaSeconds / FMath::Max(StateBlendTime, KINDA_SMALL_NUMBER);
+		// before the first opening, jump straight to the state pose (nothing visible to blend from)
+		const bool bSnap = Openness <= 0.f;
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Weights[I] = bSnap ? Target[I] : FMath::FInterpConstantTo(Weights[I], Target[I], 1.f, Step);
+		}
+		CloseTimer = CloseDelay;
+	}
+	else
+	{
+		CloseTimer = FMath::Max(0.f, CloseTimer - DeltaSeconds);
+	}
+	const bool bOpen = MechState != ETerWingMechState::Folded || CloseTimer > 0.f;
+	const float Time = bOpen ? (MechState == ETerWingMechState::Dash ? DashOpenTime : OpenTime) : CloseTime;
+	Openness = FMath::FInterpConstantTo(Openness, bOpen ? 1.f : 0.f, 1.f, DeltaSeconds / FMath::Max(Time, KINDA_SMALL_NUMBER));
+	MechOpenness = Openness;
+	MechSpread = Openness * Openness * (3.f - 2.f * Openness);
+	StateWeights = FVector(Weights[PoseRun], Weights[PoseGlide], Weights[PoseDash]);
+	for (int32 S = 0; S < 2; ++S)
+	{
+		Side[S].Openness = MechSpread;
+		Side[S].bOpening = bOpen;
+	}
+	UpdateTurn(DeltaSeconds);
+	ComposeMech();
+}
+
+void UTerWingMechAnimInstance::ComposeMech()
+{
+	if (ComposedLocals.Num() != BoneCount)
+	{
+		ComposedLocals = RefLocals;
+	}
+	const FTerWingClipTable* Close = Table(ETerWingClip::Close);
+	const FTerWingClipTable* Glide = PoseTable(PoseGlide);
+	const float K = FMath::Clamp(FMath::Abs(TurnAmount) * TurnScale, 0.f, 1.f) * MechSpread;
+	// t > 0 = turning right: the right wing (side 1) is the inner one
+	const int32 Inner = TurnAmount > 0.f ? 1 : 0;
+	TurnInWeight = FVector2D(Inner == 0 ? K : 0.f, Inner == 1 ? K : 0.f);
+	TurnOutWeight = FVector2D(Inner == 1 ? K : 0.f, Inner == 0 ? K : 0.f);
+	for (int32 B = 0; B < BoneCount; ++B)
+	{
+		const int32 S = BoneSide[B];
+		if (S < 0)
+		{
+			ComposedLocals[B] = RefLocals[B];
+			continue;
+		}
+		FTransform Folded = RefLocals[B];
+		if (Close)
+		{
+			SampleLocal(*Close, Close->Length, B, Folded);
+		}
+		// state pose: sequential normalized blend in the fixed order Run, Glide, Dash
+		FTransform P = Folded;
+		float Total = 0.f;
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const FTerWingClipTable* T = PoseTable(I);
+			if (!T || Weights[I] <= 0.f)
+			{
+				continue;
+			}
+			FTransform X;
+			SampleLocal(*T, 0.f, B, X);
+			Total += Weights[I];
+			P = Total == Weights[I] ? X : TerWing::Blend(P, X, Weights[I] / Total);
+		}
+		// turn: local rotation delta from Glide to TurnIn (inner wing) / TurnOut (outer wing)
+		const FTerWingClipTable* Turn = PoseTable(S == Inner ? PoseTurnIn : PoseTurnOut);
+		if (K > 0.f && Turn && Glide && Total > 0.f)
+		{
+			FTransform G, Tn;
+			SampleLocal(*Glide, 0.f, B, G);
+			SampleLocal(*Turn, 0.f, B, Tn);
+			const FQuat Delta = (G.GetRotation().Inverse() * Tn.GetRotation()).GetNormalized();
+			P.SetRotation((P.GetRotation() * FQuat::Slerp(FQuat::Identity, Delta, K)).GetNormalized());
+		}
+		ComposedLocals[B] = TerWing::Blend(Folded, P, MechSpread);
+	}
 }

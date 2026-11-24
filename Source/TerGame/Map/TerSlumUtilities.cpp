@@ -1,0 +1,94 @@
+#include "Map/TerSlumUtilities.h"
+#include "Map/TerShantyHouse.h"
+#include "Map/TerSplineActor.h"
+#include "Components/SplineComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/SplineMeshComponent.h"
+#include "EngineUtils.h"
+
+namespace TerSlumUtilities
+{
+	void RefreshHousePowerDrop(ATerShantyHouse* House)
+	{
+		if (!IsValid(House) || House->IsTemplate() || !House->GetWorld() || !House->GetRootComponent()) { return; }
+		static const FName DropTag(TEXT("ShantyPowerDrop"));
+		TInlineComponentArray<USplineMeshComponent*> Old(House);
+		for (USplineMeshComponent* C : Old) { if (C->ComponentHasTag(DropTag)) { C->DestroyComponent(); } }
+		const USceneComponent* Anchor = Cast<USceneComponent>(House->FindComponentByTag(USceneComponent::StaticClass(), TEXT("ShantyDropWire")));
+		if (!Anchor) { return; }
+		const FVector Start = Anchor->GetComponentLocation();
+		ATerSplineActor* Nearest = nullptr;
+		FVector End = FVector::ZeroVector;
+		double Best = TNumericLimits<double>::Max();
+		int32 NearestNode = 0;
+		for (TActorIterator<ATerSplineActor> It(House->GetWorld()); It; ++It)
+		{
+			ATerSplineActor* Line = *It;
+			if (!IsValid(Line) || Line->IsTemplate() || !Line->Spline) { continue; }
+			bool bPowerLine = false;
+			for (const UClass* Class = Line->GetClass(); Class; Class = Class->GetSuperClass())
+			{
+				if (Class->GetName().StartsWith(TEXT("BP_PowerLine"))) { bPowerLine = true; break; }
+			}
+			if (!bPowerLine) { continue; }
+			for (int32 Node = 0; Node < Line->Spline->GetNumberOfSplinePoints(); ++Node)
+			{
+				TArray<int32> Indices;
+				TArray<FVector> Points;
+				Line->GetNodeSockets(Node, Indices, Points);
+				for (const FVector& Local : Points)
+				{
+					const FVector World = Line->GetActorTransform().TransformPosition(Local);
+					const double Distance = FVector::DistSquared(Start, World);
+					if (Distance < Best) { Best = Distance; End = World; Nearest = Line; NearestNode = Node; }
+				}
+			}
+		}
+		if (!Nearest || Best < 1) { return; }
+		FTerSplineSegmentStyle Style = Nearest->GetSegmentStyle(FMath::Max(0, NearestNode - 1));
+		for (const FTerCableVariant& Variant : Nearest->CableVariants)
+		{
+			if (Variant.Weight > 0 && Variant.Mesh)
+			{
+				Style.Mesh = Variant.Mesh; Style.Material = Variant.Material; Style.ForwardAxis = Variant.ForwardAxis;
+				Style.CrossScale = Variant.CrossScale; Style.TargetPieceLength = Variant.TargetPieceLength;
+				Style.SagRatio = (Variant.SagRatioMin + Variant.SagRatioMax) * 0.5f; Style.MinSag = Variant.MinSag;
+				break;
+			}
+		}
+		if (!Style.Mesh) { return; }
+		const FVector Delta = End - Start;
+		double Drop = FMath::Max(double(Style.MinSag), double(Style.SagRatio) * Delta.Size());
+		if (const UBoxComponent* Bounds = Cast<UBoxComponent>(House->FindComponentByTag(UBoxComponent::StaticClass(), TEXT("ShantyBounds"))))
+		{
+			// Long service spans must not dip through the floor of the house's lot.
+			const double Floor = Bounds->GetComponentLocation().Z - Bounds->GetScaledBoxExtent().Z;
+			const double AvailableDrop = FMath::Max(0.0, FMath::Min(Start.Z, End.Z) - Floor - 150.0);
+			Drop = FMath::Min(Drop, AvailableDrop);
+		}
+		// Service drops use fewer sections than the pole bundles; each section uses the same analytic sag curve.
+		const double PieceLength = FMath::Max(2000.0, double(Style.TargetPieceLength));
+		const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Delta.Size() / PieceLength));
+		const FTransform Transform = House->GetActorTransform();
+		auto Position = [&](double T) { return Transform.InverseTransformPosition(Start + Delta * T - FVector(0, 0, 4 * Drop * T * (1 - T))); };
+		auto Tangent = [&](double T) { return Transform.InverseTransformVector(Delta - FVector(0, 0, 4 * Drop * (1 - 2 * T))) / Pieces; };
+		for (int32 I = 0; I < Pieces; ++I)
+		{
+			const double T0 = double(I) / Pieces, T1 = double(I + 1) / Pieces;
+			USplineMeshComponent* C = NewObject<USplineMeshComponent>(House, NAME_None, RF_Transactional);
+			C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+			C->ComponentTags.Add(TEXT("TerShantyGenerated")); C->ComponentTags.Add(DropTag); C->ComponentTags.Add(Nearest->GetFName());
+			C->SetMobility(EComponentMobility::Static); C->SetupAttachment(House->GetRootComponent());
+			C->SetStaticMesh(Style.Mesh); C->SetForwardAxis(Style.ForwardAxis, false);
+			C->SetStartAndEnd(Position(T0), Tangent(T0), Position(T1), Tangent(T1), false);
+			C->SetStartScale(Style.CrossScale, false); C->SetEndScale(Style.CrossScale, false);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetbNeverNeedsCookedCollisionData(true);
+			C->SetCanEverAffectNavigation(false); C->SetCastShadow(House->bCastShadow);
+			if (Style.Material) { C->SetMaterial(0, Style.Material); }
+			C->RegisterComponent();
+		}
+#if WITH_EDITOR
+		if (!House->GetWorld()->IsGameWorld()) { House->MarkPackageDirty(); }
+#endif
+	}
+}

@@ -5,7 +5,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
-#include "Common/TerWalkerSquadSubsystem.h"
+#include "Squad/TerWalkerSquadSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Perception/AIPerceptionComponent.h"
@@ -83,14 +83,7 @@ void ATerSniperWalkerAIController::UpdatePlayerSensing()
 		if (TargetPlayer != Player)
 		{
 			// 스쿼드에 속하지 않으므로 자신만 교전하고 감지 메시지를 알린다.
-			if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
-			{
-				SquadSubsystem->JoinSquad(Enemy, Player);
-			}
-			else
-			{
-				Enemy->OnSquadJoined(Player);
-			}
+			UTerWalkerSquadSubsystem::JoinSquad(Enemy, Player);
 		}
 	}
 	else if (IsValid(TargetPlayer) && Now - LastSensedTime >= Enemy->LoseTargetDelay && !Enemy->IsAttackActive())

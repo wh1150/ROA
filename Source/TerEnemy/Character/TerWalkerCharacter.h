@@ -8,6 +8,8 @@
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "AI/Perception/TerSightHeightPolicy.h"
+#include "World/Event/TerEventPlayerDetection.h"
+#include "World/Spawn/TerDeathDropSource.h"
 #include "TerWalkerCharacter.generated.h"
 
 class UTerCommonEnemyMontageData;
@@ -23,13 +25,12 @@ class UTerAbilitySystemComponent;
 class ATerWalkerAIController;
 class UMotionWarpingComponent;
 class UAIHurtboxComponent;
-class UTerWalkerSquadSubsystem;
 struct FTerGameplayEffectContext;
 struct FTerCombatHitData;
 struct FTerDamageResolution;
 
 UCLASS()
-class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy
+class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy, public ITerEventPlayerDetection, public ITerDeathDropSource
 {
 	GENERATED_BODY()
 
@@ -39,6 +40,7 @@ public:
 	FGameplayTag TargetRankTag;
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	float GetKillNuxReward() const;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -50,6 +52,7 @@ public:
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	virtual bool OnSquadJoined(ATerCharacter* Player);
+	virtual bool ForceDetectPlayer(ATerCharacter* Player) override;
 	virtual bool StartAttack() { return true; }
 	virtual bool CanDodge() const { return true; }
 	virtual bool StartDodge();
@@ -60,7 +63,6 @@ public:
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	bool RequestDodge();
-	UTerWalkerSquadSubsystem* GetSquadSubsystem();
 	
 	bool bIsDodging = false;
 	bool bTurnMontageEnded = false;
@@ -138,10 +140,24 @@ public:
 	// -------------------------------
 	
 protected:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
+	float KillNuxReward = 50.0f;
+
 	virtual void InitAbilitySystemComponent();
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const { return true; }
 	
 private:
+	virtual void SetPendingDrop(const FTerPendingDrop& Drop) override;
+	virtual FTerPendingDrop ConsumePendingDrop() override;
+
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Drop")
+	FName DropAttachSocket;
+
+	UPROPERTY(Transient)
+	FTerPendingDrop PendingDrop;
+
+	bool bDeathDropConsumed = false;
+
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerCommonEnemyMontageData> CommonMontageData;
 	
@@ -161,5 +177,4 @@ private:
 	void HandleHitSound(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution);
 	
 	FDelegateHandle HitSoundDelegateHandle;
-	TWeakObjectPtr<UTerWalkerSquadSubsystem> CachedSquadSubsystem;
 };

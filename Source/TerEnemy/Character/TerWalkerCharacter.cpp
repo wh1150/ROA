@@ -20,14 +20,15 @@
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "MontageData/TerCommonEnemyMontageData.h"
-#include "Common/TerWalkerSquadSubsystem.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Squad/TerWalkerSquadSubsystem.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -63,6 +64,11 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
 {
 	return AbilitySystemComponent;
+}
+
+float ATerWalkerCharacter::GetKillNuxReward() const
+{
+	return KillNuxReward;
 }
 
 bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
@@ -182,6 +188,17 @@ bool ATerWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 
 	TargetPlayer = Player;
 	return AIController->SetCombatTarget(Player);
+}
+
+// 외부 트리거 등에서 플레이어를 강제로 인식시킨다. 피격 인식과 같은 경로(JoinSquad)를 쓴다.
+bool ATerWalkerCharacter::ForceDetectPlayer(ATerCharacter* Player)
+{
+	if (!IsValid(Player) || !IsValid(AIController) || !CombatComponent || CombatComponent->IsDead()) return false;
+	if (AIController->TargetPlayer == Player) return true;
+
+	// OnSquadJoined 는 실패해도 캐릭터 TargetPlayer 를 먼저 채우므로, 성공 시에만 설정되는 컨트롤러 타깃으로 판정한다.
+	UTerWalkerSquadSubsystem::JoinSquad(this, Player);
+	return AIController->TargetPlayer == Player;
 }
 
 bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
@@ -326,16 +343,45 @@ bool ATerWalkerCharacter::RequestDodge()
 	return true;
 }
 
+void ATerWalkerCharacter::SetPendingDrop(const FTerPendingDrop& Drop)
+{
+	if (!bDeathDropConsumed)
+	{
+		PendingDrop = Drop;
+	}
+}
+
+FTerPendingDrop ATerWalkerCharacter::ConsumePendingDrop()
+{
+	if (bDeathDropConsumed)
+	{
+		return {};
+	}
+
+	bDeathDropConsumed = true;
+	return MoveTemp(PendingDrop);
+}
+
 // 피격 시 호출됨
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
 	bIsDodging = false;
-	if (!IsValid(AIController)) return;
-	
 	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::Death)
 	{
-		AIController->HandleWalkerDeath();
+		PendingDrop.DeathTransform = GetActorTransform();
+		USceneComponent* Anchor = DropAttachSocket.IsNone() ? nullptr : GetMesh();
+		ReleaseDeathDrop(this, Anchor, DropAttachSocket);
+
+		if (!IsActorBeingDestroyed() && IsValid(AIController))
+		{
+			AIController->HandleWalkerDeath();
+		}
+		return;
+	}
+
+	if (!IsValid(AIController))
+	{
 		return;
 	}
 
@@ -398,13 +444,4 @@ void ATerWalkerCharacter::HandleHitSound(const FTerGameplayEffectContext& Effect
 	{
 		SoundSubsystem->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_Walker_Hit, Hit->ImpactPoint, this);
 	}
-}
-
-UTerWalkerSquadSubsystem* ATerWalkerCharacter::GetSquadSubsystem()
-{
-	UTerWalkerSquadSubsystem* SquadSubsystem = CachedSquadSubsystem.Get();
-	if (IsValid(SquadSubsystem)) return SquadSubsystem;
-	SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>();
-	CachedSquadSubsystem = SquadSubsystem;
-	return SquadSubsystem;
 }

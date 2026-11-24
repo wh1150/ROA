@@ -129,6 +129,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="0.45"))
 	float AcquireScreenMargin = 0.05f;
 
+	/** Automatic target selection weight. 0 favors screen center only, 1 favors world distance. */
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="1.0", UIMin="0.0", UIMax="1.0"))
+	float AutoTargetDistanceWeight = 1.0f;
+
 	/** Candidates farther than this angle from the requested switch direction are ignored. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="90.0", Units="deg"))
 	float SwitchMaxAngle = 60.0f;

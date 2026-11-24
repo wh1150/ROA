@@ -4,7 +4,7 @@
 #include "Components/StateTreeAIComponent.h"
 #include "StateTree.h"
 #include "Character/TerWalkerCharacter.h"
-#include "Common/TerWalkerSquadSubsystem.h"
+#include "Squad/TerWalkerSquadSubsystem.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
@@ -17,6 +17,7 @@
 #include "Navigation/CrowdFollowingComponent.h"
 #include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "TimerManager.h"
 
 ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
@@ -126,9 +127,6 @@ bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
 		|| !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead()) return false;
 	if (IsValid(TargetPlayer)) return true;
 
-	UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem();
-	if (!SquadSubsystem) return false;
-
 	TArray<AActor*> PerceivedActors;
 	AIPerception->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(), PerceivedActors);
 	for (AActor* Actor : PerceivedActors)
@@ -138,7 +136,7 @@ bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
 		const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
 		if (!PlayerASC || PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) continue;
 
-		SquadSubsystem->JoinSquad(ControlledEnemy, Player);
+		UTerWalkerSquadSubsystem::JoinSquad(ControlledEnemy, Player);
 		if (TargetPlayer == Player) return true;
 	}
 
@@ -160,7 +158,71 @@ void ATerWalkerAIController::OnPossess(APawn* InPawn)
 	if (!ControlledEnemy) return;
 	AIPerception->OnTargetPerceptionUpdated.AddUniqueDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
 	AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
+
+	if (UAbilitySystemComponent* ASC = ControlledEnemy->GetAbilitySystemComponent())
+	{
+		if (ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+		{
+			return;
+		}
+
+		if (ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+		{
+			SpawnAppearanceAbilitySystem = ASC;
+			SpawnAppearanceHandle = ASC->RegisterGameplayTagEvent(
+				TerCombatGameplayTags::State_Appearing, EGameplayTagEventType::NewOrRemoved)
+				.AddUObject(this, &ThisClass::HandleSpawnAppearanceChanged);
+			return;
+		}
+	}
+
 	StateTreeAIComponent->StartLogic();
+}
+
+void ATerWalkerAIController::HandleSpawnAppearanceChanged(const FGameplayTag Tag, int32 Count)
+{
+	if (Count == 0 && !DeferredStateTreeStart.IsValid())
+	{
+		DeferredStateTreeStart = GetWorldTimerManager().SetTimerForNextTick(
+			FTimerDelegate::CreateUObject(this, &ThisClass::StartStateTreeAfterAppearance));
+	}
+}
+
+void ATerWalkerAIController::StartStateTreeAfterAppearance()
+{
+	DeferredStateTreeStart.Invalidate();
+	UAbilitySystemComponent* ASC = SpawnAppearanceAbilitySystem.Get();
+	if (!ASC || !IsValid(ControlledEnemy) || GetPawn() != ControlledEnemy.Get() ||
+		ControlledEnemy->GetAbilitySystemComponent() != ASC ||
+		ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+	{
+		ClearSpawnAppearanceSubscription();
+		return;
+	}
+
+	if (ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return;
+	}
+
+	ClearSpawnAppearanceSubscription();
+	if (IsValid(StateTreeAIComponent))
+	{
+		StateTreeAIComponent->StartLogic();
+	}
+}
+
+void ATerWalkerAIController::ClearSpawnAppearanceSubscription()
+{
+	GetWorldTimerManager().ClearTimer(DeferredStateTreeStart);
+	if (UAbilitySystemComponent* ASC = SpawnAppearanceAbilitySystem.Get())
+	{
+		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Appearing, EGameplayTagEventType::NewOrRemoved)
+			.Remove(SpawnAppearanceHandle);
+	}
+
+	SpawnAppearanceHandle.Reset();
+	SpawnAppearanceAbilitySystem.Reset();
 }
 
 void ATerWalkerAIController::OnUnPossess()
@@ -187,6 +249,7 @@ void ATerWalkerAIController::ClearPlayerDeathSubscription()
 
 void ATerWalkerAIController::CleanupPossession()
 {
+	ClearSpawnAppearanceSubscription();
 	if (IsValid(StateTreeAIComponent)) StateTreeAIComponent->StopLogic(TEXT("Unpossess"));
 	PlayerAttackListener.Unregister();
 	ClearPlayerDeathSubscription();
@@ -216,10 +279,7 @@ void ATerWalkerAIController::ClearTargetPlayer()
 		ControlledEnemy->TargetPlayer = nullptr;
 	}
 	TargetPlayer = nullptr;
-	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem())
-	{
-		SquadSubsystem->LeaveSquad(ControlledEnemy);
-	}
+	UTerWalkerSquadSubsystem::LeaveSquad(ControlledEnemy);
 
 	if (PreviousTargetPlayer && UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -230,21 +290,9 @@ void ATerWalkerAIController::ClearTargetPlayer()
 	}
 }
 
-UTerWalkerSquadSubsystem* ATerWalkerAIController::GetSquadSubsystem()
-{
-	UTerWalkerSquadSubsystem* SquadSubsystem = CachedSquadSubsystem.Get();
-	if (IsValid(SquadSubsystem)) return SquadSubsystem;
-	SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>();
-	CachedSquadSubsystem = SquadSubsystem;
-	return SquadSubsystem;
-}
-
 void ATerWalkerAIController::BroadcastPlayerLost()
 {
-	if (!IsValid(ControlledEnemy))
-	{
-		return;
-	}
+	if (!IsValid(ControlledEnemy)) return;
 	SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
 }
 
@@ -272,10 +320,7 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 		return;
 	}
 	
-	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetSquadSubsystem())
-	{
-		SquadSubsystem->JoinSquad(ControlledEnemy, Player);
-	}
+	UTerWalkerSquadSubsystem::JoinSquad(ControlledEnemy, Player);
 }
 
 // 플레이어가 근거리에서 공격 시 회피율에 따라 Dodge
@@ -378,6 +423,12 @@ void ATerWalkerAIController::HandleWalkerDeath()
 	ClearCombatDelegates();
 	CancelCombatMovement();
 	PlayerAttackListener.Unregister();
+
+	// 시체가 군중 회피 대상으로 남아 살아 있는 Walker의 이동을 막지 않게 한다. 이동을 멈춘(Idle) 뒤에만 해제된다.
+	if (UCrowdFollowingComponent* CrowdFollowing = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent()))
+	{
+		CrowdFollowing->SetCrowdSimulationState(ECrowdSimulationState::Disabled);
+	}
 
 	ClearPlayerDeathSubscription();
 

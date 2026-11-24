@@ -117,6 +117,8 @@ UTerEquipmentManagerComponent::UTerEquipmentManagerComponent()
 	AddSlot(TerEquipmentSlotTags::CharacterModule_Leg, TerItemTags::Equipment_Equipped_CharacterModule_Leg, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Leg", "Leg"));
 	AddSlot(TerEquipmentSlotTags::BurstModule, TerItemTags::Equipment_Equipped_BurstModule, NSLOCTEXT("TerEquipmentSlots", "BurstModule", "버스트 모듈"));
 	SlotLayout.Last().SlotCount = 4;
+	// 외장 프레임(날개/꼬리) 모듈 칸, 인벤토리 플레이어 페이지 5번째 탭(2026-11-21). 기존 칸 순서를 바꾸지 않게 맨 뒤에 둔다.
+	AddSlot(TerEquipmentSlotTags::Frame, TerItemTags::Equipment_Equipped_Frame, NSLOCTEXT("TerEquipmentSlots", "Frame", "Frame"));
 }
 
 FTerItemInfoContext UTerEquipmentManagerComponent::GetItemInfoContext() const

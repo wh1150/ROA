@@ -32,7 +32,11 @@ public class TerEditor : ModuleRules
 			"BlueprintGraph",
 			"ImageCore",
 			"ImageWrapper",
+			"Kismet",
+			"SubobjectDataInterface",
+			"ApplicationCore",
 			"PCG",
+			"Json",
 			"GameplayTags",
 			"NiagaraAnimNotifies",
 			"Niagara",
@@ -58,6 +62,8 @@ public class TerEditor : ModuleRules
 			"UMGEditor",
 			"PhysicsUtilities",
 			"AnimGraph",
+			"Landscape",
+			"TerAnimationGraph",
 			"AnimGraphRuntime"
 		});
 	}

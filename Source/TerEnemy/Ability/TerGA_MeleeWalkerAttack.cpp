@@ -11,7 +11,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Character/TerCharacter.h"
-#include "Common/TerWalkerSquadSubsystem.h"
+#include "Squad/MeleeSquad/TerMeleeSquadSubsystem.h"
 #include "Common/TerWeaponAirTrailComponent.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 
@@ -117,9 +117,9 @@ void UTerGA_MeleeWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Handl
 			
 			// 공격 애니메이션이 시작되었을 때만 LastAttackEndTime 갱신
 			if (bAnimStarted) Enemy->LastAttackEndTime = GetWorld()->GetTimeSeconds();
-			if (UTerWalkerSquadSubsystem* SquadSubsystem = Enemy->GetSquadSubsystem())
+			if (UTerMeleeSquadSubsystem* SquadSubsystem = Enemy->GetMeleeSquadSubsystem())
 			{
-				SquadSubsystem->ReleaseAttackPermission(Enemy);
+				SquadSubsystem->ReleaseAttackToken(Enemy);
 			}
 		}
 	}
@@ -131,7 +131,8 @@ void UTerGA_MeleeWalkerAttack::HandleAttackTraceHit(const FHitResult& Hit, FName
 {
 	ATerMeleeWalkerCharacter* Enemy = Cast<ATerMeleeWalkerCharacter>(GetAvatarActorFromActorInfo());
 	if (!IsValid(Enemy) || !IsValid(Hit.GetActor())) return;
-
+	if (Hit.GetActor()->IsA<ATerWalkerCharacter>()) return;   // Walker끼리는 피격되지 않는다
+	
 	FTerCombatHitDispatchParams Params;
 	Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	Params.Target = Hit.GetActor();

@@ -96,5 +96,6 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Rest, "Ter.Player.State.Action.Rest");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Ride, "Ter.Player.State.Action.Ride");
 	UE_DEFINE_GAMEPLAY_TAG(State_Grabbed, "Ter.Player.State.Grabbed");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_Execution, "Ter.Player.State.Action.Execution");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Ride_ThrowRelease, "Ter.Player.Event.Ride.ThrowRelease");
 }

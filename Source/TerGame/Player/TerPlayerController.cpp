@@ -549,6 +549,7 @@ void ATerPlayerController::PlayerTick(float DeltaTime)
 	Super::PlayerTick(DeltaTime);
 	if (IsLocalController())
 	{
+		if (GuardFacingPawn.IsValid()) UpdateGuardFacing();
 		UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
 		AActor* Avatar = ASC ? ASC->GetAvatarActor() : nullptr;
 		// Actor-info changes have no delegate. Check identity on the existing PC tick only.
@@ -560,6 +561,57 @@ void ATerPlayerController::PlayerTick(float DeltaTime)
 		}
 		UpdateSugetLocationWidget();
 	}
+}
+
+void ATerPlayerController::FaceGuardImpact(APawn* Defender, const FVector& FallbackDirection, AActor* FacingTarget)
+{
+	if (!HasAuthority() || !IsValid(Defender) || Defender != GetPawn()) return;
+	const FVector FacingDirection = (IsValid(FacingTarget)
+		? FacingTarget->GetActorLocation() - Defender->GetActorLocation()
+		: FallbackDirection).GetSafeNormal2D();
+	if (FacingDirection.IsNearlyZero()) return;
+	const FRotator FacingRotation = FacingDirection.Rotation();
+
+	if (!IsLocalController())
+	{
+		// Keep the server's defensive facing in sync with the owning client's turn.
+		Defender->SetActorRotation(FacingRotation);
+	}
+	ClientFaceGuardImpact(Defender, FacingRotation.Yaw, FacingTarget);
+}
+
+void ATerPlayerController::ClientFaceGuardImpact_Implementation(APawn* Defender, const double TargetYaw, AActor* FacingTarget)
+{
+	if (!IsValid(Defender) || Defender != GetPawn() || IsTransitionInputBlocked()) return;
+	GuardFacingPawn = Defender;
+	GuardFacingTarget = FacingTarget;
+	GuardFacingStartTime = GetWorld()->GetRealTimeSeconds();
+	GuardFacingStartPawnYaw = Defender->GetActorRotation().Yaw;
+	GuardFacingTargetYaw = TargetYaw;
+}
+
+void ATerPlayerController::UpdateGuardFacing()
+{
+	APawn* Defender = GuardFacingPawn.Get();
+	if (!Defender || Defender != GetPawn() || IsTransitionInputBlocked())
+	{
+		GuardFacingPawn.Reset();
+		return;
+	}
+
+	double TargetShift = 0.0;
+	if (const AActor* FacingTarget = GuardFacingTarget.Get())
+	{
+		const FVector ToTarget = (FacingTarget->GetActorLocation() - Defender->GetActorLocation()).GetSafeNormal2D();
+		if (!ToTarget.IsNearlyZero()) TargetShift = FMath::FindDeltaAngleDegrees(GuardFacingTargetYaw, ToTarget.Rotation().Yaw);
+	}
+	// Unwrap the moving target around the initial heading so near-180-degree turns keep the same side.
+	const double Alpha = FMath::SmoothStep(0.0, 0.22, GetWorld()->GetRealTimeSeconds() - GuardFacingStartTime);
+	FRotator PawnRotation = Defender->GetActorRotation();
+	PawnRotation.Yaw = GuardFacingStartPawnYaw
+		+ (FMath::FindDeltaAngleDegrees(GuardFacingStartPawnYaw, GuardFacingTargetYaw) + TargetShift) * Alpha;
+	Defender->SetActorRotation(PawnRotation);
+	if (Alpha >= 1.0) GuardFacingPawn.Reset();
 }
 
 UTerSugetLocationWidget* ATerPlayerController::GetSugetLocationWidget() const

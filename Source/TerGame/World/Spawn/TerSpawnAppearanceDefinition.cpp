@@ -2,7 +2,17 @@
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
+#endif
 
+void UTerSpawnAppearanceDefinition::SkipAppearance(APawn* Enemy) const
+{
+}
+
+void UTerSpawnAppearanceDefinition::OnAppearanceTimedOut(APawn* Enemy) const
+{
+}
+
+#if WITH_EDITOR
 EDataValidationResult UTerSpawnAppearanceDefinition::IsDataValid(FDataValidationContext& Context) const
 {
 	const EDataValidationResult Result = Super::IsDataValid(Context);

@@ -1,0 +1,31 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Test.SHS_DialogueTest",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 608,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -432,
+			"y": -9
+		},
+		{
+			"nodeId": "Node.G4C401FFA452A5983F364678AB50BF4FF",
+			"x": -224,
+			"y": 64
+		},
+		{
+			"nodeId": "Node.G8B501146463F0663CD4D79B3FBCB5CBB",
+			"x": 192,
+			"y": -80
+		},
+		{
+			"nodeId": "Node.GA1A7D84B44164628229317A4049797EC",
+			"x": -224,
+			"y": -80
+		}
+	]
+}

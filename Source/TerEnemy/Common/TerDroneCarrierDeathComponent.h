@@ -5,6 +5,7 @@
 #include "Common/TerDroneCorpseDissolve.h"
 #include "TerDroneCarrierDeathComponent.generated.h"
 
+class ATerItemPickupActor;
 class ATerStrafeDrone;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -55,6 +56,18 @@ enum class ETerDroneCarrierDeathPhase : uint8
 	Exploded
 };
 
+UENUM()
+enum class ETerDroneCarrierDropPiece : uint8
+{
+	None,
+	PowerCore,
+	ShellChunk,
+	ArmorPanel,
+	InnerShell,
+	FloorPiece,
+	CeilingPiece
+};
+
 /**
  * 드론 모체 구체의 사망 연출.
  * 사망하면 본체(Body)를 같은 모양의 껍데기 조각 묶음(LED 줄을 따라 미리 잘라 둔 메시)으로 바꿔치기한다.
@@ -79,6 +92,8 @@ public:
 	void BreakArmorAt(const FVector& ImpactPoint, const FVector& HitDirection);
 	/** 남아 있는 장갑과 코어 중 진행선에 먼저 닿는 표면. 열린 장갑 안쪽에서만 코어 명중을 허용한다. */
 	bool TraceThrownDroneImpact(const FVector& Start, const FVector& End, FHitResult& OutHit, bool& bOutCoreHit) const;
+	/** 장갑 조각 바깥면의 상태 LED MID(조각 메시 Hull 머티리얼마다 하나). 소유 액터가 본체 LED와 같이 상태를 넣는다. */
+	const TArray<TObjectPtr<UMaterialInstanceDynamic>>& GetPieceHullMaterials() const { return PieceHullMIDs; }
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -327,6 +342,35 @@ protected:
 	float CutFaceMinHeat = 0.12f;
 
 private:
+	UPROPERTY(EditAnywhere, Category="Death|Drop")
+	ETerDroneCarrierDropPiece DropPiece = ETerDroneCarrierDropPiece::None;
+
+	UPROPERTY(EditAnywhere, Category="Death|Drop", meta=(ClampMin="0"))
+	int32 DropPieceIndex = 0;
+
+	UPROPERTY(EditAnywhere, Category="Death|Drop")
+	FName DropAttachSocket;
+
+	UPROPERTY(EditAnywhere, Category="Death|Drop", meta=(ClampMin="0", Units="s"))
+	float MaxDropHoldTime = 0.0f;
+
+	UStaticMeshComponent* FindDropAnchor() const;
+	void ClearDropHold();
+	void EndDropHold();
+	void ScheduleCorpseCleanup();
+
+	UFUNCTION()
+	void HandleDropDestroyed(AActor* Actor);
+
+	void HandleDropCollected(ATerItemPickupActor* Pickup);
+
+	TWeakObjectPtr<ATerItemPickupActor> HeldDrop;
+	FDelegateHandle DropCollectedHandle;
+	FTimerHandle DropHoldTimer;
+	double ExplosionTime = 0.0;
+	double CorpseDissolveStartTime = 0.0;
+	float CorpseDissolveLeadIn = 0.0f;
+
 	friend class UTerGameFeatureAction_PreloadDroneAssets;
 	friend class FTerDroneDebrisLightningTest;
 	void InitializeDebrisLightning();
@@ -346,6 +390,8 @@ private:
 	friend class FTerDroneCarrierArmorTest;
 	friend class FTerDroneCarrierWeakPointTest;
 	friend class FTerDroneRideFinisherTest;
+	// The carrier prepares pieces in BeginPlay so their LED MIDs join its status MIDs before the first status update.
+	friend class ATerDroneCarrierSphere;
 	static constexpr uint8 ArmorHitsToBreak = 5;
 	bool PrepareArmorPieces();
 	void ShowArmorPieces();
@@ -355,7 +401,9 @@ private:
 	FTimerHandle ArmorPrepareTimer;
 	FTimerHandle ArmorSparkTimer;
 	bool bArmorVisible = false;
-	UStaticMeshComponent* AddPiece(UStaticMesh* Mesh, const FTransform& Relative, UMaterialInterface* HullMaterial);
+	/** bArmorHull이면 Interior·Cut 외의 슬롯을 그 슬롯 머티리얼의 공유 LED MID로 바꾼다(LED 파라미터가 없으면 에셋 그대로). */
+	UStaticMeshComponent* AddPiece(UStaticMesh* Mesh, const FTransform& Relative, bool bArmorHull);
+	UMaterialInterface* FindOrCreatePieceHullMaterial(UMaterialInterface* Source);
 	void PopPanel(int32 Index);
 	void SpawnHoleFX();
 	/** 흩어진 조각 하나의 절단면 근처에서 작은 불꽃을 튀긴다. */
@@ -427,6 +475,9 @@ private:
 	/** 표면 LED(헐) 머티리얼 MID들. 떨림 중 깜빡이고 폭발하면 꺼진다. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> HullMIDs;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> PieceHullMIDs;
 
 	TArray<float> PanelPopTimes;
 	TArray<bool> PanelPopped;

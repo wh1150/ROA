@@ -39,17 +39,30 @@ bool UTerInteractionAction_Rest::CanExecute_Implementation(const ATerCharacter* 
 		&& Progress && Progress->IsProgressReady() && Progress->IsPersistentParticipant();
 }
 
-void UTerInteractionAction_Rest::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
+ETerInteractionExecutionMode UTerInteractionAction_Rest::GetExecutionMode() const
+{
+	return ETerInteractionExecutionMode::Delegated;
+}
+
+bool UTerInteractionAction_Rest::ShouldBroadcastCompleted() const
+{
+	return false;
+}
+
+bool UTerInteractionAction_Rest::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
 {
 	if (!CanExecute(Interactor, Target))
 	{
-		return;
+		return false;
 	}
 
-	if (!UTerGameplayAbility_Rest::Start(Interactor, Target, this, ETerRestStartMode::Interaction))
+	const bool bStarted = UTerGameplayAbility_Rest::Start(Interactor, Target, this, ETerRestStartMode::Interaction);
+	if (!bStarted)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Rest interaction '%s' could not start its rest ability."), *GetNameSafe(Target));
 	}
+
+	return bStarted;
 }
 
 bool UTerInteractionAction_Rest::StartSeated(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing, bool bDeferExitInput)

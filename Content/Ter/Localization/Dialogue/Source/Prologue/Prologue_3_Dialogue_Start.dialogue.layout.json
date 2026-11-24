@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Prologue.Prologue_3_Dialogue_Start",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 300,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -384,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G5F2D6C854CFB9EA09A04C182E0E33101",
+			"x": -112,
+			"y": -86
+		}
+	]
+}

@@ -18,6 +18,7 @@ public:
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual bool TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,

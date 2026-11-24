@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Interaction/TerInteractableActor.h"
+#include "Items/TerItemGrant.h"
 #include "Templates/SubclassOf.h"
 #include "TerItemPickupActor.generated.h"
 
@@ -8,6 +9,8 @@ class UNiagaraComponent;
 class UStaticMeshComponent;
 class UTerItemDefinition;
 struct FStreamableHandle;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerPickupCollected, class ATerItemPickupActor*);
 
 /** Generic level-placed or runtime-spawned item pickup. */
 UCLASS(Blueprintable)
@@ -20,16 +23,16 @@ public:
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
-	const UTerItemDefinition* GetItemDefinition() const { return ItemDefinition; }
+	bool IsPickupAvailable() const
+	{
+		return bPickupAvailable && !bSpawning && !bCollecting;
+	}
 
-	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
-	int32 GetQuantity() const { return Quantity; }
-
-	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
-	bool IsPickupAvailable() const { return bPickupAvailable; }
+	FTerPickupCollected OnPickupCollected;
 
 	/** Reversible placed-pickup state. Blueprint connects this to its progress-resolved event. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Items|Pickup")
@@ -48,8 +51,7 @@ public:
 	static ATerItemPickupActor* SpawnPickup(
 		UObject* WorldContextObject,
 		TSubclassOf<ATerItemPickupActor> PickupActorClass,
-		UTerItemDefinition* InItemDefinition,
-		int32 InQuantity,
+		const TArray<FTerItemGrant>& InItems,
 		const FTransform& SpawnTransform);
 
 protected:
@@ -60,7 +62,18 @@ protected:
 	TObjectPtr<UNiagaraComponent> NiagaraComponent;
 
 private:
-	void ApplyDefinitionPresentation();
+	friend class UTerInteractionAction_Chest;
+	friend class UTerInteractionAction_Pickup;
+	friend class UTerInventoryManagerComponent;
+
+	static ATerItemPickupActor* SpawnPickupInternal(
+		UObject* WorldContextObject,
+		TSubclassOf<ATerItemPickupActor> PickupActorClass,
+		const TArray<FTerItemGrant>& InItems,
+		const FTransform& SpawnTransform,
+		TFunction<void(ATerItemPickupActor&)> InitializePickup);
+
+	void ApplyInventoryDropPresentation();
 	void ApplyWorldMesh();
 	void SyncDefinitionText();
 
@@ -68,11 +81,13 @@ private:
 	TSharedPtr<FStreamableHandle> WorldMeshLoadHandle;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Items|Pickup", meta=(ExposeOnSpawn="true", AllowPrivateAccess="true"))
-	TObjectPtr<UTerItemDefinition> ItemDefinition;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Items|Pickup", meta=(ClampMin="1", ExposeOnSpawn="true", AllowPrivateAccess="true"))
-	int32 Quantity = 1;
+	TArray<FTerItemGrant> Items;
 
 	UPROPERTY(Transient)
 	bool bPickupAvailable = true;
+
+	bool bSpawning = false;
+	bool bCollecting = false;
+	bool bGrantCommitted = false;
+	bool bUseInventoryDropPresentation = false;
 };

@@ -43,14 +43,28 @@ bool UTerInteractionAction_Portal::CanExecute_Implementation(const ATerCharacter
 		&& TryGetDestination(Interactor, Target, Destination);
 }
 
-void UTerInteractionAction_Portal::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
+ETerInteractionExecutionMode UTerInteractionAction_Portal::GetExecutionMode() const
+{
+	return ETerInteractionExecutionMode::Delegated;
+}
+
+bool UTerInteractionAction_Portal::ShouldBroadcastCompleted() const
+{
+	return false;
+}
+
+bool UTerInteractionAction_Portal::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
 {
 	if (!CanExecute(Interactor, Target))
 	{
-		return;
+		return false;
 	}
-	if (!UTerGameplayAbility_Portal::Start(Interactor, Target, this))
+
+	const bool bStarted = UTerGameplayAbility_Portal::Start(Interactor, Target, this);
+	if (!bStarted)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Portal '%s': could not start portal ability."), *GetNameSafe(Target));
 	}
+
+	return bStarted;
 }

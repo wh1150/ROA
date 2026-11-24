@@ -32,6 +32,8 @@ struct TERENEMY_API FMuleGaitFootState
 
 	UPROPERTY()
 	bool bSwinging = false;
+	UPROPERTY()
+	bool bNeedsPlant = false;
 };
 
 /**
@@ -47,7 +49,7 @@ struct TERENEMY_API FMuleGaitFootState
  * lift with the foot extending, a high arc at full extension, then an
  * ease-in slam with the foot folding. Each landing kicks a dip/pitch spring
  * on the pelvis and raises the landing outputs. Foot targets are toe tips
- * in Control Rig global space, ordered FL, FR, BL, BR.
+ * (or a shortened stump's contact) in Control Rig global space, ordered FL, FR, BL, BR.
  */
 USTRUCT(meta = (DisplayName = "MULE Gait", Category = "Ter|MULE", NodeColor = "0.10 0.52 0.36"))
 struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
@@ -66,6 +68,33 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	/** Body bone receiving the follow, landing dip, pitch bounce, and swing roll. */
 	UPROPERTY(meta = (Input, CustomWidget = "BoneName"))
 	FName PelvisBone;
+
+	/** Additive body pose before the leg solver; planted toe targets stay unchanged. */
+	UPROPERTY(meta = (Input))
+	FTransform BodyPresentation = FTransform::Identity;
+	/** FL/FR/BL/BR bits selecting shortened stump contacts. */
+	UPROPERTY(meta = (Input))
+	int32 BrokenLegMask = 0;
+
+	/** 0: lowered pre-combat rest; 1: fully standing. Imported rigs default to standing. */
+	UPROPERTY(meta = (Input))
+	double WakeProgress = 1.0;
+	/** Negative while operational; otherwise elapsed time in the irreversible front-leg collapse. */
+	UPROPERTY(meta = (Input))
+	double DownedTime = -1.0;
+	/**
+	 * Negative on the ground; 0..1 while airborne in a leap (how far the feet tuck under the body).
+	 * In the air the body sticks to the goal and the feet travel with it; on touchdown they re-plant around the body.
+	 */
+	UPROPERTY(meta = (Input))
+	double LeapTuck = -1.0;
+	/** 0..1 while LeapTuck >= 0: raises the two front feet up and forward with the body (rearing on the hind legs). Up to 2 lifts them higher. */
+	UPROPERTY(meta = (Input))
+	double FrontLift = 0.0;
+
+	/** Blends the two front toes toward their common stomp stance. */
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	double StompClosure = 0.0;
 
 	/** Maximum distance in centimeters the body travels per gait cycle. */
 	UPROPERTY(meta = (Input, ClampMin = "1.0"))
@@ -160,7 +189,7 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input))
 	bool bReset;
 
-	/** FL, FR, BL, BR toe-tip targets in Control Rig global space. */
+	/** FL, FR, BL, BR toe-tip or stump contact targets in Control Rig global space. */
 	UPROPERTY(meta = (Output, DefaultArraySize = 4))
 	TArray<FTransform> FootTargets;
 
@@ -247,4 +276,15 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 
 	UPROPERTY()
 	int32 LandingEvents;
+
+	/** Weight of the damaged moving gait and its upright stump support pose. */
+	UPROPERTY(meta = (Output))
+	double DamageActivity = 0.0;
+
+	UPROPERTY()
+	int32 PreviousBrokenLegMask = 0;
+	UPROPERTY()
+	bool bWasDowned = false;
+	UPROPERTY()
+	bool bWasLeaping = false;
 };

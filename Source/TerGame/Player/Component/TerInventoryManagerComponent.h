@@ -137,9 +137,9 @@ public:
 
 private:
 	friend class UTerEquipmentManagerComponent;
-	friend class UTerInteractionAction_Chest;
+	friend class UTerInteractionAction_Pickup;
 
-	/** Reverses a chest grant; only the common-row removal restriction is bypassed. */
+	/** Reverses a pickup grant; only the common-row removal restriction is bypassed. */
 	int32 RemoveGrantedItemForRollback(const UTerItemDefinition* ItemDefinition, int32 Quantity);
 	int32 RemoveItemDefinitionInternal(const UTerItemDefinition* ItemDefinition, int32 Quantity, bool bIsGrantRollback);
 

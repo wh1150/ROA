@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modules/ModuleManager.h"
 
@@ -18,6 +18,7 @@
 #include "VFX/TerFluidTrailAuthor.h"
 #include "VFX/TerFluidTrailPath.h"
 #include "World/TerRestCatalogDetails.h"
+#include "MapImport/TerBlueprintLevelPasteTool.h"
 #include "MessageLogModule.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
@@ -120,6 +121,7 @@ private:
 			FText::FromString(TEXT("Fluid Trail Author")),
 			FText::FromString(TEXT("주먹 궤도를 추출하고 안개 반응 범위와 복구를 미리 봅니다.")), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateRaw(this, &FTerEditorModule::OpenFluidTrailAuthor)));
+		FTerBlueprintLevelPasteTool::RegisterMenus();
 	}
 
 	void OnBeginPIE(const bool bIsSimulating)

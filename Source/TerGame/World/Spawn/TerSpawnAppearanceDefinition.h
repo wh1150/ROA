@@ -15,6 +15,9 @@ public:
 	/** False means nothing started and OnFinished will not be called. */
 	virtual bool StartAppearance(APawn* Enemy, FSimpleDelegate OnFinished) const PURE_VIRTUAL(UTerSpawnAppearanceDefinition::StartAppearance, return false;);
 
+	virtual void SkipAppearance(APawn* Enemy) const;
+	virtual void OnAppearanceTimedOut(APawn* Enemy) const;
+
 	UPROPERTY(EditAnywhere, Category="Appearance", meta=(ClampMin="0.01", Units="s"))
 	float MaxDuration = 10.0f;
 

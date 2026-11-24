@@ -8,6 +8,7 @@
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/Message/TerEnemyDeathMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Common/TerDroneGroup.h"
 #include "Common/TerDroneStandaloneComponent.h"
@@ -27,12 +28,14 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
+#include "World/Spawn/TerEnemySpawner.h"
 
 namespace TerStrafeDronePrivate
 {
@@ -228,9 +231,10 @@ void ATerStrafeDrone::BeginPlay()
 	HoldResponseScale = FMath::FRandRange(0.45f, 0.85f);
 	CurrentWreckLifetime = WreckLifetime;
 
-	// 분대가 소환한 드론은 Launch 전까지 숨겨 둔다. 레벨에 직접 둔 드론과 드론 무리가 소환한 드론은 그 자리에서 떠 순찰을 시작한다.
+	// 분대가 소환한 드론은 Launch 전까지 숨겨 둔다. 레벨 배치, 드론 무리, 적 스포너의 단독 드론은 그 자리에서 순찰을 시작한다.
 	// (모체 폭발 때 튀어나오는 시체 드론도 Owner가 없지만 곧바로 분해되므로 순찰·공격하지 않는다.)
-	if (GetOwner() && !GetOwner()->IsA<ATerDroneGroup>())
+	const AActor* SpawnOwner = GetOwner();
+	if (SpawnOwner && !SpawnOwner->IsA<ATerDroneGroup>() && !SpawnOwner->IsA<ATerEnemySpawner>())
 	{
 		Deactivate();
 	}
@@ -270,6 +274,12 @@ void ATerStrafeDrone::SetState(const ETerStrafeDroneState NewState)
 		AimedTarget.Reset();
 	}
 	UpdateLed();
+
+	if ((NewState == ETerStrafeDroneState::Crashing || NewState == ETerStrafeDroneState::Wrecked)
+		&& HasAuthority() && GetOwner<ATerEnemySpawner>())
+	{
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Dead, 1);
+	}
 }
 
 void ATerStrafeDrone::UpdateLed()
@@ -280,7 +290,7 @@ void ATerStrafeDrone::UpdateLed()
 	LedFlashRemaining = bAttack ? LedFlashDuration : 0.0f;
 	ApplyLedFlash();
 	const bool bAlert = State == ETerStrafeDroneState::Launching || State == ETerStrafeDroneState::Holding
-		|| State == ETerStrafeDroneState::Recovering || State == ETerStrafeDroneState::Startled;
+		|| State == ETerStrafeDroneState::Recovering || State == ETerStrafeDroneState::Returning || State == ETerStrafeDroneState::Startled;
 	const bool bOn = bAttack || bAlert;
 	LedMesh->SetVisibility(bOn, true);
 	if (!bOn) return;
@@ -330,6 +340,42 @@ void ATerStrafeDrone::Launch(const FVector& Start, const FVector& Side)
 	HoldVelocity = FVector::ZeroVector;
 	SmoothedHoldVelocity = FVector::ZeroVector;
 	SetState(ETerStrafeDroneState::Launching);
+}
+
+void ATerStrafeDrone::ReturnToCarrier(const FVector& Entry, const FVector& Hatch)
+{
+	if (!IsAlive() || bPoweredDown) return;
+	HoldPoint = Entry;
+	ReturnHatch = Hatch;
+	if (State == ETerStrafeDroneState::Returning) return;
+	FocusTarget.Reset();
+	StrafeTarget.Reset();
+	HoldVelocity = SmoothedHoldVelocity = FVector::ZeroVector;
+	bFiring = false;
+	BarrelTarget = 0.0f;
+	bReturnEntering = false;
+	SetState(ETerStrafeDroneState::Returning);
+}
+
+void ATerStrafeDrone::TickReturn(const float DeltaSeconds)
+{
+	if (!bReturnEntering)
+	{
+		TickHold(DeltaSeconds);
+		if (FVector::DistSquared(GetActorLocation(), HoldPoint) <= FMath::Square(60.0))
+		{
+			bReturnEntering = true;
+			Velocity = FVector::ZeroVector;
+		}
+		return;
+	}
+	// 구체를 우회해 해치 위에 도착한 뒤에만 본체 안으로 진입한다.
+	const FVector Previous = GetActorLocation();
+	const FVector Next = FMath::VInterpConstantTo(Previous, ReturnHatch, DeltaSeconds, HoldMaxSpeed * 0.4f);
+	SetActorLocation(Next);
+	Velocity = DeltaSeconds > UE_SMALL_NUMBER ? (Next - Previous) / DeltaSeconds : FVector::ZeroVector;
+	SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(-60.0f, GetActorRotation().Yaw, 0.0f), DeltaSeconds, 3.0f));
+	if (FVector::DistSquared(Next, ReturnHatch) <= FMath::Square(15.0)) Deactivate();
 }
 
 float ATerStrafeDrone::GetCorpseDissolveEndDelay() const
@@ -458,6 +504,7 @@ void ATerStrafeDrone::Tick(const float DeltaSeconds)
 	case ETerStrafeDroneState::AimCharging:
 	case ETerStrafeDroneState::AimBurst: TickAimedAttack(DeltaSeconds); break;
 	case ETerStrafeDroneState::Recovering: TickRecover(DeltaSeconds); break;
+	case ETerStrafeDroneState::Returning: TickReturn(DeltaSeconds); break;
 	case ETerStrafeDroneState::Startled: TickStartled(DeltaSeconds); break;
 	case ETerStrafeDroneState::Ridden: TickRidden(DeltaSeconds); break;
 	case ETerStrafeDroneState::Thrown: TickThrown(DeltaSeconds); break;
@@ -587,7 +634,7 @@ void ATerStrafeDrone::TickHold(const float DeltaSeconds)
 		FMath::Sin(Time * 0.71 + FloatPhase.Y) * FloatAmplitude.Y,
 		FMath::Sin(Time * 0.97 + FloatPhase.Z) * FloatAmplitude.Z);
 	const FVector Location = GetActorLocation();
-	FVector Goal = HoldPoint + Float;
+	FVector Goal = HoldPoint + (State == ETerStrafeDroneState::Returning ? FVector::ZeroVector : Float);
 	const double RouteRadius = AvoidRadius + 20.0;
 	if (AvoidRadius > 0.0f && FVector::DistSquared(Goal, AvoidCenter) < FMath::Square(RouteRadius))
 	{
@@ -1246,6 +1293,13 @@ bool ATerStrafeDrone::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 		}
 	}
 	StartCrash(Push);
+
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyDeathMessage Message = {this, KillNuxReward};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
+	}
+
 	return true;
 }
 

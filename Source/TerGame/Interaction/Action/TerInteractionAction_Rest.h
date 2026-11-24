@@ -14,7 +14,9 @@ public:
 	UTerInteractionAction_Rest();
 
 	virtual bool CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const override;
-	virtual void Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+	virtual bool Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+	virtual ETerInteractionExecutionMode GetExecutionMode() const override;
+	virtual bool ShouldBroadcastCompleted() const override;
 
 	/** Starts covered/seated and waits for exit input. Callers may hold input until their fade completes. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Rest")

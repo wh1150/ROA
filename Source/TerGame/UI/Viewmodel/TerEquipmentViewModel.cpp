@@ -53,6 +53,11 @@ namespace TerEquipmentViewModelPrivate
             return GetUnnumberedEffectText(Row.Description);
         }
         const FText Label = GetUnnumberedEffectText(Row.Label);
+        if (Row.Value.IsEmpty())
+        {
+            // a text-only line (e.g. an equipment passive's GetEquipmentInfoRows sentence): no dangling ": "
+            return Label;
+        }
         FHistoricTextNumericData Number;
         if (FTextInspector::GetHistoricNumericData(Row.Value, Number))
         {
