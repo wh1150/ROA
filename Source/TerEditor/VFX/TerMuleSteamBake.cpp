@@ -135,3 +135,31 @@ bool UTerArmorVFXEditorLibrary::ConfigureMuleSteamJet(UNiagaraSystem* System)
 	Graph->NotifyGraphChanged();
 	return Compile();
 }
+
+int32 UTerArmorVFXEditorLibrary::ConfigureMuleAttackWarning(UNiagaraSystem* System)
+{
+	// Only the MULE's own copy: the drone and spider-mine warning (NS_DroneStrafeWarning) stays in world space.
+	if (!System || System->GetPathName() != TEXT("/Game/Ter/Enemy/MULE/Effects/NS_MuleAttackWarning.NS_MuleAttackWarning")) return -1;
+	System->Modify();
+	int32 Changed = 0;
+	for (FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		FVersionedNiagaraEmitterData* Data = Handle.GetInstance().GetEmitterData();
+		if (!Data || Data->bLocalSpace) continue;
+		if (UNiagaraEmitter* Emitter = Handle.GetInstance().Emitter) Emitter->Modify();
+		Data->bLocalSpace = true;
+		++Changed;
+	}
+	System->RequestCompile(true);
+	System->WaitForCompilationComplete();
+	for (FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		TArray<UNiagaraScript*> Scripts;
+		if (FVersionedNiagaraEmitterData* Data = Handle.GetInstance().GetEmitterData()) Data->GetScripts(Scripts);
+		for (UNiagaraScript* Script : Scripts)
+			if (Script && !Script->GetVMExecutableData().ErrorMsg.IsEmpty())
+				UE_LOG(LogTemp, Error, TEXT("MULE attack warning %s: %s"), *Script->GetName(), *Script->GetVMExecutableData().ErrorMsg);
+	}
+	System->MarkPackageDirty();
+	return System->IsValid() && System->IsReadyToRun() ? Changed : -1;
+}

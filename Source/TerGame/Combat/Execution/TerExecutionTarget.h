@@ -10,6 +10,7 @@ class UCameraShakeBase;
 class USceneComponent;
 class UTerCameraMode;
 class UTerGameplayAbility_Execution;
+class UAnimInstance;
 
 /** 연출 처형의 순간들. 처형 어빌리티가 자기 시계로 이 순서대로 대상에 알린다. */
 UENUM(BlueprintType)
@@ -30,8 +31,28 @@ enum class ETerExecutionBeat : uint8
 	/** 플레이어가 백플립으로 떨어져 나온다. */
 	Leap,
 	/** 최종 폭발. */
-	Finale
+	Finale,
+	CallCompanion,
+	RipCover,
+	Hack,
+	Swarm,
+	DetonateRear,
+	DetonateDiagonal,
+	DetonateBody,
+	DeflectBetty,
+	HackComplete,
+	LeapPrepare
 };
+
+namespace TerExecutionHack
+{
+	inline constexpr float HackComplete = 76.0f / 30.0f;
+	inline constexpr float SwarmStart = HackComplete + 0.5f;
+	inline constexpr float DeflectTimes[] = { 28.0f / 30.0f, 43.0f / 30.0f, 73.0f / 30.0f, 103.0f / 30.0f };
+	inline constexpr float LeapPrepareTime = 120.0f / 30.0f;
+	inline constexpr float LeapTime = 140.0f / 30.0f;
+	inline constexpr double RearBlastLead = 0.3;
+}
 
 UINTERFACE()
 class TERGAME_API UTerExecutionTarget : public UInterface
@@ -53,6 +74,8 @@ public:
 
 	/** 어빌리티 활성화가 확정된 뒤 한 번 불린다. 이때부터 대상은 다른 피해와 상호작용을 받지 않는다. */
 	virtual void BeginExecution(AActor* Executor) = 0;
+	virtual bool UsesHackingExecution() const { return false; }
+	virtual TSubclassOf<UAnimInstance> GetExecutionAnimClass() const { return nullptr; }
 
 	/** 이 비트 동안 플레이어를 붙일 컴포넌트와 소켓, 소켓 기준 플레이어(액터) 변환. 없으면 nullptr. */
 	virtual USceneComponent* GetExecutionAnchor(ETerExecutionBeat Beat, FName& OutSocket, FTransform& OutRelative) const = 0;

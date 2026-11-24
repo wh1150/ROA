@@ -134,8 +134,8 @@ void UTerDamageReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	Super::EndPlay(EndPlayReason);
 }
 
-bool UTerDamageReceiverComponent::IsSourceInGuardArc(
-	const FTerGameplayEffectContext& EffectContext) const
+bool UTerDamageReceiverComponent::IsHitInGuardArc(
+	const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& Hit) const
 {
 	const AActor* Owner = GetOwner();
 	const AActor* Source = EffectContext.GetEffectCauser();
@@ -148,9 +148,11 @@ bool UTerDamageReceiverComponent::IsSourceInGuardArc(
 		return false;
 	}
 
-	const FVector ToSource = (Source->GetActorLocation() - Owner->GetActorLocation()).GetSafeNormal2D();
-	return !ToSource.IsNearlyZero()
-		&& FVector::DotProduct(Owner->GetActorForwardVector(), ToSource) >= 0.0f;
+	const FVector IncomingOrigin = Hit.UsesAttackDirectionForGuard()
+		? -Hit.GetAttackDirection().GetSafeNormal2D()
+		: (Source->GetActorLocation() - Owner->GetActorLocation()).GetSafeNormal2D();
+	return !IncomingOrigin.IsNearlyZero()
+		&& FVector::DotProduct(Owner->GetActorForwardVector(), IncomingOrigin) >= 0.0f;
 }
 
 void UTerDamageReceiverComponent::ApplyHealthDamage(

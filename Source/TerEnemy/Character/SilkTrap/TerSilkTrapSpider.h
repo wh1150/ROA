@@ -20,8 +20,10 @@ class TERENEMY_API ATerSilkTrapSpider : public ATerSilkTrap
 public:
 	ATerSilkTrapSpider(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	void SetAttackGroup(UTerSilkTrapAttackGroup* InGroup);
-	/** 쓰러진 모체에서 기어 나온다: Path(현재 위치에서 시작)를 Speed로 따라 내려간 뒤 바닥에 떨어져 평소처럼 싸운다. 그동안은 맞지 않는다. */
-	void CrawlDownCarrier(const TArray<FVector>& Path, float Speed);
+	void HoldInCarrierArmor();
+	/** 모체에서 기어 나온다. 경로를 따라가는 동안에는 공격하거나 피해를 받지 않는다. */
+	void CrawlDownCarrier(const TArray<FVector>& Path, float Speed, float AttackDelay = 0.0f);
+	void FinishCarrierCrawl();
 	bool IsCrawlingDownCarrier() const { return bCrawling; }
 
 protected:
@@ -86,6 +88,9 @@ private:
 	TArray<FVector> CrawlPath;
 	int32 CrawlIndex = 0;
 	float CrawlSpeed = 250.0f;
+	float CrawlAttackDelay = 0.0f;
+	bool bMountedInArmor = false;
+	float ArmorUnfoldRemaining = 0.0f;
 	/** 피격 후 넘어져 터질 때까지 기다리는 중. */
 	bool bDying = false;
 	double NextAttackTime = 0.0;

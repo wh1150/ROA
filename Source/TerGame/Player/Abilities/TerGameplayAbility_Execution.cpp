@@ -3,6 +3,8 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/MorphTarget.h"
+#include "Engine/SkeletalMesh.h"
 #include "Camera/CameraShakeBase.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/PlayerCameraManager.h"
@@ -24,6 +26,8 @@
 
 namespace TerExecutionPrivate
 {
+	constexpr float MuleMountPushOff = 4.0f / 30.0f;
+
 	/** 몽타주 섹션 시작 시각을 재생 시간(초)으로. 없으면 -1. */
 	float SectionStart(const UAnimMontage* Montage, const TCHAR* Name)
 	{
@@ -143,6 +147,11 @@ void UTerGameplayAbility_Execution::ActivateAbility(const FGameplayAbilitySpecHa
 	ExecController->SetIgnoreMoveInput(true);
 	ExecController->SetIgnoreLookInput(true);
 	bInputLocked = true;
+	if (TSubclassOf<UAnimInstance> Class = Executable->GetExecutionAnimClass())
+	{
+		PreviousAnimClass = Character->GetMesh()->GetAnimClass();
+		Character->GetMesh()->SetAnimInstanceClass(Class);
+	}
 
 	bExecutionBegun = true;
 	Executable->BeginExecution(Character);
@@ -177,6 +186,42 @@ void UTerGameplayAbility_Execution::BuildTimeline()
 
 	Timeline.Reset();
 	auto AddBeat = [this](const double Time, const ETerExecutionBeat Beat) { Timeline.Add({Time, EEvent::Beat, Beat}); };
+	bHackingExecution = Executable->UsesHackingExecution();
+	if (bHackingExecution)
+	{
+		const auto MontageDuration = [Executable](const ETerExecutionBeat Beat)
+		{
+			const UAnimMontage* Montage = Executable->GetExecutionMontage(Beat);
+			return Montage ? Montage->GetPlayLength() / FMath::Max(Montage->RateScale, UE_KINDA_SMALL_NUMBER) : 0.0f;
+		};
+		const float MountDuration = MontageDuration(ETerExecutionBeat::Climb);
+		const double Call = MountDuration >= 0.2f ? MountDuration : ClimbDuration;
+		ActiveClimbPathTime = FMath::Clamp(ClimbLand > 0.0f ? ClimbLand : ClimbPathTime, 0.2f, static_cast<float>(Call));
+		const double Rip = Call + MontageDuration(ETerExecutionBeat::CallCompanion);
+		const double Hack = Rip + MontageDuration(ETerExecutionBeat::RipCover);
+		const double Swarm = Hack + TerExecutionHack::SwarmStart;
+		const double Leap = Hack + TerExecutionHack::LeapTime;
+		const double Rear = Leap - TerExecutionHack::RearBlastLead;
+		AddBeat(0.0, ETerExecutionBeat::Climb);
+		AddBeat(Call, ETerExecutionBeat::CallCompanion);
+		AddBeat(Rip, ETerExecutionBeat::RipCover);
+		AddBeat(Hack, ETerExecutionBeat::Hack);
+		AddBeat(Hack + TerExecutionHack::HackComplete, ETerExecutionBeat::HackComplete);
+		for (const float Time : TerExecutionHack::DeflectTimes)
+			AddBeat(Hack + Time, ETerExecutionBeat::DeflectBetty);
+		AddBeat(Swarm, ETerExecutionBeat::Swarm);
+		AddBeat(Hack + TerExecutionHack::LeapPrepareTime, ETerExecutionBeat::LeapPrepare);
+		AddBeat(Rear, ETerExecutionBeat::DetonateRear);
+		AddBeat(Leap, ETerExecutionBeat::DetonateDiagonal);
+		AddBeat(Leap, ETerExecutionBeat::Leap);
+		for (int32 Index = 0; Index < 4; ++Index)
+			AddBeat(Leap + ActiveLeapAirTime * (0.12 + Index * 0.09), ETerExecutionBeat::DetonateBody);
+		AddBeat(Leap + ActiveLeapAirTime * 0.5, ETerExecutionBeat::Finale);
+		Timeline.Add({Leap + ActiveLeapAirTime, EEvent::Release});
+		Timeline.Add({Leap + ActiveLeapAirTime + LeapTimeout, EEvent::End});
+		Timeline.StableSort([](const FTimelineEvent& A, const FTimelineEvent& B) { return A.Time < B.Time; });
+		return;
+	}
 	const double Buck = ClimbDuration;
 	const double Slam = Buck + BuckDuration;
 	const double Slash = Slam + SlamDuration;
@@ -241,10 +286,19 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 		return;
 	}
 	const double Now = ExecWorld->GetTimeSeconds() - StartTime;
-	if (Beat != ETerExecutionBeat::SlamImpact && Beat != ETerExecutionBeat::SlashHit && Beat != ETerExecutionBeat::Finale)
+	if (Beat != ETerExecutionBeat::SlamImpact && Beat != ETerExecutionBeat::SlashHit && Beat != ETerExecutionBeat::Finale
+		&& Beat != ETerExecutionBeat::DetonateRear && Beat != ETerExecutionBeat::DetonateDiagonal
+		&& Beat != ETerExecutionBeat::DetonateBody && Beat != ETerExecutionBeat::DeflectBetty
+		&& Beat != ETerExecutionBeat::Swarm && Beat != ETerExecutionBeat::HackComplete
+		&& Beat != ETerExecutionBeat::LeapPrepare)
 	{
 		CurrentBeat = Beat;
 		BeatStartTime = Now;
+	}
+	if (bHackingExecution && Beat == ETerExecutionBeat::CallCompanion && !bAttached)
+	{
+		AttachToAnchor(false);
+		if (!IsSessionCurrent()) return;
 	}
 	// 대상이 먼저 자세를 바꾸게 알린 뒤(앵커 뼈가 그 자세를 따른다) 플레이어 쪽을 맞춘다.
 	Executable->NotifyExecutionBeat(Beat);
@@ -254,6 +308,19 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 	}
 	switch (Beat)
 	{
+	case ETerExecutionBeat::CallCompanion:
+	case ETerExecutionBeat::RipCover:
+	case ETerExecutionBeat::Hack:
+		PlayBeatMontage(Beat);
+		if (Beat == ETerExecutionBeat::CallCompanion) PushCamera(TerCameraTags::Profile_Execution_Call);
+		if (Beat == ETerExecutionBeat::Hack)
+		{
+			if (UTerWeaponPresentationComponent* Presentation = Character->FindComponentByClass<UTerWeaponPresentationComponent>())
+				bSwordDrawn = Presentation->SetWeaponPresentationStateWithAction(TerEquipmentSlots::Katana, ETerWeaponPresentationState::Action,
+					SwordGripSocketName, FTransform(SwordGripRotation), FGameplayTag());
+			PushCamera(TerCameraTags::Profile_Execution_Slash);
+		}
+		break;
 	case ETerExecutionBeat::Climb:
 	{
 		if (!QueryAnchor(Beat))
@@ -269,6 +336,7 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 		break;
 	}
 	case ETerExecutionBeat::Buck:
+		if (bHackingExecution) PlayBeatMontage(Beat);
 		if (!bAttached)
 		{
 			AttachToAnchor(false);
@@ -309,13 +377,17 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 		}
 		break;
 	}
+	case ETerExecutionBeat::LeapPrepare:
+		StowSword();
+		break;
 	case ETerExecutionBeat::Leap:
+		if (bHackingExecution) PushCamera(TerCameraTags::Profile_Execution_Finale);
 		BeginLeap();
 		break;
 	case ETerExecutionBeat::Finale:
-		PushCamera(TerCameraTags::Profile_Execution_Finale);
+		if (!bHackingExecution) PushCamera(TerCameraTags::Profile_Execution_Finale);
 		PlayShake(true);
-		StartSlowMotion(FinaleTimeDilation, FinaleSlowMotionTime);
+		StartSlowMotion(bHackingExecution ? 0.12f : FinaleTimeDilation, bHackingExecution ? 0.09f : FinaleSlowMotionTime);
 		break;
 	default:
 		break;
@@ -391,13 +463,40 @@ void UTerGameplayAbility_Execution::UpdateClimb(const double Time)
 	}
 	// 대상은 그 사이에도 몸을 떨므로 매 틱 앵커의 현재 자리를 목표로 삼는다.
 	const FTransform Target = AnchorRelative * Component->GetSocketTransform(AnchorSocket);
-	const float Alpha = FMath::Clamp(static_cast<float>((Time - BeatStartTime) / ActiveClimbPathTime), 0.0f, 1.0f);
+	const float Elapsed = static_cast<float>(Time - BeatStartTime);
+	const float PushOff = bHackingExecution ? TerExecutionPrivate::MuleMountPushOff : 0.0f;
+	const float Alpha = FMath::Clamp((Elapsed - PushOff) / (ActiveClimbPathTime - PushOff), 0.0f, 1.0f);
 	if (Alpha >= 1.0f)
 	{
 		// 몸체 위에 올라선 순간부터 붙잡고 버티는 동작으로 넘어간다.
 		Character->SetActorLocationAndRotation(Target.GetLocation(), Target.GetRotation());
 		AttachToAnchor(false);
-		PlayBeatMontage(ETerExecutionBeat::Buck);
+		if (!bHackingExecution) PlayBeatMontage(ETerExecutionBeat::Buck);
+		return;
+	}
+	if (bHackingExecution)
+	{
+		const FVector Direction = (Target.GetLocation() - ClimbStartLocation)
+			.GetSafeNormal2D(UE_SMALL_NUMBER, Target.GetRotation().GetForwardVector().GetSafeNormal2D());
+		const FQuat LaunchFacing = Direction.Rotation().Quaternion();
+		if (Elapsed < PushOff)
+		{
+			const float Turn = FMath::SmoothStep(0.0f, PushOff, Elapsed);
+			Character->SetActorRotation(FQuat::Slerp(ClimbStartRotation, LaunchFacing, Turn));
+			return;
+		}
+		const float Forward = FMath::InterpEaseOut(0.0f, 1.0f, Alpha, 1.35f);
+		FVector Location = FMath::Lerp(ClimbStartLocation, Target.GetLocation(), Forward);
+		const double Rise = Target.GetLocation().Z - ClimbStartLocation.Z;
+		const double UpwardRise = FMath::Max(Rise, 0.0);
+		constexpr double SeatClearance = 40.0;
+		// Solve the parabola's height above its chord so its apex clears the rising seat.
+		const double RequiredArc = 0.25 * (UpwardRise + 2 * SeatClearance
+			+ 2 * FMath::Sqrt(SeatClearance * (UpwardRise + SeatClearance)));
+		const double Arc = FMath::Max(static_cast<double>(ClimbArcHeight), RequiredArc);
+		Location.Z = ClimbStartLocation.Z + Rise * Alpha + 4 * Arc * Alpha * (1.0f - Alpha);
+		const float FaceSeat = FMath::SmoothStep(0.18f, 0.92f, Alpha);
+		Character->SetActorLocationAndRotation(Location, FQuat::Slerp(LaunchFacing, Target.GetRotation(), FaceSeat));
 		return;
 	}
 	const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 2.0f);
@@ -433,6 +532,24 @@ void UTerGameplayAbility_Execution::BeginLeap()
 	}
 	// 양팔을 벌리고 넘어가므로 검은 다시 띄운다.
 	StowSword();
+	if (bHackingExecution)
+	{
+		TInlineComponentArray<USkeletalMeshComponent*> Meshes(Character);
+		for (USkeletalMeshComponent* Mesh : Meshes)
+		{
+			const USkeletalMesh* Asset = Mesh->GetSkeletalMeshAsset();
+			if (!Asset) continue;
+			const int32 ForcedLOD = Mesh->GetForcedLOD();
+			for (const UMorphTarget* Morph : Asset->GetMorphTargets())
+			{
+				const FString Name = Morph->GetName().ToLower();
+				if (!Name.Contains(TEXT("blink")) && !Name.Contains(TEXT("eye_close"))) continue;
+				ClosedEyes.Add({Mesh, Morph->GetFName(), Mesh->GetMorphTarget(Morph->GetFName()), ForcedLOD});
+				Mesh->SetForcedLOD(1);
+				Mesh->SetMorphTarget(Morph->GetFName(), 1);
+			}
+		}
+	}
 	Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	bAttached = false;
 	// 머리 위에서 몸체 쪽을 보고 서 있으므로, 대상을 마주 본 채 등 뒤(대상 앞쪽)로 넘어 떨어진다.
@@ -464,7 +581,7 @@ void UTerGameplayAbility_Execution::UpdateLeap(const double Time)
 		// 착지 섹션까지 재생되고 몽타주가 빠지기 시작하면 끝낸다.
 		UAnimInstance* Anim = TerExecutionPrivate::GetAnim(Character);
 		UAnimMontage* Montage = LeapMontage.Get();
-		if (!Anim || !Montage || !Anim->Montage_IsActive(Montage) || Anim->Montage_GetIsStopped(Montage))
+		if (!Anim || !Montage || !Anim->Montage_IsActive(Montage) || (!bHackingExecution && Anim->Montage_GetIsStopped(Montage)))
 		{
 			bCompleted = true;
 			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
@@ -536,6 +653,7 @@ void UTerGameplayAbility_Execution::StartSlowMotion(const float Dilation, const 
 	{
 		return;
 	}
+	if (!bTimeDilated) PreviousTimeDilation = UGameplayStatics::GetGlobalTimeDilation(World);
 	UGameplayStatics::SetGlobalTimeDilation(World, FMath::Clamp(Dilation, 0.05f, 1.0f));
 	bTimeDilated = true;
 	SlowMotionUntil = World->GetTimeSeconds() - StartTime + GameDuration;
@@ -551,7 +669,7 @@ void UTerGameplayAbility_Execution::ResetTimeDilation()
 	SlowMotionUntil = -1.0;
 	if (UWorld* World = ExecWorld.Get())
 	{
-		UGameplayStatics::SetGlobalTimeDilation(World, 1.0f);
+		UGameplayStatics::SetGlobalTimeDilation(World, PreviousTimeDilation);
 	}
 }
 
@@ -604,6 +722,13 @@ void UTerGameplayAbility_Execution::EndAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 	bEnding = true;
+	for (const FEyeState& Eye : ClosedEyes)
+		if (Eye.Mesh.IsValid())
+		{
+			Eye.Mesh->SetMorphTarget(Eye.Name, Eye.Weight);
+			Eye.Mesh->SetForcedLOD(Eye.ForcedLOD);
+		}
+	ClosedEyes.Reset();
 	// 플레이어 쪽에서 바꾼 것은 모두 여기서만 되돌린다.
 	ResetTimeDilation();
 	if (UTerCameraComponent* Camera = ExecCamera.Get())
@@ -658,6 +783,11 @@ void UTerGameplayAbility_Execution::EndAbility(const FGameplayAbilitySpecHandle 
 				// 대상 위에서 풀려날 수 있으므로 낙하로 되돌리고 땅에 닿으면 걷기로 넘어간다.
 				Movement->SetMovementMode(MOVE_Falling);
 			}
+		}
+		if (PreviousAnimClass)
+		{
+			Character->GetMesh()->SetAnimInstanceClass(PreviousAnimClass);
+			PreviousAnimClass = nullptr;
 		}
 	}
 	if (bInputLocked && ExecController.IsValid())

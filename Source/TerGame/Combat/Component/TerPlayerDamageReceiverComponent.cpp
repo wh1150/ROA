@@ -89,7 +89,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const bool bHasRegenerativeArmor = AbilitySystem->HasAttributeSetForAttribute(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bInGuardArc = CombatHitData.CanBeGuarded()
-		&& IsSourceInGuardArc(EffectContext);
+		&& IsHitInGuardArc(EffectContext, CombatHitData);
 	// Rifle Walker 총격의 가드 보정과 드론의 연속 패링은 각각 유지한다.
 	static const FName RifleShotHitId(TEXT("RifleShot"));
 	const bool bHasGuardState = AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
@@ -106,7 +106,8 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const bool bPerfectGuard = bInGuardArc
 		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)
 			|| bAutoPerfectGuardRifleShot || bDroneParry);
-	const bool bGuarding = bInGuardArc && (bPerfectGuard || bHasGuardState);
+	// 퍼펙트 가드 전용 공격은 일반 가드로 막히지 않는다.
+	const bool bGuarding = bInGuardArc && (bPerfectGuard || (bHasGuardState && !CombatHitData.IsPerfectGuardOnly()));
 
 	FTerDamageResolution Resolution;
 	Resolution.bHadRegenerativeArmor = bHasRegenerativeArmor && AbilitySystem->GetNumericAttribute(

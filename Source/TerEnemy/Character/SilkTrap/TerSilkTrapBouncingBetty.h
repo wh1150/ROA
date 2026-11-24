@@ -1,10 +1,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/OverlapResult.h"
+#include "Curves/CurveFloat.h"
 #include "Character/SilkTrap/TerSilkTrap.h"
 #include "TerSilkTrapBouncingBetty.generated.h"
 
 class UCurveFloat;
+class UStaticMeshComponent;
+class ATerMuleCarrier;
+class UMaterialInterface;
 
 /**
  * 바운싱 베티: 묻혀 있다가 좁은 범위에 플레이어가 들어오면 플레이어 키의 1.3배까지 튀어 오르고,
@@ -15,19 +20,46 @@ UCLASS()
 class TERENEMY_API ATerSilkTrapBouncingBetty : public ATerSilkTrap
 {
 	GENERATED_BODY()
+	friend class FTerMuleCarrierTest;
 
 public:
 	ATerSilkTrapBouncingBetty(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	/** 폭발과 뒤집힌 몸체의 접촉 범위만 키운다. 플레이어 감지·쳐냈을 때 떨어지는 거리는 그대로 둔다. */
+	virtual void ApplyCarrierScale(float Scale) override;
+	virtual float GetCarrierCrushRadius() const override { return TriggerRadius; }
+	bool IsPrimedForCarrier() const { return bPrimedForCarrier && GetTrapState() != ETerSilkTrapState::Dead; }
+	FVector GetPrimedLocation() const;
+	void DetonatePrimed();
+	void DetonateSlidingContact(ATerMuleCarrier* Mule);
+	float GetPrimedContactRadius() const { return PrimedContactRadius; }
+	bool IsSliding() const { return bSliding && IsPrimedForCarrier(); }
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="SilkTrap|Warning")
+	TObjectPtr<UStaticMeshComponent> BellyWarningLED;
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void TickTrap(float DeltaSeconds, APawn* Player) override;
 	virtual bool HandleCombatHit(const FVector& HitDirection, AActor* Attacker) override;
+	virtual bool CanBeHitWhileBuried() const override { return true; }
 	virtual void Landed(const FHitResult& Hit) override;
+	virtual float GetKnockHeatDuration() const override { return 0.5f; }
+	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
+	TObjectPtr<UAnimSequence> OverturnedStruggleAnim;
 
 	/** 이 수평 거리 안에 플레이어가 들어오면 튀어 오른다. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|BouncingBetty", meta=(ClampMin="0"))
 	float TriggerRadius = 180.0f;
+	/** 뒤집혀 착지한 몸통과 앞발의 실제 접촉 반경. 캐릭터 감지 범위와는 별개다. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|BouncingBetty", meta=(ClampMin="1", Units="cm"))
+	float PrimedContactRadius = 70.0f;
+	/** 뒤집힌 베티를 다시 쳤을 때의 이동 거리. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|PrimedSlide", meta=(ClampMin="0", Units="cm"))
+	float PrimedSlideDistance = 700.0f;
+	UPROPERTY(EditAnywhere, Category="SilkTrap|PrimedSlide", meta=(ClampMin="0.05", Units="s"))
+	float PrimedSlideDuration = 1.0f;
+	/** X=시간 비율(0~1), Y=이동 거리 비율(0~1). 빠르게 출발해 감속하는 Float Curve. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|PrimedSlide")
+	FRuntimeFloatCurve PrimedSlideCurve;
 
 	/** 튀어 오르는 최고점: 플레이어 발 기준, 플레이어 키의 배수. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|BouncingBetty", meta=(ClampMin="0"))
@@ -70,11 +102,24 @@ protected:
 private:
 	void Pop(const APawn* Player);
 	void TickPopCurve(float DeltaSeconds);
+	void TickPrimedSlide(float DeltaSeconds);
+	void AimPrimedSlide();
+	void BeginSlideHeat();
+	void ClearSlideHeat();
 
 	float ExplodeZ = 0.0f;
 	float PopStartZ = 0.0f;
 	float PopRise = 0.0f;
 	float PopElapsed = 0.0f;
 	bool bKnocked = false;
+	bool bPrimedForCarrier = false;
+	bool bSliding = false;
+	bool bSlideContactPending = false;
+	double SlideHeatStartTime = 0.0;
+	TWeakObjectPtr<UMaterialInterface> SlideHeatOverlay;
+	float SlideElapsed = 0.0f;
+	float SlideProgress = 0.0f;
+	FVector SlideDirection = FVector::ZeroVector;
+	TArray<FOverlapResult> CarrierCandidates;
 	FTimerHandle AirLoopTimer;
 };

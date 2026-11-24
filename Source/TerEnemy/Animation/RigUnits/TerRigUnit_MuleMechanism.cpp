@@ -488,6 +488,14 @@ namespace Ter::MuleRig
 		return ToeTips[FMath::Clamp(FootIndex, 0, 3)];
 	}
 
+	FVector GetStompToeTip(const int32 FrontFootIndex)
+	{
+		FVector Tip = GetToeTipRest(FrontFootIndex);
+		Tip.X *= 0.38;
+		Tip.Y += 22.0;
+		return Tip;
+	}
+
 	FVector GetStumpContactRest(int32 FootIndex)
 	{
 		static const FVector Contacts[] = {

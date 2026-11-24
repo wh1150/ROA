@@ -10,6 +10,8 @@ namespace Ter::MuleRig
 {
 	/** Rest-pose toe tip (Leg_*_Lower01 tail) in Control Rig global space, FL/FR/BL/BR order. */
 	TERENEMY_API FVector GetToeTipRest(int32 FootIndex);
+	/** Shared front stomp targets, used by the gait and the impact footprint. */
+	TERENEMY_API FVector GetStompToeTip(int32 FrontFootIndex);
 	/** Cut at Lower05, carried by the surviving Lower08 segment. */
 	TERENEMY_API FVector GetStumpContactRest(int32 FootIndex);
 }

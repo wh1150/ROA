@@ -22,6 +22,7 @@
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "Player/Component/TerLockOnTarget.h"
@@ -505,7 +506,8 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 	const FTerCombatReactionMontages* OneShotMontages)
 {
 	StopLightReaction();
-	if (Result.Reaction == ETerCombatReaction::PerfectGuard && GuardMotionData.IsValid())
+	// 퍼펙트 가드 전용 공격을 막을 때는 큰 가드 모션(OneShotMontages)이 넘어오므로 일반 패링 모션으로 바꾸지 않는다.
+	if (Result.Reaction == ETerCombatReaction::PerfectGuard && GuardMotionData.IsValid() && !OneShotMontages)
 	{
 		return PlayPerfectGuardReaction(AttackDirection);
 	}
@@ -914,7 +916,23 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	const UTerGuardMotionData* GuardMotion = GuardMotionData.Get();
 	const bool bMovingParryAttack = GuardMotion && GuardMotion->AllowsMovingParry(CombatHitData.GetReactionStage());
 	TGuardValue<bool> ResolvingMovingParry(bResolvingMovingParryAttack, bMovingParryAttack);
+	const bool bDirectionalGuard = CombatHitData.UsesAttackDirectionForGuard() && !Resolution.bKilled
+		&& (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded
+			|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard);
+	TGuardValue<bool> ResolvingDirectionalGuard(bResolvingDirectionalGuard, bDirectionalGuard);
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	if (bDirectionalGuard)
+	{
+		APawn* Defender = Cast<APawn>(GetOwner());
+		ATerPlayerController* Controller = Defender ? Defender->GetController<ATerPlayerController>() : nullptr;
+		AActor* Attacker = EffectContext.GetEffectCauser();
+		if (!Attacker) Attacker = EffectContext.GetOriginalInstigator();
+		if (Controller)
+		{
+			AActor* FacingTarget = Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard ? Attacker : nullptr;
+			Controller->FaceGuardImpact(Defender, -CombatHitData.GetAttackDirection(), FacingTarget);
+		}
+	}
 	ApplyChargeHitFeedback(EffectContext, CombatHitData, Resolution);
 	OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
@@ -929,11 +947,11 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 				? GuardMotion->MovingPerfectGuardSlowMotionDuration : GuardMotion->PerfectGuardSlowMotionDuration;
 			TimeControl->RequestSlowMotion(*Curve.GetRichCurveConst(), Duration);
 		}
-		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Guard_Perfect);
+		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Guard_Perfect, 0.0f, bDirectionalGuard);
 	}
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
 	{
-		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Guard_Blocked);
+		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Guard_Blocked, 0.0f, bDirectionalGuard);
 	}
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::None
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
@@ -1015,13 +1033,14 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const FTerCombatReactionR
 	}
 }
 
-void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EntryTag, const float PlaybackDuration)
+void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EntryTag, const float PlaybackDuration, const bool bSuppressAlign)
 {
 	FTerScreenEffectRequest Request;
 	Request.Target = Cast<APawn>(GetOwner());
 	Request.Instigator = GetOwner();
 	Request.EntryTag = EntryTag;
 	Request.PlaybackDuration = PlaybackDuration;
+	Request.bSuppressAlign = bSuppressAlign;
 	const FTerScreenEffectHandle Handle = UTerScreenEffectFunctions::PlayScreenEffect(Request);
 	if (EntryTag == TerCameraTags::ScreenEffect_Player_Dodge_Just)
 	{

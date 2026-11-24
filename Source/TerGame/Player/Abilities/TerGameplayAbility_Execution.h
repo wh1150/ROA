@@ -110,6 +110,7 @@ protected:
 
 private:
 	friend class FTerExecutionAbilityTest;
+	friend class FTerMuleHackingExecutionTest;
 	enum class EEvent : uint8 { Beat, Release, End };
 	struct FTimelineEvent
 	{
@@ -189,6 +190,17 @@ private:
 	bool bSwordDrawn = false;
 	bool bAttached = false;
 	bool bExecutionBegun = false;
+	bool bHackingExecution = false;
+	struct FEyeState
+	{
+		TWeakObjectPtr<class USkeletalMeshComponent> Mesh;
+		FName Name;
+		float Weight = 0;
+		int32 ForcedLOD = 0;
+	};
+	TArray<FEyeState> ClosedEyes;
+	float PreviousTimeDilation = 1;
+	UPROPERTY(Transient) TSubclassOf<class UAnimInstance> PreviousAnimClass;
 	bool bCompleted = false;
 	TEnumAsByte<ECollisionEnabled::Type> PreviousCapsuleCollision = ECollisionEnabled::QueryAndPhysics;
 	bool bCapsuleLocked = false;

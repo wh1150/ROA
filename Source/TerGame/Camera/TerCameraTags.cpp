@@ -76,6 +76,7 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Ride_Kick, "Ter.Camera.Profile.Ride.Kick");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Ride_Steer, "Ter.Camera.Profile.Ride.Steer");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Climb, "Ter.Camera.Profile.Execution.Climb");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Call, "Ter.Camera.Profile.Execution.Call");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Buck, "Ter.Camera.Profile.Execution.Buck");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Slash, "Ter.Camera.Profile.Execution.Slash");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Finale, "Ter.Camera.Profile.Execution.Finale");

@@ -308,6 +308,7 @@ protected:
 	TMap<FName, TSubclassOf<AActor>> FluidChildConfigs;
 
 private:
+	friend class FTerDroneCarrierReengagementTest;
 	UFUNCTION()
 	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
 
@@ -347,6 +348,11 @@ private:
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> StatusMIDs;
 	void CheckPerception();
 	void BeginAlert(AActor* Target);
+	void ClearPerceivedTarget();
+	void ReturnToIdle();
+	void HandleTargetDeathTag(FGameplayTag Tag, int32 NewCount);
+	UFUNCTION()
+	void HandleTargetEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 	void UpdateAlert(float DeltaSeconds);
 	void UpdateCombatMove(float DeltaSeconds);
 
@@ -359,6 +365,8 @@ private:
 	bool bInCombat = false;
 	float AlertElapsed = 0.0f;
 	TWeakObjectPtr<AActor> PerceivedTarget;
+	TWeakObjectPtr<UAbilitySystemComponent> PerceivedTargetASC;
+	FDelegateHandle TargetDeathHandle;
 	FTimerHandle PerceptionTimer;
 
 	float HoverTime = 0.0f;

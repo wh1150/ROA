@@ -19,6 +19,8 @@ class TERENEMY_API ATerSilkTrapSpiderMine : public ATerSilkTrap
 
 public:
 	ATerSilkTrapSpiderMine(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	/** DetectRadius는 쫓아가는 범위라 너무 넓다: 몸에 닿으면 터지는 범위를 쓴다. */
+	virtual float GetCarrierCrushRadius() const override { return ContactRadius; }
 
 protected:
 	virtual void BeginPlay() override;

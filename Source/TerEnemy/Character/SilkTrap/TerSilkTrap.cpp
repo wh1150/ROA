@@ -160,7 +160,8 @@ void ATerSilkTrap::Landed(const FHitResult& Hit)
 
 bool ATerSilkTrap::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	if (bDeployingFromCarrier || State == ETerSilkTrapState::Dead || State == ETerSilkTrapState::Buried) return false;
+	if (bDeployingFromCarrier || State == ETerSilkTrapState::Dead
+		|| (State == ETerSilkTrapState::Buried && !CanBeHitWhileBuried())) return false;
 
 	const FGameplayEffectSpecHandle& Spec = Request.DamageSpec.IsValid() ? Request.DamageSpec : Request.PoiseDamageSpec;
 	AActor* Attacker = nullptr;
@@ -200,7 +201,7 @@ void ATerSilkTrap::EnterBuried()
 	SetState(ETerSilkTrapState::Buried);
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->SetMovementMode(MOVE_None);
-	SetHurtboxEnabled(false);
+	SetHurtboxEnabled(CanBeHitWhileBuried());
 	SetBlocksCharacters(false);
 	SetActorTickInterval(BuriedTickInterval);
 	if (BuriedAnim)
@@ -286,13 +287,21 @@ void ATerSilkTrap::Explode(const bool bDamagePlayer, const bool bDamageEnemies, 
 	if (UNiagaraSystem* FX = FXOverride ? FXOverride : ExplosionFX.Get())
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), FX, Location, FRotator::ZeroRotator,
-			FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+			FVector(ExplosionFXScale), true, true, ENCPoolMethod::AutoRelease);
 	}
 	if (bDamagePlayer) DamageInRadius(Location, true);
 	if (bDamageEnemies) DamageInRadius(Location, false);
 
 	// 피격 처리 콜스택 안에서 불릴 수 있으므로 즉시 파괴하지 않는다.
 	SetLifeSpan(0.2f);
+}
+
+void ATerSilkTrap::ApplyCarrierScale(const float Scale)
+{
+	if (Scale <= 0.0f) return;
+	ExplosionRadius *= Scale;
+	ReflectedExplosionRadius *= Scale;
+	ExplosionFXScale *= Scale;
 }
 
 void ATerSilkTrap::Kill()
@@ -329,13 +338,14 @@ void ATerSilkTrap::StartKnockFuse()
 {
 	if (State == ETerSilkTrapState::Dead || GetWorldTimerManager().IsTimerActive(KnockFuseTimer)) return;
 	const float FuseTime = FMath::Max(KnockFuseTime, 0.01f);
-	// 폭발까지 몸체가 안에서부터 달아오른다. 진행은 머티리얼이 시작 시각과 길이로 계산한다.
+	const float HeatTime = FMath::Clamp(GetKnockHeatDuration(), 0.01f, FuseTime);
 	if (HeatOverlayMaterial)
 	{
-		UMaterialInstanceDynamic* HeatMID = UMaterialInstanceDynamic::Create(HeatOverlayMaterial, this);
-		HeatMID->SetScalarParameterValue(TEXT("HeatStartTime"), GetWorld()->GetTimeSeconds());
-		HeatMID->SetScalarParameterValue(TEXT("HeatDuration"), FuseTime);
-		GetMesh()->SetOverlayMaterial(HeatMID);
+		const float Delay = FuseTime - HeatTime;
+		if (Delay > UE_KINDA_SMALL_NUMBER)
+			GetWorldTimerManager().SetTimer(KnockHeatTimer, FTimerDelegate::CreateWeakLambda(this, [this, HeatTime]()
+			{ StartKnockHeat(HeatTime); }), Delay, false);
+		else StartKnockHeat(HeatTime);
 	}
 	GetWorldTimerManager().SetTimer(KnockFuseTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
@@ -350,6 +360,23 @@ void ATerSilkTrap::StartKnockFuse()
 		// 피격 폭발은 플레이어를 해치지 않고 주변 적과 모체의 다리를 공격한다.
 		Explode(false, true, &At, KnockExplosionFX);
 	}), FuseTime, false);
+}
+
+void ATerSilkTrap::ClearKnockFuse()
+{
+	GetWorldTimerManager().ClearTimer(KnockFuseTimer);
+	GetWorldTimerManager().ClearTimer(KnockHeatTimer);
+}
+
+void ATerSilkTrap::StartKnockHeat(const float Duration)
+{
+	if (State == ETerSilkTrapState::Dead || !HeatOverlayMaterial) return;
+	static const FName StartParameter(TEXT("HeatStartTime"));
+	static const FName DurationParameter(TEXT("HeatDuration"));
+	UMaterialInstanceDynamic* HeatMID = UMaterialInstanceDynamic::Create(HeatOverlayMaterial, this);
+	HeatMID->SetScalarParameterValue(StartParameter, GetWorld()->GetTimeSeconds());
+	HeatMID->SetScalarParameterValue(DurationParameter, Duration);
+	GetMesh()->SetOverlayMaterial(HeatMID);
 }
 
 void ATerSilkTrap::DamageInRadius(const FVector& Location, const bool bPlayerSide)
@@ -408,6 +435,13 @@ void ATerSilkTrap::DamageInRadius(const FVector& Location, const bool bPlayerSid
 		HitParams.FixedDamage = bPlayerSide ? GetPlayerExplosionDamage(Victim) : EnemyExplosionDamage;
 		HitParams.PoiseDamage = ExplosionPoiseDamage;
 		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Medium;
+		if (bPlayerSide && bCrushedByCarrier)
+		{
+			// 모체가 밟아 터뜨린 지뢰: 착지 공격과 같이 퍼펙트 패링으로만 막히고, 맞으면 넘어진다.
+			HitParams.bCanBeGuarded = true;
+			HitParams.bPerfectGuardOnly = true;
+			HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
+		}
 		if (!bPlayerSide) HitParams.AttackSource = TerCombatGameplayTags::AttackSource_Player;
 		FTerCombatHitDispatcher::Dispatch(HitParams);
 	}

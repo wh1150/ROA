@@ -222,7 +222,9 @@ protected:
 		FGameplayTag ReactionStage, const FVector& AttackDirection) const;
 
 private:
-	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage, FGameplayTag ReactionStage);
+	/** bHeavyPerfectGuard: a perfect guard against a perfect-guard-only GuardKnockback hit uses the heavy guard motion. */
+	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage, FGameplayTag ReactionStage,
+		bool bHeavyPerfectGuard = false);
 	void FinishGuardReaction();
 	void ClearGuardReaction();
 	void RefreshStateWindowTag(const FGameplayTag& StateTag);

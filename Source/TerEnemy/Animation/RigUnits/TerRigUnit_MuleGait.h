@@ -82,7 +82,19 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	/** Negative while operational; otherwise elapsed time in the irreversible front-leg collapse. */
 	UPROPERTY(meta = (Input))
 	double DownedTime = -1.0;
+	/**
+	 * Negative on the ground; 0..1 while airborne in a leap (how far the feet tuck under the body).
+	 * In the air the body sticks to the goal and the feet travel with it; on touchdown they re-plant around the body.
+	 */
+	UPROPERTY(meta = (Input))
+	double LeapTuck = -1.0;
+	/** 0..1 while LeapTuck >= 0: raises the two front feet up and forward with the body (rearing on the hind legs). Up to 2 lifts them higher. */
+	UPROPERTY(meta = (Input))
+	double FrontLift = 0.0;
 
+	/** Blends the two front toes toward their common stomp stance. */
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	double StompClosure = 0.0;
 
 	/** Maximum distance in centimeters the body travels per gait cycle. */
 	UPROPERTY(meta = (Input, ClampMin = "1.0"))
@@ -273,4 +285,6 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	int32 PreviousBrokenLegMask = 0;
 	UPROPERTY()
 	bool bWasDowned = false;
+	UPROPERTY()
+	bool bWasLeaping = false;
 };

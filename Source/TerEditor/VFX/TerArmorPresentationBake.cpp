@@ -829,6 +829,21 @@ FString UTerArmorVFXEditorLibrary::BakeMuleReviewedParts(UBlueprint* Blueprint, 
 		Report += FString::Printf(TEXT("%s: slot %d, %d fragments\n"), *Part.EntryId.ToString(), Part.HiddenMaterialSlot, Part.Pieces.Num());
 	}
 	if (Parts[0].Pieces.IsEmpty() || Parts[1].Pieces.IsEmpty()) return TEXT("PRECHECK FAILED: Both front selections are required.");
+	// First mine landing: the parts mapped from the review's rear-leg deletions (optional MuleDetach_<Leg>_Damaged slots).
+	TArray<FTerMuleLegDebris> DamageParts;
+	for (const TCHAR* Leg : {TEXT("FL"), TEXT("FR")})
+	{
+		const FName Slot(*FString::Printf(TEXT("MuleDetach_%s_Damaged"), Leg));
+		const int32 SlotIndex = Source->GetMaterials().IndexOfByPredicate([Slot](const FSkeletalMaterial& Material)
+			{ return Material.MaterialSlotName == Slot; });
+		if (SlotIndex == INDEX_NONE) continue;
+		FTerMuleLegDebris& Part = DamageParts.AddDefaulted_GetRef();
+		Part.EntryId = FName(*FString::Printf(TEXT("Leg_%s"), Leg));
+		Part.HiddenMaterialSlot = SlotIndex;
+		Part.Pieces = Work.BakePieces(Source, false, NAME_None, TEXT("/Game/Ter/Enemy/MULE/Debris/Reviewed/Damaged/"), bDryRun, SlotIndex);
+		if (!Work.Error.IsEmpty() || Part.Pieces.IsEmpty()) return TEXT("BAKE INCOMPLETE: ") + Work.Error;
+		Report += FString::Printf(TEXT("%s damaged: slot %d, %d fragments\n"), *Part.EntryId.ToString(), SlotIndex, Part.Pieces.Num());
+	}
 	if (bDryRun) return TEXT("DRY RUN: Only explicitly deleted review polygons become fragments.\n") + Report;
 	UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
 	bool bHasPlacedCarrier = false;
@@ -840,6 +855,7 @@ FString UTerArmorVFXEditorLibrary::BakeMuleReviewedParts(UBlueprint* Blueprint, 
 	if (!Work.Error.IsEmpty()) return TEXT("PRECHECK FAILED: ") + Work.Error;
 	Carrier->Modify();
 	Carrier->LegDebris = MoveTemp(Parts);
+	Carrier->LegDamageDebris = MoveTemp(DamageParts);
 	FKismetEditorUtilities::CompileBlueprint(Blueprint);
 	if (bHasPlacedCarrier)
 		for (TActorIterator<ATerMuleCarrier> It(EditorWorld); It; ++It)
@@ -847,6 +863,7 @@ FString UTerArmorVFXEditorLibrary::BakeMuleReviewedParts(UBlueprint* Blueprint, 
 			{
 				It->Modify();
 				It->LegDebris = CastChecked<ATerMuleCarrier>(Blueprint->GeneratedClass->GetDefaultObject())->LegDebris;
+				It->LegDamageDebris = CastChecked<ATerMuleCarrier>(Blueprint->GeneratedClass->GetDefaultObject())->LegDamageDebris;
 				It->GetMesh()->Modify();
 				It->GetMesh()->SetSkeletalMeshAsset(Source);
 			}

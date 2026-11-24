@@ -65,6 +65,7 @@ public:
 	bool IsLightGuardReaction() const;
 	/** Incoming attack classification, valid while HandleDamageResolved dispatches the guard reaction. */
 	bool IsMovingParryAttack() const { return bResolvingMovingParryAttack; }
+	bool IsResolvingDirectionalGuard() const { return bResolvingDirectionalGuard; }
 	bool IsPerfectGuardMontagePlaying() const;
 	void ResetPerfectGuardSequence();
 	void HandlePerfectGuardMovementInput();
@@ -166,6 +167,7 @@ private:
 	int32 PerfectGuardMontageInstanceId = INDEX_NONE;
 	double PerfectGuardSequenceStartTime = 0.0;
 	bool bResolvingMovingParryAttack = false;
+	bool bResolvingDirectionalGuard = false;
 	bool bPerfectGuardAllowsMovement = false;
 	bool bPerfectGuardUsesUpperBody = false;
 	TWeakObjectPtr<UAnimMontage> LastPerfectGuardLeftMontage;
@@ -191,7 +193,7 @@ private:
 	UFUNCTION()
 	void HandleHitReactionSound(FTerCombatReactionResult Result, FVector AttackDirection);
 
-	void PlayDefenseCameraEffect(FGameplayTag EntryTag, float PlaybackDuration = 0.0f);
+	void PlayDefenseCameraEffect(FGameplayTag EntryTag, float PlaybackDuration = 0.0f, bool bSuppressAlign = false);
 	void OpenDodgeInvulnerabilityWindow();
 	void DisableJustDodgeDetector();
 	void DestroyJustDodgeDetector();

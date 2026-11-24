@@ -43,6 +43,14 @@ public:
 
 	/** Detonates in place without damaging anyone (cheat command and the carrier's power-down death). */
 	void DetonateForCheat() { Explode(false, false); }
+	/**
+	 * 모체가 착지하며 밟았다: 적은 해치지 않는다. bDamagePlayer면 플레이어를 퍼펙트 패링으로만 막히는(가드 넉백 단계) 폭발로 맞힌다.
+	 */
+	void DetonateUnderCarrier(const bool bDamagePlayer) { bCrushedByCarrier = true; Explode(bDamagePlayer, false); }
+	/** 모체가 살포한 지뢰: 폭발 피해 범위와 폭발 이펙트 크기를 Scale배로 키운다. */
+	virtual void ApplyCarrierScale(float Scale);
+	/** 모체가 착지할 때 쓰는 캐릭터 감지 범위(수평). 네 발이 그리는 사각형에 이 범위가 닿으면 밟힌다. 0이면 사각형 안에 있어야 한다. */
+	virtual float GetCarrierCrushRadius() const { return 0.0f; }
 
 	/** 모체에서 사출되는 동안 AI/기폭을 멈추고 포물선을 따라 착지한 뒤 원래 행동을 시작한다. */
 	void LaunchFromCarrier(const FVector& LandingLocation, float Duration, float ArcHeight, bool bFoldAndSpin = false);
@@ -66,10 +74,14 @@ protected:
 
 	/** 피격 후 달아올라 주변 적에게만 피해를 주는 작은 폭발로 사라진다. 이미 시작했으면 무시한다. */
 	void StartKnockFuse();
+	virtual float GetKnockHeatDuration() const { return KnockFuseTime; }
+	void StartKnockHeat(float Duration);
+	void ClearKnockFuse();
 
 	void SetState(ETerSilkTrapState NewState);
-	/** 바닥에 묻힌 상태: 이동·피격 판정 끄고, 감지만 느린 틱으로 돈다. */
+	/** 바닥에 묻힌 상태: 이동을 멈추고 감지만 느린 틱으로 돈다. */
 	void EnterBuried();
+	virtual bool CanBeHitWhileBuried() const { return false; }
 	/** 묻힌 상태에서 깨어난다: 피격 판정과 매 틱 갱신을 켠다. */
 	void LeaveBuried(ETerSilkTrapState NewState);
 	void SetHurtboxEnabled(bool bEnabled);
@@ -113,6 +125,9 @@ protected:
 	/** Small counter-explosion; player-targeting explosions keep their existing radius. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
 	float ReflectedExplosionRadius = 90.0f;
+	/** 폭발 이펙트 크기 배수(모체가 살포한 지뢰는 ApplyCarrierScale로 키운다). */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
+	float ExplosionFXScale = 1.0f;
 
 	/**
 	 * 폭발에 맞은 플레이어의 실드 상태별 데미지. 플레이어는 실드가 남아 있으면 데미지의 70%를 실드, 30%를 HP로 받고
@@ -182,9 +197,12 @@ private:
 
 	ETerSilkTrapState State = ETerSilkTrapState::Active;
 	FTimerHandle KnockFuseTimer;
+	FTimerHandle KnockHeatTimer;
 	/** 비교용. 수명은 애니메이션 UPROPERTY들이 잡고 있다. */
 	const UAnimSequence* CurrentLoopAnim = nullptr;
 	bool bDeployingFromCarrier = false;
+	/** DetonateUnderCarrier로 터지는 중(플레이어 피해를 퍼펙트 패링 전용으로 바꾼다). */
+	bool bCrushedByCarrier = false;
 	bool bFollowingDeploymentArc = false;
 	FVector DeploymentStart;
 	FVector DeploymentEnd;

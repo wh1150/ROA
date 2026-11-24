@@ -28,22 +28,53 @@ void ATerSilkTrapSpider::BeginPlay()
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
 }
 
-void ATerSilkTrapSpider::CrawlDownCarrier(const TArray<FVector>& Path, const float Speed)
+void ATerSilkTrapSpider::CrawlDownCarrier(const TArray<FVector>& Path, const float Speed, const float AttackDelay)
 {
 	if (Path.IsEmpty() || GetTrapState() == ETerSilkTrapState::Dead) return;
 	bCrawling = true;
 	CrawlPath = Path;
 	CrawlIndex = 0;
 	CrawlSpeed = FMath::Max(Speed, 10.0f);
+	CrawlAttackDelay = AttackDelay;
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
 	SetHurtboxEnabled(false);
 	SetBlocksCharacters(false);
-	PlayAnim(MoveAnim, true);
+	if (bMountedInArmor && FlightFoldAnim)
+	{
+		ArmorUnfoldRemaining = 0.55f;
+		PlayAnim(FlightFoldAnim, false, -FlightFoldAnim->GetPlayLength() / ArmorUnfoldRemaining);
+	}
+	else PlayAnim(MoveAnim, true);
+}
+
+void ATerSilkTrapSpider::HoldInCarrierArmor()
+{
+	bCrawling = true;
+	bMountedInArmor = true;
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	SetHurtboxEnabled(false);
+	SetBlocksCharacters(false);
+	if (FlightFoldAnim)
+	{
+		PlayAnim(FlightFoldAnim, false, 0.0f);
+		GetMesh()->SetPosition(FlightFoldAnim->GetPlayLength(), false);
+	}
 }
 
 void ATerSilkTrapSpider::UpdateCrawl(const float DeltaSeconds)
 {
+	if (CrawlPath.IsEmpty()) return;
+	if (bMountedInArmor)
+	{
+		ArmorUnfoldRemaining -= DeltaSeconds;
+		if (ArmorUnfoldRemaining > 0.0f) return;
+		bMountedInArmor = false;
+		DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		PlayAnim(MoveAnim, true);
+		return;
+	}
 	// 정해진 경로를 일정 속도로 따라가며 진행 방향(경사 포함)을 바라본다.
 	FVector Location = GetActorLocation();
 	float Remaining = CrawlSpeed * DeltaSeconds;
@@ -71,9 +102,21 @@ void ATerSilkTrapSpider::UpdateCrawl(const float DeltaSeconds)
 	}
 	SetActorLocationAndRotation(Location, FMath::RInterpTo(GetActorRotation(), Facing, DeltaSeconds, 10.0f));
 	if (CrawlPath.IsValidIndex(CrawlIndex)) return;
-	// 경로 끝: 몸을 바로 세우고 바닥으로 떨어진 뒤 평소처럼 플레이어를 노린다.
+	FinishCarrierCrawl();
+}
+
+void ATerSilkTrapSpider::FinishCarrierCrawl()
+{
+	if (!bCrawling) return;
 	bCrawling = false;
 	CrawlPath.Reset();
+	if (bMountedInArmor)
+	{
+		bMountedInArmor = false;
+		DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	}
+	if (GetTrapState() == ETerSilkTrapState::Dead) return;
+	NextAttackTime = FMath::Max(NextAttackTime, GetWorld()->GetTimeSeconds() + CrawlAttackDelay);
 	SetActorRotation(FRotator(0.0, GetActorRotation().Yaw, 0.0));
 	SetHurtboxEnabled(true);
 	SetBlocksCharacters(true);

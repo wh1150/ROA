@@ -1,6 +1,7 @@
 #include "TerDroneCarrierSphere.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Combat/Component/TerAdaptivePoiseComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
@@ -411,8 +412,10 @@ void ATerDroneCarrierSphere::CheckPerception()
 	{
 		const APlayerController* Player = It->Get();
 		APawn* Pawn = Player ? Player->GetPawn() : nullptr;
-		if (Pawn && FVector::DistSquared(Pawn->GetActorLocation(), Origin) <= RadiusSquared)
+		if (IsValid(Pawn) && FVector::DistSquared(Pawn->GetActorLocation(), Origin) <= RadiusSquared)
 		{
+			const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn, true);
+			if (ASC && ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) continue;
 			BeginAlert(Pawn);
 			return;
 		}
@@ -421,13 +424,62 @@ void ATerDroneCarrierSphere::CheckPerception()
 
 void ATerDroneCarrierSphere::BeginAlert(AActor* Target)
 {
-	if (bAlerting || bInCombat) return;
+	if (bAlerting || bInCombat || !IsValid(Target)) return;
+	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target, true);
+	if (ASC && ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
 
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
+	ClearPerceivedTarget();
 	PerceivedTarget = Target;
+	PerceivedTargetASC = ASC;
+	Target->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleTargetEndPlay);
+	if (ASC)
+	{
+		TargetDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleTargetDeathTag);
+	}
 	bAlerting = true;
 	AlertElapsed = 0.0f;
 	SetActorTickEnabled(true);
+}
+
+void ATerDroneCarrierSphere::ClearPerceivedTarget()
+{
+	if (AActor* Target = PerceivedTarget.Get()) Target->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleTargetEndPlay);
+	if (UAbilitySystemComponent* ASC = PerceivedTargetASC.Get())
+	{
+		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(TargetDeathHandle);
+	}
+	TargetDeathHandle.Reset();
+	PerceivedTargetASC.Reset();
+	PerceivedTarget.Reset();
+}
+
+void ATerDroneCarrierSphere::HandleTargetDeathTag(FGameplayTag Tag, const int32 NewCount)
+{
+	if (NewCount > 0) ReturnToIdle();
+}
+
+void ATerDroneCarrierSphere::HandleTargetEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason)
+{
+	if (!PerceivedTarget.IsValid() || PerceivedTarget.Get() == Actor) ReturnToIdle();
+}
+
+void ATerDroneCarrierSphere::ReturnToIdle()
+{
+	ClearPerceivedTarget();
+	bAlerting = false;
+	bInCombat = false;
+	AlertElapsed = 0.0f;
+	CombatVelocity = FVector::ZeroVector;
+	if (PowerState != ETerDroneCarrierPowerState::Active || CombatComponent->IsDead()) return;
+	SetHologram(HologramIdleColor, 1.0f);
+	DroneSquad->RecallSquad();
+	SetActorTickEnabled(bHoverEnabled);
+	if (PerceptionRadius > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(PerceptionTimer, this, &ThisClass::CheckPerception, 0.25f, true);
+	}
 }
 
 void ATerDroneCarrierSphere::UpdateCombatMove(const float DeltaSeconds)
@@ -761,6 +813,7 @@ void ATerDroneCarrierSphere::TryBindFluidShell()
 
 void ATerDroneCarrierSphere::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearPerceivedTarget();
 	GetWorldTimerManager().ClearTimer(FluidShellBindTimer);
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
@@ -780,6 +833,8 @@ void ATerDroneCarrierSphere::Tick(float DeltaSeconds)
 		UpdatePowerUp(DeltaSeconds);
 		return;
 	}
+
+	if ((bAlerting || bInCombat) && !PerceivedTarget.IsValid()) ReturnToIdle();
 
 	if (bAlerting)
 	{
@@ -844,6 +899,7 @@ void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Resul
 {
 	if (Result.Reaction != ETerCombatReaction::Death) return;
 
+	ClearPerceivedTarget();
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	bAlerting = false;
 	SetActorTickEnabled(false);

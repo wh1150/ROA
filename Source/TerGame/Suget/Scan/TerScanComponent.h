@@ -34,6 +34,9 @@ public:
 	// --- 로컬 플레이어의 스캔 시작. 이미 진행 중이거나 사용할 수 없으면 false를 반환한다.
 	UFUNCTION(BlueprintCallable, Category="Ter|Scan")
 	bool PulseScan(APlayerController* RequestingPlayer);
+	/** Local machinery interaction: orbit bands only, without a world scan or target reveals. */
+	void BeginExecutionOrbit(APlayerController* Player);
+	void EndExecutionOrbit();
 
 	UFUNCTION(BlueprintPure, Category="Ter|Scan")
 	bool IsScanActive() const { return bScanActive; }
@@ -165,6 +168,7 @@ protected:
 	FVector2D ScanFacePanelSize = FVector2D(32.0f, 20.0f);
 
 private:
+	bool bExecutionOrbit = false;
 	friend class FTerScanLifecycleTest;
 	// --- 머테리얼의 AmbientMode 값과 일치한다. 에셋 호환을 위해 숫자 순서를 유지한다.
 	enum class EAmbientMode : uint8
