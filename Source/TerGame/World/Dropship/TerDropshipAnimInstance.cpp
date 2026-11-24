@@ -6,26 +6,26 @@ namespace TerDropshipAnimPrivate
 {
 	struct FDrivenBone
 	{
-		const TCHAR* Name;
+		FName Name;
 		FVector Axis; // component space of the imported reference pose
 	};
 
 	// Axes come from the Blender rig converted to Unreal space (Y flipped).
 	const FDrivenBone BigFans[] = {
-		{TEXT("def_turbinemain_L"), FVector(0, -1, 0)},
-		{TEXT("def_turbine1_L"), FVector(0, -1, 0)},
-		{TEXT("def_turbine2_L"), FVector(0, -1, 0)},
-		{TEXT("def_turbinemain_R"), FVector(0, 1, 0)},
-		{TEXT("def_turbine1_R"), FVector(0, 1, 0)},
-		{TEXT("def_turbine2_R"), FVector(0, 1, 0)},
+		{FName(TEXT("def_turbinemain_L")), FVector(0, -1, 0)},
+		{FName(TEXT("def_turbine1_L")), FVector(0, -1, 0)},
+		{FName(TEXT("def_turbine2_L")), FVector(0, -1, 0)},
+		{FName(TEXT("def_turbinemain_R")), FVector(0, 1, 0)},
+		{FName(TEXT("def_turbine1_R")), FVector(0, 1, 0)},
+		{FName(TEXT("def_turbine2_R")), FVector(0, 1, 0)},
 	};
 	const FDrivenBone SmallFans[] = {
-		{TEXT("def_Turbineavantbas_L"), FVector(0.59, -0.02, -0.81)},
-		{TEXT("def_turbinearrierebas_L"), FVector(0.57, 0.0, -0.82)},
-		{TEXT("def_turbinecentrebas_L"), FVector(0.0, 0.3, 0.96)},
-		{TEXT("def_Turbineavantbas_R"), FVector(-0.59, -0.02, -0.81)},
-		{TEXT("def_turbinearrierebas_R"), FVector(-0.59, -0.02, -0.81)},
-		{TEXT("def_turbinecentrebas_R"), FVector(0.0, 0.3, 0.96)},
+		{FName(TEXT("def_Turbineavantbas_L")), FVector(0.59, -0.02, -0.81)},
+		{FName(TEXT("def_turbinearrierebas_L")), FVector(0.57, 0.0, -0.82)},
+		{FName(TEXT("def_turbinecentrebas_L")), FVector(0.0, 0.3, 0.96)},
+		{FName(TEXT("def_Turbineavantbas_R")), FVector(-0.59, -0.02, -0.81)},
+		{FName(TEXT("def_turbinearrierebas_R")), FVector(-0.59, -0.02, -0.81)},
+		{FName(TEXT("def_turbinecentrebas_R")), FVector(0.0, 0.3, 0.96)},
 	};
 
 	/** Rotates a bone about a component-space axis through its own pivot. */
