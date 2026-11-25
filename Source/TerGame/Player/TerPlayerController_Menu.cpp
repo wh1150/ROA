@@ -10,6 +10,7 @@
 #include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerState.h"
+#include "TerLogChannels.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
 #include "UI/Rest/TerRestMenuWidget.h"
@@ -140,6 +141,10 @@ bool ATerPlayerController::CanOpenMenuScreen(
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("FeatureLocked", "아직 잠겨 있습니다."));
 	}
+	if (Source != ETerMenuOpenSource::Event && FeatureAccess->IsGuideActive())
+	{
+		return BlockMenuScreen(OutBlockedReason, LOCTEXT("GuideActive", "안내가 진행 중입니다."));
+	}
 
 	if (Source != ETerMenuOpenSource::Event && IsPlayerInCombat(GetPawn()))
 	{
@@ -161,7 +166,7 @@ bool ATerPlayerController::TryOpenMenuScreen(
 
 	const bool bFromRestMenu = Source == ETerMenuOpenSource::RestMenu;
 	const TWeakObjectPtr<UTerGameplayAbility_Rest> OpeningRestSession = RestMenuSession;
-	if (bFromRestMenu && (!IsRestMenuOpen() || !RestMenu->IsActivated() || RestMenuChild.IsValid()
+	if (bFromRestMenu && (!IsRestMenuOpen() || !RestMenu.IsValid() || !RestMenu->IsActivated() || RestMenuChild.IsValid()
 		|| IsTransitionInputBlocked()))
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("RestMenuUnavailable", "휴식 메뉴가 준비되지 않았습니다."));
@@ -190,11 +195,25 @@ bool ATerPlayerController::TryOpenMenuScreen(
 
 	FGameplayTag Feature;
 	const FGameplayTag Extension = GetMenuScreenExtension(Screen, Feature);
-	if (const UTerUIActivatableWidget* Existing = Manager->FindActiveExtensionWidgetForPlayer(
+	if (UTerUIActivatableWidget* Existing = Manager->FindActiveExtensionWidgetForPlayer(
 		LocalPlayer, Extension, true))
 	{
-		if (Existing->IsActivated())
+		if (Manager->IsWidgetInLayerForPlayer(LocalPlayer, UITags::UI_Layer_Menu, Existing))
 		{
+			if (Source == ETerMenuOpenSource::Event)
+			{
+				const UTerSkillScreenWidget* Skill = Cast<UTerSkillScreenWidget>(Existing);
+				if (Skill && Skill->IsClosing())
+				{
+					return BlockMenuScreen(OutBlockedReason, LOCTEXT("ScreenClosing", "메뉴가 닫히고 있습니다."));
+				}
+			}
+
+			if (!Existing->IsActivated())
+			{
+				return BlockMenuScreen(OutBlockedReason, LOCTEXT("ScreenCovered", "이미 다른 메뉴 뒤에 열려 있습니다."));
+			}
+
 			if (Source == ETerMenuOpenSource::Event)
 			{
 				CombatRestrictedMenuScreens.Remove(Extension);
@@ -202,7 +221,7 @@ bool ATerPlayerController::TryOpenMenuScreen(
 			return true;
 		}
 
-		return BlockMenuScreen(OutBlockedReason, LOCTEXT("ScreenCovered", "이미 다른 메뉴 뒤에 열려 있습니다."));
+		Manager->ForgetExtensionWidget(Existing);
 	}
 
 	UTerUIActivatableWidget* Widget = Manager->PushExtensionWidgetForPlayer(
@@ -256,7 +275,22 @@ bool ATerPlayerController::TryOpenMenuScreen(
 
 bool ATerPlayerController::IsRestMenuOpen() const
 {
-	return RestMenuSession.IsValid() && RestMenu.IsValid();
+	if (!RestMenuSession.IsValid())
+	{
+		return false;
+	}
+
+	const UTerRestMenuWidget* Menu = RestMenu.Get();
+	if (Menu && Menu->IsActivated())
+	{
+		return true;
+	}
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return Manager && (Manager->IsWidgetInLayerForPlayer(LocalPlayer, UITags::UI_Layer_Menu, Menu)
+		|| Manager->IsWidgetInLayerForPlayer(LocalPlayer, UITags::UI_Layer_Menu, RestMenuChild.Get()));
 }
 
 void ATerPlayerController::HandleRestPresentation(FGameplayTag, const FTerRestPresentationMessage& Message)
@@ -317,6 +351,12 @@ void ATerPlayerController::HandleRestMenuBack()
 	{
 		return;
 	}
+	const ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
+	const UTerFeatureAccessComponent* Access = TerPlayerState ? TerPlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+	if (Access && !Access->CanCloseScreen())
+	{
+		return;
+	}
 
 	UTerUIActivatableWidget* Widget = RestMenuChild.Get();
 	if (!Widget || !Widget->IsActivated())
@@ -331,6 +371,7 @@ void ATerPlayerController::HandleRestMenuBack()
 	const UCommonUIActionRouterBase* Router = UCommonUIActionRouterBase::Get(*Widget);
 	if (Router && Router->GetLeafmostActivatableWidget() && !Router->IsWidgetInActiveRoot(Widget))
 	{
+		UE_LOG(LogTer, Verbose, TEXT("Rest Back ignored because %s is outside the active UI root."), *GetNameSafe(Widget));
 		return;
 	}
 
@@ -373,15 +414,20 @@ void ATerPlayerController::ResetRestMenuChild()
 	RestMenuChildExtension = FGameplayTag();
 }
 
+void ATerPlayerController::ResetRestMenuTracking()
+{
+	RestMenu.Reset();
+	RestMenuSession.Reset();
+	ResetRestMenuChild();
+}
+
 void ATerPlayerController::CloseRestMenu()
 {
 	UTerRestMenuWidget* Menu = RestMenu.Get();
 	UTerUIActivatableWidget* Child = RestMenuChild.Get();
 	const FGameplayTag ChildExtension = RestMenuChildExtension;
 	const bool bChildPendingActivation = RestMenuChildActivationHandle.IsValid();
-	RestMenu.Reset();
-	RestMenuSession.Reset();
-	ResetRestMenuChild();
+	ResetRestMenuTracking();
 
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	UGameInstance* GameInstance = GetGameInstance();

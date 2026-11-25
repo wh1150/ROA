@@ -33,7 +33,7 @@ void UTerPauseMenuWidget::NativeConstruct()
 	Super::NativeConstruct();
 	if (BackHint)
 	{
-		BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseMenu);
+		BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleBackHintClicked);
 	}
 	if (ConfirmHint)
 	{
@@ -56,7 +56,7 @@ void UTerPauseMenuWidget::NativeDestruct()
 
 	if (BackHint)
 	{
-		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::CloseMenu);
+		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleBackHintClicked);
 	}
 	if (ConfirmHint)
 	{
@@ -233,7 +233,7 @@ FReply UTerPauseMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKe
 	const FKey Key = Event.GetKey();
 	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key) || TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Menu, Key))
 	{
-		CloseMenu();
+		NativeOnHandleBackAction();
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(Geometry, Event);
@@ -241,8 +241,19 @@ FReply UTerPauseMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKe
 
 bool UTerPauseMenuWidget::NativeOnHandleBackAction()
 {
+	const ATerPlayerState* PlayerState = GetOwningPlayerState<ATerPlayerState>();
+	const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+	if (Access && !Access->CanCloseScreen())
+	{
+		return true;
+	}
 	CloseMenu();
 	return true;
+}
+
+void UTerPauseMenuWidget::HandleBackHintClicked()
+{
+	NativeOnHandleBackAction();
 }
 
 void UTerPauseMenuWidget::CloseMenu()
@@ -294,6 +305,12 @@ void UTerPauseMenuWidget::OpenMenuScreen(FGameplayTag Screen)
 
 void UTerPauseMenuWidget::OpenSystemMenu()
 {
+	const ATerPlayerState* PlayerState = GetOwningPlayerState<ATerPlayerState>();
+	const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+	if (Access && Access->IsGuideActive())
+	{
+		return;
+	}
 	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
 	{
 		return;

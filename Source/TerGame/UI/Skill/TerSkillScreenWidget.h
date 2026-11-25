@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "UI/Skill/TerSkillTreeTypes.h"
 #include "TerSkillScreenWidget.generated.h"
 
 struct FStreamableHandle;
+struct FTerUIGuideChangedMessage;
 class IInputProcessor;
 class UButton;
 class UCurveFloat;
@@ -51,6 +53,7 @@ public:
 
     // --- 뒤로가기: Focus면 전체 보기로, 전체 보기면 닫는다.
     void RequestSkillBack();
+    bool IsClosing() const;
 
     // --- 버튼이 해제를 소비하기 전에, 이 화면에서 시작한 습득 키의 홀드를 취소한다.
     bool HandleLearnKeyReleased(const FKeyEvent& Event);
@@ -352,6 +355,9 @@ protected:
     UFUNCTION(BlueprintImplementableEvent, Category="Skill Screen")
     void OnSkillLearned(UTerSkillNodeWidget* Node);
 
+    UFUNCTION(BlueprintImplementableEvent, Category="UI Guide")
+    void BP_RefreshGuideActions();
+
     // --- 습득이 거절됐다. Error는 스킬 컴포넌트가 돌려준 사유다.
     UFUNCTION(BlueprintImplementableEvent, Category="Skill Screen")
     void OnSkillLearnFailed(UTerSkillNodeWidget* Node, const FString& Error);
@@ -381,6 +387,8 @@ private:
 
     UFUNCTION()
     void HandleLearnRequested(UTerSkillNodeWidget* Node);
+
+    void HandleGuideChanged(FGameplayTag Channel, const FTerUIGuideChangedMessage& Message);
 
     UFUNCTION()
     void HandleHoldProgressChanged(UTerSkillNodeWidget* Node, float Progress);
@@ -499,6 +507,7 @@ private:
 
     // --- 활성 화면에서만 해제를 관찰한다. 키는 IA/IMC로 시작을 판정한 시점에 보존한다.
     TSharedPtr<IInputProcessor> LearnReleaseInputProcessor;
+    FGameplayMessageListenerHandle GuideListener;
     FKey ActiveLearnKey;
     int32 ActiveLearnUserIndex = INDEX_NONE;
     void UnregisterLearnReleaseInput();

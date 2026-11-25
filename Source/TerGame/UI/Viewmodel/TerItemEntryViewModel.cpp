@@ -11,6 +11,8 @@
 #include "Items/TerItemTags.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
+#include "Player/Feature/TerFeatureAccessComponent.h"
+#include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerState.h"
 #include "TerLogChannels.h"
 
@@ -170,11 +172,27 @@ TArray<FTerItemActionViewData> UTerItemEntryViewModel::BuildActions(ATerPlayerSt
 
     FTerItemActionContext Context;
     Context.bIsShop = bIsShop;
+    const UTerFeatureAccessComponent* Access = PlayerState->FindComponentByClass<UTerFeatureAccessComponent>();
+    const UTerItemDefinition* Definition = ItemInstance->GetDefinition();
+    const FName TargetId = Definition ? Definition->GetRowName() : NAME_None;
     for (const FTerItemAction& Action : ItemInstance->GetActions(PlayerState->GetAbilitySystemComponent(), Context))
     {
         FTerItemActionViewData& View = Result.AddDefaulted_GetRef();
         View.ActionTag = Action.ActionTag;
         View.bEnabled = Action.bEnabled;
+        if (View.bEnabled && Access && Access->IsGuideActive())
+        {
+            FGameplayTag GuideAction;
+            if (Action.ActionTag == TerItemTags::Action_UI_Equip)
+            {
+                GuideAction = TerMenuAccessTags::Action_InventoryEquip;
+            }
+            else if (Action.ActionTag == TerItemTags::Action_UI_Unequip)
+            {
+                GuideAction = TerMenuAccessTags::Action_InventoryUnequip;
+            }
+            View.bEnabled = Access->IsUIActionAllowed(GuideAction, TargetId);
+        }
         if (ActionDisplayData)
         {
             const FTerItemActionDisplayEntry Display = ActionDisplayData->GetActionDisplay(Action.ActionTag);
@@ -196,6 +214,11 @@ TArray<FTerItemActionViewData> UTerItemEntryViewModel::BuildActions(ATerPlayerSt
 bool UTerItemEntryViewModel::RequestAction(FGameplayTag ActionTag)
 {
     ATerPlayerState* PlayerState = GetSourcePlayerState();
+    const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+    if (Access && Access->IsGuideActive())
+    {
+        return false;
+    }
     return PlayerState && PlayerState->HasAuthority() && !ActionTag.MatchesTag(TerItemTags::Action_UI) &&
         ItemInstance->RequestAction(PlayerState->GetAbilitySystemComponent(), ActionTag);
 }

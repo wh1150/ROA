@@ -56,6 +56,7 @@ void UTerRestMenuWidget::NativeConstruct()
 
 void UTerRestMenuWidget::NativeDestruct()
 {
+	GuideListener.Unregister();
 	if (BackHint)
 	{
 		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleBackHintClicked);
@@ -84,6 +85,8 @@ void UTerRestMenuWidget::NativeOnActivated()
 			TerMenuAccessTags::Message_FeatureAccessChanged, this, &ThisClass::HandleFeatureAccessChanged);
 		CombatStateListener = Messages.RegisterListener(
 			TerPlayerTags::Message_CombatState, this, &ThisClass::HandleCombatStateChanged);
+		GuideListener = Messages.RegisterListener(
+			TerMenuAccessTags::Message_UIGuideChanged, this, &ThisClass::HandleGuideChanged);
 	}
 }
 
@@ -91,6 +94,7 @@ void UTerRestMenuWidget::NativeOnDeactivated()
 {
 	FeatureAccessListener.Unregister();
 	CombatStateListener.Unregister();
+	GuideListener.Unregister();
 	Super::NativeOnDeactivated();
 }
 
@@ -183,6 +187,14 @@ void UTerRestMenuWidget::HandleEntryClicked(int32 Index)
 void UTerRestMenuWidget::HandleBackHintClicked()
 {
 	NativeOnHandleBackAction();
+}
+
+void UTerRestMenuWidget::HandleGuideChanged(FGameplayTag, const FTerUIGuideChangedMessage& Message)
+{
+	if (Message.PlayerState == GetOwningPlayerState())
+	{
+		RefreshEntries();
+	}
 }
 
 void UTerRestMenuWidget::HandleFeatureAccessChanged(FGameplayTag, const FTerFeatureAccessChangedMessage& Message)

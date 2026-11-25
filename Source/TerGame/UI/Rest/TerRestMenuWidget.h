@@ -11,6 +11,7 @@ class UTerKeyHintWidget;
 class UTerUICommonButtonBase;
 struct FTerCombatStateMessage;
 struct FTerFeatureAccessChangedMessage;
+struct FTerUIGuideChangedMessage;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerRestMenuEntry
@@ -78,6 +79,8 @@ private:
 
 	void HandleFeatureAccessChanged(FGameplayTag Channel, const FTerFeatureAccessChangedMessage& Message);
 	void HandleCombatStateChanged(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+	void HandleGuideChanged(FGameplayTag Channel, const FTerUIGuideChangedMessage& Message);
 	FGameplayMessageListenerHandle FeatureAccessListener;
 	FGameplayMessageListenerHandle CombatStateListener;
+	FGameplayMessageListenerHandle GuideListener;
 };

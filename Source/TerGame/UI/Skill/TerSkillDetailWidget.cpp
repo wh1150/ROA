@@ -11,6 +11,9 @@
 #include "GameplayEffect.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManager.h"
+#include "GameFramework/PlayerState.h"
+#include "Player/Feature/TerFeatureAccessComponent.h"
+#include "Player/Feature/TerMenuAccessTags.h"
 #include "Skill/TerSkillDefinition.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
@@ -106,11 +109,12 @@ void UTerSkillDetailWidget::Refresh()
             CanAffordSkill(), ButtonLabel, PriceLabel);
     }
     ApplyViewModel();
-    if (!ViewModel->bCanLearn)
+    const bool bCanLearn = CanLearn();
+    if (!bCanLearn)
     {
         EndHold();
     }
-    OnSkillChanged(SkillNode, State, ViewModel->bCanLearn);
+    OnSkillChanged(SkillNode, State, bCanLearn);
 }
 
 void UTerSkillDetailWidget::HandleViewModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field)
@@ -163,15 +167,16 @@ void UTerSkillDetailWidget::ApplyViewModel()
         PriceIcon->SetVisibility(ViewModel->bShowPrice && !bLearned ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
         PriceIcon->SetColorAndOpacity(ViewModel->bAffordable ? CostColor : CostUnaffordableColor);
     }
+    const bool bCanLearn = CanLearn();
     if (CostButton)
     {
-        CostButton->SetIsEnabled(ViewModel->bCanLearn);
+        CostButton->SetIsEnabled(bCanLearn);
     }
     if (LearnHint)
     {
         if (!bLearnHintBlinking)
         {
-            LearnHint->SetVisibility(ViewModel->bCanLearn && !bLearnHintCompleted
+            LearnHint->SetVisibility(bCanLearn && !bLearnHintCompleted
                 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
         }
     }
@@ -188,7 +193,13 @@ void UTerSkillDetailWidget::ApplyHoldProgress()
 
 bool UTerSkillDetailWidget::CanLearn() const
 {
-    return ViewModel && ViewModel->bCanLearn;
+    if (!ViewModel || !ViewModel->bCanLearn || !SkillNode)
+    {
+        return false;
+    }
+    const APlayerState* PlayerState = GetOwningPlayerState();
+    const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+    return !Access || Access->IsUIActionAllowed(TerMenuAccessTags::Action_SkillLearn, SkillNode->SkillTag.GetTagName());
 }
 
 bool UTerSkillDetailWidget::CanAffordSkill() const

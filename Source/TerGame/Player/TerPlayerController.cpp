@@ -36,6 +36,7 @@
 #include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/Input/TerUIInput.h"
+#include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
@@ -216,6 +217,15 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	{
 		return true;
 	}
+	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey) && !LoadFailurePopup)
+	{
+		const ATerPlayerState* State = GetPlayerState<ATerPlayerState>();
+		const auto* Access = State ? State->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+		if (Access && !Access->CanCloseScreen())
+		{
+			return true;
+		}
+	}
 	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey)
 		&& UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
@@ -349,6 +359,15 @@ bool ATerPlayerController::TogglePauseMenu()
 	if (IsLeaveGamePending())
 	{
 		return false;
+	}
+	if (!LoadFailurePopup)
+	{
+		const ATerPlayerState* State = GetPlayerState<ATerPlayerState>();
+		const auto* Access = State ? State->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+		if (Access && !Access->CanCloseScreen())
+		{
+			return false;
+		}
 	}
 	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
 		ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
@@ -545,7 +564,7 @@ void ATerPlayerController::HandleLoadFailurePopupClosed()
 
 void ATerPlayerController::HandlePauseMenuClosed()
 {
-	if (!bRuntimeLoadHoldsPause && PopupPauseRequests.IsEmpty())
+	if (!bRuntimeLoadHoldsPause && !LoadFailurePopup && PopupPauseRequests.IsEmpty())
 	{
 		SetPause(false);
 	}

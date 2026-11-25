@@ -20,7 +20,10 @@
 #include "UI/Skill/TerSkillTreeWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "Player/Input/TerUIInput.h"
+#include "Player/Feature/TerFeatureAccessComponent.h"
+#include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerController.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/IInputProcessor.h"
@@ -104,11 +107,24 @@ void UTerSkillScreenWidget::NativeOnActivated()
     TransitionTime = 0.0f;
     bTransitionPlaying = GetTransitionLength() > 0.0f;
     ApplyTransition(bTransitionPlaying ? 0.0f : GetTransitionLength());
+    if (UGameplayMessageSubsystem::HasInstance(this))
+    {
+        GuideListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+            TerMenuAccessTags::Message_UIGuideChanged, this, &ThisClass::HandleGuideChanged);
+    }
+    BP_RefreshGuideActions();
+}
+
+bool UTerSkillScreenWidget::IsClosing() const
+{
+    return bClosing;
 }
 
 void UTerSkillScreenWidget::RequestSkillBack()
 {
-    if (bClosing)
+    const APlayerState* PlayerState = GetOwningPlayerState();
+    const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+    if (bClosing || (Access && !Access->CanCloseScreen()))
     {
         return;
     }
@@ -364,6 +380,7 @@ void UTerSkillScreenWidget::RestoreTreeFocus()
 
 void UTerSkillScreenWidget::NativeOnDeactivated()
 {
+    GuideListener.Unregister();
     UnregisterLearnReleaseInput();
     // --- 다른 UI로 넘어가거나 강제로 닫혀도 진행 중이던 길게 누르기를 취소한다.
     if (SkillDetail)
@@ -593,6 +610,20 @@ void UTerSkillScreenWidget::HandleNodeSelected(UTerSkillNodeWidget* Node)
     {
         SkillDetail->SetSkill(Node);
     }
+    BP_RefreshGuideActions();
+}
+
+void UTerSkillScreenWidget::HandleGuideChanged(FGameplayTag, const FTerUIGuideChangedMessage& Message)
+{
+    if (Message.PlayerState != GetOwningPlayerState())
+    {
+        return;
+    }
+    if (SkillDetail)
+    {
+        SkillDetail->Refresh();
+    }
+    BP_RefreshGuideActions();
 }
 
 FReply UTerSkillScreenWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -672,6 +703,13 @@ void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
         return;
     }
     const APlayerState* PlayerState = GetOwningPlayerState();
+    UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+    const FTerUIGuideStep* GuideStep = Access ? Access->GetCurrentGuideStep() : nullptr;
+    const FName TargetId = Node->SkillTag.GetTagName();
+    if (GuideStep && !Access->IsUIActionAllowed(TerMenuAccessTags::Action_SkillLearn, TargetId))
+    {
+        return;
+    }
     UTerSkillComponent* Skills = PlayerState ? PlayerState->FindComponentByClass<UTerSkillComponent>() : nullptr;
     FString Error = TEXT("Skill component unavailable.");
     bool bSaveRequested = false;
@@ -714,4 +752,8 @@ void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
     StartLearnSpin();
     TerSkillUI::PlaySound(this, LearnSuccessSound);
     OnSkillLearned(Node);
+    if (GuideStep && IsValid(Access) && GuideStep == Access->GetCurrentGuideStep())
+    {
+        Access->NotifyUIActionPerformed(TerMenuAccessTags::Action_SkillLearn, TargetId);
+    }
 }

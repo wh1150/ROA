@@ -59,6 +59,9 @@ protected:
 
 private:
 	UFUNCTION()
+	void HandleBackHintClicked();
+
+	UFUNCTION()
 	void HandleKeyHintConfirm();
 	UFUNCTION() void OpenInventory();
 	UFUNCTION() void OpenSkillScreen();

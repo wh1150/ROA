@@ -234,11 +234,15 @@ bool UTerGameplayAbility_Rest::ConsumeExitInput(ATerCharacter* Character, bool b
 {
 	if (UTerGameplayAbility_Rest* Rest = FindActive(Character))
 	{
-		const ATerPlayerController* Controller = Cast<ATerPlayerController>(Character->GetController());
+		ATerPlayerController* Controller = Cast<ATerPlayerController>(Character->GetController());
 		if (Rest->Phase == EPhase::Waiting && Rest->bExitInputEnabled
 			&& (!Controller || !Controller->IsTransitionInputBlocked())
 			&& (bFromRestMenuBack || !Controller || !Controller->IsRestMenuOpen()))
 		{
+			if (Controller && !bFromRestMenuBack && Controller->RestMenuSession.Get() == Rest)
+			{
+				Controller->ResetRestMenuTracking();
+			}
 			Rest->BeginRise();
 		}
 		return true;

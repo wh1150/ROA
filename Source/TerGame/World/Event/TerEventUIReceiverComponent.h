@@ -7,6 +7,8 @@
 #include "TerEventUIReceiverComponent.generated.h"
 
 class UTerEventHostComponent;
+class UTerFeatureAccessComponent;
+class ATerPlayerController;
 struct FTerWorldResetMessage;
 
 USTRUCT()
@@ -40,10 +42,21 @@ public:
 	virtual void ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled) override;
 
 private:
+	struct FGuideOperation
+	{
+		FGuid SessionId;
+		TWeakObjectPtr<UTerFeatureAccessComponent> Access;
+		TWeakObjectPtr<ATerPlayerController> Player;
+	};
+
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	/** ShowHint is fire and forget: send the hint message and complete at once (both wait policies). */
 	void HandleShowHint(const FTerDialogueActionRequest& Request);
 	void HandleFeatureLock(const FTerDialogueActionRequest& Request);
+	void HandleRunGuide(const FTerDialogueActionRequest& Request);
+	void CompleteGuide(FTerDialogueActionRequest Request, bool bCancelled);
+	void CancelGuideOperation(FGuid RequestId);
+	void UnbindPlayerIfIdle(ATerPlayerController* Player);
 	void HandleAcknowledged(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
 	void HandleClosed(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
 	void HandleReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
@@ -60,11 +73,13 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<FGuid, FTerEventPopupOperation> Operations;
+	TMap<FGuid, FGuideOperation> GuideOperations;
 
 	FGameplayMessageListenerHandle ActionListener;
 	FGameplayMessageListenerHandle HintActionListener;
 	FGameplayMessageListenerHandle FeatureLockListener;
 	FGameplayMessageListenerHandle FeatureUnlockListener;
+	FGameplayMessageListenerHandle GuideListener;
 	FGameplayMessageListenerHandle AckListener;
 	FGameplayMessageListenerHandle ClosedListener;
 	FGameplayMessageListenerHandle ResetListener;

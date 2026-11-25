@@ -22,6 +22,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "UnrealClient.h"
 #include "Player/Input/TerUIInput.h"
+#include "Player/Feature/TerFeatureAccessComponent.h"
+#include "Player/Feature/TerMenuAccessTags.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 
 namespace TerInventoryNavigation
@@ -200,10 +203,38 @@ void UTerInventoryScreen::NativeOnActivated()
     {
         PlayerPanel->RequestNavigationFocus();
     }
-    if (!BeginInventoryEntry())
+    if (UGameplayMessageSubsystem::HasInstance(this))
+    {
+        GuideListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+            TerMenuAccessTags::Message_UIGuideChanged, this, &ThisClass::HandleGuideChanged);
+    }
+    const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwningPlayerState());
+    const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+    if (Access && Access->IsGuideActive())
+    {
+        FinishInventoryEntry();
+    }
+    else if (!BeginInventoryEntry())
     {
         StartPlayerPresentation();
     }
+    BP_RefreshGuideActions();
+}
+
+void UTerInventoryScreen::HandleGuideChanged(FGameplayTag, const FTerUIGuideChangedMessage& Message)
+{
+    if (Message.PlayerState != GetOwningPlayerState())
+    {
+        return;
+    }
+
+    if (!Message.bEnded && GetWorld() && GetWorld()->GetTimerManager().TimerExists(EntryTimer))
+    {
+        // The world timer cannot reveal the inventory panels while the guide owns pause.
+        ReleaseInventoryEntry();
+        FinishInventoryEntry();
+    }
+    BP_RefreshGuideActions();
 }
 
 void UTerInventoryScreen::StartPlayerPresentation()
@@ -222,6 +253,7 @@ void UTerInventoryScreen::StartPlayerPresentation()
 
 void UTerInventoryScreen::NativeOnDeactivated()
 {
+    GuideListener.Unregister();
     UnregisterMenuInput();
     if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
     {
@@ -240,6 +272,7 @@ void UTerInventoryScreen::NativeOnDeactivated()
 
 void UTerInventoryScreen::NativeDestruct()
 {
+    GuideListener.Unregister();
     UGameInstance* GameInstance = GetGameInstance();
     if (UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr)
     {
@@ -343,6 +376,13 @@ UWidget* UTerInventoryScreen::NativeGetDesiredFocusTarget() const
 
 void UTerInventoryScreen::RequestInventoryBack_Implementation()
 {
+    const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwningPlayerState());
+    const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
+    if (Access && !Access->CanCloseScreen())
+    {
+        return;
+    }
+
     // --- 목록 포커스와 관계없이 소켓 상세에서 전신 모듈링크 선택으로 복귀한다.
     if (PlayerPanel && PlayerPanel->CurrentModulePhase != ETerInventoryModulePhase::None)
     {

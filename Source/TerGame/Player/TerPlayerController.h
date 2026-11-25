@@ -358,11 +358,13 @@ private:
 	TMap<FGameplayTag, TWeakObjectPtr<UTerUIActivatableWidget>> CombatRestrictedMenuScreens;
 
 	friend class UTerRestMenuWidget;
+	friend class UTerGameplayAbility_Rest;
 	void HandleRestPresentation(FGameplayTag Channel, const FTerRestPresentationMessage& Message);
 	void HandleRestMenuActivated(const UTerRestMenuWidget* Widget);
 	void HandleRestMenuBack();
 	void CloseRestMenu();
 	void ResetRestMenuChild();
+	void ResetRestMenuTracking();
 	FGameplayMessageListenerHandle RestPresentationListener;
 	TWeakObjectPtr<UTerGameplayAbility_Rest> RestMenuSession;
 	TWeakObjectPtr<UTerRestMenuWidget> RestMenu;
