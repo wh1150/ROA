@@ -155,6 +155,7 @@ SourceArt/**/*.tga
 
 # Local source art and one-off authoring / inspection / validation tools
 /SourceArt/
+/ContentSource/
 /Tools/*
 !/Tools/VFXEnvironmentSheets/
 /Scripts/Editor/
