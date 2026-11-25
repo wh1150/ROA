@@ -26,6 +26,7 @@
 #include "TransformMotion/TerWeaponScarComponent.h"
 #include "TransformMotion/TerWeaponTrailComponent.h"
 #include "TransformMotion/Effect/TerPresentationTransitionEffect_Dissolve.h"
+#include "TransformMotion/TerChargedSheathComponent.h"
 #include "TransformMotion/Effect/TerPresentationTransitionEffect_Move.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -66,9 +67,10 @@ namespace TerWeaponPresentationComponentPrivate
 		if (PresentationActor)
 		{
 			const TInlineComponentArray<UMeshComponent*> Meshes(PresentationActor);
+			const auto* Sheath = PresentationActor->FindComponentByClass<UTerChargedSheathComponent>();
 			for (UMeshComponent* Mesh : Meshes)
 			{
-				OutMeshes.Add(Mesh);
+				if (!Sheath || !Sheath->ControlsMesh(Mesh)) OutMeshes.Add(Mesh);
 			}
 		}
 		else if (FallbackMesh)
@@ -83,6 +85,32 @@ UTerWeaponPresentationComponent::UTerWeaponPresentationComponent()
 	// Ticks only while transition effect units run.
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+}
+
+const UTerPresentationTransitionEffect_Dissolve* UTerWeaponPresentationComponent::GetDissolveForActor(const ATerPresentationActor* Actor, bool bDisappearing) const
+{
+	for (const auto& Pair : PresentedMeshes)
+	{
+		if (Pair.Value.PresentationActor == Actor)
+		{
+			for (const UTerPresentationTransitionEffect* Template : Pair.Value.TransitionEffects)
+			{
+				const auto* Effect = Cast<UTerPresentationTransitionEffect_Dissolve>(Template);
+				const auto Target = bDisappearing ? ETerPresentationEffectTarget::Ghost : ETerPresentationEffectTarget::Real;
+				if (Effect && Effect->GetEffectTarget() == Target && !Effect->ParameterName.IsNone()) return Effect;
+			}
+		}
+	}
+	return nullptr;
+}
+
+USceneComponent* UTerWeaponPresentationComponent::GetStowedAnchorForActor(const ATerPresentationActor* Actor) const
+{
+	for (const auto& Pair : PresentedMeshes)
+	{
+		if (Pair.Value.PresentationActor == Actor) return Pair.Value.FloatingMotionComponent;
+	}
+	return nullptr;
 }
 
 bool UTerWeaponPresentationComponent::SetEquipmentVisual(
@@ -773,6 +801,10 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		}
 	}
 
+	if (PresentationState == ETerWeaponPresentationState::Stowed && Entry->PresentationActor)
+	{
+		if (auto* Sheath = Entry->PresentationActor->FindComponentByClass<UTerChargedSheathComponent>()) Sheath->OnWeaponStowed();
+	}
 	Entry->PresentationState = PresentationState;
 	RefreshStowedAnchorMotion(*Entry);
 	return true;
@@ -965,6 +997,7 @@ ATerPresentationActor* UTerWeaponPresentationComponent::SpawnGhost(
 		}
 	}
 	Ghost->SetActorEnableCollision(false);
+	if (const auto* Sheath = Source->FindComponentByClass<UTerChargedSheathComponent>()) Sheath->HideGhostSheath(Ghost);
 	UStaticMeshComponent* SourceMesh = Source->GetMeshComponent();
 	UStaticMeshComponent* GhostMesh = Ghost->GetMeshComponent();
 	if (GhostMesh)

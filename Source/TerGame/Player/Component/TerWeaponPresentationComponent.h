@@ -235,6 +235,8 @@ public:
 	ATerPresentationActor* GetPresentedActor(FTerEquipmentSlot EquipmentSlot) const;
 
 	ATerPresentationActor* GetActionPresentedActor() const { return GetPresentedActor(ActionEquipmentSlot); }
+	USceneComponent* GetStowedAnchorForActor(const ATerPresentationActor* Actor) const;
+	const UTerPresentationTransitionEffect_Dissolve* GetDissolveForActor(const ATerPresentationActor* Actor, bool bDisappearing = false) const;
 
 	/**
 	 * 손으로 이동이 끝난 실제 Action 무기만 반환합니다. 잔상은 소켓 목록 대신 이 메시의 월드 Transform을 저장합니다.

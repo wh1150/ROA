@@ -63,6 +63,7 @@
 #include "Skill/TerSkillTags.h"
 #include "TerLogChannels.h"
 #include "TransformMotion/TerPresentationActor.h"
+#include "TransformMotion/TerChargedSheathComponent.h"
 
 namespace TerGameplayAbilityAttackPrivate
 {
@@ -726,6 +727,7 @@ void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 	Message.Progress = Combo->IsChargeComplete() ? 1.0f : FMath::Clamp(
 		static_cast<float>(GetWorld()->GetAudioTimeSeconds() - ChargeState.StartTime) / FMath::Max(0.01f, ChargeData->ChargeDuration),
 		0.0f, 1.0f);
+	if (ChargeState.Sheath.IsValid()) ChargeState.Sheath->UpdateCharge(Message.Progress);
 	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Burst_ProgressChanged, Message);
@@ -734,6 +736,12 @@ void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 
 void UTerGameplayAbility_Attack::EndBurstCharge(bool bBurstExecuted)
 {
+	if (ChargeState.Sheath.IsValid())
+	{
+		if (bBurstExecuted) ChargeState.Sheath->ArmRelease();
+		else ChargeState.Sheath->CancelCharge();
+		ChargeState.Sheath.Reset();
+	}
 	FTSTicker::GetCoreTicker().RemoveTicker(ChargeState.ProgressTicker);
 	ChargeState.ProgressTicker.Reset();
 	StopChargeSound();
