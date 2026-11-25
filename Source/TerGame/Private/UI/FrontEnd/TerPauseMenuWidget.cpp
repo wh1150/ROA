@@ -3,7 +3,11 @@
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/Combat/TerCombatMessages.h"
+#include "Player/Feature/TerFeatureAccessComponent.h"
+#include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerController.h"
+#include "Player/TerPlayerState.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerMenuTabWidget.h"
 #include "UI/FrontEnd/TerSystemMenuWidget.h"
@@ -21,7 +25,6 @@ UTerPauseMenuWidget::UTerPauseMenuWidget(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer)
 {
 	InputConfig = ETerUIWidgetInputMode::Menu;
-	SkillExtensionTag = UITags::UI_Extension_Menu_Skill;
 	SetIsFocusable(true);
 }
 
@@ -48,6 +51,9 @@ void UTerPauseMenuWidget::NativeConstruct()
 
 void UTerPauseMenuWidget::NativeDestruct()
 {
+	FeatureAccessListener.Unregister();
+	CombatStateListener.Unregister();
+
 	if (BackHint)
 	{
 		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::CloseMenu);
@@ -76,8 +82,26 @@ void UTerPauseMenuWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
+void UTerPauseMenuWidget::NativeOnActivated()
+{
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
+		FeatureAccessListener = Messages.RegisterListener(
+			TerMenuAccessTags::Message_FeatureAccessChanged, this, &ThisClass::HandleFeatureAccessChanged);
+		CombatStateListener = Messages.RegisterListener(
+			TerPlayerTags::Message_CombatState, this, &ThisClass::HandleCombatStateChanged);
+	}
+
+	RefreshMenuTabs();
+	Super::NativeOnActivated();
+}
+
 void UTerPauseMenuWidget::NativeOnDeactivated()
 {
+	FeatureAccessListener.Unregister();
+	CombatStateListener.Unregister();
+
 	if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()))
 	{
 		PlayerController->CancelLeaveGame(SystemMenu);
@@ -87,17 +111,108 @@ void UTerPauseMenuWidget::NativeOnDeactivated()
 
 UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
 {
+	UButton* InventoryTab = InventoryButton ? InventoryButton->GetButton() : nullptr;
+	UButton* SystemTab = SystemButton ? SystemButton->GetButton() : nullptr;
+	UButton* SkillTab = SkillButton ? SkillButton->GetButton() : nullptr;
+	UWidget* FirstEnabled = nullptr;
+	APlayerController* PlayerController = GetOwningPlayer();
+
 	// CommonUI refocuses the desired target whenever the input method changes (mouse/keyboard/gamepad), a tick
 	// after the click or press that changed it. Keeping the focused button stops that from moving focus off the
 	// button being pressed, which cancelled mouse clicks and made gamepad A press Inventory.
-	if (APlayerController* PlayerController = GetOwningPlayer())
+	for (UButton* Button : {InventoryTab, SystemTab, SkillTab})
 	{
-		for (UButton* Button : {InventoryButton->GetButton(), SystemButton->GetButton(), SkillButton ? SkillButton->GetButton() : nullptr})
+		if (!Button || !Button->GetIsEnabled())
 		{
-			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
+			continue;
+		}
+
+		if (PlayerController && Button->HasUserFocus(PlayerController))
+		{
+			return Button;
+		}
+
+		if (!FirstEnabled)
+		{
+			FirstEnabled = Button;
 		}
 	}
-	return SystemMenu ? static_cast<UWidget*>(SystemButton->GetButton()) : static_cast<UWidget*>(InventoryButton->GetButton());
+
+	return FirstEnabled;
+}
+
+void UTerPauseMenuWidget::HandleFeatureAccessChanged(
+	FGameplayTag Channel, const FTerFeatureAccessChangedMessage& Message)
+{
+	if (Message.PlayerState && Message.PlayerState.Get() == GetOwningPlayerState())
+	{
+		RefreshMenuTabs();
+	}
+}
+
+void UTerPauseMenuWidget::HandleCombatStateChanged(FGameplayTag Channel, const FTerCombatStateMessage& Message)
+{
+	if (Message.Instigator && Message.Instigator.Get() == GetOwningPlayerPawn())
+	{
+		RefreshMenuTabs();
+	}
+}
+
+void UTerPauseMenuWidget::RefreshMenuTabs()
+{
+	ATerPlayerController* PlayerController = GetOwningPlayer<ATerPlayerController>();
+	if (!PlayerController)
+	{
+		return;
+	}
+
+	UButton* InventoryTab = InventoryButton ? InventoryButton->GetButton() : nullptr;
+	UButton* SkillTab = SkillButton ? SkillButton->GetButton() : nullptr;
+	FText InventoryReason;
+	FText SkillReason;
+	bool bMoveFocus = false;
+
+	if (InventoryTab)
+	{
+		const bool bCanOpen = PlayerController->CanOpenMenuScreen(
+			TerMenuAccessTags::Screen_Inventory, ETerMenuOpenSource::PauseMenu, &InventoryReason);
+		bMoveFocus |= !bCanOpen && InventoryTab->HasUserFocus(PlayerController);
+		InventoryTab->SetIsEnabled(bCanOpen);
+	}
+
+	if (SkillTab)
+	{
+		const bool bCanOpen = PlayerController->CanOpenMenuScreen(
+			TerMenuAccessTags::Screen_SkillTree, ETerMenuOpenSource::PauseMenu, &SkillReason);
+		bMoveFocus |= !bCanOpen && SkillTab->HasUserFocus(PlayerController);
+		SkillTab->SetIsEnabled(bCanOpen);
+	}
+
+	if (StatusText)
+	{
+		FText Status = FText::GetEmpty();
+		if (!InventoryReason.IsEmpty() && !SkillReason.IsEmpty())
+		{
+			Status = FText::Format(LOCTEXT("BothBlocked", "인벤토리: {0}\n스킬: {1}"), InventoryReason, SkillReason);
+		}
+		else if (!InventoryReason.IsEmpty())
+		{
+			Status = FText::Format(LOCTEXT("InventoryBlocked", "인벤토리: {0}"), InventoryReason);
+		}
+		else if (!SkillReason.IsEmpty())
+		{
+			Status = FText::Format(LOCTEXT("SkillBlocked", "스킬: {0}"), SkillReason);
+		}
+		StatusText->SetText(Status);
+	}
+
+	if (bMoveFocus)
+	{
+		if (UWidget* FocusTarget = NativeGetDesiredFocusTarget())
+		{
+			FocusTarget->SetUserFocus(PlayerController);
+		}
+	}
 }
 
 FReply UTerPauseMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
@@ -154,43 +269,27 @@ void UTerPauseMenuWidget::CloseMenu()
 
 void UTerPauseMenuWidget::OpenInventory()
 {
-	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
-	{
-		return;
-	}
-	UTerUIManagerSubsystem* Manager = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
-		: nullptr;
-	if (!InventoryExtensionTag.IsValid() || !Manager || !Manager->IsPolicyInitialized())
-	{
-		StatusText->SetText(LOCTEXT("NoInventory", "인벤토리를 열 수 없습니다."));
-		return;
-	}
-
-	// 닫힘 알림에서 컨트롤러가 Menu 레이어를 정리하므로 인벤토리는 그 이후에 연다.
-	CloseMenu();
-	Manager->PushExtensionWidgetForPlayer(
-		GetOwningLocalPlayer(), UITags::UI_Layer_Menu, InventoryExtensionTag);
+	OpenMenuScreen(TerMenuAccessTags::Screen_Inventory);
 }
 
 void UTerPauseMenuWidget::OpenSkillScreen()
 {
-	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
+	OpenMenuScreen(TerMenuAccessTags::Screen_SkillTree);
+}
+
+void UTerPauseMenuWidget::OpenMenuScreen(FGameplayTag Screen)
+{
+	ATerPlayerController* PlayerController = GetOwningPlayer<ATerPlayerController>();
+	if (!PlayerController || !IsActivated() || bClosing || SystemMenu)
 	{
-		return;
-	}
-	UTerUIManagerSubsystem* Manager = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
-		: nullptr;
-	if (!SkillExtensionTag.IsValid() || !Manager || !Manager->IsPolicyInitialized())
-	{
-		StatusText->SetText(LOCTEXT("NoSkillScreen", "스킬 화면을 열 수 없습니다."));
 		return;
 	}
 
-	// --- 인벤토리와 같은 순서: 메뉴를 닫아 Menu 레이어를 정리한 뒤 Extension 데이터의 스킬 화면을 연다.
-	CloseMenu();
-	Manager->PushExtensionWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, SkillExtensionTag);
+	FText BlockedReason;
+	if (!PlayerController->TryOpenMenuScreen(Screen, ETerMenuOpenSource::PauseMenu, &BlockedReason) && StatusText)
+	{
+		StatusText->SetText(BlockedReason);
+	}
 }
 
 void UTerPauseMenuWidget::OpenSystemMenu()

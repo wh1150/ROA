@@ -32,6 +32,7 @@
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
+#include "Player/Combat/TerCombatMessages.h"
 #include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/Input/TerUIInput.h"
@@ -89,6 +90,11 @@ void ATerPlayerController::BeginPlay()
 	{
 		return;
 	}
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		MenuCombatStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_CombatState, this, &ThisClass::HandleMenuCombatState);
+	}
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
 	{
 		LoadingVisibilityHandle = Loading->OnLoadingScreenVisibilityChangedDelegate().AddUObject(this, &ThisClass::HandleLoadingVisibilityChanged);
@@ -111,6 +117,8 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	MenuCombatStateListener.Unregister();
+	CombatRestrictedMenuScreens.Reset();
 	ShutdownCinematicInput();
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
 	bLoadingInputBlocked = false;

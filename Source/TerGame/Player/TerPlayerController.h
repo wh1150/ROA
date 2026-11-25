@@ -29,6 +29,8 @@ struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
 class UTerSugetLocationWidget;
 class UTerInventoryScreen;
+class UTerUIActivatableWidget;
+struct FTerCombatStateMessage;
 struct FInputActionValue;
 
 UENUM(BlueprintType)
@@ -37,6 +39,14 @@ enum class ETerSugetWheelPresentation : uint8
 	BlurredCenter UMETA(DisplayName="1 - Center / Background Blur"),
 	ClearCenter UMETA(DisplayName="2 - Center / Clear Aim"),
 	CameraShift UMETA(DisplayName="3 - Right Wheel / Clear View")
+};
+
+UENUM()
+enum class ETerMenuOpenSource : uint8
+{
+	PauseMenu,
+	RestMenu,
+	Event
 };
 
 /**
@@ -127,6 +137,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const;
+
+	bool TryOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr);
+	bool CanOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr) const;
 
 	/** Popup-only ownership. Existing menu/load owners retain their current lifecycle. */
 	bool AcquirePopupPause(FGuid RequestId);
@@ -336,6 +349,9 @@ private:
 
 	UFUNCTION()
 	void HandlePauseMenuClosed();
+	void HandleMenuCombatState(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+	FGameplayMessageListenerHandle MenuCombatStateListener;
+	TMap<FGameplayTag, TWeakObjectPtr<UTerUIActivatableWidget>> CombatRestrictedMenuScreens;
 	void HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
 	bool TickLoadFailurePopup(float DeltaTime);
 	void ReleaseRuntimeLoadPause();

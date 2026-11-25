@@ -1,0 +1,13 @@
+#pragma once
+
+#include "NativeGameplayTags.h"
+
+namespace TerMenuAccessTags
+{
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Feature_Inventory);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Feature_SkillTree);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Screen_Inventory);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Screen_SkillTree);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Screen_RestMenu);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_FeatureAccessChanged);
+}

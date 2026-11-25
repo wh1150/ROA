@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "TerEventUIPayload.generated.h"
 
 USTRUCT(BlueprintType)
@@ -21,4 +22,13 @@ struct TERGAME_API FTerEventShowHintPayload
 	/** RowName in the control hint content table (the row also sets how long it stays). None hides the current hint. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hint Action")
 	FName HintId;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventFeatureLockPayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feature Access Action", meta=(Categories="Ter.Feature"))
+	FGameplayTagContainer Features;
 };

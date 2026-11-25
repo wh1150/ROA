@@ -5,12 +5,14 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
 #include "CommonInputSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Player/TerPlayerController.h"
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
+#include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
 #include "Engine/GameViewportClient.h"
@@ -215,6 +217,12 @@ void UTerInventoryScreen::NativeOnDeactivated()
 
 void UTerInventoryScreen::NativeDestruct()
 {
+    UGameInstance* GameInstance = GetGameInstance();
+    if (UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr)
+    {
+        Manager->ForgetExtensionWidget(this);
+    }
+
     UnregisterMenuInput();
     if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
     {
@@ -319,6 +327,11 @@ void UTerInventoryScreen::RequestInventoryBack_Implementation()
     }
     else
     {
+        UGameInstance* GameInstance = GetGameInstance();
+        if (UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr)
+        {
+            Manager->ForgetExtensionWidget(this);
+        }
         DeactivateWidget();
     }
 }

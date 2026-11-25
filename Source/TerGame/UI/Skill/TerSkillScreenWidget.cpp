@@ -7,6 +7,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "Currency/TerCurrencyComponent.h"
 #include "GameFramework/PlayerState.h"
@@ -17,6 +18,7 @@
 #include "UI/Skill/TerSkillDetailWidget.h"
 #include "UI/Skill/TerSkillNodeWidget.h"
 #include "UI/Skill/TerSkillTreeWidget.h"
+#include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "Player/Input/TerUIInput.h"
 #include "Player/TerPlayerTags.h"
 #include "Framework/Application/SlateApplication.h"
@@ -284,6 +286,12 @@ void UTerSkillScreenWidget::NativeConstruct()
 
 void UTerSkillScreenWidget::NativeDestruct()
 {
+    UGameInstance* GameInstance = GetGameInstance();
+    if (UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr)
+    {
+        Manager->ForgetExtensionWidget(this);
+    }
+
     UnregisterLearnReleaseInput();
     if (UTerCurrencyComponent* Currency = UTerCurrencyComponent::GetCurrency(this))
     {
