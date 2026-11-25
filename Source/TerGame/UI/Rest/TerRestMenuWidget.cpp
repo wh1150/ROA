@@ -1,5 +1,7 @@
 #include "UI/Rest/TerRestMenuWidget.h"
 
+#include "Animation/WidgetAnimation.h"
+#include "Components/Button.h"
 #include "Components/DynamicEntryBox.h"
 #include "Input/Events.h"
 #include "Player/Combat/TerCombatMessages.h"
@@ -10,7 +12,7 @@
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
-#include "UI/TerUICommonButtonBase.h"
+#include "UI/FrontEnd/TerMenuTabWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerRestMenuWidget)
 
@@ -30,16 +32,20 @@ void UTerRestMenuWidget::NativeOnInitialized()
 	if (EntryBox)
 	{
 		EntryBox->Reset(true);
-		EntryButtons.Reset(Entries.Num());
-		for (int32 Index = 0; Index < Entries.Num(); ++Index)
+		EntryTabs.Reset(Entries.Num());
+		for (const FTerRestMenuEntry& Entry : Entries)
 		{
-			UTerUICommonButtonBase* Button = EntryBox->CreateEntry<UTerUICommonButtonBase>();
-			if (Button)
+			UTerMenuTabWidget* Tab = EntryBox->CreateEntry<UTerMenuTabWidget>();
+			if (Tab)
 			{
-				Button->SetButtonLabel(Entries[Index].Label);
-				Button->OnClicked().AddUObject(this, &ThisClass::HandleEntryClicked, Index);
+				// Applied by the tab's NativePreConstruct (the main menu sets the same per button instance).
+				Tab->LabelJustification = EntryLabelJustification;
+				Tab->SetLabel(Entry.Label);
+				// Entries can come back from the entry box pool; never stack a second binding.
+				Tab->OnTabClicked().RemoveAll(this);
+				Tab->OnTabClicked().AddUObject(this, &ThisClass::HandleEntryClicked);
 			}
-			EntryButtons.Add(Button);
+			EntryTabs.Add(Tab);
 		}
 	}
 }
@@ -51,6 +57,10 @@ void UTerRestMenuWidget::NativeConstruct()
 	if (BackHint)
 	{
 		BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleBackHintClicked);
+	}
+	if (MenuAppear)
+	{
+		PlayAnimation(MenuAppear);
 	}
 }
 
@@ -124,9 +134,10 @@ FReply UTerRestMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, con
 
 UWidget* UTerRestMenuWidget::NativeGetDesiredFocusTarget() const
 {
-	for (UTerUICommonButtonBase* Button : EntryButtons)
+	for (const UTerMenuTabWidget* Tab : EntryTabs)
 	{
-		if (Button && Button->IsInteractionEnabled())
+		UButton* Button = Tab ? Tab->GetButton() : nullptr;
+		if (Button && Button->GetIsEnabled())
 		{
 			return Button;
 		}
@@ -153,16 +164,17 @@ bool UTerRestMenuWidget::TryOpenRestMenuEntry(FGameplayTag Screen)
 void UTerRestMenuWidget::RefreshEntries()
 {
 	bool bFocusedRowDisabled = false;
-	for (int32 Index = 0; Index < EntryButtons.Num(); ++Index)
+	for (int32 Index = 0; Index < EntryTabs.Num(); ++Index)
 	{
-		UTerUICommonButtonBase* Button = EntryButtons[Index];
+		UTerMenuTabWidget* Tab = EntryTabs[Index];
+		UButton* Button = Tab ? Tab->GetButton() : nullptr;
 		if (!Button)
 		{
 			continue;
 		}
 		const bool bEnabled = CanOpenRestMenuEntry(Entries[Index].Screen);
 		bFocusedRowDisabled |= !bEnabled && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants());
-		Button->SetIsEnabled(bEnabled);
+		Tab->SetTabEnabled(bEnabled);
 	}
 
 	// Keep pad focus on the menu when the focused row was just disabled.
@@ -176,9 +188,10 @@ void UTerRestMenuWidget::RefreshEntries()
 	BP_RefreshEntries();
 }
 
-void UTerRestMenuWidget::HandleEntryClicked(int32 Index)
+void UTerRestMenuWidget::HandleEntryClicked(UTerMenuTabWidget* Tab)
 {
-	if (Entries.IsValidIndex(Index))
+	const int32 Index = EntryTabs.IndexOfByKey(Tab);
+	if (Index != INDEX_NONE && Entries.IsValidIndex(Index))
 	{
 		TryOpenRestMenuEntry(Entries[Index].Screen);
 	}

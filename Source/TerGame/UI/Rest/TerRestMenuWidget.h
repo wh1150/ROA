@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Framework/Text/TextLayout.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagContainer.h"
 #include "UI/TerUIActivatableWidget.h"
@@ -8,7 +9,8 @@
 
 class UDynamicEntryBox;
 class UTerKeyHintWidget;
-class UTerUICommonButtonBase;
+class UTerMenuTabWidget;
+class UWidgetAnimation;
 struct FTerCombatStateMessage;
 struct FTerFeatureAccessChangedMessage;
 struct FTerUIGuideChangedMessage;
@@ -47,6 +49,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Rest Menu")
 	TArray<FTerRestMenuEntry> Entries;
 
+	/** Row label alignment (the main menu centers its tab labels). */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Rest Menu")
+	TEnumAsByte<ETextJustify::Type> EntryLabelJustification = ETextJustify::Center;
+
 	UFUNCTION(BlueprintPure, Category="Ter|Rest Menu")
 	bool CanOpenRestMenuEntry(FGameplayTag Screen) const;
 
@@ -57,7 +63,7 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category="Ter|Rest Menu", meta=(DisplayName="Refresh Rest Menu Entries"))
 	void BP_RefreshEntries();
 
-	/** One row per Entries element; the entry class (UTerUICommonButtonBase WBP with a ButtonText) is set in the WBP. */
+	/** One row per Entries element; the entry class (a UTerMenuTabWidget WBP, same as the main menu buttons) is set in the WBP. */
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UDynamicEntryBox> EntryBox;
 
@@ -65,17 +71,21 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTerKeyHintWidget> BackHint;
 
+	/** Optional appear animation, played each time the menu is constructed (each push). */
+	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> MenuAppear;
+
 private:
 	void RefreshEntries();
 
-	void HandleEntryClicked(int32 Index);
+	void HandleEntryClicked(UTerMenuTabWidget* Tab);
 
 	UFUNCTION()
 	void HandleBackHintClicked();
 
 	/** Same order as Entries. */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTerUICommonButtonBase>> EntryButtons;
+	TArray<TObjectPtr<UTerMenuTabWidget>> EntryTabs;
 
 	void HandleFeatureAccessChanged(FGameplayTag Channel, const FTerFeatureAccessChangedMessage& Message);
 	void HandleCombatStateChanged(FGameplayTag Channel, const FTerCombatStateMessage& Message);
