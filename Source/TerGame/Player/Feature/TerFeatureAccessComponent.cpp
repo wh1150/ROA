@@ -35,7 +35,8 @@ void UTerFeatureAccessComponent::BeginPlay()
 
 void UTerFeatureAccessComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (UGameInstance* GameInstance = GetWorld()->GetGameInstance())
+	const UWorld* World = GetWorld();
+	if (UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr)
 	{
 		if (UTerSaveGameSubsystem* Saves = GameInstance->GetSubsystem<UTerSaveGameSubsystem>())
 		{
@@ -43,6 +44,7 @@ void UTerFeatureAccessComponent::EndPlay(const EEndPlayReason::Type EndPlayReaso
 		}
 	}
 
+	DiscardPreparedSaveData();
 	Super::EndPlay(EndPlayReason);
 }
 

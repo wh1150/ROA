@@ -94,6 +94,8 @@ void ATerPlayerController::BeginPlay()
 	{
 		MenuCombatStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 			TerPlayerTags::Message_CombatState, this, &ThisClass::HandleMenuCombatState);
+		RestPresentationListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_Rest_Presentation, this, &ThisClass::HandleRestPresentation);
 	}
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
 	{
@@ -118,6 +120,8 @@ void ATerPlayerController::BeginPlay()
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	MenuCombatStateListener.Unregister();
+	RestPresentationListener.Unregister();
+	CloseRestMenu();
 	CombatRestrictedMenuScreens.Reset();
 	ShutdownCinematicInput();
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
@@ -177,6 +181,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 	ConsumedPingKeys.Reset();
 	if (APawn* PreviousPawn = GetPawn(); PreviousPawn && PreviousPawn != InPawn)
 	{
+		CloseRestMenu();
 		UTerGameplayAbility_Rest::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
 		UTerGameplayAbility_Portal::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
 		if (UTerLockOnComponent* LockOn = PreviousPawn->FindComponentByClass<UTerLockOnComponent>())
@@ -214,6 +219,10 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey)
 		&& UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
+		if (IsRestMenuOpen())
+		{
+			HandleRestMenuBack();
+		}
 		return true;
 	}
 	// Use captured mouse deltas so selection stays centered without changing input mode.
@@ -346,7 +355,7 @@ bool ATerPlayerController::TogglePauseMenu()
 	{
 		return false;
 	}
-	// Rest uses cancel to rise, and never opens a pause/system menu during the session.
+	// Rest consumes pause requests. The active rest menu handles Back itself.
 	if (UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
 		return false;

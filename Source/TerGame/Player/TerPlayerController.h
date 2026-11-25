@@ -29,8 +29,11 @@ struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
 class UTerSugetLocationWidget;
 class UTerInventoryScreen;
+class UTerGameplayAbility_Rest;
+class UTerRestMenuWidget;
 class UTerUIActivatableWidget;
 struct FTerCombatStateMessage;
+struct FTerRestPresentationMessage;
 struct FInputActionValue;
 
 UENUM(BlueprintType)
@@ -137,6 +140,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const;
+	bool IsRestMenuOpen() const;
 
 	bool TryOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr);
 	bool CanOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr) const;
@@ -352,6 +356,20 @@ private:
 	void HandleMenuCombatState(FGameplayTag Channel, const FTerCombatStateMessage& Message);
 	FGameplayMessageListenerHandle MenuCombatStateListener;
 	TMap<FGameplayTag, TWeakObjectPtr<UTerUIActivatableWidget>> CombatRestrictedMenuScreens;
+
+	friend class UTerRestMenuWidget;
+	void HandleRestPresentation(FGameplayTag Channel, const FTerRestPresentationMessage& Message);
+	void HandleRestMenuActivated(const UTerRestMenuWidget* Widget);
+	void HandleRestMenuBack();
+	void CloseRestMenu();
+	void ResetRestMenuChild();
+	FGameplayMessageListenerHandle RestPresentationListener;
+	TWeakObjectPtr<UTerGameplayAbility_Rest> RestMenuSession;
+	TWeakObjectPtr<UTerRestMenuWidget> RestMenu;
+	TWeakObjectPtr<UTerUIActivatableWidget> RestMenuChild;
+	FGameplayTag RestMenuChildExtension;
+	FDelegateHandle RestMenuChildActivationHandle;
+
 	void HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
 	bool TickLoadFailurePopup(float DeltaTime);
 	void ReleaseRuntimeLoadPause();

@@ -230,13 +230,14 @@ UTerGameplayAbility_Rest* UTerGameplayAbility_Rest::FindActive(ATerCharacter* Ch
 	return nullptr;
 }
 
-bool UTerGameplayAbility_Rest::ConsumeExitInput(ATerCharacter* Character)
+bool UTerGameplayAbility_Rest::ConsumeExitInput(ATerCharacter* Character, bool bFromRestMenuBack)
 {
 	if (UTerGameplayAbility_Rest* Rest = FindActive(Character))
 	{
 		const ATerPlayerController* Controller = Cast<ATerPlayerController>(Character->GetController());
 		if (Rest->Phase == EPhase::Waiting && Rest->bExitInputEnabled
-			&& (!Controller || !Controller->IsTransitionInputBlocked()))
+			&& (!Controller || !Controller->IsTransitionInputBlocked())
+			&& (bFromRestMenuBack || !Controller || !Controller->IsRestMenuOpen()))
 		{
 			Rest->BeginRise();
 		}
@@ -255,7 +256,11 @@ bool UTerGameplayAbility_Rest::EnableExitInput(ATerCharacter* Character)
 {
 	if (UTerGameplayAbility_Rest* Rest = FindActive(Character); Rest && IsSeatedReady(Character))
 	{
-		Rest->bExitInputEnabled = true;
+		if (!Rest->bExitInputEnabled)
+		{
+			Rest->bExitInputEnabled = true;
+			Rest->NotifyRestMenuReady();
+		}
 		return true;
 	}
 	return false;
@@ -881,6 +886,7 @@ void UTerGameplayAbility_Rest::NotifyFogRevealed()
 	bFogActive = false;
 	Phase = EPhase::Waiting;
 	BroadcastPresentation(ETerRestPresentationEvent::Revealed);
+	NotifyRestMenuReady();
 }
 
 void UTerGameplayAbility_Rest::TryFinishRise()
@@ -900,9 +906,18 @@ void UTerGameplayAbility_Rest::TryFinishRise()
 			PlayMontage(RestAction->GetSeatedLoopMontage());
 			UE_LOG(LogTer, Warning, TEXT("Rest '%s': exit became blocked; retry after clearing the approach."),
 				*GetNameSafe(RestPoint.Get()));
+			NotifyRestMenuReady();
 			return;
 		}
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UTerGameplayAbility_Rest::NotifyRestMenuReady()
+{
+	if (Phase == EPhase::Waiting && bExitInputEnabled && IsSessionCurrent())
+	{
+		BroadcastPresentation(ETerRestPresentationEvent::MenuReady);
 	}
 }
 

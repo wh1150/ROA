@@ -20,6 +20,7 @@
 #include "UI/Skill/TerSkillTreeWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerController.h"
 #include "Player/TerPlayerTags.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/IInputProcessor.h"
@@ -67,7 +68,7 @@ void UTerSkillScreenWidget::NativePreConstruct()
 
 bool UTerSkillScreenWidget::NativeOnHandleBackAction()
 {
-    HandleBack();
+    RequestSkillBack();
     return true;
 }
 
@@ -105,7 +106,7 @@ void UTerSkillScreenWidget::NativeOnActivated()
     ApplyTransition(bTransitionPlaying ? 0.0f : GetTransitionLength());
 }
 
-void UTerSkillScreenWidget::HandleBack()
+void UTerSkillScreenWidget::RequestSkillBack()
 {
     if (bClosing)
     {
@@ -196,9 +197,15 @@ FReply UTerSkillScreenWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, 
     }
     // --- 인벤토리와 같이 Menu 입력에서는 화면이 닫기 키를 직접 처리해 일시정지 메뉴가 같이 열리지 않게 한다.
     const FKey Key = Event.GetKey();
-    if (!Event.IsRepeat() && TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key))
+    const ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>();
+    const bool bRestMenuKey = Controller && Controller->IsRestMenuOpen()
+        && TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Menu, Key);
+    if (bRestMenuKey || (!Event.IsRepeat() && TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key)))
     {
-        HandleBack();
+        if (!Event.IsRepeat())
+        {
+            RequestSkillBack();
+        }
         return FReply::Handled();
     }
     // --- 키보드·패드 모두 UI Confirm의 현재 매핑으로 습득한다. 전체 보기에서는 기존 노드 선택에 맡긴다.

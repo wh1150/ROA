@@ -2,12 +2,18 @@
 
 #include "Character/TerCharacter.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
+#include "Input/CommonUIActionRouterBase.h"
+#include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "Player/Combat/TerCombatMessages.h"
 #include "Player/Combat/TerPlayerCombatStateComponent.h"
 #include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerState.h"
+#include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
+#include "UI/Rest/TerRestMenuWidget.h"
+#include "UI/Skill/TerSkillScreenWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 
@@ -47,6 +53,52 @@ namespace TerPlayerController_MenuPrivate
 			*OutBlockedReason = Reason;
 		}
 		return false;
+	}
+
+	void RemoveMenuScreen(UTerUIManagerSubsystem& Manager, ULocalPlayer& LocalPlayer,
+		FGameplayTag Extension, UTerUIActivatableWidget& Widget)
+	{
+		if (Manager.FindActiveExtensionWidgetForPlayer(&LocalPlayer, Extension, true) == &Widget)
+		{
+			Manager.ForgetExtensionWidget(&Widget);
+			Manager.RemoveWidgetForPlayer(&LocalPlayer, UITags::UI_Layer_Menu, &Widget);
+		}
+	}
+
+	void RemoveRestMenuChild(UTerUIManagerSubsystem& Manager, ULocalPlayer& LocalPlayer,
+		FGameplayTag Extension, UTerUIActivatableWidget& Widget, bool bPendingActivation)
+	{
+		if (!bPendingActivation || Widget.IsActivated())
+		{
+			RemoveMenuScreen(Manager, LocalPlayer, Extension, Widget);
+			return;
+		}
+		if (Manager.FindActiveExtensionWidgetForPlayer(&LocalPlayer, Extension, true) != &Widget)
+		{
+			return;
+		}
+
+		// Removing a pending push can cancel the switch without reactivating the outgoing Rest screen.
+		const TWeakObjectPtr<UTerUIManagerSubsystem> WeakManager(&Manager);
+		const TWeakObjectPtr<ULocalPlayer> WeakPlayer(&LocalPlayer);
+		const TWeakPtr<SWidget> PendingSlateWidget = Widget.GetCachedWidget();
+		const TSharedRef<FDelegateHandle> CloseHandle = MakeShared<FDelegateHandle>();
+		*CloseHandle = Widget.OnActivated().AddWeakLambda(&Widget,
+			[WeakManager, WeakPlayer, PendingSlateWidget, Extension, WidgetPtr = &Widget, CloseHandle]()
+			{
+				UTerUIActivatableWidget* ActivatedWidget = WidgetPtr;
+				UTerUIManagerSubsystem* DeferredManager = WeakManager.Get();
+				ULocalPlayer* DeferredPlayer = WeakPlayer.Get();
+				const TSharedPtr<SWidget> OriginalSlateWidget = PendingSlateWidget.Pin();
+				const FGameplayTag DeferredExtension = Extension;
+				ActivatedWidget->OnActivated().Remove(*CloseHandle);
+
+				if (DeferredManager && DeferredPlayer && OriginalSlateWidget
+					&& OriginalSlateWidget == ActivatedWidget->GetCachedWidget())
+				{
+					RemoveMenuScreen(*DeferredManager, *DeferredPlayer, DeferredExtension, *ActivatedWidget);
+				}
+			});
 	}
 }
 
@@ -107,6 +159,14 @@ bool ATerPlayerController::TryOpenMenuScreen(
 		return false;
 	}
 
+	const bool bFromRestMenu = Source == ETerMenuOpenSource::RestMenu;
+	const TWeakObjectPtr<UTerGameplayAbility_Rest> OpeningRestSession = RestMenuSession;
+	if (bFromRestMenu && (!IsRestMenuOpen() || !RestMenu->IsActivated() || RestMenuChild.IsValid()
+		|| IsTransitionInputBlocked()))
+	{
+		return BlockMenuScreen(OutBlockedReason, LOCTEXT("RestMenuUnavailable", "휴식 메뉴가 준비되지 않았습니다."));
+	}
+
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	UGameInstance* GameInstance = GetGameInstance();
 	UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
@@ -135,6 +195,10 @@ bool ATerPlayerController::TryOpenMenuScreen(
 	{
 		if (Existing->IsActivated())
 		{
+			if (Source == ETerMenuOpenSource::Event)
+			{
+				CombatRestrictedMenuScreens.Remove(Extension);
+			}
 			return true;
 		}
 
@@ -154,18 +218,190 @@ bool ATerPlayerController::TryOpenMenuScreen(
 	}
 	else
 	{
+		if (bFromRestMenu && (RestMenuSession != OpeningRestSession || !IsRestMenuOpen()))
+		{
+			RemoveRestMenuChild(*Manager, *LocalPlayer, Extension, *Widget, !Widget->IsActivated());
+			return BlockMenuScreen(OutBlockedReason, LOCTEXT("RestEnded", "휴식이 종료되었습니다."));
+		}
+
 		// Push can run activation callbacks before the new widget is tracked.
 		if (IsPlayerInCombat(GetPawn()))
 		{
-			Manager->ForgetExtensionWidget(Widget);
-			Manager->RemoveWidgetForPlayer(LocalPlayer, UITags::UI_Layer_Menu, Widget);
+			RemoveRestMenuChild(*Manager, *LocalPlayer, Extension, *Widget, bFromRestMenu && !Widget->IsActivated());
 			return BlockMenuScreen(OutBlockedReason, LOCTEXT("InCombat", "전투 중에는 열 수 없습니다."));
 		}
 
 		CombatRestrictedMenuScreens.Add(Extension, Widget);
+		if (bFromRestMenu)
+		{
+			RestMenuChild = Widget;
+			RestMenuChildExtension = Extension;
+			if (!Widget->IsActivated())
+			{
+				RestMenuChildActivationHandle = Widget->OnActivated().AddWeakLambda(this, [this, Widget]()
+				{
+					if (RestMenuChild.Get() == Widget)
+					{
+						const FDelegateHandle ActivatedHandle = RestMenuChildActivationHandle;
+						RestMenuChildActivationHandle.Reset();
+						Widget->OnActivated().Remove(ActivatedHandle);
+					}
+				});
+			}
+		}
 	}
 
 	return true;
+}
+
+bool ATerPlayerController::IsRestMenuOpen() const
+{
+	return RestMenuSession.IsValid() && RestMenu.IsValid();
+}
+
+void ATerPlayerController::HandleRestPresentation(FGameplayTag, const FTerRestPresentationMessage& Message)
+{
+	if (!Message.Session || Message.Character != GetPawn() || Message.PlayerState != GetPlayerState<ATerPlayerState>())
+	{
+		return;
+	}
+
+	if (Message.Event != ETerRestPresentationEvent::MenuReady)
+	{
+		if (RestMenuSession.Get() == Message.Session && (Message.Event == ETerRestPresentationEvent::RiseStarted
+			|| Message.Event == ETerRestPresentationEvent::RestEnded || Message.Event == ETerRestPresentationEvent::Aborted))
+		{
+			CloseRestMenu();
+		}
+		return;
+	}
+
+	if (RestMenuSession.Get() == Message.Session)
+	{
+		return;
+	}
+
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UGameInstance* GameInstance = GetGameInstance();
+	UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+	if (!LocalPlayer || !Manager)
+	{
+		return;
+	}
+
+	CloseRestMenu();
+	RestMenuSession = Message.Session;
+	UTerUIActivatableWidget* Widget = Manager->PushExtensionWidgetForPlayer(
+		LocalPlayer, UITags::UI_Layer_Menu, UITags::UI_Extension_Menu_Rest);
+	if (RestMenuSession.Get() == Message.Session)
+	{
+		RestMenu = Cast<UTerRestMenuWidget>(Widget);
+		if (RestMenu.IsValid())
+		{
+			return;
+		}
+		RestMenuSession.Reset();
+	}
+
+	// Activation can end the rest session before Push returns.
+	if (Widget)
+	{
+		Manager->ForgetExtensionWidget(Widget);
+		Manager->RemoveWidgetForPlayer(LocalPlayer, UITags::UI_Layer_Menu, Widget);
+	}
+}
+
+void ATerPlayerController::HandleRestMenuBack()
+{
+	if (!IsRestMenuOpen() || IsTransitionInputBlocked())
+	{
+		return;
+	}
+
+	UTerUIActivatableWidget* Widget = RestMenuChild.Get();
+	if (!Widget || !Widget->IsActivated())
+	{
+		Widget = RestMenu.Get();
+	}
+	if (!Widget || !Widget->IsActivated())
+	{
+		return;
+	}
+
+	const UCommonUIActionRouterBase* Router = UCommonUIActionRouterBase::Get(*Widget);
+	if (Router && Router->GetLeafmostActivatableWidget() && !Router->IsWidgetInActiveRoot(Widget))
+	{
+		return;
+	}
+
+	if (UTerInventoryScreen* Inventory = Cast<UTerInventoryScreen>(Widget))
+	{
+		Inventory->RequestInventoryBack();
+	}
+	else if (UTerSkillScreenWidget* Skill = Cast<UTerSkillScreenWidget>(Widget))
+	{
+		Skill->RequestSkillBack();
+	}
+	else if (Widget == RestMenu.Get())
+	{
+		UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn()), true);
+	}
+}
+
+void ATerPlayerController::HandleRestMenuActivated(const UTerRestMenuWidget* Widget)
+{
+	if (RestMenu.Get() == Widget)
+	{
+		ResetRestMenuChild();
+	}
+}
+
+void ATerPlayerController::ResetRestMenuChild()
+{
+	if (UTerUIActivatableWidget* Child = RestMenuChild.Get(); Child && RestMenuChildActivationHandle.IsValid())
+	{
+		Child->OnActivated().Remove(RestMenuChildActivationHandle);
+	}
+	RestMenuChildActivationHandle.Reset();
+
+	const TWeakObjectPtr<UTerUIActivatableWidget>* Restricted = CombatRestrictedMenuScreens.Find(RestMenuChildExtension);
+	if (Restricted && *Restricted == RestMenuChild)
+	{
+		CombatRestrictedMenuScreens.Remove(RestMenuChildExtension);
+	}
+	RestMenuChild.Reset();
+	RestMenuChildExtension = FGameplayTag();
+}
+
+void ATerPlayerController::CloseRestMenu()
+{
+	UTerRestMenuWidget* Menu = RestMenu.Get();
+	UTerUIActivatableWidget* Child = RestMenuChild.Get();
+	const FGameplayTag ChildExtension = RestMenuChildExtension;
+	const bool bChildPendingActivation = RestMenuChildActivationHandle.IsValid();
+	RestMenu.Reset();
+	RestMenuSession.Reset();
+	ResetRestMenuChild();
+
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UGameInstance* GameInstance = GetGameInstance();
+	UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+	if (!LocalPlayer || !Manager)
+	{
+		return;
+	}
+
+	// Remove the covered menu first so closing its child cannot reactivate it.
+	if (Menu)
+	{
+		Manager->ForgetExtensionWidget(Menu);
+		Manager->RemoveWidgetForPlayer(LocalPlayer, UITags::UI_Layer_Menu, Menu);
+	}
+	if (Child)
+	{
+		TerPlayerController_MenuPrivate::RemoveRestMenuChild(
+			*Manager, *LocalPlayer, ChildExtension, *Child, bChildPendingActivation);
+	}
 }
 
 void ATerPlayerController::HandleMenuCombatState(FGameplayTag Channel, const FTerCombatStateMessage& Message)
@@ -188,10 +424,11 @@ void ATerPlayerController::HandleMenuCombatState(FGameplayTag Channel, const FTe
 	for (const auto& Pair : ScreensToClose)
 	{
 		UTerUIActivatableWidget* Widget = Pair.Value.Get();
-		if (Widget && Widget == Manager->FindActiveExtensionWidgetForPlayer(LocalPlayer, Pair.Key, true))
+		if (Widget)
 		{
-			Manager->ForgetExtensionWidget(Widget);
-			Manager->RemoveWidgetForPlayer(LocalPlayer, UITags::UI_Layer_Menu, Widget);
+			const bool bChildPendingActivation = RestMenuChild.Get() == Widget && RestMenuChildActivationHandle.IsValid();
+			TerPlayerController_MenuPrivate::RemoveRestMenuChild(
+				*Manager, *LocalPlayer, Pair.Key, *Widget, bChildPendingActivation);
 		}
 	}
 }

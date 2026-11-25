@@ -10,6 +10,7 @@ namespace UITags
 	// UI Extension point
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Inventory, "Ter.UI.Extension.Menu.Inventory");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Pause, "Ter.UI.Extension.Menu.Pause");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Rest, "Ter.UI.Extension.Menu.Rest");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Skill, "Ter.UI.Extension.Menu.Skill");
 	// Modal
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Modal_Popup, "Ter.UI.Extension.Modal.Popup");

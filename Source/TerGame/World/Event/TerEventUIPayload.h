@@ -30,5 +30,5 @@ struct TERGAME_API FTerEventFeatureLockPayload
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feature Access Action", meta=(Categories="Ter.Feature"))
-	FGameplayTagContainer Features;
+	FGameplayTag Feature;
 };

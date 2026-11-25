@@ -49,6 +49,9 @@ class TERGAME_API UTerSkillScreenWidget : public UTerUIActivatableWidget
 public:
     UTerSkillScreenWidget(const FObjectInitializer& ObjectInitializer);
 
+    // --- 뒤로가기: Focus면 전체 보기로, 전체 보기면 닫는다.
+    void RequestSkillBack();
+
     // --- 버튼이 해제를 소비하기 전에, 이 화면에서 시작한 습득 키의 홀드를 취소한다.
     bool HandleLearnKeyReleased(const FKeyEvent& Event);
 
@@ -363,9 +366,6 @@ private:
     // --- 닫기 버튼: 상태와 상관없이 닫는다.
     UFUNCTION()
     void CloseScreen();
-
-    // --- 뒤로가기(Esc/B): Focus면 전체 보기로, 전체 보기면 닫는다.
-    void HandleBack();
 
     UFUNCTION()
     void HandleNodeSelected(UTerSkillNodeWidget* Node);

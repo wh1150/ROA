@@ -25,7 +25,8 @@ enum class ETerRestPresentationEvent : uint8
 	Aborted,
 	RestStarted,
 	RestEnded,
-	RiseStarted
+	RiseStarted,
+	MenuReady
 };
 
 /** Transient, player-scoped presentation signal on Ter.Player.Message.Rest.Presentation. */

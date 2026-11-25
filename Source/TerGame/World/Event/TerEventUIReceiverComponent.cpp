@@ -193,9 +193,9 @@ void UTerEventUIReceiverComponent::HandleShowHint(const FTerDialogueActionReques
 void UTerEventUIReceiverComponent::HandleFeatureLock(const FTerDialogueActionRequest& Request)
 {
 	const FTerEventFeatureLockPayload* Payload = Request.Payload.GetPtr<FTerEventFeatureLockPayload>();
-	if (Request.PayloadVersion != 1 || !Payload || Payload->Features.IsEmpty())
+	if (Request.PayloadVersion != 1 || !Payload || !Payload->Feature.IsValid())
 	{
-		Finish(Request, false, FText::FromString(TEXT("Feature Lock/Unlock requires a version 1 payload with Features.")));
+		Finish(Request, false, FText::FromString(TEXT("Feature Lock/Unlock requires a version 1 payload with Feature.")));
 		return;
 	}
 
@@ -212,13 +212,14 @@ void UTerEventUIReceiverComponent::HandleFeatureLock(const FTerDialogueActionReq
 		return;
 	}
 
+	const FGameplayTagContainer Feature(Payload->Feature);
 	if (Request.ActionTag == TerEventTags::Action_FeatureLock)
 	{
-		FeatureAccess->LockFeatures(Payload->Features);
+		FeatureAccess->LockFeatures(Feature);
 	}
 	else
 	{
-		FeatureAccess->UnlockFeatures(Payload->Features);
+		FeatureAccess->UnlockFeatures(Feature);
 	}
 
 	Finish(Request, true);

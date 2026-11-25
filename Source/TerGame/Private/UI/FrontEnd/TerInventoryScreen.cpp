@@ -7,6 +7,7 @@
 #include "CommonInputSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Input/CommonUIActionRouterBase.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
@@ -31,6 +32,18 @@ namespace TerInventoryNavigation
 
 namespace TerInventoryScreenPrivate
 {
+    bool IsBackKey(const UTerInventoryScreen& Screen, const FKey& Key)
+    {
+        if (TerUIInput::IsActionKey(Screen, TerPlayerTags::Input_UI_Back, Key))
+        {
+            return true;
+        }
+
+        const ATerPlayerController* Player = Screen.GetOwningPlayer<ATerPlayerController>();
+        return Player && Player->IsRestMenuOpen()
+            && TerUIInput::IsActionKey(Screen, TerPlayerTags::Input_UI_Menu, Key);
+    }
+
     // --- Slate가 소비하기 전에 활성 인벤토리의 뒤로 가기와 모듈 이동을 처리한다.
     class FMenuInputProcessor : public IInputProcessor
     {
@@ -63,9 +76,19 @@ namespace TerInventoryScreenPrivate
             {
                 return false;
             }
-            if (!TerUIInput::IsActionKey(LocalPlayer, TerPlayerTags::Input_UI_Back, Event.GetKey()))
+            if (!IsBackKey(*Owner, Event.GetKey()))
             {
                 return Owner->HandleModuleNavigationKey(*LocalPlayer, Event);
+            }
+            if (const ATerPlayerController* Controller = Cast<ATerPlayerController>(Player);
+                Controller && Controller->IsRestMenuOpen())
+            {
+                const UCommonUIActionRouterBase* Router = UCommonUIActionRouterBase::Get(*Owner);
+                if (Controller->IsTransitionInputBlocked()
+                    || (Router && Router->GetLeafmostActivatableWidget() && !Router->IsWidgetInActiveRoot(Owner)))
+                {
+                    return false;
+                }
             }
             if (!Event.IsRepeat())
             {
@@ -345,7 +368,7 @@ bool UTerInventoryScreen::NativeOnHandleBackAction()
 FReply UTerInventoryScreen::NativeOnPreviewKeyDown(const FGeometry& Geometry,
     const FKeyEvent& Event)
 {
-    const bool bBackKey = TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Event.GetKey());
+    const bool bBackKey = TerInventoryScreenPrivate::IsBackKey(*this, Event.GetKey());
     // Menu 입력에서는 게임 입력 대신 위젯이 닫기 키를 처리한다.
     if (bBackKey)
     {
