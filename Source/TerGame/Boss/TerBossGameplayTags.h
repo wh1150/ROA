@@ -5,6 +5,8 @@
 // 보스 공통 상태. 패턴 실행은 태그 대신 Ability Spec Handle로 구분한다.
 namespace BossGameplayTags
 {
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Grab_QTE);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Grab_Release);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(MeleeAttack);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Attacking);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Staggered);

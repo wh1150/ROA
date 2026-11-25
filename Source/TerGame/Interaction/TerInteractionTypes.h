@@ -9,6 +9,59 @@ class APlayerController;
 class UAnimMontage;
 class UTerInteractionAction;
 
+UENUM(BlueprintType)
+enum class ETerInteractionApproachMode : uint8
+{
+	Instant,
+	Radius,
+	Points
+};
+
+/** Actor-local approach XY/facing (Z ignored), and authored arrival floor position/facing. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerInteractionApproachPoint
+{
+	GENERATED_BODY()
+
+	/** Only local X/Y and facing are used. Ground height is resolved when selecting a point. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach")
+	FTransform ApproachTransform = FTransform::Identity;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach")
+	bool bUseArrival = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach", meta=(EditCondition="bUseArrival", EditConditionHides))
+	FTransform ArrivalTransform = FTransform::Identity;
+};
+
+/** A single selection for one interaction session; transforms are world-space floor positions. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerInteractionApproachPlan
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	ETerInteractionApproachMode Mode = ETerInteractionApproachMode::Instant;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	float Radius = 0.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	FTransform ApproachFloor = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	bool bHasArrival = false;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	FTransform ArrivalFloor = FTransform::Identity;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	float AcceptanceRadius = 25.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	float YawAcceptanceDegrees = 10.0f;
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerInteractionOption
 {

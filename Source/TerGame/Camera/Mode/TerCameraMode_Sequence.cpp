@@ -228,6 +228,22 @@ void UTerCameraMode_Sequence::ChangeProfile(const FGameplayTag& PreviousProfileT
 			return;
 		}
 	}
+	// --- 부위 경로에서 경로 밖(무기·스겟 등)으로 나갈 때는 앵커까지 경로를 되감지 않는다.
+	// 앵커→목적지 전환을 재생하되, 전환 전체 길이에 걸쳐 현재 화면에서 섞어 바로 목적지로 이동한다.
+	if (bPreviousPath && !bNewPath)
+	{
+		const FTerSequenceCameraTransition* Leave = SequenceData->FindTransition(PreviousPath.AnchorProfile, NewProfileTag);
+		if (Leave && Leave->Sequence)
+		{
+			const FTerCameraModeView LeaveFromView = View;
+			if (PlaySequence(Leave->Sequence, EPlaybackPhase::Transition, false, true, Leave->bPlayReverse))
+			{
+				View = LeaveFromView;
+				BeginInternalBlend(FMath::Max(static_cast<float>(SequencePlayer->GetDuration().AsSeconds()), Leave->BlendInTime));
+			}
+			return;
+		}
+	}
 	if (ReturnToPathAnchor())
 	{
 		bProfileChangeAfterPath = true;

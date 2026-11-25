@@ -9,6 +9,7 @@
 #include "Player/Component/TerLockOnTarget.h"
 #include "Common/TerDroneCorpseDissolve.h"
 #include "Combat/Damage/TerDroneParryChain.h"
+#include "World/Spawn/TerSelfDrivenEnemy.h"
 #include "TerStrafeDrone.generated.h"
 
 class UAIHurtboxComponent;
@@ -59,7 +60,9 @@ enum class ETerStrafeDroneState : uint8
 	/** 검이 꽂혀 동력을 잃고 천천히 하강하며 무차별로 미니건을 쏜다. 바닥에 닿거나 던져지면 끝난다. */
 	Ridden,
 	/** 탑승자가 조준 방향으로 던졌다: 직선으로 날아가 적이나 지형에 부딪히거나 사거리 끝에서 폭발한다. */
-	Thrown
+	Thrown,
+	/** 공격을 중지하고 모체 위로 접근한 뒤 해치 안으로 돌아간다. */
+	Returning
 };
 
 /**
@@ -68,7 +71,8 @@ enum class ETerStrafeDroneState : uint8
  * 이동은 물리 없이 직접 계산한다. 시각 메시(DroneMesh/MinigunMesh)와 MuzzleFlash는 BP에 있다.
  */
 UCLASS()
-class TERENEMY_API ATerStrafeDrone : public APawn, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerRideable, public ITerInteractable
+class TERENEMY_API ATerStrafeDrone : public APawn, public IAbilitySystemInterface, public ITerDamageable,
+	public ITerLockOnTarget, public ITerRideable, public ITerInteractable, public ITerSelfDrivenEnemy
 {
 	GENERATED_BODY()
 
@@ -109,8 +113,7 @@ public:
 	bool IsRidden() const { return State == ETerStrafeDroneState::Startled || State == ETerStrafeDroneState::Ridden; }
 
 	// ITerInteractable: 기총소사로 내려온 그 순간에만 "올라타기"를 받는다(CanBeRidden과 같은 조건).
-	/** 지나가는 드론을 쫓아가지 않는다: 접근 이동 없이 바로 실행한다. */
-	virtual bool RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const override { return false; }
+	/** 접근 이동은 생략한다. 공중·락온·컨트롤러 회전 중에는 즉시 실행하고, 그 외에는 최대 0.3초 방향을 맞춘다. */
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
@@ -121,6 +124,7 @@ public:
 
 	/** 풀에서 꺼내 모체 내부(Start)에서 하늘을 보며 사출한다. Side는 솟구치며 벌어질 수평 방향. */
 	void Launch(const FVector& Start, const FVector& Side);
+	void ReturnToCarrier(const FVector& Entry, const FVector& Hatch);
 
 	/** 대기·출격 중 기수를 돌려 주시할 대상. */
 	void SetFocusTarget(AActor* Target) { FocusTarget = Target; }
@@ -155,7 +159,7 @@ public:
 	bool IsAvailableForStrafe() const { return State == ETerStrafeDroneState::Holding; }
 	FVector GetAttackOrigin() const;
 	bool IsAlive() const { return State == ETerStrafeDroneState::Launching || State == ETerStrafeDroneState::Holding
-		|| State == ETerStrafeDroneState::Strafing || State == ETerStrafeDroneState::Recovering || IsAimedAttacking(); }
+		|| State == ETerStrafeDroneState::Strafing || State == ETerStrafeDroneState::Recovering || State == ETerStrafeDroneState::Returning || IsAimedAttacking(); }
 	bool IsInactive() const { return State == ETerStrafeDroneState::Inactive; }
 
 	/** 기총소사가 끝나 공격권을 돌려줄 때. */
@@ -179,6 +183,9 @@ protected:
 	/** 플레이어 피해의 출처(가드 방향 판정이 드론 기준이 된다). 속성은 없다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
+	float KillNuxReward = 0.0f;
 
 	/** 탑승자가 붙는 위치. 드론 기준 앞이 +X, 위가 +Z다. 캐릭터 캡슐 중심이 놓이므로 BP에서 발이 기체 위에 오도록 옮긴다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone|Ride")
@@ -678,6 +685,10 @@ protected:
 	FName MinigunMeshName = TEXT("MinigunMesh");
 
 private:
+	friend class FTerDroneCarrierReengagementTest;
+	void TickReturn(float DeltaSeconds);
+	FVector ReturnHatch = FVector::ZeroVector;
+	bool bReturnEntering = false;
 	friend class UTerGameFeatureAction_PreloadDroneAssets;
 	friend class FTerDroneCarrierAvoidanceTest;
 	FVector ConstrainFormationStep(const FVector& Start, const FVector& End) const;

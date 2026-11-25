@@ -19,10 +19,16 @@
 #include "Character/TerCharacter.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "MontageData/TerCommonEnemyMontageData.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/Damage/TerDamageTypes.h"
+#include "Sound/TerSoundSubsystem.h"
+#include "Squad/TerWalkerSquadSubsystem.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -60,6 +66,11 @@ UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
 	return AbilitySystemComponent;
 }
 
+float ATerWalkerCharacter::GetKillNuxReward() const
+{
+	return KillNuxReward;
+}
+
 bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
 	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
@@ -68,6 +79,15 @@ bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 void ATerWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
+	
+	TInlineComponentArray<UMeshComponent*> Meshes(this);
+	for (UMeshComponent* MeshComponent : Meshes)
+	{
+		MeshComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
 
 	// 구글 시트에서 가져온 값 세팅
 	if (const FTerEnemyStatusTableRow* Balance = BalanceRow.IsNull() ? 
@@ -104,6 +124,8 @@ void ATerWalkerCharacter::BeginPlay()
 	CombatComponent->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	
 	AIController = Cast<ATerWalkerAIController>(GetController());
+	HitSoundDelegateHandle = DamageReceiverComponent->OnCombatResolved.AddUObject(this, &ThisClass::HandleHitSound);
+
 	InitAbilitySystemComponent();
 }
 
@@ -116,6 +138,10 @@ void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->CancelAllAbilities();
 	bIsDodging = false;
+
+	DamageReceiverComponent->OnCombatResolved.Remove(HitSoundDelegateHandle);
+	HitSoundDelegateHandle.Reset();
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -151,12 +177,28 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 	return FMath::Abs(GetCharacterMovement()->GetActorFeetLocation().Z - Target->GetCharacterMovement()->GetActorFeetLocation().Z) < MaxPlayerDetectZOffset;
 }
 
-void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
+bool ATerWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
-	if (!IsValid(Player) || !IsValid(AIController)) return;
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+	
+	if (!IsValid(Player) || !IsValid(AIController)) return false;
 
 	TargetPlayer = Player;
-	AIController->SetCombatTarget(Player);
+	return AIController->SetCombatTarget(Player);
+}
+
+// 외부 트리거 등에서 플레이어를 강제로 인식시킨다. 피격 인식과 같은 경로(JoinSquad)를 쓴다.
+bool ATerWalkerCharacter::ForceDetectPlayer(ATerCharacter* Player)
+{
+	if (!IsValid(Player) || !IsValid(AIController) || !CombatComponent || CombatComponent->IsDead()) return false;
+	if (AIController->TargetPlayer == Player) return true;
+
+	// OnSquadJoined 는 실패해도 캐릭터 TargetPlayer 를 먼저 채우므로, 성공 시에만 설정되는 컨트롤러 타깃으로 판정한다.
+	UTerWalkerSquadSubsystem::JoinSquad(this, Player);
+	return AIController->TargetPlayer == Player;
 }
 
 bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
@@ -274,7 +316,8 @@ void ATerWalkerCharacter::DropWeapon()
 	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
 	for (UStaticMeshComponent* WeaponMesh : StaticMeshes)
 	{
-		if (!WeaponMesh->IsAttachedTo(GetMesh())) continue;
+		// 메시에 직접 붙은 무기만 뗀다. 무기 아래에 붙은 부품은 부모를 따라 함께 떨어진다.
+		if (WeaponMesh->GetAttachParent() != GetMesh()) continue;
 
 		WeaponMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		WeaponMesh->SetCollisionObjectType(ECC_PhysicsBody);
@@ -300,16 +343,45 @@ bool ATerWalkerCharacter::RequestDodge()
 	return true;
 }
 
+void ATerWalkerCharacter::SetPendingDrop(const FTerPendingDrop& Drop)
+{
+	if (!bDeathDropConsumed)
+	{
+		PendingDrop = Drop;
+	}
+}
+
+FTerPendingDrop ATerWalkerCharacter::ConsumePendingDrop()
+{
+	if (bDeathDropConsumed)
+	{
+		return {};
+	}
+
+	bDeathDropConsumed = true;
+	return MoveTemp(PendingDrop);
+}
+
 // 피격 시 호출됨
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
 	bIsDodging = false;
-	if (!IsValid(AIController)) return;
-	
 	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::Death)
 	{
-		AIController->HandleWalkerDeath();
+		PendingDrop.DeathTransform = GetActorTransform();
+		USceneComponent* Anchor = DropAttachSocket.IsNone() ? nullptr : GetMesh();
+		ReleaseDeathDrop(this, Anchor, DropAttachSocket);
+
+		if (!IsActorBeingDestroyed() && IsValid(AIController))
+		{
+			AIController->HandleWalkerDeath();
+		}
+		return;
+	}
+
+	if (!IsValid(AIController))
+	{
 		return;
 	}
 
@@ -358,4 +430,18 @@ void ATerWalkerCharacter::OnDodgeMontageEnded(UAnimMontage* Montage, bool bInter
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_DodgeFailed : TerEnemyNativeGameplayTags::Enemy_DodgeFinished;
 	AIController->SendAIEvent(EventTag);
+}
+
+// 피격 시 호출되어 사운드 재생한다.
+void ATerWalkerCharacter::HandleHitSound(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution)
+{
+	if (Resolution.bArmorOnly || Resolution.DefenseResult == ETerDamageDefenseResult::Dodged || HitData.GetAttackSource() != TerCombatGameplayTags::AttackSource_Player) return;
+
+	const FHitResult* Hit = EffectContext.GetHitResult();
+	if (!Hit) return;
+
+	if (UTerSoundSubsystem* SoundSubsystem = UTerSoundSubsystem::Get(this))
+	{
+		SoundSubsystem->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_Walker_Hit, Hit->ImpactPoint, this);
+	}
 }

@@ -18,11 +18,9 @@ namespace TerEquipmentSlotTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Leg);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Common);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_1);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_2);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_3);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_4);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_Common);
+	// 외장 프레임(날개/꼬리, 2026-11-21): 자기 그룹이라 CharacterModule.Common 모듈은 들어가지 않는다.
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Frame);
 }
 
 /** Actors that equipped content asks the pawn to spawn; classes come from the EquipmentManager's registry. */
@@ -91,8 +89,6 @@ struct TERGAME_API FTerEquipmentSlotLayout
 /** Fixed combat semantics (D21), independent of the configurable module layout. */
 namespace TerEquipmentSlots
 {
-	/** Returns 1..4 for exact numbered BurstModule types, or 0 for any other type. */
-	TERGAME_API int32 GetBurstNumber(FGameplayTag SlotType);
 	TERGAME_API extern const FTerEquipmentSlot Katana;
 	TERGAME_API extern const FTerEquipmentSlot GreatSword;
 }

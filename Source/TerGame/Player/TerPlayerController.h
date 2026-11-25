@@ -187,6 +187,9 @@ public:
 	void NotifyCinematicReadinessChanged(const UObject* Requester, FGuid RequestId);
 	void HandleCinematicKey(FKey Key, EInputEvent Event);
 
+	/** Turn the defender to the supplied direction or track the supplied target. */
+	void FaceGuardImpact(APawn* Defender, const FVector& FallbackDirection, AActor* FacingTarget);
+
 	UFUNCTION(BlueprintPure, Category="Ter|Cinematic")
 	FTerCinematicSkipState GetCinematicSkipState() const;
 
@@ -211,6 +214,15 @@ protected:
 	TObjectPtr<class UTerPopupPresenterComponent> PopupPresenter;
 
 private:
+	UFUNCTION(Client, Reliable)
+	void ClientFaceGuardImpact(APawn* Defender, double TargetYaw, AActor* FacingTarget);
+	void UpdateGuardFacing();
+	TWeakObjectPtr<APawn> GuardFacingPawn;
+	TWeakObjectPtr<AActor> GuardFacingTarget;
+	double GuardFacingStartTime = 0.0;
+	double GuardFacingStartPawnYaw = 0.0;
+	double GuardFacingTargetYaw = 0.0;
+
 	void InitializeCinematicInput();
 	void ShutdownCinematicInput();
 	bool IsCinematicInputAvailable() const;
@@ -369,6 +381,9 @@ private:
 	void Input_Respawn();
 	void Input_Scan();
 	void Input_InteractionWheel(const FInputActionValue& Value);
+	void Input_CameraWheel(const FInputActionValue& Value);
+	/** Returns true when lock-on owns the wheel, even if no alternative target is found. */
+	bool TrySwitchLockOnTargetFromWheel(float WheelDelta);
 	void Input_QuickBarSlot(int32 SlotIndex);
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")

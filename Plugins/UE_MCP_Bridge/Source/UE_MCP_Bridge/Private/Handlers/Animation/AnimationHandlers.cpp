@@ -112,7 +112,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Required(TEXT("name"), EType::String, TEXT("Skeleton asset name")),
 		MCPParam::Required(TEXT("skeletalMeshPath"), EType::String, TEXT("SkeletalMesh to build the skeleton from; the factory assigns the new skeleton to it")),
 		MCPParam::Optional(TEXT("packagePath"), EType::String, TEXT("Destination folder (default /Game)")),
-		MCPParam::Optional(TEXT("onConflict"), EType::String, TEXT("skip (default) | error. It never overwrites")),
+		MCPSharedParam::OnConflict(),
 	});
 	auto SessionTag = []()
 	{
@@ -230,7 +230,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 			MCPParam::OptionalField(TEXT("swingSoft"), EType::Boolean, TEXT("Soft or hard cone limit")),
 			MCPParam::OptionalField(TEXT("twistSoft"), EType::Boolean, TEXT("Soft or hard twist limit")),
 		}),
-		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the asset after the edit (default true)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the asset after the edit (default true)")).Default(true),
 	});
 	Registry.RegisterHandler(TEXT("set_physics_asset_body_material"), &SetPhysicsAssetBodyMaterial, {
 		AssetPath(TEXT("PhysicsAsset asset path, or a SkeletalMesh whose assigned PhysicsAsset to edit")),
@@ -240,7 +240,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 			MCPParam::RequiredField(TEXT("boneName"), EType::String, TEXT("Bone whose body to edit")),
 			MCPParam::RequiredField(TEXT("physicalMaterialPath"), EType::String, TEXT("PhysicalMaterial to assign; an empty string clears the override")),
 		}),
-		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the asset after the edit (default true)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the asset after the edit (default true)")).Default(true),
 	}, MCPSpec::AtLeastOne({ { TEXT("physicalMaterialPath") }, { TEXT("bodies") } }));
 	Registry.RegisterHandler(TEXT("read_anim_blueprint"), &ReadAnimBlueprint, {
 		AssetPath(TEXT("AnimBlueprint asset path")),
@@ -268,7 +268,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	});
 	auto OnConflict = [](const TCHAR* Description)
 	{
-		return MCPParam::Optional(TEXT("onConflict"), EType::String, Description);
+		return MCPSharedParam::OnConflict().Describe(Description);
 	};
 	Registry.RegisterHandler(TEXT("create_anim_blueprint"), &CreateAnimBlueprint, {
 		MCPParam::Required(TEXT("name"), EType::String, TEXT("AnimBlueprint asset name")),
@@ -409,7 +409,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 			MCPParam::RequiredField(TEXT("bone"), EType::String, TEXT("Bone whose track to replace")),
 			MCPParam::RequiredField(TEXT("keyframes"), EType::Array, TEXT("One key per frame as {location?, rotation? {x, y, z, w}, scale?}")).Items(EType::Object),
 		}),
-		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the asset after baking (default true)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save the asset after baking (default true)")).Default(true),
 	});
 	Registry.RegisterHandler(TEXT("reverse_sequence"), &ReverseSequence, {
 		MCPParam::Required(TEXT("sourcePath"), EType::String, TEXT("AnimSequence to reverse")),
@@ -597,7 +597,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	Registry.RegisterHandler(TEXT("read_ik_rig"), &ReadIKRig, {
 		AssetPath(TEXT("IKRigDefinition asset path")),
 	});
-	// UE 5.8 only; the older-engine stub reads its parameters ahead and refuses.
+	// UE 5.8+; the older-engine stub reads its parameters ahead and refuses.
 	Registry.RegisterHandler(TEXT("configure_ik_rig"), &ConfigureIKRig, {
 		MCPParam::Required(TEXT("rigPath"), EType::String, TEXT("Existing IKRigDefinition to configure")),
 		MCPParam::Optional(TEXT("autoSetup"), EType::String, TEXT("Native setup pass: retarget | full_body, which installs the retarget definition and then Full Body IK")),
@@ -653,7 +653,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Required(TEXT("newName"), EType::String, TEXT("New pose name, not already taken on that side")),
 		Side(),
 	});
-	// UE 5.8 only; the older-engine stub reads its parameters ahead and refuses.
+	// UE 5.8+; the older-engine stub reads its parameters ahead and refuses.
 	Registry.RegisterHandlerWithTimeout(TEXT("batch_retarget_animations"), &BatchRetargetAnimations, 300.0f, {
 		MCPParam::Required(TEXT("retargeterPath"), EType::String, TEXT("IKRetargeter to bake through")).Alias(TEXT("assetPath")),
 		MCPParam::Required(TEXT("sourceMesh"), EType::String, TEXT("SkeletalMesh the source animations play on")),
@@ -692,7 +692,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		AssetPath(TEXT("Control Rig Blueprint asset path")),
 		MCPParam::Required(TEXT("skeletalMeshPath"), EType::String, TEXT("SkeletalMesh to preview the rig on")),
 	});
-	// The Control Rig edit session is UE 5.8 only. The read and capture stubs on
+	// The Control Rig edit session is UE 5.8+. The read and capture stubs on
 	// older engines read their parameters ahead and refuse.
 	auto EditSequencePath = []()
 	{
@@ -713,8 +713,8 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("endFrame"), EType::Integer, TEXT("Exclusive edit range end frame (default the source length)")),
 		MCPParam::Optional(TEXT("displayRate"), EType::Number, TEXT("LevelSequence display rate in frames per second (default the source rate)")),
 		MCPParam::Optional(TEXT("bindingTag"), EType::String, TEXT("Stable natural key the later calls address (default derived from the mesh name)")),
-		MCPParam::Optional(TEXT("onConflict"), EType::String, TEXT("skip returns the existing session, error (default) refuses; an existing session is never modified")),
-	}, MCPSpec::ContractExempt(TEXT("5.8 only: before 5.8 the handler is a stub that reads nothing, and on 5.8 it creates and saves a LevelSequence")));
+		MCPSharedParam::OnConflict().Describe(TEXT("skip returns the existing session, error (default) refuses; an existing session is never modified")),
+	}, MCPSpec::ContractExempt(TEXT("UE 5.8+: before 5.8 the handler is a stub that reads nothing, and on 5.8 and later it creates and saves a LevelSequence")));
 	Registry.RegisterHandler(TEXT("read_control_rig_edit"), &ReadControlRigEdit, {
 		EditSequencePath(),
 		EditBindingTag(),
@@ -856,11 +856,11 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("reduceKeys"), EType::Boolean, TEXT("Key reduction is not supported yet; omit or pass false")).Literal(false),
 		MCPParam::Optional(TEXT("tolerance"), EType::Number, TEXT("Key-reduction tolerance (default 0.001)")),
 		MCPParam::Optional(TEXT("createLink"), EType::Boolean, TEXT("Sequencer links are not supported yet; omit or pass false")).Literal(false),
-		MCPParam::Optional(TEXT("onConflict"), EType::String, TEXT("skip returns an existing output, error (default) refuses; it never overwrites")),
+		MCPSharedParam::OnConflict().Describe(TEXT("skip returns an existing output, error (default) refuses; it never overwrites")),
 	};
 	BakeEditParams.Append(AnimExportOptionParams(TEXT("Bone key interpolation of the output (default the interpolation of the clip the session began from)")));
 	Registry.RegisterHandler(TEXT("bake_control_rig_edit"), &BakeControlRigEdit, BakeEditParams,
-		MCPSpec::ContractExempt(TEXT("5.8 only: before 5.8 the handler is a stub that reads nothing, and on 5.8 it bakes and saves a new AnimSequence")));
+		MCPSpec::ContractExempt(TEXT("UE 5.8+: before 5.8 the handler is a stub that reads nothing, and on 5.8 and later it bakes and saves a new AnimSequence")));
 	TArray<FMCPParamSpec> BakeSequenceParams = {
 		MCPParam::Required(TEXT("sequencePath"), EType::String, TEXT("LevelSequence to bake from; it is never modified")),
 		MCPParam::Optional(TEXT("bindingTag"), EType::String, TEXT("Binding tag naming the skeletal mesh binding to bake")),
@@ -868,12 +868,12 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("bindingName"), EType::String, TEXT("Display name of the possessable or spawnable binding to bake; must be unique")),
 		MCPParam::Required(TEXT("outputAssetPath"), EType::String, TEXT("Destination AnimSequence asset path")),
 		MCPParam::Optional(TEXT("frameRate"), EType::Number, TEXT("Frames per second of the bake (default the sequence's display rate)")),
-		MCPParam::Optional(TEXT("onConflict"), EType::String, TEXT("skip returns an existing output, error (default) refuses; it never overwrites")).Enum({ TEXT("skip"), TEXT("error") }),
+		MCPSharedParam::OnConflict().Describe(TEXT("skip returns an existing output, error (default) refuses; it never overwrites")).Enum({ TEXT("skip"), TEXT("error") }),
 	};
 	BakeSequenceParams.Append(AnimExportOptionParams(TEXT("Bone key interpolation of the output (default linear)")));
 	Registry.RegisterHandler(TEXT("bake_sequence_animation"), &BakeSequenceAnimation, BakeSequenceParams,
 		MCPSpec::ExactlyOne({ { TEXT("bindingTag") }, { TEXT("bindingGuid") }, { TEXT("bindingName") } })
-			.ContractExempt(TEXT("5.8 only: before 5.8 the handler is a stub that reads nothing, and on 5.8 it bakes and saves a new AnimSequence")));
+			.ContractExempt(TEXT("UE 5.8+: before 5.8 the handler is a stub that reads nothing, and on 5.8 and later it bakes and saves a new AnimSequence")));
 	Registry.RegisterHandler(TEXT("analyze_animation"), &AnalyzeAnimation, {
 		AssetPath(TEXT("AnimSequence asset path")),
 		MCPParam::Optional(TEXT("skeletalMeshPath"), EType::String, TEXT("SkeletalMesh whose proportions to sample with; must be compatible with the sequence's skeleton")),
@@ -925,7 +925,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	Registry.RegisterHandler(TEXT("read_ik_retargeter"), &ReadIKRetargeter, {
 		AssetPath(TEXT("IKRetargeter asset path")),
 	});
-	// UE 5.8 only; the older-engine stub reads its parameters ahead and refuses.
+	// UE 5.8+; the older-engine stub reads its parameters ahead and refuses.
 	Registry.RegisterHandler(TEXT("configure_ik_retargeter"), &ConfigureIKRetargeter, {
 		MCPParam::Required(TEXT("retargeterPath"), EType::String, TEXT("Existing IKRetargeter to configure")),
 		MCPParam::Optional(TEXT("sourceRig"), EType::String, TEXT("Source IKRigDefinition to assign")),
@@ -986,7 +986,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 			MCPParam::OptionalField(TEXT("sourceBone"), EType::String, TEXT("reference_delta: bone whose rotation relative to its reference pose is applied")),
 			MCPParam::OptionalField(TEXT("targetBone"), EType::String, TEXT("reference_delta: bone set to its reference pose times that delta")),
 		}),
-		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save each sequence (default true)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save each sequence (default true)")).Default(true),
 	});
 	Registry.RegisterHandler(TEXT("compose_pose_sequence"), &ComposePoseSequence, {
 		MCPParam::Required(TEXT("name"), EType::String, TEXT("New AnimSequence name")),
@@ -1164,11 +1164,11 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	// #419/#420 - live-actor skeletal reads + rebind + preview (moved from Level)
 	auto ActorLabel = []()
 	{
-		return MCPParam::Optional(TEXT("actorLabel"), EType::String, TEXT("Editor label of the actor; pass this or actorPath"));
+		return MCPSharedParam::ActorLabel();
 	};
 	auto ActorPath = []()
 	{
-		return MCPParam::Optional(TEXT("actorPath"), EType::String, TEXT("Full actor object path, the unambiguous selector; wins over actorLabel"));
+		return MCPSharedParam::ActorPath();
 	};
 	auto ComponentName = []()
 	{
@@ -1176,7 +1176,7 @@ void FAnimationHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	};
 	auto WorldScope = []()
 	{
-		return MCPParam::Optional(TEXT("world"), EType::String, TEXT("auto (default, prefers PIE) | pie | game | editor"));
+		return MCPSharedParam::World().Describe(TEXT("auto (default, prefers PIE) | pie | game | editor"));
 	};
 	Registry.RegisterHandler(TEXT("get_bone_transform"), &GetBoneTransform, {
 		ActorLabel(),
@@ -1990,11 +1990,9 @@ TSharedPtr<FJsonValue> FAnimationHandlers::GetPhysicsAssetConstraints(const TSha
 	{
 		Result->SetStringField(TEXT("skeletalMeshPath"), SkeletalMeshPath);
 	}
-#if WITH_EDITORONLY_DATA
 	// The soft path, not GetPreviewMesh(): reading a constraint table should not
 	// pull a skeletal mesh into memory.
 	Result->SetStringField(TEXT("previewSkeletalMeshPath"), PhysicsAsset->PreviewSkeletalMesh.ToSoftObjectPath().ToString());
-#endif
 	Result->SetNumberField(TEXT("bodyCount"), PhysicsAsset->SkeletalBodySetups.Num());
 	Result->SetNumberField(TEXT("constraintCount"), PhysicsAsset->ConstraintSetup.Num());
 	Result->SetArrayField(TEXT("constraints"), ConstraintsArray);
@@ -2292,10 +2290,8 @@ TSharedPtr<FJsonValue> FAnimationHandlers::SetPhysicsAssetConstraintLimits(const
 	int32 ChangedCount = 0;
 	for (UPhysicsConstraintTemplate* Constraint : Order)
 	{
-#if WITH_EDITOR
 		// Copies ProfileInstance into the profile the template serializes.
 		Constraint->UpdateProfileInstance();
-#endif
 		const FConstraintProfileProperties& Old = Before[Constraint];
 		const FConstraintProfileProperties& New = Constraint->DefaultInstance.ProfileInstance;
 		const bool bChanged =

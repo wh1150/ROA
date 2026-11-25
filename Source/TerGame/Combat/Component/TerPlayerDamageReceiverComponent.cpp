@@ -12,6 +12,7 @@
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Player/TerPlayerTags.h"
 #include "GameFramework/Actor.h"
 #include "Combat/Component/TerGuardEffectComponent.h"
 #include "Player/Component/TerPlayerDebugComponent.h"
@@ -62,6 +63,11 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	{
 		return true;
 	}
+	// 연출 처형 중에는 남은 위협에 맞아 연출이 끊기지 않게 피해를 받지 않는다.
+	if (AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Execution))
+	{
+		return true;
+	}
 #if !UE_BUILD_SHIPPING
 	// Accept the hit without mutating attributes or publishing defensive/reaction side effects.
 	if (Combat && Combat->GetCheatMode() == 2)
@@ -83,7 +89,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const bool bHasRegenerativeArmor = AbilitySystem->HasAttributeSetForAttribute(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bInGuardArc = CombatHitData.CanBeGuarded()
-		&& IsSourceInGuardArc(EffectContext);
+		&& IsHitInGuardArc(EffectContext, CombatHitData, Request.bUseAttackOriginForGuard);
 	// Rifle Walker 총격의 가드 보정과 드론의 연속 패링은 각각 유지한다.
 	static const FName RifleShotHitId(TEXT("RifleShot"));
 	const bool bHasGuardState = AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
@@ -100,7 +106,8 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const bool bPerfectGuard = bInGuardArc
 		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)
 			|| bAutoPerfectGuardRifleShot || bDroneParry);
-	const bool bGuarding = bInGuardArc && (bPerfectGuard || bHasGuardState);
+	// 퍼펙트 가드 전용 공격은 일반 가드로 막히지 않는다.
+	const bool bGuarding = bInGuardArc && (bPerfectGuard || (bHasGuardState && !CombatHitData.IsPerfectGuardOnly()));
 
 	FTerDamageResolution Resolution;
 	Resolution.bHadRegenerativeArmor = bHasRegenerativeArmor && AbilitySystem->GetNumericAttribute(

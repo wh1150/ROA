@@ -1,25 +1,15 @@
 #pragma once
 
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Interaction/Action/TerInteractionAction.h"
+#include "Items/TerItemGrant.h"
 #include "TerInteractionAction_Chest.generated.h"
 
-class UTerItemDefinition;
+class ATerItemPickupActor;
+class UTerWorldProgressComponent;
+struct FTerWorldResetMessage;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerChestOpened, AActor*, Target);
-
-USTRUCT(BlueprintType)
-struct FTerChestItemGrant
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ChestItem")
-	TObjectPtr<UTerItemDefinition> Definition;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ChestItem", meta=(ClampMin="1"))
-	int32 Quantity = 1;
-};
-
-/** Grants the authored contents once until Blueprint restores a different opened state. */
+/** Opens the chest and records completion when its pickup is collected. */
 UCLASS(Blueprintable, EditInlineNew)
 class TERGAME_API UTerInteractionAction_Chest : public UTerInteractionAction
 {
@@ -29,27 +19,50 @@ public:
 	UTerInteractionAction_Chest();
 
 	virtual bool CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const override;
-	virtual void Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+	virtual bool Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
 	UFUNCTION(BlueprintPure, Category="Ter|Interaction")
-	bool IsOpened() const { return bOpened; }
-
-	/** Restores state without granting items or firing OnOpened. Blueprint also restores its own visuals. */
-	UFUNCTION(BlueprintCallable, Category="Ter|Interaction")
-	void SetOpened(bool bInOpened) { bOpened = bInOpened; }
-
-	/** Fired after all contents were granted successfully. Bind the actor's progress recording here. */
-	UPROPERTY(BlueprintAssignable, Category="Ter|Interaction")
-	FTerChestOpened OnOpened;
+	bool IsOpened() const
+	{
+		return bOpened;
+	}
 
 protected:
+	virtual void OnTargetBeginPlay(AActor* Target) override;
+	virtual void OnTargetEndPlay() override;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ChestAction")
-	TArray<FTerChestItemGrant> Items;
+	TArray<FTerItemGrant> Items;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ChestAction")
+	TSubclassOf<ATerItemPickupActor> PickupClass;
 
 	UPROPERTY(VisibleInstanceOnly, Transient, BlueprintReadOnly, Category="ChestAction")
 	bool bOpened = false;
+
+private:
+	UFUNCTION()
+	void HandleProgressResolved(bool bCompleted);
+
+	UFUNCTION()
+	void HandlePickupDestroyed(AActor* Actor);
+
+	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
+	void HandlePickupCollected(ATerItemPickupActor* Pickup);
+	void ApplyProgressState(bool bCompleted);
+	void DestroyPendingPickup();
+
+	TWeakObjectPtr<AActor> TargetActor;
+	TWeakObjectPtr<UTerWorldProgressComponent> ProgressComponent;
+	TWeakObjectPtr<ATerItemPickupActor> PendingPickup;
+	FGameplayMessageListenerHandle ResetListener;
+	FDelegateHandle PickupCollectedHandle;
+	uint32 StateRevision = 0;
+	bool bOpening = false;
+	bool bCollected = false;
+	bool bProgressResolved = false;
 };

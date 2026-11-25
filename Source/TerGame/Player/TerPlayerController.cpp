@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/Mode/TerCameraMode.h"
@@ -33,11 +34,13 @@
 #include "Player/Component/TerInteractionComponent.h"
 #include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
+#include "Player/Input/TerUIInput.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "Player/Abilities/TerGameplayAbility_Portal.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
+#include "UI/FrontEnd/TerGameUserSettings.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
 #include "UI/Popup/TerPopupPresenterComponent.h"
@@ -174,6 +177,10 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 		}
 	}
 	Super::SetPawn(InPawn);
+	if (UWorld* World = GetWorld())
+	{
+		if (auto* Time = World->GetSubsystem<UTerTimeControlSubsystem>()) Time->SetTimePlayer(InPawn);
+	}
 	InitializePawnLookInput();
 	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	HeldInputKeys.Reset();
@@ -187,14 +194,16 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		HandleCinematicKey(Params.Key, Params.Event);
 		return true;
 	}
-	if (IsLeaveGamePending() && (Params.Key == EKeys::Gamepad_Special_Right
-		|| (GetLeaveGameState() != ETerLeaveGameState::SaveFailed
-			&& (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right))))
+	// --- 뒤로·메뉴 키는 UTerInputConfig::UIMappings의 IMC로 판정한다(축 입력은 해당 없음).
+	const bool bDigitalKey = !Params.Key.IsAnalog();
+	const bool bBackKey = bDigitalKey && TerUIInput::IsActionKey(GetLocalPlayer(), TerPlayerTags::Input_UI_Back, Params.Key);
+	const bool bMenuKey = bDigitalKey && TerUIInput::IsActionKey(GetLocalPlayer(), TerPlayerTags::Input_UI_Menu, Params.Key);
+	// --- 나가기 대기 중에는 메뉴 키를 막는다. 저장 실패 안내가 뜬 뒤에는 뒤로 키가 안내까지 내려가게 둔다.
+	if (IsLeaveGamePending() && (bBackKey ? GetLeaveGameState() != ETerLeaveGameState::SaveFailed : bMenuKey))
 	{
 		return true;
 	}
-	if (IsLocalController() && Params.Event == IE_Pressed
-		&& (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right || Params.Key == EKeys::Gamepad_FaceButton_Right)
+	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey)
 		&& UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
 		return true;
@@ -237,7 +246,7 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	if (IsLocalController() && Params.Event == IE_Pressed)
 	{
 		// --- UI 밖으로 포커스가 이동해도 같은 인벤토리 뒤로 가기 경로를 사용한다.
-		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right)
+		if (bBackKey)
 		{
 			if (UTerInventoryScreen* InventoryScreen = ActiveInventoryScreen.Get())
 			{
@@ -245,15 +254,15 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 				return true;
 			}
 		}
-		// Esc/Start opens the pause menu. Once open, Esc/B step back inside the menu widgets and Start closes everything.
-		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right)
+		// The menu key opens the pause menu. Once open, back keys step back inside the menu widgets and a menu-only key (Start) closes everything.
+		if (bMenuKey)
 		{
 			if (!IsPauseMenuOpen())
 			{
 				TogglePauseMenu();
 				return true;
 			}
-			if (Params.Key == EKeys::Gamepad_Special_Right)
+			if (!bBackKey)
 			{
 				ClosePauseMenu();
 				return true;
@@ -540,6 +549,7 @@ void ATerPlayerController::PlayerTick(float DeltaTime)
 	Super::PlayerTick(DeltaTime);
 	if (IsLocalController())
 	{
+		if (GuardFacingPawn.IsValid()) UpdateGuardFacing();
 		UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
 		AActor* Avatar = ASC ? ASC->GetAvatarActor() : nullptr;
 		// Actor-info changes have no delegate. Check identity on the existing PC tick only.
@@ -551,6 +561,57 @@ void ATerPlayerController::PlayerTick(float DeltaTime)
 		}
 		UpdateSugetLocationWidget();
 	}
+}
+
+void ATerPlayerController::FaceGuardImpact(APawn* Defender, const FVector& FallbackDirection, AActor* FacingTarget)
+{
+	if (!HasAuthority() || !IsValid(Defender) || Defender != GetPawn()) return;
+	const FVector FacingDirection = (IsValid(FacingTarget)
+		? FacingTarget->GetActorLocation() - Defender->GetActorLocation()
+		: FallbackDirection).GetSafeNormal2D();
+	if (FacingDirection.IsNearlyZero()) return;
+	const FRotator FacingRotation = FacingDirection.Rotation();
+
+	if (!IsLocalController())
+	{
+		// Keep the server's defensive facing in sync with the owning client's turn.
+		Defender->SetActorRotation(FacingRotation);
+	}
+	ClientFaceGuardImpact(Defender, FacingRotation.Yaw, FacingTarget);
+}
+
+void ATerPlayerController::ClientFaceGuardImpact_Implementation(APawn* Defender, const double TargetYaw, AActor* FacingTarget)
+{
+	if (!IsValid(Defender) || Defender != GetPawn() || IsTransitionInputBlocked()) return;
+	GuardFacingPawn = Defender;
+	GuardFacingTarget = FacingTarget;
+	GuardFacingStartTime = GetWorld()->GetRealTimeSeconds();
+	GuardFacingStartPawnYaw = Defender->GetActorRotation().Yaw;
+	GuardFacingTargetYaw = TargetYaw;
+}
+
+void ATerPlayerController::UpdateGuardFacing()
+{
+	APawn* Defender = GuardFacingPawn.Get();
+	if (!Defender || Defender != GetPawn() || IsTransitionInputBlocked())
+	{
+		GuardFacingPawn.Reset();
+		return;
+	}
+
+	double TargetShift = 0.0;
+	if (const AActor* FacingTarget = GuardFacingTarget.Get())
+	{
+		const FVector ToTarget = (FacingTarget->GetActorLocation() - Defender->GetActorLocation()).GetSafeNormal2D();
+		if (!ToTarget.IsNearlyZero()) TargetShift = FMath::FindDeltaAngleDegrees(GuardFacingTargetYaw, ToTarget.Rotation().Yaw);
+	}
+	// Unwrap the moving target around the initial heading so near-180-degree turns keep the same side.
+	const double Alpha = FMath::SmoothStep(0.0, 0.22, GetWorld()->GetRealTimeSeconds() - GuardFacingStartTime);
+	FRotator PawnRotation = Defender->GetActorRotation();
+	PawnRotation.Yaw = GuardFacingStartPawnYaw
+		+ (FMath::FindDeltaAngleDegrees(GuardFacingStartPawnYaw, GuardFacingTargetYaw) + TargetShift) * Alpha;
+	Defender->SetActorRotation(PawnRotation);
+	if (Alpha >= 1.0) GuardFacingPawn.Reset();
 }
 
 UTerSugetLocationWidget* ATerPlayerController::GetSugetLocationWidget() const
@@ -723,9 +784,9 @@ void ATerPlayerController::SetupInputComponent()
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_Scan);
 		}
-		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_InteractionWheel)
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_CameraWheel)
 		{
-			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_InteractionWheel);
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_CameraWheel);
 		}
 		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_QuickBarSlot1)
 		{
@@ -919,8 +980,9 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 		return;
 	}
 
-	// An open interaction list owns the wheel; otherwise it zooms, wheel up moving the camera closer.
-	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions())
+	// Preserved interaction behavior; this handler is intentionally not bound to input.
+	UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr;
+	if (Interaction && Interaction->HasOptions())
 	{
 		Interaction->CycleSelection(WheelDelta > 0.0f ? -1 : 1);
 	}
@@ -928,6 +990,48 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 	{
 		CameraComponent->StepZoom(WheelDelta > 0.0f ? -1 : 1);
 	}
+}
+
+void ATerPlayerController::Input_CameraWheel(const FInputActionValue& Value)
+{
+	if (IsTransitionInputBlocked())
+	{
+		return;
+	}
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
+	{
+		return;
+	}
+	const float WheelDelta = Value.Get<float>();
+	if (FMath::IsNearlyZero(WheelDelta))
+	{
+		return;
+	}
+
+	if (TrySwitchLockOnTargetFromWheel(WheelDelta))
+	{
+		return;
+	}
+	if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetPawn()))
+	{
+		CameraComponent->StepZoom(WheelDelta > 0.0f ? -1 : 1);
+	}
+}
+
+bool ATerPlayerController::TrySwitchLockOnTargetFromWheel(float WheelDelta)
+{
+	ATerCharacter* TerCharacter = Cast<ATerCharacter>(GetPawn());
+	const UTerGameUserSettings* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+	UTerLockOnComponent* LockOn = TerCharacter ? TerCharacter->GetLockOnComponent() : nullptr;
+	if (LockOn && LockOn->IsLockedOn()
+		&& (!Settings || Settings->GetLockOnMouseSwitchMode() == ETerLockOnMouseSwitchMode::Wheel))
+	{
+		LockOn->RequestCycleLockOnTarget(WheelDelta > 0.0f ? -1 : 1);
+		return true;
+	}
+	return false;
 }
 
 void ATerPlayerController::Input_QuickBarSlot(const int32 SlotIndex)

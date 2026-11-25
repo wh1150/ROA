@@ -12,6 +12,8 @@
 #include "Items/TerItemDefinition.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemPickupActor)
@@ -35,7 +37,11 @@ ATerItemPickupActor::ATerItemPickupActor()
 void ATerItemPickupActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	ApplyDefinitionPresentation();
+	SyncDefinitionText();
+	if (bUseInventoryDropPresentation)
+	{
+		ApplyInventoryDropPresentation();
+	}
 }
 
 void ATerItemPickupActor::BeginPlay()
@@ -43,16 +49,22 @@ void ATerItemPickupActor::BeginPlay()
 	Super::BeginPlay();
 	SyncDefinitionText();
 
-	if (!IsValid(ItemDefinition) || Quantity < 1)
-	{
-		UE_LOG(LogTer, Warning, TEXT("Pickup '%s' has invalid placed data: Definition='%s', Quantity=%d."),
-			*GetPathName(), *GetNameSafe(ItemDefinition), Quantity);
-	}
-
 	if (NiagaraComponent && NiagaraComponent->GetAsset())
 	{
 		NiagaraComponent->Activate(true);
 	}
+}
+
+void ATerItemPickupActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	OnPickupCollected.Clear();
+	if (WorldMeshLoadHandle)
+	{
+		WorldMeshLoadHandle->CancelHandle();
+		WorldMeshLoadHandle.Reset();
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATerItemPickupActor::GetInteractionOptions_Implementation(
@@ -60,9 +72,12 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 	TArray<FTerInteractionOption>& OutOptions) const
 {
 	Super::GetInteractionOptions_Implementation(Interactor, OutOptions);
-	const UTerItemFragment_Pickup* PickupFragment = ItemDefinition
-		? ItemDefinition->FindFragment<UTerItemFragment_Pickup>()
-		: nullptr;
+	const FTerItemGrant* SingleItem = Items.Num() == 1 ? &Items[0] : nullptr;
+	const UTerItemFragment_Pickup* PickupFragment = nullptr;
+	if (SingleItem && IsValid(SingleItem->Definition))
+	{
+		PickupFragment = SingleItem->Definition->FindFragment<UTerItemFragment_Pickup>();
+	}
 
 	for (FTerInteractionOption& Option : OutOptions)
 	{
@@ -72,12 +87,16 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 			continue;
 		}
 
-		if (Quantity > 1)
+		if (Items.Num() > 1)
+		{
+			Option.Prompt = PickupAction->GetVerb();
+		}
+		else if (SingleItem && SingleItem->Quantity > 1)
 		{
 			const FText QuantityName = FText::Format(
 				LOCTEXT("QuantityNameFormat", "{0} x{1}"),
-				ItemDefinition ? ItemDefinition->GetDisplayName() : FText::GetEmpty(),
-				FText::AsNumber(Quantity));
+				DisplayNameText,
+				FText::AsNumber(SingleItem->Quantity));
 			Option.Prompt = FText::Format(LOCTEXT("PromptFormat", "{0} {1}"), QuantityName, PickupAction->GetVerb());
 		}
 
@@ -121,8 +140,21 @@ void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
 
 void ATerItemPickupActor::NotifyCollected(ATerCharacter* Interactor)
 {
-	if (!HasAuthority() || !bPickupAvailable) return;
+	if (!HasAuthority() || !bPickupAvailable)
+	{
+		return;
+	}
 	SetPickupAvailable(false);
+	OnPickupCollected.Broadcast(this);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	FGameplayEventData Event;
+	Event.Target = this;
+	Event.Instigator = Interactor;
+	UTerPlayerEventLibrary::SendPlayerGameplayEvent(Interactor, TerPlayerEventTags::Item_PickedUp, Event);
 	OnCollected(Interactor);
 }
 
@@ -134,11 +166,23 @@ void ATerItemPickupActor::OnCollected_Implementation(ATerCharacter* Interactor)
 ATerItemPickupActor* ATerItemPickupActor::SpawnPickup(
 	UObject* WorldContextObject,
 	TSubclassOf<ATerItemPickupActor> PickupActorClass,
-	UTerItemDefinition* InItemDefinition,
-	const int32 InQuantity,
+	const TArray<FTerItemGrant>& InItems,
 	const FTransform& SpawnTransform)
 {
-	if (!IsValid(InItemDefinition) || InQuantity <= 0 || !GEngine)
+	return SpawnPickupInternal(WorldContextObject, PickupActorClass, InItems, SpawnTransform, {});
+}
+
+ATerItemPickupActor* ATerItemPickupActor::SpawnPickupInternal(
+	UObject* WorldContextObject,
+	TSubclassOf<ATerItemPickupActor> PickupActorClass,
+	const TArray<FTerItemGrant>& InItems,
+	const FTransform& SpawnTransform,
+	TFunction<void(ATerItemPickupActor&)> InitializePickup)
+{
+	if (!GEngine || InItems.IsEmpty() || InItems.ContainsByPredicate([](const FTerItemGrant& Item)
+	{
+		return !IsValid(Item.Definition) || Item.Quantity <= 0;
+	}))
 	{
 		return nullptr;
 	}
@@ -161,23 +205,28 @@ ATerItemPickupActor* ATerItemPickupActor::SpawnPickup(
 		return nullptr;
 	}
 
-	PickupActor->ItemDefinition = InItemDefinition;
-	PickupActor->Quantity = InQuantity;
+	PickupActor->Items = InItems;
+	PickupActor->bSpawning = true;
+	if (InitializePickup)
+	{
+		InitializePickup(*PickupActor);
+	}
+
 	AActor* FinishedActor = UGameplayStatics::FinishSpawningActor(PickupActor, SpawnTransform);
 	if (!IsValid(FinishedActor))
 	{
 		return nullptr;
 	}
 	PickupActor->SetLifeSpan(0.0f);
+	PickupActor->bSpawning = false;
 	return PickupActor;
 }
 
-void ATerItemPickupActor::ApplyDefinitionPresentation()
+void ATerItemPickupActor::ApplyInventoryDropPresentation()
 {
-	SyncDefinitionText();
-
-	const UTerItemFragment_Pickup* PickupFragment = ItemDefinition
-		? ItemDefinition->FindFragment<UTerItemFragment_Pickup>()
+	const UTerItemDefinition* Definition = Items.Num() == 1 ? Items[0].Definition.Get() : nullptr;
+	const UTerItemFragment_Pickup* PickupFragment = Definition
+		? Definition->FindFragment<UTerItemFragment_Pickup>()
 		: nullptr;
 	if (WorldMeshLoadHandle.IsValid())
 	{
@@ -186,8 +235,7 @@ void ATerItemPickupActor::ApplyDefinitionPresentation()
 		WorldMeshLoadHandle.Reset();
 	}
 	const TSoftObjectPtr<UStaticMesh> WorldMesh = PickupFragment ? PickupFragment->WorldMesh : TSoftObjectPtr<UStaticMesh>();
-	const UWorld* World = GetWorld();
-	if (!WorldMesh.IsNull() && !WorldMesh.Get() && World && World->IsGameWorld())
+	if (!WorldMesh.IsNull() && !WorldMesh.Get())
 	{
 		// Inventory preloads the Pickup bundle of held items; anything else streams in instead of stalling the frame.
 		WorldMeshComponent->SetStaticMesh(nullptr);
@@ -196,8 +244,6 @@ void ATerItemPickupActor::ApplyDefinitionPresentation()
 	}
 	else
 	{
-		// Editor preview keeps the synchronous load; game worlds only reach it when the mesh is already resident.
-		WorldMesh.LoadSynchronous();
 		ApplyWorldMesh();
 	}
 	WorldMeshComponent->SetRelativeScale3D(PickupFragment ? PickupFragment->WorldScale : FVector::OneVector);
@@ -213,8 +259,9 @@ void ATerItemPickupActor::ApplyDefinitionPresentation()
 void ATerItemPickupActor::ApplyWorldMesh()
 {
 	WorldMeshLoadHandle.Reset();
-	const UTerItemFragment_Pickup* PickupFragment = ItemDefinition
-		? ItemDefinition->FindFragment<UTerItemFragment_Pickup>()
+	const UTerItemDefinition* Definition = Items.Num() == 1 ? Items[0].Definition.Get() : nullptr;
+	const UTerItemFragment_Pickup* PickupFragment = Definition
+		? Definition->FindFragment<UTerItemFragment_Pickup>()
 		: nullptr;
 	UStaticMesh* LoadedWorldMesh = PickupFragment ? PickupFragment->WorldMesh.Get() : nullptr;
 	WorldMeshComponent->SetStaticMesh(LoadedWorldMesh);
@@ -227,8 +274,13 @@ void ATerItemPickupActor::ApplyWorldMesh()
 
 void ATerItemPickupActor::SyncDefinitionText()
 {
-	DisplayNameText = ItemDefinition ? ItemDefinition->GetDisplayName() : FText::GetEmpty();
-	DescriptionText = ItemDefinition ? ItemDefinition->GetDescription() : FText::GetEmpty();
+	if (Items.Num() != 1 || !IsValid(Items[0].Definition))
+	{
+		return;
+	}
+
+	DisplayNameText = Items[0].Definition->GetDisplayName();
+	DescriptionText = Items[0].Definition->GetDescription();
 	if (ScannableComponent)
 	{
 		ScannableComponent->SetScannableInfo(DisplayNameText, DescriptionText);

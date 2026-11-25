@@ -20,7 +20,7 @@ EStateTreeRunStatus FSwordWalkerDrawTask::EnterState(FStateTreeExecutionContext&
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 
 	ATerMeleeWalkerCharacter* Enemy = Cast<ATerMeleeWalkerCharacter>(Data.AIController->ControlledEnemy);
-	if (!IsValid(Enemy)) return EStateTreeRunStatus::Failed;
+	if (!IsValid(Enemy) || !IsValid(Enemy->TargetPlayer)) return EStateTreeRunStatus::Failed;
 
 	Data.AIController->StopMovement();
 

@@ -1,6 +1,7 @@
 #include "World/Event/TerEventCinematicReceiverComponent.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "DefaultLevelSequenceInstanceData.h"
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialogueGameplayTags.h"
@@ -10,6 +11,8 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PawnMovementComponent.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
@@ -56,6 +59,8 @@ namespace TerEventCinematicReceiverComponentPrivate
 		return true;
 	}
 }
+
+const FName UTerEventCinematicReceiverComponent::PlayerBindingTag(TEXT("Player"));
 
 UTerEventCinematicReceiverComponent::UTerEventCinematicReceiverComponent()
 {
@@ -292,6 +297,12 @@ void UTerEventCinematicReceiverComponent::PlayLoadedSequence(FGuid RequestId)
 	}
 	for (const TPair<FName, FTerEventRoleBinding>& Pair : Host->GetRoleBindings())
 	{
+		if (Pair.Key == PlayerBindingTag)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cinematic Receiver %s: host role '%s' is reserved for the session player and is ignored."),
+				*GetPathName(), *Pair.Key.ToString());
+			continue;
+		}
 		if (SequenceActor->FindNamedBindings(Pair.Key).IsEmpty())
 		{
 			continue;
@@ -306,6 +317,33 @@ void UTerEventCinematicReceiverComponent::PlayLoadedSequence(FGuid RequestId)
 			return;
 		}
 		SequenceActor->SetBindingByTag(Pair.Key, Actors);
+	}
+	if (!SequenceActor->FindNamedBindings(PlayerBindingTag).IsEmpty())
+	{
+		APawn* Pawn = Player->GetPawn();
+		if (!IsValid(Pawn) || Pawn->IsActorBeingDestroyed())
+		{
+			FailActive(FText::FromString(TEXT("PlayCinematic: the sequence has a 'Player' binding but the session player has no pawn.")));
+			return;
+		}
+		SequenceActor->SetBindingByTag(PlayerBindingTag, {Pawn});
+		BoundPlayerPawn = Pawn;
+		if (UCharacterMovementComponent* Movement = Pawn->FindComponentByClass<UCharacterMovementComponent>())
+		{
+			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
+			{
+				// Cancel before sampling the tick state restored by the existing hit stop.
+				TimeControl->SetCinematicHitStopSuppressed(Pawn, true);
+				HitStopSuppressionSubsystem = TimeControl;
+			}
+			BoundPlayerMovement = Movement;
+			Movement->StopMovementImmediately();
+			bRestorePlayerMovementTick = Movement->IsComponentTickEnabled();
+			if (bRestorePlayerMovementTick)
+			{
+				Movement->SetComponentTickEnabled(false);
+			}
+		}
 	}
 	SequenceActor->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandleSequenceActorDestroyed);
 	SequencePlayer->OnFinished.AddUniqueDynamic(this, &ThisClass::HandleSequenceFinished);
@@ -498,6 +536,13 @@ void UTerEventCinematicReceiverComponent::TryFinishAfterSequence()
 	{
 		return;
 	}
+	// Record the last evaluated frame before waiting for loading and camera return.
+	if (!bSequenceFinished && BoundPlayerPawn.IsValid())
+	{
+		bHasFinalPawnTransform = true;
+		FinalPawnLocation = BoundPlayerPawn->GetActorLocation();
+		FinalPawnRotation = BoundPlayerPawn->GetActorRotation();
+	}
 	bSequenceFinished = true;
 	if (!bLoadingReady)
 	{
@@ -519,10 +564,23 @@ void UTerEventCinematicReceiverComponent::BeginCameraReturn()
 {
 	const FGuid RequestId = ActiveRequest.RequestId;
 	const float Duration = ActiveRequest.Payload.Get<FTerEventCinematicPayload>().ReturnFadeDuration;
+	// The player keeps the last evaluated frame; Stop restores every binding to its pre-play state.
+	APawn* BoundPawn = bHasFinalPawnTransform ? BoundPlayerPawn.Get() : nullptr;
+	const FVector FinalLocation = FinalPawnLocation;
+	const FRotator FinalRotation = FinalPawnRotation;
 	ClearSequence();
 	if (!bHasRequest || ActiveRequest.RequestId != RequestId)
 	{
 		return;
+	}
+	if (IsValid(BoundPawn) && !BoundPawn->IsActorBeingDestroyed())
+	{
+		BoundPawn->SetActorLocationAndRotation(FinalLocation, FinalRotation, false, nullptr, ETeleportType::TeleportPhysics);
+		if (UPawnMovementComponent* Movement = BoundPawn->GetMovementComponent())
+		{
+			// Do not carry movement velocity into gameplay after restoring the final transform.
+			Movement->StopMovementImmediately();
+		}
 	}
 	bSequencePlaying = false;
 	ATerPlayerController* Player = PlayerController.Get();
@@ -542,6 +600,8 @@ void UTerEventCinematicReceiverComponent::BeginCameraReturn()
 	{
 		return;
 	}
+	// Movement comes back together with input, not after the return fade.
+	RestorePlayerMovement();
 	APlayerCameraManager* Camera = CameraManager.Get();
 	if (Duration > 0.0f && IsValid(Camera))
 	{
@@ -551,6 +611,24 @@ void UTerEventCinematicReceiverComponent::BeginCameraReturn()
 		return;
 	}
 	FinishReturn();
+}
+
+void UTerEventCinematicReceiverComponent::RestorePlayerMovement()
+{
+	if (bRestorePlayerMovementTick && BoundPlayerPawn.IsValid())
+	{
+		if (UCharacterMovementComponent* Movement = BoundPlayerMovement.Get())
+		{
+			Movement->SetComponentTickEnabled(true);
+		}
+	}
+	bRestorePlayerMovementTick = false;
+	BoundPlayerMovement.Reset();
+	if (UTerTimeControlSubsystem* TimeControl = HitStopSuppressionSubsystem.Get())
+	{
+		TimeControl->SetCinematicHitStopSuppressed(BoundPlayerPawn.Get(), false);
+	}
+	HitStopSuppressionSubsystem.Reset();
 }
 
 void UTerEventCinematicReceiverComponent::FinishReturn()
@@ -699,10 +777,13 @@ void UTerEventCinematicReceiverComponent::Cleanup(bool bKeepPreload)
 		}
 	}
 	bOwnsFade = false;
+	RestorePlayerMovement();
 	SetHUDSuppressed(false);
 	ActiveRequest = FTerDialogueActionRequest();
 	PlayerController.Reset();
 	CameraManager.Reset();
+	BoundPlayerPawn.Reset();
+	bHasFinalPawnTransform = false;
 	if (IsValid(Player))
 	{
 		Player->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);

@@ -62,6 +62,7 @@ private:
 	bool bRepeatDamageStarted = false;
 	bool bChargeFinisherStarted = false;
 	bool bRepeatStartedWithGuard = false;
+	bool bInitialChargeAlignmentCompleted = false;
 	
 	float Damage = 0.f;
 	float PoiseDamage = 0.f;

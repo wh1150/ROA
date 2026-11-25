@@ -3,6 +3,9 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "TimerManager.h"
+#include "UObject/PrimaryAssetId.h"
+#include "World/Spawn/TerDeathDropSource.h"
+#include "World/Spawn/TerSpawnAppearanceLock.h"
 #include "TerEnemySpawner.generated.h"
 
 class AAIController;
@@ -12,7 +15,10 @@ class UAbilitySystemComponent;
 class UMaterialInterface;
 class UTerEnemySpawnPreviewComponent;
 class UTerExperienceDefinition;
+class UTerItemDefinition;
 class UTerWorldProgressComponent;
+class UTerSpawnAppearanceDefinition;
+class UTerTransitionDitherComponent;
 struct FTerWorldResetMessage;
 struct FStreamableHandle;
 
@@ -28,6 +34,25 @@ enum class ETerEnemySpawnResult : uint8
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerEnemySpawnStateChanged, class ATerEnemySpawner*);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSpawnedEnemyDefeated, APawn*, Enemy);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSpawnedEnemyCombatReady, APawn*, Enemy);
+
+USTRUCT()
+struct FTerEnemyDropEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Drop")
+	TObjectPtr<UTerItemDefinition> Item;
+
+	UPROPERTY(EditAnywhere, Category="Drop", meta=(ClampMin="1"))
+	int32 Quantity = 1;
+
+	UPROPERTY(EditAnywhere, Category="Drop", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float Probability = 1.0f;
+
+	/** Number of successful releases across respawns. Zero is unlimited. */
+	UPROPERTY(EditAnywhere, Category="Drop", meta=(ClampMin="0"))
+	int32 MaxTotalCount = 0;
+};
 
 /** One placed spawner owns one enemy, including its corpse and AI controller. */
 UCLASS(Blueprintable)
@@ -52,7 +77,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Enemy Spawner")
 	ETerEnemySpawnResult GetSpawnResult() const;
 
-	/** Future appearance effects may defer this call until their final frame. Rejects stale pawns. */
+	/** Appearance completion releases readiness. Rejects stale pawns and active appearances. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Enemy Spawner")
 	void NotifyCombatReady(APawn* Enemy);
 
@@ -74,8 +99,31 @@ public:
 #endif
 
 private:
+	friend TERGAME_API ATerItemPickupActor* ReleaseDeathDrop(AActor* Source, USceneComponent* AnchorComponent, FName SocketName);
+
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner|Drop")
+	TArray<FTerEnemyDropEntry> DropEntries;
+
+	/** Number of selected entries per enemy. Zero is unlimited. */
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner|Drop", meta=(ClampMin="0"))
+	int32 MaxItemsPerKill = 0;
+
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner|Drop")
+	TSubclassOf<ATerItemPickupActor> DropPickupClass;
+
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
 	TSoftClassPtr<APawn> EnemyClass;
+
+	UPROPERTY(EditAnywhere, Category="Objective")
+	FName ObjectiveTargetId;
+
+	/** Base Blueprint supplies the default; an empty value disables ordinary spawn appearance. */
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
+	TSoftObjectPtr<UTerSpawnAppearanceDefinition> SpawnAppearance;
+
+	/** Replay the configured appearance when this spawner creates a Pawn in response to a world reset. */
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
+	bool bReplayAppearanceOnReset = true;
 
 	/** Relative to the spawner. Also drives the editor preview. */
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner", meta=(MakeEditWidget=true))
@@ -113,6 +161,23 @@ private:
 	void FailSpawn();
 	void NotifySpawnStateChanged();
 
+	bool HasLimitedDropEntries() const;
+	void AssignDeathDrop(APawn* Enemy);
+	void ClearDeathDropReservations();
+	TSet<FPrimaryAssetId> TakeDeathDropReservation(AActor* Enemy);
+	TSet<FPrimaryAssetId> BeginDeathDropRelease(AActor* Enemy, FGuid& OutSpawnerId, uint64& OutSnapshotGeneration);
+	void FinishDeathDropRelease(const TSet<FPrimaryAssetId>& ReleasedItems, FGuid SpawnerId,
+		uint64 DropSnapshotGeneration, bool bPickupSpawned);
+
+	TMap<TWeakObjectPtr<AActor>, TSet<FPrimaryAssetId>> ReservedDropItemsByEnemy;
+	TMap<FPrimaryAssetId, int32> ReleasingDropItems;
+
+	UFUNCTION()
+	void HandleDropSourceDestroyed(AActor* Actor);
+
+	UFUNCTION()
+	void HandleDropSourceEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
+
 	UFUNCTION()
 	void HandleProgressResolved(bool bCompleted);
 
@@ -127,7 +192,18 @@ private:
 	FVector AppearanceOrigin = FVector::ZeroVector;
 	float AppearanceSpeed = 0.0f;
 	float AppearanceBand = 0.0f;
-	void ApplyReleaseAppearance(APawn* Enemy);
+	UTerTransitionDitherComponent* ApplyReleaseAppearance(APawn* Enemy);
+	void BeginSpawnAppearance(APawn* Enemy, bool bSummoningPawn, bool bResetSpawn);
+	bool IsCurrentAppearance(uint64 Generation, const APawn* Enemy) const;
+	void HandleAppearanceTimeout(uint64 Generation, TWeakObjectPtr<APawn> Enemy,
+		TWeakObjectPtr<const UTerSpawnAppearanceDefinition> Definition);
+	void FinishSpawnAppearance(uint64 Generation);
+	void InvalidateSpawnAppearance();
+
+	FTimerHandle AppearanceTimer;
+	uint64 AppearanceGeneration = 0;
+	bool bAppearanceInProgress = false;
+	FTerSpawnAppearanceLock AppearanceLock;
 
 	TWeakObjectPtr<UAbilitySystemComponent> EnemyAbilitySystem;
 	FDelegateHandle EnemyDeathHandle;

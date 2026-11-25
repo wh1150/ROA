@@ -1,0 +1,32 @@
+[
+  {
+    "burst_number": 1,
+    "item": "/Game/Ter/Item/Definition/Equipment/Burst_Module/DA_BurstModule_1_Coop_ThrustTogether.DA_BurstModule_1_Coop_ThrustTogether",
+    "module": "/Game/Ter/Player/Combat/CooperativeAttack/Modules/DA_CoopModule_ThrustTogether.DA_CoopModule_ThrustTogether",
+    "main_pattern": "/Game/Ter/Player/Combat/CooperativeAttack/DA_Coop_ThrustTogether.DA_Coop_ThrustTogether",
+    "follow_up_patterns": []
+  },
+  {
+    "burst_number": 2,
+    "item": "/Game/Ter/Item/Definition/Equipment/Burst_Module/DA_BurstModule_2_Coop_BodyOrbit.DA_BurstModule_2_Coop_BodyOrbit",
+    "module": "/Game/Ter/Player/Combat/CooperativeAttack/Modules/DA_CoopModule_BodyOrbit.DA_CoopModule_BodyOrbit",
+    "main_pattern": "/Game/Ter/Player/Combat/CooperativeAttack/DA_Coop_BodyOrbit.DA_Coop_BodyOrbit",
+    "follow_up_patterns": [
+      "/Game/Ter/Player/Combat/CooperativeAttack/DA_Coop_DownwardStrike.DA_Coop_DownwardStrike"
+    ]
+  },
+  {
+    "burst_number": 3,
+    "item": "/Game/Ter/Item/Definition/Equipment/Burst_Module/DA_BurstModule_3_Coop_FlurrySlash.DA_BurstModule_3_Coop_FlurrySlash",
+    "module": "/Game/Ter/Player/Combat/CooperativeAttack/Modules/DA_CoopModule_FlurrySlash.DA_CoopModule_FlurrySlash",
+    "main_pattern": "/Game/Ter/Player/Combat/CooperativeAttack/DA_Coop_FlurrySlash.DA_Coop_FlurrySlash",
+    "follow_up_patterns": []
+  },
+  {
+    "burst_number": 4,
+    "item": "/Game/Ter/Item/Definition/Equipment/Burst_Module/DA_BurstModule_4_Coop_PinRainDense.DA_BurstModule_4_Coop_PinRainDense",
+    "module": "/Game/Ter/Player/Combat/CooperativeAttack/Modules/DA_CoopModule_PinRainDense.DA_CoopModule_PinRainDense",
+    "main_pattern": "/Game/Ter/Player/Combat/CooperativeAttack/DA_Coop_PinRainDense.DA_Coop_PinRainDense",
+    "follow_up_patterns": []
+  }
+]

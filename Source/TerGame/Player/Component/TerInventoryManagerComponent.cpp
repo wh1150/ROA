@@ -382,7 +382,17 @@ bool UTerInventoryManagerComponent::DropItem(UTerItemInstance* ItemInstance, int
 	{
 		return false;
 	}
-	if (ATerItemPickupActor::SpawnPickup(this, PickupClass, const_cast<UTerItemDefinition*>(Definition), Quantity, SpawnTransform))
+	FTerItemGrant Grant;
+	Grant.Definition = const_cast<UTerItemDefinition*>(Definition);
+	Grant.Quantity = Quantity;
+	const TArray<FTerItemGrant> Items =
+	{
+		Grant
+	};
+	if (ATerItemPickupActor::SpawnPickupInternal(this, PickupClass, Items, SpawnTransform, [](ATerItemPickupActor& Pickup)
+	{
+		Pickup.bUseInventoryDropPresentation = true;
+	}))
 	{
 		return true;
 	}

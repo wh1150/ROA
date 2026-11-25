@@ -20,7 +20,12 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	FName HitId = NAME_None;
 	FGameplayTag AttackSource;
 	FVector AttackDirection = FVector::ZeroVector;
+	TOptional<FVector> AttackOrigin;
 	bool bCanBeGuarded = false;
+	/** Compare the incoming attack direction with the guard arc, for hits that keep their direction after passing the target. */
+	bool bUseAttackDirectionForGuard = false;
+	/** With bCanBeGuarded, only a perfect guard blocks (heavy guard motion); a normal guard takes the full hit. */
+	bool bPerfectGuardOnly = false;
 	/** The attack decides hit stop; the target applies it only to unblocked damaging hits. */
 	bool bHitStop = false;
 	/** Unspecified = Light; explicit Reaction.None suppresses only the Poise reaction. */

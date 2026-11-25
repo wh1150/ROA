@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Boss/Ability/TerBossAttackAbility.h"
+#include "Boss/Stalker/TerStalkerAttackAbility.h"
 #include "TerStalkerLegStabAbility.generated.h"
 
 // 스토커 다리 찍기. 몽타주 하나를 6개 다리가 돌려쓴다: 타겟 방향에 가장 가까운(닿는) 다리를 골라
@@ -8,7 +8,7 @@
 // 다리 궤적과 몸 기울임은 몽타주의 LegAttack* 커브로 노드가 만들고, 나머지 다리는 절차적으로 딛는다.
 // AttackWindow.Begin 이벤트(꽂히는 순간)에 그 다리 발끝에서 한 번 판정한다.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API UStalkerLegStabAbility : public UBossAttackAbility
+class TERGAME_API UStalkerLegStabAbility : public UStalkerAttackAbility
 {
 	GENERATED_BODY()
 

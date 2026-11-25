@@ -71,11 +71,16 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag
 	// Interactions consume action input without buffering attacks or held guard.
 	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Interact)
 		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
-		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
+		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)
+		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Execution))
 	{
 		return;
 	}
 
+	const bool bWasGrabbed = HasMatchingGameplayTag(TerPlayerTags::State_Grabbed);
+	OnInputTagPressed.Broadcast(InputTag);
+	// The press that escapes a grab must not also activate a normal action in this call.
+	if (bWasGrabbed) { return; }
 	if (InputTag == TerPlayerTags::Input_Interact && TryRideFromPerfectGuard()) return;
 
 	// 드론에 올라탄 동안 공격 입력(좌클릭)은 일반 공격이 아니라 드론 던지기다.

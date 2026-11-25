@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Prologue.Prologue_3_Ambush_SwordWalker",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 576,
+			"y": 48
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -176,
+			"y": 48
+		},
+		{
+			"nodeId": "Node.GA0844BB14EA39438A3EFECA3EA27611A",
+			"x": 112,
+			"y": 48
+		}
+	]
+}

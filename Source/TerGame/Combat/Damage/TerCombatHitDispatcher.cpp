@@ -47,6 +47,11 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	}
 
 	EffectContext.AddHitResult(Params.HitResult);
+	const bool bHasAttackOrigin = Params.AttackOrigin.IsSet() && !Params.AttackOrigin.GetValue().ContainsNaN();
+	if (bHasAttackOrigin)
+	{
+		EffectContext.AddOrigin(Params.AttackOrigin.GetValue());
+	}
 	if (Params.SourceObject) EffectContext.AddSourceObject(Params.SourceObject);
 	FTerCombatHitData CombatHitData;
 	CombatHitData.SetHitId(Params.HitId);
@@ -54,6 +59,8 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	CombatHitData.SetHitStop(Params.bHitStop);
 	CombatHitData.SetAttackDirection(Params.AttackDirection.ContainsNaN() ? FVector::ZeroVector : Params.AttackDirection);
 	CombatHitData.SetCanBeGuarded(Params.bCanBeGuarded);
+	CombatHitData.SetPerfectGuardOnly(Params.bPerfectGuardOnly);
+	CombatHitData.SetUseAttackDirectionForGuard(Params.bUseAttackDirectionForGuard);
 	CombatHitData.AttackType = Params.AttackType;
 	CombatHitData.SetReactionStage(Params.ReactionStage);
 	CombatHitData.AttackTag = Params.AttackTag;
@@ -61,6 +68,7 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	CombatEffectContext->SetCombatHitData(CombatHitData);
 
 	FTerCombatHitRequest Request;
+	Request.bUseAttackOriginForGuard = bHasAttackOrigin;
 	Request.HitVFX = Params.HitVFX;
 	Request.AttackVFXActor = Params.AttackVFXActor;
 	Request.SwingTargetState = Params.SwingTargetState;

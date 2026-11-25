@@ -8,6 +8,24 @@
 			"assetPath": "/Game/Ter/Localization/StringTables/ST_Ter_Dialogue",
 			"entries": [
 				{
+					"key": "Ark.DisplayName",
+					"source": "Ark",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Ellie.DisplayName",
+					"source": "Ellie",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "Ellie"
+					}
+				},
+				{
 					"key": "fef.DisplayName",
 					"source": "fef",
 					"metadata":
@@ -398,6 +416,28 @@
 					}
 				},
 				{
+					"key": "Text.G345C838147E9E82377599A8FDF723AE6",
+					"source": "우리를 추적하기 위해 아이기스가 병력 증원을 요청했나봐.\r\n이쪽으로는 못갈 것 같아. 돌아가보자.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_3_Spawn_Dropship",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_3_Spawn_Dropship.dialogue.json",
+						"NodeId": "Node.G345C838147E9E82377599A8FDF723AE6",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
+					"key": "Text.G39425FF04B421C82D6A63C89F9EC11CF",
+					"source": "앞 쪽으로 이동해보자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
+						"NodeId": "Node.G39425FF04B421C82D6A63C89F9EC11CF",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.G3AF4F49544A88B06F7A8F7B251514E9F",
 					"source": "어쩌라고 이건 에러 메시지야",
 					"metadata":
@@ -431,6 +471,28 @@
 					}
 				},
 				{
+					"key": "Text.G5F2D6C854CFB9EA09A04C182E0E33101",
+					"source": "우선, 자리를 피하자. \r\n여기는 너무 위험해.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_3_Dialogue_Start",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_3_Dialogue_Start.dialogue.json",
+						"NodeId": "Node.G5F2D6C854CFB9EA09A04C182E0E33101",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
+					"key": "Text.G68D41EDB40DE1FD70C92B0923C91C8BD",
+					"source": "앞으로 이동해보자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_Enter",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_Enter.dialogue.json",
+						"NodeId": "Node.G68D41EDB40DE1FD70C92B0923C91C8BD",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.G853496CC44153550F3D68C82D056F53A",
 					"source": "뭐라고 말 좀 해봐 스겟",
 					"metadata":
@@ -442,6 +504,50 @@
 					}
 				},
 				{
+					"key": "Text.G8B501146463F0663CD4D79B3FBCB5CBB",
+					"source": "Hello",
+					"metadata":
+					{
+						"DialogueId": "Test.SHS_DialogueTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/SHS_DialogueTest.dialogue.json",
+						"NodeId": "Node.G8B501146463F0663CD4D79B3FBCB5CBB",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
+					"key": "Text.G91E44C164435EEBA237E9DB5D4BA1D2F",
+					"source": "잠시 뒤 시뮬레이션이 시작될 거야. 준비해",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_Enter",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_Enter.dialogue.json",
+						"NodeId": "Node.G91E44C164435EEBA237E9DB5D4BA1D2F",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GA1A7D84B44164628229317A4049797EC",
+					"source": "Hello",
+					"metadata":
+					{
+						"DialogueId": "Test.SHS_DialogueTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/SHS_DialogueTest.dialogue.json",
+						"NodeId": "Node.GA1A7D84B44164628229317A4049797EC",
+						"SpeakerId": "Ellie"
+					}
+				},
+				{
+					"key": "Text.GACFDEF7C4111293D49F50AB265A171DC",
+					"source": "잘했어.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
+						"NodeId": "Node.GACFDEF7C4111293D49F50AB265A171DC",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.GB1CF68414B94B7CF9F9CFDB4CF2155D2",
 					"source": "ㅅㅂ개아픔",
 					"metadata":
@@ -450,6 +556,50 @@
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json",
 						"NodeId": "Node.GB1CF68414B94B7CF9F9CFDB4CF2155D2",
 						"SpeakerId": "Suget"
+					}
+				},
+				{
+					"key": "Text.GBB96E914490C4453281F3D83816EDCB9",
+					"source": "어? 원래 여기서 봇들이 등장했나?",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
+						"NodeId": "Node.GBB96E914490C4453281F3D83816EDCB9",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GE395A2A1478FFF4ED8534DADCAAF63D4",
+					"source": "세마리라니, 조심해서 처치해보자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
+						"NodeId": "Node.GE395A2A1478FFF4ED8534DADCAAF63D4",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GEE1989274302202DCA30EFAD6A6FCF12",
+					"source": "저기 쓸만한 무기가 있는 것 같아. 가보자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
+						"NodeId": "Node.GEE1989274302202DCA30EFAD6A6FCF12",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GEF864EB44E28A45034B68EAF245FB5F1",
+					"source": "다행이야. 동작한다.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_Enter",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_Enter.dialogue.json",
+						"NodeId": "Node.GEF864EB44E28A45034B68EAF245FB5F1",
+						"SpeakerId": "Ark"
 					}
 				},
 				{

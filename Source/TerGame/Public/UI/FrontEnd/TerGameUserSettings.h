@@ -19,6 +19,13 @@ enum class ETerGraphicsMode : uint8
 	Custom
 };
 
+UENUM(BlueprintType)
+enum class ETerLockOnMouseSwitchMode : uint8
+{
+	MouseMove,
+	Wheel
+};
+
 /** Per-user display and audio settings, saved together in GameUserSettings.ini. */
 UCLASS(Config=GameUserSettings)
 class TERGAME_API UTerGameUserSettings : public UGameUserSettings
@@ -40,6 +47,10 @@ public:
 	/** Resolves asynchronously loaded audio settings assets into strong references. */
 	void CacheAudioAssets();
 	void SanitizeInputSettings();
+	UFUNCTION(BlueprintPure, Category="Ter|Input")
+	ETerLockOnMouseSwitchMode GetLockOnMouseSwitchMode() const;
+	UFUNCTION(BlueprintCallable, Category="Ter|Input")
+	void SetLockOnMouseSwitchMode(ETerLockOnMouseSwitchMode NewMode);
 	void ApplyAudioSettings(UWorld* World);
 	USoundClass* GetDialogueSoundClass();
 	void ApplyGraphicsMode(ETerGraphicsMode Mode);
@@ -77,6 +88,8 @@ public:
 
 	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Input")
 	float MouseSensitivity = 1.f;
+	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Input")
+	ETerLockOnMouseSwitchMode LockOnMouseSwitchMode = ETerLockOnMouseSwitchMode::Wheel;
 	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Input")
 	float GamepadSensitivity = 1.f;
 	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Input")

@@ -53,6 +53,11 @@ namespace TerEquipmentViewModelPrivate
             return GetUnnumberedEffectText(Row.Description);
         }
         const FText Label = GetUnnumberedEffectText(Row.Label);
+        if (Row.Value.IsEmpty())
+        {
+            // a text-only line (e.g. an equipment passive's GetEquipmentInfoRows sentence): no dangling ": "
+            return Label;
+        }
         FHistoricTextNumericData Number;
         if (FTextInspector::GetHistoricNumericData(Row.Value, Number))
         {
@@ -443,7 +448,7 @@ void UTerEquipmentViewModel::RefreshSelection()
         {
             const UTerItemDefinition* Definition = Entry->ItemInstance ? Entry->ItemInstance->GetDefinition() : nullptr;
             const UTerItemFragment_Equippable* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
-            if (Fragment && TerEquipmentSlotCompatibility::CanEquip(Fragment->SlotType, SelectedSlot.SlotType))
+            if (Fragment && TerEquipmentSlotCompatibility::CanEquip(Fragment->GetSlotType(*Definition), SelectedSlot.SlotType))
             {
                 NewCandidates.Add(Entry);
             }
@@ -490,7 +495,7 @@ void UTerEquipmentViewModel::RefreshPowerPreview()
     float Cost = 0.0f;
     FString Error;
     const bool bPreview = Equipment && bHasSelectedSlot && FindSlot(SelectedSlot) && Fragment
-        && TerEquipmentSlotCompatibility::CanEquip(Fragment->SlotType, SelectedSlot.SlotType)
+        && TerEquipmentSlotCompatibility::CanEquip(Fragment->GetSlotType(*Definition), SelectedSlot.SlotType)
         && Fragment->GetPowerCost(*Definition, Cost, Error);
     float Expected = UsedPower;
     if (bPreview && Equipment->GetEquippedItem(SelectedSlot) != Item)

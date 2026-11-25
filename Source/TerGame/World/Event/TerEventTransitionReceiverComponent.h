@@ -42,6 +42,10 @@ private:
 		RollingBack
 	};
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
+	void HandleWaitTransition(const FTerDialogueActionRequest& Request);
+	TArray<FGuid> GetWaitRequestIds(FGuid SessionId, bool bRevealOnly = false) const;
+	void CompleteWaitRequests(const TArray<FGuid>& RequestIds, bool bSuccess, const FText& Error);
+	void RecordTransitionResult(const FTerDialogueActionRequest& Request, bool bSuccess, const FText& Error);
 	void DefinitionLoaded(FGuid RequestId);
 	void PresenterLoaded(FGuid RequestId);
 	void BeginPhase(bool bReveal);
@@ -60,7 +64,7 @@ private:
 	bool IsCurrent(FGuid RequestId) const;
 	void Finish(bool bSuccess, FText Error = FText(), bool bAbortPresenter = false);
 	void Complete(const FTerDialogueActionRequest& Request, bool bSuccess, const FText& Error);
-	void Cleanup(bool bAbort);
+	void Cleanup(bool bAbort, bool bDiscardWaits = true);
 	UFUNCTION()
 	void HandlePresenterDestroyed(AActor* Actor);
 	UFUNCTION()
@@ -71,6 +75,15 @@ private:
 	UPROPERTY(Transient)
 	FTerDialogueActionRequest ActiveRequest;
 	UPROPERTY(Transient)
+	TArray<FTerDialogueActionRequest> WaitRequests;
+
+	struct FTransitionResult
+	{
+		bool bSuccess = false;
+		FText Error;
+	};
+	TMap<FGuid, FTransitionResult> LastTransitionResults;
+	UPROPERTY(Transient)
 	TObjectPtr<UTerEventTransitionDefinition> Definition;
 	UPROPERTY(Transient)
 	TObjectPtr<ATerAreaTransitionPresenter> Presenter;
@@ -78,6 +91,7 @@ private:
 	TWeakObjectPtr<APawn> Pawn;
 	TSharedPtr<FStreamableHandle> AssetLoad;
 	FGameplayMessageListenerHandle TransitionListener;
+	FGameplayMessageListenerHandle WaitListener;
 	FGameplayMessageListenerHandle MoveListener;
 	FDelegateHandle StreamingHandle;
 	FTimerHandle PhaseTimer;

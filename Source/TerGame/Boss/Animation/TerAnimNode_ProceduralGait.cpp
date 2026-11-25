@@ -99,6 +99,25 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 		const FVector& Base = Legs[Index].HomeLocation;
 		Home[Index] = FVector(Base.X * (1.0f - Gather), Base.Y * (1.0f - Gather), Base.Z);
 	}
+	// 앞다리 한 쌍의 기본 위치 이동(메시 공간 Y가 앞, X가 옆).
+	const float FrontForward = FrontForwardCurve.IsNone() ? 0.0f : Output.Curve.Get(FrontForwardCurve);
+	const float FrontInward = FrontInwardCurve.IsNone() ? 0.0f : Output.Curve.Get(FrontInwardCurve);
+	if (FrontForward != 0.0f || FrontInward != 0.0f)
+	{
+		for (const double Side : {1.0, -1.0})
+		{
+			int32 Front = INDEX_NONE;
+			for (int32 Index = 0; Index < Legs.Num(); ++Index)
+			{
+				if (Legs[Index].HomeLocation.X * Side > 0.0 && (Front == INDEX_NONE || Legs[Index].HomeLocation.Y > Legs[Front].HomeLocation.Y)) { Front = Index; }
+			}
+			if (Front != INDEX_NONE)
+			{
+				Home[Front].Y += FrontForward;
+				Home[Front].X -= Side * FrontInward;
+			}
+		}
+	}
 
 	// 지금 몸의 이동/회전이 이어진다고 보고, Time초 뒤 이 다리의 기본 위치를 월드로 예측한다.
 	auto HomeAt = [&](int32 Index, float Time)

@@ -29,13 +29,26 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Hit, "Ter.Sound.Player.Shield.Hit");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_RestoreStart, "Ter.Sound.Player.Shield.RestoreStart");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Full, "Ter.Sound.Player.Shield.Full");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Recover, "Ter.Sound.Player.Shield.Recover");
 	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Enter, "Ter.Sound.Player.LowHealth.Enter");
 	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Heartbeat, "Ter.Sound.Player.LowHealth.Heartbeat");
 	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Recover, "Ter.Sound.Player.LowHealth.Recover");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Death, "Ter.Sound.Player.Death");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Heal, "Ter.Sound.Player.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Break, "Ter.Sound.Player.Shield.Break");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_Walk, "Ter.Sound.Player.Footstep.Walk");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_Run, "Ter.Sound.Player.Footstep.Run");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_WalkBackwards, "Ter.Sound.Player.Footstep.WalkBackwards");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_RunBackwards, "Ter.Sound.Player.Footstep.RunBackwards");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_RunStrafe, "Ter.Sound.Player.Footstep.RunStrafe");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Jump, "Ter.Sound.Player.Jump");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Land, "Ter.Sound.Player.Land");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing, "Ter.Sound.Weapon.Swing");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing_Katana, "Ter.Sound.Weapon.Swing.Katana");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing_GreatSword, "Ter.Sound.Weapon.Swing.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit, "Ter.Sound.Weapon.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit_Katana, "Ter.Sound.Weapon.Hit.Katana");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit_GreatSword, "Ter.Sound.Weapon.Hit.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Music_Boss_Crunch, "Ter.Sound.Boss.Crunch.BGM");
+	UE_DEFINE_GAMEPLAY_TAG(Music_InCombat, "Ter.Sound.Player.InCombat");
 }

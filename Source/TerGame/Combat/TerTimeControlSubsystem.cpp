@@ -1,6 +1,8 @@
 #include "Combat/TerTimeControlSubsystem.h"
 
 #include "Combat/TerTimeControlSettings.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayEffect.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -8,6 +10,39 @@
 #include "GameFramework/WorldSettings.h"
 #include "NiagaraComponent.h"
 #include "Sound/TerSoundSubsystem.h"
+
+FTerTimeSample TerTime::GetSample(const UWorld& World)
+{
+	return {World.GetTimeSeconds(), World.GetRealTimeSeconds()};
+}
+
+float TerTime::GetDeltaSeconds(float WorldDeltaSeconds, float RealDeltaSeconds,
+	ETerTimeBasis Basis, float PlayerTimeDilation)
+{
+	switch (Basis)
+	{
+	case ETerTimeBasis::World: return WorldDeltaSeconds;
+	case ETerTimeBasis::Player: return WorldDeltaSeconds * PlayerTimeDilation;
+	case ETerTimeBasis::Real: return RealDeltaSeconds;
+	}
+	return 0.0f;
+}
+
+void FTerTimeClock::Reset(const FTerTimeSample& Sample)
+{
+	Previous = Sample;
+	bInitialized = true;
+}
+
+float FTerTimeClock::Advance(const FTerTimeSample& Sample, ETerTimeBasis Basis, float PlayerTimeDilation)
+{
+	const float DeltaSeconds = bInitialized
+		? TerTime::GetDeltaSeconds(static_cast<float>(Sample.WorldSeconds - Previous.WorldSeconds),
+			static_cast<float>(Sample.RealSeconds - Previous.RealSeconds), Basis, PlayerTimeDilation)
+		: 0.0f;
+	Reset(Sample);
+	return DeltaSeconds;
+}
 
 bool UTerTimeControlSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -17,11 +52,18 @@ bool UTerTimeControlSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 void UTerTimeControlSubsystem::Deinitialize()
 {
+	Timers.Reset();
+	EffectTimers.Reset();
+	TimePlayer.Reset();
+	PlayerClock = FTerTimeClock();
+	PlayerTimeSeconds = 0.0;
+	LastPlayerClockWorldTime = -1.0;
 	for (const auto& Entry : HitStopStates)
 	{
 		RestoreHitStop(Entry.Value);
 	}
 	HitStopStates.Reset();
+	CinematicHitStopSuppressedActors.Reset();
 	for (const auto& Entry : OriginalActorTimeDilations)
 	{
 		if (AActor* Actor = Entry.Key.Get())
@@ -54,17 +96,157 @@ void UTerTimeControlSubsystem::Tick(float DeltaTime)
 	{
 		UpdateSlowMotion();
 	}
+	else
+	{
+		UpdatePlayerClock();
+	}
 	UpdateHitStops();
+	UpdateTimers();
 }
 
 bool UTerTimeControlSubsystem::IsTickable() const
 {
-	return Super::IsTickable() && (!SlowMotionRequests.IsEmpty() || !HitStopStates.IsEmpty());
+	return Super::IsTickable() && (!SlowMotionRequests.IsEmpty() || !HitStopStates.IsEmpty() || TimePlayer.IsValid()
+		|| !Timers.IsEmpty());
+}
+
+FGuid UTerTimeControlSubsystem::SetTimer(ETerTimeBasis Basis, float Seconds, FSimpleDelegate Callback)
+{
+	if (!FMath::IsFinite(Seconds) || !Callback.IsBound()) return FGuid();
+	const FGuid Handle = FGuid::NewGuid();
+	Timers.Add(Handle, {Basis, GetTimeSeconds(Basis) + FMath::Max(0.0f, Seconds), MoveTemp(Callback)});
+	return Handle;
+}
+
+bool UTerTimeControlSubsystem::RestartTimer(const FGuid& Handle, float Seconds)
+{
+	FTimerState* Timer = Timers.Find(Handle);
+	if (!Timer || !FMath::IsFinite(Seconds)) return false;
+	Timer->EndTime = GetTimeSeconds(Timer->Basis) + FMath::Max(0.0f, Seconds);
+	return true;
+}
+
+void UTerTimeControlSubsystem::ClearTimer(const FGuid& Handle)
+{
+	Timers.Remove(Handle);
+}
+
+float UTerTimeControlSubsystem::GetTimerRemaining(const FGuid& Handle)
+{
+	const FTimerState* Timer = Timers.Find(Handle);
+	return Timer ? static_cast<float>(FMath::Max(0.0, Timer->EndTime - GetTimeSeconds(Timer->Basis))) : -1.0f;
+}
+
+FGuid UTerTimeControlSubsystem::SetEffectTimer(UAbilitySystemComponent& AbilitySystem,
+	FActiveGameplayEffectHandle Effect, ETerTimeBasis Basis, float Seconds)
+{
+	if (const FGuid* Existing = EffectTimers.Find(Effect)) ClearTimer(*Existing);
+	const FGuid Timer = SetTimer(Basis, Seconds, FSimpleDelegate::CreateWeakLambda(this,
+		[this, WeakAbilitySystem = TWeakObjectPtr<UAbilitySystemComponent>(&AbilitySystem), Effect]()
+		{
+			EffectTimers.Remove(Effect);
+			if (UAbilitySystemComponent* Owner = WeakAbilitySystem.Get()) Owner->RemoveActiveGameplayEffect(Effect);
+		}));
+	if (Timer.IsValid()) EffectTimers.Add(Effect, Timer);
+	return Timer;
+}
+
+void UTerTimeControlSubsystem::HandleTimedEffectRemoved(const FGameplayEffectRemovalInfo&, FActiveGameplayEffectHandle Handle)
+{
+	if (const FGuid* Existing = EffectTimers.Find(Handle))
+	{
+		ClearTimer(*Existing);
+		EffectTimers.Remove(Handle);
+	}
+}
+
+void UTerTimeControlSubsystem::StartEffectTimer(UAbilitySystemComponent& AbilitySystem,
+	FActiveGameplayEffect& ActiveEffect, ETerTimeBasis Basis, float Seconds)
+{
+	// Called while the effect is being added, before a handle lookup is reliable.
+	if (SetEffectTimer(AbilitySystem, ActiveEffect.Handle, Basis, Seconds).IsValid())
+		ActiveEffect.EventSet.OnEffectRemoved.AddUObject(this, &ThisClass::HandleTimedEffectRemoved, ActiveEffect.Handle);
+}
+
+bool UTerTimeControlSubsystem::StartEffectTimer(UAbilitySystemComponent& AbilitySystem,
+	FActiveGameplayEffectHandle Handle, ETerTimeBasis Basis, float Seconds)
+{
+	FOnActiveGameplayEffectRemoved_Info* Removed = AbilitySystem.OnGameplayEffectRemoved_InfoDelegate(Handle);
+	if (!Removed || !SetEffectTimer(AbilitySystem, Handle, Basis, Seconds).IsValid()) return false;
+	Removed->AddUObject(this, &ThisClass::HandleTimedEffectRemoved, Handle);
+	return true;
+}
+
+bool UTerTimeControlSubsystem::RestartEffectTimer(FActiveGameplayEffectHandle Handle, float Seconds)
+{
+	const FGuid* Timer = EffectTimers.Find(Handle);
+	return Timer && RestartTimer(*Timer, Seconds);
+}
+
+float UTerTimeControlSubsystem::GetEffectTimeRemaining(FActiveGameplayEffectHandle Handle)
+{
+	const FGuid* Timer = EffectTimers.Find(Handle);
+	return Timer ? GetTimerRemaining(*Timer) : -1.0f;
+}
+
+void UTerTimeControlSubsystem::UpdateTimers()
+{
+	if (Timers.IsEmpty()) return;
+	const double Now[] = {GetTimeSeconds(ETerTimeBasis::World), GetTimeSeconds(ETerTimeBasis::Player),
+		GetTimeSeconds(ETerTimeBasis::Real)};
+	static_assert(static_cast<int32>(ETerTimeBasis::World) == 0 && static_cast<int32>(ETerTimeBasis::Player) == 1
+		&& static_cast<int32>(ETerTimeBasis::Real) == 2);
+	TArray<FSimpleDelegate, TInlineAllocator<4>> Expired;
+	for (auto It = Timers.CreateIterator(); It; ++It)
+	{
+		if (Now[static_cast<int32>(It->Value.Basis)] < It->Value.EndTime) continue;
+		Expired.Add(MoveTemp(It->Value.Callback));
+		It.RemoveCurrent();
+	}
+	// Removed before running: callbacks may set, restart or clear other timers.
+	for (const FSimpleDelegate& Callback : Expired) Callback.ExecuteIfBound();
 }
 
 TStatId UTerTimeControlSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UTerTimeControlSubsystem, STATGROUP_Tickables);
+}
+
+void UTerTimeControlSubsystem::SetTimePlayer(AActor* Player)
+{
+	if (Player && (!IsValid(Player) || Player->GetWorld() != GetWorld())) return;
+	if (TimePlayer.Get() == Player) return;
+	UpdatePlayerClock();
+	TimePlayer = Player;
+	const FTerTimeSample Sample = TerTime::GetSample(*GetWorld());
+	PlayerClock.Reset(Sample);
+	LastPlayerClockWorldTime = Sample.WorldSeconds;
+}
+
+double UTerTimeControlSubsystem::GetTimeSeconds(ETerTimeBasis Basis)
+{
+	if (Basis == ETerTimeBasis::World) return GetWorld()->GetTimeSeconds();
+	if (Basis == ETerTimeBasis::Real) return GetWorld()->GetRealTimeSeconds();
+	UpdatePlayerClock();
+	return PlayerTimeSeconds;
+}
+
+float UTerTimeControlSubsystem::GetDeltaSeconds(ETerTimeBasis Basis) const
+{
+	const AActor* Player = TimePlayer.Get();
+	return TerTime::GetDeltaSeconds(GetWorld()->GetDeltaSeconds(),
+		GetWorld()->GetTime().GetDeltaRealTimeSeconds(), Basis, Player ? Player->CustomTimeDilation : 0.0f);
+}
+
+void UTerTimeControlSubsystem::UpdatePlayerClock()
+{
+	const AActor* Player = TimePlayer.Get();
+	if (!Player) return;
+	const double WorldTime = GetWorld()->GetTimeSeconds();
+	if (WorldTime == LastPlayerClockWorldTime) return;
+	LastPlayerClockWorldTime = WorldTime;
+	PlayerTimeSeconds += PlayerClock.Advance(TerTime::GetSample(*GetWorld()),
+		ETerTimeBasis::Player, Player->CustomTimeDilation);
 }
 
 FGuid UTerTimeControlSubsystem::RequestSlowMotion(const FRichCurve& Curve, const float Duration, const int32 Priority,
@@ -134,6 +316,8 @@ void UTerTimeControlSubsystem::CancelSlowMotion(const FGuid& Handle)
 
 void UTerTimeControlSubsystem::UpdateSlowMotion()
 {
+	// Account for elapsed time before changing the world's or a player's dilation.
+	UpdatePlayerClock();
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	bool bHasSelectedRequest = false;
 	int32 SelectedPriority = 0;
@@ -279,6 +463,10 @@ void UTerTimeControlSubsystem::ApplyHitStop(ACharacter* Character, const double 
 	{
 		return;
 	}
+	if (CinematicHitStopSuppressedActors.Contains(Character))
+	{
+		return;
+	}
 	if (FHitStopState* Existing = HitStopStates.Find(Character))
 	{
 		Existing->EndTime = FMath::Max(Existing->EndTime, EndTime);
@@ -309,6 +497,31 @@ void UTerTimeControlSubsystem::CancelHitStop(AActor* Actor)
 	{
 		RestoreHitStop(*State);
 		HitStopStates.Remove(Character);
+	}
+}
+
+void UTerTimeControlSubsystem::SetCinematicHitStopSuppressed(AActor* Actor, bool bSuppressed)
+{
+	for (auto It = CinematicHitStopSuppressedActors.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (!IsValid(Actor) || Actor->GetWorld() != GetWorld())
+	{
+		return;
+	}
+
+	if (bSuppressed)
+	{
+		CinematicHitStopSuppressedActors.Add(Actor);
+		CancelHitStop(Actor);
+	}
+	else
+	{
+		CinematicHitStopSuppressedActors.Remove(Actor);
 	}
 }
 

@@ -1,0 +1,45 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_Eject",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.GD3D634AC4B1FD649A4E49FAC809F4C21"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.GD3D634AC4B1FD649A4E49FAC809F4C21",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Eject"
+			},
+			"next": "Node.G16578C304BC6E47938BC6DB96A0BD7ED"
+		},
+		{
+			"nodeId": "Node.G16578C304BC6E47938BC6DB96A0BD7ED",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.End"
+		}
+	]
+}

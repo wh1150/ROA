@@ -28,7 +28,7 @@
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
+#include "Components/DynamicEntryBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -158,7 +158,7 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 			auto* Slider = MusicRow ? Cast<UTerStepSlider>(MusicRow->GetControl()) : nullptr;
 			auto* Value = MusicRow ? MusicRow->GetValueText() : nullptr;
 			auto* GraphicsMode = GraphicsRow ? Cast<UTerSettingsChoiceButton>(GraphicsRow->GetControl()) : nullptr;
-			auto* Bindings = ControlsPage ? Cast<UVerticalBox>(ControlsPage->GetWidgetFromName(TEXT("KeyBindingsList"))) : nullptr;
+			auto* Bindings = ControlsPage ? Cast<UDynamicEntryBox>(ControlsPage->GetWidgetFromName(TEXT("KeyBindingsList"))) : nullptr;
 			auto* SettingsScroll = Cast<UScrollBox>(Panel->WidgetTree->FindWidget(TEXT("SettingsScroll")));
 			auto* DescriptionTitle = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("DescriptionTitle")));
 			auto* DescriptionText = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("DescriptionText")));
@@ -197,17 +197,15 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 					Panel->SelectTab(TabPage.Key);
 					TestEqual(FString::Printf(TEXT("%s page"), *TabPage.Key.ToString()), ActivePageName(), TabPage.Value);
 				}
-				TArray<TWeakObjectPtr<UWidget>> OriginalBindingRows;
-				for (int32 Index = 0; Index < Bindings->GetChildrenCount(); ++Index)
-				{
-					OriginalBindingRows.Add(Bindings->GetChildAt(Index));
-				}
+				// --- 탭을 다시 열면 행을 새로 만들지 않고 DynamicEntryBox 풀의 엔트리 위젯을 재사용한다.
+				const TArray<UUserWidget*> OriginalBindingRows = Bindings->GetAllEntries();
 				Panel->SelectTab(TEXT("Controls"));
-				TestEqual(TEXT("Controls tab reuses the key binding row count"), Bindings->GetChildrenCount(), OriginalBindingRows.Num());
-				for (int32 Index = 0; Index < OriginalBindingRows.Num(); ++Index)
+				const TArray<UUserWidget*> ReopenedBindingRows = Bindings->GetAllEntries();
+				TestEqual(TEXT("Controls tab reuses the key binding row count"), ReopenedBindingRows.Num(), OriginalBindingRows.Num());
+				for (int32 Index = 0; Index < ReopenedBindingRows.Num(); ++Index)
 				{
 					TestTrue(FString::Printf(TEXT("Controls tab reuses key binding row %d"), Index),
-						OriginalBindingRows[Index].Get() == Bindings->GetChildAt(Index));
+						OriginalBindingRows.Contains(ReopenedBindingRows[Index]));
 				}
 				Panel->SelectTab(TEXT("Audio"));
 				Slider->SetStep(3, true);

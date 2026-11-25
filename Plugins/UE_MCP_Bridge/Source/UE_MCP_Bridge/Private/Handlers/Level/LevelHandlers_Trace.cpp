@@ -137,9 +137,7 @@ namespace MCPTrace
 		UWorld* World = ResolveWorldFromParams(Params, *Scope);
 		if (!World)
 		{
-			OutError = MCPError(FString::Printf(
-				TEXT("World not available for scope '%s'. world='pie' needs a running PIE session; see editor(list_pie_instances)."),
-				*Scope));
+			OutError = MCPWorldUnavailableError(Scope);
 		}
 		return World;
 	}
@@ -383,9 +381,9 @@ TSharedPtr<FJsonValue> FLevelHandlers::BulkLineTrace(const TSharedPtr<FJsonObjec
 	}
 	if (Traces->Num() > MaxBulkLineTraces)
 	{
-		return MCPError(FString::Printf(
+		return MCPBatchTooLargeError(FString::Printf(
 			TEXT("'traces' exceeds the maximum batch size of %d (received %d)"),
-			MaxBulkLineTraces, Traces->Num()));
+			MaxBulkLineTraces, Traces->Num()), MaxBulkLineTraces);
 	}
 
 	TArray<TSharedPtr<FJsonValue>> Results;
@@ -569,11 +567,7 @@ TSharedPtr<FJsonValue> FLevelHandlers::ActorsInBox(const TSharedPtr<FJsonObject>
 		if (!ClassFilter.IsEmpty() && !Actor->GetClass()->GetName().Contains(ClassFilter, ESearchCase::IgnoreCase)) continue;
 
 		const bool bHiddenInGame = Actor->IsHidden();
-#if WITH_EDITOR
 		const bool bEditorHidden = Actor->IsHiddenEd();
-#else
-		const bool bEditorHidden = false;
-#endif
 		// Hidden means hidden in the world being queried: the viewport for the
 		// editor world, the game for a PIE world.
 		if (!bIncludeHidden && (bGameWorld ? bHiddenInGame : bEditorHidden)) continue;

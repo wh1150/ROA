@@ -1,25 +1,19 @@
 #include "UI/Objective/TerObjectivePanelWidget.h"
 
+#include "Animation/WidgetAnimation.h"
 #include "Components/DynamicEntryBox.h"
 #include "UI/Objective/TerObjectiveEntryWidget.h"
 #include "UI/Viewmodel/TerObjectiveViewModel.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(TerObjectivePanelWidget)
-
 void UTerObjectivePanelWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-
-	// TerInteractionWidget과 같이 위젯 수명 동안 ViewModel을 직접 소유한다.
 	ObjectiveViewModel = NewObject<UTerObjectiveViewModel>(this);
 	ObjectiveViewModel->AddFieldValueChangedDelegate(
-		UTerObjectiveViewModel::FFieldNotificationClassDescriptor::Objectives,
-		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleObjectivesChanged));
-
-	// StartListening은 현재 진행도 전체를 요청하므로 늦게 생성된 패널도 진행 중인 목표를 복원한다.
-	bFadingOut = false;
+		UTerObjectiveViewModel::FFieldNotificationClassDescriptor::Entries,
+		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleEntriesChanged));
 	ObjectiveViewModel->StartListening(GetOwningPlayer());
-	RefreshObjectives();
+	RefreshEntries();
 }
 
 void UTerObjectivePanelWidget::NativeDestruct()
@@ -30,67 +24,151 @@ void UTerObjectivePanelWidget::NativeDestruct()
 		ObjectiveViewModel->StopListening();
 		ObjectiveViewModel = nullptr;
 	}
-
+	if (PanelDisappear && bPanelFoldBound)
+	{
+		UnbindAllFromAnimationFinished(PanelDisappear);
+	}
+	bPanelFoldBound = false;
+	bPanelFolding = false;
+	bPanelFolded = false;
+	EntryWidgets.Reset();
+	LeavingWidgets.Reset();
 	if (ObjectiveEntries)
 	{
 		ObjectiveEntries->Reset();
 	}
-
 	Super::NativeDestruct();
 }
 
-void UTerObjectivePanelWidget::HandleObjectivesChanged(UObject* ViewModel, UE::FieldNotification::FFieldId FieldId)
+void UTerObjectivePanelWidget::HandleEntriesChanged(UObject* ViewModel, UE::FieldNotification::FFieldId FieldId)
 {
-	RefreshObjectives();
+	RefreshEntries();
 }
 
-void UTerObjectivePanelWidget::RefreshObjectives()
+void UTerObjectivePanelWidget::RefreshEntries()
 {
-	const bool bHasObjectives = ObjectiveViewModel && !ObjectiveViewModel->Objectives.IsEmpty();
-	SetVisibility(bHasObjectives ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-
-	bool bAllFading = bHasObjectives;
-	float HoldSeconds = 0.f;
-	float FadeSeconds = 0.f;
-	if (bHasObjectives)
-	{
-		for (const FTerObjectiveChangedMessage& Objective : ObjectiveViewModel->Objectives)
-		{
-			bAllFading &= Objective.bFadingOut;
-			HoldSeconds = FMath::Max(HoldSeconds, Objective.CompletedHoldSeconds);
-			FadeSeconds = FMath::Max(FadeSeconds, Objective.FadeOutSeconds);
-		}
-	}
-	if (bAllFading != bFadingOut)
-	{
-		bFadingOut = bAllFading;
-		if (bAllFading)
-		{
-			OnObjectivesFadeOutStarted(HoldSeconds, FadeSeconds);
-		}
-		else
-		{
-			OnObjectivesFadeOutReset();
-		}
-	}
-
-	if (!ObjectiveEntries)
+	if (!ObjectiveEntries || !ObjectiveViewModel)
 	{
 		return;
 	}
+	const TArray<FTerObjectiveViewEntry> Snapshot = ObjectiveViewModel->Entries;
+	const bool bHadLines = !EntryWidgets.IsEmpty();
+	TSet<FName> Visible;
+	for (const FTerObjectiveViewEntry& Entry : Snapshot)
+	{
+		Visible.Add(Entry.ObjectiveId);
+	}
+	for (auto It = EntryWidgets.CreateIterator(); It; ++It)
+	{
+		if (!Visible.Contains(It.Key()))
+		{
+			UTerObjectiveEntryWidget* Leaving = It.Value();
+			It.RemoveCurrent();
+			// A leaving line plays its disappear and closes its box first; without those it is removed now.
+			if (Leaving && Leaving->PlayLeave(FTerObjectiveEntryLeft::CreateUObject(this, &ThisClass::HandleEntryLeft)))
+			{
+				LeavingWidgets.Add(Leaving);
+			}
+			else if (Leaving)
+			{
+				ObjectiveEntries->RemoveEntry(Leaving);
+			}
+		}
+	}
+	for (const FTerObjectiveViewEntry& Entry : Snapshot)
+	{
+		UTerObjectiveEntryWidget* Widget = EntryWidgets.FindRef(Entry.ObjectiveId);
+		if (!Widget)
+		{
+			Widget = ObjectiveEntries->CreateEntry<UTerObjectiveEntryWidget>();
+			if (Widget)
+			{
+				EntryWidgets.Add(Entry.ObjectiveId, Widget);
+				Widget->SetEntry(Entry, ObjectiveViewModel);
+				Widget->PlayAppear();
+				continue;
+			}
+		}
+		if (Widget)
+		{
+			Widget->SetEntry(Entry, ObjectiveViewModel);
+		}
+	}
 
-	// 진행도는 몇 개뿐이고 횟수가 바뀔 때만 갱신되므로 매번 다시 만든다.
-	ObjectiveEntries->Reset();
-	if (!bHasObjectives)
+	if (!EntryWidgets.IsEmpty())
+	{
+		UnfoldPanel();
+	}
+	else if (bHadLines)
+	{
+		// The last objective just left: the whole panel folds away together with it.
+		FoldPanel();
+	}
+	UpdatePanelVisibility();
+}
+
+void UTerObjectivePanelWidget::FoldPanel()
+{
+	if (!PanelDisappear || bPanelFolding || bPanelFolded)
 	{
 		return;
 	}
-
-	for (const FTerObjectiveChangedMessage& Objective : ObjectiveViewModel->Objectives)
+	if (!bPanelFoldBound)
 	{
-		if (UTerObjectiveEntryWidget* Entry = ObjectiveEntries->CreateEntry<UTerObjectiveEntryWidget>())
-		{
-			Entry->SetObjective(Objective);
-		}
+		FWidgetAnimationDynamicEvent Finished;
+		Finished.BindDynamic(this, &ThisClass::HandlePanelAnimationFinished);
+		BindToAnimationFinished(PanelDisappear, Finished);
+		bPanelFoldBound = true;
 	}
+	bPanelFolding = true;
+	PlayAnimation(PanelDisappear);
+}
+
+void UTerObjectivePanelWidget::UnfoldPanel()
+{
+	if (!PanelDisappear || (!bPanelFolding && !bPanelFolded))
+	{
+		return;
+	}
+	// Mid-fold: turn the running fold around. Fully folded: play it backwards from the end.
+	if (bPanelFolding && IsAnimationPlaying(PanelDisappear))
+	{
+		ReverseAnimation(PanelDisappear);
+	}
+	else
+	{
+		PlayAnimationReverse(PanelDisappear);
+	}
+	bPanelFolding = false;
+	bPanelFolded = false;
+}
+
+void UTerObjectivePanelWidget::HandlePanelAnimationFinished()
+{
+	if (bPanelFolding)
+	{
+		bPanelFolding = false;
+		bPanelFolded = true;
+	}
+	UpdatePanelVisibility();
+}
+
+void UTerObjectivePanelWidget::HandleEntryLeft(UTerObjectiveEntryWidget* Widget)
+{
+	if (LeavingWidgets.Remove(Widget) == 0)
+	{
+		return;
+	}
+	if (ObjectiveEntries)
+	{
+		ObjectiveEntries->RemoveEntry(Widget);
+	}
+	UpdatePanelVisibility();
+}
+
+void UTerObjectivePanelWidget::UpdatePanelVisibility()
+{
+	// Stays visible while a leaving line is still closing.
+	const bool bHasLines = !EntryWidgets.IsEmpty() || !LeavingWidgets.IsEmpty() || bPanelFolding;
+	SetVisibility(bHasLines ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }

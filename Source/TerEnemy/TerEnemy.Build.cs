@@ -29,6 +29,7 @@ public class TerEnemy : ModuleRules
 			"ModularGameplayActors",
 			"ControlRig",
 			"RigVM",
+			"DeveloperSettings",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

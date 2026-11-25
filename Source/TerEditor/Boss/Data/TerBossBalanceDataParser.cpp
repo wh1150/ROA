@@ -17,6 +17,42 @@
 
 namespace TerBossBalanceDataParserPrivate
 {
+	void PropagateArmorBalance(UBossArmorComponent* Template,
+		const TArray<FBossArmorEntryDefinition>& PreviousEntries, const TSet<FName>& UpdatedEntries)
+	{
+		TArray<UObject*> Instances;
+		CastChecked<ABossBaseCharacter>(Template->GetOwner())->GetArchetypeInstances(Instances);
+		for (UObject* Object : Instances)
+		{
+			ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(Object);
+			UBossArmorComponent* Instance = Boss ? Boss->Armor.Get() : nullptr;
+			if (!IsValid(Instance) || Instance->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists)
+				|| Instance->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor)) { continue; }
+			bool bChanged = false;
+			const auto UpdateInheritedValue = [Instance, &bChanged](float& Value, float Previous, float Updated)
+			{
+				if (Value == Previous && Value != Updated)
+				{
+					if (!bChanged) { Instance->GetOwner()->Modify(); Instance->Modify(); }
+					Value = Updated;
+					bChanged = true;
+				}
+			};
+			for (FBossArmorEntryDefinition& Entry : Instance->ArmorEntries)
+			{
+				if (!UpdatedEntries.Contains(Entry.EntryId)) { continue; }
+				const auto MatchesId = [&Entry](const FBossArmorEntryDefinition& Item) { return Item.EntryId == Entry.EntryId; };
+				const FBossArmorEntryDefinition* Previous = PreviousEntries.FindByPredicate(MatchesId);
+				const FBossArmorEntryDefinition* Updated = Template->ArmorEntries.FindByPredicate(MatchesId);
+				if (!Previous || !Updated) { continue; }
+				UpdateInheritedValue(Entry.MaxArmor, Previous->MaxArmor, Updated->MaxArmor);
+				UpdateInheritedValue(Entry.MaxDamageReduction, Previous->MaxDamageReduction, Updated->MaxDamageReduction);
+				UpdateInheritedValue(Entry.DestroyedDamageMultiplier, Previous->DestroyedDamageMultiplier, Updated->DestroyedDamageMultiplier);
+			}
+			if (bChanged) { Instance->PostEditChange(); Instance->MarkPackageDirty(); }
+		}
+	}
+
 	// 숫자/정수/bool/Gameplay Tag를 검증한다. SheetOptional로 지정한 신규 열만 생략 가능하다.
 	// ExistingTable을 주면 생략한 열은 같은 행의 기존 DT 값을 유지한다.
 	template<typename TRow>
@@ -203,6 +239,7 @@ bool UBossArmorBalanceDataParser::OnParseComplete(FString& OutError)
 	for (const auto& Target : Targets)
 	{
 		if (!SeenEntries.Contains(Target.Key)) { continue; }
+		const TArray<FBossArmorEntryDefinition> PreviousEntries = Target.Value->ArmorEntries;
 		UBlueprint* Blueprint = CastChecked<UBlueprint>(TargetBosses[Target.Key]->ClassGeneratedBy);
 		Blueprint->Modify();
 		Target.Value->Modify();
@@ -218,6 +255,7 @@ bool UBossArmorBalanceDataParser::OnParseComplete(FString& OutError)
 			Entry->MaxDamageReduction = Row.MaxDamageReduction;
 			Entry->DestroyedDamageMultiplier = Row.DestroyedDamageMultiplier;
 		}
+		TerBossBalanceDataParserPrivate::PropagateArmorBalance(Target.Value, PreviousEntries, SeenEntries[Target.Key]);
 		Target.Value->PostEditChange();
 		Blueprint->MarkPackageDirty();
 	}

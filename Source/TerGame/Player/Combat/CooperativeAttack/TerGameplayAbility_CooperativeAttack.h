@@ -7,7 +7,7 @@ class ATerCooperativeAttackActor;
 class UTerCooperativeAttackModuleData;
 class UTerCooperativeAttackPattern;
 
-/** Routes the equipped Burst's events to the shared cooperative attack actor. */
+/** Routes all four Bursts' events through the equipped module to the shared cooperative attack actor. */
 UCLASS()
 class TERGAME_API UTerGameplayAbility_CooperativeAttack : public UTerGameplayAbility_EquipmentScript
 {
@@ -30,6 +30,5 @@ private:
 	TObjectPtr<UTerCooperativeAttackPattern> MotionPattern;
 
 	TWeakObjectPtr<ATerCooperativeAttackActor> RequestedActor;
-	int32 BurstNumber = 0;
 	bool bBurstActive = false;
 };

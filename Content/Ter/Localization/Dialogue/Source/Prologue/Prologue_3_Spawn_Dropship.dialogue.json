@@ -1,0 +1,66 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Prologue.Prologue_3_Spawn_Dropship",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G97A36A194AC4D4EB731C378C0D611E5C"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G97A36A194AC4D4EB731C378C0D611E5C",
+			"type": "Action",
+			"actionId": "SpawnDropship",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.DropshipDelivery",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"DropshipRole":
+				{
+					"key": "Dropship"
+				}
+			},
+			"next": "Node.GF12CF75E454FD0EFE81073B85540DBFA"
+		},
+		{
+			"nodeId": "Node.G345C838147E9E82377599A8FDF723AE6",
+			"type": "Line",
+			"speakerId": "Suget",
+			"text":
+			{
+				"textId": "Text.G345C838147E9E82377599A8FDF723AE6",
+				"source": "우리를 추적하기 위해 아이기스가 병력 증원을 요청했나봐.\r\n이쪽으로는 못갈 것 같아. 돌아가보자."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 8,
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.GF12CF75E454FD0EFE81073B85540DBFA",
+			"type": "Delay",
+			"seconds": 2,
+			"next": "Node.G345C838147E9E82377599A8FDF723AE6"
+		}
+	]
+}

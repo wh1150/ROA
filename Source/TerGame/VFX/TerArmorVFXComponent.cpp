@@ -1,9 +1,13 @@
 #include "VFX/TerArmorVFXComponent.h"
 
+#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Components/ArrowComponent.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -14,6 +18,9 @@
 #include "Materials/MaterialInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "Physics/TerPhysics.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/ConstraintInstance.h"
 #include "TimerManager.h"
 #include "VFX/TerArmorPresentationSubsystem.h"
 #include "VFX/TerArmorVFXProfile.h"
@@ -24,6 +31,9 @@ const FName ArmorVisualTag(TEXT("ArmorVisual"));
 const FName CorpseDissolveTag(TEXT("CorpseDissolve"));
 const FName DeathWeaponTag(TEXT("ArmorDeathWeapon"));
 const FName RetainedRemnantName(TEXT("ArmorRemnant_Body"));
+const FName SheathBone(TEXT("pelvis"));
+// cm/s; reuse recreates the physics state, which restores the asset's own value.
+constexpr float RigorDepenetrationSpeed = 30.0f;
 
 void ApplyParameters(UNiagaraComponent* Component, const FTerArmorVFXEffect& Effect)
 {
@@ -61,15 +71,24 @@ void UTerArmorVFXComponent::BeginPlay()
 		return;
 	}
 	Mesh = ResolveMesh();
-	Armor = GetOwner()->FindComponentByClass<UBossArmorComponent>();
-	if (!Mesh || !Armor)
+	if (Profile->bHealthDriven)
+	{
+		HealthSource = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	}
+	else
+	{
+		Armor = GetOwner()->FindComponentByClass<UBossArmorComponent>();
+	}
+	if (!Mesh || (!Armor && !HealthSource))
 	{
 		return;
 	}
 	CachePresentationMeshes();
 
 	Combat = GetOwner()->FindComponentByClass<UTerCombatComponent>();
-	if (Combat && Profile->PresentationVersion == TerArmorPresentation::DataVersion)
+	// Health-driven profiles are not baked; they opt into death presentation by naming a montage.
+	if (Combat && (Profile->bHealthDriven ? Profile->Death.Montage != nullptr
+		: Profile->PresentationVersion == TerArmorPresentation::DataVersion))
 	{
 		const TArray<TObjectPtr<UAnimMontage>>& Alternates = Profile->Death.AlternateMontages;
 		const int32 Pick = FMath::RandRange(0, Alternates.Num());
@@ -93,6 +112,15 @@ void UTerArmorVFXComponent::BeginPlay()
 		}
 	}
 
+	if (HealthSource)
+	{
+		HealthChangedHandle = HealthSource->GetGameplayAttributeValueChangeDelegate(
+			UTerCharacterAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthChanged);
+		MaxHealthChangedHandle = HealthSource->GetGameplayAttributeValueChangeDelegate(
+			UTerCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthChanged);
+		HandleHealthChanged(FOnAttributeChangeData());
+		return;
+	}
 	Armor->OnArmorEntryChanged.AddUniqueDynamic(this, &ThisClass::HandleArmorChanged);
 	// Armor may have initialized before this component's BeginPlay. Do not replay old explosions.
 	for (int32 Index = 0; Index < Profile->Parts.Num(); ++Index)
@@ -125,6 +153,36 @@ void UTerArmorVFXComponent::HandleArmorChanged(FName EntryId, float CurrentArmor
 		{
 			UpdatePart(Index, MaxArmor > 0.0f && CurrentArmor <= 0.0f, true);
 			break;
+		}
+	}
+}
+
+void UTerArmorVFXComponent::HandleHealthChanged(const FOnAttributeChangeData& Data)
+{
+	FTimerManager& Timers = GetWorld()->GetTimerManager();
+	if (!Timers.TimerExists(HealthRefreshTimer))
+	{
+		HealthRefreshTimer = Timers.SetTimerForNextTick(this, &ThisClass::RefreshHealthParts);
+	}
+}
+
+void UTerArmorVFXComponent::RefreshHealthParts()
+{
+	HealthRefreshTimer.Invalidate();
+	if (!Profile || !HealthSource)
+	{
+		return;
+	}
+	const float MaxHealth = HealthSource->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute());
+	const float Ratio = MaxHealth > 0.0f
+		? HealthSource->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) / MaxHealth : 1.0f;
+	for (int32 Index = 0; Index < Profile->Parts.Num() && RuntimeParts.IsValidIndex(Index); ++Index)
+	{
+		const float Threshold = Profile->Parts[Index].HealthThreshold;
+		const bool bDamaged = Threshold > 0.0f && Ratio <= Threshold;
+		if (!RuntimeParts[Index].bHasArmorState || RuntimeParts[Index].bBroken != bDamaged)
+		{
+			UpdatePart(Index, bDamaged, false);
 		}
 	}
 }
@@ -235,7 +293,13 @@ void UTerArmorVFXComponent::SetDamageShown(int32 Index, bool bShow)
 	{
 		ReleaseDamageComponent(Runtime.Smoke, !bDamageBudgetGranted);
 		ReleaseDamageComponent(Runtime.Sparks, !bDamageBudgetGranted);
+		GetWorld()->GetTimerManager().ClearTimer(Runtime.TwitchTimer);
+		Runtime.TwitchStart = -1.0;
 		return;
+	}
+	if (!GetWorld()->GetTimerManager().TimerExists(Runtime.TwitchTimer))
+	{
+		ScheduleTwitch(Index);
 	}
 	const FTerArmorVFXPart& Part = Profile->Parts[Index];
 	if (IsValid(Runtime.Smoke))
@@ -253,6 +317,56 @@ void UTerArmorVFXComponent::SetDamageShown(int32 Index, bool bShow)
 	else
 	{
 		Runtime.Sparks = SpawnAttached(Profile->Effects->SparksEffect, Part.Sparks);
+	}
+}
+
+void UTerArmorVFXComponent::ScheduleTwitch(int32 Index)
+{
+	const FTerArmorVFXPart& Part = Profile->Parts[Index];
+	if (Part.TwitchAngle <= 0.0f || Part.TwitchBone.IsNone())
+	{
+		return;
+	}
+	const FTerArmorTwitchSettings& Twitch = Profile->Twitch;
+	GetWorld()->GetTimerManager().SetTimer(RuntimeParts[Index].TwitchTimer,
+		FTimerDelegate::CreateUObject(this, &ThisClass::TriggerTwitch, Index),
+		FMath::FRandRange(Twitch.MinInterval, FMath::Max(Twitch.MinInterval, Twitch.MaxInterval)), false);
+}
+
+void UTerArmorVFXComponent::TriggerTwitch(int32 Index)
+{
+	if (!Profile || !RuntimeParts.IsValidIndex(Index) || !RuntimeParts[Index].bDamageShown)
+	{
+		return;
+	}
+	// Attacks, hit reactions, turns and death all run as montages; the twitch only plays over locomotion.
+	const UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	const bool bBusy = !AnimInstance || AnimInstance->IsAnyMontagePlaying()
+		|| DeathPhase != EDeathPhase::Alive || (Combat && (Combat->IsDead() || Combat->IsReacting()));
+	if (!bBusy)
+	{
+		FTerArmorVFXRuntimePart& Runtime = RuntimeParts[Index];
+		Runtime.TwitchStart = GetWorld()->GetTimeSeconds();
+		Runtime.TwitchSeed = FMath::FRandRange(0.0f, 1000.0f);
+	}
+	ScheduleTwitch(Index);
+}
+
+void UTerArmorVFXComponent::GetActiveTwitches(double Now, TArray<FTerMalfunctionTwitch>& Out) const
+{
+	if (!Profile)
+	{
+		return;
+	}
+	const FTerArmorTwitchSettings& Twitch = Profile->Twitch;
+	for (int32 Index = 0; Index < RuntimeParts.Num() && Profile->Parts.IsValidIndex(Index); ++Index)
+	{
+		const FTerArmorVFXRuntimePart& Runtime = RuntimeParts[Index];
+		if (Runtime.TwitchStart >= 0.0 && Now - Runtime.TwitchStart < Twitch.Duration)
+		{
+			const FTerArmorVFXPart& Part = Profile->Parts[Index];
+			Out.Add({ Part.TwitchBone, Runtime.TwitchStart, Twitch.Duration, Twitch.Frequency, Part.TwitchAngle, Runtime.TwitchSeed });
+		}
 	}
 }
 
@@ -302,6 +416,13 @@ void UTerArmorVFXComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		Armor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorChanged);
 	}
+	if (HealthSource)
+	{
+		HealthSource->GetGameplayAttributeValueChangeDelegate(UTerCharacterAttributeSet::GetHealthAttribute())
+			.Remove(HealthChangedHandle);
+		HealthSource->GetGameplayAttributeValueChangeDelegate(UTerCharacterAttributeSet::GetMaxHealthAttribute())
+			.Remove(MaxHealthChangedHandle);
+	}
 	if (Combat)
 	{
 		Combat->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
@@ -310,6 +431,13 @@ void UTerArmorVFXComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorld()->GetTimerManager().ClearTimer(DeathWatchdog);
 	GetWorld()->GetTimerManager().ClearTimer(DissolveTimer);
 	GetWorld()->GetTimerManager().ClearTimer(CleanupTimer);
+	GetWorld()->GetTimerManager().ClearTimer(HealthRefreshTimer);
+	GetWorld()->GetTimerManager().ClearTimer(RigorReleaseTimer);
+	GetWorld()->GetTimerManager().ClearTimer(RigorVibrationTimer);
+	if (bRigorActive && Mesh)
+	{
+		Mesh->OnComponentHit.RemoveDynamic(this, &ThisClass::HandleRigorHit);
+	}
 	if (UTerArmorPresentationSubsystem* Presentation = Budget())
 	{
 		Presentation->Unregister(this);
@@ -318,6 +446,7 @@ void UTerArmorVFXComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		ReleaseDamageComponent(Part.Smoke, true);
 		ReleaseDamageComponent(Part.Sparks, true);
+		GetWorld()->GetTimerManager().ClearTimer(Part.TwitchTimer);
 	}
 	RuntimeParts.Reset();
 	Super::EndPlay(EndPlayReason);
@@ -382,6 +511,8 @@ void UTerArmorVFXComponent::HandleCombatReaction(FTerCombatReactionResult Result
 		return;
 	}
 	DeathPhase = EDeathPhase::Malfunction;
+	DeathDirection = AttackDirection;
+	bRigorDeath = Profile->Death.bRigor && FMath::FRand() < Profile->Death.RigorChance;
 	bDeathDamage = true;
 	RefreshDamageRegistration();
 	GetWorld()->GetTimerManager().SetTimer(DeathWatchdog, this, &ThisClass::TriggerDeathExplosion,
@@ -393,6 +524,21 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 	if (DeathPhase != EDeathPhase::Malfunction || !Mesh || !GetOwner())
 	{
 		return;
+	}
+	// A rigor body holds the montage's final pose, so wait out the frames after the explosion notify. A sheathed
+	// death plays the combat component's own montage rather than DeathMontage, so use whichever is playing.
+	const UAnimInstance* AnimInstance = bRigorDeath ? Mesh->GetAnimInstance() : nullptr;
+	const UAnimMontage* Playing = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	if (Playing && AnimInstance->Montage_IsPlaying(Playing))
+	{
+		const float Rate = FMath::Abs(AnimInstance->Montage_GetPlayRate(Playing));
+		const float Remaining = Rate > UE_KINDA_SMALL_NUMBER
+			? (Playing->GetPlayLength() - AnimInstance->Montage_GetPosition(Playing)) / Rate : 0.0f;
+		if (Remaining > 0.02f)
+		{
+			GetWorld()->GetTimerManager().SetTimer(DeathWatchdog, this, &ThisClass::TriggerDeathExplosion, Remaining, false);
+			return;
+		}
 	}
 	DeathPhase = EDeathPhase::Exploded;
 	GetWorld()->GetTimerManager().ClearTimer(DeathWatchdog);
@@ -413,6 +559,13 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 				Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				continue;
 			}
+			// A drawn weapon was already dropped by the montage. A sheathed one stays in its sheath, which follows the
+			// hip; left on the hand bone it would swing away with the arm once the body is a ragdoll.
+			if (bRigorDeath && Primitive->GetAttachParent() == Mesh)
+			{
+				Primitive->AttachToComponent(Mesh, FAttachmentTransformRules::KeepWorldTransform, SheathBone);
+				continue;
+			}
 			Primitive->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 			Primitive->SetCollisionObjectType(ECC_PhysicsBody);
 			Primitive->SetCollisionResponseToAllChannels(ECR_Ignore);
@@ -427,19 +580,31 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 		Mesh->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Ignore);
 		Mesh->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
 		Mesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+		const FTerArmorDeathPresentation& Death = Profile->Death;
+		if (bRigorDeath)
+		{
+			HoldJointsInCurrentPose();
+		}
 		Mesh->SetSimulatePhysics(true);
 		Mesh->WakeAllRigidBodies();
-		const FTerArmorDeathPresentation& Death = Profile->Death;
-		for (const FTerArmorDeathImpulse& Impulse : Death.Impulses)
+		if (bRigorDeath)
 		{
-			Mesh->BreakConstraint(FVector::ZeroVector, Mesh->GetSocketLocation(Impulse.Bone), Impulse.Bone);
-			Mesh->AddImpulse(GetOwner()->GetActorTransform().TransformVectorNoScale(Impulse.Velocity), Impulse.Bone, true);
-			Mesh->AddAngularImpulseInDegrees(Impulse.AngularVelocity, Impulse.Bone, true);
+			StartRigorTopple();
 		}
-		Mesh->AddImpulse(FMath::VRandCone(FVector::UpVector, FMath::DegreesToRadians(Death.TorsoConeDegrees)) * Death.TorsoSpeed,
-			Death.TorsoBone, true);
-		Mesh->AddAngularImpulseInDegrees(FMath::VRand() * Death.TorsoSpin, Death.TorsoBone, true);
-		if (Presentation)
+		else
+		{
+			for (const FTerArmorDeathImpulse& Impulse : Death.Impulses)
+			{
+				Mesh->BreakConstraint(FVector::ZeroVector, Mesh->GetSocketLocation(Impulse.Bone), Impulse.Bone);
+				Mesh->AddImpulse(GetOwner()->GetActorTransform().TransformVectorNoScale(Impulse.Velocity), Impulse.Bone, true);
+				Mesh->AddAngularImpulseInDegrees(Impulse.AngularVelocity, Impulse.Bone, true);
+			}
+			Mesh->AddImpulse(FMath::VRandCone(FVector::UpVector, FMath::DegreesToRadians(Death.TorsoConeDegrees)) * Death.TorsoSpeed,
+				Death.TorsoBone, true);
+			Mesh->AddAngularImpulseInDegrees(FMath::VRand() * Death.TorsoSpin, Death.TorsoBone, true);
+		}
+		// A rigor fall keeps only the per-part smoke and sparks.
+		if (Presentation && !bRigorDeath)
 		{
 			const FTransform ExplosionSocket = Mesh->GetSocketTransform(Death.ExplosionSocket);
 			if (Death.ExplosionSound && Presentation->IsInDetailRange(ExplosionSocket.GetLocation()))
@@ -481,11 +646,215 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 	}
 }
 
+void UTerArmorVFXComponent::HoldJointsInCurrentPose()
+{
+	// A drive pulls its reference frames together, so re-author the parent frame from the bodies'
+	// current (animated) transforms first; otherwise the body would be pulled to the physics asset's rest pose.
+	// The asset limits stay, now centered on the death pose, so the released body only sags within them.
+	const FTerArmorDeathPresentation& Death = Profile->Death;
+	RigorJoints.Reset();
+	for (int32 Index = 0; Index < Mesh->Constraints.Num(); ++Index)
+	{
+		FConstraintInstance* Constraint = Mesh->Constraints[Index];
+		const FBodyInstance* Child = Constraint ? Mesh->GetBodyInstance(Constraint->ConstraintBone1) : nullptr;
+		const FBodyInstance* Parent = Constraint ? Mesh->GetBodyInstance(Constraint->ConstraintBone2) : nullptr;
+		if (!Child || !Parent)
+		{
+			continue;
+		}
+		FRigorJoint& Joint = RigorJoints.AddDefaulted_GetRef();
+		Joint.Index = Index;
+		Joint.Drive = Constraint->ProfileInstance.AngularDrive;
+		const FTransform JointWorld = Constraint->GetRefFrame(EConstraintFrame::Frame1) * Child->GetUnrealWorldTransform();
+		FTransform ParentFrame = JointWorld.GetRelativeTransform(Parent->GetUnrealWorldTransform());
+		ParentFrame.RemoveScaling();
+		Constraint->SetRefFrame(EConstraintFrame::Frame2, ParentFrame);
+		// SLERP needs no locked axis; the walker asset only uses limited joints.
+		Constraint->SetAngularDriveMode(EAngularDriveMode::SLERP);
+		Constraint->SetAngularDriveAccelerationMode(true);
+		Constraint->SetOrientationDriveSLERP(true);
+		Constraint->SetAngularVelocityDriveSLERP(true); // Chaos applies SLERP damping only with the velocity drive on.
+		Constraint->SetAngularVelocityTarget(FVector::ZeroVector);
+		Constraint->SetAngularOrientationTarget(FQuat::Identity);
+		Constraint->SetAngularDriveParams(Death.RigorHoldStiffness, Death.RigorHoldDamping, 0.0f);
+	}
+}
+
+void UTerArmorVFXComponent::VibrateRigorJoints()
+{
+	const float Angle = Profile ? Profile->Death.RigorVibrationAngle : 0.0f;
+	for (const FRigorJoint& Joint : RigorJoints)
+	{
+		if (FConstraintInstance* Constraint = Mesh && Mesh->Constraints.IsValidIndex(Joint.Index) ? Mesh->Constraints[Joint.Index] : nullptr)
+		{
+			Constraint->SetAngularOrientationTarget(FRotator(FMath::FRandRange(-Angle, Angle),
+				FMath::FRandRange(-Angle, Angle), FMath::FRandRange(-Angle, Angle)).Quaternion());
+		}
+	}
+}
+
+void UTerArmorVFXComponent::StartRigorTopple()
+{
+	// Rotate the whole held body about its feet so it tips over like a plank instead of buckling.
+	FVector Direction = DeathDirection.GetSafeNormal2D();
+	if (Direction.IsNearlyZero())
+	{
+		Direction = -GetOwner()->GetActorForwardVector().GetSafeNormal2D();
+	}
+	const FVector AngularVelocity = FVector::CrossProduct(FVector::UpVector, Direction)
+		* FMath::DegreesToRadians(Profile->Death.RigorToppleSpeed);
+	const FVector Origin = Mesh->GetComponentLocation();
+	float TopHeight = 0.0f;
+	RigorTopBody = INDEX_NONE;
+	for (int32 Index = 0; Index < Mesh->Bodies.Num(); ++Index)
+	{
+		const float Height = Mesh->Bodies[Index] ? static_cast<float>(Mesh->Bodies[Index]->GetCOMPosition().Z - Origin.Z) : 0.0f;
+		if (Height > TopHeight)
+		{
+			TopHeight = Height;
+			RigorTopBody = Index;
+		}
+	}
+	RigorTopHeight = TopHeight;
+	RigorPivotZ = Origin.Z;
+	RigorStartTime = GetWorld()->GetTimeSeconds();
+	// Tip over the support furthest along the fall, like a box over its leading edge. Pivoting anywhere behind it
+	// (the feet midpoint of a kneeling pose) drives the leading leg into the ground and the rebound lifts the body.
+	FVector Pivot = Origin;
+	double Lead = -UE_DOUBLE_BIG_NUMBER;
+	RigorSupportBones.Reset();
+	for (const FBodyInstance* Body : Mesh->Bodies)
+	{
+		// Feet and shins touch the ground from the start; only contacts higher up mean the body has landed.
+		const FVector COM = Body ? Body->GetCOMPosition() : Origin;
+		if (Body && Body->BodySetup.IsValid() && COM.Z - Origin.Z < TopHeight * 0.3f)
+		{
+			RigorSupportBones.Add(Body->BodySetup->BoneName);
+			if ((COM - Origin).Dot(Direction) > Lead)
+			{
+				Lead = (COM - Origin).Dot(Direction);
+				Pivot = FVector(COM.X, COM.Y, Origin.Z);
+			}
+		}
+	}
+	for (FBodyInstance* Body : Mesh->Bodies)
+	{
+		// The whole mesh was just set to simulate; velocity on a kinematic body would simply be ignored.
+		if (Body)
+		{
+			// Behind the leading edge a tipping body rises; drop that and let gravity carry it, so nothing is launched.
+			FVector Velocity = FVector::CrossProduct(AngularVelocity, Body->GetCOMPosition() - Pivot);
+			Velocity.Z = FMath::Min(Velocity.Z, 0.0);
+			Body->SetLinearVelocity(Velocity, false);
+			// A kneeling pose starts with knees and shins slightly in the ground; push them out gently instead of popping.
+			Body->SetMaxDepenetrationVelocity(RigorDepenetrationSpeed);
+			Body->SetAngularVelocityInRadians(AngularVelocity, false);
+		}
+	}
+
+	bRigorActive = true;
+	bRigorLanded = false;
+	bRigorNotifyWasEnabled = Mesh->BodyInstance.bNotifyRigidBodyCollision;
+	Mesh->SetNotifyRigidBodyCollision(true);
+	Mesh->OnComponentHit.AddUniqueDynamic(this, &ThisClass::HandleRigorHit);
+	FTimerManager& Timers = GetWorld()->GetTimerManager();
+	Timers.SetTimer(RigorReleaseTimer, this, &ThisClass::BeginRigorSettle, FMath::Max(0.1f, Profile->Death.RigorMaxFallTime), false);
+	UpdateRigor();
+	Timers.SetTimer(RigorVibrationTimer, this, &ThisClass::UpdateRigor, FMath::Max(0.02f, Profile->Death.RigorVibrationInterval), true);
+}
+
+void UTerArmorVFXComponent::UpdateRigor()
+{
+	// Hit events can miss the landing (only some contacts are reported), so the top body stopping low also counts.
+	const FBodyInstance* Top = Mesh && Mesh->Bodies.IsValidIndex(RigorTopBody) ? Mesh->Bodies[RigorTopBody] : nullptr;
+	if (!bRigorLanded && Top && GetWorld()->GetTimeSeconds() - RigorStartTime > 0.2
+		&& Top->GetCOMPosition().Z - RigorPivotZ < RigorTopHeight * 0.5f && Top->GetUnrealWorldVelocity().Z > -50.0f)
+	{
+		BeginRigorSettle();
+	}
+	if (bRigorActive && Profile && Profile->Death.RigorVibrationAngle > 0)
+	{
+		VibrateRigorJoints();
+	}
+}
+
+void UTerArmorVFXComponent::HandleRigorHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	// The dropped weapon and self contacts are not the ground.
+	if (OtherActor == GetOwner() || OtherComp == Mesh || RigorSupportBones.Contains(Hit.MyBoneName))
+	{
+		return;
+	}
+	BeginRigorSettle();
+}
+
+void UTerArmorVFXComponent::BeginRigorSettle()
+{
+	if (!bRigorActive || bRigorLanded)
+	{
+		return;
+	}
+	bRigorLanded = true;
+	if (Mesh)
+	{
+		Mesh->OnComponentHit.RemoveDynamic(this, &ThisClass::HandleRigorHit);
+		Mesh->SetNotifyRigidBodyCollision(bRigorNotifyWasEnabled);
+	}
+	if (Profile && Profile->Death.RigorSettleTime > 0)
+	{
+		GetWorld()->GetTimerManager().SetTimer(RigorReleaseTimer, this, &ThisClass::ReleaseRigor, Profile->Death.RigorSettleTime, false);
+	}
+	else
+	{
+		ReleaseRigor();
+	}
+}
+
+void UTerArmorVFXComponent::ReleaseRigor()
+{
+	if (!bRigorActive)
+	{
+		return;
+	}
+	bRigorActive = false;
+	GetWorld()->GetTimerManager().ClearTimer(RigorReleaseTimer);
+	GetWorld()->GetTimerManager().ClearTimer(RigorVibrationTimer);
+	if (!Mesh)
+	{
+		return;
+	}
+	if (!bRigorLanded)
+	{
+		Mesh->OnComponentHit.RemoveDynamic(this, &ThisClass::HandleRigorHit);
+		Mesh->SetNotifyRigidBodyCollision(bRigorNotifyWasEnabled);
+	}
+	bRigorLanded = false;
+	// The reference frames keep the death pose, so the limp body only sags within the asset's limits.
+	for (const FRigorJoint& Joint : RigorJoints)
+	{
+		if (FConstraintInstance* Constraint = Mesh->Constraints.IsValidIndex(Joint.Index) ? Mesh->Constraints[Joint.Index] : nullptr)
+		{
+			// Assigning everything but the target, then pushing through the setters, restores the whole asset drive.
+			const FRotator HeldTarget = Constraint->ProfileInstance.AngularDrive.OrientationTarget;
+			Constraint->ProfileInstance.AngularDrive = Joint.Drive;
+			Constraint->ProfileInstance.AngularDrive.OrientationTarget = HeldTarget;
+			Constraint->SetAngularDriveMode(Joint.Drive.AngularDriveMode);
+			Constraint->SetAngularVelocityTarget(Joint.Drive.AngularVelocityTarget);
+			Constraint->SetAngularOrientationTarget(Joint.Drive.OrientationTarget.Quaternion());
+		}
+	}
+	RigorJoints.Reset();
+	RigorSupportBones.Reset();
+	RigorTopBody = INDEX_NONE;
+}
+
 void UTerArmorVFXComponent::TriggerDeathPop(FName Socket, float Scale)
 {
 	UTerArmorPresentationSubsystem* Presentation = Budget();
+	// A rigor fall never bursts; it keeps only the per-part smoke and sparks.
 	if (DeathPhase != EDeathPhase::Malfunction || !Presentation || !Mesh || !Profile || !Profile->Effects
-		|| !Mesh->DoesSocketExist(Socket))
+		|| bRigorDeath || !Mesh->DoesSocketExist(Socket))
 	{
 		return;
 	}
@@ -587,19 +956,21 @@ void UTerArmorVFXComponent::FinishDeath()
 
 void UTerArmorVFXComponent::ResetPresentationForReuse()
 {
-	if (!Profile || !Armor || !GetOwner() || !GetWorld())
+	if (!Profile || (!Armor && !HealthSource) || !GetOwner() || !GetWorld())
 	{
 		return;
 	}
 	GetWorld()->GetTimerManager().ClearTimer(DeathWatchdog);
 	GetWorld()->GetTimerManager().ClearTimer(DissolveTimer);
 	GetWorld()->GetTimerManager().ClearTimer(CleanupTimer);
+	ReleaseRigor(); // Restores the hit-notify flag; the physics state recreated below restores the joints.
 	if (UTerArmorPresentationSubsystem* Presentation = Budget())
 	{
 		Presentation->Unregister(this);
 	}
 	DeathPhase = EDeathPhase::Alive;
 	bDeathDamage = false;
+	bRigorDeath = false;
 	bRemainsSettled = false;
 	GetOwner()->SetActorEnableCollision(bInitialActorCollision);
 	if (Mesh)
@@ -649,6 +1020,11 @@ void UTerArmorVFXComponent::ResetPresentationForReuse()
 		}
 		Weak->SetCustomPrimitiveDataFloat(TerArmorPresentation::DissolveStartIndex, 0);
 		Weak->SetCustomPrimitiveDataFloat(TerArmorPresentation::DissolveDurationIndex, 1);
+	}
+	if (HealthSource)
+	{
+		RefreshHealthParts();
+		return;
 	}
 	for (int32 Index = 0; Index < Profile->Parts.Num(); ++Index)
 	{

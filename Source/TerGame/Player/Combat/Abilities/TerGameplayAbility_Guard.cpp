@@ -390,7 +390,12 @@ void UTerGameplayAbility_Guard::OpenPerfectGuardWindow()
 	const float DurationBonus = AbilitySystem->HasAttributeSetForAttribute(
 		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute())
 		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute()) : 0.0f;
-	const double RemainingTime = FMath::Max(0.0f, ActiveGuardMotion->PerfectGuardDuration + DurationBonus)
+	const float DurationBonusPercent = AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusPercentAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusPercentAttribute()) : 0.0f;
+	// 비율 보너스는 기본 판정 시간에 적용하고, 기존 초 단위 보너스는 그대로 더한다.
+	const double RemainingTime = FMath::Max(0.0f,
+		ActiveGuardMotion->PerfectGuardDuration * (1.0f + DurationBonusPercent / 100.0f) + DurationBonus)
 		- (World->GetTimeSeconds() - AbilitySystem->GetLastGuardInputTime());
 	if (RemainingTime <= 0.0)
 	{
@@ -493,8 +498,12 @@ void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const
 	{
 		World->GetTimerManager().ClearTimer(HeavyGuardEndTimer);
 	}
-	if (!bPerfectGuard && GuardMotion->HeavyGuardHitMontage
-		&& Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
+	// 퍼펙트 가드도 큰 가드 모션으로 받았으면(퍼펙트 가드 전용 공격) 같은 큰 밀림을 쓴다.
+	const UAbilitySystemComponent* GuardASC = GetAbilitySystemComponentFromActorInfo();
+	const bool bHeavyMotion = !bPerfectGuard
+		|| (GuardASC && GuardASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_HeavyGuard));
+	const bool bGuardKnockback = Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
+	if (bHeavyMotion && GuardMotion->HeavyGuardHitMontage && bGuardKnockback)
 	{
 		ApplyHeavyGuardImpact(AttackDirection);
 		return;
@@ -505,6 +514,12 @@ void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const
 	const float MinPlayRate = FMath::Max(GuardMotion->MinGuardPlayRate, 0.01f);
 	const float MaxPlayRate = FMath::Max(GuardMotion->MaxGuardPlayRate, MinPlayRate);
 	Combat->SetGuardReactionPlayRate(FMath::Lerp(MaxPlayRate, MinPlayRate, Strength));
+
+	if (bPerfectGuard && !bHeavyMotion && bGuardKnockback)
+	{
+		EndGuardPushback();
+		return;
+	}
 
 	const float Distance = FMath::Max(0.0f, GuardMotion->MaxGuardPushbackDistance) * Strength
 		* (bPerfectGuard ? FMath::Clamp(GuardMotion->PerfectGuardPushbackMultiplier, 0.0f, 1.0f) : 1.0f);
@@ -537,6 +552,8 @@ void UTerGameplayAbility_Guard::ApplyHeavyGuardImpact(const FVector& AttackDirec
 		Request.Instigator = Avatar;
 		Request.EntryTag = GuardMotion->HeavyGuardScreenEffect;
 		Request.PlaybackDuration = Duration;
+		const UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
+		Request.bSuppressAlign = Combat && Combat->IsResolvingDirectionalGuard();
 		ActiveHeavyGuardScreenEffect = UTerScreenEffectFunctions::PlayScreenEffect(Request);
 	}
 	// The end section is reached even when the pushback could not start, so a looping hold never sticks.

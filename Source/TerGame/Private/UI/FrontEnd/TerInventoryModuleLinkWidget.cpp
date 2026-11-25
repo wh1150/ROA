@@ -8,6 +8,7 @@
 #include "Components/Image.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "UI/FrontEnd/TerInventoryModuleSocketListWidget.h"
 #include "Curves/CurveFloat.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerController.h"
@@ -19,14 +20,20 @@ UTerInventoryModuleLinkWidget::UTerInventoryModuleLinkWidget(
     DrawPoints.Reserve(6);
 }
 
+void UTerInventoryModuleLinkWidget::NativePreConstruct()
+{
+    TerInventoryModulePlacement::ApplySize(IconSizeBox, IconSize);
+    Super::NativePreConstruct();
+}
+
+TArray<FString> UTerInventoryModuleLinkWidget::GetLayoutWidgetNames() const
+{
+    return TerInventoryModulePlacement::GetOwnerWidgetNames(*this);
+}
+
 void UTerInventoryModuleLinkWidget::NativeConstruct()
 {
     Super::NativeConstruct();
-    if (!bHomeTransformCaptured)
-    {
-        HomeRenderTransform = GetRenderTransform();
-        bHomeTransformCaptured = true;
-    }
     PhaseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandlePhaseClicked);
     PhaseButton->OnHovered.AddUniqueDynamic(this, &ThisClass::HandlePhaseHovered);
     PhaseButton->OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandlePhaseUnhovered);
@@ -141,39 +148,6 @@ void UTerInventoryModuleLinkWidget::SetDecorationsVisible(bool bVisible)
     {
         Cached->Invalidate(EInvalidateWidgetReason::Paint);
     }
-}
-
-FWidgetTransform UTerInventoryModuleLinkWidget::GetDockRenderTransform(
-    UWidget* Destination, const FTerInventoryModuleDockFrame& Frame) const
-{
-    FWidgetTransform Result = HomeRenderTransform;
-    if (!Destination || !GetParent() || Frame.Progress <= 0.0f)
-    {
-        return Result;
-    }
-    const FGeometry ParentGeometry = GetParent()->GetCachedGeometry();
-    const FGeometry& LinkGeometry = GetCachedGeometry();
-    const FGeometry& DockGeometry = Destination->GetCachedGeometry();
-    if (DockGeometry.GetLocalSize().IsNearlyZero() || LinkGeometry.GetLocalSize().IsNearlyZero())
-    {
-        return GetRenderTransform();
-    }
-    const auto LinkToParent = Concatenate(LinkGeometry.GetAccumulatedLayoutTransform(),
-        Inverse(ParentGeometry.GetAccumulatedLayoutTransform()));
-    const FVector2f Pivot = FVector2f(GetRenderTransformPivot()) * FVector2f(LinkGeometry.GetLocalSize());
-    const FVector2D Goal = ParentGeometry.AbsoluteToLocal(
-        DockGeometry.LocalToAbsolute(Frame.DestinationOffset));
-    const FVector2D HomeOrigin(TransformPoint(LinkToParent,
-        Pivot + TransformPoint(HomeRenderTransform.ToSlateRenderTransform(), -Pivot)));
-
-    // --- 이전 프레임 렌더 위치 대신 레이아웃 원점과 현재 스케일의 피벗을 사용한다.
-    Result.Scale = HomeRenderTransform.Scale * Frame.ScaleMultiplier;
-    Result.Translation = FVector2D::ZeroVector;
-    const FVector2D ScaledOrigin(TransformPoint(LinkToParent,
-        Pivot + TransformPoint(Result.ToSlateRenderTransform(), -Pivot)));
-    Result.Translation = (FMath::Lerp(HomeOrigin, Goal, Frame.Progress) - ScaledOrigin)
-        / LinkToParent.GetScale();
-    return Result;
 }
 
 float UTerInventoryModuleLinkWidget::GetRevealDuration() const

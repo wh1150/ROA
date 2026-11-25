@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerCombatComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Data/TerHitEffectProfile.h"
 #include "VFX/Hit/TerHitVFXComponent.h"
@@ -78,6 +79,10 @@ bool UTerDamageReceiverComponent::ReceiveCombatHit(const FTerCombatHitRequest& R
 	{
 		return false;
 	}
+	if (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
 
 	if (Request.bArmorOnly)
 	{
@@ -129,8 +134,8 @@ void UTerDamageReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	Super::EndPlay(EndPlayReason);
 }
 
-bool UTerDamageReceiverComponent::IsSourceInGuardArc(
-	const FTerGameplayEffectContext& EffectContext) const
+bool UTerDamageReceiverComponent::IsHitInGuardArc(
+	const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& Hit, bool bUseAttackOrigin) const
 {
 	const AActor* Owner = GetOwner();
 	const AActor* Source = EffectContext.GetEffectCauser();
@@ -143,9 +148,15 @@ bool UTerDamageReceiverComponent::IsSourceInGuardArc(
 		return false;
 	}
 
-	const FVector ToSource = (Source->GetActorLocation() - Owner->GetActorLocation()).GetSafeNormal2D();
-	return !ToSource.IsNearlyZero()
-		&& FVector::DotProduct(Owner->GetActorForwardVector(), ToSource) >= 0.0f;
+	// 공격 방향으로 막는 타격(MULE 내려찍기 등)은 그 방향을, 아니면 공격 원점(있으면) 또는 공격자 위치를 기준으로 본다.
+	const FVector SourceLocation = bUseAttackOrigin && EffectContext.HasOrigin()
+		? EffectContext.GetOrigin()
+		: Source->GetActorLocation();
+	const FVector IncomingOrigin = Hit.UsesAttackDirectionForGuard()
+		? -Hit.GetAttackDirection().GetSafeNormal2D()
+		: (SourceLocation - Owner->GetActorLocation()).GetSafeNormal2D();
+	return !IncomingOrigin.IsNearlyZero()
+		&& FVector::DotProduct(Owner->GetActorForwardVector(), IncomingOrigin) >= 0.0f;
 }
 
 void UTerDamageReceiverComponent::ApplyHealthDamage(

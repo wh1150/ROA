@@ -64,6 +64,7 @@ UTerScanComponent::UTerScanComponent()
 
 bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 {
+	if (bExecutionOrbit) return false;
 	AActor* Scanner = GetOwner();
 	UWorld* World = GetWorld();
 	if (bScanActive || !IsValid(Scanner) || !IsValid(RequestingPlayer) ||
@@ -139,6 +140,13 @@ void UTerScanComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (bExecutionOrbit)
+	{
+		ScanElapsed = FMath::Fmod(ScanElapsed + DeltaTime, 1.15f);
+		UpdateMaterialClock(DeltaTime);
+		UpdateOrbitVisualization();
+		return;
+	}
 
 	const ATerSuget* Suget = Cast<ATerSuget>(GetOwner());
 	if (!bScanActive || !IsValid(ActiveRequestingPlayer) || !ActiveRequestingPlayer->IsLocalController() ||
@@ -346,7 +354,7 @@ void UTerScanComponent::CreateWaveVisualization()
 
 void UTerScanComponent::CreateOrbitVisualization()
 {
-	if (!ActiveScanMaterial)
+	if (!ActiveScanMaterial && !bExecutionOrbit)
 	{
 		return;
 	}
@@ -398,6 +406,28 @@ void UTerScanComponent::CreateOrbitVisualization()
 		}
 	}
 	UpdateOrbitVisualization();
+}
+
+void UTerScanComponent::BeginExecutionOrbit(APlayerController* Player)
+{
+	if (!IsValid(Player) || !Player->IsLocalController()) return;
+	CancelScan();
+	bExecutionOrbit = true;
+	ScanElapsed = 0.0f;
+	ActiveRequestingPlayer = Player;
+	VisualizationPawn = Player->GetPawn();
+	MaterialClock = FLinearColor(GetWorld()->GetTimeSeconds(), 0, GetOwner()->CustomTimeDilation, 1);
+	CreateOrbitVisualization();
+	for (UMaterialInstanceDynamic* Material : ActiveOrbitMaterials)
+		ConfigureExitBlink(Material, SugetBlinkCount, SugetBlinkDuration, 3600.0f);
+	SetComponentTickEnabled(true);
+}
+
+void UTerScanComponent::EndExecutionOrbit()
+{
+	if (!bExecutionOrbit) return;
+	bExecutionOrbit = false;
+	CancelScan();
 }
 
 float UTerScanComponent::GetOrbitGrowthScale() const

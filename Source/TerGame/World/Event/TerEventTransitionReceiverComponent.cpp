@@ -45,14 +45,17 @@ void UTerEventTransitionReceiverComponent::BeginPlay()
 		return;
 	}
 	TransitionListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_TransitionArea, this, &ThisClass::HandleAction);
+	WaitListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_WaitTransition, this, &ThisClass::HandleAction);
 	MoveListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_MovePlayer, this, &ThisClass::HandleAction);
 	FGameplayTagContainer Tags;
 	Tags.AddTag(TerEventTags::Action_TransitionArea);
+	Tags.AddTag(TerEventTags::Action_WaitTransition);
 	Tags.AddTag(TerEventTags::Action_MovePlayer);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
 		TransitionListener.Unregister();
+		WaitListener.Unregister();
 		MoveListener.Unregister();
 		UE_LOG(LogTer, Warning, TEXT("Area transition Receiver registration failed: %s"), *GetPathName());
 		return;
@@ -84,8 +87,11 @@ void UTerEventTransitionReceiverComponent::ShutdownReceiver()
 	}
 	bRegistered = false;
 	TransitionListener.Unregister();
+	WaitListener.Unregister();
 	MoveListener.Unregister();
 	Cleanup(true);
+	WaitRequests.Reset();
+	LastTransitionResults.Reset();
 	Host = nullptr;
 }
 
@@ -108,10 +114,17 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 		return;
 	}
 	const FTerDialogueActionRequest Copy = Request;
+	if (Copy.ActionTag == TerEventTags::Action_WaitTransition)
+	{
+		HandleWaitTransition(Copy);
+		return;
+	}
 	if (Copy.ActionTag == TerEventTags::Action_TransitionArea && GetWorld()->IsPartitionedWorld()
 		&& GetOwner()->GetLevel() != GetWorld()->PersistentLevel)
 	{
-		Complete(Copy, false, FText::FromString(TEXT("World Partition transition hosts must live outside streamed cells/Data Layers.")));
+		const FText Error = FText::FromString(TEXT("World Partition transition hosts must live outside streamed cells/Data Layers."));
+		RecordTransitionResult(Copy, false, Error);
+		Complete(Copy, false, Error);
 		return;
 	}
 	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
@@ -123,11 +136,17 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 		|| Controller->IsTransitionInputBlocked() || Copy.PayloadVersion != 1
 		|| !Streaming->TryAcquireTransition(this, Copy.RequestId, bDeferStreamingGC))
 	{
-		Complete(Copy, false, FText::FromString(TEXT("Player movement/area transition is unavailable or another transition is active.")));
+		const FText Error = FText::FromString(TEXT("Player movement/area transition is unavailable or another transition is active."));
+		RecordTransitionResult(Copy, false, Error);
+		Complete(Copy, false, Error);
 		return;
 	}
 	ActiveRequest = Copy;
 	bHasRequest = true;
+	if (Copy.ActionTag == TerEventTags::Action_TransitionArea)
+	{
+		LastTransitionResults.Remove(Copy.SessionId);
+	}
 	ActionReceivedAt = FPlatformTime::Seconds();
 	StreamingDeadline = 0.0;
 	bWaitingForGC = false;
@@ -173,6 +192,92 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 	if (!AssetLoad)
 	{
 		Finish(false, FText::FromString(TEXT("Could not request transition definition loading.")));
+	}
+}
+
+void UTerEventTransitionReceiverComponent::HandleWaitTransition(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventWaitTransitionPayload* Payload = Request.Payload.GetPtr<FTerEventWaitTransitionPayload>();
+	if (!Request.bWaitForCompletion || Request.PayloadVersion != 1 || !Payload
+		|| (Payload->Phase != ETerEventTransitionWaitPhase::RevealStarted
+			&& Payload->Phase != ETerEventTransitionWaitPhase::Finished))
+	{
+		Complete(Request, false, FText::FromString(TEXT("WaitTransition requires WaitForCompletion and a valid version 1 phase payload.")));
+		return;
+	}
+
+	if (bHasRequest && ActiveRequest.ActionTag == TerEventTags::Action_TransitionArea
+		&& ActiveRequest.SessionId == Request.SessionId)
+	{
+		if (!PendingError.IsEmpty())
+		{
+			Complete(Request, false, PendingError);
+		}
+		else if (Phase == EPhase::Reveal && Payload->Phase == ETerEventTransitionWaitPhase::RevealStarted)
+		{
+			Complete(Request, true, FText());
+		}
+		else
+		{
+			WaitRequests.Add(Request);
+		}
+		return;
+	}
+
+	if (const FTransitionResult* Result = LastTransitionResults.Find(Request.SessionId))
+	{
+		// Complete can synchronously remove the session's cached result.
+		const FTransitionResult Copy = *Result;
+		Complete(Request, Copy.bSuccess, Copy.Error);
+		return;
+	}
+	Complete(Request, true, FText());
+}
+
+TArray<FGuid> UTerEventTransitionReceiverComponent::GetWaitRequestIds(FGuid SessionId, bool bRevealOnly) const
+{
+	TArray<FGuid> RequestIds;
+	for (const FTerDialogueActionRequest& Request : WaitRequests)
+	{
+		if (Request.SessionId != SessionId)
+		{
+			continue;
+		}
+		const FTerEventWaitTransitionPayload& Payload = Request.Payload.Get<FTerEventWaitTransitionPayload>();
+		if (!bRevealOnly || Payload.Phase == ETerEventTransitionWaitPhase::RevealStarted)
+		{
+			RequestIds.Add(Request.RequestId);
+		}
+	}
+	return RequestIds;
+}
+
+void UTerEventTransitionReceiverComponent::CompleteWaitRequests(const TArray<FGuid>& RequestIds, bool bSuccess, const FText& Error)
+{
+	for (const FGuid RequestId : RequestIds)
+	{
+		const int32 Index = WaitRequests.IndexOfByPredicate([RequestId](const FTerDialogueActionRequest& Request)
+		{
+			return Request.RequestId == RequestId;
+		});
+		if (Index == INDEX_NONE || bShuttingDown)
+		{
+			continue;
+		}
+		const FTerDialogueActionRequest Copy = WaitRequests[Index];
+		WaitRequests.RemoveAt(Index);
+		Complete(Copy, bSuccess, Error);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::RecordTransitionResult(const FTerDialogueActionRequest& Request, bool bSuccess, const FText& Error)
+{
+	if (Request.ActionTag == TerEventTags::Action_TransitionArea
+		&& !bShuttingDown && Host && Host->OwnsRunningSession(Request.SessionId))
+	{
+		FTransitionResult& Result = LastTransitionResults.FindOrAdd(Request.SessionId);
+		Result.bSuccess = bSuccess;
+		Result.Error = Error;
 	}
 }
 
@@ -308,6 +413,9 @@ void UTerEventTransitionReceiverComponent::PresenterLoaded(FGuid RequestId)
 void UTerEventTransitionReceiverComponent::BeginPhase(bool bReveal)
 {
 	const FGuid Id = ActiveRequest.RequestId;
+	const FGuid SessionId = ActiveRequest.SessionId;
+	const FText RevealError = PendingError;
+	const TArray<FGuid> WaitIds = bReveal ? GetWaitRequestIds(SessionId, RevealError.IsEmpty()) : TArray<FGuid>();
 	Phase = bReveal ? EPhase::Reveal : EPhase::Cover;
 	PhaseId = FGuid::NewGuid();
 	GetWorld()->GetTimerManager().SetTimer(PhaseTimer, this, &ThisClass::HandlePhaseTimeout, Definition->PhaseTimeout);
@@ -325,6 +433,11 @@ void UTerEventTransitionReceiverComponent::BeginPhase(bool bReveal)
 	else
 	{
 		Presenter->StartCover(Id, PhaseId);
+	}
+	if (bReveal && IsCurrent(Id))
+	{
+		// StartReveal may report synchronously, cancel the session, or enqueue another wait.
+		CompleteWaitRequests(WaitIds, RevealError.IsEmpty(), RevealError);
 	}
 }
 
@@ -836,13 +949,26 @@ void UTerEventTransitionReceiverComponent::Finish(bool bSuccess, FText Error, bo
 		return;
 	}
 	const FTerDialogueActionRequest Copy = ActiveRequest;
-	Cleanup(bAbortPresenter);
+	const TArray<FGuid> WaitIds = Copy.ActionTag == TerEventTags::Action_TransitionArea
+		? GetWaitRequestIds(Copy.SessionId) : TArray<FGuid>();
+	RecordTransitionResult(Copy, bSuccess, Error);
+	Cleanup(bAbortPresenter, false);
 	Complete(Copy, bSuccess, Error);
+	CompleteWaitRequests(WaitIds, bSuccess, Error);
 }
 
-void UTerEventTransitionReceiverComponent::Cleanup(bool bAbort)
+void UTerEventTransitionReceiverComponent::Cleanup(bool bAbort, bool bDiscardWaits)
 {
 	const FGuid Id = ActiveRequest.RequestId;
+	if (bDiscardWaits && ActiveRequest.ActionTag == TerEventTags::Action_TransitionArea)
+	{
+		const FGuid SessionId = ActiveRequest.SessionId;
+		WaitRequests.RemoveAll([SessionId](const FTerDialogueActionRequest& Request)
+		{
+			return Request.SessionId == SessionId;
+		});
+		LastTransitionResults.Remove(SessionId);
+	}
 	ATerPlayerController* Controller = Player.Get();
 	ATerAreaTransitionPresenter* Actor = Presenter;
 	bHasRequest = false;
@@ -897,6 +1023,10 @@ void UTerEventTransitionReceiverComponent::Cleanup(bool bAbort)
 
 void UTerEventTransitionReceiverComponent::CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request)
 {
+	WaitRequests.RemoveAll([&Request](const FTerDialogueActionRequest& Wait)
+	{
+		return Wait.RequestId == Request.RequestId && Wait.SessionId == Request.SessionId;
+	});
 	if (bHasRequest && Request.RequestId == ActiveRequest.RequestId && Request.SessionId == ActiveRequest.SessionId)
 	{
 		Cleanup(true);
@@ -905,6 +1035,11 @@ void UTerEventTransitionReceiverComponent::CancelDialogueAction_Implementation(c
 
 void UTerEventTransitionReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled)
 {
+	WaitRequests.RemoveAll([SessionId](const FTerDialogueActionRequest& Request)
+	{
+		return Request.SessionId == SessionId;
+	});
+	LastTransitionResults.Remove(SessionId);
 	if (bHasRequest && SessionId == ActiveRequest.SessionId && (bCancelled || ActiveRequest.bWaitForCompletion))
 	{
 		Cleanup(true);

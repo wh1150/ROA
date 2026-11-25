@@ -26,6 +26,7 @@ class UTerPoiseComponent;
 class UTerCombatComponent;
 class UTerPlayerCombatComponent;
 class UTerPlayerShieldVFXComponent;
+class UTerPlayerCombatStateComponent;
 class UTerInteractionComponent;
 class UTerEquipmentActorComponent;
 class UTerPlayerAfterimageComponent;
@@ -106,6 +107,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerPlayerCombatComponent* GetPlayerCombatComponent() const;
 
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerPlayerCombatStateComponent* GetPlayerCombatStateComponent() const;
+
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
 	TSubclassOf<UTerCameraMode> GetPingCameraModeClass() const;
@@ -180,6 +184,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Shield VFX", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerPlayerShieldVFXComponent> ShieldVFXComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPlayerCombatStateComponent> PlayerCombatStateComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCameraComponent> CameraComponent;

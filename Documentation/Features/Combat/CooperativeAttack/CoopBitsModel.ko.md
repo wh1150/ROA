@@ -35,14 +35,23 @@
 | Blade_B | MI_CoopBitBlade_B | bit_b 칼날·발광 연결부 |
 | Blade_C | MI_CoopBitBlade_C | bit_c 칼날·발광 연결부 |
 
-재질은 모두 새 메시와 같은 `Rig/Model` 폴더에 있다. 칼날 마스터 `M_CoopBitBlade`는 Masked·Two Sided·Unlit이다.
+재질은 모두 새 메시와 같은 `Rig/Model` 폴더에 있다. 칼날 마스터 `M_CoopBitBlade`는 Additive·Two Sided·Unlit 펄스 재질이다. `MI_CoopBitBlade_A/B/C`의 부모는 공용 인스턴스 `MI_CoopBitBlade_Base`이며, 세 칼날 공통 값은 Base에서 한 번에 조절한다. 비트별로 다르게 할 값만 자식 인스턴스에서 덮어쓴다.
 
 - `BladeAmount=0`: 칼날과 발광 연결부를 완전히 숨긴다.
 - `BladeAmount=1`: 칼날을 모두 표시한다.
-- 0~1 중간값: 길이 방향 UV를 따라 칼날을 드러낸다. 실제 지오메트리가 늘어나는 방식은 아니다.
+- 0~1 중간값: 길이 방향 UV를 따라 칼날을 드러낸다. 실제 지오메트리가 늘어나는 방식은 아니다. 드러나는 앞머리는 `FrontWidth`·`FrontIntensity`만큼 밝게 표시한다.
 - `BladeColor`, `EmissionStrength`: 칼날 색과 발광 강도.
+- 버텍스 컬러 R(가장자리 0 → 능선 1)로 가장자리를 흐리게 한다(`EdgeFalloff`, `EdgeMin`). A=1은 칼날 본체, A=0은 외곽 광채, B=1은 하우징 발광 라인이다.
+- 세 번째 UV `CenterUV`: X는 `Blade_Base`(0) → `Blade_Tip`(1), Y는 두 소켓을 잇는 선에서의 거리(10cm 단위)다. FBX→UE 변환에서 V가 `1-v`로 뒤집히므로 머티리얼에서 `1-Y`를 쓴다.
+- 내부 무늬는 노이즈 텍스처 없이 사인파를 서로 비틀어 만든 물결무늬(caustic) 선이다(`CausticScale`, `CausticSpeed`, `CausticSharpness`, `CausticIntensity`). 바탕 밝기는 `BodyBrightness`다. 픽셀 텍스처 샘플은 0개다.
+- 심지는 `CenterUV` 기준 물결선이다(`CoreWaveFrequency`, `CoreWaveSpeed`, `CoreWaveAmplitude`, `CoreWidth`, `CoreIntensity`). 뿌리와 칼끝에서는 진폭이 0이다. 위상이 다른 가는 필라멘트 두 줄이 함께 꼬인다(`FilamentWidth`, `FilamentIntensity`).
+- 칼날 테두리는 버텍스 컬러 R이 작은 쪽을 밝힌다(`RimWidth`, `RimIntensity`). 날 쪽(중심선 아래)은 전부, 등 쪽은 `SpineRimAmount`(기본 0.25)만큼만 밝힌다. 외곽 광채는 심지 물결을 따라가는 부드러운 띠이고, 메시 가장자리에서 0이 된다(`HaloColor`, `HaloWidth` cm, `HaloFalloff`, `HaloOpacity`).
+- 윤곽(정점)은 움직이지 않는다. 움직임은 내부 무늬·심지·필라멘트에만 있다. Translucent는 칼날과 외곽 광채 껍질의 그리기 순서가 꼬여 칼날이 가려지므로 Additive를 쓴다(`BodyOpacity`·`CausticOpacity`·`RimOpacity`는 Additive에서 쓰이지 않는다).
+- `FlickerAmount`·`FlickerSpeed`로 전체 밝기를 흔든다. 모든 움직임은 머티리얼 시간으로 계산하며 코드에서 매 프레임 파라미터를 보내지 않는다.
 
-세 칼날 인스턴스를 분리했으므로 비트별로 설정할 수 있다. 런타임의 개별 장치 제어는 각 칼날 슬롯에 Dynamic Material Instance를 생성하고 `BladeAmount`를 변경하는 방식으로 연결한다. 현재 자동 제어는 미연결이며 기본값은 모두 1이다.
+비트별 외형 변형은 `SM_CoopBit_Blade_A/B/C`다. 같은 재질 슬롯·`Blade_Base`/`Blade_Tip` 소켓·피벗을 쓰며, 칼날은 실용 나이프형이다(A 드롭 포인트, B 업스웹, C 클립 포인트). 등은 곧고 배는 볼록하며, 능선을 날 쪽으로 더 넓게 잡아(`grind` 0.4, 등 쪽 0.55) 연마 경사면을 만든다, 그 바깥에 약 1.4배 넓은 외곽 광채 껍질이 있다. Nanite는 끈다(반투명 재질 미지원). Blender 원본은 `Saved/Modeling/SM_CoopBit_Blade.blend`의 `CoopBit_Variants` 컬렉션이다. `BP_CoopBit`의 Class Defaults → `Cooperative Attack | Bit` → `Bit Meshes`에 0=a, 1=b, 2=c 순서로 지정하면 `InitializeBit`가 `OnBitInitialized` 전에 해당 메시로 바꾼다. 비우면 Mesh 컴포넌트의 메시를 그대로 쓴다.
+
+세 칼날 인스턴스를 분리했으므로 비트별로 설정할 수 있다. 런타임에는 `ATerCooperativeBitActor.InitializeBit`가 Blueprint의 비트별 재질 설정 이후 `Blade_B` 슬롯에 Dynamic Material Instance를 한 번 생성하고 `BladeAmount=0`으로 시작한다. 준비 시작과 공격 시작에는 목표값을 1로 바꿔 칼날이 나타나고, 합체 복귀가 끝나 완전 대기(`Idle`)가 되면 목표값을 0으로 바꿔 사라진다. 0↔1 전체 전환 시간은 `BP_CoopBit`의 Class Defaults → `Cooperative Attack | Blade` → `Blade Transition Duration`에서 초 단위로 조절한다(기본 0.15초, 0이면 다음 업데이트에서 즉시 전환). 전환 도중 방향이 바뀌면 현재 값에서 이어간다. 준비 완료·공격·복귀 중에는 켜 둔다. 기존 협공 액터의 `ApplyRig` 업데이트에서 전환 중에만 값을 갱신하고, 목표값에 도달하거나 DeltaSeconds가 0이면 파라미터를 재전송하지 않는다. 별도 비트 Tick은 추가하지 않는다. 머티리얼 에셋의 기본값은 1이다.
 
 Blender에서도 각 `Blade_A/B/C` 재질의 Shader Editor에 있는 `BladeAmount` Value 노드로 표시를 조절할 수 있다. 저장된 기본 자세는 일자이며 칼날은 켜져 있다.
 

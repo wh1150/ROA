@@ -167,6 +167,7 @@ struct FTerScreenEffectPlayback
 	float RadiusAttenuation = 1.0f;
 
 	bool bAllowDuringCinematic = false;
+	bool bSuppressAlign = false;
 
 	bool bHasFocus = false;
 

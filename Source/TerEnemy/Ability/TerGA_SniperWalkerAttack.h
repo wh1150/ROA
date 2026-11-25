@@ -22,7 +22,7 @@ public:
 	UTerGA_SniperWalkerAttack();
 	void SetAttackDamage(float InDamage, float InPoiseDamage);
 	void AbortAttackGA();
-	void PauseForLightReaction();
+	void PauseForHitReaction();
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -37,7 +37,7 @@ private:
 	void FireOnce(bool bWarningDodged);
 	void FinishLostTarget();
 	void ResetAimAcquire();
-	void ResumeAfterLightReaction();
+	void ResumeAfterHitReaction();
 	void CancelFireWarning(ATerSniperRifleWalkerCharacter* Enemy);
 	
 	UFUNCTION()
@@ -56,7 +56,7 @@ private:
 	bool bAimLocked = false;          // 조준이 플레이어 방향 오차 안에 들어와 있는지
 	bool bAimErrorValid = false;      // false 면 다음 조준 갱신에서 현재 조준으로 남은 오차를 다시 잡는다(재조준 시작)
 	bool bOccludedTrackingDone = false; // 가려진 뒤 레이저가 장애물에 막혀 추적을 멈췄는지
-	bool bPausedByLightReaction = false;
+	bool bPausedByHitReaction = false;
 	bool bSendCompletionEvent = true;
 	bool bLostTarget = false;
 	float Damage = 0.f;

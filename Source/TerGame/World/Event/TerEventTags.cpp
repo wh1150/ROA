@@ -2,17 +2,22 @@
 
 namespace TerEventTags
 {
-	UE_DEFINE_GAMEPLAY_TAG(Action_SetActive, "Ter.Dialogue.Action.Event.SetActive");
-	UE_DEFINE_GAMEPLAY_TAG(Action_Spawn, "Ter.Dialogue.Action.Event.Spawn");
-	UE_DEFINE_GAMEPLAY_TAG(Action_WaitDefeated, "Ter.Dialogue.Action.Event.WaitDefeated");
-	UE_DEFINE_GAMEPLAY_TAG(Action_StartBossCombat, "Ter.Dialogue.Action.Event.StartBossCombat");
-	UE_DEFINE_GAMEPLAY_TAG(Action_PlayCinematic, "Ter.Dialogue.Action.Event.PlayCinematic");
-	UE_DEFINE_GAMEPLAY_TAG(Action_TransitionArea, "Ter.Dialogue.Action.Event.TransitionArea");
-	UE_DEFINE_GAMEPLAY_TAG(Action_MovePlayer, "Ter.Dialogue.Action.Event.MovePlayer");
-	UE_DEFINE_GAMEPLAY_TAG(Action_ShowPopup, "Ter.Dialogue.Action.Event.ShowPopup");
-	UE_DEFINE_GAMEPLAY_TAG(Action_TrackObjective, "Ter.Dialogue.Action.Event.TrackObjective");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_ShowObjective, "Ter.Dialogue.Action.Event.ShowObjective", "Shows a session objective by key; completes immediately.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_CompleteObjective, "Ter.Dialogue.Action.Event.CompleteObjective", "Completes a session objective by key; waits for the panel fade when it was the last one.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_EquipItem, "Ter.Dialogue.Action.Event.EquipItem", "v2: grant one if unowned, optionally request immediate equip.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_TrainingDemo, "Ter.Dialogue.Action.Event.TrainingDemo", "Training dummy attack with a QTE time stop; completes on the expected real defense result.");
+	UE_DEFINE_GAMEPLAY_TAG(Action_IssueObjective, "Ter.Dialogue.Action.Event.Objective.IssueObjective");
+	UE_DEFINE_GAMEPLAY_TAG(Action_CheckObjective, "Ter.Dialogue.Action.Event.Objective.CheckObjective");
+	UE_DEFINE_GAMEPLAY_TAG(Action_CompleteObjective, "Ter.Dialogue.Action.Event.Objective.CompleteObjective");
+	UE_DEFINE_GAMEPLAY_TAG(Outcome_Objective_Completed, "Ter.Dialogue.Result.Objective.Completed");
+	UE_DEFINE_GAMEPLAY_TAG(Outcome_Objective_Incomplete, "Ter.Dialogue.Result.Objective.Incomplete");
+	UE_DEFINE_GAMEPLAY_TAG(Action_SetActive, "Ter.Dialogue.Action.Event.World.SetActive");
+	UE_DEFINE_GAMEPLAY_TAG(Action_Spawn, "Ter.Dialogue.Action.Event.World.Spawn");
+	UE_DEFINE_GAMEPLAY_TAG(Action_WaitDefeated, "Ter.Dialogue.Action.Event.Combat.WaitDefeated");
+	UE_DEFINE_GAMEPLAY_TAG(Action_StartBossCombat, "Ter.Dialogue.Action.Event.Combat.StartBossCombat");
+	UE_DEFINE_GAMEPLAY_TAG(Action_PlayCinematic, "Ter.Dialogue.Action.Event.Cinematic.PlayCinematic");
+	UE_DEFINE_GAMEPLAY_TAG(Action_TransitionArea, "Ter.Dialogue.Action.Event.Transition.TransitionArea");
+	UE_DEFINE_GAMEPLAY_TAG(Action_WaitTransition, "Ter.Dialogue.Action.Event.Transition.Wait");
+	UE_DEFINE_GAMEPLAY_TAG(Action_MovePlayer, "Ter.Dialogue.Action.Event.Transition.MovePlayer");
+	UE_DEFINE_GAMEPLAY_TAG(Action_ShowPopup, "Ter.Dialogue.Action.Event.UI.ShowPopup");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_ShowHint, "Ter.Dialogue.Action.Event.UI.ShowHint", "Show a non-pausing control hint; completes right after sending it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_EquipItem, "Ter.Dialogue.Action.Event.Item.EquipItem", "v2: grant one if unowned, optionally request immediate equip.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_TrainingDemo, "Ter.Dialogue.Action.Event.Combat.TrainingDemo", "Training dummy attack with a QTE time stop; completes on the expected real defense result.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_DropshipDelivery, "Ter.Dialogue.Action.Event.World.DropshipDelivery", "Fly the role's dropship in, open the ramp and drop its cargo; completes once every enemy has dropped.");
 }

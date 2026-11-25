@@ -112,6 +112,11 @@ void ATerSniperRifleWalkerCharacter::CancelCombatAbilities()
 
 bool ATerSniperRifleWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
+	{
+		return false;
+	}
+
 	const FGameplayEffectSpecHandle& Spec = Request.PoiseDamageSpec.IsValid() ? Request.PoiseDamageSpec : Request.DamageSpec;
 	if (Spec.IsValid())
 	{
@@ -483,10 +488,10 @@ UTerGA_SniperWalkerAttack* ATerSniperRifleWalkerCharacter::GetActiveSniperAttack
 	return AttackGA && AttackGA->IsActive() ? AttackGA : nullptr;
 }
 
-// Light 피격은 공격(발견 상태)을 유지한 채 일시정지했다가 재개한다.
+// 피격은 공격(발견 상태)을 유지한 채 일시정지했다가 재개한다.
 bool ATerSniperRifleWalkerCharacter::ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const
 {
-	return Result.Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_Light && GetActiveSniperAttackGA() != nullptr;
+	return Result.Reaction == ETerCombatReaction::PoiseBroken && GetActiveSniperAttackGA() != nullptr;
 }
 
 bool ATerSniperRifleWalkerCharacter::ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const

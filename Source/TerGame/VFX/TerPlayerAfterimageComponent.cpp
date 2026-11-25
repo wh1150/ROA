@@ -53,8 +53,10 @@ namespace
 	// afterimages are running and are clipped by the material instead: a start time far in the past is past any lifetime.
 	bool MatchesSettings(const FTerAfterimageWindow& Window, const FTerAfterimageSettings& Settings)
 	{
-		return Window.Type == Settings.Type && Window.SpawnInterval == Settings.SpawnInterval
-			&& Window.Lifetime == Settings.Lifetime && Window.MaterialOverride == Settings.MaterialOverride
+		return Window.Type == Settings.Type && Window.SpawnTimeBasis == Settings.SpawnTiming.Basis
+			&& Window.LifetimeTimeBasis == Settings.LifetimeTiming.Basis
+			&& Window.SpawnInterval == Settings.SpawnTiming.Seconds
+			&& Window.Lifetime == Settings.LifetimeTiming.Seconds && Window.MaterialOverride == Settings.MaterialOverride
 			&& Window.NiagaraOverride == Settings.NiagaraOverride && Window.DissolveNiagara == Settings.DissolveNiagara
 			&& Window.DissolveStartTime == Settings.DissolveStartTime;
 	}
@@ -109,26 +111,27 @@ void UTerPlayerAfterimageComponent::BeginPlay()
 
 void UTerPlayerAfterimageComponent::UpdateBackgroundWindow(const UObject* Requester, const FTerAfterimageSettings* Settings)
 {
+	FTerAfterimageSettings BackgroundSettings = Settings ? ResolveSettings(*Settings) : FTerAfterimageSettings();
+	BackgroundSettings.SpawnTiming.Basis = ETerTimeBasis::Real;
+	BackgroundSettings.LifetimeTiming.Basis = ETerTimeBasis::Real;
 	const int32 Index = Windows.IndexOfByPredicate([Requester](const FTerAfterimageWindow& Window)
 	{
 		return Window.Requester == Requester;
 	});
 	if (Index != INDEX_NONE)
 	{
-		if (Settings && MatchesSettings(Windows[Index], ResolveSettings(*Settings)))
+		if (Settings && MatchesSettings(Windows[Index], BackgroundSettings))
 		{
 			return;
 		}
 		Windows.RemoveAt(Index);
 	}
 	// Fails until the asynchronous mesh/Niagara preload finishes; the caller retries on its next update.
-	if (!Settings || !BeginSettingsWindow(Requester, *Settings))
+	if (!Settings || !BeginSettingsWindow(Requester, BackgroundSettings))
 	{
 		return;
 	}
 	FTerAfterimageWindow Window = Windows.Pop();
-	Window.bUseRealTime = true;
-	Window.NextSpawnTime = GetWorld()->GetRealTimeSeconds();
 	// Notify and just dodge requests take over emission while they run.
 	Windows.Insert(MoveTemp(Window), 0);
 }
@@ -210,8 +213,8 @@ bool UTerPlayerAfterimageComponent::BeginAfterimageWindow(
 {
 	FTerAfterimageSettings Settings;
 	Settings.Type = Type;
-	Settings.SpawnInterval = SpawnInterval;
-	Settings.Lifetime = Lifetime;
+	Settings.SpawnTiming.Seconds = SpawnInterval;
+	Settings.LifetimeTiming.Seconds = Lifetime;
 	Settings.MaterialOverride = MaterialOverride;
 	Settings.NiagaraOverride = NiagaraOverride;
 	Settings.DissolveNiagara = nullptr;
@@ -225,13 +228,13 @@ FTerAfterimageSettings UTerPlayerAfterimageComponent::GetDefaultSettings() const
 
 FTerAfterimageSettings UTerPlayerAfterimageComponent::ResolveSettings(const FTerAfterimageSettings& Requested) const
 {
+	FTerAfterimageSettings Settings = Requested;
 	if (!DefaultPreset)
 	{
-		return Requested;
+		return Settings;
 	}
 	// Assets the request leaves empty come from the character's preset; still-empty ones use this component's assets.
 	const FTerAfterimageSettings& Default = DefaultPreset->Settings;
-	FTerAfterimageSettings Settings = Requested;
 	if (!Settings.MaterialOverride)
 	{
 		Settings.MaterialOverride = Default.MaterialOverride;
@@ -252,8 +255,8 @@ bool UTerPlayerAfterimageComponent::BeginSettingsWindow(const UObject* Requester
 {
 	const FTerAfterimageSettings Settings = ResolveSettings(RequestedSettings);
 	const UWorld* World = GetWorld();
-	const float SpawnInterval = Settings.SpawnInterval;
-	const float Lifetime = Settings.Lifetime;
+	const float SpawnInterval = Settings.SpawnTiming.Seconds;
+	const float Lifetime = Settings.LifetimeTiming.Seconds;
 	if (!World || (!HasBegunPlay() && World->WorldType != EWorldType::EditorPreview)
 		|| GetNetMode() == NM_DedicatedServer || !IsValid(Requester)
 		|| !FMath::IsFinite(SpawnInterval) || SpawnInterval <= 0.0f
@@ -291,7 +294,12 @@ bool UTerPlayerAfterimageComponent::BeginSettingsWindow(const UObject* Requester
 	Window.SpawnInterval = SpawnInterval;
 	Window.Lifetime = Lifetime;
 	Window.Type = Settings.Type;
-	Window.NextSpawnTime = GetAfterimageTime();
+	Window.SpawnTimeBasis = Settings.SpawnTiming.Basis;
+	Window.LifetimeTimeBasis = Settings.LifetimeTiming.Basis;
+#if WITH_EDITOR
+	AdvancePreviewPlayerTime();
+#endif
+	Window.NextSpawnTime = GetAfterimageTime(Window.SpawnTimeBasis);
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -306,8 +314,8 @@ bool UTerPlayerAfterimageComponent::PlayAfterimages(
 {
 	FTerAfterimageSettings Settings;
 	Settings.Type = Type;
-	Settings.SpawnInterval = SpawnInterval;
-	Settings.Lifetime = Lifetime;
+	Settings.SpawnTiming.Seconds = SpawnInterval;
+	Settings.LifetimeTiming.Seconds = Lifetime;
 	return PlayAfterimagesWithSettings(Duration, bUseRealTime, Settings);
 }
 
@@ -319,8 +327,12 @@ bool UTerPlayerAfterimageComponent::PlayAfterimagesWithSettings(float Duration, 
 		return false;
 	}
 	FTerAfterimageWindow& Window = Windows.Last();
-	Window.bUseRealTime = bUseRealTime;
-	Window.NextSpawnTime = bUseRealTime ? GetWorld()->GetRealTimeSeconds() : GetAfterimageTime();
+	if (bUseRealTime)
+	{
+		Window.SpawnTimeBasis = ETerTimeBasis::Real;
+		Window.LifetimeTimeBasis = ETerTimeBasis::Real;
+	}
+	Window.NextSpawnTime = GetAfterimageTime(Window.SpawnTimeBasis);
 	Window.EndTime = Window.NextSpawnTime + Duration;
 	return true;
 }
@@ -375,7 +387,7 @@ bool UTerPlayerAfterimageComponent::CaptureMontageAfterimage(UAnimMontage* Monta
 		return false;
 	}
 	FTerAfterimageWindow Window = Windows.Pop();
-	Window.bUseRealTime = true;
+	Window.LifetimeTimeBasis = ETerTimeBasis::Real;
 	return CaptureAfterimage(GetAfterimageTime(), Window, &CapturedPose, false, WorldOffset);
 }
 
@@ -387,7 +399,7 @@ bool UTerPlayerAfterimageComponent::CaptureCurrentAfterimage(const UObject* Requ
 		return false;
 	}
 	FTerAfterimageWindow Window = Windows.Pop();
-	Window.bUseRealTime = true;
+	Window.LifetimeTimeBasis = ETerTimeBasis::Real;
 	return CaptureAfterimage(GetAfterimageTime(), Window, nullptr, true, WorldOffset);
 }
 
@@ -426,17 +438,31 @@ void UTerPlayerAfterimageComponent::RefreshAfterimageSources()
 	PrewarmAdditionalParts();
 }
 
-double UTerPlayerAfterimageComponent::GetAfterimageTime() const
+double UTerPlayerAfterimageComponent::GetAfterimageTime(ETerTimeBasis TimeBasis) const
 {
+	if (auto* Time = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>()) return Time->GetTimeSeconds(TimeBasis);
 #if WITH_EDITOR
 	if (GetWorld()->WorldType == EWorldType::EditorPreview)
 	{
+		if (TimeBasis == ETerTimeBasis::Player) return PreviewPlayerTime;
 		// Realtime animation editor viewports use app time for material Time nodes.
-		return FGameTime::GetTimeSinceAppStart().GetWorldTimeSeconds();
+		if (TimeBasis == ETerTimeBasis::World) return FGameTime::GetTimeSinceAppStart().GetWorldTimeSeconds();
 	}
 #endif
-	return GetWorld()->GetTimeSeconds();
+	return TimeBasis == ETerTimeBasis::Real ? GetWorld()->GetRealTimeSeconds() : GetWorld()->GetTimeSeconds();
 }
+
+#if WITH_EDITOR
+void UTerPlayerAfterimageComponent::AdvancePreviewPlayerTime()
+{
+	if (GetWorld()->WorldType != EWorldType::EditorPreview) return;
+	FTerTimeSample Sample = TerTime::GetSample(*GetWorld());
+	Sample.WorldSeconds = GetAfterimageTime();
+	if (!IsComponentTickEnabled()) PreviewPlayerTimeClock.Reset(Sample);
+	const AActor* Owner = GetOwner();
+	PreviewPlayerTime += PreviewPlayerTimeClock.Advance(Sample, ETerTimeBasis::Player, Owner ? Owner->CustomTimeDilation : 1.0f);
+}
+#endif
 
 #if WITH_EDITOR
 void UTerPlayerAfterimageComponent::UpdatePreviewWindow(USkeletalMeshComponent* PreviewMesh,
@@ -491,7 +517,9 @@ void UTerPlayerAfterimageComponent::TickComponent(
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	const double Now = GetAfterimageTime();
-	const double RealNow = GetWorld()->GetRealTimeSeconds();
+#if WITH_EDITOR
+	AdvancePreviewPlayerTime();
+#endif
 	bool bHasActiveAfterimages = false;
 	for (FTerAfterimageSlot& Slot : Pool)
 	{
@@ -504,7 +532,7 @@ void UTerPlayerAfterimageComponent::TickComponent(
 			ReleaseSnapshot(Slot);
 			continue;
 		}
-		const double SlotNow = Slot.bUseRealTime ? RealNow : Now;
+		const double SlotNow = GetAfterimageTime(Slot.TimeBasis);
 		if (!Slot.bDissolving && Slot.DissolveSystem && SlotNow >= Slot.DissolveTime)
 		{
 			BeginMeshDissolve(Slot);
@@ -521,10 +549,10 @@ void UTerPlayerAfterimageComponent::TickComponent(
 		}
 		else
 		{
-			bool bSlotActive = UpdatePart(Slot.Body, Slot, Now, RealNow);
+			bool bSlotActive = UpdatePart(Slot.Body, Slot, Now);
 			for (FTerAfterimagePart& Part : Slot.Parts)
 			{
-				bSlotActive |= UpdatePart(Part, Slot, Now, RealNow);
+				bSlotActive |= UpdatePart(Part, Slot, Now);
 			}
 			if (!bSlotActive)
 			{
@@ -536,9 +564,9 @@ void UTerPlayerAfterimageComponent::TickComponent(
 
 	bHasActiveAfterimages |= UpdateDissolveEffects();
 
-	Windows.RemoveAll([Now, RealNow](const FTerAfterimageWindow& Window)
+	Windows.RemoveAll([this](const FTerAfterimageWindow& Window)
 	{
-		const double WindowNow = Window.bUseRealTime ? RealNow : Now;
+		const double WindowNow = GetAfterimageTime(Window.SpawnTimeBasis);
 		return !Window.Requester.IsValid() || (Window.EndTime >= 0.0 && WindowNow >= Window.EndTime);
 	});
 #if WITH_EDITOR
@@ -566,7 +594,7 @@ void UTerPlayerAfterimageComponent::TickComponent(
 	{
 		// The most recently started window controls emission while windows overlap.
 		FTerAfterimageWindow& Window = Windows.Last();
-		const double WindowNow = Window.bUseRealTime ? RealNow : Now;
+		const double WindowNow = GetAfterimageTime(Window.SpawnTimeBasis);
 		if (WindowNow >= Window.NextSpawnTime)
 		{
 			CaptureAfterimage(Now, Window);
@@ -583,7 +611,7 @@ void UTerPlayerAfterimageComponent::TickComponent(
 }
 
 bool UTerPlayerAfterimageComponent::UpdatePart(
-	FTerAfterimagePart& Part, const FTerAfterimageSlot& Slot, double Now, double RealNow)
+	FTerAfterimagePart& Part, const FTerAfterimageSlot& Slot, double Now)
 {
 	if (!Part.bActive)
 	{
@@ -598,16 +626,17 @@ bool UTerPlayerAfterimageComponent::UpdatePart(
 		Part.bActive = false;
 		return false;
 	}
-	if (Slot.bUseRealTime)
+	if (Slot.TimeBasis != ETerTimeBasis::World)
 	{
 		if (Part.Niagara)
 		{
-			Part.Niagara->SetCustomTimeDilation(GetNiagaraTimeDilation(Part.Niagara));
+			Part.Niagara->SetCustomTimeDilation(GetNiagaraTimeDilation(Part.Niagara, Slot.TimeBasis));
 		}
 		else
 		{
-			// Keep every captured part on the same real-time material clock.
-			Part.Mesh->SetCustomPrimitiveDataFloat(0, static_cast<float>(Now - (RealNow - Slot.SpawnTime)));
+			// Materials use world Time, so offset the start to match the selected clock's age.
+			Part.Mesh->SetCustomPrimitiveDataFloat(0,
+				static_cast<float>(Now - (GetAfterimageTime(Slot.TimeBasis) - Slot.SpawnTime)));
 		}
 	}
 	return true;
@@ -707,11 +736,11 @@ bool UTerPlayerAfterimageComponent::CaptureAfterimage(double Now, const FTerAfte
 			nullptr, Pose, SelectedSlot->Body.Mesh, WorldOffset);
 	}
 	WeaponSources.Reset();
-	SelectedSlot->SpawnTime = GetWorld()->GetRealTimeSeconds();
+	SelectedSlot->SpawnTime = GetAfterimageTime(Window.LifetimeTimeBasis);
 	const float ScatterDuration = Window.Type == ETerAfterimageType::Niagara ? FMath::Max(0.0f, NiagaraScatterDuration) : 0.0f;
-	const double SlotStart = Window.bUseRealTime ? SelectedSlot->SpawnTime : Now;
+	const double SlotStart = SelectedSlot->SpawnTime;
 	SelectedSlot->ExpireTime = SlotStart + Window.Lifetime + ScatterDuration;
-	SelectedSlot->bUseRealTime = Window.bUseRealTime;
+	SelectedSlot->TimeBasis = Window.LifetimeTimeBasis;
 	if (Window.Type == ETerAfterimageType::Mesh && Window.DissolveNiagara)
 	{
 		// Within the lifetime: the slot releases at expiry unless the dissolve has started.
@@ -832,7 +861,7 @@ void UTerPlayerAfterimageComponent::HandleWeaponPresentationStateChanged(FTerEqu
 
 UNiagaraComponent* UTerPlayerAfterimageComponent::SpawnSnapshotNiagara(UMeshComponent& Mesh,
 	const UPrimitiveComponent& Source, UNiagaraSystem* NiagaraSystem, UTerAfterimageSamplingData* SamplingData,
-	float HoldTime, bool bUseRealTime, const FVector& FeetPosition, const FVector& ProjectionAxis)
+	float HoldTime, ETerTimeBasis TimeBasis, const FVector& FeetPosition, const FVector& ProjectionAxis)
 {
 	UNiagaraComponent* Niagara = UNiagaraFunctionLibrary::SpawnSystemAttached(NiagaraSystem, &Mesh,
 		NAME_None, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset,
@@ -876,8 +905,8 @@ UNiagaraComponent* UTerPlayerAfterimageComponent::SpawnSnapshotNiagara(UMeshComp
 	Niagara->SetVariableFloat(FadeEndParameter, FMath::Clamp(NiagaraFadeEndHeight, StartHeight, 1.0f));
 	Niagara->SetVariableVec3(FeetOffsetParameter, FeetPosition - Mesh.GetComponentLocation());
 	Niagara->SetVariableVec3(ProjectionAxisParameter, ProjectionAxis);
-	Niagara->SetForceSolo(bUseRealTime);
-	Niagara->SetCustomTimeDilation(bUseRealTime ? GetNiagaraTimeDilation(Niagara) : 1.0f);
+	Niagara->SetForceSolo(TimeBasis != ETerTimeBasis::World);
+	Niagara->SetCustomTimeDilation(TimeBasis != ETerTimeBasis::World ? GetNiagaraTimeDilation(Niagara, TimeBasis) : 1.0f);
 	Niagara->AddTickPrerequisiteComponent(this);
 	Niagara->SetVisibility(true);
 	Niagara->Activate(true);
@@ -898,7 +927,7 @@ void UTerPlayerAfterimageComponent::BeginMeshDissolve(FTerAfterimageSlot& Slot)
 	UTerAfterimageSamplingData* SamplingData = BodySamplingData && BodySamplingData->IsCompatible(AfterimageMesh.Get(), 0)
 		? BodySamplingData.Get() : nullptr;
 	// Body only, no hold: the particles scatter from the frozen pose while the meshes keep fading.
-	Slot.DissolveEffect = SpawnSnapshotNiagara(*Mesh, *Mesh, System, SamplingData, 0.0f, Slot.bUseRealTime,
+	Slot.DissolveEffect = SpawnSnapshotNiagara(*Mesh, *Mesh, System, SamplingData, 0.0f, Slot.TimeBasis,
 		Slot.FeetPosition, Slot.ProjectionAxis);
 	Slot.DissolveFrame = GFrameCounter;
 }
@@ -998,7 +1027,7 @@ bool UTerPlayerAfterimageComponent::CapturePart(FTerAfterimagePart& Part, UMeshC
 		// Niagara samples the pose mesh; the mesh itself is never drawn.
 		Mesh->SetVisibility(false);
 		Part.Niagara = SpawnSnapshotNiagara(*Mesh, *Source, NiagaraSystem, SamplingData, Window.Lifetime,
-			Window.bUseRealTime, FeetPosition, ProjectionAxis);
+			Window.LifetimeTimeBasis, FeetPosition, ProjectionAxis);
 		if (!Part.Niagara)
 		{
 			return false;
@@ -1057,7 +1086,7 @@ void UTerPlayerAfterimageComponent::HandOffDissolve(FTerAfterimageSlot& Slot)
 	// The burst has sampled the frozen pose, so the effect no longer needs the pose mesh: it stays where it is,
 	// finishes on its own, and the slot follows only the mesh lifetime.
 	Niagara->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-	DissolveEffects.Add({ Niagara, Slot.bUseRealTime });
+	DissolveEffects.Add({ Niagara, Slot.TimeBasis });
 }
 
 bool UTerPlayerAfterimageComponent::UpdateDissolveEffects()
@@ -1070,9 +1099,9 @@ bool UTerPlayerAfterimageComponent::UpdateDissolveEffects()
 			ReleaseNiagaraComponent(Niagara);
 			DissolveEffects.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 		}
-		else if (DissolveEffects[Index].bUseRealTime)
+		else if (DissolveEffects[Index].TimeBasis != ETerTimeBasis::World)
 		{
-			Niagara->SetCustomTimeDilation(GetNiagaraTimeDilation(Niagara));
+			Niagara->SetCustomTimeDilation(GetNiagaraTimeDilation(Niagara, DissolveEffects[Index].TimeBasis));
 		}
 	}
 	return !DissolveEffects.IsEmpty();
@@ -1125,13 +1154,17 @@ void UTerPlayerAfterimageComponent::ReleaseNiagaraComponent(UNiagaraComponent* N
 	}
 }
 
-float UTerPlayerAfterimageComponent::GetNiagaraTimeDilation(const UNiagaraComponent* Niagara) const
+float UTerPlayerAfterimageComponent::GetNiagaraTimeDilation(const UNiagaraComponent* Niagara, ETerTimeBasis TimeBasis) const
 {
 	const UWorld* World = GetWorld();
 	const AActor* EffectOwner = Niagara->GetOwner();
 	const float OwnerDilation = EffectOwner ? EffectOwner->CustomTimeDilation : 1.0f;
 	const float TickDelta = World->GetDeltaSeconds() * OwnerDilation;
-	return World->GetTime().GetDeltaRealTimeSeconds() / FMath::Max(TickDelta, UE_SMALL_NUMBER);
+	const AActor* Player = GetOwner();
+	const auto* Time = World->GetSubsystem<UTerTimeControlSubsystem>();
+	const float DesiredDelta = Time ? Time->GetDeltaSeconds(TimeBasis) : TerTime::GetDeltaSeconds(World->GetDeltaSeconds(),
+		World->GetTime().GetDeltaRealTimeSeconds(), TimeBasis, Player ? Player->CustomTimeDilation : 1.0f);
+	return DesiredDelta / FMath::Max(TickDelta, UE_SMALL_NUMBER);
 }
 
 void UTerPlayerAfterimageComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -1154,6 +1187,10 @@ void UTerPlayerAfterimageComponent::OnUnregister()
 void UTerPlayerAfterimageComponent::ResetAfterimages()
 {
 	SetComponentTickEnabled(false);
+#if WITH_EDITOR
+	PreviewPlayerTimeClock = FTerTimeClock();
+	PreviewPlayerTime = 0.0;
+#endif
 	Windows.Reset();
 	if (USkeletalMeshComponent* Source = SourceMesh.Get())
 	{

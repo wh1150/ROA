@@ -7,6 +7,7 @@
 #include "Boss/Data/TerBossBalanceData.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Combat/Message/TerEnemyPlayerDetectedMessage.h"
+#include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Engine/World.h"
@@ -50,15 +51,24 @@ void ABossAIController::StartCombat(AActor* InTarget)
 	StateTreeComponent->StartLogic();
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
-		const FTerEnemyPlayerDetectedMessage Message = {Boss};
+		FTerEnemyPlayerDetectedMessage Message;
+		Message.DiscovererCharacter = Boss;
+		Message.TargetPlayer = InTarget;
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerDetected, Message);
 	}
 }
 
 void ABossAIController::EndCombat()
 {
+	const bool bWasCombatActive = bCombatActive;
+	AActor* PreviousTargetActor = IsValid(TargetActor) ? TargetActor.Get() : nullptr;
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn());
+
 	bCombatActive = false;
-	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn())) { Boss->OnCombatStateChanged(false); }
+	if (Boss)
+	{
+		Boss->OnCombatStateChanged(false);
+	}
 	StateTreeComponent->StopLogic(TEXT("Boss combat ended"));
 	StopMovement();
 	ClearFocus(EAIFocusPriority::Gameplay);
@@ -70,6 +80,14 @@ void ABossAIController::EndCombat()
 	RearTargetSince = -1.0;
 	ClearPendingPattern();
 	DesiredAction = GetDesiredAction();
+
+	if (bWasCombatActive && PreviousTargetActor && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerEnemyPlayerLostMessage Message;
+		Message.Instigator = Boss;
+		Message.TargetPlayer = PreviousTargetActor;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerLost, Message);
+	}
 }
 
 void ABossAIController::OnUnPossess()

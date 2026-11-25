@@ -12,7 +12,9 @@ class TERGAME_API UTerInteractionAction_Portal : public UTerInteractionAction
 public:
 	UTerInteractionAction_Portal();
 	virtual bool CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const override;
-	virtual void Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+	virtual bool Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+	virtual ETerInteractionExecutionMode GetExecutionMode() const override;
+	virtual bool ShouldBroadcastCompleted() const override;
 	bool TryGetDestination(const ATerCharacter* Interactor, const AActor* Target, FTransform& OutTransform) const;
 
 	/** Floor point and facing relative to the portal itself. */

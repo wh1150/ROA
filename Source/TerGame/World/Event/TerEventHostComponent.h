@@ -16,8 +16,8 @@ class UTerEventReceiverComponent;
 class UTerEventCinematicReceiverComponent;
 class UTerEventTransitionReceiverComponent;
 class UTerEventUIReceiverComponent;
-class UTerEventObjectiveReceiverComponent;
 class UTerEventTrainingReceiverComponent;
+class UTerEventObjectiveReceiverComponent;
 class UTerWorldProgressComponent;
 enum class ETerDialoguePlaybackState : uint8;
 struct FStreamableHandle;
@@ -30,6 +30,16 @@ enum class ETerEventHostState : uint8
 	Running,
 	Completed
 };
+
+UENUM(BlueprintType)
+enum class ETerEventSessionResult : uint8
+{
+	Completed,
+	Failed,
+	Cancelled
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerEventSessionEnded, ETerEventSessionResult, Result);
 
 /**
  * Event lifetime, Script and role bindings on any actor.
@@ -45,6 +55,13 @@ public:
 	UTerEventHostComponent();
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/**
+	 * Published after session cleanup and progress recording; never during teardown or a rejected start.
+	 * External progress can cancel a Script while leaving the host Completed. Reset callbacks cannot restart it.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Ter|Event Host")
+	FTerEventSessionEnded OnSessionEnded;
 
 	/** First event host component on Actor. Only that component initializes; more than one per actor is invalid. */
 	UFUNCTION(BlueprintPure, Category="Ter|Event Host", meta=(DefaultToSelf="Actor"))
@@ -126,12 +143,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerEventUIReceiverComponent> UIReceiver;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UTerEventObjectiveReceiverComponent> ObjectiveReceiver;
-
 	/** Optional; required by TrainingDemo Scripts (bundled by ATerTrainingEventHostActor). */
 	UPROPERTY(Transient)
 	TObjectPtr<UTerEventTrainingReceiverComponent> TrainingReceiver;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerEventObjectiveReceiverComponent> ObjectiveReceiver;
 
 	/** Set only when bRecordCompletion is enabled. */
 	UPROPERTY(Transient)
@@ -155,6 +172,7 @@ private:
 	bool bInitialized = false;
 	bool bEndingPlay = false;
 	bool bStoppingSession = false;
+	bool bHandlingWorldReset = false;
 	bool bAutoStartAttempted = false;
 	bool bAutoStartStopped = false;
 

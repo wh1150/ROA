@@ -19,15 +19,6 @@ class ACharacter;
 class UTerPlayerAbilitySystemComponent;
 struct FTerSaveOperationCompletedMessage;
 
-/** A level that must be visible before players are placed in a particular map. */
-USTRUCT()
-struct FTerStartupLevelRequirement
-{
-	GENERATED_BODY()
-	UPROPERTY(EditAnywhere) TSoftObjectPtr<UWorld> Map;
-	UPROPERTY(EditAnywhere) TSoftObjectPtr<UWorld> Level;
-};
-
 /**
  * Ter GameMode that selects the configured primary Experience asset and
  * exposes the Ter GameState owning the runtime loading components.
@@ -59,7 +50,6 @@ public:
 	ETerPlayerTransitionState GetPlayerTransitionState() const { return TransitionState; }
 	bool PrepareLoadingWorld(const UTerExperienceDefinition* Experience, FString& Reason, FString& Error);
 	bool ValidateLoadingPlacement(ACharacter* Character, const FTransform& Transform, FString& Error) const;
-	bool IsRequiredStartupLevel(FName Package) const;
 
 protected:
 	void HandleMatchAssignmentIfNotExpectingOne();
@@ -77,8 +67,6 @@ protected:
 	/** Compatibility fallback for maps that do not yet select an Experience in World Settings. */
 	UPROPERTY(Config, EditDefaultsOnly, Category="Ter|Experience")
 	FPrimaryAssetId DefaultExperience;
-	UPROPERTY(Config, EditDefaultsOnly, Category="Ter|Loading")
-	TArray<FTerStartupLevelRequirement> StartupLevelRequirements;
 
 	const UTerExperienceDefinition* LoadedExperience = nullptr;
 	bool bGameplayRuntimeStarted = false;
@@ -87,7 +75,12 @@ protected:
 
 private:
 	friend class FTerLoadingPlacementTest;
+	UFUNCTION()
+	void HandlePendingLoadFailed(const FString& SlotName);
+	void ReturnToTitleAfterPendingLoadFailure();
+	bool bPendingLoadFailureTravelRequested = false;
 	bool PrepareSaveRuntime(FString& Reason, FString& Error);
+	bool WaitForRestCatalog(FString& Reason, FString& Error);
 	void HoldStartupPlayer(ACharacter* Character);
 	void ReleaseStartupPlayers();
 	void HandleLoadingScreenVisibilityChanged(bool bVisible);
@@ -95,9 +88,11 @@ private:
 	bool bPreparingInitialPlayers = false;
 	bool bInitialWorldPreparation = false;
 	bool bInitialWorldPrepared = false;
+	bool bInitialPlacementStarted = false;
+	bool bInitialPlacementSucceeded = false;
 	bool bSaveRuntimeOpened = false;
 	TMap<TWeakObjectPtr<ACharacter>, TPair<uint8, uint8>> StartupMovementModes;
-	TSet<TWeakObjectPtr<class ULevelStreaming>> RequestedStartupLevels;
+	double CatalogWaitDeadline = 0.0;
 	void RegisterRespawnInput(ATerPlayerState* PlayerState);
 	void UnregisterRespawnInput();
 	void HandleRespawnInputDeadChanged(FGameplayTag Tag, int32 Count);
@@ -127,21 +122,24 @@ private:
 	void HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
 	bool BeginPlayerTransition(ATerPlayerController* Controller, bool bFromLoad);
 	bool TickPlayerTransition(float DeltaTime);
-	bool ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform,
-		AActor*& OutRestPoint, FTerRestPlacement& OutRestPlacement);
-	bool PrepareTransitionPlayer();
+	bool ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform, bool bUsePlayerStart);
+	bool ResolveTransitionRestPlacement(FTransform& OutTransform, AActor*& OutRestPoint, FTerRestPlacement& OutRestPlacement);
+	bool PrepareTransitionPlayer(FTransform Transform, AActor* RestPoint, const FTerRestPlacement& RestPlacement);
 	void BeginTransitionWorldRestore();
 	void HandleTransitionWorldRestored(FGuid RestorationId, bool bSuccess, FText Error);
 	/** Asks WorldStreaming to make the space around the start location resident before the player is placed there. */
-	void BeginTransitionPlacement();
+	void BeginTransitionPlacement(bool bUsePlayerStart = false);
 	/** Advances the placement from the transition ticker. Returns false when it ended the player transition. */
 	bool TickTransitionPlacement();
 	void EndTransitionPlacement();
 	FGuid PlacementRequestId;
+	FGuid PlacementRestId;
+	FTransform PlacementTransform;
 	FVector PlacementLocation = FVector::ZeroVector;
 	double PlacementWaitDeadline = 0.0;
 	uint64 PlacementAttemptFrame = 0;
 	bool bPlacementAttempted = false;
+	bool bPlacementCommitRejected = false;
 	FDelegateHandle WorldRestoreHandle;
 	FGuid ExpectedWorldRestore;
 	uint32 WorldRestoreSerial = 0;
@@ -159,6 +157,8 @@ private:
 	uint64 TransitionCoveredFrame = 0;
 	uint32 TransitionSerial = 0;
 	bool bTransitionFromLoad = false;
+	bool bTransitionInitialPlacement = false;
+	bool bTransitionPreparesInitialWorld = false;
 	bool bTransitionLoadApplied = false;
 	bool bTransitionReplacingPawn = false;
 	bool bTransitionFinishing = false;

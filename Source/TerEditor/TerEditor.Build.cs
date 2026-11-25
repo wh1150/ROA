@@ -25,6 +25,7 @@ public class TerEditor : ModuleRules
 			"Json",
 			"EditorFramework",
 			"DataValidation",
+			"MessageLog",
 			"GeometryCore",
 			"GeometryFramework",
 			"MeshDescription",
@@ -34,7 +35,11 @@ public class TerEditor : ModuleRules
 			"BlueprintGraph",
 			"ImageCore",
 			"ImageWrapper",
+			"Kismet",
+			"SubobjectDataInterface",
+			"ApplicationCore",
 			"PCG",
+			"Json",
 			"GameplayTags",
 			"NiagaraAnimNotifies",
 			"Niagara",
@@ -61,6 +66,8 @@ public class TerEditor : ModuleRules
 			"UMGEditor",
 			"PhysicsUtilities",
 			"AnimGraph",
+			"Landscape",
+			"TerAnimationGraph",
 			"AnimGraphRuntime"
 		});
 	}
