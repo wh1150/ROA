@@ -6,6 +6,9 @@
 #include "UI/TerUIActivatableWidget.h"
 #include "TerRestMenuWidget.generated.h"
 
+class UDynamicEntryBox;
+class UTerKeyHintWidget;
+class UTerUICommonButtonBase;
 struct FTerCombatStateMessage;
 struct FTerFeatureAccessChangedMessage;
 
@@ -21,6 +24,7 @@ struct TERGAME_API FTerRestMenuEntry
 	FGameplayTag Screen;
 };
 
+/** Rest menu screen. Rows come from Entries (one button per entry in EntryBox); layout and styles live in the WBP. */
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API UTerRestMenuWidget : public UTerUIActivatableWidget
 {
@@ -30,6 +34,9 @@ public:
 	UTerRestMenuWidget(const FObjectInitializer& ObjectInitializer);
 
 protected:
+	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
 	virtual bool NativeOnHandleBackAction() override;
@@ -45,10 +52,30 @@ protected:
 	UFUNCTION(BlueprintCallable, Category="Ter|Rest Menu")
 	bool TryOpenRestMenuEntry(FGameplayTag Screen);
 
+	/** Extra WBP presentation after the rows' enabled state was refreshed. */
 	UFUNCTION(BlueprintImplementableEvent, Category="Ter|Rest Menu", meta=(DisplayName="Refresh Rest Menu Entries"))
 	void BP_RefreshEntries();
 
+	/** One row per Entries element; the entry class (UTerUICommonButtonBase WBP with a ButtonText) is set in the WBP. */
+	UPROPERTY(meta=(BindWidget))
+	TObjectPtr<UDynamicEntryBox> EntryBox;
+
+	/** Footer Back hint; a click takes the same path as the Back key. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerKeyHintWidget> BackHint;
+
 private:
+	void RefreshEntries();
+
+	void HandleEntryClicked(int32 Index);
+
+	UFUNCTION()
+	void HandleBackHintClicked();
+
+	/** Same order as Entries. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerUICommonButtonBase>> EntryButtons;
+
 	void HandleFeatureAccessChanged(FGameplayTag Channel, const FTerFeatureAccessChangedMessage& Message);
 	void HandleCombatStateChanged(FGameplayTag Channel, const FTerCombatStateMessage& Message);
 	FGameplayMessageListenerHandle FeatureAccessListener;

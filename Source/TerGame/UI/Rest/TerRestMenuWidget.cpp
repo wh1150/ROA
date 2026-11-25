@@ -1,5 +1,6 @@
 #include "UI/Rest/TerRestMenuWidget.h"
 
+#include "Components/DynamicEntryBox.h"
 #include "Input/Events.h"
 #include "Player/Combat/TerCombatMessages.h"
 #include "Player/Feature/TerFeatureAccessComponent.h"
@@ -8,6 +9,8 @@
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/TerUICommonButtonBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerRestMenuWidget)
 
@@ -19,12 +22,55 @@ UTerRestMenuWidget::UTerRestMenuWidget(const FObjectInitializer& ObjectInitializ
 	SetIsFocusable(true);
 }
 
+void UTerRestMenuWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	// Rows are fixed per WBP (Entries is a class default), so they are built once.
+	if (EntryBox)
+	{
+		EntryBox->Reset(true);
+		EntryButtons.Reset(Entries.Num());
+		for (int32 Index = 0; Index < Entries.Num(); ++Index)
+		{
+			UTerUICommonButtonBase* Button = EntryBox->CreateEntry<UTerUICommonButtonBase>();
+			if (Button)
+			{
+				Button->SetButtonLabel(Entries[Index].Label);
+				Button->OnClicked().AddUObject(this, &ThisClass::HandleEntryClicked, Index);
+			}
+			EntryButtons.Add(Button);
+		}
+	}
+}
+
+void UTerRestMenuWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	// The menu stack pools this widget: Construct/Destruct repeat, Initialized runs once.
+	if (BackHint)
+	{
+		BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleBackHintClicked);
+	}
+}
+
+void UTerRestMenuWidget::NativeDestruct()
+{
+	if (BackHint)
+	{
+		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleBackHintClicked);
+	}
+	Super::NativeDestruct();
+}
+
 void UTerRestMenuWidget::NativeOnActivated()
 {
 	if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
 	{
 		Controller->HandleRestMenuActivated(this);
 	}
+	// Refresh before activation so the desired focus target is not taken from a pooled instance's old state.
+	RefreshEntries();
 	Super::NativeOnActivated();
 	if (!IsActivated())
 	{
@@ -39,8 +85,6 @@ void UTerRestMenuWidget::NativeOnActivated()
 		CombatStateListener = Messages.RegisterListener(
 			TerPlayerTags::Message_CombatState, this, &ThisClass::HandleCombatStateChanged);
 	}
-
-	BP_RefreshEntries();
 }
 
 void UTerRestMenuWidget::NativeOnDeactivated()
@@ -76,6 +120,13 @@ FReply UTerRestMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, con
 
 UWidget* UTerRestMenuWidget::NativeGetDesiredFocusTarget() const
 {
+	for (UTerUICommonButtonBase* Button : EntryButtons)
+	{
+		if (Button && Button->IsInteractionEnabled())
+		{
+			return Button;
+		}
+	}
 	if (UWidget* Target = Super::NativeGetDesiredFocusTarget())
 	{
 		return Target;
@@ -95,12 +146,51 @@ bool UTerRestMenuWidget::TryOpenRestMenuEntry(FGameplayTag Screen)
 	return Controller && Controller->TryOpenMenuScreen(Screen, ETerMenuOpenSource::RestMenu);
 }
 
+void UTerRestMenuWidget::RefreshEntries()
+{
+	bool bFocusedRowDisabled = false;
+	for (int32 Index = 0; Index < EntryButtons.Num(); ++Index)
+	{
+		UTerUICommonButtonBase* Button = EntryButtons[Index];
+		if (!Button)
+		{
+			continue;
+		}
+		const bool bEnabled = CanOpenRestMenuEntry(Entries[Index].Screen);
+		bFocusedRowDisabled |= !bEnabled && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants());
+		Button->SetIsEnabled(bEnabled);
+	}
+
+	// Keep pad focus on the menu when the focused row was just disabled.
+	if (bFocusedRowDisabled)
+	{
+		if (UWidget* Target = GetDesiredFocusTarget())
+		{
+			Target->SetFocus();
+		}
+	}
+	BP_RefreshEntries();
+}
+
+void UTerRestMenuWidget::HandleEntryClicked(int32 Index)
+{
+	if (Entries.IsValidIndex(Index))
+	{
+		TryOpenRestMenuEntry(Entries[Index].Screen);
+	}
+}
+
+void UTerRestMenuWidget::HandleBackHintClicked()
+{
+	NativeOnHandleBackAction();
+}
+
 void UTerRestMenuWidget::HandleFeatureAccessChanged(FGameplayTag, const FTerFeatureAccessChangedMessage& Message)
 {
 	const APlayerController* Controller = GetOwningPlayer();
 	if (IsActivated() && Controller && Message.PlayerState == Controller->GetPlayerState<ATerPlayerState>())
 	{
-		BP_RefreshEntries();
+		RefreshEntries();
 	}
 }
 
@@ -109,6 +199,6 @@ void UTerRestMenuWidget::HandleCombatStateChanged(FGameplayTag, const FTerCombat
 	const APawn* Pawn = GetOwningPlayerPawn();
 	if (IsActivated() && Pawn && Message.Instigator == Pawn)
 	{
-		BP_RefreshEntries();
+		RefreshEntries();
 	}
 }
