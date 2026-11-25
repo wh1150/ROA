@@ -74,10 +74,6 @@ bool UTerSugetFaceAnimation::EvaluateEye(const TArray<FTerSugetFaceKey>& Keys, f
     }
     if (!Next)
     {
-        TArray<FTerSugetContourPoint> Checked;
-        if ((!Library || !Library->bUseTextureAtlas)
-            && !UTerSugetEyeContour::BlendPoints(Start.ContourPoints, Start.ContourPoints, 0, Checked))
-            return false;
         Result = Start;
         return true;
     }
@@ -101,11 +97,6 @@ bool UTerSugetFaceAnimation::EvaluateEye(const TArray<FTerSugetFaceKey>& Keys, f
     }
     if (Blend == ETerSugetFaceBlend::Hold) Alpha = 0.0f;
     if (Blend == ETerSugetFaceBlend::Smooth) Alpha = Alpha * Alpha * (3.0f - 2.0f * Alpha);
-    // 모든 눈 모양은 같은 번호의 8점과 핸들을 보간한다.
-    TArray<FTerSugetContourPoint> Checked;
-    if ((!Library || !Library->bUseTextureAtlas)
-        && !UTerSugetEyeContour::BlendPoints(Start.ContourPoints, End.ContourPoints, Alpha, Checked))
-        return false;
     Result = BlendEyes(Start, End, Alpha);
     // 이미지 인덱스는 전환 커브의 값과 무관하게 실제 다음 포즈 키 시각에만 교체한다.
     Result.AtlasFrame = Start.AtlasFrame;
@@ -116,15 +107,7 @@ FTerSugetEyeSettings UTerSugetFaceAnimation::BlendEyes(
     const FTerSugetEyeSettings& Start, const FTerSugetEyeSettings& Target, float Alpha)
 {
     FTerSugetEyeSettings Result;
-    Result.ContourPoints = Start.ContourPoints;
-    if (Alpha >= 1)
-        Result.ContourPoints = Target.ContourPoints;
-    else if (!Start.ContourPoints.IsEmpty() && !Target.ContourPoints.IsEmpty())
-    {
-        UTerSugetEyeContour::BlendPoints(
-            Start.ContourPoints, Target.ContourPoints, Alpha, Result.ContourPoints);
-    }
-    // 텍스처 프레임은 윤곽처럼 보간하지 않는다. 다음 키에 도달할 때 정확히 교체한다.
+    // 텍스처 프레임은 보간하지 않는다. 다음 키에 도달할 때 정확히 교체한다.
     Result.AtlasFrame = Alpha >= 1 ? Target.AtlasFrame : Start.AtlasFrame;
     Result.Center = FMath::Lerp(Start.Center, Target.Center, Alpha);
     Result.HalfSize = FMath::Lerp(Start.HalfSize, Target.HalfSize, Alpha);

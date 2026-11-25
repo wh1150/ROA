@@ -5,10 +5,14 @@
 #include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+// --- 탐색 예산 -----------------------------
+
 bool UTerCompanionPeekCoverComponent::FSearchBudget::HasWork() const
 {
 	return Operations > 0 && FPlatformTime::Seconds() < Deadline;
 }
+
+// --- 탐색 취소와 종료 -----------------------------
 
 void UTerCompanionPeekCoverComponent::CancelSearch()
 {
@@ -35,6 +39,8 @@ void UTerCompanionPeekCoverComponent::EndPlay(const EEndPlayReason::Type EndPlay
 	DebugRows.Empty();
 	Super::EndPlay(EndPlayReason);
 }
+
+// --- 탐색 초기화, 실행 및 결과 조회 -----------------------------
 
 void UTerCompanionPeekCoverComponent::BeginContext(AActor* LeaderActor, const TArray<AActor*>& ThreatActors)
 {
@@ -121,6 +127,8 @@ bool UTerCompanionPeekCoverComponent::GetSearchResult(FTerCompanionPeekCoverResu
 	return true;
 }
 
+// --- 후보 검증 및 탐색 결과 확정 -----------------------------
+
 bool UTerCompanionPeekCoverComponent::IsSearchGeometryCurrent(const FTerCompanionPeekCoverResult& Cover) const
 {
 	if (!Search.Leader.IsValid() || !IsValid(Cover.CoverActor) || !IsValid(Cover.CoverComponent)
@@ -160,6 +168,8 @@ void UTerCompanionPeekCoverComponent::StartCandidateValidation()
 	Search.ThreatIndex = Search.PointIndex = 0;
 	Search.Phase = ESearchPhase::Player;
 }
+
+// --- 엄폐 지형 캐시 및 후보 생성 -----------------------------
 
 bool UTerCompanionPeekCoverComponent::GetCoverGeometry(UPrimitiveComponent* Component, FTerCompanionPeekCoverResult& OutBase)
 {
@@ -238,6 +248,8 @@ void UTerCompanionPeekCoverComponent::QueueSearchCandidate(const FTerCompanionPe
 		return FVector::DistSquared(Search.Origin, Left.HideLocation) < FVector::DistSquared(Search.Origin, Right.HideLocation);
 	});
 }
+
+// --- 프레임 분할 탐색 단계 -----------------------------
 
 void UTerCompanionPeekCoverComponent::AdvanceSearch(FSearchBudget& Budget)
 {

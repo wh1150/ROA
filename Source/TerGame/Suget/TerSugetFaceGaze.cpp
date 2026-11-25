@@ -4,20 +4,6 @@
 #include "Curves/CurveFloat.h"
 #include "GameFramework/Actor.h"
 
-// 화면 이동 축으로 눌린 벡터를 눈 회전·크기를 역변환하여 윤곽 좌표로 되돌린다.
-static FVector2D SquashGazeVector(
-    FVector2D Value, FVector2D Size, float Angle, FVector2D Direction, float Amount)
-{
-    const float S = FMath::Sin(Angle);
-    const float C = FMath::Cos(Angle);
-    Value *= Size;
-    Value = FVector2D(C * Value.X - S * Value.Y, S * Value.X + C * Value.Y);
-    // 이동 축은 (1-Amount)로 수축하고 직교 축은 (1+Amount)로 확장한다.
-    Value = Value * (1 + Amount) - Direction * FVector2D::DotProduct(Value, Direction) * 2 * Amount;
-    Value = FVector2D(C * Value.X + S * Value.Y, -S * Value.X + C * Value.Y);
-    return Value / Size;
-}
-
 // 방향 요청은 현재 오프셋에서 시작한다. 추적은 대상만 갱신하고 도착 바운스를 만들지 않는다.
 bool UTerSugetFaceComponent::SetGaze(const FTerSugetGazeRequest& Request, ETerSugetFaceEye Eye)
 {
@@ -183,32 +169,10 @@ void UTerSugetFaceComponent::UpdateGaze(float DeltaTime)
 FTerSugetFacePreset UTerSugetFaceComponent::GetGazePose() const
 {
     FTerSugetFacePreset Result = GetDisplayedPose();
-    const double Aspect = FMath::Max(0.0001f, UVAspectRatio);
     for (int32 Index = 0; Index < 2; ++Index)
     {
-        const FGazeState& State = Gaze[Index];
         FTerSugetEyeSettings& Eye = Index == 0 ? Result.LeftEye : Result.RightEye;
-        Eye.Center += State.Current;
-        if (!State.bBouncing || GazeBounceDuration <= 0) continue;
-        const float Progress = FMath::Clamp(State.BounceElapsed / GazeBounceDuration, 0.0f, 1.0f);
-        const float Envelope = Progress <= 0 || Progress >= 1 ? 0
-            : GazeBounceCurve ? GazeBounceCurve->GetFloatValue(Progress)
-                              : FMath::Sin(PI * Progress);
-        const float Amount
-            = FMath::Clamp(Envelope, 0.0f, 1.0f) * FMath::Clamp(GazeBounceStrength, 0.0f, 0.45f);
-        const FVector2D Direction = (State.ArrivalDirection * FVector2D(Aspect, 1)).GetSafeNormal();
-        // 셰이더의 0.2/0.32 윤곽 기준 반경과 크기·회전을 역으로 적용하여 화면 축을 맞춘다.
-        const FVector2D Size(FMath::Max(0.0001, Eye.HalfSize.X) * Aspect / 0.2,
-            FMath::Max(0.0001, Eye.HalfSize.Y) / 0.32);
-        const float Angle = FMath::DegreesToRadians(Eye.Rotation);
-        for (FTerSugetContourPoint& Point : Eye.ContourPoints)
-        {
-            Point.Position = FVector2D(0.5, 0.5)
-                + SquashGazeVector(
-                    Point.Position - FVector2D(0.5, 0.5), Size, Angle, Direction, Amount);
-            Point.Incoming = SquashGazeVector(Point.Incoming, Size, Angle, Direction, Amount);
-            Point.Outgoing = SquashGazeVector(Point.Outgoing, Size, Angle, Direction, Amount);
-        }
+        Eye.Center += Gaze[Index].Current;
     }
     return Result;
 }
