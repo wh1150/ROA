@@ -386,7 +386,7 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 		break;
 	case ETerExecutionBeat::Finale:
 		if (!bHackingExecution) PushCamera(TerCameraTags::Profile_Execution_Finale);
-		PlayShake(true);
+		PlayShake(true, true);
 		StartSlowMotion(bHackingExecution ? 0.12f : FinaleTimeDilation, bHackingExecution ? 0.09f : FinaleSlowMotionTime);
 		break;
 	default:
@@ -635,10 +635,11 @@ void UTerGameplayAbility_Execution::PushCamera(const FGameplayTag ProfileTag)
 	ExecCamera = Camera;
 }
 
-void UTerGameplayAbility_Execution::PlayShake(const bool bHeavy) const
+void UTerGameplayAbility_Execution::PlayShake(const bool bHeavy, const bool bFinale) const
 {
 	const ITerExecutionTarget* Executable = Cast<ITerExecutionTarget>(ExecTarget.Get());
-	const TSubclassOf<UCameraShakeBase> Shake = Executable ? Executable->GetExecutionCameraShake(bHeavy) : nullptr;
+	const TSubclassOf<UCameraShakeBase> Shake = !Executable ? nullptr
+		: bFinale ? Executable->GetExecutionFinaleCameraShake() : Executable->GetExecutionCameraShake(bHeavy);
 	const APlayerController* PC = Cast<APlayerController>(ExecController.Get());
 	if (Shake && PC && PC->PlayerCameraManager)
 	{

@@ -137,7 +137,7 @@ private:
 	void BeginLeap();
 	void ReleaseLeap();
 	void PushCamera(FGameplayTag ProfileTag);
-	void PlayShake(bool bHeavy) const;
+	void PlayShake(bool bHeavy, bool bFinale = false) const;
 	void StartSlowMotion(float Dilation, float GameDuration);
 	void ResetTimeDilation();
 	void StowSword();

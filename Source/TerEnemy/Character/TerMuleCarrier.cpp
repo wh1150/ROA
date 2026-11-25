@@ -674,6 +674,16 @@ void ATerMuleCarrier::NotifyExecutionEnded(const bool bCompleted)
 	DestroyMule();
 }
 
+UTerMuleShockwaveComponent* ATerMuleCarrier::SpawnBlastShockwave(const FVector& Location, const float Scale)
+{
+	if (!BlastShockwaveMaterial || Scale <= 0.0f) return nullptr;
+	UTerMuleShockwaveComponent* Wave = NewObject<UTerMuleShockwaveComponent>(this);
+	Wave->SetWorldLocation(Location);
+	Wave->RegisterComponent();
+	Wave->Begin(BlastShockwaveMaterial, BlastShockwave, Scale);
+	return Wave;
+}
+
 void ATerMuleCarrier::SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, const float Scale) const
 {
 	if (System) UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, FRotator::ZeroRotator,
@@ -914,12 +924,14 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale)
 		// 큰 폭발과 함께 머리가 목에서, 네 다리가 골반에서 떨어져 나가고 남은 몸체가 무너진다.
 		// 덩어리들이 지금 자세를 넘겨받으므로 메시는 숨기고 리그·포즈 갱신도 멈춘다.
 		SpawnExecutionFX(ExplosionFX, GetDefaultLockOnPivotLocation(), 5.0f);
-		SpawnWreckChunks();
+		SpawnBlastShockwave(GetDefaultLockOnPivotLocation(), 1.0f);
+		SpawnWreckChunks(NAME_None, true);
 		GetMesh()->SetVisibility(false, true);
 		GetMesh()->SetComponentTickEnabled(false);
 		ProceduralRig->SetComponentTickEnabled(false);
 		OnMuleDestroyed();
-		SetLifeSpan(FMath::Max(DeathLifeSpan, 0.1f));
+		// The shockwave component lives on this actor: keep the actor until the wave has finished.
+		SetLifeSpan(FMath::Max(FMath::Max(DeathLifeSpan, 0.1f), BlastShockwave.GetDuration() + 0.1f));
 		return;
 	}
 	BeginPowerDown();
@@ -1018,7 +1030,11 @@ void ATerMuleCarrier::UpdateCorpse(const float DeltaSeconds)
 		const FVector Ground = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())
 			+ (bDiedWhileDown ? GetActorForwardVector() * 150.0f : GetActorRightVector() * -130.0f);
 		SpawnExecutionFX(GroundImpactFX, Ground, 1.6f);
-		if (!bDiedWhileDown) SpawnExecutionFX(ExplosionFX, GetDefaultLockOnPivotLocation(), 2.0f);
+		if (!bDiedWhileDown)
+		{
+			SpawnExecutionFX(ExplosionFX, GetDefaultLockOnPivotLocation(), 2.0f);
+			SpawnBlastShockwave(GetDefaultLockOnPivotLocation(), DeathShockwaveScale);
+		}
 	}
 	if (bDiedWhileDown && !bCorpseHeadBroken && CorpseElapsed >= FMath::Min(GroggyHeadBreakTime, Settle))
 	{
@@ -1168,7 +1184,23 @@ void ATerMuleCarrier::SpawnCorpseSpider(const int32 Index)
 	Spider->CrawlDownCarrier(Path, CorpseSpiderCrawlSpeed);
 }
 
-void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry)
+namespace TerMuleFlyingPart
+{
+	/** 날릴 만한 작은 부품의 메시 반지름 범위(cm). */
+	constexpr float MinRadius = 15.0f;
+	constexpr float MaxRadius = 35.0f;
+	/** 플레이어 시점 기준 방향(오른쪽에서 반시계, 도): 오른쪽 위, 왼쪽 위, 오른쪽 아래, 왼쪽 아래. 아래쪽은 낮게 깔리도록 얕다. */
+	constexpr float ScreenAngles[] = { 40.0f, 145.0f, -35.0f, -145.0f, 90.0f, 0.0f, 180.0f, -90.0f };
+	/** 플레이어 반대쪽(뒤)으로 조금 기울여 카메라로 날아들지 않게 한다. */
+	constexpr float Depth = 0.25f;
+	/** 바닥에 바로 박히지 않도록 모든 방향의 최소 월드 위쪽 성분. */
+	constexpr float MinUp = 0.25f;
+	constexpr float SpeedJitter = 0.15f;
+	constexpr float Spin = 720.0f;
+	const FName SpawnRateParam(TEXT("User.SpawnRate"));
+}
+
+void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry, const bool bLaunchFlyingParts)
 {
 	const FVector Body = GetDefaultLockOnPivotLocation();
 	TArray<FTerMuleLegDebris> Configured = GetClass()->GetDefaultObject<ThisClass>()->ExecutionDebris;
@@ -1182,6 +1214,9 @@ void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry)
 		const FTerMuleLegDebris* Part = nullptr;
 		TArray<FTransform, TInlineAllocator<48>> World;
 		FVector Center = FVector::ZeroVector;
+		int32 RootIndex = 0;
+		/** 따로 떼어 날릴 조각(용접에서 뺀다). */
+		TArray<int32, TInlineAllocator<4>> Flying;
 	};
 	TArray<FChunk, TInlineAllocator<6>> Chunks;
 	// 모든 조각의 자리를 같은 프레임의 현재 자세에서 먼저 잡아 둔다(메시를 숨기기 전).
@@ -1198,6 +1233,41 @@ void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry)
 			Chunk.Center += World.GetLocation();
 		}
 		if (!Chunk.World.IsEmpty()) Chunk.Center /= Chunk.World.Num();
+		// 가장 큰 조각을 물리 몸체로 삼고 나머지를 같은 자리에 용접해 한 덩어리로 날린다.
+		const TArray<FTerArmorDebrisPiece>& Pieces = Part.Pieces;
+		for (int32 Index = 1; Index < Pieces.Num(); ++Index)
+			if (Pieces[Index].Mesh && (!Pieces[Chunk.RootIndex].Mesh
+				|| Pieces[Index].Mesh->GetBounds().SphereRadius > Pieces[Chunk.RootIndex].Mesh->GetBounds().SphereRadius)) Chunk.RootIndex = Index;
+	}
+	LaunchedFlyingParts.Reset();
+	int32 FlyingCount = 0;
+	if (bLaunchFlyingParts && FlyingParts.Count > 0)
+	{
+		// 덩어리마다 작은 부품 후보를 큰 것부터 줄 세우고, 덩어리를 돌아가며 하나씩 골라 여러 자리에서 튀어나가게 한다.
+		TArray<TArray<int32, TInlineAllocator<16>>, TInlineAllocator<6>> Candidates;
+		int32 Longest = 0;
+		for (const FChunk& Chunk : Chunks)
+		{
+			auto& List = Candidates.AddDefaulted_GetRef();
+			const TArray<FTerArmorDebrisPiece>& Pieces = Chunk.Part->Pieces;
+			for (int32 Index = 0; Index < Pieces.Num(); ++Index)
+			{
+				if (Index == Chunk.RootIndex || !Pieces[Index].Mesh) continue;
+				const float Radius = Pieces[Index].Mesh->GetBounds().SphereRadius;
+				if (Radius >= TerMuleFlyingPart::MinRadius && Radius <= TerMuleFlyingPart::MaxRadius) List.Add(Index);
+			}
+			List.Sort([&Pieces](const int32 A, const int32 B)
+				{ return Pieces[A].Mesh->GetBounds().SphereRadius > Pieces[B].Mesh->GetBounds().SphereRadius; });
+			Longest = FMath::Max(Longest, List.Num());
+		}
+		const int32 Wanted = FMath::Min(FlyingParts.Count, static_cast<int32>(UE_ARRAY_COUNT(TerMuleFlyingPart::ScreenAngles)));
+		for (int32 Round = 0; Round < Longest && FlyingCount < Wanted; ++Round)
+			for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num() && FlyingCount < Wanted; ++ChunkIndex)
+				if (Candidates[ChunkIndex].IsValidIndex(Round))
+				{
+					Chunks[ChunkIndex].Flying.Add(Candidates[ChunkIndex][Round]);
+					++FlyingCount;
+				}
 	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -1217,11 +1287,7 @@ void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry)
 	{
 		const TArray<FTerArmorDebrisPiece>& Pieces = Chunk.Part->Pieces;
 		if (Pieces.IsEmpty()) continue;
-		// 가장 큰 조각을 물리 몸체로 삼고 나머지를 같은 자리에 용접해 한 덩어리로 날린다.
-		int32 RootIndex = 0;
-		for (int32 Index = 1; Index < Pieces.Num(); ++Index)
-			if (Pieces[Index].Mesh && (!Pieces[RootIndex].Mesh
-				|| Pieces[Index].Mesh->GetBounds().SphereRadius > Pieces[RootIndex].Mesh->GetBounds().SphereRadius)) RootIndex = Index;
+		const int32 RootIndex = Chunk.RootIndex;
 		if (!Pieces[RootIndex].Mesh) continue;
 		AStaticMeshActor* Actor = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Chunk.World[RootIndex], Params);
 		if (!Actor) continue;
@@ -1232,7 +1298,7 @@ void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry)
 		Actor->SetActorTransform(Chunk.World[RootIndex]);
 		for (int32 Index = 0; Index < Pieces.Num(); ++Index)
 		{
-			if (Index == RootIndex || !Pieces[Index].Mesh) continue;
+			if (Index == RootIndex || !Pieces[Index].Mesh || Chunk.Flying.Contains(Index)) continue;
 			UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(Actor);
 			Configure(Piece);
 			Piece->SetStaticMesh(Pieces[Index].Mesh);
@@ -1251,6 +1317,58 @@ void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry)
 		Root->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * (Id == TEXT("Body") ? 40.0f : 220.0f));
 		Actor->SetLifeSpan(FMath::Max(ExecutionWreckLifeSpan, 0.1f));
 		if (!bExecutionActive && Id != TEXT("Body")) SpawnExecutionFX(Id == TEXT("Head") ? ExplosionFX : LegBreakFX, Chunk.Center, Id == TEXT("Head") ? 2.5f : 1.5f);
+		// The groggy death's head blast is the MULE blowing up too.
+		if (!bExecutionActive && Id == TEXT("Head")) SpawnBlastShockwave(Chunk.Center, DeathShockwaveScale);
+	}
+	if (FlyingCount == 0) return;
+	// 작은 부품은 화면 기준으로 사방(위·옆·아래쪽 낮게)에 흩어 멀리 날리고 크기에 맞는 연기 꼬리를 단다.
+	// 덩어리와 같은 충돌 설정(PhysicsBody끼리 무시)이라 겹친 자리에서 시작해도 서로 밀어내지 않는다.
+	// 처형 카메라는 폭발 직후 플레이어 시점으로 돌아가므로, 플레이어가 MULE을 보는 방향을 기준으로 옆으로 가로질러 날린다.
+	FVector Forward = GetActorForwardVector();
+	if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0))
+		Forward = (Body - Player->GetActorLocation()).GetSafeNormal2D();
+	if (Forward.IsNearlyZero()) Forward = GetActorForwardVector();
+	const FVector Up = FVector::UpVector;
+	const FVector Right = FVector::CrossProduct(Up, Forward).GetSafeNormal();
+	int32 Launched = 0;
+	for (const FChunk& Chunk : Chunks)
+	{
+		for (const int32 Index : Chunk.Flying)
+		{
+			const FTerArmorDebrisPiece& Source = Chunk.Part->Pieces[Index];
+			AStaticMeshActor* Actor = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Chunk.World[Index], Params);
+			if (!Actor) continue;
+			Actor->SetActorTickEnabled(false);
+			UStaticMeshComponent* Root = Actor->GetStaticMeshComponent();
+			Configure(Root);
+			Root->SetStaticMesh(Source.Mesh);
+			Actor->SetActorTransform(Chunk.World[Index]);
+			const float Angle = FMath::DegreesToRadians(TerMuleFlyingPart::ScreenAngles[Launched]);
+			FVector Direction = Right * FMath::Cos(Angle) + Up * FMath::Sin(Angle)
+				+ Forward * TerMuleFlyingPart::Depth;
+			Direction.Normalize();
+			Direction.Z = FMath::Max(Direction.Z, TerMuleFlyingPart::MinUp);
+			Direction.Normalize();
+			const float Speed = FlyingParts.Speed * (1.0f + FMath::FRandRange(-TerMuleFlyingPart::SpeedJitter, TerMuleFlyingPart::SpeedJitter));
+			Root->SetSimulatePhysics(true);
+			Root->SetPhysicsLinearVelocity(Direction * Speed);
+			Root->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * TerMuleFlyingPart::Spin);
+			Actor->SetLifeSpan(FMath::Max(ExecutionWreckLifeSpan, 0.1f));
+			LaunchedFlyingParts.Add(Actor);
+			++Launched;
+			if (!FlyingParts.SmokeTrailFX) continue;
+			UNiagaraComponent* Smoke = UNiagaraFunctionLibrary::SpawnSystemAttached(FlyingParts.SmokeTrailFX, Root, NAME_None,
+				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true);
+			if (!Smoke) continue;
+			Smoke->SetUsingAbsoluteScale(true);
+			Smoke->SetWorldScale3D(FVector(FMath::Clamp(Source.Mesh->GetBounds().SphereRadius * FlyingParts.SmokeScalePerCm,
+				FlyingParts.SmokeScaleMin, FMath::Max(FlyingParts.SmokeScaleMin, FlyingParts.SmokeScaleMax))));
+			Smoke->SetVariableFloat(TerMuleFlyingPart::SpawnRateParam, FlyingParts.SmokeSpawnRate);
+			// 정해진 시간 뒤 방출만 멈춘다(남은 연기는 수명대로 흩어진다).
+			FTimerHandle StopSmoke;
+			GetWorld()->GetTimerManager().SetTimer(StopSmoke, FTimerDelegate::CreateWeakLambda(Smoke, [Smoke] { Smoke->Deactivate(); }),
+				FMath::Max(FlyingParts.SmokeTime, 0.01f), false);
+		}
 	}
 }
 

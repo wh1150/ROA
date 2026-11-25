@@ -10,6 +10,7 @@
 #include "Combat/Execution/TerExecutionTarget.h"
 #include "VFX/TerArmorVFXProfile.h"
 #include "Curves/CurveFloat.h"
+#include "Character/TerMuleShockwaveComponent.h"
 #include "TerMuleCarrier.generated.h"
 
 class UAIHurtboxComponent;
@@ -24,6 +25,7 @@ class UControlRigComponent;
 class UControlRig;
 class UNiagaraSystem;
 class UNiagaraComponent;
+class AStaticMeshActor;
 class UTerAbilitySystemComponent;
 class UTerEnemyAttributeSet;
 class UTerMonsterDamageReceiverComponent;
@@ -69,6 +71,24 @@ struct TERENEMY_API FTerMuleLegDebris
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) int32 HiddenMaterialSlot = INDEX_NONE;
 };
 
+/** 처형 폭발 때 작은 부품 몇 개를 따로 떼어 멀리 날리고, 크기에 맞는 연기 꼬리를 남긴다. */
+USTRUCT(BlueprintType)
+struct TERENEMY_API FTerMuleFlyingPartSettings
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", ClampMax="8")) int32 Count = 4;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", Units="cm/s")) float Speed = 2600.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TObjectPtr<UNiagaraSystem> SmokeTrailFX;
+	/** 연기 크기 = 부품 반지름(cm) × 이 값, Min/Max로 제한. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) float SmokeScalePerCm = 0.06f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) float SmokeScaleMin = 0.8f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) float SmokeScaleMax = 2.5f;
+	/** 초당 연기 입자 수(User.SpawnRate). 높을수록 꼬리가 끊기지 않고 이어진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) float SmokeSpawnRate = 300.0f;
+	/** 연기를 뿜는 시간(월드 시간). 그 뒤 방출만 멈추고 남은 연기는 흩어진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0", Units="s")) float SmokeTime = 2.0f;
+};
+
 /** 머리에서 실크트랩을 살포하는 MULE. 몸체 + 관절 네 곳을 독립적으로 락온한다. */
 UCLASS()
 class TERENEMY_API ATerMuleCarrier : public ACharacter, public IAbilitySystemInterface,
@@ -104,6 +124,9 @@ public:
 	virtual UAnimMontage* GetExecutionMontage(ETerExecutionBeat Beat) const override;
 	virtual TSubclassOf<UTerCameraMode> GetExecutionCameraMode() const override { return ExecutionCameraMode; }
 	virtual TSubclassOf<UCameraShakeBase> GetExecutionCameraShake(bool bHeavy) const override { return bHeavy ? ExecutionHeavyShake : ExecutionLightShake; }
+	virtual TSubclassOf<UCameraShakeBase> GetExecutionFinaleCameraShake() const override { return ExecutionFinaleShake; }
+	/** Starts the compress-then-push distortion ring at Location; Scale 1 is the execution finale blast. */
+	UTerMuleShockwaveComponent* SpawnBlastShockwave(const FVector& Location, float Scale);
 
 	/** Non-contact reflected blasts retain HP-only damage; primed Betty contacts use the whole-body armor gauge. */
 	void ReceiveTrapExplosion(const FVector& Location, float Radius, float Damage,
@@ -205,6 +228,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Effects") TObjectPtr<UNiagaraSystem> LegDamageSmokeFX;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Effects") TObjectPtr<UNiagaraSystem> RiseSteamFX;
 	UPROPERTY(EditAnywhere, Category="MULE|Effects", meta=(ClampMin="0.1")) float DeathLifeSpan = 3.0f;
+	/** Distortion ring around the MULE's own blasts: the air pulls in, then is shoved outward. Null material disables it. */
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Effects|Shockwave") TObjectPtr<UMaterialInterface> BlastShockwaveMaterial;
+	UPROPERTY(EditAnywhere, Category="MULE|Effects|Shockwave") FTerMuleShockwaveSettings BlastShockwave;
+	/** Shockwave size for a power-down death blast relative to the execution finale blast. */
+	UPROPERTY(EditAnywhere, Category="MULE|Effects|Shockwave", meta=(ClampMin="0")) float DeathShockwaveScale = 0.45f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TSubclassOf<UTerGameplayAbility_Execution> ExecutionAbilityClass;
 	/** 정면 우측에서 몸체로 뛰어올라 붙는 동작. Land 섹션 시작이 몸체에 올라서는 순간이다. */
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TObjectPtr<UAnimMontage> ExecutionClimbMontage;
@@ -223,6 +251,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TSubclassOf<UTerCameraMode> ExecutionCameraMode;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TSubclassOf<UCameraShakeBase> ExecutionLightShake;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TSubclassOf<UCameraShakeBase> ExecutionHeavyShake;
+	/** Shake when the MULE blows up at the end of the execution. None by default: the blast reads through the shockwave instead. */
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TSubclassOf<UCameraShakeBase> ExecutionFinaleShake;
 	/** 매달리는 자리: 이 뼈 위치에서 액터 기준(X 앞, Y 오른쪽, Z 위) 오프셋, 액터 정면을 본다. */
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") FName ExecutionMountBone = TEXT("Body_008");
 	UPROPERTY(EditAnywhere, Category="MULE|Execution", meta=(Units="cm")) FVector ExecutionMountOffset = FVector(-30, 45, 150);
@@ -236,6 +266,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Execution", meta=(Units="deg")) float ExecutionSlamPitch = -32.0f;
 	/** 처형 폭발로 나뉜 덩어리가 남아 있는 시간. */
 	UPROPERTY(EditAnywhere, Category="MULE|Execution", meta=(ClampMin="0.1")) float ExecutionWreckLifeSpan = 8.0f;
+	/** 처형 폭발 때 연기 꼬리를 달고 멀리 날아가는 작은 부품. */
+	UPROPERTY(EditAnywhere, Category="MULE|Execution") FTerMuleFlyingPartSettings FlyingParts;
+	/** 마지막 폭발에서 따로 날린 부품(테스트·디버그용). */
+	TArray<TWeakObjectPtr<AStaticMeshActor>> LaunchedFlyingParts;
 	/** 앞다리 둘이 부서져 엎드린 뒤 다시 일어나기 시작할 때까지(처형 가능 시간 포함). */
 	UPROPERTY(EditAnywhere, Category="MULE|Groggy", meta=(ClampMin="1.2", Units="s")) float GroggyDuration = 3.0f;
 	/** 앞다리 둘이 부서지는 순간 앞다리를 들고 뒤로 휘청이는 시간과 크기. 그 뒤 앞으로 고꾸라진다(그로기·처형 시점은 이만큼 뒤로 밀린다). */
@@ -345,8 +379,9 @@ protected:
 private:
 	/** bExecutionFinale: 처형 마무리. 메시를 머리·다리 넷·몸체 여섯 덩어리로 나눠 날린다. */
 	void DestroyMule(bool bExecutionFinale = false);
-	/** ExecutionDebris 덩어리를 지금 자세 그대로 용접 덩어리로 날린다. OnlyEntry가 있으면 그 덩어리만. */
-	void SpawnWreckChunks(FName OnlyEntry = NAME_None);
+	/** ExecutionDebris 덩어리를 지금 자세 그대로 용접 덩어리로 날린다. OnlyEntry가 있으면 그 덩어리만.
+	 *  bLaunchFlyingParts: 작은 부품 FlyingParts.Count개를 떼어 연기 꼬리와 함께 따로 멀리 날린다. */
+	void SpawnWreckChunks(FName OnlyEntry = NAME_None, bool bLaunchFlyingParts = false);
 	/** 기존 사망 처리 뒤 전원이 꺼지듯 주저앉아 시체로 남고, 거미가 기어 나온다. */
 	void BeginPowerDown();
 	void UpdateCorpse(float DeltaSeconds);

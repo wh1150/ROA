@@ -89,4 +89,6 @@ public:
 	virtual UAnimMontage* GetExecutionMontage(ETerExecutionBeat Beat) const = 0;
 	virtual TSubclassOf<UTerCameraMode> GetExecutionCameraMode() const = 0;
 	virtual TSubclassOf<UCameraShakeBase> GetExecutionCameraShake(bool bHeavy) const = 0;
+	/** Shake for the finale beat (the target blowing up). Defaults to the heavy shake; return null for none. */
+	virtual TSubclassOf<UCameraShakeBase> GetExecutionFinaleCameraShake() const { return GetExecutionCameraShake(true); }
 };

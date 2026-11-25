@@ -33,6 +33,10 @@
 #include "Player/TerPlayerTags.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraEmitter.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "TimerManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -821,6 +825,77 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Standing->Destroy();
 		Executor->Destroy();
 	}
+	// Blowing up: no camera shake on the finale, and a distortion ring that first pulls the air in, then shoves it out.
+	{
+		ATerMuleCarrier* Blaster = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(0, 24000, 180), FRotator::ZeroRotator);
+		TestTrue(TEXT("The MULE blowing up does not shake the camera"), Blaster->GetExecutionFinaleCameraShake() == nullptr);
+		TestNotNull(TEXT("The MULE has a blast shockwave material"), Blaster->BlastShockwaveMaterial.Get());
+		const FTerMuleShockwaveSettings& Wave = Blaster->BlastShockwave;
+		if (UTerMuleShockwaveComponent* Ring = Blaster->SpawnBlastShockwave(Blaster->GetActorLocation(), 1.0f))
+		{
+			const float Start = Ring->GetRingRadius();
+			Ring->Advance(Wave.CompressTime / Wave.PlayRate * 0.8f);
+			TestTrue(TEXT("The air is pulled in first: the ring tightens and bends inward"),
+				Ring->GetRingRadius() < Start && Ring->GetBend() < 0.0f && Ring->GetStrengthAlpha() > 0.0f);
+			const float Compressed = Ring->GetRingRadius();
+			Ring->Advance((Wave.CompressTime * 0.2f + Wave.ExpandTime * 0.4f) / Wave.PlayRate);
+			TestTrue(TEXT("Then it is shoved out: the ring races outward, bends outward and fades"),
+				Ring->GetRingRadius() > Compressed * 2.0f && Ring->GetBend() > 0.0f && Ring->GetStrengthAlpha() < 1.0f);
+			Ring->Advance(Wave.ExpandTime / Wave.PlayRate);
+			TestFalse(TEXT("The ring removes itself when the wave is over"), Ring->IsRunning());
+		}
+		// Play rate is the BP's speed knob: twice as fast finishes in half the time.
+		Blaster->BlastShockwave.PlayRate = 2.0f;
+		if (UTerMuleShockwaveComponent* Fast = Blaster->SpawnBlastShockwave(Blaster->GetActorLocation(), 1.0f))
+		{
+			const float Half = (Wave.CompressTime + Wave.ExpandTime) * 0.5f;
+			Fast->Advance(Half * 0.9f);
+			TestTrue(TEXT("At double speed it is still running just before half the time"), Fast->IsRunning());
+			Fast->Advance(Half * 0.2f);
+			TestFalse(TEXT("At double speed it is over just after half the time"), Fast->IsRunning());
+		}
+		Blaster->Destroy();
+	}
+	// The finale blast also flings a few small parts far out, each trailing smoke sized to the part.
+	{
+		ATerMuleCarrier* Flinger = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(0, 27000, 180), FRotator::ZeroRotator);
+		const FTerMuleFlyingPartSettings& Settings = Flinger->FlyingParts;
+		TestNotNull(TEXT("The flying parts have a smoke trail"), Settings.SmokeTrailFX.Get());
+		if (Settings.SmokeTrailFX)
+			for (const FNiagaraEmitterHandle& Handle : Settings.SmokeTrailFX->GetEmitterHandles())
+				if (const FVersionedNiagaraEmitterData* Data = Handle.GetEmitterData())
+					TestFalse(TEXT("The smoke is left behind in world space, so it draws a trail"), Data->bLocalSpace);
+		Flinger->SpawnWreckChunks(NAME_None, true);
+		TestEqual(TEXT("The finale flings the configured number of small parts"), Flinger->LaunchedFlyingParts.Num(), Settings.Count);
+		TArray<FVector> Directions;
+		for (const TWeakObjectPtr<AStaticMeshActor>& Weak : Flinger->LaunchedFlyingParts)
+		{
+			AStaticMeshActor* Part = Weak.Get();
+			if (!TestNotNull(TEXT("A flung part exists"), Part)) continue;
+			UStaticMeshComponent* Root = Part->GetStaticMeshComponent();
+			const FVector Velocity = Root->GetPhysicsLinearVelocity();
+			TestTrue(TEXT("A flung part flies far faster than the wreck chunks"), Root->IsSimulatingPhysics() && Velocity.Size() > 350.0f * 3.0f);
+			TestTrue(TEXT("A flung part never heads into the floor"), Velocity.Z > 0.0f);
+			TestEqual(TEXT("Flung parts ignore the other wreck chunks"), Root->GetCollisionResponseToChannel(ECC_PhysicsBody), ECR_Ignore);
+			TestTrue(TEXT("A flung part is small"), Root->GetStaticMesh() && Root->GetStaticMesh()->GetBounds().SphereRadius <= 35.0f);
+			Directions.Add(Velocity.GetSafeNormal2D());
+			TArray<UNiagaraComponent*> Smokes;
+			Part->GetComponents<UNiagaraComponent>(Smokes);
+			TestTrue(TEXT("A flung part trails smoke sized within the limits"), Smokes.Num() == 1
+				&& Smokes[0]->GetComponentScale().X >= Settings.SmokeScaleMin - KINDA_SMALL_NUMBER
+				&& Smokes[0]->GetComponentScale().X <= Settings.SmokeScaleMax + KINDA_SMALL_NUMBER);
+		}
+		bool bSpread = false;
+		for (int32 A = 0; A < Directions.Num(); ++A)
+			for (int32 B = A + 1; B < Directions.Num(); ++B)
+				bSpread |= FVector::DotProduct(Directions[A], Directions[B]) < 0.0f;
+		TestTrue(TEXT("The flung parts scatter in different directions"), bSpread);
+		for (const TWeakObjectPtr<AStaticMeshActor>& Weak : Flinger->LaunchedFlyingParts)
+			if (Weak.IsValid()) Weak->Destroy();
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+			if (It->GetLifeSpan() > 0.0f && FVector::Dist(It->GetActorLocation(), Flinger->GetActorLocation()) < 3000.0f) It->Destroy();
+		Flinger->Destroy();
+	}
 	// A saved instance can still contain the old subtree bake; presentation must use the current class selection.
 	WeakPointProbe->LegDebris[0].HiddenMaterialSlot = INDEX_NONE;
 	WeakPointProbe->LegDebris[0].Pieces.Reset();
@@ -1324,6 +1399,22 @@ static FAutoConsoleCommandWithWorldAndArgs GPlayerGuardPIE(
 	if (!ASC) return;
 	if (Args.IsEmpty() || Args[0] != TEXT("0")) ASC->AbilityInputTagPressed(TerPlayerTags::Input_Guard);
 	else ASC->AbilityInputTagReleased(TerPlayerTags::Input_Guard);
+}));
+
+static FAutoConsoleCommandWithWorld GMuleShockwavePIE(
+	TEXT("Ter.Test.MuleShockwave"), TEXT("Spawn only the MULE blast shockwave (no explosion) 9m in front of the PIE camera, to judge the distortion."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE) return;
+	const APlayerController* PlayerController = World->GetFirstPlayerController();
+	if (!PlayerController || !PlayerController->PlayerCameraManager) return;
+	for (TActorIterator<ATerMuleCarrier> It(World); It; ++It)
+	{
+		const FVector Camera = PlayerController->PlayerCameraManager->GetCameraLocation();
+		const FVector Forward = PlayerController->PlayerCameraManager->GetCameraRotation().Vector();
+		It->SpawnBlastShockwave(Camera + Forward * 900.0f, 0.35f);
+		return;
+	}
 }));
 
 static FAutoConsoleCommandWithWorld GPlayerInteractPIE(
