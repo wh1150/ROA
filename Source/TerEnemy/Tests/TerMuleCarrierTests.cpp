@@ -1,11 +1,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Character/TerMuleCarrier.h"
+#include "Character/TerMuleBodyBlockComponent.h"
+#include "Physics/TerPhysics.h"
 #include "AIController.h"
 #include "Character/TerCharacter.h"
 #include "Character/SilkTrap/TerSilkTrapBouncingBetty.h"
 #include "Character/SilkTrap/TerSilkTrapSpider.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Camera/CameraActor.h"
@@ -70,6 +73,35 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Mule->Combat->InitializeWithAbilitySystem(Mule->AbilitySystem);
 	Mule->DamageReceiver->InitializeWithAbilitySystem(Mule->AbilitySystem);
 	Mule->Armor->RestoreArmor();
+	{
+		// The whole body (physics-asset bodies) blocks only the player, and pushes an overlapping player out sideways.
+		USkeletalMeshComponent* Body = Mule->GetMesh();
+		// This test world never calls BeginPlay (where the component turns blocking on in game); do it here.
+		if (TestNotNull(TEXT("MULE has the body-block component"), Mule->BodyBlock.Get())) Mule->BodyBlock->SetBlocking(true);
+		TestTrue(TEXT("The MULE body blocks with query-only physics-asset collision"), Mule->BodyBlock && Mule->BodyBlock->IsBlocking()
+			&& Body->GetCollisionEnabled() == ECollisionEnabled::QueryOnly && Body->GetCollisionObjectType() == ECC_Vehicle);
+		TestTrue(TEXT("Only the player channel is blocked"), Body->GetCollisionResponseToChannel(TerObjectType::Player) == ECR_Block
+			&& Body->GetCollisionResponseToChannel(TerObjectType::Attack) == ECR_Ignore && Body->GetCollisionResponseToChannel(TerObjectType::Enemy) == ECR_Ignore
+			&& Body->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Ignore && Body->GetCollisionResponseToChannel(ECC_Camera) == ECR_Ignore
+			&& Body->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Ignore);
+		TestTrue(TEXT("The player cannot stand on the MULE"), Body->CanCharacterStepUpOn == ECB_No
+			&& Body->GetWalkableSlopeOverride().GetWalkableSlopeBehavior() == WalkableSlope_Unwalkable);
+		TestTrue(TEXT("The push runs after the pose and kinematic bodies update"), Mule->BodyBlock->PrimaryComponentTick.TickGroup == TG_PostPhysics);
+		Body->TickAnimation(0.0f, false);
+		Body->RefreshBoneTransforms();
+		Body->UpdateKinematicBonesToAnim(Body->GetComponentSpaceTransforms(), ETeleportType::TeleportPhysics, true);
+		FActorSpawnParameters AlwaysSpawn; AlwaysSpawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FVector Knee = Body->GetSocketLocation(TEXT("Leg_FL_Lower08"));
+		ACharacter* Walker = World->SpawnActor<ACharacter>(ACharacter::StaticClass(), Knee, FRotator::ZeroRotator, AlwaysSpawn);
+		const FVector Before = Walker->GetActorLocation();
+		const bool bPushed = Mule->BodyBlock->PushOut(Walker);
+		const FVector After = Walker->GetActorLocation();
+		TestTrue(TEXT("A character inside a leg is pushed out"), bPushed && FVector::Dist2D(Before, After) > 1.0);
+		TestTrue(TEXT("The push is horizontal and capped"), FMath::IsNearlyEqual(Before.Z, After.Z, 0.01)
+			&& FVector::Dist2D(Before, After) <= Mule->BodyBlock->MaxPushStep + 0.01);
+		TestFalse(TEXT("The push does not leave the MULE ignored by the character"), Walker->GetCapsuleComponent()->GetMoveIgnoreActors().Contains(Mule));
+		Walker->Destroy();
+	}
 	TestEqual(TEXT("Default scatter count"), Mule->MineCount, 10);
 	TestEqual(TEXT("Default outer scatter radius"), Mule->MineScatterOuterRadius, 3000.0f);
 	TestEqual(TEXT("The central hole leaves room for MULE and its legs"), Mule->MineScatterInnerRadius, 650.0f);
@@ -461,10 +493,13 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			TestNotNull(TEXT("Betty has a Blueprint-referenced inverted struggle animation"), Betty->OverturnedStruggleAnim.Get());
 			TestTrue(TEXT("The belly LED has a Blueprint-referenced lens mesh"), Betty->BellyWarningLED->GetStaticMesh() != nullptr);
 			TestFalse(TEXT("The belly warning is hidden on ordinary buried mines"), Betty->BellyWarningLED->IsVisible());
+			Betty->SetErrorBetty(true);
+			TestTrue(TEXT("An error Betty glows with the frozen heat overlay from the start"),
+				Betty->ErrorGlowMID && Betty->GetMesh()->GetOverlayMaterial() == Betty->ErrorGlowMID);
 			Betty->bKnocked = true; Betty->bPrimedForCarrier = true; Betty->SetState(ETerSilkTrapState::Airborne);
 			Betty->StartKnockFuse();
 			TestTrue(TEXT("The heat effect is deferred to the final half second"), FMath::IsNearlyEqual(World->GetTimerManager().GetTimerRemaining(Betty->KnockHeatTimer), 9.5f, 0.01f));
-			TestNull(TEXT("A waiting Betty does not slowly heat its whole body for ten seconds"), Betty->GetMesh()->GetOverlayMaterial());
+			TestTrue(TEXT("A waiting error Betty keeps its steady glow instead of heating for ten seconds"), Betty->GetMesh()->GetOverlayMaterial() == Betty->ErrorGlowMID);
 			TestTrue(TEXT("The reflected Betty has a full ten-second fuse"), FMath::IsNearlyEqual(World->GetTimerManager().GetTimerRemaining(Betty->KnockFuseTimer), 10.0f, 0.01f));
 			WeakPointProbe->SlamPhase = ETerMuleSlamPhase::Air;
 			TestFalse(TEXT("A flying carrier cannot trigger a grounded Betty"), WeakPointProbe->TryCrushPrimedBetty(Betty, true));
@@ -673,6 +708,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		for (auto* Betty : {UnderBody, Outside, Above}) Betty->Destroy();
 		// A ground hit goes through the shared combat dispatcher, then joins the overturned slide sequence on landing.
 		auto* Sliding = World->SpawnActor<ATerSilkTrapBouncingBetty>(LandingProbe->BouncingBettyClass, FVector(30000, 30000, 35), FRotator::ZeroRotator, Always);
+		Sliding->SetErrorBetty(true);
 		Sliding->EnterBuried();
 		TestTrue(TEXT("The buried Betty has an active attack hurtbox"), Sliding->Hurtbox->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);
 		FTerCombatHitDispatchParams GroundHit;
@@ -723,6 +759,86 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("A detonated sliding Betty cannot damage the carrier twice"), LandingProbe->TryHitSlidingBetty(Sliding, Front, Front));
 		TestFalse(TEXT("Contact detonation cancels the fuse"), World->GetTimerManager().IsTimerActive(Sliding->KnockFuseTimer));
 		Sliding->Destroy();
+		// Normal Bettys keep the old rule: only a popped Betty can be hit, and it blows up right after flipping onto the floor.
+		{
+			auto* Normal = World->SpawnActor<ATerSilkTrapBouncingBetty>(LandingProbe->BouncingBettyClass, FVector(32000, 30000, 35), FRotator::ZeroRotator, Always);
+			Normal->EnterBuried();
+			TestFalse(TEXT("A buried normal Betty has no hurtbox"), Normal->Hurtbox->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);
+			TestNull(TEXT("A normal Betty does not glow"), Normal->GetMesh()->GetOverlayMaterial());
+			Normal->LeaveBuried(ETerSilkTrapState::Airborne);
+			TestTrue(TEXT("A popped normal Betty can be knocked away"), Normal->HandleCombatHit(FVector::ForwardVector, nullptr));
+			Normal->Landed(FHitResult());
+			TestFalse(TEXT("A normal Betty never waits upside down"), Normal->IsPrimedForCarrier());
+			TestTrue(TEXT("A normal Betty explodes half a second after flipping"),
+				FMath::IsNearlyEqual(World->GetTimerManager().GetTimerRemaining(Normal->KnockFuseTimer), 0.5f, 0.01f));
+			Normal->Destroy();
+		}
+		// The snagged error Betty tumbles end over end from the first frame and lands exactly on its inverted pose.
+		{
+			auto* Tumbler = World->SpawnActor<ATerSilkTrapBouncingBetty>(LandingProbe->BouncingBettyClass, FVector(34000, 30000, 300), FRotator(0, 37, 0), Always);
+			Tumbler->SetErrorBetty(true);
+			Tumbler->LaunchFromCarrier(FVector(34800, 30000, 37), 1.0f, 300.0f, true);
+			Tumbler->SetTumbleFlight(540.0f, 2.0f, 0.06f, 0.7f, 0.9f);
+			if (TestTrue(TEXT("The snagged Betty tumbles"), Tumbler->IsTumbling()))
+			{
+				const FVector TravelLocal = Tumbler->GetActorQuat().UnrotateVector(FVector::ForwardVector);
+				TestTrue(TEXT("Positive tumble lifts the leading edge first (pitch up into the travel direction)"),
+					FQuat(Tumbler->TumbleAxis, FMath::DegreesToRadians(10.0f)).RotateVector(TravelLocal).Z > 0.1);
+				const float Scale = Tumbler->TumbleTotal / Tumbler->TumbleRawTotal;
+				const float FirstFrame = (ATerSilkTrap::TumbleRawAngle(1.0f / 60.0f, 540.0f, 2.0f, 0.06f) * Scale) * 60.0f;
+				TestTrue(TEXT("The snag spins faster on the first frame than the steady tumble"), FirstFrame > 540.0f * Scale * 1.5f);
+				TestTrue(TEXT("The tumble flight is shortened"), FMath::IsNearlyEqual(Tumbler->DeploymentDuration, 0.9f, 0.001f));
+				TestTrue(TEXT("At least half a turn"), Tumbler->TumbleTotal >= 180.0f && FMath::IsNearlyEqual(FMath::Fmod(Tumbler->TumbleTotal, 360.0f), 180.0f, 0.01f));
+				const FTransform AtLanding = Tumbler->EvaluateTumbleMesh(Tumbler->DeploymentDuration);
+				const FTransform Late = Tumbler->EvaluateTumbleMesh(Tumbler->DeploymentDuration + 0.5f);
+				TestTrue(TEXT("The scripted landing frame is the inverted pose"),
+					AtLanding.GetRotation().AngularDistance(Tumbler->TumbleFinalMesh.GetRotation()) < FMath::DegreesToRadians(2.0f)
+					&& AtLanding.GetLocation().Equals(Tumbler->TumbleFinalMesh.GetLocation(), 0.5));
+				TestTrue(TEXT("A late landing does not over-rotate"), Late.Equals(AtLanding, 0.01));
+				TestTrue(TEXT("Launch starts half a turn away from the inverted pose"),
+					Tumbler->EvaluateTumbleMesh(0.0f).GetRotation().AngularDistance(Tumbler->TumbleFinalMesh.GetRotation()) > FMath::DegreesToRadians(170.0f));
+				Tumbler->DeploymentElapsed = Tumbler->DeploymentDuration;
+				Tumbler->GetMesh()->SetRelativeTransform(AtLanding);
+				const FVector BodyBefore = Tumbler->GetPrimedLocation();
+				Tumbler->Landed(FHitResult());
+				TestTrue(TEXT("Touching down only changes state: the body does not jump"), Tumbler->GetPrimedLocation().Equals(BodyBefore, 1.0));
+				TestTrue(TEXT("It lands upside down, waiting to be pushed"), Tumbler->IsPrimedForCarrier() && !Tumbler->bOverturnedFuseStarted);
+				TestTrue(TEXT("The first push starts its fuse"), Tumbler->HandleCombatHit(FVector::ForwardVector, nullptr) && Tumbler->bOverturnedFuseStarted
+					&& FMath::IsNearlyEqual(World->GetTimerManager().GetTimerRemaining(Tumbler->KnockFuseTimer), 10.0f, 0.01f));
+			}
+			Tumbler->Destroy();
+		}
+		// The first scatter turns three far-apart landings into error Bettys and deflects the snagged one's path.
+		{
+			LandingProbe->PendingMineLandings.Reset();
+			const FVector ScatterCenter = LandingProbe->GetActorLocation();
+			for (int32 Index = 0; Index < 10; ++Index)
+				LandingProbe->PendingMineLandings.Add(ScatterCenter + FVector(900, 0, 0).RotateAngleAxis(Index * 36.0f, FVector::UpVector) - FVector(0, 0, 140));
+			const TArray<FVector> Original = LandingProbe->PendingMineLandings;
+			LandingProbe->ErrorBettyCount = 3;
+			LandingProbe->ErrorBettyIndices.Reset();
+			LandingProbe->TumblingErrorBetty = 0;
+			LandingProbe->SelectErrorBetties();
+			TestEqual(TEXT("Exactly three error Bettys"), LandingProbe->PendingErrorBetties.Num(), 3);
+			double MinGap = UE_PI;
+			for (int32 A = 0; A < LandingProbe->PendingErrorBetties.Num(); ++A)
+				for (int32 B = A + 1; B < LandingProbe->PendingErrorBetties.Num(); ++B)
+				{
+					const FVector PA = LandingProbe->PendingMineLandings[LandingProbe->PendingErrorBetties[A]] - ScatterCenter;
+					const FVector PB = LandingProbe->PendingMineLandings[LandingProbe->PendingErrorBetties[B]] - ScatterCenter;
+					MinGap = FMath::Min(MinGap, FMath::Abs(FMath::FindDeltaAngleRadians(FMath::Atan2(PA.Y, PA.X), FMath::Atan2(PB.Y, PB.X))));
+				}
+			TestTrue(FString::Printf(TEXT("The error Bettys fly out in clearly different directions (%.0f deg)"), FMath::RadiansToDegrees(MinGap)), MinGap > FMath::DegreesToRadians(60.0));
+			TestTrue(TEXT("One of them is the snagged tumbler"), LandingProbe->PendingErrorBetties.Contains(LandingProbe->PendingTumbleBetty));
+			if (LandingProbe->PendingMineLandings.IsValidIndex(LandingProbe->PendingTumbleBetty))
+				TestFalse(TEXT("The snagged Betty's landing is deflected from its scheduled point"),
+					LandingProbe->PendingMineLandings[LandingProbe->PendingTumbleBetty].Equals(Original[LandingProbe->PendingTumbleBetty], 10.0));
+			LandingProbe->ErrorBettyIndices = {7, 7, 42};
+			LandingProbe->ErrorBettyCount = 20;
+			LandingProbe->SelectErrorBetties();
+			TestTrue(TEXT("Manual picks skip duplicates and out-of-range entries, and the count is clamped"),
+				LandingProbe->PendingErrorBetties.Num() == 10 && LandingProbe->PendingErrorBetties[0] == 7);
+		}
 		LandingProbe->Destroy();
 		LandingFloor->Destroy();
 	}
@@ -1126,8 +1242,19 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	float MaxFlightTime = 0;
 	float MinArc = UE_BIG_NUMBER;
 	float MaxArc = 0;
+	int32 ErrorBettys = 0;
+	int32 Tumblers = 0;
 	for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Launcher->LiveTraps)
 	{
+		const ATerSilkTrapBouncingBetty* Betty = Cast<ATerSilkTrapBouncingBetty>(Trap.Get());
+		ErrorBettys += Betty && Betty->IsErrorBetty();
+		if (Trap->IsTumbling())
+		{
+			// The snagged error Betty has its own shorter, deflected tumbling flight (covered by the Betty tests).
+			++Tumblers;
+			TestTrue(TEXT("Only an error Betty tumbles"), Betty && Betty->IsErrorBetty());
+			continue;
+		}
 		TestTrue(TEXT("Mines launch folded"), Trap->bDeploymentFolded);
 		TestNotNull(TEXT("A dedicated folded flight animation is authored"), Trap->FlightFoldAnim.Get());
 		const FVector LaunchDelta = Trap->DeploymentEnd - Trap->DeploymentStart;
@@ -1147,8 +1274,11 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		MaxAcross = FMath::Max(MaxAcross, ToLanding.Y);
 	}
 	TestTrue(TEXT("The random wave has a broad lateral spread"), MaxAcross - MinAcross > 400);
+	TestEqual(TEXT("The first scatter makes three error Bettys"), ErrorBettys, FMath::Min(Launcher->ErrorBettyCount, Launcher->MineCount));
+	TestEqual(TEXT("Exactly one of them is snagged and tumbles"), Tumblers, 1);
 	for (int32 Index = 0; Index < Launcher->PendingMineLandings.Num(); ++Index)
 		for (int32 OtherIndex = 0; OtherIndex < Index; ++OtherIndex)
+			if (Index != Launcher->PendingTumbleBetty && OtherIndex != Launcher->PendingTumbleBetty)
 			TestTrue(TEXT("Mines in the default field keep at least two meters apart"),
 				FVector::DistSquared2D(Launcher->PendingMineLandings[Index], Launcher->PendingMineLandings[OtherIndex]) >= FMath::Square(199.9));
 	TestTrue(TEXT("Mines have varied flight speeds"), MaxFlightTime - MinFlightTime > 0.02f);
@@ -1347,6 +1477,50 @@ static FAutoConsoleCommandWithWorld GHitAirborneBettyPIE(
 	Hit.HitResult.Component = Target->FindComponentByClass<UAIHurtboxComponent>();
 	Hit.HitResult.Location = Hit.HitResult.ImpactPoint = Target->GetActorLocation();
 	FTerCombatHitDispatcher::Dispatch(Hit);
+}));
+
+static FAutoConsoleCommandWithWorld GErrorBettyIntoWalkerPIE(
+	TEXT("Ter.Test.ErrorBettyIntoWalker"), TEXT("PIE: stand a Sword Walker 4 m beyond the nearest overturned error Betty, push the Betty at it with a real player hit, and log the Walker's health 1.5 s later."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE) return;
+	APlayerController* PC = World->GetFirstPlayerController();
+	ATerCharacter* Player = PC ? Cast<ATerCharacter>(PC->GetPawn()) : nullptr;
+	UClass* WalkerClass = LoadClass<ACharacter>(nullptr, TEXT("/Game/Ter/Enemy/SwordWalker/Blueprint/BP_SwordWalker.BP_SwordWalker_C"));
+	if (!Player || !WalkerClass) return;
+	ATerSilkTrapBouncingBetty* Betty = nullptr;
+	double Best = TNumericLimits<double>::Max();
+	for (TActorIterator<ATerSilkTrapBouncingBetty> It(World); It; ++It)
+		if (It->IsErrorBetty() && It->IsPrimedForCarrier() && !It->IsSliding())
+			if (const double D = FVector::DistSquared(Player->GetActorLocation(), It->GetPrimedLocation()); D < Best) { Best = D; Betty = *It; }
+	if (!Betty) { UE_LOG(LogTemp, Display, TEXT("ErrorBettyIntoWalker: no waiting error Betty")); return; }
+	const FVector Body = Betty->GetPrimedLocation();
+	FVector Direction = (Body - Player->GetActorLocation()).GetSafeNormal2D();
+	if (Direction.IsNearlyZero()) Direction = FVector::ForwardVector;
+	FActorSpawnParameters Params; Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	ACharacter* Walker = World->SpawnActor<ACharacter>(WalkerClass, Body + Direction * 400.0 + FVector(0, 0, 100), (-Direction).Rotation(), Params);
+	UAbilitySystemComponent* WalkerASC = Walker ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Walker) : nullptr;
+	if (!WalkerASC) return;
+	if (AController* AI = Walker->GetController()) AI->UnPossess();  // stand still as a target
+	const float Before = WalkerASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute());
+	FTerCombatHitDispatchParams Hit;
+	Hit.SourceAbilitySystem = Player->GetAbilitySystemComponent(); Hit.SourceObject = Player;
+	Hit.Target = Betty; Hit.FixedDamage = 1; Hit.HitId = TEXT("TestErrorBettyPush");
+	Hit.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+	Hit.AttackDirection = Direction;
+	Hit.HitResult.HitObjectHandle = FActorInstanceHandle(Betty);
+	Hit.HitResult.Component = Betty->FindComponentByClass<UAIHurtboxComponent>();
+	Hit.HitResult.Location = Hit.HitResult.ImpactPoint = Body;
+	FTerCombatHitDispatcher::Dispatch(Hit);
+	UE_LOG(LogTemp, Display, TEXT("ErrorBettyIntoWalker: pushed %s toward %s, health before %.1f"), *Betty->GetName(), *Walker->GetName(), Before);
+	FTimerHandle Report;
+	World->GetTimerManager().SetTimer(Report, FTimerDelegate::CreateLambda([WeakWalker = TWeakObjectPtr<ACharacter>(Walker), WeakBetty = TWeakObjectPtr<ATerSilkTrapBouncingBetty>(Betty), Before]()
+	{
+		const UAbilitySystemComponent* ASC = WeakWalker.IsValid() ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(WeakWalker.Get()) : nullptr;
+		const float After = ASC ? ASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute()) : -1.0f;
+		UE_LOG(LogTemp, Display, TEXT("ErrorBettyIntoWalker: health after %.1f (damage %.1f), betty exploded=%d"), After, Before - After,
+			!WeakBetty.IsValid() || WeakBetty->GetTrapState() == ETerSilkTrapState::Dead);
+	}), 1.5f, false);
 }));
 
 static FAutoConsoleCommandWithWorld GMuleSlamPIE(

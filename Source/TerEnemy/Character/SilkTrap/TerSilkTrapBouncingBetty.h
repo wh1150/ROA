@@ -10,6 +10,7 @@ class UCurveFloat;
 class UStaticMeshComponent;
 class ATerMuleCarrier;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 
 /**
  * 바운싱 베티: 묻혀 있다가 좁은 범위에 플레이어가 들어오면 플레이어 키의 1.3배까지 튀어 오르고,
@@ -33,6 +34,10 @@ public:
 	void DetonateSlidingContact(ATerMuleCarrier* Mule);
 	float GetPrimedContactRadius() const { return PrimedContactRadius; }
 	bool IsSliding() const { return bSliding && IsPrimedForCarrier(); }
+	/** 오류 베티: 처음부터 붉게 달아 있고, 쳐내면 뒤집힌 채 KnockFuseTime 동안 버티며 다시 쳐서 밀 수 있다(밀려가다 몬스터에 닿으면 폭발).
+	 * 정상 베티는 튀어 오른 뒤에만 칠 수 있고, 맞으면 뒤집혀 떨어지자마자(NormalKnockFuseTime) 터진다. */
+	void SetErrorBetty(bool bError);
+	bool IsErrorBetty() const { return bErrorBetty; }
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="SilkTrap|Warning")
 	TObjectPtr<UStaticMeshComponent> BellyWarningLED;
 
@@ -40,9 +45,28 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void TickTrap(float DeltaSeconds, APawn* Player) override;
 	virtual bool HandleCombatHit(const FVector& HitDirection, AActor* Attacker) override;
-	virtual bool CanBeHitWhileBuried() const override { return true; }
+	virtual bool CanBeHitWhileBuried() const override { return bErrorBetty; }
 	virtual void Landed(const FHitResult& Hit) override;
-	virtual float GetKnockHeatDuration() const override { return 0.5f; }
+	virtual float GetKnockFuseTime() const override { return bErrorBetty ? KnockFuseTime : NormalKnockFuseTime; }
+	virtual float GetKnockHeatDuration() const override { return FMath::Min(0.5f, GetKnockFuseTime()); }
+	virtual bool PrepareTumblePose(FTransform& OutFinalMesh, FVector& OutPivot) override;
+	virtual void LandTumbled() override;
+
+	/** 오류 베티인지. 모체가 첫 살포에서 정한다. 단독 배치도 켜면 오류 베티가 된다. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|ErrorBetty")
+	bool bErrorBetty = false;
+	/** 정상 베티가 맞고 뒤집혀 떨어진 뒤 터지기까지(과거 동작). 오류 베티는 KnockFuseTime을 쓴다. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|ErrorBetty", meta=(ClampMin="0.01", Units="s"))
+	float NormalKnockFuseTime = 0.5f;
+	/** 오류 베티가 늘 띠는 발광 세기(열 오버레이를 이 단계에 멈춘다. 정상 베티의 터지기 직전 0→1 가열과 구분된다). */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|ErrorBetty", meta=(ClampMin="0.05", ClampMax="1"))
+	float ErrorHeatLevel = 0.3f;
+	/** 오류 발광의 밝기(오버레이 GlowStrength). 정상 가열은 머티리얼 기본값(0.07)을 쓴다. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|ErrorBetty", meta=(ClampMin="0"))
+	float ErrorGlowStrength = 1.2f;
+	/** 밀려가던 오류 베티가 다른 몬스터에 닿아 터질 때 몬스터가 받는 피해(플레이어 2타 버스트 추가타: AttackPower 300 × 2.5). */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|ErrorBetty", meta=(ClampMin="0"))
+	float ErrorImpactDamage = 750.0f;
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
 	TObjectPtr<UAnimSequence> OverturnedStruggleAnim;
 
@@ -106,6 +130,12 @@ private:
 	void AimPrimedSlide();
 	void BeginSlideHeat();
 	void ClearSlideHeat();
+	/** 뒤집힌 채 기다리는 상태로 들어간다(몸통 재중심, 허트박스). bStartFuse면 몸부림·배꼽 LED·퓨즈를 시작한다. */
+	void EnterOverturned(bool bStartFuse);
+	void StartOverturnedFuse();
+	void ApplyErrorGlow();
+	/** 밀려가는 오류 베티가 몬스터에 닿았는지 보고 닿았으면 터진다. */
+	bool TryDetonateOnMonster(const FVector& Body);
 
 	float ExplodeZ = 0.0f;
 	float PopStartZ = 0.0f;
@@ -115,8 +145,11 @@ private:
 	bool bPrimedForCarrier = false;
 	bool bSliding = false;
 	bool bSlideContactPending = false;
+	bool bOverturnedFuseStarted = false;
 	double SlideHeatStartTime = 0.0;
 	TWeakObjectPtr<UMaterialInterface> SlideHeatOverlay;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ErrorGlowMID;
 	float SlideElapsed = 0.0f;
 	float SlideProgress = 0.0f;
 	FVector SlideDirection = FVector::ZeroVector;

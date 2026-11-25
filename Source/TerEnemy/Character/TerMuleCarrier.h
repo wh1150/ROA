@@ -180,6 +180,8 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UBossArmorComponent> Armor;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UAIHurtboxComponent> BodyHurtbox;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UBoxComponent> ExecutionBounds;
+	/** 몸 전체(피직스 에셋 바디)가 플레이어를 막고, 겹치면 수평으로 밀어낸다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<class UTerMuleBodyBlockComponent> BodyBlock;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TArray<TObjectPtr<UAIHurtboxComponent>> LegHurtboxes;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UControlRigComponent> ProceduralRig;
 	UPROPERTY(EditDefaultsOnly, Category="MULE") TSubclassOf<UControlRig> ProceduralRigClass;
@@ -201,6 +203,23 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment", meta=(ClampMin="1", Units="cm")) float MineScatterOuterRadius = 3000.0f;
 	/** 몸체와 다리의 보폭을 비워 두는 안쪽 반경. */
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment", meta=(ClampMin="0", Units="cm")) float MineScatterInnerRadius = 650.0f;
+	/** 첫 조우 살포에서 오류 베티(처음부터 붉게 달아 있고, 쳐내면 오래 버티며 밀 수 있는 기믹 지뢰)로 만들 수. 나머지는 정상 베티. */
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0")) int32 ErrorBettyCount = 3;
+	/** 오류 베티로 만들 첫 살포의 사출 순서(0부터). 비우면 MULE에서 본 방향이 서로 가장 다른 착지점을 고른다. 범위 밖·중복은 무시. */
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty") TArray<int32> ErrorBettyIndices;
+	/** 오류 베티 중 사출구에 걸려 구르며 날아가는 것(오류 베티 안의 순번, -1이면 없음). */
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="-1")) int32 TumblingErrorBetty = 0;
+	/** 구르는 베티의 정속 회전 속도(사출 직후의 튕김이 지난 뒤). */
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0", Units="deg/s")) float TumbleSpeed = 540.0f;
+	/** 사출구에 걸려 튕기는 순간 회전이 정속보다 더 붙는 정도(첫 프레임 = 정속 × (1 + 이 값)). */
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0")) float TumbleKick = 2.0f;
+	/** 튕김이 정속으로 가라앉는 시간 상수. */
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0.01", Units="s")) float TumbleKickTime = 0.06f;
+	/** 걸려 튕긴 궤적: 착지점을 MULE 기준 이 각도만큼 틀고 거리·포물선 높이·비행 시간을 줄인다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0", ClampMax="90", Units="deg")) float TumbleDeflectYaw = 14.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0.1", ClampMax="1.5")) float TumbleDistanceScale = 0.85f;
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0.1", ClampMax="2")) float TumbleArcScale = 0.7f;
+	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0.1", ClampMax="2")) float TumbleDurationScale = 0.9f;
 	UPROPERTY(EditAnywhere, Category="MULE|Movement", meta=(ClampMin="0")) float FollowSpeed = 120.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Movement", meta=(ClampMin="100")) float FollowStopDistance = 400.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Movement", meta=(ClampMin="1")) float TurnSpeed = 60.0f;
@@ -427,6 +446,8 @@ private:
 	ATerSilkTrap* SpawnTrap(TSubclassOf<ATerSilkTrap> Class, const FVector& LandingLocation, bool bFoldAndSpin = false);
 	void LaunchMines();
 	void ReleasePendingMines(float Elapsed);
+	/** 첫 살포의 착지점에서 오류 베티와 구르는 베티를 고르고, 구르는 베티의 착지점을 튕긴 궤적으로 바꾼다. */
+	void SelectErrorBetties();
 	void LaunchSpiders();
 	void UpdateDeployment(float DeltaSeconds);
 	/** Target에게 점프 내려찍기를 시작한다(웅크림부터). 조건은 부르는 쪽이 확인한다. */
@@ -462,6 +483,10 @@ private:
 	TArray<TWeakObjectPtr<ATerSilkTrap>> LiveTraps;
 	TArray<FVector> PendingMineLandings;
 	int32 NextMineIndex = 0;
+	/** 이번 살포에서 오류 베티로 만들 사출 순서와 그중 구르는 것. 첫 살포에만 채운다. */
+	TArray<int32> PendingErrorBetties;
+	int32 PendingTumbleBetty = INDEX_NONE;
+	bool bErrorBettiesScattered = false;
 	bool bTurningWithLegs = false;
 	FVector NavigationFollowGoal = FVector::ZeroVector;
 	double NextNavigationFollowTime = 0.0;

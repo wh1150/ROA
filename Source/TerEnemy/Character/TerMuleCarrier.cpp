@@ -42,6 +42,7 @@
 #include "Camera/CameraShakeBase.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/TerCameraTags.h"
+#include "Character/TerMuleBodyBlockComponent.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "VFX/TerArmorPresentationSubsystem.h"
 #include "AnimationRuntime.h"
@@ -79,6 +80,7 @@ ATerMuleCarrier::ATerMuleCarrier()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	ExecutionPresentation = CreateDefaultSubobject<UTerMuleExecutionComponent>(TEXT("ExecutionPresentation"));
+	BodyBlock = CreateDefaultSubobject<UTerMuleBodyBlockComponent>(TEXT("BodyBlock"));
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	AIControllerClass = AAIController::StaticClass();
 	bUseControllerRotationYaw = false;
@@ -966,6 +968,7 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale)
 		SpawnBlastShockwave(GetDefaultLockOnPivotLocation(), 1.0f);
 		SpawnWreckChunks(NAME_None, true);
 		GetMesh()->SetVisibility(false, true);
+		BodyBlock->SetBlocking(false);
 		GetMesh()->SetComponentTickEnabled(false);
 		ProceduralRig->SetComponentTickEnabled(false);
 		OnMuleDestroyed();
@@ -2565,7 +2568,64 @@ void ATerMuleCarrier::LaunchMines()
 		if (FindLandingLocation(GetMineLandingCandidate(), Landing))
 			PendingMineLandings.Add(Landing);
 	}
+	PendingErrorBetties.Reset();
+	PendingTumbleBetty = INDEX_NONE;
+	if (!bErrorBettiesScattered)
+	{
+		bErrorBettiesScattered = true;
+		SelectErrorBetties();
+	}
 	ReleasePendingMines(0.0f);
+}
+
+void ATerMuleCarrier::SelectErrorBetties()
+{
+	const int32 Count = FMath::Min(ErrorBettyCount, PendingMineLandings.Num());
+	PendingErrorBetties.Reset();
+	PendingTumbleBetty = INDEX_NONE;
+	if (Count <= 0) return;
+	for (const int32 Index : ErrorBettyIndices)
+		if (PendingErrorBetties.Num() < Count && PendingMineLandings.IsValidIndex(Index)) PendingErrorBetties.AddUnique(Index);
+	// 직접 정하지 않은 만큼은 MULE에서 본 방향이 이미 고른 것들과 가장 다른 착지점을 차례로 고른다.
+	const FVector Center = GetActorLocation();
+	const auto Bearing = [&Center](const FVector& At) { return FMath::Atan2(At.Y - Center.Y, At.X - Center.X); };
+	const auto MinGap = [this, &Bearing](const FVector& At, const int32 Skip)
+	{
+		double Gap = UE_PI;
+		for (const int32 Chosen : PendingErrorBetties)
+			if (Chosen != Skip) Gap = FMath::Min(Gap, FMath::Abs(FMath::FindDeltaAngleRadians(Bearing(At), Bearing(PendingMineLandings[Chosen]))));
+		return Gap;
+	};
+	if (PendingErrorBetties.IsEmpty()) PendingErrorBetties.Add(FMath::RandRange(0, PendingMineLandings.Num() - 1));
+	while (PendingErrorBetties.Num() < Count)
+	{
+		int32 Best = INDEX_NONE;
+		double BestGap = -1.0;
+		for (int32 Index = 0; Index < PendingMineLandings.Num(); ++Index)
+		{
+			if (PendingErrorBetties.Contains(Index)) continue;
+			const double Gap = MinGap(PendingMineLandings[Index], INDEX_NONE);
+			if (Gap > BestGap) { BestGap = Gap; Best = Index; }
+		}
+		if (Best == INDEX_NONE) break;
+		PendingErrorBetties.Add(Best);
+	}
+	if (!PendingErrorBetties.IsValidIndex(TumblingErrorBetty)) return;
+	PendingTumbleBetty = PendingErrorBetties[TumblingErrorBetty];
+	// 사출구에 걸려 튕긴 궤적: 다른 오류 베티와 멀어지는 쪽으로 틀고 조금 덜 날아간다. 바닥이 없으면 원래 자리에 떨어진다.
+	const FVector Original = PendingMineLandings[PendingTumbleBetty];
+	const FVector Offset = (Original - Center) * FVector(1, 1, 0);
+	FVector Deflected = Original;
+	double DeflectedGap = -1.0;
+	for (const double Sign : {1.0, -1.0})
+	{
+		const FVector Candidate = Center + Offset.RotateAngleAxis(Sign * TumbleDeflectYaw, FVector::UpVector) * TumbleDistanceScale;
+		FVector Landing;
+		if (!FindLandingLocation(Candidate, Landing)) continue;
+		const double Gap = MinGap(Landing, PendingTumbleBetty);
+		if (Gap > DeflectedGap) { DeflectedGap = Gap; Deflected = Landing; }
+	}
+	PendingMineLandings[PendingTumbleBetty] = Deflected;
 }
 
 void ATerMuleCarrier::ReleasePendingMines(const float Elapsed)
@@ -2578,6 +2638,13 @@ void ATerMuleCarrier::ReleasePendingMines(const float Elapsed)
 		if (ATerSilkTrap* Mine = SpawnTrap(BouncingBettyClass ? BouncingBettyClass : SpiderMineClass, PendingMineLandings[NextMineIndex], true))
 		{
 			Mine->ApplyCarrierScale(CarrierMineScale);
+			if (ATerSilkTrapBouncingBetty* Betty = Cast<ATerSilkTrapBouncingBetty>(Mine);
+				Betty && PendingErrorBetties.Contains(NextMineIndex))
+			{
+				Betty->SetErrorBetty(true);
+				if (NextMineIndex == PendingTumbleBetty)
+					Betty->SetTumbleFlight(TumbleSpeed, TumbleKick, TumbleKickTime, TumbleArcScale, TumbleDurationScale);
+			}
 			StopNavigationFollow();
 			ConsumeMovementInputVector();
 		}

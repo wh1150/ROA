@@ -55,6 +55,15 @@ public:
 	/** 모체에서 사출되는 동안 AI/기폭을 멈추고 포물선을 따라 착지한 뒤 원래 행동을 시작한다. */
 	void LaunchFromCarrier(const FVector& LandingLocation, float Duration, float ArcHeight, bool bFoldAndSpin = false);
 	bool IsDeployingFromCarrier() const { return bDeployingFromCarrier; }
+	/**
+	 * LaunchFromCarrier 직후: 사출구에 걸려 튕긴 것처럼 첫 프레임부터 진행 방향으로 앞이 들리며 세로로 구르고,
+	 * 예정 착지 시각에 정확히 뒤집힌 자세(PrepareTumblePose)로 끝난다. SteadySpeed는 튕김(Kick, KickTime) 뒤 정속(deg/s).
+	 * 포물선 높이·비행 시간은 ArcScale·DurationScale배.
+	 */
+	void SetTumbleFlight(float SteadySpeed, float Kick, float KickTime, float ArcScale, float DurationScale);
+	bool IsTumbling() const { return bDeployingFromCarrier && bDeploymentTumble; }
+	/** 사출 후 Time초의 텀블 각도(정속 SteadySpeed, 첫 프레임 각속도 SteadySpeed×(1+Kick), 시간 상수 KickTime). */
+	static float TumbleRawAngle(float Time, float SteadySpeed, float Kick, float KickTime);
 
 protected:
 	virtual void BeginPlay() override;
@@ -74,7 +83,12 @@ protected:
 
 	/** 피격 후 달아올라 주변 적에게만 피해를 주는 작은 폭발로 사라진다. 이미 시작했으면 무시한다. */
 	void StartKnockFuse();
-	virtual float GetKnockHeatDuration() const { return KnockFuseTime; }
+	virtual float GetKnockFuseTime() const { return KnockFuseTime; }
+	virtual float GetKnockHeatDuration() const { return GetKnockFuseTime(); }
+	/** 텀블 사출이 끝날 뒤집힌 자세: 메시 상대 변환과 회전 중심(액터 공간). 준비하지 못하면 false(텀블하지 않는다). */
+	virtual bool PrepareTumblePose(FTransform& OutFinalMesh, FVector& OutPivot) { return false; }
+	/** 텀블 사출 착지. 메시는 이미 뒤집힌 자세다. */
+	virtual void LandTumbled() { EnterBuried(); }
 	void StartKnockHeat(float Duration);
 	void ClearKnockFuse();
 
@@ -211,4 +225,15 @@ private:
 	float DeploymentArcHeight = 300.0f;
 	bool bDeploymentFolded = false;
 	FQuat DeploymentMeshRotation;
+	/** 구르며 사출(SetTumbleFlight): 메시 = 최종 자세를 회전 중심 기준 가로축으로 (각도 − 총각도)만큼 돌린 것. */
+	FTransform EvaluateTumbleMesh(float Time) const;
+	bool bDeploymentTumble = false;
+	FTransform TumbleFinalMesh;
+	FVector TumblePivot = FVector::ZeroVector;
+	FVector TumbleAxis = FVector::RightVector;
+	float TumbleSteadySpeed = 0.0f;
+	float TumbleKick = 0.0f;
+	float TumbleKickTime = 0.06f;
+	float TumbleRawTotal = 1.0f;
+	float TumbleTotal = 180.0f;
 };

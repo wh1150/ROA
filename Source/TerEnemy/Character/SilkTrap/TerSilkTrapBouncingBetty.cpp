@@ -52,6 +52,34 @@ void ATerSilkTrapBouncingBetty::BeginPlay()
 {
 	Super::BeginPlay();
 	EnterBuried();
+	if (bErrorBetty) ApplyErrorGlow();
+}
+
+void ATerSilkTrapBouncingBetty::SetErrorBetty(const bool bError)
+{
+	bErrorBetty = bError;
+	if (bErrorBetty) ApplyErrorGlow();
+	else if (ErrorGlowMID && GetMesh()->GetOverlayMaterial() == ErrorGlowMID) GetMesh()->SetOverlayMaterial(nullptr);
+	// 묻힌 상태의 피격 가능 여부가 오류 여부를 따른다(사출 중에는 착지 때 다시 정해진다).
+	if (GetTrapState() == ETerSilkTrapState::Buried && !IsDeployingFromCarrier()) SetHurtboxEnabled(CanBeHitWhileBuried());
+}
+
+void ATerSilkTrapBouncingBetty::ApplyErrorGlow()
+{
+	if (!HeatOverlayMaterial) return;
+	if (!ErrorGlowMID)
+	{
+		// 같은 열 오버레이를 ErrorHeatLevel 단계에 멈춘다: 아주 긴 가열 시간의 그 지점에서 시작한 것으로 둔다.
+		static const FName StartParameter(TEXT("HeatStartTime"));
+		static const FName DurationParameter(TEXT("HeatDuration"));
+		constexpr float FrozenDuration = 100000.0f;
+		ErrorGlowMID = UMaterialInstanceDynamic::Create(HeatOverlayMaterial, this);
+		ErrorGlowMID->SetScalarParameterValue(DurationParameter, FrozenDuration);
+		ErrorGlowMID->SetScalarParameterValue(StartParameter, GetWorld()->GetTimeSeconds() - FrozenDuration * ErrorHeatLevel);
+		static const FName StrengthParameter(TEXT("GlowStrength"));
+		ErrorGlowMID->SetScalarParameterValue(StrengthParameter, ErrorGlowStrength);
+	}
+	GetMesh()->SetOverlayMaterial(ErrorGlowMID);
 }
 
 void ATerSilkTrapBouncingBetty::TickTrap(const float DeltaSeconds, APawn* Player)
@@ -78,6 +106,8 @@ void ATerSilkTrapBouncingBetty::TickTrap(const float DeltaSeconds, APawn* Player
 				for (const FOverlapResult& Candidate : CarrierCandidates)
 					if (ATerMuleCarrier* Mule = Cast<ATerMuleCarrier>(Candidate.GetActor()); Mule
 						&& (bWasSliding ? Mule->TryHitSlidingBetty(this, PreviousBody, Body) : Mule->TryCrushPrimedBetty(this))) break;
+				// 밀려가던 오류 베티는 다른 몬스터에 닿아도 터진다.
+				if (bWasSliding && bErrorBetty && IsPrimedForCarrier() && !bSlideContactPending && TryDetonateOnMonster(Body)) return;
 				CarrierCandidates.Reset();
 				if (bWasSliding && !bSliding && !bSlideContactPending && IsPrimedForCarrier()) ClearSlideHeat();
 			}
@@ -144,6 +174,8 @@ bool ATerSilkTrapBouncingBetty::HandleCombatHit(const FVector& HitDirection, AAc
 		if (SlideDirection.IsNearlyZero()) return false;
 		SlideElapsed = SlideProgress = 0.0f;
 		bSliding = true;
+		// 사출구에 걸려 뒤집혀 떨어진 오류 베티는 처음 밀 때부터 퓨즈가 돈다.
+		if (!bOverturnedFuseStarted) StartOverturnedFuse();
 		AimPrimedSlide();
 		GetCharacterMovement()->StopMovementImmediately();
 		PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.0f);
@@ -248,7 +280,7 @@ void ATerSilkTrapBouncingBetty::AimPrimedSlide()
 
 void ATerSilkTrapBouncingBetty::BeginSlideHeat()
 {
-	if (GetMesh()->GetOverlayMaterial()) return;
+	if (const UMaterialInterface* Overlay = GetMesh()->GetOverlayMaterial(); Overlay && Overlay != ErrorGlowMID) return;
 	SlideHeatStartTime = GetWorld()->GetTimeSeconds();
 	StartKnockHeat(0.15f);
 	SlideHeatOverlay = GetMesh()->GetOverlayMaterial();
@@ -257,7 +289,7 @@ void ATerSilkTrapBouncingBetty::BeginSlideHeat()
 void ATerSilkTrapBouncingBetty::ClearSlideHeat()
 {
 	if (SlideHeatOverlay.IsValid() && GetMesh()->GetOverlayMaterial() == SlideHeatOverlay.Get())
-		GetMesh()->SetOverlayMaterial(nullptr);
+		GetMesh()->SetOverlayMaterial(bErrorBetty ? ErrorGlowMID.Get() : nullptr);
 	SlideHeatOverlay.Reset();
 }
 
@@ -328,31 +360,101 @@ void ATerSilkTrapBouncingBetty::Landed(const FHitResult& Hit)
 	if (bKnocked)
 	{
 		if (IsPrimedForCarrier()) return;
-		GetCharacterMovement()->StopMovementImmediately();
-		bPrimedForCarrier = true;
-		// Center movement collision on the visible inverted body, preserving its current world pose.
-		const FTransform MeshWorld = GetMesh()->GetComponentTransform();
-		const FVector Body = GetPrimedLocation();
-		SetActorLocation(FVector(Body.X, Body.Y, GetActorLocation().Z));
-		GetMesh()->SetWorldTransform(MeshWorld);
-		Hurtbox->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("body"));
-		SetHurtboxEnabled(true);
-		PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.05f);
-		const float FuseTime = FMath::Max(KnockFuseTime, 0.01f);
-		if (OverturnedStruggleAnim) PlayAnim(OverturnedStruggleAnim, false, OverturnedStruggleAnim->GetPlayLength() / FuseTime);
-		BellyWarningLED->SetVisibility(true);
-		if (UMaterialInstanceDynamic* Warning = BellyWarningLED->CreateDynamicMaterialInstance(0))
+		if (!bErrorBetty)
 		{
-			static const FName StartParameter(TEXT("FuseStartTime"));
-			static const FName DurationParameter(TEXT("FuseDuration"));
-			Warning->SetScalarParameterValue(StartParameter, GetWorld()->GetTimeSeconds());
-			Warning->SetScalarParameterValue(DurationParameter, FuseTime);
+			// 정상 베티(과거 동작): 뒤집혀 떨어지자마자 주변 적만 맞히는 작은 폭발로 터진다.
+			GetCharacterMovement()->StopMovementImmediately();
+			StartKnockFuse();
+			return;
 		}
-		StartKnockFuse();
+		EnterOverturned(true);
 		return;
 	}
 	// 폭발 높이에 닿기 전에 바닥에 떨어진 경우(경사·플레이어가 높이 있음)에도 터뜨린다.
 	Explode(true, false);
+}
+
+void ATerSilkTrapBouncingBetty::EnterOverturned(const bool bStartFuse)
+{
+	GetCharacterMovement()->StopMovementImmediately();
+	bPrimedForCarrier = true;
+	// Center movement collision on the visible inverted body, preserving its current world pose.
+	const FTransform MeshWorld = GetMesh()->GetComponentTransform();
+	const FVector Body = GetPrimedLocation();
+	SetActorLocation(FVector(Body.X, Body.Y, GetActorLocation().Z));
+	GetMesh()->SetWorldTransform(MeshWorld);
+	Hurtbox->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("body"));
+	SetHurtboxEnabled(true);
+	PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.05f);
+	if (bStartFuse) StartOverturnedFuse();
+	else if (OverturnedStruggleAnim) PlayAnim(OverturnedStruggleAnim, true);
+}
+
+void ATerSilkTrapBouncingBetty::StartOverturnedFuse()
+{
+	if (bOverturnedFuseStarted) return;
+	bOverturnedFuseStarted = true;
+	const float FuseTime = FMath::Max(GetKnockFuseTime(), 0.01f);
+	if (OverturnedStruggleAnim) PlayAnim(OverturnedStruggleAnim, false, OverturnedStruggleAnim->GetPlayLength() / FuseTime);
+	BellyWarningLED->SetVisibility(true);
+	if (UMaterialInstanceDynamic* Warning = BellyWarningLED->CreateDynamicMaterialInstance(0))
+	{
+		static const FName StartParameter(TEXT("FuseStartTime"));
+		static const FName DurationParameter(TEXT("FuseDuration"));
+		Warning->SetScalarParameterValue(StartParameter, GetWorld()->GetTimeSeconds());
+		Warning->SetScalarParameterValue(DurationParameter, FuseTime);
+	}
+	StartKnockFuse();
+}
+
+bool ATerSilkTrapBouncingBetty::PrepareTumblePose(FTransform& OutFinalMesh, FVector& OutPivot)
+{
+	if (!KnockAnim) return false;
+	// 넉 착지 끝(뒤집힌) 자세를 멈춰 두고, 보이는 몸통이 액터 XY에 오도록 메시를 수평으로만 옮긴 것이 최종 자세다.
+	PlayAnim(KnockAnim, false, 0.0f);
+	USkeletalMeshComponent* MeshComponent = GetMesh();
+	MeshComponent->SetPosition(KnockAnim->GetPlayLength(), false);
+	MeshComponent->TickAnimation(0.0f, false);
+	MeshComponent->RefreshBoneTransforms();
+	const FVector Body = GetActorTransform().InverseTransformPosition(GetPrimedLocation());
+	OutFinalMesh = MeshComponent->GetRelativeTransform();
+	OutFinalMesh.AddToTranslation(-FVector(Body.X, Body.Y, 0.0));
+	OutPivot = FVector(0.0, 0.0, Body.Z);
+	return true;
+}
+
+void ATerSilkTrapBouncingBetty::LandTumbled()
+{
+	// 바닥에 뒤집힌 채 떨어진 오류 베티: 쳐낸 베티처럼 뒤집힌 상태지만, 퓨즈는 처음 밀 때 시작한다.
+	LeaveBuried(ETerSilkTrapState::Airborne);
+	bKnocked = true;
+	GetWorldTimerManager().ClearTimer(AirLoopTimer);
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	EnterOverturned(false);
+}
+
+bool ATerSilkTrapBouncingBetty::TryDetonateOnMonster(const FVector& Body)
+{
+	for (const FOverlapResult& Candidate : CarrierCandidates)
+	{
+		AActor* Victim = Candidate.GetActor();
+		const UPrimitiveComponent* Component = Candidate.GetComponent();
+		const APawn* Pawn = Cast<APawn>(Victim);
+		// 실크트랩끼리는 연쇄하지 않고, 모체는 앞발 전용 경로가 맡는다.
+		if (!Victim || !Component || Victim == this || Victim->IsA<ATerSilkTrap>() || Victim->IsA<ATerMuleCarrier>()
+			|| !Victim->Implements<UTerDamageable>() || (Pawn && Pawn->IsPlayerControlled()) || Victim->IsActorBeingDestroyed()) continue;
+		FVector Closest;
+		const float Distance = Component->GetClosestPointOnCollision(Body, Closest);
+		if (Distance < 0.0f || Distance > PrimedContactRadius) continue;
+		bPrimedForCarrier = false;
+		bSliding = false;
+		CarrierCandidates.Reset();
+		EnemyExplosionDamage = ErrorImpactDamage;
+		Explode(false, true, &Body, KnockExplosionFX);
+		return true;
+	}
+	return false;
 }
 
 FVector ATerSilkTrapBouncingBetty::GetPrimedLocation() const
