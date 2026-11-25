@@ -57,6 +57,7 @@ struct FTerAttackChargeState
 
 	TWeakObjectPtr<UTerPlayerCombatComponent> Combat;
 	TWeakObjectPtr<UAudioComponent> SoundComponent;
+	TWeakObjectPtr<class UTerChargedSheathComponent> Sheath;
 	FTSTicker::FDelegateHandle ProgressTicker;
 	double StartTime = 0.0;
 	bool bBurstStarted = false;

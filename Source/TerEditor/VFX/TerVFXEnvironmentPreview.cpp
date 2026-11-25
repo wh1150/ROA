@@ -4,7 +4,10 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Editor.h"
+#include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/RectLight.h"
+#include "Engine/SpotLight.h"
 #include "Engine/World.h"
 #include "ScopedTransaction.h"
 #include "UObject/Script.h"
@@ -40,6 +43,14 @@ namespace
 		Binding.Argument->SetObjectPropertyValue_InContainer(Parameters.GetStructMemory(), Configuration);
 		Actor->ProcessEvent(Binding.Function, Parameters.GetStructMemory());
 	}
+
+	void SetActorVisibility(AActor* Actor, bool bHiddenInEditor, bool bHiddenInGame)
+	{
+		Actor->Modify();
+		Actor->bHiddenEd = bHiddenInEditor;
+		Actor->SetActorHiddenInGame(bHiddenInGame);
+		Actor->MarkComponentsRenderStateDirty();
+	}
 }
 
 ATerVFXEnvironmentPreview::ATerVFXEnvironmentPreview()
@@ -47,6 +58,54 @@ ATerVFXEnvironmentPreview::ATerVFXEnvironmentPreview()
 	PrimaryActorTick.bCanEverTick = false;
 	bIsEditorOnlyActor = true;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+}
+
+void ATerVFXEnvironmentPreview::SetBasicLighting(bool bEnabled)
+{
+	for (AActor* Actor : BasicLightingActors)
+	{
+		if (!IsValid(Actor)) { continue; }
+		SetActorVisibility(Actor, !bEnabled, !bEnabled);
+		if (USceneComponent* Root = Actor->GetRootComponent(); Root && bEnabled && !Root->GetVisibleFlag())
+		{
+			Root->Modify();
+			Root->SetVisibility(true);
+		}
+	}
+	if (bEnabled)
+	{
+		if (!HiddenEnvironmentActors.IsEmpty()) { return; }
+		for (AActor* Actor : { SkyActor.Get(), WeatherActor.Get(), static_cast<AActor*>(PointLightTarget.Get()),
+			static_cast<AActor*>(SpotLightTarget.Get()), static_cast<AActor*>(RectLightTarget.Get()) })
+		{
+			if (!IsValid(Actor)) { continue; }
+			HiddenEnvironmentActors.Add({Actor, Actor->IsHiddenEdAtStartup(), Actor->IsHidden()});
+			SetActorVisibility(Actor, true, true);
+		}
+		LocalPostProcessVolume->Modify();
+		bLocalPostProcessWasEnabled = LocalPostProcessVolume->bEnabled;
+		LocalPostProcessVolume->bEnabled = false;
+		for (AActor* Actor : BasicLightingActors)
+		{
+			if (USkyLightComponent* SkyLight = Actor->FindComponentByClass<USkyLightComponent>())
+			{
+				SkyLight->RecaptureSky();
+			}
+		}
+	}
+	else if (!HiddenEnvironmentActors.IsEmpty())
+	{
+		for (const FTerVFXEnvironmentActorVisibility& State : HiddenEnvironmentActors)
+		{
+			if (IsValid(State.Actor)) { SetActorVisibility(State.Actor, State.bHiddenInEditor, State.bHiddenInGame); }
+		}
+		HiddenEnvironmentActors.Reset();
+		if (IsValid(LocalPostProcessVolume))
+		{
+			LocalPostProcessVolume->Modify();
+			LocalPostProcessVolume->bEnabled = bLocalPostProcessWasEnabled;
+		}
+	}
 }
 
 void ATerVFXEnvironmentPreview::ApplyProfile()
@@ -57,6 +116,24 @@ void ATerVFXEnvironmentPreview::ApplyProfile()
 		Status = TEXT("Apply is available only in the editor world, outside PIE."); return;
 	}
 	if (bSheetRequestInFlight) { Status = TEXT("Wait for the sheet request before applying."); return; }
+	if (IsValid(Profile) && Profile->bUseBasicLighting)
+	{
+		const auto IsTarget = [World](const AActor* Actor) { return IsValid(Actor) && Actor->GetWorld() == World; };
+		if (BasicLightingActors.IsEmpty() || !IsTarget(SkyActor) || !IsTarget(WeatherActor)
+			|| !IsTarget(LocalPostProcessVolume) || BasicLightingActors.ContainsByPredicate(
+				[&](const AActor* Actor) { return !IsTarget(Actor) || Actor == SkyActor || Actor == WeatherActor; }))
+		{
+			Status = TEXT("Assign this level's Basic lighting actors, UDS, UDW and local post process targets."); return;
+		}
+		const FScopedTransaction Transaction(FText::FromString(TEXT("Apply Unreal Basic lighting")));
+		Modify();
+		SetBasicLighting(true);
+		LastAppliedProfile = Profile;
+		Status = FString::Printf(TEXT("Applied %s. Unreal Basic lighting with project default post process."), *Profile->GetName());
+		MarkPackageDirty();
+		if (GEditor) { GEditor->RedrawLevelEditingViewports(); }
+		return;
+	}
 	if (!IsValid(Profile)
 		|| (Profile->bApplySky && (!IsValid(SkyActor) || SkyActor->GetWorld() != World))
 		|| (Profile->bApplyWeather && (!IsValid(WeatherActor) || WeatherActor->GetWorld() != World))
@@ -74,6 +151,7 @@ void ATerVFXEnvironmentPreview::ApplyProfile()
 
 	const FScopedTransaction Transaction(FText::FromString(TEXT("Apply VFX environment profile")));
 	Modify();
+	if (!HiddenEnvironmentActors.IsEmpty()) { SetBasicLighting(false); }
 	const FEditorScriptExecutionGuard ScriptGuard;
 	// UDW controls weather-driven sky inputs, so initialize it before refreshing UDS.
 	if (Profile->bApplyWeather)

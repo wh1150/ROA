@@ -63,6 +63,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Apply Sections") bool bApplyWeather = true;
 	UPROPERTY(EditAnywhere, Category="Apply Sections") bool bApplyLocalPostProcess = true;
 	UPROPERTY(EditAnywhere, Category="Apply Sections") bool bApplyKeyLight = false;
+	/** Use the map's Unreal Basic lighting actors and project default post process. */
+	UPROPERTY(EditAnywhere, Category="Apply Sections") bool bUseBasicLighting = false;
 	UPROPERTY(EditAnywhere, Category="Key Light", meta=(EditCondition="bApplyKeyLight")) FTerVFXKeyLightSettings KeyLight;
 	/** UDS configuration embedded in this profile's .uasset, populated by capture/fetch. */
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Environment") TObjectPtr<UDataAsset> SkyConfiguration;
@@ -75,6 +77,15 @@ public:
 	UPROPERTY(EditAnywhere, Category="Local Post Process") float LocalPostProcessPriority = 0;
 	UPROPERTY(EditAnywhere, Category="Local Post Process", meta=(ClampMin="0", ClampMax="1"))
 	float LocalPostProcessWeight = 1;
+};
+
+USTRUCT()
+struct FTerVFXEnvironmentActorVisibility
+{
+	GENERATED_BODY()
+	UPROPERTY() TObjectPtr<AActor> Actor;
+	UPROPERTY() bool bHiddenInEditor = false;
+	UPROPERTY() bool bHiddenInGame = false;
 };
 
 /** Explicit editor button only: never applies presets during construction, Tick or PIE. */
@@ -90,6 +101,8 @@ public:
 	UPROPERTY(EditInstanceOnly, Category="Environment Targets") TObjectPtr<AActor> SkyActor;
 	UPROPERTY(EditInstanceOnly, Category="Environment Targets") TObjectPtr<AActor> WeatherActor;
 	UPROPERTY(EditInstanceOnly, Category="Environment Targets") TObjectPtr<APostProcessVolume> LocalPostProcessVolume;
+	/** The native lighting, sky and fog actors copied from the Basic level template. */
+	UPROPERTY(EditInstanceOnly, Category="Environment Targets") TArray<TObjectPtr<AActor>> BasicLightingActors;
 	UPROPERTY(EditInstanceOnly, Category="Key Light Targets") TObjectPtr<APointLight> PointLightTarget;
 	UPROPERTY(EditInstanceOnly, Category="Key Light Targets") TObjectPtr<ASpotLight> SpotLightTarget;
 	UPROPERTY(EditInstanceOnly, Category="Key Light Targets") TObjectPtr<ARectLight> RectLightTarget;
@@ -121,4 +134,10 @@ public:
 	/** Updates DataAssets only. Apply Selected Profile remains a separate action. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category="Google Sheets", meta=(DisplayName="Fetch Profile From Sheet"))
 	void FetchProfileFromSheet();
+
+private:
+	void SetBasicLighting(bool bEnabled);
+
+	UPROPERTY() TArray<FTerVFXEnvironmentActorVisibility> HiddenEnvironmentActors;
+	UPROPERTY() bool bLocalPostProcessWasEnabled = false;
 };
