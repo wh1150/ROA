@@ -41,6 +41,7 @@
 #include "TimerManager.h"
 #include "Camera/CameraShakeBase.h"
 #include "Camera/Mode/TerCameraMode.h"
+#include "Camera/TerCameraTags.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "VFX/TerArmorPresentationSubsystem.h"
 #include "AnimationRuntime.h"
@@ -98,6 +99,44 @@ ATerMuleCarrier::ATerMuleCarrier()
 		HeightCurve->SetKeyInterpMode(HeightCurve->AddKey(Alpha, 4.0f * Progress * (1.0f - Progress)), RCIM_Cubic);
 	}
 	HeightCurve->AutoSetTangents();
+	{
+		// 처형 카메라: 축은 끝까지 MULE 오른쪽. 지뢰 컷은 충돌 0.18초 전에 들어가 날아오는 지뢰를 첫 프레임부터 담는다.
+		using enum ETerExecutionBeat;
+		using Shake = ETerExecutionCueShake;
+		const auto Cue = [](const ETerExecutionBeat Beat, const int32 Occurrence, const float Offset, const FGameplayTag Profile,
+			const Shake ShakeKind = Shake::None, const float ShakeScale = 0.0f, const bool bFromLanding = false, const bool bReturn = false)
+		{
+			FTerExecutionCameraCue Out;
+			Out.Beat = Beat;
+			Out.Occurrence = Occurrence;
+			Out.Offset = Offset;
+			Out.ProfileTag = Profile;
+			Out.Shake = ShakeKind;
+			Out.ShakeScale = ShakeScale;
+			Out.bFromLanding = bFromLanding;
+			Out.bReturnToPlayerCamera = bReturn;
+			return Out;
+		};
+		constexpr float DeflectLead = -0.18f;
+		// 좌·우·후방 베기(지뢰 1~3)는 컷 없이 한 샷(Deflect)이 빠르게 돌며 따라간다. 착지하면 그 자리에서 평소 카메라로 돌아간다.
+		ExecutionCameraCues = {
+			Cue(Climb, 0, 0.0f, TerCameraTags::Profile_Execution_Climb),
+			Cue(CallCompanion, 0, 0.0f, TerCameraTags::Profile_Execution_Call),
+			Cue(RipCover, 0, 0.0f, TerCameraTags::Profile_Execution_Rip),
+			Cue(Hack, 0, 0.0f, TerCameraTags::Profile_Execution_Slash),
+			Cue(DeflectBetty, 0, DeflectLead, TerCameraTags::Profile_Execution_Deflect),
+			Cue(DeflectBetty, 0, 0.0f, FGameplayTag(), Shake::Light, 0.5f),
+			Cue(DeflectBetty, 1, 0.0f, FGameplayTag(), Shake::Light, 0.5f),
+			Cue(DeflectBetty, 2, 0.0f, FGameplayTag(), Shake::Light, 0.5f),
+			Cue(Swarm, 0, 0.0f, TerCameraTags::Profile_Execution_Swarm),
+			Cue(DeflectBetty, 3, 0.0f, FGameplayTag(), Shake::Light, 0.5f),
+			Cue(LeapPrepare, 0, 0.0f, TerCameraTags::Profile_Execution_LeapPrepare),
+			Cue(DetonateRear, 0, 0.0f, FGameplayTag(), Shake::Heavy, 0.35f),
+			Cue(Leap, 0, 0.0f, TerCameraTags::Profile_Execution_Finale),
+			Cue(Finale, 0, 0.0f, FGameplayTag(), Shake::Heavy, 0.3f),
+			Cue(Leap, 0, 0.0f, FGameplayTag(), Shake::None, 0.0f, true, true),
+		};
+	}
 	// 머리 정면 원통 끝(정면에서 본 번호 순서: 윗줄 1·8·6·4, 아랫줄 5·3·7·2). 기준 포즈(BP 뷰포트 자세) 기준이며 뷰포트에서 옮길 수 있다.
 	// PIE 정면 캡처를 역투영한 값에, 서 있는 자세보다 기준 포즈의 머리가 29cm 높은 만큼을 더했다.
 	AttackWarningPoints = {

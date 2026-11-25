@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Character/TerMuleCarrier.h"
+#include "Camera/TerCameraTags.h"
 #include "Character/TerMuleExecutionComponent.h"
 #include "Character/SilkTrap/TerSilkTrap.h"
 #include "Algo/AllOf.h"
@@ -53,7 +54,7 @@ bool FTerMuleHackingExecutionTest::RunTest(const FString& Parameters)
 		Hack < HackComplete && FMath::IsNearlyEqual(Swarm - HackComplete, 0.5, 0.001));
 	TArray<double> Deflections;
 	for (const auto& Event : Ability->Timeline)
-		if (Event.Beat == ETerExecutionBeat::DeflectBetty) Deflections.Add(Event.Time);
+		if (Event.Kind == UTerGameplayAbility_Execution::EEvent::Beat && Event.Beat == ETerExecutionBeat::DeflectBetty) Deflections.Add(Event.Time);
 	if (TestEqual(TEXT("Four Bettys are deflected"), Deflections.Num(), 4))
 	{
 		TestTrue(TEXT("The side cuts are half a second apart, followed by two one-second beats"),
@@ -68,6 +69,53 @@ bool FTerMuleHackingExecutionTest::RunTest(const FString& Parameters)
 			Prepare > Deflections.Last() && Takeoff - Prepare > 0.5);
 		TestTrue(TEXT("The backflip leaves time for the thrust recovery and takeoff preparation"),
 			FMath::IsNearlyEqual(Takeoff - Deflections.Last(), 37.0 / 30.0, 0.001));
+	}
+	{
+		// 카메라 큐: 컷 8번(Mount는 Call에 합침, 지뢰 1~3은 컷 없는 한 샷), 컷 사이 0.1초 이상, 지뢰 샷은 첫 충돌 0.18초 전, 착지 순간 평소 카메라로 복귀.
+		TMap<FGameplayTag, double> Cuts;
+		TArray<double> CutTimes;
+		int32 Shakes = 0;
+		TArray<double> Returns;
+		for (const auto& Event : Ability->Timeline)
+		{
+			if (Event.Kind != UTerGameplayAbility_Execution::EEvent::Camera) continue;
+			const FTerExecutionCameraCue& Cue = Ability->CameraCues[Event.Cue];
+			if (Cue.ProfileTag.IsValid())
+			{
+				Cuts.Add(Cue.ProfileTag, Event.Time);
+				CutTimes.Add(Event.Time);
+			}
+			Shakes += Cue.Shake != ETerExecutionCueShake::None && Cue.ShakeScale > 0.0f;
+			if (Cue.bReturnToPlayerCamera) Returns.Add(Event.Time);
+		}
+		TestEqual(TEXT("Eight camera cuts cover the execution"), CutTimes.Num(), 8);
+		bool bSpaced = true;
+		for (int32 Index = 1; Index < CutTimes.Num(); ++Index) bSpaced &= CutTimes[Index] - CutTimes[Index - 1] >= 0.1;
+		TestTrue(TEXT("Cuts are at least 0.1 seconds apart"), bSpaced);
+		const double Leap = BeatTime(ETerExecutionBeat::Leap);
+		if (Deflections.Num() == 4)
+		{
+			TestTrue(TEXT("The deflect shot starts 0.18 seconds before the first impact"),
+				FMath::IsNearlyEqual(Cuts.FindRef(TerCameraTags::Profile_Execution_Deflect), Deflections[0] - 0.18, 0.001));
+			bool bNoCutBetweenSlashes = true;
+			for (const double Time : CutTimes) bNoCutBetweenSlashes &= !(Time > Deflections[0] && Time < Deflections[2]);
+			TestTrue(TEXT("The side and rear slashes stay in one continuous shot"), bNoCutBetweenSlashes);
+			TestTrue(TEXT("The fourth mine is handled inside the swarm wide"),
+				Cuts.FindRef(TerCameraTags::Profile_Execution_Swarm) < Deflections[3]
+				&& Deflections[3] < Cuts.FindRef(TerCameraTags::Profile_Execution_LeapPrepare));
+		}
+		TestTrue(TEXT("The hero shot starts with the leap"), FMath::IsNearlyEqual(Cuts.FindRef(TerCameraTags::Profile_Execution_Finale), Leap, 0.001));
+		TestTrue(TEXT("The camera returns to gameplay exactly at the backflip landing"),
+			Returns.Num() == 1 && FMath::IsNearlyEqual(Returns[0], Leap + Ability->ActiveLeapAirTime, 0.001));
+		TestTrue(TEXT("No cut follows the return"), Returns.Num() == 1 && CutTimes.Last() < Returns[0]);
+		TestEqual(TEXT("Light shakes for four deflects, one leg blast, one finale"), Shakes, 6);
+		bool bLeapFirst = false;
+		for (const auto& Event : Ability->Timeline)
+		{
+			if (Event.Kind == UTerGameplayAbility_Execution::EEvent::Beat && Event.Beat == ETerExecutionBeat::Leap) bLeapFirst = true;
+			if (Event.Kind == UTerGameplayAbility_Execution::EEvent::Camera && Ability->CameraCues[Event.Cue].ProfileTag == TerCameraTags::Profile_Execution_Finale) break;
+		}
+		TestTrue(TEXT("The hero cut runs after the leap starts on the same frame"), bLeapFirst);
 	}
 	TestTrue(TEXT("Final explosion aligns with the backflip midpoint"),
 		FMath::IsNearlyEqual(BeatTime(ETerExecutionBeat::Finale) - BeatTime(ETerExecutionBeat::Leap), Ability->ActiveLeapAirTime * 0.5, 0.001));

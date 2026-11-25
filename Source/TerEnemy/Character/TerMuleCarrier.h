@@ -125,6 +125,7 @@ public:
 	virtual TSubclassOf<UTerCameraMode> GetExecutionCameraMode() const override { return ExecutionCameraMode; }
 	virtual TSubclassOf<UCameraShakeBase> GetExecutionCameraShake(bool bHeavy) const override { return bHeavy ? ExecutionHeavyShake : ExecutionLightShake; }
 	virtual TSubclassOf<UCameraShakeBase> GetExecutionFinaleCameraShake() const override { return ExecutionFinaleShake; }
+	virtual TArray<FTerExecutionCameraCue> GetExecutionCameraCues() const override { return ExecutionCameraCues; }
 	/** Starts the compress-then-push distortion ring at Location; Scale 1 is the execution finale blast. */
 	UTerMuleShockwaveComponent* SpawnBlastShockwave(const FVector& Location, float Scale);
 
@@ -253,6 +254,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TSubclassOf<UCameraShakeBase> ExecutionHeavyShake;
 	/** Shake when the MULE blows up at the end of the execution. None by default: the blast reads through the shockwave instead. */
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TSubclassOf<UCameraShakeBase> ExecutionFinaleShake;
+	/** 처형 카메라 컷·셰이크 큐(비트 + 오프셋). 셰이크는 위 Light/Heavy 클래스를 ShakeScale만큼 재생하며 0이면 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution|Camera") TArray<FTerExecutionCameraCue> ExecutionCameraCues;
 	/** 매달리는 자리: 이 뼈 위치에서 액터 기준(X 앞, Y 오른쪽, Z 위) 오프셋, 액터 정면을 본다. */
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") FName ExecutionMountBone = TEXT("Body_008");
 	UPROPERTY(EditAnywhere, Category="MULE|Execution", meta=(Units="cm")) FVector ExecutionMountOffset = FVector(-30, 45, 150);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Interface.h"
 #include "TerExecutionTarget.generated.h"
@@ -54,6 +55,57 @@ namespace TerExecutionHack
 	inline constexpr double RearBlastLead = 0.3;
 }
 
+/** 큐가 함께 재생할 카메라 셰이크(대상의 가벼운/무거운 셰이크 클래스를 쓴다). */
+UENUM(BlueprintType)
+enum class ETerExecutionCueShake : uint8
+{
+	None,
+	Light,
+	Heavy
+};
+
+/** 처형 시계의 비트 기준으로 어느 시각에나 넣는 카메라 컷·셰이크. */
+USTRUCT(BlueprintType)
+struct FTerExecutionCameraCue
+{
+	GENERATED_BODY()
+
+	/** 기준 비트. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue")
+	ETerExecutionBeat Beat = ETerExecutionBeat::Climb;
+
+	/** 같은 비트가 여러 번 오면 몇 번째인지(0부터). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue", meta=(ClampMin="0"))
+	int32 Occurrence = 0;
+
+	/** 백플립 착지(Land 섹션) 시각만큼 더 미룬다. Leap 비트와 함께 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue")
+	bool bFromLanding = false;
+
+	/** 비트 기준 시간(게임 시간). 음수면 비트보다 먼저. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue", meta=(Units="s"))
+	float Offset = 0.0f;
+
+	/** 이 시각에 바꿀 카메라 프로필. 비면 컷하지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue", meta=(Categories="Ter.Camera.Profile"))
+	FGameplayTag ProfileTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue")
+	ETerExecutionCueShake Shake = ETerExecutionCueShake::None;
+
+	/** 셰이크 세기. 0이면 재생하지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue", meta=(ClampMin="0.0"))
+	float ShakeScale = 1.0f;
+
+	/** 이 시각에 연출 카메라를 내려 평소 카메라로 돌아간다(시간·곡선은 카메라 모드의 BlendOut 설정). 이후 큐는 컷하지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue")
+	bool bReturnToPlayerCamera = false;
+
+	/** 돌아간 평소 카메라의 피치. 요는 그 순간 연출 카메라가 보던 방향을 이어받는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cue", meta=(EditCondition="bReturnToPlayerCamera", ClampMin="-89.0", ClampMax="89.0", Units="deg"))
+	float ReturnPitch = -12.0f;
+};
+
 UINTERFACE()
 class TERGAME_API UTerExecutionTarget : public UInterface
 {
@@ -91,4 +143,6 @@ public:
 	virtual TSubclassOf<UCameraShakeBase> GetExecutionCameraShake(bool bHeavy) const = 0;
 	/** Shake for the finale beat (the target blowing up). Defaults to the heavy shake; return null for none. */
 	virtual TSubclassOf<UCameraShakeBase> GetExecutionFinaleCameraShake() const { return GetExecutionCameraShake(true); }
+	/** 카메라 컷·셰이크 큐. 비어 있지 않으면 비트별 기본 카메라 전환 대신 이 큐만 쓴다. */
+	virtual TArray<FTerExecutionCameraCue> GetExecutionCameraCues() const { return {}; }
 };

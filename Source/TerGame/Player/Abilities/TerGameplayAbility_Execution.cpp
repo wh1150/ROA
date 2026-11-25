@@ -219,27 +219,48 @@ void UTerGameplayAbility_Execution::BuildTimeline()
 		AddBeat(Leap + ActiveLeapAirTime * 0.5, ETerExecutionBeat::Finale);
 		Timeline.Add({Leap + ActiveLeapAirTime, EEvent::Release});
 		Timeline.Add({Leap + ActiveLeapAirTime + LeapTimeout, EEvent::End});
-		Timeline.StableSort([](const FTimelineEvent& A, const FTimelineEvent& B) { return A.Time < B.Time; });
-		return;
 	}
-	const double Buck = ClimbDuration;
-	const double Slam = Buck + BuckDuration;
-	const double Slash = Slam + SlamDuration;
-	const double Leap = Slash + SlashDuration;
-	AddBeat(0.0, ETerExecutionBeat::Climb);
-	AddBeat(Buck, ETerExecutionBeat::Buck);
-	AddBeat(Slam, ETerExecutionBeat::Slam);
-	AddBeat(Slam + FMath::Min(SlamImpactDelay, SlamDuration), ETerExecutionBeat::SlamImpact);
-	AddBeat(Slash, ETerExecutionBeat::Slash);
-	for (const float Hit : SlashHitTimes)
+	else
 	{
-		AddBeat(Slash + FMath::Clamp(Hit, 0.0f, SlashDuration), ETerExecutionBeat::SlashHit);
+		const double Buck = ClimbDuration;
+		const double Slam = Buck + BuckDuration;
+		const double Slash = Slam + SlamDuration;
+		const double Leap = Slash + SlashDuration;
+		AddBeat(0.0, ETerExecutionBeat::Climb);
+		AddBeat(Buck, ETerExecutionBeat::Buck);
+		AddBeat(Slam, ETerExecutionBeat::Slam);
+		AddBeat(Slam + FMath::Min(SlamImpactDelay, SlamDuration), ETerExecutionBeat::SlamImpact);
+		AddBeat(Slash, ETerExecutionBeat::Slash);
+		for (const float Hit : SlashHitTimes)
+		{
+			AddBeat(Slash + FMath::Clamp(Hit, 0.0f, SlashDuration), ETerExecutionBeat::SlashHit);
+		}
+		AddBeat(Leap, ETerExecutionBeat::Leap);
+		AddBeat(Leap + FinaleDelay, ETerExecutionBeat::Finale);
+		Timeline.Add({Leap + ActiveLeapAirTime, EEvent::Release});
+		Timeline.Add({Leap + ActiveLeapAirTime + LeapTimeout, EEvent::End});
 	}
-	AddBeat(Leap, ETerExecutionBeat::Leap);
-	AddBeat(Leap + FinaleDelay, ETerExecutionBeat::Finale);
-	Timeline.Add({Leap + ActiveLeapAirTime, EEvent::Release});
-	Timeline.Add({Leap + ActiveLeapAirTime + LeapTimeout, EEvent::End});
-	Timeline.StableSort([](const FTimelineEvent& A, const FTimelineEvent& B) { return A.Time < B.Time; });
+	const auto ByTime = [](const FTimelineEvent& A, const FTimelineEvent& B) { return A.Time < B.Time; };
+	Timeline.StableSort(ByTime);
+
+	// 카메라 큐는 비트 시각 기준으로 놓는다. 비트 뒤에 붙여 정렬하므로 같은 시각이면 비트(백플립 시작 등)가 먼저 처리된다.
+	CameraCues = Executable->GetExecutionCameraCues();
+	bCameraReturned = false;
+	const int32 BeatEventCount = Timeline.Num();
+	for (int32 CueIndex = 0; CueIndex < CameraCues.Num(); ++CueIndex)
+	{
+		const FTerExecutionCameraCue& Cue = CameraCues[CueIndex];
+		int32 Seen = 0;
+		for (int32 Index = 0; Index < BeatEventCount; ++Index)
+		{
+			const FTimelineEvent& Event = Timeline[Index];
+			if (Event.Kind != EEvent::Beat || Event.Beat != Cue.Beat || Seen++ != Cue.Occurrence) continue;
+			const double Time = Event.Time + Cue.Offset + (Cue.bFromLanding ? ActiveLeapAirTime : 0.0f);
+			Timeline.Add({FMath::Max(Time, 0.0), EEvent::Camera, Cue.Beat, CueIndex});
+			break;
+		}
+	}
+	Timeline.StableSort(ByTime);
 }
 
 void UTerGameplayAbility_Execution::TickExecution()
@@ -264,6 +285,7 @@ void UTerGameplayAbility_Execution::TickExecution()
 			return;
 		}
 		if (Event.Kind == EEvent::Release) ReleaseLeap();
+		else if (Event.Kind == EEvent::Camera) FireCameraCue(Event.Cue);
 		else EnterBeat(Event.Beat);
 		if (!IsSessionCurrent())
 		{
@@ -312,13 +334,13 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 	case ETerExecutionBeat::RipCover:
 	case ETerExecutionBeat::Hack:
 		PlayBeatMontage(Beat);
-		if (Beat == ETerExecutionBeat::CallCompanion) PushCamera(TerCameraTags::Profile_Execution_Call);
+		if (Beat == ETerExecutionBeat::CallCompanion) PushBeatCamera(TerCameraTags::Profile_Execution_Call);
 		if (Beat == ETerExecutionBeat::Hack)
 		{
 			if (UTerWeaponPresentationComponent* Presentation = Character->FindComponentByClass<UTerWeaponPresentationComponent>())
 				bSwordDrawn = Presentation->SetWeaponPresentationStateWithAction(TerEquipmentSlots::Katana, ETerWeaponPresentationState::Action,
 					SwordGripSocketName, FTransform(SwordGripRotation), FGameplayTag());
-			PushCamera(TerCameraTags::Profile_Execution_Slash);
+			PushBeatCamera(TerCameraTags::Profile_Execution_Slash);
 		}
 		break;
 	case ETerExecutionBeat::Climb:
@@ -332,7 +354,7 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 		const AActor* Target = ExecTarget.Get();
 		ClimbSidePoint = Target->GetActorLocation() + Target->GetActorRightVector() * ClimbSideOffset;
 		PlayBeatMontage(Beat);
-		PushCamera(TerCameraTags::Profile_Execution_Climb);
+		PushBeatCamera(TerCameraTags::Profile_Execution_Climb);
 		break;
 	}
 	case ETerExecutionBeat::Buck:
@@ -342,7 +364,7 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 			AttachToAnchor(false);
 			PlayBeatMontage(ETerExecutionBeat::Buck);
 		}
-		PushCamera(TerCameraTags::Profile_Execution_Buck);
+		PushBeatCamera(TerCameraTags::Profile_Execution_Buck);
 		PlayShake(false);
 		break;
 	case ETerExecutionBeat::SlamImpact:
@@ -363,7 +385,7 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 			bSwordDrawn = Presentation->SetWeaponPresentationStateWithAction(TerEquipmentSlots::Katana, ETerWeaponPresentationState::Action,
 				SwordGripSocketName, FTransform(SwordGripRotation), FGameplayTag());
 		}
-		PushCamera(TerCameraTags::Profile_Execution_Slash);
+		PushBeatCamera(TerCameraTags::Profile_Execution_Slash);
 		break;
 	}
 	case ETerExecutionBeat::SlashHit:
@@ -381,11 +403,11 @@ void UTerGameplayAbility_Execution::EnterBeat(const ETerExecutionBeat Beat)
 		StowSword();
 		break;
 	case ETerExecutionBeat::Leap:
-		if (bHackingExecution) PushCamera(TerCameraTags::Profile_Execution_Finale);
+		if (bHackingExecution) PushBeatCamera(TerCameraTags::Profile_Execution_Finale);
 		BeginLeap();
 		break;
 	case ETerExecutionBeat::Finale:
-		if (!bHackingExecution) PushCamera(TerCameraTags::Profile_Execution_Finale);
+		if (!bHackingExecution) PushBeatCamera(TerCameraTags::Profile_Execution_Finale);
 		PlayShake(true, true);
 		StartSlowMotion(bHackingExecution ? 0.12f : FinaleTimeDilation, bHackingExecution ? 0.09f : FinaleSlowMotionTime);
 		break;
@@ -635,7 +657,48 @@ void UTerGameplayAbility_Execution::PushCamera(const FGameplayTag ProfileTag)
 	ExecCamera = Camera;
 }
 
-void UTerGameplayAbility_Execution::PlayShake(const bool bHeavy, const bool bFinale) const
+void UTerGameplayAbility_Execution::PushBeatCamera(const FGameplayTag ProfileTag)
+{
+	if (CameraCues.IsEmpty())
+	{
+		PushCamera(ProfileTag);
+	}
+}
+
+void UTerGameplayAbility_Execution::FireCameraCue(const int32 CueIndex)
+{
+	if (!CameraCues.IsValidIndex(CueIndex))
+	{
+		return;
+	}
+	const FTerExecutionCameraCue& Cue = CameraCues[CueIndex];
+	if (Cue.ProfileTag.IsValid() && !bCameraReturned)
+	{
+		PushCamera(Cue.ProfileTag);
+	}
+	if (Cue.bReturnToPlayerCamera && !bCameraReturned)
+	{
+		// 연출 카메라가 보던 방향을 이어받아 평소 카메라가 그 자리에서부터 따라 들어오게 한다.
+		APlayerController* PC = Cast<APlayerController>(ExecController.Get());
+		if (PC && PC->PlayerCameraManager)
+		{
+			PC->SetControlRotation(FRotator(Cue.ReturnPitch, PC->PlayerCameraManager->GetCameraRotation().Yaw, 0.0));
+		}
+		UTerCameraComponent* Camera = ExecCamera.Get();
+		if (Camera && CameraRequest.IsValid())
+		{
+			Camera->RemoveCameraRequest(CameraRequest);
+		}
+		CameraRequest.Reset();
+		bCameraReturned = true;
+	}
+	if (Cue.Shake != ETerExecutionCueShake::None && Cue.ShakeScale > 0.0f)
+	{
+		PlayShake(Cue.Shake == ETerExecutionCueShake::Heavy, false, Cue.ShakeScale);
+	}
+}
+
+void UTerGameplayAbility_Execution::PlayShake(const bool bHeavy, const bool bFinale, const float Scale) const
 {
 	const ITerExecutionTarget* Executable = Cast<ITerExecutionTarget>(ExecTarget.Get());
 	const TSubclassOf<UCameraShakeBase> Shake = !Executable ? nullptr
@@ -643,7 +706,7 @@ void UTerGameplayAbility_Execution::PlayShake(const bool bHeavy, const bool bFin
 	const APlayerController* PC = Cast<APlayerController>(ExecController.Get());
 	if (Shake && PC && PC->PlayerCameraManager)
 	{
-		PC->PlayerCameraManager->StartCameraShake(Shake);
+		PC->PlayerCameraManager->StartCameraShake(Shake, Scale);
 	}
 }
 
