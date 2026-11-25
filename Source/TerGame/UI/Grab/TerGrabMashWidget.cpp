@@ -1,26 +1,46 @@
 #include "UI/Grab/TerGrabMashWidget.h"
 
-#include "Blueprint/WidgetTree.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
-#include "Components/PanelWidget.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "GameFramework/Character.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Curves/CurveFloat.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "GameFramework/Character.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "MVVMSubsystem.h"
-#include "View/MVVMView.h"
-#include "UI/FrontEnd/TerKeyHintWidget.h"
-#include "UI/Grab/TerGrabMashViewModel.h"
 #include "QTE/TerQTETags.h"
 #include "QTE/TerQTETypes.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
+#include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/Grab/TerGrabMashViewModel.h"
+#include "View/MVVMView.h"
+
+namespace TerGrabMashAnimation
+{
+	float NormalizedTime(float Age, float Duration)
+	{
+		return Duration > 0.0f ? FMath::Clamp(Age / Duration, 0.0f, 1.0f) : (Age >= 0.0f ? 1.0f : 0.0f);
+	}
+
+	float EvaluateCurve(const UCurveFloat* Curve, float Progress, float DefaultValue)
+	{
+		return Curve && Curve->FloatCurve.GetNumKeys() > 0
+			? FMath::Clamp(Curve->GetFloatValue(Progress), 0.0f, 1.0f) : DefaultValue;
+	}
+}
+
+// --- 위젯 수명 주기 -----------------------------
 
 TSharedRef<SWidget> UTerGrabMashWidget::RebuildWidget()
 {
@@ -82,6 +102,9 @@ void UTerGrabMashWidget::NativeConstruct()
 	}
 	BossPresentation.Initialize(GrabBossGauge, GrabBossGaugeAnchor);
 	PlayerPresentation.Initialize(GrabPlayerGauge, GrabPlayerGaugeAnchor);
+	BossPresentation.PrepareLabel(TextDecodeCharacters);
+	PlayerPresentation.PrepareLabel(TextDecodeCharacters);
+	RequestAppearanceCurves();
 	ResetGauge();
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
@@ -95,8 +118,65 @@ void UTerGrabMashWidget::NativeDestruct()
 {
 	GaugeListener.Unregister();
 	ResetGauge();
+	if (AppearanceCurveLoadHandle)
+	{
+		AppearanceCurveLoadHandle->CancelHandle();
+		AppearanceCurveLoadHandle.Reset();
+	}
 	Super::NativeDestruct();
 }
+
+void UTerGrabMashWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (!ActiveSessionId.IsValid())
+	{
+		return;
+	}
+
+	const float AnimationDelta = bUseWorldTimeForAnimation
+		? UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this) : InDeltaTime;
+	if (AnimationDelta > 0.0f)
+	{
+		UpdateAppearance(AnimationDelta);
+	}
+	if (!ActiveSessionId.IsValid())
+	{
+		return;
+	}
+
+	if (!BossGaugeBoneOrSocket.IsNone() || !PlayerGaugeBoneOrSocket.IsNone())
+	{
+		if (APlayerController* Player = GetOwningPlayer())
+		{
+			const FGeometry ScreenGeometry = UWidgetLayoutLibrary::GetPlayerScreenWidgetGeometry(Player);
+			BossPresentation.UpdateAnchor(GrabBossGaugeAnchor, *Player, ScreenGeometry, BossGaugeBoneOrSocket);
+			PlayerPresentation.UpdateAnchor(GrabPlayerGaugeAnchor, *Player, ScreenGeometry, PlayerGaugeBoneOrSocket);
+		}
+	}
+
+	if (PulseAlpha <= 0.0f || !Root || AnimationDelta <= 0.0f) { return; }
+	PulseAlpha = FMath::Max(0.0f, PulseAlpha - AnimationDelta * 8.0f);
+	Root->SetRenderScale(FVector2D(1.0f + 0.12f * PulseAlpha));
+}
+
+// --- 게이지 표시와 입력 반응 -----------------------------
+
+void UTerGrabMashWidget::SetGauge(float InGauge, float TimeLeft)
+{
+	const float Percent = FMath::Clamp(InGauge, 0.0f, 1.0f);
+	if (GaugeBar && GaugeBar->GetPercent() != Percent)
+	{
+		GaugeBar->SetPercent(Percent);
+	}
+}
+
+void UTerGrabMashWidget::Pulse()
+{
+	PulseAlpha = 1.0f;
+}
+
+// --- 잡기 세션 메시지 -----------------------------
 
 void UTerGrabMashWidget::HandleGaugeMessage(FGameplayTag Channel, const FTerGrabMashGaugeMessage& Message)
 {
@@ -110,7 +190,7 @@ void UTerGrabMashWidget::HandleGaugeMessage(FGameplayTag Channel, const FTerGrab
 	{
 		if (Message.SessionId == ActiveSessionId)
 		{
-			ResetGauge();
+			BeginFadeOut();
 		}
 		return;
 	}
@@ -124,6 +204,9 @@ void UTerGrabMashWidget::HandleGaugeMessage(FGameplayTag Channel, const FTerGrab
 
 		ResetGauge();
 		ActiveSessionId = Message.SessionId;
+		ActiveAnchorFadeInCurve = AnchorFadeInCurve.Get();
+		ActiveLineDrawCurve = LineDrawCurve.Get();
+		ActiveFadeOutCurve = FadeOutCurve.Get();
 		if (const ACharacter* Boss = Message.Boss.Get())
 		{
 			BossPresentation.Mesh = Boss->GetMesh();
@@ -132,8 +215,13 @@ void UTerGrabMashWidget::HandleGaugeMessage(FGameplayTag Channel, const FTerGrab
 		{
 			PlayerPresentation.Mesh = Captive->GetMesh();
 		}
-		UTerUIEffectLibrary::ApplyOpacity(this, AppearBlinkDuration > 0.0f ? 0.0f : 1.0f);
+		UpdateAppearance(0.0f);
 		SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+
+	if (bFadingOut)
+	{
+		return;
 	}
 
 	GrabMashViewModel->SetProgress(Message.Gauge, Message.GunFireRemainingPercent, Message.GunFiringProgressPercent);
@@ -148,8 +236,17 @@ void UTerGrabMashWidget::HandleGaugeMessage(FGameplayTag Channel, const FTerGrab
 void UTerGrabMashWidget::ResetGauge()
 {
 	ActiveSessionId.Invalidate();
+	ActiveAnchorFadeInCurve.Reset();
+	ActiveLineDrawCurve.Reset();
+	ActiveFadeOutCurve.Reset();
 	PulseAlpha = 0.0f;
-	AppearBlinkElapsed = 0.0f;
+	AppearElapsed = 0.0f;
+	FadeOutElapsed = 0.0f;
+	bFadingOut = false;
+	BossPresentation.SetReveal(FVector::ZeroVector);
+	PlayerPresentation.SetReveal(FVector::ZeroVector);
+	BossPresentation.ResetLabel();
+	PlayerPresentation.ResetLabel();
 	BossPresentation.ResetAnchor(GrabBossGaugeAnchor);
 	PlayerPresentation.ResetAnchor(GrabPlayerGaugeAnchor);
 	BossPresentation.SetPercent(0.0f);
@@ -168,51 +265,99 @@ void UTerGrabMashWidget::ResetGauge()
 	SetVisibility(ESlateVisibility::Collapsed);
 }
 
-void UTerGrabMashWidget::SetGauge(float InGauge, float TimeLeft)
+// --- 등장·퇴장 연출 -----------------------------
+
+void UTerGrabMashWidget::RequestAppearanceCurves()
 {
-	const float Percent = FMath::Clamp(InGauge, 0.0f, 1.0f);
-	if (GaugeBar && GaugeBar->GetPercent() != Percent)
+	TArray<FSoftObjectPath> Paths;
+	for (const TSoftObjectPtr<UCurveFloat>* Curve : {&AnchorFadeInCurve, &LineDrawCurve, &FadeOutCurve})
 	{
-		GaugeBar->SetPercent(Percent);
+		if (!Curve->IsNull())
+		{
+			Paths.AddUnique(Curve->ToSoftObjectPath());
+		}
+	}
+	if (!Paths.IsEmpty())
+	{
+		AppearanceCurveLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
 	}
 }
 
-void UTerGrabMashWidget::Pulse()
+void UTerGrabMashWidget::BeginFadeOut()
 {
-	PulseAlpha = 1.0f;
-}
-
-void UTerGrabMashWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
-{
-	Super::NativeTick(MyGeometry, InDeltaTime);
-	if (!ActiveSessionId.IsValid())
+	if (bFadingOut)
 	{
 		return;
 	}
-
-	if (AppearBlinkElapsed < AppearBlinkDuration)
+	if (FadeOutDuration <= 0.0f)
 	{
-		AppearBlinkElapsed = FMath::Min(AppearBlinkElapsed + InDeltaTime, AppearBlinkDuration);
-		const float Opacity = AppearBlinkElapsed < AppearBlinkDuration
-			? UTerUIEffectLibrary::GetToggleBlink(AppearBlinkElapsed / AppearBlinkDuration, AppearBlinkCount, false)
-			: 1.0f;
-		UTerUIEffectLibrary::ApplyOpacity(this, Opacity);
+		ResetGauge();
+		return;
 	}
-
-	if (!BossGaugeBoneOrSocket.IsNone() || !PlayerGaugeBoneOrSocket.IsNone())
-	{
-		if (APlayerController* Player = GetOwningPlayer())
-		{
-			const FGeometry ScreenGeometry = UWidgetLayoutLibrary::GetPlayerScreenWidgetGeometry(Player);
-			BossPresentation.UpdateAnchor(GrabBossGaugeAnchor, *Player, ScreenGeometry, BossGaugeBoneOrSocket);
-			PlayerPresentation.UpdateAnchor(GrabPlayerGaugeAnchor, *Player, ScreenGeometry, PlayerGaugeBoneOrSocket);
-		}
-	}
-
-	if (PulseAlpha <= 0.0f || !Root) { return; }
-	PulseAlpha = FMath::Max(0.0f, PulseAlpha - InDeltaTime * 8.0f);
-	Root->SetRenderScale(FVector2D(1.0f + 0.12f * PulseAlpha));
+	bFadingOut = true;
+	FadeOutElapsed = 0.0f;
 }
+
+void UTerGrabMashWidget::UpdateAppearance(float DeltaSeconds)
+{
+	using namespace TerGrabMashAnimation;
+	if (bFadingOut)
+	{
+		FadeOutElapsed += DeltaSeconds;
+		const float Progress = NormalizedTime(FadeOutElapsed, FadeOutDuration);
+		if (Progress >= 1.0f)
+		{
+			ResetGauge();
+			return;
+		}
+		UTerUIEffectLibrary::ApplyOpacity(this, EvaluateCurve(ActiveFadeOutCurve.Get(), Progress, 1.0f - Progress));
+		return;
+	}
+
+	const float GaugeDuration = FMath::Max(AppearBlinkDuration,
+		AnchorFadeInDuration + LineDrawDuration + FMath::Max(CellRevealDuration, TextDecodeDuration));
+	const float EndTime = FMath::Max3(BossAppearDelay + GaugeDuration, PlayerAppearDelay + GaugeDuration,
+		KeyHintAppearDelay + AppearBlinkDuration);
+	if (AppearElapsed > EndTime)
+	{
+		return;
+	}
+	AppearElapsed += DeltaSeconds;
+	UpdateGaugeAppearance(BossPresentation, GrabBossGaugeAnchor ? static_cast<UWidget*>(GrabBossGaugeAnchor.Get()) : GrabBossGauge.Get(),
+		AppearElapsed - BossAppearDelay);
+	UpdateGaugeAppearance(PlayerPresentation, GrabPlayerGaugeAnchor ? static_cast<UWidget*>(GrabPlayerGaugeAnchor.Get()) : GrabPlayerGauge.Get(),
+		AppearElapsed - PlayerAppearDelay);
+	UTerUIEffectLibrary::ApplyOpacity(WBP_KeyHint, GetAppearBlinkOpacity(AppearElapsed - KeyHintAppearDelay));
+}
+
+void UTerGrabMashWidget::UpdateGaugeAppearance(FGaugePresentation& Presentation, UWidget* GaugeWidget, float Age)
+{
+	using namespace TerGrabMashAnimation;
+	const float AnchorTime = NormalizedTime(Age, AnchorFadeInDuration);
+	const float LineTime = NormalizedTime(Age - AnchorFadeInDuration, LineDrawDuration);
+	const float CellsAge = Age - AnchorFadeInDuration - LineDrawDuration;
+	const float LineEaseOut = 1.0f - FMath::Square(1.0f - LineTime);
+	const float Anchor = AnchorTime <= 0.0f ? 0.0f : EvaluateCurve(ActiveAnchorFadeInCurve.Get(), AnchorTime, AnchorTime);
+	const float Line = LineTime <= 0.0f ? 0.0f : EvaluateCurve(ActiveLineDrawCurve.Get(), LineTime, LineEaseOut);
+	Presentation.SetReveal(FVector(Anchor, Line, NormalizedTime(CellsAge, CellRevealDuration)));
+	UTerUIEffectLibrary::ApplyOpacity(GaugeWidget, GetAppearBlinkOpacity(Age));
+	Presentation.UpdateLabel(CellsAge < 0.0f ? -1.0f : NormalizedTime(CellsAge, TextDecodeDuration));
+}
+
+float UTerGrabMashWidget::GetAppearBlinkOpacity(float Age) const
+{
+	if (Age < 0.0f)
+	{
+		return 0.0f;
+	}
+	if (AppearBlinkDuration <= 0.0f || Age >= AppearBlinkDuration)
+	{
+		return 1.0f;
+	}
+	return UTerUIEffectLibrary::GetToggleBlink(Age / AppearBlinkDuration, AppearBlinkCount, true);
+}
+
+// --- 머티리얼 진행도 -----------------------------
 
 void UTerGrabMashWidget::ApplyGaugeMaterials()
 {
@@ -226,6 +371,19 @@ void UTerGrabMashWidget::FGaugePresentation::Initialize(UImage* Image, USizeBox*
 	Material = Image ? Image->GetDynamicMaterial() : nullptr;
 	LastPercent = -1.0f;
 	LastSecondaryPercent = -1.0f;
+	LastReveal = FVector(-1.0);
+	Label.Reset();
+	if (const UPanelWidget* Overlay = Image ? Image->GetParent() : nullptr)
+	{
+		for (int32 Index = 0; Index < Overlay->GetChildrenCount(); ++Index)
+		{
+			if (UTextBlock* Text = Cast<UTextBlock>(Overlay->GetChildAt(Index)))
+			{
+				Label = Text;
+				break;
+			}
+		}
+	}
 	if (Anchor)
 	{
 		DesignerTranslation = Anchor->GetRenderTransform().Translation;
@@ -252,6 +410,71 @@ void UTerGrabMashWidget::FGaugePresentation::SetSecondaryPercent(float Percent)
 		LastSecondaryPercent = Percent;
 	}
 }
+
+void UTerGrabMashWidget::FGaugePresentation::SetReveal(const FVector& Reveal)
+{
+	UMaterialInstanceDynamic* Instance = Material.Get();
+	if (!Instance)
+	{
+		return;
+	}
+	static const FName AnchorParameter(TEXT("AnchorReveal"));
+	static const FName LineParameter(TEXT("LineReveal"));
+	static const FName CellsParameter(TEXT("CellsReveal"));
+	if (LastReveal.X != Reveal.X)
+	{
+		Instance->SetScalarParameterValue(AnchorParameter, Reveal.X);
+	}
+	if (LastReveal.Y != Reveal.Y)
+	{
+		Instance->SetScalarParameterValue(LineParameter, Reveal.Y);
+	}
+	if (LastReveal.Z != Reveal.Z)
+	{
+		Instance->SetScalarParameterValue(CellsParameter, Reveal.Z);
+	}
+	LastReveal = Reveal;
+}
+
+// --- 게이지 텍스트 복호화 -----------------------------
+
+void UTerGrabMashWidget::FGaugePresentation::PrepareLabel(const FString& Characters)
+{
+	if (UTextBlock* Text = Label.Get())
+	{
+		OriginalLabel = Text->GetText();
+		LabelDecode = UTerUIEffectLibrary::PrepareTextDecode(OriginalLabel.ToString(), Characters);
+	}
+}
+
+void UTerGrabMashWidget::FGaugePresentation::UpdateLabel(float Progress)
+{
+	UTextBlock* Text = Label.Get();
+	if (!Text || bLabelDecoded || Progress < 0.0f)
+	{
+		return;
+	}
+	UTerUIEffectLibrary::ApplyOpacity(Text, 1.0f);
+	if (Progress >= 1.0f)
+	{
+		Text->SetText(OriginalLabel);
+		bLabelDecoded = true;
+		return;
+	}
+	Text->SetText(FText::FromString(UTerUIEffectLibrary::EvaluateTextDecode(LabelDecode, Progress)));
+}
+
+void UTerGrabMashWidget::FGaugePresentation::ResetLabel()
+{
+	bLabelDecoded = false;
+	if (UTextBlock* Text = Label.Get())
+	{
+		Text->SetText(OriginalLabel);
+		UTerUIEffectLibrary::ApplyOpacity(Text, 0.0f);
+	}
+}
+
+// --- 본·소켓 앵커 투영 -----------------------------
 
 void UTerGrabMashWidget::FGaugePresentation::UpdateAnchor(
 	USizeBox* Anchor, APlayerController& Player, const FGeometry& ScreenGeometry, FName BoneOrSocket) const

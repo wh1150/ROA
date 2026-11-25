@@ -102,3 +102,24 @@ Grab ViewModel의 GunFiringProgressPercent는 연사 시작부터 잡기 시간 
 기준 develop / c06c27950 (미커밋 작업 포함). 갱신 2026-11-26 02:12 KST.
 
 보스 게이지의 연사 진행도는 Secondary Progress > SecondaryFillColor로 색을 조절한다. 첫 단계는 발사 준비, 두 번째 단계는 연사 시작부터 제한 시간까지다.
+
+
+## 잡기 HUD 등장과 퇴장 연출
+
+기준 develop / bd4c35fd4 (미커밋 작업 포함). 갱신 2026-11-26 08:28 KST.
+
+WBP_GrabMashGauge Class Defaults의 Grab Mash > Appearance에서 보스/플레이어/키힌트 등장 지연과 블링크, 앵커 페이드·선·칸·복호화·퇴장 시간을 조절한다. Curves 그룹의 AnchorFadeInCurve와 LineDrawCurve는 정규화 시간 0~1에 맞춰 출력 0→1, FadeOutCurve는 1→0으로 설정한다. 비워 두면 기본 곡선이 적용된다. PIE에서 진입, 조기 탈출, 시간 초과, 재진입을 확인한다.
+
+
+## Curve Float 에셋과 월드 시간
+
+기준 develop / bd4c35fd4 (미커밋 작업 포함). 갱신 2026-11-26 08:35 KST.
+
+WBP_GrabMashGauge Class Defaults의 Appearance > Curves에서 Curve Float 에셋을 할당한다. 에셋의 X는 정규화 시간 0~1이다. 기존 인라인 키가 있었다면 에셋에서 다시 설정한다. Use World Time for Animation의 기본값은 켜짐이며 일시정지 및 월드 시간 배율에 맞춰 진행한다.
+
+
+## 잡기 게이지 코드 정리
+
+기준 develop / bd4c35fd4 (미커밋 작업 포함). 갱신 2026-11-26 08:41 KST.
+
+잡기 게이지 코드를 수명 주기, 세션, 연출, 진행도, 복호화, 본 투영 순으로 정리했다. 기존 WBP 설정과 진입 절차를 사용한다.

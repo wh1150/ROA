@@ -100,3 +100,24 @@ StartGunFire가 실제 사격을 시작했을 때 QTEDeadline의 남은 시간�
 기준 develop / c06c27950 (미커밋 작업 포함). 갱신 2026-11-26 02:12 KST.
 
 M_UI_AnchoredSegmentedGauge의 SecondaryPercent를 기본 채움 위, 그리드 아래에 합성한다. 보스 MID는 GrabMashViewModel.GunFiringProgressPercent를 넘기고 종료 시 0으로 초기화한다. 기본 머티리얼 값은 0이다.
+
+
+## 잡기 HUD 등장과 퇴장 연출
+
+기준 develop / bd4c35fd4 (미커밋 작업 포함). 갱신 2026-11-26 08:28 KST.
+
+TerGrabMashWidget이 각 게이지의 등장 경과 시간과 전체 퇴장을 관리한다. 부모 오파시티가 퇴장을 담당한다. MID의 AnchorReveal/LineReveal/CellsReveal은 값이 변할 때만 갱신한다. 셰이더는 꺾인 선의 누적 거리와 칸 인덱스를 사용하며 텍스트는 Image가 속한 Overlay의 TextBlock을 공용 복호화 캐시로 처리한다.
+
+
+## Curve Float 에셋과 월드 시간
+
+기준 develop / bd4c35fd4 (미커밋 작업 포함). 갱신 2026-11-26 08:35 KST.
+
+세 곡선은 TSoftObjectPtr로 설정한다. NativeConstruct에서 묶어 비동기 로딩하고 세션 시작 시 로딩된 곡선을 고정한다. NativeDestruct에서 로드 핸들을 취소·해제한다. Curve 미할당 또는 아직 로딩 중인 경우 세션은 기본 곡선을 사용한다. UMG NativeTick에서는 TerHUDAnimationLibrary의 월드 델타를 사용한다.
+
+
+## 잡기 게이지 코드 정리
+
+기준 develop / bd4c35fd4 (미커밋 작업 포함). 갱신 2026-11-26 08:41 KST.
+
+TerGrabMashWidget.h/.cpp의 선언 순서, 구역 주석, include를 정리했다. 공개 이름, 함수 구현, 블루프린트 속성 및 기본값을 유지했다.
