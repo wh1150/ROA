@@ -41,7 +41,8 @@ enum class ETerUIKeyHint : uint8
 	DirectionLeft UMETA(DisplayName="좌"),
 	DirectionRight UMETA(DisplayName="우"),
 	// --- 상호작용·길게 눌러 실행(키보드 F, 패드 확인 버튼).
-	Interact UMETA(DisplayName="상호작용(F)")
+	Interact UMETA(DisplayName="상호작용(F)"),
+	AuxiliaryInteract UMETA(DisplayName="보조상호작용 (E)")
 };
 
 USTRUCT()

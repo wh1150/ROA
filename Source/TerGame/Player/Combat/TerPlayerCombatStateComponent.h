@@ -24,6 +24,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	bool IsInCombat() const;
+	void GetCombatOpponents(TArray<TObjectPtr<AActor>>& OutOpponents) const;
 
 	void SetDebugCombatOverride(bool bEnabled, bool bForcedInCombat);
 
@@ -73,10 +74,12 @@ private:
 	void HandleExitGraceElapsed();
 	void UpdateCombatState();
 	void SetCombatState(bool bNewInCombat);
+	void PublishCombatOpponents();
 	void UpdateMusic();
 	void ClearTimers();
 
 	TArray<FEnemyEvidence> Enemies;
+	TArray<TWeakObjectPtr<AActor>> PublishedOpponents;
 	TWeakObjectPtr<UAbilitySystemComponent> PlayerASC;
 	FGameplayTagContainer ExchangeEventTags;
 	FGameplayTag LastRequestedMusicTag;

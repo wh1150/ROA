@@ -2,6 +2,7 @@
 #include "Suget/StateTree/TerSugetStateTreeNodes.h"
 #include "Suget/TerCompanionMovementComponent.h"
 #include "Suget/TerCompanionTags.h"
+#include "Suget/TerSugetIdlePlayComponent.h"
 #include "Suget/TerSugetFaceComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -91,7 +92,6 @@ struct FTerSugetStateTreeAccess
 		FPendingCallback Pending[] = {
 			{&Suget.DistractionReadyAt, &ATerSuget::RealizeLeaderIsGone},
 			{&Suget.StartledReadyAt, &ATerSuget::FinishStartledReaction},
-			{&Suget.ServiceReactionReadyAt, &ATerSuget::BeginServiceReturn},
 			{&Suget.EncounterRecoveryReadyAt, &ATerSuget::FinishEncounterRecovery}};
 		const double Now = Suget.GetWorld()->GetTimeSeconds();
 		for (int32 Count = 0; Count < UE_ARRAY_COUNT(Pending); ++Count)
@@ -155,18 +155,7 @@ struct FTerSugetStateTreeAccess
 
 	static void EnterIdleStage(ATerSuget& Suget, ETerSugetIdleStage Stage)
 	{
-		if (Suget.IdlePlayAction == ETerSugetIdlePlay::None)
-		{
-			Suget.IdlePlayAction = ETerSugetIdlePlay::BodyBump;
-			Suget.IdleBumpCount = 0;
-			const FRotator Facing = Suget.GetLeaderFacingRotation();
-			Suget.IdlePlayForward = Facing.Vector();
-			Suget.IdleBumpSide = Facing.RotateVector(FVector::RightVector);
-			if (auto* Face = Suget.FindComponentByClass<UTerSugetFaceComponent>())
-				Suget.PreIdlePlayExpression = Face->PresetName;
-		}
-		if (Stage == ETerSugetIdleStage::ReturnHome) Suget.bIdleReturnRequested = false;
-		Suget.SetIdleBumpStage(Stage);
+		Suget.IdlePlayComponent->EnterIdleStage(Suget, Stage);
 	}
 
 	static bool Test(const ATerSuget& Suget, const FTerSugetTreeNodeData& Data)
@@ -177,8 +166,8 @@ struct FTerSugetStateTreeAccess
 			if (const auto* Request = FindRequest(Suget, Data.Behavior)) return IsEligible(Suget, *Request);
 			return false;
 		case ETerSugetTreeTest::ReselectBehavior: return NeedsReselect(Suget);
-		case ETerSugetTreeTest::IdleReturnRequested: return Suget.bIdleReturnRequested;
-		case ETerSugetTreeTest::BumpCount: return Suget.IdleBumpCount == Data.BumpCount;
+		case ETerSugetTreeTest::IdleReturnRequested: return Suget.IdlePlayComponent->IsReturnRequested();
+		case ETerSugetTreeTest::BumpCount: return Suget.IdlePlayComponent->IdleBumpCount == Data.BumpCount;
 		case ETerSugetTreeTest::EncounterReactionActive: return (Suget.GetWorld()->GetTimeSeconds() < Suget.EncounterStartReactionUntil) == Data.bExpected;
 		case ETerSugetTreeTest::CoverArrived: return IsAtCover(Suget) == Data.bExpected;
 		case ETerSugetTreeTest::InterestApproaching: return (!Suget.bOrbitingInterest) == Data.bExpected;
@@ -214,7 +203,7 @@ struct FTerSugetStateTreeAccess
 				return EStateTreeRunStatus::Succeeded;
 			}
 			break;
-		case ETerSugetTreeAction::ReturnService: Suget.UpdateServiceBehavior(); break;
+		case ETerSugetTreeAction::ReturnService: Suget.UpdateReturnToOwnerBehavior(); break;
 		case ETerSugetTreeAction::Timers: break;
 		case ETerSugetTreeAction::InterestWatch:
 			if (FVector::DistSquared(Suget.GetActorLocation(), Suget.GetCompanionLeader()->GetActorLocation()) > FMath::Square(Suget.InterestAbandonDistance))

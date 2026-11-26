@@ -3,24 +3,25 @@
 #include "Suget/TerSuget.h"
 
 #include "Suget/TerSugetFaceComponent.h"
+#include "Suget/TerSugetExcitedNotesComponent.h"
+#include "Suget/TerSugetEncounterEscapeComponent.h"
+#include "Suget/TerSugetIdlePlayComponent.h"
+#include "Suget/TerSugetChestDiscoveryComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "GameplayEffect.h"
 
 #include "Suget/TerCompanionInterestComponent.h"
 #include "Suget/TerCompanionMovementComponent.h"
-#include "Suget/TerCompanionPeekCoverComponent.h"
 #include "Suget/TerCompanionTags.h"
 #include "Suget/StateTree/TerSugetStateTreeComponent.h"
 #include "Suget/Scan/TerScanComponent.h"
-#include "Suget/Customization/TerSugetPaintComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Components/MaterialBillboardComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
@@ -29,12 +30,14 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
+#include "Player/Combat/TerCombatMessages.h"
+#include "Player/Combat/TerPlayerCombatStateComponent.h"
 #include "Player/TerPlayerController.h"
+#include "Player/TerPlayerTags.h"
 #include "Physics/TerPhysics.h"
 #include "Camera/PlayerCameraManager.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoTags.h"
-#include "HAL/PlatformTime.h"
 
 namespace TerSugetRequestIds
 {
@@ -64,9 +67,14 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	SugetMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
 	SugetMesh->SetRelativeScale3D(FVector(2.7625f));
 	BehaviorStateTree = CreateDefaultSubobject<UTerSugetStateTreeComponent>(TEXT("BehaviorStateTree"));
-	PeekCoverFinder = CreateDefaultSubobject<UTerCompanionPeekCoverComponent>(TEXT("PeekCoverFinder"));
+	// 기존 BP에서 사용하는 엄폐 컴포넌트 이름과 프로퍼티를 유지한다.
+	EncounterEscapeComponent = CreateDefaultSubobject<UTerSugetEncounterEscapeComponent>(TEXT("PeekCoverFinder"));
+	PeekCoverFinder = EncounterEscapeComponent.Get();
 	ScanComponent = CreateDefaultSubobject<UTerScanComponent>(TEXT("ScanComponent"));
-	PaintComponent = CreateDefaultSubobject<UTerSugetPaintComponent>(TEXT("PaintComponent"));
+	PingComponent = CreateDefaultSubobject<UTerSugetPingComponent>(TEXT("PingComponent"));
+	ExcitedNotesComponent = CreateDefaultSubobject<UTerSugetExcitedNotesComponent>(TEXT("ExcitedNotesComponent"));
+	ChestDiscoveryComponent = CreateDefaultSubobject<UTerSugetChestDiscoveryComponent>(TEXT("ChestDiscoveryComponent"));
+	IdlePlayComponent = CreateDefaultSubobject<UTerSugetIdlePlayComponent>(TEXT("IdlePlayComponent"));
 	auto AddBehaviorPolicy = [this](const FGameplayTag& BehaviorTag, float Priority, float MinimumActiveTime)
 	{
 		FTerCompanionBehaviorPolicy& Policy = BehaviorPolicies.AddDefaulted_GetRef();
@@ -91,24 +99,128 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	};
 }
 
-bool ATerSuget::CanScan() const
+// --- 오버라이드 -----------------------------
+
+void ATerSuget::Tick(float DeltaSeconds)
 {
-	return GetActiveBehaviorTag() != TerCompanionTags::Behavior_Investigate;
+	// 핑 명령이 유지되는 동안에는 새 관심 행동을 요청하지 않는다.
+	if (HasPingDestination() && !IsValid(GetCompanionLeader())) RecallToLeader();
+	if (!HasPingDestination())
+	{
+		IdlePlayComponent->UpdateIdlePlayRequest(*this, TerSugetRequestIds::IdlePlay);
+		UpdateInterestSight(DeltaSeconds);
+	}
+	Super::Tick(DeltaSeconds);
+	if (!HasPingDestination()) BehaviorStateTree->SelectBehavior();
+	if (HitReactionUntil > 0.0)
+	{
+		UpdateHitDodge(DeltaSeconds);
+	}
+	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	{
+		ExcitedNotesComponent->ClearExcitedNotes();
+		GetCompanionMovement()->ResetBlockedMoveTime();
+		UpdatePlayerCollision();
+		return;
+	}
+	if (HitReactionUntil > 0.0 && GetWorld()->GetTimeSeconds() >= HitReactionUntil)
+	{
+		HitReactionUntil = 0.0;
+		GetCompanionMovement()->SetComponentTickEnabled(true);
+		if (!PreAttackHitExpression.IsNone())
+		{
+			if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+			{
+				Face->SetExpressionByName(PreAttackHitExpression, true, false);
+			}
+			PreAttackHitExpression = NAME_None;
+		}
+		bPresentationInitialized = false;
+		// A chest-to-chest hop normally keeps its clip, so restore it explicitly after a hit.
+		if (PresentationState == ETerSugetPresentationState::OrbitInterest && bMovingBetweenInterestPoints)
+		{
+			SugetMesh->PlayAnimation(GetInterestAnimation(), true);
+		}
+	}
+	if (HasPingDestination())
+	{
+		SetPresentationState(ETerSugetPresentationState::Idle);
+		UpdatePingMovement(DeltaSeconds);
+		UpdatePlayerCollision();
+		return;
+	}
+	// 선택된 행동을 진행한 뒤, 그 결과를 호버·표정·음표에 반영한다.
+	BehaviorStateTree->TickBehavior(DeltaSeconds);
+	UpdateFollowStuckRecovery();
+	UpdateFollowDistanceRecovery();
+	UpdatePlayerCollision();
+	UpdateFollowHover(DeltaSeconds);
+	UpdateStatePresentation();
+	UpdateExcitedNotes(DeltaSeconds);
+	UpdateIdleDialogue();
+}
+
+void ATerSuget::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	UpdateMeshVisibility();
+}
+
+void ATerSuget::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
+	bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
+{
+	Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
+	const ACharacter* Character = Cast<ACharacter>(Other);
+	// Swept character movement (including dodge) notifies the stationary recipient with bSelfMoved=false.
+	if (bSelfMoved || !Character || !Character->IsPlayerControlled() ||
+		GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	{
+		return;
+	}
+	PlayPlayerHitReaction(HitLocation);
+}
+
+bool ATerSuget::ReceiveCombatHit(const FTerCombatHitRequest& Request)
+{
+	const FGameplayEffectSpecHandle* Specs[] =
+	{
+		&Request.DamageSpec, &Request.PoiseDamageSpec, &Request.KnockbackSpec
+	};
+	for (const FGameplayEffectSpecHandle* Spec : Specs)
+	{
+		if (!Spec->IsValid())
+		{
+			continue;
+		}
+		const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Spec->Data->GetContext());
+		const FTerCombatHitData* HitData = Context ? Context->GetCombatHitData() : nullptr;
+		const APawn* Attacker = Context
+			? Cast<APawn>(Context->GetEffectCauser() ? Context->GetEffectCauser() : Context->GetOriginalInstigator())
+			: nullptr;
+		if (!HitData || !Attacker || !Attacker->IsPlayerControlled())
+		{
+			return false;
+		}
+		// AttackDirection points from the attacker to us; reactions classify the incoming side.
+		const FVector Direction = -HitData->GetAttackDirection();
+		const FVector HitLocation = Direction.IsNearlyZero() ? Attacker->GetActorLocation()
+			: CollisionComponent->GetComponentLocation() + Direction;
+		PlayPlayerHitReaction(HitLocation, true);
+		return true;
+	}
+	return false;
 }
 
 void ATerSuget::SetCompanionLeader(AActor* NewLeader)
 {
-	if (NewLeader != GetCompanionLeader())
+	const bool bLeaderChanged = NewLeader != GetCompanionLeader();
+	if (bLeaderChanged)
 	{
-		if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-		bCoverRequestIsValidation = false;
-		NextCoverReevaluationAt = 0.0;
-		CancelPingRouteSearch();
-		PingRouteStatus = ETerSugetPingRouteStatus::None;
-		if (bHasPingDestination)
+		EncounterEscapeComponent->SetLeaderCombat(false);
+		EncounterEscapeComponent->CancelSearch();
+		EncounterEscapeComponent->ResetCoverValidation();
+		if (PingComponent->ClearDestination())
 		{
-			bHasPingDestination = false;
-			PingWaypoints.Reset();
 			GetCompanionMovement()->ClearMoveGoal();
 			GetCompanionMovement()->StopMovementImmediately();
 			BehaviorStateTree->ResumeLogic(TEXT("Ping leader changed"));
@@ -133,46 +245,111 @@ void ATerSuget::SetCompanionLeader(AActor* NewLeader)
 		NewController->RegisterActiveSuget(this);
 		RegisteredLeaderController = NewController;
 	}
+	if (bLeaderChanged && HasActorBegunPlay())
+	{
+		SyncLeaderCombat();
+	}
 }
 
-void ATerSuget::OnConstruction(const FTransform& Transform)
+// --- 고유 함수 -----------------------------
+
+// --- 컴포넌트 호출 함수 -----------------------------
+
+bool ATerSuget::MoveToPing(FVector Location, FVector SurfaceNormal, bool bSurfaceDestination)
 {
-	Super::OnConstruction(Transform);
-	ApplyAppearance();
+	if (bEncounterActive || (!HasPingDestination() && BehaviorStateTree->IsPaused()) ||
+		!PingComponent->MoveToPing(Location, SurfaceNormal, bSurfaceDestination))
+	{
+		return false;
+	}
+
+	SetPresentationState(ETerSugetPresentationState::Idle);
+	UpdatePingMovement(0.0f);
+	return true;
 }
 
-void ATerSuget::ApplyAppearance()
+void ATerSuget::RecallToLeader()
 {
-	UpdateMeshVisibility();
-	if (SugetMesh->GetNumMaterials() == 0) return;
-
-	// 몸체 외형만 갱신한다. 바이저 표정은 BP의 TerSugetFaceComponent가 제어한다.
-	UMaterialInstanceDynamic* Material = SugetMesh->CreateDynamicMaterialInstance(0);
-	if (!Material) return;
-
-	Material->SetVectorParameterValue(TEXT("Emission Color"), GlowColor);
-	Material->SetScalarParameterValue(TEXT("Emission Power"), EmissionPower);
-	Material->SetVectorParameterValue(TEXT("Body Color"), BodyColor);
-	Material->SetVectorParameterValue(TEXT("Decals Color"), DecalsColor);
-	Material->SetScalarParameterValue(TEXT("Metallic"), Metallic);
-	Material->SetScalarParameterValue(TEXT("RoughnessA"), Roughness);
-	Material->SetTextureParameterValue(TEXT("Decals"), Decals);
-	Material->SetScalarParameterValue(TEXT("Tiling X"), DecalTiling.X);
-	Material->SetScalarParameterValue(TEXT("Tiling Y"), DecalTiling.Y);
-	if (HasActorBegunPlay()) PaintComponent->ApplyToMesh(SugetMesh);
+	EncounterEscapeComponent->CancelSearch();
+	if (PingComponent->ClearDestination())
+	{
+		BehaviorStateTree->ResumeLogic(TEXT("Player recalled Suget"));
+	}
+	GetCompanionMovement()->ClearMoveGoal();
+	GetCompanionMovement()->StopMovementImmediately();
+	if (!IsValid(GetCompanionLeader())) return;
+	IdlePlayComponent->StopIdlePlay(*this);
+	RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
+	RemoveBehaviorRequest(TerSugetRequestIds::Investigate);
+	RemoveBehaviorRequest(TerSugetRequestIds::Startled);
+	RemoveBehaviorRequest(TerSugetRequestIds::CatchUp);
+	StartledReadyAt = -1.0;
+	DistractionReadyAt = -1.0;
+	bDistractionTimerActive = false;
+	// An explicit recall returns to the character's current follow point.
+	bReturningViaLastSeenLocation = false;
+	FollowArrivalPhase = EFollowArrivalPhase::None;
+	FTerCompanionBehaviorRequest ReturnRequest;
+	ReturnRequest.RequestId = TerSugetRequestIds::ReturnToOwner;
+	ReturnRequest.BehaviorTag = TerCompanionTags::Behavior_ReturnToOwner;
+	ReturnRequest.TargetActor = GetCompanionLeader();
+	SubmitBehaviorRequest(ReturnRequest);
+	BehaviorStateTree->SelectBehavior();
 }
 
-void ATerSuget::UpdateMeshVisibility()
+void ATerSuget::NoticeInteractable(AActor* Interactable, FVector InterestLocation)
 {
-	const bool bHasSkeletalMesh = SugetMesh->GetSkeletalMeshAsset() != nullptr;
-	SugetMesh->SetVisibility(bHasSkeletalMesh);
-	PlaceholderMesh->SetVisibility(!bHasSkeletalMesh);
+	ChestDiscoveryComponent->NoticeInteractable(Interactable, InterestLocation, TerSugetRequestIds::Investigate);
 }
+
+void ATerSuget::NotifyEncounterStarted(AActor* ThreatActor, FVector SuggestedHideLocation, bool bHasSuggestedHideLocation)
+{
+	RegisterThreat(ThreatActor, SuggestedHideLocation, bHasSuggestedHideLocation);
+}
+
+void ATerSuget::NotifyEncounterEnded()
+{
+	EncounterEscapeComponent->NotifyEncounterEnded();
+}
+
+void ATerSuget::RegisterThreat(AActor* ThreatActor, FVector SuggestedHideLocation, bool bHasSuggestedHideLocation)
+{
+	EncounterEscapeComponent->RegisterThreat(ThreatActor, SuggestedHideLocation, bHasSuggestedHideLocation);
+}
+
+void ATerSuget::UnregisterThreat(AActor* ThreatActor)
+{
+	EncounterEscapeComponent->UnregisterThreat(ThreatActor);
+}
+
+// --- 게터 -----------------------------
+
+bool ATerSuget::CanScan() const
+{
+	return GetActiveBehaviorTag() != TerCompanionTags::Behavior_Investigate;
+}
+
+bool ATerSuget::HasPingDestination() const
+{
+	return PingComponent->HasPingDestination();
+}
+
+FVector ATerSuget::GetPingLocation() const
+{
+	return PingComponent->GetPingLocation();
+}
+
+ETerSugetPingRouteStatus ATerSuget::GetPingRouteStatus() const
+{
+	return PingComponent->GetPingRouteStatus();
+}
+
+// --- 생명주기 -----------------------------
 
 void ATerSuget::BeginPlay()
 {
 	Super::BeginPlay();
-	ApplyAppearance();
+	UpdateMeshVisibility();
 	DefaultVisualRelativeRotation = GetVisualRoot()->GetRelativeRotation();
 	DefaultVisualRelativeLocation = GetVisualRoot()->GetRelativeLocation();
 	CollisionComponent->SetGenerateOverlapEvents(true);
@@ -195,6 +372,7 @@ void ATerSuget::BeginPlay()
 	}
 	UpdatePlayerCollision();
 
+	// 다른 행동 요청이 끝나면 추종 상태로 돌아갈 수 있게 기본 요청을 등록한다.
 	FTerCompanionBehaviorRequest FollowRequest;
 	FollowRequest.RequestId = TerSugetRequestIds::Follow;
 	FollowRequest.BehaviorTag = TerCompanionTags::Behavior_Follow;
@@ -208,19 +386,21 @@ void ATerSuget::BeginPlay()
 	{
 		BossEncounterListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 			TerTargetInfoTags::Message_BossEncounter_Started, this, &ThisClass::HandleBossEncounterStarted);
+		LeaderCombatStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_CombatState, this, &ThisClass::HandleLeaderCombatState);
+		LeaderCombatOpponentsListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_CombatOpponents, this, &ThisClass::HandleLeaderCombatOpponents);
 	}
+	SyncLeaderCombat();
 }
 
 void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	BossEncounterListener.Unregister();
-	if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-	CancelPingRouteSearch();
-	PingRouteSearch = FPingRouteSearch();
-	PingWaypoints.Empty();
-	bHasPingDestination = false;
-	PingRouteStatus = ETerSugetPingRouteStatus::None;
-	DestroyExcitedNotes();
+	LeaderCombatStateListener.Unregister();
+	LeaderCombatOpponentsListener.Unregister();
+	EncounterEscapeComponent->CancelSearch();
+	PingComponent->ClearDestination();
 	if (ATerPlayerController* LeaderController = RegisteredLeaderController.Get())
 	{
 		LeaderController->UnregisterActiveSuget(this);
@@ -230,251 +410,31 @@ void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void ATerSuget::Tick(float DeltaSeconds)
-{
-	if (bHasPingDestination && !IsValid(GetCompanionLeader())) RecallToLeader();
-	if (!bHasPingDestination)
-	{
-		UpdateIdlePlayRequest();
-		UpdateInterestSight(DeltaSeconds);
-	}
-	Super::Tick(DeltaSeconds);
-	if (!bHasPingDestination) BehaviorStateTree->SelectBehavior();
-	if (HitReactionUntil > 0.0)
-	{
-		UpdateHitDodge(DeltaSeconds);
-	}
-	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
-	{
-		ClearExcitedNotes();
-		GetCompanionMovement()->ResetBlockedMoveTime();
-		UpdatePlayerCollision();
-		return;
-	}
-	if (HitReactionUntil > 0.0 && GetWorld()->GetTimeSeconds() >= HitReactionUntil)
-	{
-		HitReactionUntil = 0.0;
-		GetCompanionMovement()->SetComponentTickEnabled(true);
-		if (!PreAttackHitExpression.IsNone())
-		{
-			if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
-			{
-				Face->SetExpressionByName(PreAttackHitExpression, true, false);
-			}
-			PreAttackHitExpression = NAME_None;
-		}
-		bPresentationInitialized = false;
-		// A chest-to-chest hop normally keeps its clip, so restore it explicitly after a hit.
-		if (PresentationState == ETerSugetPresentationState::OrbitInterest && bMovingBetweenInterestPoints)
-		{
-			SugetMesh->PlayAnimation(GetInterestAnimation(), true);
-		}
-	}
-	if (bHasPingDestination)
-	{
-		SetPresentationState(ETerSugetPresentationState::Idle);
-		UpdatePingMovement(DeltaSeconds);
-		UpdatePlayerCollision();
-		return;
-	}
-	BehaviorStateTree->TickBehavior(DeltaSeconds);
-	UpdateFollowStuckRecovery();
-	UpdateFollowDistanceRecovery();
-	UpdatePlayerCollision();
-	UpdateFollowHover(DeltaSeconds);
-	UpdateStatePresentation();
-	UpdateExcitedNotes(DeltaSeconds);
-	UpdateIdleDialogue();
-}
+// --- 핑 내부 처리 -----------------------------
 
-bool ATerSuget::MoveToPing(FVector Location, FVector SurfaceNormal, bool bSurfaceDestination)
+// 유효한 핑이 들어오면 기존 엄폐 탐색을 취소하고, 첫 명령에서 행동 선택을 일시 정지한다.
+void ATerSuget::PrepareForPing()
 {
-	if (!GetWorld() || !IsValid(GetCompanionLeader()) || Location.ContainsNaN() || SurfaceNormal.ContainsNaN() ||
-		(bSurfaceDestination && SurfaceNormal.IsNearlyZero()) || (!bHasPingDestination && BehaviorStateTree->IsPaused())) return false;
-	const float Radius = CollisionComponent->GetScaledSphereRadius();
-	FVector Goal = bSurfaceDestination
-		? Location + SurfaceNormal.GetSafeNormal() * FMath::Max(80.0f, Radius + 10.0f) : Location;
-	// Surface pings use the separate 50m aim trace; only air pings are constrained to 30m.
-	const FVector LeaderLocation = GetCompanionLeader()->GetActorLocation();
-	const FVector Offset = Goal - LeaderLocation;
-	if (!bSurfaceDestination && Offset.SizeSquared() > FMath::Square(PingMaximumRange))
-	{
-		Goal = LeaderLocation + Offset.GetSafeNormal() * PingMaximumRange;
-		Location = Goal;
-	}
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingDestination), false, this);
-	Params.AddIgnoredActor(GetCompanionLeader());
-	if (GetWorld()->OverlapBlockingTestByProfile(Goal, FQuat::Identity, CollisionComponent->GetCollisionProfileName(),
-		FCollisionShape::MakeSphere(Radius), Params)) return false;
-	FHitResult DirectHit;
-	const bool bDirect = IsPingSegmentClear(GetActorLocation(), Goal, DirectHit);
-	CancelPingRouteSearch();
-	if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-	if (!bHasPingDestination)
+	EncounterEscapeComponent->CancelSearch();
+	if (!HasPingDestination())
 	{
 		BehaviorStateTree->PauseLogic(TEXT("Player ping command"));
-		StopIdlePlay();
-		ClearExcitedNotes();
+		IdlePlayComponent->StopIdlePlay(*this);
+		ExcitedNotesComponent->ClearExcitedNotes();
 		// Remove the old follow hover offset before the command takes over the visual.
 		GetVisualRoot()->SetRelativeLocation(DefaultVisualRelativeLocation);
 		FollowHoverWeight = 0.0f;
 	}
-	bHasPingDestination = true;
-	PingLocation = Location;
-	PingMoveGoal = Goal;
-	PingWaypoints.Reset();
-	PingWaypointIndex = 0;
-	if (bDirect)
-	{
-		PingWaypoints.Add(Goal);
-		PingRouteStatus = ETerSugetPingRouteStatus::Ready;
-	}
-	else
-	{
-		BeginPingRouteSearch(Goal, &DirectHit);
-		GetCompanionMovement()->ClearMoveGoal();
-		GetCompanionMovement()->StopMovementImmediately();
-	}
-	NextPingRouteCheckAt = GetWorld()->GetTimeSeconds() + 0.25;
-	GetCompanionMovement()->ResetBlockedMoveTime();
-	SetPresentationState(ETerSugetPresentationState::Idle);
-	UpdatePingMovement(0.0f);
-	return true;
-}
-
-void ATerSuget::RecallToLeader()
-{
-	if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-	CancelPingRouteSearch();
-	PingRouteStatus = ETerSugetPingRouteStatus::None;
-	if (bHasPingDestination)
-	{
-		bHasPingDestination = false;
-		PingWaypoints.Reset();
-		BehaviorStateTree->ResumeLogic(TEXT("Player recalled Suget"));
-	}
-	GetCompanionMovement()->ClearMoveGoal();
-	GetCompanionMovement()->StopMovementImmediately();
-	if (!IsValid(GetCompanionLeader())) return;
-	StopIdlePlay();
-	RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
-	RemoveBehaviorRequest(TerSugetRequestIds::Investigate);
-	RemoveBehaviorRequest(TerSugetRequestIds::Startled);
-	RemoveBehaviorRequest(TerSugetRequestIds::CatchUp);
-	StartledReadyAt = -1.0;
-	DistractionReadyAt = -1.0;
-	bDistractionTimerActive = false;
-	// An explicit recall returns to the character's current follow point.
-	bReturningViaLastSeenLocation = false;
-	FollowArrivalPhase = EFollowArrivalPhase::None;
-	FTerCompanionBehaviorRequest ReturnRequest;
-	ReturnRequest.RequestId = TerSugetRequestIds::ReturnToOwner;
-	ReturnRequest.BehaviorTag = TerCompanionTags::Behavior_ReturnToOwner;
-	ReturnRequest.TargetActor = GetCompanionLeader();
-	SubmitBehaviorRequest(ReturnRequest);
-	BehaviorStateTree->SelectBehavior();
-}
-
-bool ATerSuget::IsPingSegmentClear(const FVector& Start, const FVector& End, FHitResult& Hit) const
-{
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingRoute), false, this);
-	Params.AddIgnoredActor(GetCompanionLeader());
-	return !GetWorld()->SweepSingleByProfile(Hit, Start, End, FQuat::Identity,
-		CollisionComponent->GetCollisionProfileName(),
-		FCollisionShape::MakeSphere(CollisionComponent->GetScaledSphereRadius()), Params);
 }
 
 void ATerSuget::UpdatePingMovement(float DeltaSeconds)
 {
-	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
-	Movement->MaxSpeed = CatchUpSpeed;
-	if (PingWaypoints.IsValidIndex(PingWaypointIndex) &&
-		Movement->IsAtPreciseLocation(PingWaypoints[PingWaypointIndex])) ++PingWaypointIndex;
-	const double Now = GetWorld()->GetTimeSeconds();
-	FPingRouteBudget Budget;
-	Budget.Deadline = FPlatformTime::Seconds() + 0.00075;
-	if (DeltaSeconds > 0.0f && !Movement->IsAtPreciseLocation(PingMoveGoal))
-	{
-		if (Now >= NextPingRouteCheckAt && Budget.Queries > 0 && Budget.HasWork())
-		{
-			if (PingWaypoints.IsValidIndex(PingWaypointIndex))
-			{
-				// Current-segment safety takes priority over shortcuts and background planning.
-				FHitResult Hit;
-				--Budget.Queries;
-				--Budget.Operations;
-				const bool bClear = IsPingSegmentClear(GetActorLocation(), PingWaypoints[PingWaypointIndex], Hit);
-				if (!bClear || Movement->GetBlockedMoveSeconds() >= 0.5f)
-				{
-					if (!PingRouteSearch.IsActive()) BeginPingRouteSearch(PingMoveGoal);
-					if (!bClear)
-					{
-						PingWaypoints.Reset();
-						PingWaypointIndex = 0;
-						PingShortcutIndex = INDEX_NONE;
-						Movement->ClearMoveGoal();
-						Movement->StopMovementImmediately();
-					}
-				}
-				else if (PingShortcutIndex <= PingWaypointIndex) PingShortcutIndex = PingWaypoints.Num() - 1;
-			}
-			else if (!PingRouteSearch.IsActive()) BeginPingRouteSearch(PingMoveGoal);
-			NextPingRouteCheckAt = Now + (PingWaypoints.IsValidIndex(PingWaypointIndex) ? 0.25 : 1.0);
-		}
-		if (PingRouteSearch.IsActive()) AdvancePingRouteSearch(Budget);
-		if (PingRouteSearch.Phase == EPingRoutePhase::Done)
-		{
-			Swap(PingWaypoints, PingRouteSearch.BestRoute);
-			PingWaypointIndex = 0;
-			CancelPingRouteSearch();
-			PingRouteStatus = ETerSugetPingRouteStatus::Ready;
-			NextPingRouteCheckAt = Now + 0.25;
-			Movement->ResetBlockedMoveTime();
-		}
-		else if (PingRouteSearch.Phase == EPingRoutePhase::Failed)
-		{
-			CancelPingRouteSearch();
-			PingRouteStatus = PingWaypoints.IsValidIndex(PingWaypointIndex)
-				? ETerSugetPingRouteStatus::Ready : ETerSugetPingRouteStatus::Failed;
-			NextPingRouteCheckAt = Now + (PingWaypoints.IsValidIndex(PingWaypointIndex) ? 0.25 : 1.0);
-		}
-		while (PingShortcutIndex > PingWaypointIndex && Budget.Queries > 0 && Budget.HasWork())
-		{
-			FHitResult Hit;
-			--Budget.Queries;
-			--Budget.Operations;
-			if (IsPingSegmentClear(GetActorLocation(), PingWaypoints[PingShortcutIndex], Hit))
-			{
-				PingWaypointIndex = PingShortcutIndex;
-				PingShortcutIndex = INDEX_NONE;
-			}
-			else --PingShortcutIndex;
-		}
-	}
-	if (PingWaypoints.IsValidIndex(PingWaypointIndex))
-		Movement->SetPreciseMoveGoal(PingWaypoints[PingWaypointIndex], 5.0f);
-	else
-	{
-		Movement->ClearMoveGoal();
-		Movement->StopMovementImmediately();
-	}
-	const FVector Direction = PingWaypoints.IsValidIndex(PingWaypointIndex)
-		? PingWaypoints[PingWaypointIndex] - GetActorLocation() : FVector::ZeroVector;
-	if (!Direction.IsNearlyZero(1.0f))
-	{
-		const FRotator Rotation(0.0f, Direction.Rotation().Yaw, 0.0f);
-		SetActorRotation(FMath::RInterpTo(GetActorRotation(), Rotation, DeltaSeconds, 6.0f));
-	}
-	if (Movement->IsAtPreciseLocation(PingMoveGoal))
-	{
-		CancelPingRouteSearch();
-		PingRouteStatus = ETerSugetPingRouteStatus::Ready;
-		Movement->ClearMoveGoal();
-		Movement->StopMovementImmediately();
-	}
+	PingComponent->UpdatePingMovement(DeltaSeconds, CatchUpSpeed);
 	UpdateCoverPresentation(DeltaSeconds, false);
 	// Keep the StateTree paused after arrival so neither follow nor interest can reclaim the goal.
 }
+
+// --- 추종 복구 -----------------------------
 
 void ATerSuget::UpdateFollowStuckRecovery()
 {
@@ -530,6 +490,37 @@ void ATerSuget::UpdateFollowDistanceRecovery()
 	TeleportNearLeaderOffscreen();
 }
 
+void ATerSuget::SyncLeaderCombat()
+{
+	const AActor* Leader = GetCompanionLeader();
+	const UTerPlayerCombatStateComponent* Combat = IsValid(Leader)
+		? Leader->FindComponentByClass<UTerPlayerCombatStateComponent>() : nullptr;
+	const bool bInCombat = Combat && Combat->IsInCombat();
+	EncounterEscapeComponent->SetLeaderCombat(bInCombat);
+	if (bInCombat)
+	{
+		TArray<TObjectPtr<AActor>> Opponents;
+		Combat->GetCombatOpponents(Opponents);
+		EncounterEscapeComponent->UpdateLeaderOpponents(Opponents);
+	}
+}
+
+void ATerSuget::HandleLeaderCombatState(FGameplayTag Channel, const FTerCombatStateMessage& Message)
+{
+	if (IsValid(Message.Instigator) && Message.Instigator == GetCompanionLeader())
+	{
+		EncounterEscapeComponent->SetLeaderCombat(Message.bInCombat);
+	}
+}
+
+void ATerSuget::HandleLeaderCombatOpponents(FGameplayTag Channel, const FTerCombatOpponentsMessage& Message)
+{
+	if (IsValid(Message.Instigator) && Message.Instigator == GetCompanionLeader())
+	{
+		EncounterEscapeComponent->UpdateLeaderOpponents(Message.Opponents);
+	}
+}
+
 void ATerSuget::HandleBossEncounterStarted(FGameplayTag Channel, const FTerBossEncounterMessage& Message)
 {
 	const AActor* Leader = GetCompanionLeader();
@@ -538,12 +529,12 @@ void ATerSuget::HandleBossEncounterStarted(FGameplayTag Channel, const FTerBossE
 	{
 		return;
 	}
-	if (bHasPingDestination) RecallToLeader();
+	if (HasPingDestination()) RecallToLeader();
 	if (TeleportNearLeaderOffscreen())
 	{
 		// Hide from the new position instead of the cover chosen far away.
-		if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-		NextCoverReevaluationAt = 0.0;
+		EncounterEscapeComponent->CancelSearch();
+		EncounterEscapeComponent->RequestCoverReevaluation();
 	}
 }
 
@@ -610,20 +601,6 @@ bool ATerSuget::TeleportNearLeaderOffscreen()
 	return false;
 }
 
-void ATerSuget::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
-	bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
-{
-	Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
-	const ACharacter* Character = Cast<ACharacter>(Other);
-	// Swept character movement (including dodge) notifies the stationary recipient with bSelfMoved=false.
-	if (bSelfMoved || !Character || !Character->IsPlayerControlled() ||
-		GetWorld()->GetTimeSeconds() < HitReactionUntil)
-	{
-		return;
-	}
-	PlayPlayerHitReaction(HitLocation);
-}
-
 void ATerSuget::HandlePlayerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 	UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
@@ -635,37 +612,6 @@ void ATerSuget::HandlePlayerBeginOverlap(UPrimitiveComponent* OverlappedComponen
 	}
 	// Overlap results need not contain an impact point; use the entering capsule's side instead.
 	PlayPlayerHitReaction(Character->GetActorLocation());
-}
-
-bool ATerSuget::ReceiveCombatHit(const FTerCombatHitRequest& Request)
-{
-	const FGameplayEffectSpecHandle* Specs[] =
-	{
-		&Request.DamageSpec, &Request.PoiseDamageSpec, &Request.KnockbackSpec
-	};
-	for (const FGameplayEffectSpecHandle* Spec : Specs)
-	{
-		if (!Spec->IsValid())
-		{
-			continue;
-		}
-		const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Spec->Data->GetContext());
-		const FTerCombatHitData* HitData = Context ? Context->GetCombatHitData() : nullptr;
-		const APawn* Attacker = Context
-			? Cast<APawn>(Context->GetEffectCauser() ? Context->GetEffectCauser() : Context->GetOriginalInstigator())
-			: nullptr;
-		if (!HitData || !Attacker || !Attacker->IsPlayerControlled())
-		{
-			return false;
-		}
-		// AttackDirection points from the attacker to us; reactions classify the incoming side.
-		const FVector Direction = -HitData->GetAttackDirection();
-		const FVector HitLocation = Direction.IsNearlyZero() ? Attacker->GetActorLocation()
-			: CollisionComponent->GetComponentLocation() + Direction;
-		PlayPlayerHitReaction(HitLocation, true);
-		return true;
-	}
-	return false;
 }
 
 void ATerSuget::PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHit)
@@ -715,263 +661,14 @@ void ATerSuget::PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHi
 	}
 }
 
-void ATerSuget::UpdateIdlePlayRequest()
+ETerSugetIdlePlay ATerSuget::GetIdlePlayAction() const
 {
-	ATerPlayerController* LeaderController = RegisteredLeaderController.Get();
-	AActor* Leader = GetCompanionLeader();
-	const FGameplayTag Behavior = GetActiveBehaviorTag();
-	const UTerCombatComponent* Combat = Leader ? Leader->FindComponentByClass<UTerCombatComponent>() : nullptr;
-	const bool bPerforming = Behavior == TerCompanionTags::Behavior_IdlePlay && IdlePlayAction != ETerSugetIdlePlay::None;
-	if (bPerforming && LeaderController && LeaderController->GetPlayerInactivitySeconds() < IdlePlayDelay &&
-		IdleBumpStage != EIdleBumpStage::ReturnHome)
-	{
-		bIdleReturnRequested = true;
-	}
-	const bool bReturningHome = bPerforming && (IdleBumpStage == EIdleBumpStage::ReturnHome || bIdleReturnRequested);
-	const bool bOwnBumpReaction = Behavior == TerCompanionTags::Behavior_IdlePlay &&
-		IdlePlayAction == ETerSugetIdlePlay::BodyBump &&
-		Combat && Combat->IsHarmlessStaggerActive();
-	const bool bCanPlay = LeaderController && LeaderController->IsLocalController() && IsValid(Leader) &&
-		!LeaderController->IsInventoryOpen() &&
-		(bReturningHome || LeaderController->GetPlayerInactivitySeconds() >= IdlePlayDelay) &&
-		GetWorld()->GetTimeSeconds() >= NextIdlePlayAt && !bEncounterActive && !bReturningViaLastSeenLocation &&
-		GetWorld()->GetTimeSeconds() >= HitReactionUntil && (!ScanComponent || !ScanComponent->IsScanActive()) &&
-		(Behavior == TerCompanionTags::Behavior_Follow || Behavior == TerCompanionTags::Behavior_IdlePlay) &&
-		(!Combat || (!Combat->IsDead() && (!Combat->IsReacting() || bOwnBumpReaction))) &&
-		(Behavior == TerCompanionTags::Behavior_IdlePlay ||
-			FVector::DistSquared(GetActorLocation(), Leader->GetActorLocation()) <= FMath::Square(350.0f));
-	if (!bCanPlay)
-	{
-		RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
-		return;
-	}
-	FTerCompanionBehaviorRequest Request;
-	Request.RequestId = TerSugetRequestIds::IdlePlay;
-	Request.BehaviorTag = TerCompanionTags::Behavior_IdlePlay;
-	Request.TargetActor = Leader;
-	SubmitBehaviorRequest(Request);
-}
-
-void ATerSuget::StopIdlePlay()
-{
-	bIdleReturnRequested = false;
-	if (IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold)
-	{
-		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
-			Face->SetGaze(FTerSugetGazeRequest());
-	}
-	IdlePlayAction = ETerSugetIdlePlay::None;
-	NextIdlePlayAt = GetWorld()->GetTimeSeconds() + IdlePlayDelay;
-	GetCompanionMovement()->ClearMoveGoal();
-	GetCompanionMovement()->StopMovementImmediately();
-	bPresentationInitialized = false;
-	if (!PreIdlePlayExpression.IsNone())
-	{
-		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
-		{
-			Face->SetExpressionByName(PreIdlePlayExpression, true, false);
-		}
-		PreIdlePlayExpression = NAME_None;
-	}
+	return IdlePlayComponent->GetAction();
 }
 
 bool ATerSuget::UpdateIdlePlay(float DeltaSeconds)
 {
-	ACharacter* Leader = Cast<ACharacter>(GetCompanionLeader());
-	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
-	if (!Leader)
-	{
-		RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
-		return false;
-	}
-	const FVector Center = Leader->GetActorLocation();
-	IdleBumpPauseElapsed += DeltaSeconds;
-	if (IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold)
-	{
-		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
-		{
-			const float TurnTime = IdleBumpStage == EIdleBumpStage::GlanceHold ? 1.0f
-				: FMath::Clamp(IdleBumpPauseElapsed, 0.0f, 1.0f);
-			const FVector LocalTarget = GetVisualRoot()->GetComponentTransform()
-				.InverseTransformVectorNoScale(Center - GetVisualRoot()->GetComponentLocation());
-			FTerSugetGazeRequest GazeRequest;
-			GazeRequest.Mode = ETerSugetGazeMode::Direct;
-			// Screen right on the robot's visor is the body's left.
-			GazeRequest.Direction = FVector2D(-FMath::Sign(LocalTarget.Y), 0.0f);
-			GazeRequest.Distance = 0.5f * TurnTime * TurnTime * (3.0f - 2.0f * TurnTime);
-			Face->SetGaze(GazeRequest);
-		}
-	}
-	Movement->MaxSpeed = 300.0f;
-	const FVector FrontLeftDirection = (IdlePlayForward - IdleBumpSide).GetSafeNormal();
-	const FVector FrontLeft = Center + FrontLeftDirection * IdlePlayRadius + FVector(0.0f, 0.0f, 25.0f);
-	const FVector FrontRight = Center + (IdlePlayForward + IdleBumpSide).GetSafeNormal() * IdlePlayRadius + FVector(0.0f, 0.0f, 25.0f);
-	const auto MoveTo = [&](const FVector& Goal)
-	{
-		Movement->SetPreciseMoveGoal(Goal, 2.0f);
-		return Movement->IsAtPreciseLocation(Goal);
-	};
-	switch (IdleBumpStage)
-	{
-	case EIdleBumpStage::HomeApproach:
-		return MoveTo(GetFollowLocation());
-	case EIdleBumpStage::InitialWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::LeftApproach:
-		return MoveTo(FrontLeft);
-	case EIdleBumpStage::LeftWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::TiltWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::RightApproach:
-		return MoveTo(FrontRight);
-	case EIdleBumpStage::RightWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::LeftReturn:
-		return MoveTo(FrontLeft);
-	case EIdleBumpStage::LeftReturnWatch:
-	case EIdleBumpStage::AngryWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::DazedWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::Charge:
-	{
-		Movement->MaxSpeed = 500.0f;
-		Movement->SetSoftMoveGoal(Center + FVector(0.0f, 0.0f, 25.0f), 20.0f);
-		const float ContactDistance = GetCollisionComponent()->GetScaledSphereRadius() + Leader->GetCapsuleComponent()->GetScaledCapsuleRadius() + 5.0f;
-		if (FVector::DistSquared2D(GetActorLocation(), Center) <= FMath::Square(ContactDistance) &&
-			FMath::Abs(GetActorLocation().Z - Center.Z) <= Leader->GetCapsuleComponent()->GetScaledCapsuleHalfHeight())
-		{
-			++IdleBumpCount;
-			if (UTerCombatComponent* Combat = Leader->FindComponentByClass<UTerCombatComponent>())
-				Combat->PlayHarmlessStagger(Center - GetActorLocation(), 0.35f);
-			return true;
-		}
-		break;
-	}
-	case EIdleBumpStage::Retreat:
-		Movement->SetPreciseMoveGoal(FrontLeft, 2.0f);
-		if (Movement->IsAtPreciseLocation(FrontLeft))
-		{
-			Movement->ClearMoveGoal();
-			Movement->StopMovementImmediately();
-			if (!IdleBumpAnimation || !SugetMesh->IsPlaying())
-			{
-				return true;
-			}
-		}
-		break;
-	case EIdleBumpStage::AfterDoubleWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::Bounce:
-		return !IdleBumpBounceAnimation || !SugetMesh->IsPlaying();
-	case EIdleBumpStage::Leave:
-		return MoveTo(FrontLeft + FrontLeftDirection * 60.0f);
-	case EIdleBumpStage::AwayWait:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::GlanceTurn:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::GlanceHold:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::ReturnFront:
-		Movement->MaxSpeed = InterestRepositionSpeed;
-		return MoveTo(FrontLeft);
-	case EIdleBumpStage::FinalAngryWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::FinalDazedWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::SadWatch:
-		return IdleBumpPauseElapsed >= 1.0f;
-	case EIdleBumpStage::GroundApproach:
-		return MoveTo(IdleGroundLocation);
-	case EIdleBumpStage::GroundPlay:
-	{
-		// Keep rubbing the same patch until a non-camera input requests ReturnHome.
-		const float Phase = IdleBumpPauseElapsed * 2.0f * PI / 1.6f;
-		Movement->MaxSpeed = 40.0f;
-		Movement->SetPreciseMoveGoal(IdleGroundLocation + IdleBumpSide * (FMath::Sin(Phase) * 8.0f), 2.0f);
-		break;
-	}
-	case EIdleBumpStage::ReturnHome:
-		Movement->MaxSpeed = CatchUpSpeed;
-		Movement->SetPreciseMoveGoal(GetReturnLocation(), 2.0f);
-		if (!bReturningViaLastSeenLocation && Movement->IsAtLocation(GetFollowLocation(), 12.0f))
-		{
-			StopIdlePlay();
-			RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
-			SetPresentationState(ETerSugetPresentationState::Idle);
-			return true;
-		}
-		break;
-	}
-	return false;
-}
-
-void ATerSuget::SetIdleBumpStage(EIdleBumpStage NewStage)
-{
-	const bool bWasGlancing = IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold;
-	if (bWasGlancing && NewStage != EIdleBumpStage::GlanceTurn && NewStage != EIdleBumpStage::GlanceHold)
-	{
-		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
-			Face->SetGaze(FTerSugetGazeRequest());
-	}
-	IdleBumpStage = NewStage;
-	IdleBumpPauseElapsed = 0.0f;
-	GetCompanionMovement()->ClearMoveGoal();
-	GetCompanionMovement()->StopMovementImmediately();
-	if (NewStage == EIdleBumpStage::Retreat) return;
-	FName Expression = IdleBumpRepeatExpression;
-	switch (NewStage)
-	{
-	case EIdleBumpStage::HomeApproach:
-	case EIdleBumpStage::InitialWatch:
-	case EIdleBumpStage::LeftApproach:
-	case EIdleBumpStage::LeftWatch:
-	case EIdleBumpStage::ReturnHome:
-		Expression = TEXT("Base");
-		break;
-	case EIdleBumpStage::TiltWatch:
-	case EIdleBumpStage::RightApproach:
-	case EIdleBumpStage::RightWatch:
-	case EIdleBumpStage::LeftReturn:
-	case EIdleBumpStage::LeftReturnWatch:
-		Expression = TEXT("FlatEyes");
-		break;
-	case EIdleBumpStage::DazedWatch:
-	case EIdleBumpStage::FinalDazedWatch:
-		Expression = TEXT("Dazed");
-		break;
-	case EIdleBumpStage::SadWatch:
-	case EIdleBumpStage::GroundApproach:
-	case EIdleBumpStage::GroundPlay:
-		Expression = TEXT("Sad_Small");
-		break;
-	case EIdleBumpStage::Charge:
-		Expression = IdleBumpCount == 0 ? FName(TEXT("Dazed")) : IdleBumpRepeatExpression;
-		break;
-	default:
-		break;
-	}
-	if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
-		Face->SetExpressionByName(Expression, true, false);
-	UAnimSequence* Animation = nullptr;
-	const bool bOneShot = NewStage == EIdleBumpStage::Charge || NewStage == EIdleBumpStage::Bounce;
-	if (NewStage == EIdleBumpStage::Charge) Animation = IdleBumpAnimation;
-	else if (NewStage == EIdleBumpStage::Bounce) Animation = IdleBumpBounceAnimation;
-	else if (const FTerSugetPresentation* Idle = StatePresentations.Find(ETerSugetPresentationState::Idle)) Animation = Idle->Animation;
-	if (Animation) SugetMesh->PlayAnimation(Animation, !bOneShot);
-	if (NewStage == EIdleBumpStage::GroundApproach)
-	{
-		IdleGroundLocation = GetActorLocation();
-		FHitResult GroundHit;
-		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(SugetIdleGround), false, this);
-		QueryParams.AddIgnoredActor(GetCompanionLeader());
-		if (GetWorld()->LineTraceSingleByChannel(GroundHit, IdleGroundLocation,
-			IdleGroundLocation - FVector(0.0f, 0.0f, 500.0f), ECC_Visibility, QueryParams))
-		{
-			IdleGroundLocation = GroundHit.ImpactPoint + FVector(0.0f, 0.0f, GetCollisionComponent()->GetScaledSphereRadius() + 2.0f);
-		}
-	}
+	return IdlePlayComponent->UpdateIdlePlay(*this, DeltaSeconds, TerSugetRequestIds::IdlePlay);
 }
 
 void ATerSuget::UpdateHitDodge(float DeltaSeconds)
@@ -1026,6 +723,15 @@ float ATerSuget::GetReactionDuration(ETerSugetPresentationState State) const
 		Presentation && Presentation->Animation ? Presentation->Animation->GetPlayLength() : 0.0f);
 }
 
+// --- 외형 및 상태 연출 -----------------------------
+
+void ATerSuget::UpdateMeshVisibility()
+{
+	const bool bHasSkeletalMesh = SugetMesh->GetSkeletalMeshAsset() != nullptr;
+	SugetMesh->SetVisibility(bHasSkeletalMesh);
+	PlaceholderMesh->SetVisibility(!bHasSkeletalMesh);
+}
+
 void ATerSuget::SetPresentationState(ETerSugetPresentationState NewState)
 {
 	if (bPresentationInitialized && PresentationState == NewState)
@@ -1051,112 +757,20 @@ void ATerSuget::SetPresentationState(ETerSugetPresentationState NewState)
 		}
 	}
 	OnPresentationStateChanged(NewState);
-	if (NewState != ETerSugetPresentationState::OrbitInterest) ClearExcitedNotes();
+	if (NewState != ETerSugetPresentationState::OrbitInterest) ExcitedNotesComponent->ClearExcitedNotes();
 }
 
+// 관심 대상을 도는 상태에서만 음표 풀에 위치와 머티리얼을 공급한다.
 void ATerSuget::UpdateExcitedNotes(float DeltaSeconds)
 {
-	if (PresentationState != ETerSugetPresentationState::OrbitInterest || !ExcitedNoteMaterial ||
-		GetNetMode() == NM_DedicatedServer)
+	if (PresentationState != ETerSugetPresentationState::OrbitInterest)
 	{
-		ClearExcitedNotes();
+		ExcitedNotesComponent->ClearExcitedNotes();
 		return;
 	}
-	static const FName NoteVariantName(TEXT("NoteVariant"));
-	static const FName NoteOpacityName(TEXT("NoteOpacity"));
-	static const FName NoteTiltName(TEXT("NoteTilt"));
-	// A later activation must honor a replacement presentation material.
-	if (!bExcitedNotesActive && PooledExcitedNoteMaterial.Get() != ExcitedNoteMaterial.Get()) DestroyExcitedNotes();
-	if (ExcitedNotes.IsEmpty())
-	{
-		for (int32 Index = 0; Index < 5; ++Index)
-		{
-			UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(ExcitedNoteMaterial, this);
-			Material->SetScalarParameterValue(NoteVariantName, Index % 2);
-			Material->SetScalarParameterValue(NoteOpacityName, 0.0f);
-			UMaterialBillboardComponent* Note = NewObject<UMaterialBillboardComponent>(this);
-			Note->SetHiddenInGame(true);
-			Note->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Note->SetGenerateOverlapEvents(false);
-			Note->SetCastShadow(false);
-			// The material-sprite proxy uses BaseSizeX vertically and BaseSizeY horizontally.
-			Note->AddElement(Material, nullptr, false, 7.0f, 5.0f, nullptr);
-			Note->RegisterComponent();
-			ExcitedNotes.Add(Note);
-			ExcitedNoteMaterials.Add(Material);
-			ExcitedNoteOrigins.Add(GetVisualRoot()->GetComponentLocation());
-			ExcitedNoteCycles.Add(INDEX_NONE);
-			ExcitedNoteOpacities.Add(0.0f);
-		}
-	}
-	if (!bExcitedNotesActive)
-	{
-		ExcitedNoteElapsed = 0.0f;
-		ExcitedNoteOrigins.Init(GetVisualRoot()->GetComponentLocation(), ExcitedNotes.Num());
-		ExcitedNoteCycles.Init(INDEX_NONE, ExcitedNotes.Num());
-		PooledExcitedNoteMaterial = ExcitedNoteMaterial.Get();
-		for (UMaterialBillboardComponent* Note : ExcitedNotes) Note->SetHiddenInGame(false);
-		bExcitedNotesActive = true;
-	}
-	ExcitedNoteElapsed += DeltaSeconds;
-	const FVector Center = GetVisualRoot()->GetComponentLocation();
-	const float Scale = GetActorScale3D().GetAbsMax();
-	const float NoteInterval = 0.5f;
-	const float NoteLifetime = 2.0f;
-	const float CycleDuration = ExcitedNotes.Num() * NoteInterval;
-	for (int32 Index = 0; Index < ExcitedNotes.Num(); ++Index)
-	{
-		const float Age = ExcitedNoteElapsed - Index * NoteInterval;
-		const int32 Cycle = Age >= 0.0f ? FMath::FloorToInt(Age / CycleDuration) : INDEX_NONE;
-		if (Cycle != INDEX_NONE && Cycle != ExcitedNoteCycles[Index])
-		{
-			// Capture the emission position once; existing notes do not follow the bot.
-			ExcitedNoteOrigins[Index] = Center;
-			ExcitedNoteCycles[Index] = Cycle;
-		}
-		const float Phase = Age >= 0.0f ? FMath::Clamp(FMath::Fmod(Age, CycleDuration) / NoteLifetime, 0.0f, 1.0f) : 0.0f;
-		const float Angle = Index * 2.399963f + FMath::Sin(Age * 2.0f) * 0.12f;
-		// A short outward pop settles into the existing slow upward drift.
-		const float Burst = 1.0f - FMath::Exp(-Phase * 12.0f);
-		const float Radius = (46.0f + 38.0f * Burst + 8.0f * Phase) * Scale;
-		const float BurstHeight = (Index % 3 - 1) * 12.0f * Burst;
-		ExcitedNotes[Index]->SetWorldLocation(ExcitedNoteOrigins[Index] + FVector(
-			FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, (8.0f + BurstHeight + 48.0f * Phase) * Scale));
-		const float Opacity = Age >= 0.0f ?
-			FMath::Clamp(Phase / 0.03f, 0.0f, 1.0f) * FMath::Clamp((1.0f - Phase) / 0.25f, 0.0f, 1.0f) : 0.0f;
-		if (ExcitedNoteOpacities[Index] != Opacity)
-		{
-			ExcitedNoteMaterials[Index]->SetScalarParameterValue(NoteOpacityName, Opacity);
-			ExcitedNoteOpacities[Index] = Opacity;
-		}
-		ExcitedNoteMaterials[Index]->SetScalarParameterValue(NoteTiltName, FMath::Sin(Age * 3.0f + Index) * 0.15f);
-	}
-}
 
-void ATerSuget::ClearExcitedNotes()
-{
-	if (!bExcitedNotesActive) return;
-	for (UMaterialBillboardComponent* Note : ExcitedNotes)
-	{
-		if (IsValid(Note)) Note->SetHiddenInGame(true);
-	}
-	bExcitedNotesActive = false;
-	ExcitedNoteElapsed = 0.0f;
-}
-
-void ATerSuget::DestroyExcitedNotes()
-{
-	ClearExcitedNotes();
-	for (UMaterialBillboardComponent* Note : ExcitedNotes)
-	{
-		if (IsValid(Note)) Note->DestroyComponent();
-	}
-	ExcitedNotes.Empty();
-	ExcitedNoteMaterials.Empty();
-	ExcitedNoteOrigins.Empty();
-	ExcitedNoteCycles.Empty();
-	ExcitedNoteOpacities.Empty();
-	PooledExcitedNoteMaterial.Reset();
+	ExcitedNotesComponent->UpdateExcitedNotes(DeltaSeconds, GetVisualRoot()->GetComponentLocation(),
+		GetActorScale3D().GetAbsMax(), ExcitedNoteMaterial.Get());
 }
 
 UAnimSequence* ATerSuget::GetInterestAnimation() const
@@ -1265,109 +879,7 @@ void ATerSuget::UpdateStatePresentation()
 	}
 }
 
-void ATerSuget::NoticeInteractable(AActor* Interactable, FVector InterestLocation)
-{
-	if (!IsValid(Interactable) || !CanNoticeInterestSource() || !IsInterestSourceVisible(Interactable))
-	{
-		return;
-	}
-
-	InterestTarget = Interactable;
-	InterestVisibilityElapsed = 0.0f;
-	UpdateLeaderSightMemory();
-	CachedInterestLocation = InterestLocation;
-	const FVector ToSuget = GetActorLocation() - GetCurrentInterestLocation();
-	InterestOrbitAngle = ToSuget.Rotation().Yaw;
-	CurrentInterestHeight = FMath::FRandRange(FMath::Min(InterestMinimumHeight, InterestHeight), InterestHeight);
-	bOrbitingInterest = false;
-	bMovingBetweenInterestPoints = false;
-	bInterestActionStarted = false;
-	InterestAnimationIndex = 0;
-	bDistractionTimerActive = false;
-	DistractionReadyAt = -1.0;
-
-	FTerCompanionBehaviorRequest InterestRequest;
-	InterestRequest.RequestId = TerSugetRequestIds::Investigate;
-	InterestRequest.BehaviorTag = TerCompanionTags::Behavior_Investigate;
-	InterestRequest.TargetActor = Interactable;
-	InterestRequest.TargetLocation = InterestLocation;
-	InterestRequest.bUseTargetLocation = true; 
-	SubmitBehaviorRequest(InterestRequest);
-	if (BehaviorStateTree->IsRunning()) BehaviorStateTree->SendStateTreeEvent(TerCompanionTags::Event_InterestChanged);
-}
-
-void ATerSuget::NotifyEncounterStarted(AActor* ThreatActor, FVector SuggestedHideLocation, bool bHasSuggestedHideLocation)
-{
-	RegisterThreat(ThreatActor, SuggestedHideLocation, bHasSuggestedHideLocation);
-}
-
-void ATerSuget::NotifyEncounterEnded()
-{
-	if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-	ActiveThreats.Reset();
-	if (!bEncounterActive)
-	{
-		return;
-	}
-
-	EncounterRecoveryReadyAt = EncounterRecoveryDelay > 0.0f
-		? GetWorld()->GetTimeSeconds() + EncounterRecoveryDelay : -1.0;
-}
-
-void ATerSuget::RegisterThreat(AActor* ThreatActor, FVector SuggestedHideLocation, bool bHasSuggestedHideLocation)
-{
-	if (!IsValid(ThreatActor))
-	{
-		return;
-	}
-
-	if (!ActiveThreats.Contains(ThreatActor))
-	{
-		if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-		NextCoverReevaluationAt = 0.0;
-	}
-	ActiveThreats.Add(ThreatActor);
-	BeginFrightenedResponse(ThreatActor, SuggestedHideLocation, bHasSuggestedHideLocation);
-}
-
-void ATerSuget::UnregisterThreat(AActor* ThreatActor)
-{
-	if (ActiveThreats.Remove(ThreatActor) > 0)
-	{
-		if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-		NextCoverReevaluationAt = 0.0;
-	}
-	if (ActiveThreats.IsEmpty())
-	{
-		NotifyEncounterEnded();
-		return;
-	}
-
-	if (CurrentThreat == ThreatActor)
-	{
-		AActor* ClosestThreat = nullptr;
-		float ClosestDistanceSquared = BIG_NUMBER;
-		for (AActor* ActiveThreat : ActiveThreats)
-		{
-			if (!IsValid(ActiveThreat))
-			{
-				continue;
-			}
-
-			const float DistanceSquared = FVector::DistSquared(GetActorLocation(), ActiveThreat->GetActorLocation());
-			if (DistanceSquared < ClosestDistanceSquared)
-			{
-				ClosestDistanceSquared = DistanceSquared;
-				ClosestThreat = ActiveThreat;
-			}
-		}
-
-		if (ClosestThreat)
-		{
-			BeginFrightenedResponse(ClosestThreat, FVector::ZeroVector, false);
-		}
-	}
-}
+// --- 몬스터 조우 반응 -----------------------------
 
 void ATerSuget::BeginFrightenedResponse(AActor* ThreatActor, const FVector& SuggestedHideLocation,
 	bool bHasSuggestedHideLocation)
@@ -1392,22 +904,14 @@ void ATerSuget::BeginFrightenedResponse(AActor* ThreatActor, const FVector& Sugg
 		OnStartled.Broadcast();
 	}
 
-	if (PendingService != ETerCompanionService::None)
-	{
-		ServiceReactionReadyAt = -1.0;
-		RemoveBehaviorRequest(TerSugetRequestIds::ReturnToOwner);
-		OnServiceResponse.Broadcast(PendingService, ETerCompanionServiceResponse::BlockedByCombat);
-		PendingService = ETerCompanionService::None;
-	}
-
 	if (bStartingEncounter || bHasSuggestedHideLocation)
 	{
-		SelectFrightenedDestination(ThreatActor, SuggestedHideLocation, bHasSuggestedHideLocation);
+		EncounterEscapeComponent->SelectFrightenedDestination(ThreatActor, SuggestedHideLocation, bHasSuggestedHideLocation);
 	}
 	else
 	{
 		// A new monster prompts validation, not an unconditional replacement of the current cover.
-		NextCoverReevaluationAt = 0.0;
+		EncounterEscapeComponent->RequestCoverReevaluation();
 	}
 
 	FTerCompanionBehaviorRequest FrightenedRequest;
@@ -1418,37 +922,6 @@ void ATerSuget::BeginFrightenedResponse(AActor* ThreatActor, const FVector& Sugg
 	SubmitBehaviorRequest(FrightenedRequest);
 }
 
-ETerCompanionServiceResponse ATerSuget::RequestService(ETerCompanionService Service)
-{
-	if (Service == ETerCompanionService::None || !IsValid(GetCompanionLeader()))
-	{
-		return ETerCompanionServiceResponse::Unavailable;
-	}
-
-	if (bEncounterActive)
-	{
-		OnServiceResponse.Broadcast(Service, ETerCompanionServiceResponse::BlockedByCombat);
-		return ETerCompanionServiceResponse::BlockedByCombat;
-	}
-
-	if (FVector::DistSquared(GetActorLocation(), GetCompanionLeader()->GetActorLocation()) <= FMath::Square(ServiceUseDistance))
-	{
-		OnServiceResponse.Broadcast(Service, ETerCompanionServiceResponse::AvailableNow);
-		return ETerCompanionServiceResponse::AvailableNow;
-	}
-
-	PendingService = Service;
-	ServiceReactionReadyAt = ServiceReactionDelay > 0.0f
-		? GetWorld()->GetTimeSeconds() + ServiceReactionDelay : -1.0;
-
-	const ETerCompanionServiceResponse Response =
-		GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate
-		? ETerCompanionServiceResponse::Delayed
-		: ETerCompanionServiceResponse::Returning;
-	OnServiceResponse.Broadcast(Service, Response);
-	return Response;
-}
-
 void ATerSuget::HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& PreviousRequest,
 	const FTerCompanionBehaviorRequest& NewRequest)
 {
@@ -1456,7 +929,7 @@ void ATerSuget::HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& 
 	if (PreviousRequest.BehaviorTag == TerCompanionTags::Behavior_IdlePlay &&
 		NewRequest.BehaviorTag != TerCompanionTags::Behavior_IdlePlay)
 	{
-		StopIdlePlay();
+		IdlePlayComponent->StopIdlePlay(*this);
 	}
 	if (NewRequest.BehaviorTag != TerCompanionTags::Behavior_Follow &&
 		NewRequest.BehaviorTag != TerCompanionTags::Behavior_CatchUp)
@@ -1473,7 +946,7 @@ void ATerSuget::HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& 
 
 bool ATerSuget::CanNoticeInterestSource() const
 {
-	return !bHasPingDestination && !bEncounterActive && IsValid(GetCompanionLeader()) &&
+	return !HasPingDestination() && !bEncounterActive && IsValid(GetCompanionLeader()) &&
 		FVector::DistSquared(GetActorLocation(), GetCompanionLeader()->GetActorLocation()) <= FMath::Square(600.0f);
 }
 
@@ -1492,20 +965,7 @@ float ATerSuget::ScoreBehaviorRequest(const FTerCompanionBehaviorRequest& Reques
 
 void ATerSuget::UpdateInterestSight(float DeltaSeconds)
 {
-	InterestVisibilityElapsed += DeltaSeconds;
-	if (InterestVisibilityElapsed < 0.2f) return;
-	InterestVisibilityElapsed = 0.0f;
-	if (InterestTarget && (!IsValid(GetCompanionLeader()) ||
-		!IsInterestSourceVisible(InterestTarget)))
-	{
-		const bool bWasInvestigating = GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate;
-		RemoveBehaviorRequest(TerSugetRequestIds::Investigate);
-		InterestTarget = nullptr;
-		bOrbitingInterest = false;
-		bMovingBetweenInterestPoints = false;
-		bInterestActionStarted = false;
-		if (bWasInvestigating) GetCompanionMovement()->StopMovementImmediately();
-	}
+	ChestDiscoveryComponent->UpdateInterestSight(DeltaSeconds, TerSugetRequestIds::Investigate);
 }
 
 void ATerSuget::HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation)
@@ -1515,14 +975,12 @@ void ATerSuget::HandleInterestSourceDetected(AActor* InterestActor, const FVecto
 
 void ATerSuget::PrepareCurrentBehavior(float DeltaSeconds)
 {
-	if (PeekCoverFinder)
-	{
-		PeekCoverFinder->SetDebugEnabled(bShowCoverDebug);
-		PeekCoverFinder->SetPeekLeanAngle(SidePeekLeanAngle);
-		PeekCoverFinder->SetArrivalTolerance(CoverArrivalRadius);
-	}
-	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
-	AActor* Leader = GetCompanionLeader();
+	EncounterEscapeComponent->SetDebugEnabled(bShowCoverDebug);
+	EncounterEscapeComponent->SetPeekLeanAngle(SidePeekLeanAngle);
+	EncounterEscapeComponent->SetArrivalTolerance(CoverArrivalRadius);
+
+	const UTerCompanionMovementComponent* Movement = GetCompanionMovement();
+	const AActor* Leader = GetCompanionLeader();
 	if (!Movement || !IsValid(Leader))
 	{
 		FollowArrivalPhase = EFollowArrivalPhase::None;
@@ -1530,21 +988,26 @@ void ATerSuget::PrepareCurrentBehavior(float DeltaSeconds)
 	}
 
 	const FGameplayTag ActiveBehavior = GetActiveBehaviorTag();
-	const float DistanceToFollowLocation = FVector::Dist(GetActorLocation(), GetFollowLocation());
 	const bool bFollowing = ActiveBehavior == TerCompanionTags::Behavior_Follow ||
 		ActiveBehavior == TerCompanionTags::Behavior_CatchUp ||
 		ActiveBehavior == TerCompanionTags::Behavior_ReturnToOwner;
-	const bool bIdleReturningHome = ActiveBehavior == TerCompanionTags::Behavior_IdlePlay &&
-		IdleBumpStage == EIdleBumpStage::ReturnHome;
-	if ((bFollowing || bIdleReturningHome) && DistanceToFollowLocation > ResumeFollowDistance &&
-		!bReturningViaLastSeenLocation)
+	const bool bIdlePlaying = ActiveBehavior == TerCompanionTags::Behavior_IdlePlay;
+	const bool bCanReturnToFollowLocation = bFollowing || (bIdlePlaying && IdlePlayComponent->IsReturningHome());
+	const float DistanceToFollowLocation = bCanReturnToFollowLocation
+		? FVector::Dist(GetActorLocation(), GetFollowLocation()) : 0.0f;
+
+	// 추종 위치에서 멀어지면 플레이어를 마지막으로 본 위치를 먼저 확인한다.
+	if (bCanReturnToFollowLocation && !bReturningViaLastSeenLocation &&
+		DistanceToFollowLocation > ResumeFollowDistance)
 	{
 		BeginLastSeenReturn();
 	}
+
 	const bool bAtPeekCover = ActiveBehavior == TerCompanionTags::Behavior_Frightened && bUsingPeekCover &&
 		CoverWaypointIndex == ActiveCover.MoveWaypoints.Num() - 1 && Movement->IsAtPreciseLocation(HideLocation);
-	if (bFollowing || ActiveBehavior == TerCompanionTags::Behavior_IdlePlay ||
-		ActiveBehavior == TerCompanionTags::Behavior_Investigate || bAtPeekCover || bReturningViaLastSeenLocation)
+	const bool bTracksLeaderSight = bFollowing || bIdlePlaying ||
+		ActiveBehavior == TerCompanionTags::Behavior_Investigate || bAtPeekCover || bReturningViaLastSeenLocation;
+	if (bTracksLeaderSight)
 	{
 		LeaderSightCheckElapsed += DeltaSeconds;
 		if (LeaderSightCheckElapsed >= 0.05f)
@@ -1553,42 +1016,30 @@ void ATerSuget::PrepareCurrentBehavior(float DeltaSeconds)
 			UpdateLeaderSightMemory();
 		}
 	}
-	if ((bFollowing || bIdleReturningHome) && bReturningViaLastSeenLocation && bLeaderVisible &&
+
+	// 이번 갱신에서 확인한 시야로 복귀 완료 여부를 판단한다.
+	if (bCanReturnToFollowLocation && bReturningViaLastSeenLocation && bLeaderVisible &&
 		DistanceToFollowLocation <= ResumeFollowDistance)
 	{
 		bReturningViaLastSeenLocation = false;
 		FollowArrivalPhase = EFollowArrivalPhase::None;
 	}
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (bShowCoverDebug && bEncounterActive && PeekCoverFinder)
+	if (bShowCoverDebug && bEncounterActive)
 	{
 		DrawDebugSphere(GetWorld(), Leader->GetActorLocation(),
-			PeekCoverFinder->SearchRadius, 32, FColor::Blue, false, 0.0f, 0, 2.0f);
+			EncounterEscapeComponent->SearchRadius, 32, FColor::Blue, false, 0.0f, 0, 2.0f);
 	}
 #endif
 }
 
 void ATerSuget::UpdateFrightenedBehavior(float DeltaSeconds)
 {
-	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
-	Movement->MaxSpeed = FrightenedSpeed;
-	UpdateFrightenedCover();
-	if (bUsingPeekCover && ActiveCover.MoveWaypoints.IsValidIndex(CoverWaypointIndex))
-	{
-		if (CoverWaypointIndex < ActiveCover.MoveWaypoints.Num() - 1 &&
-			Movement->IsAtPreciseLocation(ActiveCover.MoveWaypoints[CoverWaypointIndex]))
-		{
-			++CoverWaypointIndex;
-		}
-		Movement->SetPreciseMoveGoal(ActiveCover.MoveWaypoints[CoverWaypointIndex], CoverArrivalRadius);
-	}
-	else
-	{
-		Movement->SetMoveGoal(HideLocation);
-	}
+	EncounterEscapeComponent->UpdateFrightenedBehavior();
 }
 
-void ATerSuget::UpdateServiceBehavior()
+void ATerSuget::UpdateReturnToOwnerBehavior()
 {
 	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
 	AActor* Leader = GetCompanionLeader();
@@ -1599,14 +1050,8 @@ void ATerSuget::UpdateServiceBehavior()
 	if (!bReturningViaLastSeenLocation && DistanceToFollowLocation <= ResumeFollowDistance &&
 		FVector::DistSquared(GetActorLocation(), Leader->GetActorLocation()) <= FMath::Square(ServiceUseDistance))
 	{
-		const ETerCompanionService CompletedService = PendingService;
-		PendingService = ETerCompanionService::None;
 		bReturningViaLastSeenLocation = false;
 		RemoveBehaviorRequest(TerSugetRequestIds::ReturnToOwner);
-		if (CompletedService != ETerCompanionService::None)
-		{
-			OnServiceResponse.Broadcast(CompletedService, ETerCompanionServiceResponse::AvailableNow);
-		}
 	}
 }
 
@@ -1769,39 +1214,14 @@ void ATerSuget::FinishStartledReaction()
 	SubmitBehaviorRequest(CatchUpRequest);
 }
 
-void ATerSuget::BeginServiceReturn()
-{
-	if (PendingService == ETerCompanionService::None)
-	{
-		return;
-	}
-
-	if (bEncounterActive)
-	{
-		OnServiceResponse.Broadcast(PendingService, ETerCompanionServiceResponse::BlockedByCombat);
-		PendingService = ETerCompanionService::None;
-		return;
-	}
-
-	if (GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate)
-	{
-		BeginLastSeenReturn();
-	}
-	FTerCompanionBehaviorRequest ReturnRequest;
-	ReturnRequest.RequestId = TerSugetRequestIds::ReturnToOwner;
-	ReturnRequest.BehaviorTag = TerCompanionTags::Behavior_ReturnToOwner;
-	ReturnRequest.TargetActor = GetCompanionLeader();
-	SubmitBehaviorRequest(ReturnRequest);
-}
-
 void ATerSuget::FinishEncounterRecovery()
 {
-	if (!ActiveThreats.IsEmpty())
+	if (EncounterEscapeComponent->HasThreats())
 	{
 		return;
 	}
 
-	if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
+	EncounterEscapeComponent->CancelSearch();
 	bEncounterActive = false;
 	CurrentThreat = nullptr;
 	bUsingPeekCover = false;
@@ -1818,130 +1238,6 @@ void ATerSuget::FinishEncounterRecovery()
 	CatchUpRequest.RequestId = TerSugetRequestIds::CatchUp;
 	CatchUpRequest.BehaviorTag = TerCompanionTags::Behavior_CatchUp;
 	SubmitBehaviorRequest(CatchUpRequest);
-}
-
-void ATerSuget::SelectFrightenedDestination(AActor* ThreatActor, const FVector& SuggestedHideLocation,
-	bool bHasSuggestedHideLocation)
-{
-	if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
-	bCoverRequestIsValidation = false;
-	bUsingPeekCover = false;
-	CoverPeekSide = 0.0f;
-	ActiveCover = FTerCompanionPeekCoverResult();
-	CoverWaypointIndex = 0;
-	CoverInvalidSince = -1.0;
-	NextCoverReevaluationAt = GetWorld() ? GetWorld()->GetTimeSeconds() + FMath::Max(0.05f, CoverReevaluationInterval) : 0.0;
-
-	if (bHasSuggestedHideLocation)
-	{
-		HideLocation = SuggestedHideLocation;
-		CoverValidationStatus = TEXT("EXPLICIT DESTINATION");
-		return;
-	}
-
-	if (PeekCoverFinder)
-	{
-		PeekCoverFinder->SetDebugEnabled(bShowCoverDebug);
-		PeekCoverFinder->SetPeekLeanAngle(SidePeekLeanAngle);
-		PeekCoverFinder->SetArrivalTolerance(CoverArrivalRadius);
-		PeekCoverFinder->BeginSearch(GetCompanionLeader(), GetActiveThreatActors());
-	}
-
-	const FVector ThreatLocation = IsValid(ThreatActor) ? ThreatActor->GetActorLocation() : GetActorLocation();
-	FVector AwayDirection = GetActorLocation() - ThreatLocation;
-	AwayDirection.Z = 0.0f;
-	if (!AwayDirection.Normalize())
-	{
-		AwayDirection = -GetActorForwardVector();
-		AwayDirection.Z = 0.0f;
-		AwayDirection.Normalize();
-	}
-
-	const float CurrentThreatDistance = FVector::Dist2D(GetActorLocation(), ThreatLocation);
-	const float MaximumFleeDistance = FMath::Max(FallbackFleeDistance, MaximumFallbackFleeDistance);
-	const float TargetThreatDistance = FMath::Clamp(CurrentThreatDistance, FallbackFleeDistance,
-		MaximumFleeDistance);
-	HideLocation = ThreatLocation + AwayDirection * TargetThreatDistance;
-	HideLocation.Z = GetActorLocation().Z;
-	CoverValidationStatus = PeekCoverFinder && PeekCoverFinder->GetSearchStatus() == ETerCompanionCoverSearchStatus::Pending
-		? TEXT("SEARCHING -> FLEE") : TEXT("NO COVER -> FLEE");
-}
-
-TArray<AActor*> ATerSuget::GetActiveThreatActors() const
-{
-	TArray<AActor*> Threats;
-	for (AActor* Threat : ActiveThreats)
-	{
-		if (IsValid(Threat))
-		{
-			Threats.Add(Threat);
-		}
-	}
-	return Threats;
-}
-
-void ATerSuget::UpdateFrightenedCover()
-{
-	if (!PeekCoverFinder) return;
-	if (ActiveThreats.IsEmpty() || !IsValid(GetCompanionLeader()))
-	{
-		if (PeekCoverFinder->GetSearchStatus() != ETerCompanionCoverSearchStatus::Idle) PeekCoverFinder->CancelSearch();
-		return;
-	}
-	const double Now = GetWorld()->GetTimeSeconds();
-	if (bUsingPeekCover && (!IsValid(ActiveCover.CoverActor) || !IsValid(ActiveCover.CoverComponent)))
-	{
-		SelectFrightenedDestination(CurrentThreat, FVector::ZeroVector, false);
-		return;
-	}
-	ETerCompanionCoverSearchStatus Status = PeekCoverFinder->GetSearchStatus();
-	if (Status == ETerCompanionCoverSearchStatus::Pending) Status = PeekCoverFinder->AdvanceSearch();
-	if (Status == ETerCompanionCoverSearchStatus::Found || Status == ETerCompanionCoverSearchStatus::Failed)
-	{
-		FTerCompanionPeekCoverResult Result;
-		const bool bValid = Status == ETerCompanionCoverSearchStatus::Found && PeekCoverFinder->GetSearchResult(Result);
-		CoverValidationStatus = PeekCoverFinder->GetSearchReason();
-		PeekCoverFinder->CancelSearch();
-		NextCoverReevaluationAt = Now + FMath::Max(0.05f, CoverReevaluationInterval);
-		if (bCoverRequestIsValidation)
-		{
-			if (bValid) CoverInvalidSince = -1.0;
-			else
-			{
-				if (CoverInvalidSince < 0.0) CoverInvalidSince = Now;
-				if (Now - CoverInvalidSince >= CoverInvalidGracePeriod)
-					SelectFrightenedDestination(CurrentThreat, FVector::ZeroVector, false);
-			}
-		}
-		else if (bValid)
-		{
-			ActiveCover = MoveTemp(Result);
-			HideLocation = ActiveCover.HideLocation;
-			bUsingPeekCover = true;
-			CoverWaypointIndex = 0;
-			CoverInvalidSince = -1.0;
-			CoverValidationStatus = TEXT("MOVING TO COVER");
-			CoverPeekSide = ActiveCover.PeekDirection == ETerCompanionPeekDirection::Left ? -1.0f
-				: ActiveCover.PeekDirection == ETerCompanionPeekDirection::Right ? 1.0f : 0.0f;
-		}
-		else CoverValidationStatus = TEXT("NO COVER -> FLEE");
-		return;
-	}
-	if (Status == ETerCompanionCoverSearchStatus::Pending || Now < NextCoverReevaluationAt) return;
-	NextCoverReevaluationAt = Now + FMath::Max(0.05f, CoverReevaluationInterval);
-	if (!bUsingPeekCover)
-	{
-		SelectFrightenedDestination(CurrentThreat, FVector::ZeroVector, false);
-		return;
-	}
-	const UTerCompanionMovementComponent* Movement = GetCompanionMovement();
-	const bool bAtCover = CoverWaypointIndex == ActiveCover.MoveWaypoints.Num() - 1
-		&& Movement && Movement->IsAtPreciseLocation(HideLocation);
-	const FVector* MoveTarget = !bAtCover && ActiveCover.MoveWaypoints.IsValidIndex(CoverWaypointIndex)
-		? &ActiveCover.MoveWaypoints[CoverWaypointIndex] : nullptr;
-	bCoverRequestIsValidation = true;
-	PeekCoverFinder->BeginValidation(ActiveCover, GetCompanionLeader(), GetActiveThreatActors(), bAtCover, MoveTarget);
-	CoverValidationStatus = TEXT("CHECKING COVER");
 }
 
 void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
@@ -1990,30 +1286,17 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 	AActor* StartledLookTarget = nullptr;
 	if (bEncounterActive && GetWorld()->GetTimeSeconds() < EncounterStartReactionUntil)
 	{
-		// CurrentThreat can be the last registered monster, so choose the nearest active one for the reaction.
-		float ClosestDistanceSquared = BIG_NUMBER;
-		for (AActor* Threat : ActiveThreats)
-		{
-			if (!IsValid(Threat))
-			{
-				continue;
-			}
-			const float DistanceSquared = FVector::DistSquared(GetActorLocation(), Threat->GetActorLocation());
-			if (DistanceSquared < ClosestDistanceSquared)
-			{
-				ClosestDistanceSquared = DistanceSquared;
-				StartledLookTarget = Threat;
-			}
-		}
+		StartledLookTarget = EncounterEscapeComponent->FindClosestThreat(GetActorLocation());
 	}
 	else if (!bEncounterActive && GetActiveBehaviorTag() == TerCompanionTags::Behavior_Startled)
 	{
 		StartledLookTarget = GetCompanionLeader();
 	}
-	if (bHasPingDestination)
+	if (HasPingDestination())
 	{
-		const bool bArrived = Movement && Movement->IsAtPreciseLocation(PingMoveGoal);
-		const FVector LookLocation = bArrived && IsValid(GetCompanionLeader()) ? LeaderLookLocation : PingLocation;
+		// 이동 중에는 핑 위치를 보고, 도착하면 리더 쪽을 바라본다.
+		const bool bArrived = Movement && Movement->IsAtPreciseLocation(PingComponent->GetMoveGoal());
+		const FVector LookLocation = bArrived && IsValid(GetCompanionLeader()) ? LeaderLookLocation : GetPingLocation();
 		const FRotator LocalLookRotation = GetActorTransform()
 			.InverseTransformVectorNoScale(LookLocation - GetActorLocation()).Rotation();
 		TargetRotation.Yaw += LocalLookRotation.Yaw;
@@ -2049,31 +1332,8 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 	}
 	else if (GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay && IsValid(GetCompanionLeader()))
 	{
-		FVector LookLocation = LeaderLookLocation;
-		const FVector AwayDirection = (IdlePlayForward - IdleBumpSide).GetSafeNormal();
-		if (IdleBumpStage == EIdleBumpStage::Leave || IdleBumpStage == EIdleBumpStage::AwayWait)
-			LookLocation = GetActorLocation() + AwayDirection * 200.0f;
-		else if (IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold)
-		{
-			// Turn partway over one second, then hold the same sidelong glare.
-			const float TurnTime = IdleBumpStage == EIdleBumpStage::GlanceHold ? 1.0f
-				: FMath::Clamp(IdleBumpPauseElapsed, 0.0f, 1.0f);
-			const float TurnAlpha = TurnTime * TurnTime * (3.0f - 2.0f * TurnTime);
-			LookLocation = GetActorLocation() + FRotator(0.0f, 110.0f * TurnAlpha, 0.0f).RotateVector(AwayDirection) * 200.0f;
-			TargetRotation.Roll -= 20.0f * TurnAlpha;
-		}
-		else if (IdleBumpStage == EIdleBumpStage::GroundApproach || IdleBumpStage == EIdleBumpStage::GroundPlay)
-		{
-			LookLocation = GetActorLocation() + IdlePlayForward * 100.0f - FVector(0.0f, 0.0f, 60.0f);
-			if (IdleBumpStage == EIdleBumpStage::GroundPlay)
-				TargetRotation.Roll += FMath::Sin(IdleBumpPauseElapsed * 2.0f * PI / 1.6f) * 10.0f;
-		}
-		if (IdleBumpStage == EIdleBumpStage::TiltWatch) TargetRotation.Roll += 30.0f;
+		IdlePlayComponent->ApplyLookRotation(*this, LeaderLookLocation, TargetRotation);
 		RotationInterpSpeed = 5.0f;
-		const FRotator LocalLookRotation = GetActorTransform()
-			.InverseTransformVectorNoScale(LookLocation - GetActorLocation()).Rotation();
-		TargetRotation.Yaw += LocalLookRotation.Yaw;
-		TargetRotation.Pitch += LocalLookRotation.Pitch;
 	}
 	else if (!bShouldPeek && GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate && IsValid(InterestTarget))
 	{
@@ -2108,9 +1368,8 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 		}
 	}
 
-	const bool bTimedIdleRotation = !bHasPingDestination && GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay &&
-		(IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold ||
-			IdleBumpStage == EIdleBumpStage::ReturnFront);
+	const bool bTimedIdleRotation = !HasPingDestination() && GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay &&
+		IdlePlayComponent->UsesTimedRotation();
 	const FQuat SmoothedRotation = bTimedIdleRotation ? TargetRotation.Quaternion()
 		: FMath::QInterpTo(CompanionVisualRoot->GetRelativeRotation().Quaternion(),
 			TargetRotation.Quaternion(), DeltaSeconds, RotationInterpSpeed);

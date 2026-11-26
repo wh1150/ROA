@@ -63,9 +63,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|Grab|Mash")
 	FName PlayerPrySection = TEXT("Pry");
 
-	UPROPERTY(EditDefaultsOnly, Category="Stalker|Grab|Mash")
-	TSubclassOf<class UTerGrabMashWidget> MashWidgetClass;
-
 	UFUNCTION(BlueprintPure, Category="Stalker|Grab|Mash")
 	float GetEscapeGauge() const { return Gauge; }
 
@@ -149,16 +146,17 @@ private:
 	void TickMash();
 	void StartGunFire();
 	void EndMash();
+	void PublishMashGauge(bool bVisible, float TimeLeft, bool bStarted = false, bool bPulse = false) const;
 	void ScrubSection(UAnimInstance* Anim, UAnimMontage* Montage, FName Section, float Alpha) const;
 	bool bMashActive = false;
 	float Gauge = 0.0f;
 	float ShownGauge = 0.0f;
 	double MashStartTime = 0.0;
+	float GunFireWindowSeconds = 0.0f;
 	FTimerHandle MashTick;
 	FTimerHandle GunSpinUp;
 	UPROPERTY(Transient)
 	TObjectPtr<class UInputComponent> MashInput;
 	TWeakObjectPtr<class APlayerController> MashController;
-	UPROPERTY(Transient)
-	TObjectPtr<class UTerGrabMashWidget> MashWidget;
+	FGuid MashSessionId;
 };

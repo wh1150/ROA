@@ -7,7 +7,6 @@
 #include "TerSugetFaceComponent.generated.h"
 
 class UMeshComponent;
-class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UTerSugetFaceLibrary;
 class UTerSugetFaceAnimation;
@@ -17,7 +16,7 @@ class UTexture2D;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
     FTerSugetExpressionPresetChanged, FName, ExpressionName);
 
-// --- 컨투어·아틀라스 얼굴의 표정·애니메이션·깜빡임·시선을 평가하여 봇별 MID에 전달한다.
+// --- 아틀라스 얼굴의 표정·애니메이션·깜빡임·시선을 평가하여 봇별 MID에 전달한다.
 UCLASS(ClassGroup = (Ter), meta = (BlueprintSpawnableComponent, DisplayName = "Suget Face (SDF)"))
 class TERGAME_API UTerSugetFaceComponent : public UActorComponent
 {
@@ -28,7 +27,7 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
 
     // --- 공개 BP 설정 --------------------------------------------------------------------------------
 
-    // --- BP: 8점 컨투어 포즈 라이브러리. Preset Name에서 표정을 선택한다.
+    // --- BP: 아틀라스 포즈 라이브러리. 바이저 머티리얼도 이 라이브러리의 AtlasMaterial을 쓴다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Presets")
     TObjectPtr<UTerSugetFaceLibrary> PoseLibrary;
 
@@ -50,15 +49,14 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Material")
     FName MaterialSlot = TEXT("MI_EmoRobot_GlassVisor");
 
-    // --- BP: 바이저 Surface 머티리얼. 컨투어 포즈는 점 파라미터를 지원하는 머티리얼을 지정한다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Material",
-        meta = (EditCondition = "!UsesTextureAtlas()", EditConditionHides))
-    TObjectPtr<UMaterialInterface> FaceMaterial;
-
     // --- BP: UV의 가로/세로 길이 비율. 곡면의 비선형 UV 왜곡까지 보정하는 값은 아니다.
     UPROPERTY(
         EditAnywhere, BlueprintReadWrite, Category = "Face|Material", meta = (ClampMin = "0.0001"))
     float UVAspectRatio = 1.0f;
+
+    // --- BP: 얼굴 좌표로 메시 UV3(바이저 전용 정면 투영 UV)을 읽는다. 끄면 기존 UV0을 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Material")
+    bool bUseVisorUV = false;
 
     // --- BP: 기본 눈 설정 변경 보간 시간. 0이면 즉시 적용한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Eyes",
@@ -70,7 +68,7 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
         meta = (ClampMin = "0.001", Units = "s"))
     float BlinkDuration = 0.2f;
 
-    // --- BP: 깜빡임에 사용할 A~F 포즈 이름. 라이브러리 Poses의 좌우 윤곽을 읽는다.
+    // --- BP: 깜빡임에 사용할 A~F 포즈 이름. 라이브러리 Poses의 좌우 눈을 읽는다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Blink")
     FTerSugetBlinkPoses BlinkPoses;
 
@@ -350,10 +348,6 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
 
     // --- 내부 보조 함수 --------------------------------------------------------------------------------
 
-    // --- Details는 현재 라이브러리의 렌더 방식에 해당하는 머티리얼만 노출한다.
-    UFUNCTION()
-    bool UsesTextureAtlas() const;
-
     // --- 최종 표시값이 달라진 파라미터만 전달한다. 반환값은 실제 MID setter 호출 수다.
     int32 WriteEyeParameters();
 
@@ -361,8 +355,6 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
     struct FEyeParameterNames
     {
         explicit FEyeParameterNames(const TCHAR* Prefix);
-        FName Points[UTerSugetEyeContour::PointCount];
-        FName Handles[UTerSugetEyeContour::PointCount];
         FName Center;
         FName HalfSize;
         FName Rotation;
@@ -384,8 +376,6 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
     };
     struct FEyeMaterialOutput
     {
-        FVectorOutput Points[UTerSugetEyeContour::PointCount];
-        FVectorOutput Handles[UTerSugetEyeContour::PointCount];
         FVectorOutput Center;
         FVectorOutput HalfSize;
         FVectorOutput Color;
@@ -405,15 +395,15 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
     int32 WriteScalarOutput(FName Name, float Value, FScalarOutput& Output);
     int32 WriteVectorOutput(FName Name, const FLinearColor& Value, FVectorOutput& Output);
 
-    // --- MID·라이브러리·렌더 모드 변경 시 출력 캐시 전체를 무효화한다.
+    // --- MID·라이브러리 변경 시 출력 캐시 전체를 무효화한다.
     TWeakObjectPtr<UMaterialInstanceDynamic> OutputMaterial;
     TWeakObjectPtr<UTerSugetFaceLibrary> OutputLibrary;
-    bool bOutputUsesAtlas = false;
     FScalarOutput OutputUVAspect;
+    FScalarOutput OutputVisorUV;
     FEyeMaterialOutput EyeMaterialOutputs[2];
     FAtlasMaterialOutput AtlasMaterialOutput;
 
-    // --- 현재 표정 위에 일시적인 깜빡임 윤곽을 평가한다. 표정 목표값은 변경하지 않는다.
+    // --- 현재 표정 위에 일시적인 깜빡임 눈을 평가한다. 표정 목표값은 변경하지 않는다.
     FTerSugetEyeSettings EvaluateBlinkEye(int32 EyeIndex) const;
 
     // --- 기존 목록을 유지하며 선택적인 공유 라이브러리에서 먼저 포즈를 찾는다.

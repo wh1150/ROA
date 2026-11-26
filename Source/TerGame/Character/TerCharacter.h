@@ -25,6 +25,7 @@ class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UTerCombatComponent;
 class UTerPlayerCombatComponent;
+class UTerPlayerShieldVFXComponent;
 class UTerPlayerCombatStateComponent;
 class UTerInteractionComponent;
 class UTerEquipmentActorComponent;
@@ -180,6 +181,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Shield VFX", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPlayerShieldVFXComponent> ShieldVFXComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerPlayerCombatStateComponent> PlayerCombatStateComponent;

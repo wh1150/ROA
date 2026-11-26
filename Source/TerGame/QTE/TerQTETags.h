@@ -10,4 +10,5 @@ namespace TerQTETags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cue_Training);
 	/** FTerQTEPromptMessage: show or hide the input prompt of an active QTE gate. */
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(UI_Prompt);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(UI_GrabMashGauge);
 }

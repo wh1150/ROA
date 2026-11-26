@@ -1,6 +1,5 @@
 ﻿#include "STerSugetFaceEditor.h"
 #include "STerSugetPoseTile.h"
-#include "STerSugetFaceContourCanvas.h"
 #include "TerSugetFaceSequencer.h"
 #include "Curves/CurveFloat.h"
 
@@ -28,7 +27,6 @@
 #include "UObject/UnrealType.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
 
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -81,9 +79,9 @@ class STerSugetFacePreview final : public SEditorViewport, public FGCObject
         UTerSugetFaceComponent* Face = NewObject<UTerSugetFaceComponent>(Actor);
         Actor->AddInstanceComponent(Face);
         Face->FaceMesh = Mesh;
-        Face->FaceMaterial = Source->FaceMaterial;
         Face->MaterialSlot = Source->MaterialSlot;
         Face->UVAspectRatio = Source->UVAspectRatio;
+        Face->bUseVisorUV = Source->bUseVisorUV;
         Face->LeftEye = Source->LeftEye;
         Face->RightEye = Source->RightEye;
         Face->RegisterComponent();
@@ -143,8 +141,6 @@ class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, publ
             = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
         PoseDetails = Properties.CreateDetailView(DetailsArgs);
         PoseDetails->OnFinishedChangingProperties().AddSP(this, &STerSugetFaceEditor::OnEdited);
-        ContourEdit = CreateTerSugetContourCanvas(
-            FSimpleDelegate::CreateSP(this, &STerSugetFaceEditor::OnContourEdited), true);
         // 설정은 Details 한 곳에서 편집하고, 목록과 타임라인은 선택·재생에 집중한다.
         ChildSlot[SNew(SVerticalBox)
             + SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
@@ -162,33 +158,12 @@ class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, publ
                         .OnClicked(this, &STerSugetFaceEditor::SaveAssets)]]
             + SVerticalBox::Slot().FillHeight(1)[SNew(SSplitter).Orientation(Orient_Vertical)
                 + SSplitter::Slot().Value(0.6f)[SNew(SSplitter)
-                    + SSplitter::Slot().Value(0.25f)[SNew(SVerticalBox)
+                    + SSplitter::Slot().Value(0.3f)[SNew(SVerticalBox)
                         + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock)
                                 .Text(FText::FromString(TEXT("Face Details")))]
                         + SVerticalBox::Slot().FillHeight(1)[PoseDetails.ToSharedRef()]]
-                    + SSplitter::Slot().Value(0.25f)[SNew(SVerticalBox)
-                        + SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
-                            + SHorizontalBox::Slot().AutoWidth()[SNew(SButton)
-                                    .Text(FText::FromString(TEXT("왼눈")))
-                                    .OnClicked(this, &STerSugetFaceEditor::EditLeftContour)]
-                            + SHorizontalBox::Slot().AutoWidth()[SNew(SButton)
-                                    .Text(FText::FromString(TEXT("오른눈")))
-                                    .OnClicked(this, &STerSugetFaceEditor::EditRightContour)]
-                            + SHorizontalBox::Slot().AutoWidth()[SNew(SButton)
-                                    .Text(FText::FromString(TEXT("좌우 대칭")))
-                                    .ToolTipText(FText::FromString(
-                                        TEXT("현재 눈의 형태를 중앙 기준으로 반대 눈에 복사합니다.")))
-                                    .OnClicked(this, &STerSugetFaceEditor::MirrorContourEye)]]
-                        + SVerticalBox::Slot().AutoHeight()[SNew(SCheckBox)
-                                .IsChecked(this, &STerSugetFaceEditor::ContourSmoothState)
-                                .OnCheckStateChanged(this, &STerSugetFaceEditor::SetContourSmooth)
-                                    [SNew(STextBlock)
-                                            .Text(FText::FromString(TEXT("핸들 대칭 연결")))]]
-                        + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock)
-                                .Text(FText::FromString(TEXT("영역 드래그: 점 선택 / Shift: 추가")))]
-                        + SVerticalBox::Slot().FillHeight(1)[ContourEdit.ToSharedRef()]]
-                    + SSplitter::Slot().Value(0.32f)[SAssignNew(Preview, STerSugetFacePreview)]
-                    + SSplitter::Slot().Value(0.18f)[SNew(SSplitter).Orientation(Orient_Vertical)
+                    + SSplitter::Slot().Value(0.45f)[SAssignNew(Preview, STerSugetFacePreview)]
+                    + SSplitter::Slot().Value(0.25f)[SNew(SSplitter).Orientation(Orient_Vertical)
                         + SSplitter::Slot().Value(0.5f)[SNew(SVerticalBox)
                             + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock)
                                     .Text(FText::FromString(TEXT("포즈 · 타임라인으로 드래그")))]
@@ -314,7 +289,7 @@ class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, publ
 
   private:
 #if WITH_DEV_AUTOMATION_TESTS
-    friend class FTerSugetContourFrameworkTest;
+    friend class FTerSugetFaceEditorFrameworkTest;
 #endif
     // 미리보기와 에셋 선택. 레벨 원본은 선택 가져오기에서 수정하지 않는다.
     FReply UseSelectedBot()
@@ -414,7 +389,6 @@ class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, publ
         CurrentPose = FTerSugetFacePreset();
         Base = CurrentPose;
         SelectedName = NAME_None;
-        LoadContourEdit();
         PoseDetails->SetObject(Library);
         RefreshNames();
         if (PoseNames.Num() > 0)
@@ -517,7 +491,6 @@ class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, publ
             CurrentPose = *Pose;
             Base = *Pose;
             bTimelinePreview = false;
-            LoadContourEdit();
             ApplyPreview();
         }
     }
@@ -531,54 +504,10 @@ class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, publ
             ApplySelectedPose();
     }
 
-    // 윤곽 편집 결과를 원본 라이브러리와 3D 미리보기에 반영한다.
-    void OnContourEdited()
-    {
-        NativeTimeline->Stop();
-        if (!Library) return;
-        if (const FTerSugetFacePreset* Pose = Library->Poses.Find(SelectedName))
-        {
-            CurrentPose = *Pose;
-            Base = *Pose;
-            bTimelinePreview = false;
-            ApplyPreview();
-        }
-    }
-
     void ApplyPreview()
     {
         Preview->Apply(CurrentPose, Library);
     }
-
-    void LoadContourEdit()
-    {
-        EditTerSugetContourPose(ContourEdit, Library, SelectedName, bEditRight);
-    }
-
-    FReply EditLeftContour()
-    {
-        bEditRight = false;
-        LoadContourEdit();
-        return FReply::Handled();
-    }
-
-    FReply EditRightContour()
-    {
-        bEditRight = true;
-        LoadContourEdit();
-        return FReply::Handled();
-    }
-
-    ECheckBoxState ContourSmoothState() const { return TerSugetContourSmoothState(ContourEdit); }
-
-    FReply MirrorContourEye()
-    {
-        NativeTimeline->Stop();
-        MirrorTerSugetContourEye(ContourEdit);
-        return FReply::Handled();
-    }
-
-    void SetContourSmooth(ECheckBoxState State) { SetTerSugetContourSmooth(ContourEdit, State); }
 
     FReply TogglePlay()
     {
@@ -713,9 +642,7 @@ class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, publ
 
     TSharedPtr<IDetailsView> PoseDetails;
     TSharedPtr<STerSugetFacePreview> Preview;
-    TSharedPtr<SWidget> ContourEdit;
 
-    bool bEditRight = false;
     bool bTimelinePreview = false;
     TSharedPtr<STerSugetFaceSequencer> NativeTimeline;
     TSharedPtr<SListView<TSharedPtr<FString>>> PoseList;
@@ -737,18 +664,16 @@ void ConfigureTerSugetFaceEditor(const TSharedPtr<SDockTab>& Tab, const TArray<F
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetContourFrameworkTest, "Ter.SugetFace.ContourFramework",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetFaceEditorFrameworkTest, "Ter.SugetFace.EditorFramework",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FTerSugetContourFrameworkTest::RunTest(const FString& Parameters)
+bool FTerSugetFaceEditorFrameworkTest::RunTest(const FString& Parameters)
 {
     TSharedRef<STerSugetFaceEditor> Editor = SNew(STerSugetFaceEditor);
     Editor->Library
         = NewObject<UTerSugetFaceLibrary>(GetTransientPackage(), NAME_None, RF_Transactional);
-    UTerSugetEyeContour* Contour = NewObject<UTerSugetEyeContour>();
     FTerSugetFacePreset Pose;
-    Pose.LeftEye.ContourPoints = Contour->Points;
-    Pose.RightEye.ContourPoints = Contour->Points;
+    Pose.RightEye.AtlasFrame = 3;
     Editor->Library->Poses.Add(TEXT("Open"), Pose);
     Editor->Library->Poses.Add(TEXT("Copied"), Pose);
     Editor->ChooseLibrary(FAssetData(Editor->Library));
@@ -760,12 +685,11 @@ bool FTerSugetContourFrameworkTest::RunTest(const FString& Parameters)
     Editor->Animation->Duration = 1;
     Editor->Position = 0.3f;
     Editor->AddRightKey();
-    TestEqual(TEXT("Native timeline accepts contour pose"), Editor->Animation->RightKeys.Num(), 1);
+    TestEqual(TEXT("Native timeline accepts atlas pose"), Editor->Animation->RightKeys.Num(), 1);
     TestEqual(TEXT("Right key resolves selected pose"), Editor->Animation->RightKeys[0].PoseName,
         FName(TEXT("Copied")));
     Editor->ScrubSeconds(0.3f);
-    TestEqual(
-        TEXT("Scrub returns matched contour"), Editor->CurrentPose.RightEye.ContourPoints.Num(), 8);
+    TestEqual(TEXT("Scrub returns matched atlas frame"), Editor->CurrentPose.RightEye.AtlasFrame, 3);
     Editor->PostUndo(true);
     TestTrue(TEXT("Timeline undo refresh retains preview mode"), Editor->bTimelinePreview);
     TestTrue(
