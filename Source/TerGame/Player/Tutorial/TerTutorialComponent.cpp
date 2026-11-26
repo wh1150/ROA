@@ -64,7 +64,7 @@ void UTerTutorialComponent::BeginPlay()
 void UTerTutorialComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bGuideEndingPlay = true;
-	FinishTutorial(ActiveTutorialRunId, false);
+	FinishTutorial(ActiveTutorialRunId);
 
 	if (ATerPlayerController* Player = PlayerController.Get())
 	{
@@ -92,7 +92,7 @@ void UTerTutorialComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UTerTutorialComponent::HandlePlayerEndPlay(AActor* Actor, EEndPlayReason::Type Reason)
 {
-	FinishTutorial(ActiveTutorialRunId, false);
+	FinishTutorial(ActiveTutorialRunId);
 }
 
 ATerPlayerController* UTerTutorialComponent::GetLocalAuthorityPlayer() const
@@ -170,16 +170,19 @@ bool UTerTutorialComponent::StartQueuedTutorial(float, uint64 QueuedFrame)
 	ATerPlayerController* Player = GetLocalAuthorityPlayer();
 	if (!Player || bGuideEndingPlay)
 	{
-		FinishTutorial(RunId, false);
+		FinishTutorial(RunId);
 		return false;
 	}
+
+	// The row is recorded once execution starts, even if presentation fails.
+	CompletedTutorials.AddUnique(ActiveTutorialId);
 
 	if (!ActiveTutorialRow.UnlockFeatures.IsEmpty())
 	{
 		UTerFeatureAccessComponent* Access = GetOwner()->FindComponentByClass<UTerFeatureAccessComponent>();
 		if (!Access)
 		{
-			FinishTutorial(RunId, false);
+			FinishTutorial(RunId);
 			return false;
 		}
 
@@ -213,7 +216,7 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 	ATerPlayerController* Player = GetLocalAuthorityPlayer();
 	if (!Player)
 	{
-		FinishTutorial(RunId, false);
+		FinishTutorial(RunId);
 		return;
 	}
 
@@ -229,14 +232,14 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 			}
 			else if (ActiveTutorialRow.Trigger == ETerTutorialTrigger::RestMenuActivated)
 			{
-				FinishTutorial(RunId, false);
+				FinishTutorial(RunId);
 				return;
 			}
 		}
 
 		if (!Player->TryOpenMenuScreen(Screen, Source))
 		{
-			FinishTutorial(RunId, false);
+			FinishTutorial(RunId);
 			return;
 		}
 		if (ActiveTutorialRunId != RunId)
@@ -248,22 +251,22 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 	const FName GuideId = ActiveTutorialRow.GuideId;
 	if (GuideId.IsNone())
 	{
-		FinishTutorial(RunId, true);
+		FinishTutorial(RunId);
 		return;
 	}
 
 	const bool bStarted = StartGuide(RunId, GuideId, Screen,
-		FTerUIGuideFinished::CreateWeakLambda(this, [this, RunId](bool bCancelled)
+		FTerUIGuideFinished::CreateWeakLambda(this, [this, RunId]()
 		{
-			FinishTutorial(RunId, !bCancelled);
+			FinishTutorial(RunId);
 		}));
 	if (!bStarted)
 	{
-		FinishTutorial(RunId, false);
+		FinishTutorial(RunId);
 	}
 }
 
-void UTerTutorialComponent::FinishTutorial(FGuid RunId, bool bCompleted)
+void UTerTutorialComponent::FinishTutorial(FGuid RunId)
 {
 	if (!RunId.IsValid() || ActiveTutorialRunId != RunId)
 	{
@@ -279,10 +282,6 @@ void UTerTutorialComponent::FinishTutorial(FGuid RunId, bool bCompleted)
 
 	ClearTutorialPopup(RunId, true);
 	CancelGuide();
-	if (bCompleted)
-	{
-		CompletedTutorials.AddUnique(ActiveTutorialId);
-	}
 
 	ActiveTutorialId = NAME_None;
 	ActiveTutorialRow = FTerTutorialRow();
@@ -358,7 +357,7 @@ void UTerTutorialComponent::ApplyPreparedSaveData()
 
 	CompletedTutorials = MoveTemp(PreparedSaveData->CompletedTutorials);
 	DiscardPreparedSaveData();
-	FinishTutorial(ActiveTutorialRunId, false);
+	FinishTutorial(ActiveTutorialRunId);
 }
 
 void UTerTutorialComponent::DiscardPreparedSaveData()

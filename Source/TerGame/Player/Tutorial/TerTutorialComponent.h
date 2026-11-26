@@ -81,7 +81,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	DECLARE_DELEGATE_OneParam(FTerUIGuideFinished, bool);
+	DECLARE_DELEGATE(FTerUIGuideFinished);
 
 	virtual FName GetSaveCategory() const override;
 	virtual FName GetSaveSectionName() const override;
@@ -104,7 +104,7 @@ private:
 	void QueueTutorial(ETerTutorialTrigger Trigger);
 	bool StartQueuedTutorial(float DeltaTime, uint64 QueuedFrame);
 	void ContinueTutorial(FGuid RunId);
-	void FinishTutorial(FGuid RunId, bool bCompleted);
+	void FinishTutorial(FGuid RunId);
 
 	void ShowTutorialPopup(FGuid RunId, ATerPlayerController& Player);
 	void HandlePopupAcknowledged(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
@@ -117,7 +117,7 @@ private:
 	void AdvanceGuide();
 	void ClearPendingGuideActivation();
 	void CancelGuide();
-	void FinishGuide(bool bCancelled, bool bNotifyFinished = true);
+	void FinishGuide(bool bNotifyFinished = true);
 	void BroadcastGuideChanged(FName GuideId, int32 StepIndex, bool bEnded) const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerTutorialRow"))
@@ -147,6 +147,7 @@ private:
 
 	FGuid GuideRunId;
 	FName ActiveGuideId;
+	FGameplayTag ActiveGuideScreen;
 
 	UPROPERTY(Transient)
 	FTerUIGuideRow ActiveGuideRow;

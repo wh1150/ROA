@@ -117,8 +117,10 @@ bool UTerTutorialComponent::StartGuide(
 		return false;
 	}
 
+	const FGameplayTag Screen = Row->Screen;
 	GuideRunId = RunId;
 	ActiveGuideId = GuideId;
+	ActiveGuideScreen = Screen.IsValid() ? Screen : OpenedScreen;
 	ActiveGuideRow = *Row;
 	GuideFinished = MoveTemp(OnFinished);
 
@@ -136,17 +138,16 @@ bool UTerTutorialComponent::StartGuide(
 	GuideTextWidget = Text;
 	if (!Cast<UTerUIGuideTextWidget>(Text))
 	{
-		FinishGuide(true, false);
+		FinishGuide(false);
 		return false;
 	}
 
-	const FGameplayTag Screen = ActiveGuideRow.Screen;
 	// Reuse the runner's screen, including a RestMenu child still transitioning in.
 	if (Screen.IsValid() && Screen != OpenedScreen && !Player->TryOpenMenuScreen(Screen, ETerMenuOpenSource::Event))
 	{
 		if (GuideRunId == RunId)
 		{
-			FinishGuide(true, false);
+			FinishGuide(false);
 		}
 		return false;
 	}
@@ -155,14 +156,13 @@ bool UTerTutorialComponent::StartGuide(
 		return false;
 	}
 
-	const FGameplayTag GuideScreen = Screen.IsValid() ? Screen : OpenedScreen;
-	if (GuideScreen == TerMenuAccessTags::Screen_SkillTree)
+	if (ActiveGuideScreen == TerMenuAccessTags::Screen_SkillTree)
 	{
 		UTerUIActivatableWidget* SkillScreen = Manager->FindActiveExtensionWidgetForPlayer(
 			Player->GetLocalPlayer(), UITags::UI_Extension_Menu_Skill, true);
 		if (!Manager->IsWidgetInLayerForPlayer(Player->GetLocalPlayer(), UITags::UI_Layer_Menu, SkillScreen))
 		{
-			FinishGuide(true, false);
+			FinishGuide(false);
 			return false;
 		}
 		if (!SkillScreen->IsActivated())
@@ -216,13 +216,13 @@ void UTerTutorialComponent::CancelGuide()
 {
 	if (GuideRunId.IsValid())
 	{
-		FinishGuide(true);
+		FinishGuide();
 	}
 }
 
 void UTerTutorialComponent::NotifyScreenClosed(FGameplayTag Screen)
 {
-	if (Screen.IsValid() && GuideRunId.IsValid() && ActiveGuideRow.Screen == Screen)
+	if (Screen.IsValid() && GuideRunId.IsValid() && ActiveGuideScreen == Screen)
 	{
 		CancelGuide();
 	}
@@ -289,7 +289,7 @@ void UTerTutorialComponent::AdvanceGuide()
 
 	if (!ActiveGuideRow.Steps.IsValidIndex(NextStep))
 	{
-		FinishGuide(false);
+		FinishGuide();
 		return;
 	}
 
@@ -315,7 +315,7 @@ void UTerTutorialComponent::BroadcastGuideChanged(FName GuideId, int32 StepIndex
 	}
 }
 
-void UTerTutorialComponent::FinishGuide(bool bCancelled, bool bNotifyFinished)
+void UTerTutorialComponent::FinishGuide(bool bNotifyFinished)
 {
 	const FName GuideId = ActiveGuideId;
 	const int32 LastStep = GuideStepIndex;
@@ -325,6 +325,7 @@ void UTerTutorialComponent::FinishGuide(bool bCancelled, bool bNotifyFinished)
 
 	GuideRunId.Invalidate();
 	ActiveGuideId = NAME_None;
+	ActiveGuideScreen = FGameplayTag();
 	GuideStepIndex = INDEX_NONE;
 	ActiveGuideRow = FTerUIGuideRow();
 	GuideTextWidget.Reset();
@@ -347,6 +348,6 @@ void UTerTutorialComponent::FinishGuide(bool bCancelled, bool bNotifyFinished)
 	}
 	if (bNotifyFinished)
 	{
-		OnFinished.ExecuteIfBound(bCancelled);
+		OnFinished.ExecuteIfBound();
 	}
 }

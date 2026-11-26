@@ -9,7 +9,7 @@ void UTerTutorialComponent::ShowTutorialPopup(FGuid RunId, ATerPlayerController&
 {
 	if (!UGameplayMessageSubsystem::HasInstance(this))
 	{
-		FinishTutorial(RunId, false);
+		FinishTutorial(RunId);
 		return;
 	}
 
@@ -33,7 +33,7 @@ void UTerTutorialComponent::ShowTutorialPopup(FGuid RunId, ATerPlayerController&
 	if (!bPopupAcknowledged)
 	{
 		UE_LOG(LogTer, Verbose, TEXT("Tutorial popup '%s' was not acknowledged."), *Message.PopupId.ToString());
-		FinishTutorial(RunId, false);
+		FinishTutorial(RunId);
 		return;
 	}
 
@@ -46,7 +46,7 @@ void UTerTutorialComponent::ShowTutorialPopup(FGuid RunId, ATerPlayerController&
 
 	if (!Player.AcquirePopupPause(RequestId))
 	{
-		FinishTutorial(RunId, false);
+		FinishTutorial(RunId);
 		return;
 	}
 

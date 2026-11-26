@@ -11,7 +11,10 @@
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerState.h"
+#include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerController.h"
+#include "Player/Tutorial/TerTutorialComponent.h"
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -240,6 +243,12 @@ void UTerInventoryScreen::NativeOnDeactivated()
 
 void UTerInventoryScreen::NativeDestruct()
 {
+    const APlayerState* PlayerState = GetOwningPlayerState();
+    if (UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr)
+    {
+        Tutorial->NotifyScreenClosed(TerMenuAccessTags::Screen_Inventory);
+    }
+
     UGameInstance* GameInstance = GetGameInstance();
     if (UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr)
     {
