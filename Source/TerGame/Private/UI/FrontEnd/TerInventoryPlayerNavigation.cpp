@@ -26,6 +26,7 @@ void UTerInventoryPlayerWidget::InitializeModulePhases()
     ClearInventorySelection();
     ClearModuleHover();
     PendingHoverSocketIndex = INDEX_NONE;
+    PendingInventoryEntrySlot = FGameplayTag();
     PreparedSocketPhase = ETerInventoryModulePhase::None;
     bDockLayoutPending = false;
     ModuleDockStage = EModuleDockStage::Overview;
@@ -63,6 +64,7 @@ void UTerInventoryPlayerWidget::SelectModulePhase(ETerInventoryModulePhase Phase
     {
         ClearInventorySelection();
         PendingHoverSocketIndex = INDEX_NONE;
+        PendingInventoryEntrySlot = FGameplayTag();
     }
     const bool bKeepPreview = ModuleDockStage == EModuleDockStage::Overview
         && Phase == HoveredModulePhase && FindModulePreviewList(Phase);
@@ -113,6 +115,7 @@ void UTerInventoryPlayerWidget::NavigateModulePhase(ETerInventoryModulePhase Pha
     {
         ClearInventorySelection();
         PendingHoverSocketIndex = INDEX_NONE;
+        PendingInventoryEntrySlot = FGameplayTag();
     }
     // --- 진행 중인 전환이나 복귀를 다시 시작하지 않고 목적지만 바꾼다.
     if (ModuleDockStage == EModuleDockStage::Switching || ModuleDockStage == EModuleDockStage::SwitchEntering

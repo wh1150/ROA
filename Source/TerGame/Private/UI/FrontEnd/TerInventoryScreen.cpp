@@ -214,6 +214,19 @@ void UTerInventoryScreen::StartPlayerPresentation()
     if (PlayerPanel)
     {
         PlayerPanel->InitializeModulePhases();
+    }
+
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        const FGameplayTag EntrySlot = Controller->ConsumePendingInventoryEntrySlot(this);
+        if (PlayerPanel && EntrySlot.IsValid())
+        {
+            PlayerPanel->ApplyInventoryEntrySlot(EntrySlot);
+        }
+    }
+
+    if (PlayerPanel)
+    {
         bModuleNavigationReady = true;
         PlayerPanel->ReplayModuleLinks();
         PlayerPanel->ReplayInventoryText();

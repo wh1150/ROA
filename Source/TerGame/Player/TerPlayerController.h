@@ -81,6 +81,8 @@ public:
 	float GetPlayerInactivitySeconds() const;
 	void RegisterInventoryScreen(UTerInventoryScreen* Screen);
 	void UnregisterInventoryScreen(UTerInventoryScreen* Screen);
+	void SetPendingInventoryEntrySlot(FGameplayTag Slot);
+	FGameplayTag ConsumePendingInventoryEntrySlot(const UTerInventoryScreen* Screen);
 	bool IsInventoryOpen() const { return ActiveInventoryScreen.IsValid(); }
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;
@@ -431,6 +433,8 @@ private:
 	TObjectPtr<ATerSuget> ActiveSuget;
 	double LastPlayerInputAt = 0.0;
 	TWeakObjectPtr<UTerInventoryScreen> ActiveInventoryScreen;
+	TWeakObjectPtr<UTerInventoryScreen> PendingInventoryEntryScreen;
+	FGameplayTag PendingInventoryEntrySlot;
 	TSet<FKey> HeldInputKeys;
 
 };

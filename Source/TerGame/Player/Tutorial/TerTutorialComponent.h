@@ -12,6 +12,7 @@ class IInputProcessor;
 class UTerUIActivatableWidget;
 struct FTerItemAcquiredMessage;
 struct FTerPopupResponseMessage;
+struct FTerRestPointActivatedMessage;
 
 UENUM(BlueprintType)
 enum class ETerTutorialTrigger : uint8
@@ -95,6 +96,7 @@ private:
 	virtual void DiscardPreparedSaveData() override;
 
 	void HandleItemAcquired(FGameplayTag Channel, const FTerItemAcquiredMessage& Message);
+	void HandleRestPointActivated(FGameplayTag Channel, const FTerRestPointActivatedMessage& Message);
 	void HandleRestMenuActivated();
 
 	UFUNCTION()
@@ -129,6 +131,7 @@ private:
 	TWeakObjectPtr<ATerPlayerController> PlayerController;
 	FDelegateHandle RestMenuActivatedHandle;
 	FGameplayMessageListenerHandle ItemAcquiredListener;
+	FGameplayMessageListenerHandle RestPointActivatedListener;
 	FGameplayMessageListenerHandle PopupAckListener;
 	FGameplayMessageListenerHandle PopupClosedListener;
 

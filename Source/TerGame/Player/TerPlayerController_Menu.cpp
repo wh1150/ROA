@@ -220,6 +220,10 @@ bool ATerPlayerController::TryOpenMenuScreen(
 			{
 				CombatRestrictedMenuScreens.Remove(Extension);
 			}
+			if (Screen == TerMenuAccessTags::Screen_Inventory && PendingInventoryEntryScreen.IsExplicitlyNull())
+			{
+				SetPendingInventoryEntrySlot(FGameplayTag());
+			}
 			return true;
 		}
 
@@ -269,6 +273,19 @@ bool ATerPlayerController::TryOpenMenuScreen(
 					}
 				});
 			}
+		}
+	}
+
+	if (Screen == TerMenuAccessTags::Screen_Inventory && PendingInventoryEntrySlot.IsValid())
+	{
+		UTerInventoryScreen* Inventory = Cast<UTerInventoryScreen>(Widget);
+		if (IsValid(Inventory) && Manager->IsWidgetInLayerForPlayer(LocalPlayer, UITags::UI_Layer_Menu, Inventory))
+		{
+			PendingInventoryEntryScreen = Inventory;
+		}
+		else
+		{
+			SetPendingInventoryEntrySlot(FGameplayTag());
 		}
 	}
 

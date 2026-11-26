@@ -719,9 +719,38 @@ void ATerPlayerController::RegisterInventoryScreen(UTerInventoryScreen* Screen)
 
 void ATerPlayerController::UnregisterInventoryScreen(UTerInventoryScreen* Screen)
 {
-	if (ActiveInventoryScreen != Screen) return;
+	const bool bIsActiveScreen = ActiveInventoryScreen == Screen;
+	if (PendingInventoryEntryScreen == Screen
+		|| (bIsActiveScreen && PendingInventoryEntryScreen.IsExplicitlyNull()))
+	{
+		SetPendingInventoryEntrySlot(FGameplayTag());
+	}
+	if (!bIsActiveScreen)
+	{
+		return;
+	}
+
 	ActiveInventoryScreen.Reset();
 	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+}
+
+void ATerPlayerController::SetPendingInventoryEntrySlot(FGameplayTag Slot)
+{
+	PendingInventoryEntrySlot = Slot;
+	PendingInventoryEntryScreen.Reset();
+}
+
+FGameplayTag ATerPlayerController::ConsumePendingInventoryEntrySlot(const UTerInventoryScreen* Screen)
+{
+	if (ActiveInventoryScreen.Get() != Screen
+		|| (!PendingInventoryEntryScreen.IsExplicitlyNull() && PendingInventoryEntryScreen.Get() != Screen))
+	{
+		return FGameplayTag();
+	}
+
+	const FGameplayTag Slot = PendingInventoryEntrySlot;
+	SetPendingInventoryEntrySlot(FGameplayTag());
+	return Slot;
 }
 
 float ATerPlayerController::GetPlayerInactivitySeconds() const

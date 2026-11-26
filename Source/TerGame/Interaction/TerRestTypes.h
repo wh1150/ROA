@@ -29,6 +29,18 @@ enum class ETerRestPresentationEvent : uint8
 	MenuReady
 };
 
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerRestPointActivatedMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Rest")
+	TObjectPtr<ATerPlayerState> PlayerState = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Rest")
+	TObjectPtr<AActor> RestPoint = nullptr;
+};
+
 /** Transient, player-scoped presentation signal on Ter.Player.Message.Rest.Presentation. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerRestPresentationMessage

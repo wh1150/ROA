@@ -2,6 +2,7 @@
 
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Interaction/TerRestTypes.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemMessages.h"
@@ -54,6 +55,8 @@ void UTerTutorialComponent::BeginPlay()
 		UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
 		ItemAcquiredListener = Messages.RegisterListener(
 			TerItemTags::Message_Acquired, this, &ThisClass::HandleItemAcquired);
+		RestPointActivatedListener = Messages.RegisterListener(
+			TerPlayerTags::Message_Rest_PointActivated, this, &ThisClass::HandleRestPointActivated);
 		PopupAckListener = Messages.RegisterListener(
 			TerPlayerTags::Message_Popup_Acknowledged, this, &ThisClass::HandlePopupAcknowledged);
 		PopupClosedListener = Messages.RegisterListener(
@@ -74,6 +77,7 @@ void UTerTutorialComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	RestMenuActivatedHandle.Reset();
 	PlayerController.Reset();
 	ItemAcquiredListener.Unregister();
+	RestPointActivatedListener.Unregister();
 	PopupAckListener.Unregister();
 	PopupClosedListener.Unregister();
 
@@ -122,6 +126,14 @@ void UTerTutorialComponent::HandleItemAcquired(FGameplayTag, const FTerItemAcqui
 			QueueTutorial(ETerTutorialTrigger::EquipmentPickedUp);
 			return;
 		}
+	}
+}
+
+void UTerTutorialComponent::HandleRestPointActivated(FGameplayTag, const FTerRestPointActivatedMessage& Message)
+{
+	if (Message.PlayerState.Get() == GetOwner())
+	{
+		QueueTutorial(ETerTutorialTrigger::RestPointActivated);
 	}
 }
 
@@ -237,8 +249,19 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 			}
 		}
 
+		const bool bHasInventoryEntrySlot = Screen == TerMenuAccessTags::Screen_Inventory
+			&& ActiveTutorialRow.InventoryEntrySlot.IsValid();
+		if (bHasInventoryEntrySlot)
+		{
+			Player->SetPendingInventoryEntrySlot(ActiveTutorialRow.InventoryEntrySlot);
+		}
+
 		if (!Player->TryOpenMenuScreen(Screen, Source))
 		{
+			if (bHasInventoryEntrySlot)
+			{
+				Player->SetPendingInventoryEntrySlot(FGameplayTag());
+			}
 			FinishTutorial(RunId);
 			return;
 		}
