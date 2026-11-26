@@ -327,7 +327,7 @@ bool UTerSoundSubsystem::TryPlayFoleyEvent(AActor* SourceActor, FGameplayTag Fol
 	if (!TerSoundSubsystemPrivate::CanPlayAudio(World)) return true;
 
 	TArray<FAudioParameter> Parameters;
-	if (SoundTag->MatchesTag(TerSoundTags::Player_Footstep))
+	if (SoundTag->MatchesTag(TerSoundTags::Player_Footstep) || SoundTag->MatchesTag(TerSoundTags::Player_Land))
 	{
 		static const FName SurfaceTypeParameter(TEXT("SurfaceType"));
 		const EPhysicalSurface SurfaceType = TerSoundSubsystemPrivate::FindFootstepSurface(*World, *SourceActor);
