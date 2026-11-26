@@ -143,7 +143,7 @@ bool ATerPlayerController::CanOpenMenuScreen(
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("FeatureLocked", "아직 잠겨 있습니다."));
 	}
 	const UTerTutorialComponent* Tutorial = TerPlayerState->FindComponentByClass<UTerTutorialComponent>();
-	if (Source != ETerMenuOpenSource::Event && Tutorial && Tutorial->IsGuideActive())
+	if (Source != ETerMenuOpenSource::Event && Tutorial && !Tutorial->CanCloseScreen())
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("GuideActive", "안내가 진행 중입니다."));
 	}
@@ -220,9 +220,20 @@ bool ATerPlayerController::TryOpenMenuScreen(
 			{
 				CombatRestrictedMenuScreens.Remove(Extension);
 			}
-			if (Screen == TerMenuAccessTags::Screen_Inventory && PendingInventoryEntryScreen.IsExplicitlyNull())
+			if (Screen == TerMenuAccessTags::Screen_Inventory && PendingInventoryEntrySlot.IsValid()
+				&& PendingInventoryEntryScreen.IsExplicitlyNull())
 			{
-				SetPendingInventoryEntrySlot(FGameplayTag());
+				UTerInventoryScreen* Inventory = Cast<UTerInventoryScreen>(Existing);
+				if (!Inventory)
+				{
+					return BlockMenuScreen(OutBlockedReason, LOCTEXT("InventoryEntryUnsupported", "인벤토리 초기 위치를 적용할 수 없습니다."));
+				}
+				Inventory->BindTutorialInventoryEntry();
+				PendingInventoryEntryScreen = Inventory;
+				if (Inventory->bModuleNavigationReady)
+				{
+					Inventory->StartPlayerPresentation();
+				}
 			}
 			return true;
 		}
@@ -281,11 +292,13 @@ bool ATerPlayerController::TryOpenMenuScreen(
 		UTerInventoryScreen* Inventory = Cast<UTerInventoryScreen>(Widget);
 		if (IsValid(Inventory) && Manager->IsWidgetInLayerForPlayer(LocalPlayer, UITags::UI_Layer_Menu, Inventory))
 		{
+			Inventory->BindTutorialInventoryEntry();
 			PendingInventoryEntryScreen = Inventory;
 		}
 		else
 		{
 			SetPendingInventoryEntrySlot(FGameplayTag());
+			return BlockMenuScreen(OutBlockedReason, LOCTEXT("InventoryEntryUnavailable", "인벤토리 초기 위치를 적용할 수 없습니다."));
 		}
 	}
 

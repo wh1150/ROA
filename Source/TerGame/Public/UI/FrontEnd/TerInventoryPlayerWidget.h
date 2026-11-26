@@ -397,6 +397,7 @@ protected:
     TObjectPtr<UWidgetAnimation> WGA_SelectionBar_Disappear;
 
 private:
+    friend class UTerInventoryScreen;
     // --- 입력 연결과 모듈 표시 -----------------------------
     void BindModuleInputs();
     void UnbindModuleInputs();

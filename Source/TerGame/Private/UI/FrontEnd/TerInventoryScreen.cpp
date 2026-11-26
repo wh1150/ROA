@@ -79,6 +79,10 @@ namespace TerInventoryScreenPrivate
             {
                 return false;
             }
+            if (Owner->IsTutorialInventoryEntryPending())
+            {
+                return true;
+            }
             if (!IsBackKey(*Owner, Event.GetKey()))
             {
                 return Owner->HandleModuleNavigationKey(*LocalPlayer, Event);
@@ -181,6 +185,7 @@ UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitial
 
 void UTerInventoryScreen::NativeOnActivated()
 {
+    BindTutorialInventoryEntry();
     if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
     {
         Controller->RegisterInventoryScreen(this);
@@ -216,14 +221,7 @@ void UTerInventoryScreen::StartPlayerPresentation()
         PlayerPanel->InitializeModulePhases();
     }
 
-    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
-    {
-        const FGameplayTag EntrySlot = Controller->ConsumePendingInventoryEntrySlot(this);
-        if (PlayerPanel && EntrySlot.IsValid())
-        {
-            PlayerPanel->ApplyInventoryEntrySlot(EntrySlot);
-        }
-    }
+    ApplyPendingInventoryEntrySlot();
 
     if (PlayerPanel)
     {
@@ -236,8 +234,107 @@ void UTerInventoryScreen::StartPlayerPresentation()
     }
 }
 
+void UTerInventoryScreen::BindTutorialInventoryEntry()
+{
+    const APlayerState* PlayerState = GetOwningPlayerState();
+    UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+    if (!Tutorial)
+    {
+        return;
+    }
+
+    const FGuid RunId = Tutorial->GetPendingInventoryEntryRunId();
+    if (RunId.IsValid() && (!Tutorial->InventoryEntryScreen.IsValid() || Tutorial->InventoryEntryScreen == this))
+    {
+        Tutorial->InventoryEntryScreen = this;
+        InventoryEntryTutorial = Tutorial;
+        TutorialInventoryEntryRunId = RunId;
+    }
+}
+
+void UTerInventoryScreen::ApplyPendingInventoryEntrySlot()
+{
+    ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>();
+    if (!Controller)
+    {
+        ReportTutorialInventoryEntry(false);
+        return;
+    }
+
+    const FGameplayTag EntrySlot = Controller->ConsumePendingInventoryEntrySlot(this);
+    if (!EntrySlot.IsValid())
+    {
+        return;
+    }
+
+    if (PlayerPanel)
+    {
+        PlayerPanel->ApplyInventoryEntrySlot(EntrySlot);
+    }
+    else
+    {
+        ReportTutorialInventoryEntry(false);
+    }
+}
+
+bool UTerInventoryScreen::IsTutorialInventoryEntryPending() const
+{
+    const UTerTutorialComponent* Tutorial = InventoryEntryTutorial.Get();
+    return Tutorial && TutorialInventoryEntryRunId.IsValid()
+        && Tutorial->GetPendingInventoryEntryRunId() == TutorialInventoryEntryRunId;
+}
+
+void UTerInventoryScreen::WaitForTutorialInventoryCamera(FGameplayTag ProfileTag)
+{
+    if (!IsTutorialInventoryEntryPending())
+    {
+        return;
+    }
+
+    const FGuid RunId = TutorialInventoryEntryRunId;
+    if (!InventoryCamera.IsValid() || !ProfileTag.IsValid()
+        || !InventoryCamera->SetCameraRequestProfile(InventoryCameraRequest, ProfileTag,
+            FSimpleDelegate::CreateWeakLambda(this, [this, RunId]()
+            {
+                if (TutorialInventoryEntryRunId == RunId)
+                {
+                    ReportTutorialInventoryEntry(true);
+                }
+            })))
+    {
+        ReportTutorialInventoryEntry(false);
+        return;
+    }
+
+    TutorialInventoryCameraProfile = ProfileTag;
+}
+
+void UTerInventoryScreen::ReportTutorialInventoryEntry(bool bEntered)
+{
+    if (UTerTutorialComponent* Tutorial = InventoryEntryTutorial.Get())
+    {
+        Tutorial->NotifyInventoryEntryResult(TutorialInventoryEntryRunId, bEntered);
+    }
+}
+
+void UTerInventoryScreen::ClearTutorialInventoryEntry()
+{
+    TutorialInventoryEntryRunId.Invalidate();
+    InventoryEntryTutorial.Reset();
+    if (PlayerPanel)
+    {
+        PlayerPanel->PendingInventoryEntrySlot = FGameplayTag();
+    }
+    if (InventoryCamera.IsValid() && TutorialInventoryCameraProfile.IsValid())
+    {
+        InventoryCamera->SetCameraRequestProfile(InventoryCameraRequest, TutorialInventoryCameraProfile);
+    }
+    TutorialInventoryCameraProfile = FGameplayTag();
+}
+
 void UTerInventoryScreen::NativeOnDeactivated()
 {
+    ReportTutorialInventoryEntry(false);
     UnregisterMenuInput();
     if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
     {
@@ -256,6 +353,7 @@ void UTerInventoryScreen::NativeOnDeactivated()
 
 void UTerInventoryScreen::NativeDestruct()
 {
+    ReportTutorialInventoryEntry(false);
     const APlayerState* PlayerState = GetOwningPlayerState();
     if (UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr)
     {
@@ -354,6 +452,7 @@ void UTerInventoryScreen::ReleaseInventoryCamera()
 
 bool UTerInventoryScreen::SetInventoryCameraProfile(FGameplayTag ProfileTag)
 {
+    TutorialInventoryCameraProfile = FGameplayTag();
     return InventoryCamera.IsValid() && InventoryCamera->SetCameraRequestProfile(
         InventoryCameraRequest, ProfileTag.IsValid() ? ProfileTag : InventoryCameraProfile);
 }
@@ -365,6 +464,11 @@ UWidget* UTerInventoryScreen::NativeGetDesiredFocusTarget() const
 
 void UTerInventoryScreen::RequestInventoryBack_Implementation()
 {
+    if (IsTutorialInventoryEntryPending())
+    {
+        return;
+    }
+
     // --- 목록 포커스와 관계없이 소켓 상세에서 전신 모듈링크 선택으로 복귀한다.
     if (PlayerPanel && PlayerPanel->CurrentModulePhase != ETerInventoryModulePhase::None)
     {

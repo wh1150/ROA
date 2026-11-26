@@ -2,6 +2,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Containers/Ticker.h"
+#include "Engine/TimerHandle.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Tutorial/TerUIGuideTypes.h"
 #include "Save/TerSaveSectionParticipant.h"
@@ -9,6 +10,8 @@
 
 class ATerPlayerController;
 class IInputProcessor;
+class ULocalPlayer;
+class UTerInventoryScreen;
 class UTerUIActivatableWidget;
 struct FTerItemAcquiredMessage;
 struct FTerPopupResponseMessage;
@@ -75,6 +78,8 @@ public:
 	bool CanCloseScreen() const;
 	void NotifyUIActionPerformed(FGameplayTag Action, FName TargetId);
 	void NotifyScreenClosed(FGameplayTag Screen);
+	FGuid GetPendingInventoryEntryRunId() const;
+	void NotifyInventoryEntryResult(FGuid RunId, bool bEntered);
 	const FTerUIGuideStep* GetCurrentGuideStep() const;
 
 protected:
@@ -82,6 +87,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	friend class UTerInventoryScreen;
 	DECLARE_DELEGATE(FTerUIGuideFinished);
 
 	virtual FName GetSaveCategory() const override;
@@ -106,7 +112,11 @@ private:
 	void QueueTutorial(ETerTutorialTrigger Trigger);
 	bool StartQueuedTutorial(float DeltaTime, uint64 QueuedFrame);
 	void ContinueTutorial(FGuid RunId);
+	void ContinueAfterOpeningScreen(FGuid RunId);
 	void FinishTutorial(FGuid RunId);
+	bool BeginInventoryEntry(ATerPlayerController& Player);
+	void HandleInventoryEntryTimeout();
+	void ClearInventoryEntry();
 
 	void ShowTutorialPopup(FGuid RunId, ATerPlayerController& Player);
 	void HandlePopupAcknowledged(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
@@ -142,6 +152,10 @@ private:
 	FName ActiveTutorialId;
 	FGuid ActiveTutorialRunId;
 	FTerTutorialRow ActiveTutorialRow;
+	bool bWaitingForInventoryEntry = false;
+	TWeakObjectPtr<UTerInventoryScreen> InventoryEntryScreen;
+	TWeakObjectPtr<ULocalPlayer> InventoryEntryInputPlayer;
+	FTimerHandle InventoryEntryTimeout;
 
 	FGuid PopupRequestId;
 	bool bDispatchingPopup = false;

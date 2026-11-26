@@ -246,7 +246,7 @@ bool UTerTutorialComponent::IsUIActionHighlighted(FGameplayTag Action, FName Tar
 
 bool UTerTutorialComponent::CanCloseScreen() const
 {
-	return !IsGuideActive();
+	return !bWaitingForInventoryEntry && !IsGuideActive();
 }
 
 void UTerTutorialComponent::NotifyUIActionPerformed(FGameplayTag Action, FName TargetId)

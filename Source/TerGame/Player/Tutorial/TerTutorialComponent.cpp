@@ -1,6 +1,8 @@
 #include "Player/Tutorial/TerTutorialComponent.h"
 
+#include "CommonUISubsystemBase.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Interaction/TerRestTypes.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
@@ -15,8 +17,17 @@
 #include "Player/TerPlayerTags.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "Save/TerSaveSectionSerialization.h"
+#include "TerLogChannels.h"
+#include "TimerManager.h"
+#include "UI/FrontEnd/TerInventoryScreen.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerTutorialComponent)
+
+namespace TerTutorialComponentPrivate
+{
+	const FName InventoryEntryInputReason(TEXT("Ter.Tutorial.InventoryEntry"));
+	constexpr float InventoryEntryTimeoutSeconds = 15.0f;
+}
 
 UTerTutorialComponent::UTerTutorialComponent()
 {
@@ -253,22 +264,33 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 			&& ActiveTutorialRow.InventoryEntrySlot.IsValid();
 		if (bHasInventoryEntrySlot)
 		{
+			if (!BeginInventoryEntry(*Player))
+			{
+				FinishTutorial(RunId);
+				return;
+			}
 			Player->SetPendingInventoryEntrySlot(ActiveTutorialRow.InventoryEntrySlot);
 		}
 
 		if (!Player->TryOpenMenuScreen(Screen, Source))
 		{
-			if (bHasInventoryEntrySlot)
-			{
-				Player->SetPendingInventoryEntrySlot(FGameplayTag());
-			}
 			FinishTutorial(RunId);
 			return;
 		}
-		if (ActiveTutorialRunId != RunId)
+		if (bHasInventoryEntrySlot)
 		{
 			return;
 		}
+	}
+
+	ContinueAfterOpeningScreen(RunId);
+}
+
+void UTerTutorialComponent::ContinueAfterOpeningScreen(FGuid RunId)
+{
+	if (!RunId.IsValid() || ActiveTutorialRunId != RunId)
+	{
+		return;
 	}
 
 	const FName GuideId = ActiveTutorialRow.GuideId;
@@ -278,7 +300,7 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 		return;
 	}
 
-	const bool bStarted = StartGuide(RunId, GuideId, Screen,
+	const bool bStarted = StartGuide(RunId, GuideId, ActiveTutorialRow.Screen,
 		FTerUIGuideFinished::CreateWeakLambda(this, [this, RunId]()
 		{
 			FinishTutorial(RunId);
@@ -289,6 +311,92 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 	}
 }
 
+bool UTerTutorialComponent::BeginInventoryEntry(ATerPlayerController& Player)
+{
+	ULocalPlayer* LocalPlayer = Player.GetLocalPlayer();
+	UGameInstance* GameInstance = Player.GetGameInstance();
+	UCommonUISubsystemBase* UI = GameInstance ? GameInstance->GetSubsystem<UCommonUISubsystemBase>() : nullptr;
+	UWorld* World = GetWorld();
+	if (!LocalPlayer || !UI || !World)
+	{
+		return false;
+	}
+
+	bWaitingForInventoryEntry = true;
+	InventoryEntryInputPlayer = LocalPlayer;
+	World->GetTimerManager().SetTimer(InventoryEntryTimeout, this, &ThisClass::HandleInventoryEntryTimeout,
+		TerTutorialComponentPrivate::InventoryEntryTimeoutSeconds, false);
+	UI->SetInputAllowed(false, TerTutorialComponentPrivate::InventoryEntryInputReason, *LocalPlayer);
+	return true;
+}
+
+FGuid UTerTutorialComponent::GetPendingInventoryEntryRunId() const
+{
+	if (bWaitingForInventoryEntry)
+	{
+		return ActiveTutorialRunId;
+	}
+
+	return FGuid();
+}
+
+void UTerTutorialComponent::NotifyInventoryEntryResult(FGuid RunId, bool bEntered)
+{
+	if (!RunId.IsValid() || RunId != GetPendingInventoryEntryRunId())
+	{
+		return;
+	}
+
+	ClearInventoryEntry();
+	if (bEntered)
+	{
+		ContinueAfterOpeningScreen(RunId);
+	}
+	else
+	{
+		FinishTutorial(RunId);
+	}
+}
+
+void UTerTutorialComponent::HandleInventoryEntryTimeout()
+{
+	UE_LOG(LogTer, Warning, TEXT("Inventory tutorial '%s' did not finish entry for slot '%s'."),
+		*ActiveTutorialId.ToString(), *ActiveTutorialRow.InventoryEntrySlot.ToString());
+	NotifyInventoryEntryResult(GetPendingInventoryEntryRunId(), false);
+}
+
+void UTerTutorialComponent::ClearInventoryEntry()
+{
+	if (!bWaitingForInventoryEntry)
+	{
+		return;
+	}
+
+	bWaitingForInventoryEntry = false;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(InventoryEntryTimeout);
+	}
+	if (UTerInventoryScreen* Screen = InventoryEntryScreen.Get())
+	{
+		Screen->ClearTutorialInventoryEntry();
+	}
+	InventoryEntryScreen.Reset();
+	if (ATerPlayerController* Player = PlayerController.Get())
+	{
+		Player->SetPendingInventoryEntrySlot(FGameplayTag());
+	}
+	if (const ULocalPlayer* LocalPlayer = InventoryEntryInputPlayer.Get())
+	{
+		UGameInstance* GameInstance = LocalPlayer->GetGameInstance();
+		if (UCommonUISubsystemBase* UI = GameInstance ? GameInstance->GetSubsystem<UCommonUISubsystemBase>() : nullptr)
+		{
+			UI->SetInputAllowed(true, TerTutorialComponentPrivate::InventoryEntryInputReason, *LocalPlayer);
+		}
+	}
+	InventoryEntryInputPlayer.Reset();
+}
+
 void UTerTutorialComponent::FinishTutorial(FGuid RunId)
 {
 	if (!RunId.IsValid() || ActiveTutorialRunId != RunId)
@@ -297,6 +405,7 @@ void UTerTutorialComponent::FinishTutorial(FGuid RunId)
 	}
 
 	ActiveTutorialRunId.Invalidate();
+	ClearInventoryEntry();
 	if (StartTicker.IsValid())
 	{
 		FTSTicker::RemoveTicker(StartTicker);

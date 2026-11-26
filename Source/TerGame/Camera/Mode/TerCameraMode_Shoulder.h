@@ -64,6 +64,7 @@ public:
 
 protected:
 	virtual void UpdateView(float DeltaTime) override final;
+	virtual bool IsProfilePresentationComplete(FGameplayTag ProfileTag) const override;
 
 	/** Base arm length: the profile arm length, scaled by the wheel zoom step when bApplyUserZoom is set. */
 	virtual float ComputeBaseArmLength(float DeltaTime);

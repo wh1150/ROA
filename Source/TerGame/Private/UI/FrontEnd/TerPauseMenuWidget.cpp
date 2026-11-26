@@ -308,7 +308,7 @@ void UTerPauseMenuWidget::OpenSystemMenu()
 {
 	const ATerPlayerState* PlayerState = GetOwningPlayerState<ATerPlayerState>();
 	const UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
-	if (Tutorial && Tutorial->IsGuideActive())
+	if (Tutorial && !Tutorial->CanCloseScreen())
 	{
 		return;
 	}

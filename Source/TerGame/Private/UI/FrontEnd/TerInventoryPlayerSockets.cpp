@@ -49,20 +49,31 @@ void UTerInventoryPlayerWidget::ApplyInventoryEntrySlot(FGameplayTag EntrySlot)
 {
     using TerInventoryPlayerSocketsPrivate::GetEquipmentSlotTypes;
 
+    ETerInventoryModulePhase EntryPhase = ETerInventoryModulePhase::None;
     if (GetEquipmentSlotTypes(ETerInventoryModulePhase::Character).Contains(EntrySlot))
     {
-        SelectModulePhase(ETerInventoryModulePhase::Character);
+        EntryPhase = ETerInventoryModulePhase::Character;
     }
     else if (GetEquipmentSlotTypes(ETerInventoryModulePhase::Burst).Contains(EntrySlot))
     {
-        SelectModulePhase(ETerInventoryModulePhase::Burst);
+        EntryPhase = ETerInventoryModulePhase::Burst;
     }
     else
     {
+        if (UTerInventoryScreen* Screen = MenuOwner.Get())
+        {
+            Screen->ReportTutorialInventoryEntry(false);
+        }
         return;
     }
 
+    SelectModulePhase(EntryPhase);
     PendingInventoryEntrySlot = EntrySlot;
+    if (CurrentModulePhase == EntryPhase && bSocketListOpenRequested && ShouldShowModuleSockets())
+    {
+        bSocketFocusPending = true;
+        SelectInitialModuleSocket();
+    }
 }
 
 TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventoryModulePhase Phase)
@@ -343,19 +354,26 @@ void UTerInventoryPlayerWidget::SelectInitialModuleSocket()
     }
     // --- 딥링크 슬롯, 미리보기에서 누른 소켓, 첫 칸 순으로 선택한다.
     int32 Index = PendingHoverSocketIndex;
-    if (PendingInventoryEntrySlot.IsValid())
+    const FGameplayTag EntrySlot = PendingInventoryEntrySlot;
+    if (EntrySlot.IsValid())
     {
-        const int32 EntryIndex = ModuleSocketItems.IndexOfByPredicate([this](const UTerInventoryModuleSocketItem* Item)
+        if (ModuleSocketItems.IsEmpty())
         {
-            return Item && Item->EquipmentSlot.SlotType == PendingInventoryEntrySlot;
-        });
-        if (EntryIndex != INDEX_NONE)
-        {
-            Index = EntryIndex;
+            return;
         }
-        else
+
+        Index = ModuleSocketItems.IndexOfByPredicate([EntrySlot](const UTerInventoryModuleSocketItem* Item)
+        {
+            return Item && Item->EquipmentSlot.SlotType == EntrySlot;
+        });
+        if (Index == INDEX_NONE)
         {
             PendingInventoryEntrySlot = FGameplayTag();
+            if (UTerInventoryScreen* Screen = MenuOwner.Get())
+            {
+                Screen->ReportTutorialInventoryEntry(false);
+            }
+            Index = PendingHoverSocketIndex;
         }
     }
     if (Index == INDEX_NONE && SelectedModuleSocketIndex == INDEX_NONE)
@@ -375,10 +393,26 @@ void UTerInventoryPlayerWidget::SelectInitialModuleSocket()
     }
     PendingInventoryEntrySlot = FGameplayTag();
     PendingHoverSocketIndex = INDEX_NONE;
+    const bool bRequestedEntry = EntrySlot.IsValid() && Item->EquipmentSlot.SlotType == EntrySlot;
     SelectModuleSocket(Item);
     if (SelectedModuleSocketIndex == Index)
     {
         ModuleSocketList->SetSelectedItem(Item);
+    }
+    if (UTerInventoryScreen* Screen = bRequestedEntry ? MenuOwner.Get() : nullptr)
+    {
+        if (SelectedModuleSocketIndex != Index)
+        {
+            Screen->ReportTutorialInventoryEntry(false);
+            return;
+        }
+
+        FGameplayTag ProfileTag = WeaponCameraProfile;
+        if (CurrentModulePhase == ETerInventoryModulePhase::Character)
+        {
+            ProfileTag = ResolveCharacterSocketCameraProfile(EntrySlot);
+        }
+        Screen->WaitForTutorialInventoryCamera(ProfileTag);
     }
 }
 
