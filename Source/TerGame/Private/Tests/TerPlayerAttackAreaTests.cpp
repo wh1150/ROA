@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Combat/PlayerAttack/TerAnimNotifyState_PlayerAttack.h"
@@ -22,6 +23,11 @@ bool FTerPlayerAttackAreaTest::RunTest(const FString& Parameters)
 	USceneComponent* Root = NewObject<USceneComponent>(Owner);
 	Owner->SetRootComponent(Root);
 	Root->RegisterComponent();
+	USkeletalMeshComponent* AnimationMesh = NewObject<USkeletalMeshComponent>(Owner);
+	AnimationMesh->SetupAttachment(Root);
+	AnimationMesh->SetRelativeLocation(FVector(0.0, 0.0, -88.0));
+	AnimationMesh->SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
+	AnimationMesh->RegisterComponent();
 	UTerPlayerAttackComponent* Attack = NewObject<UTerPlayerAttackComponent>(Owner);
 	Attack->RegisterComponent();
 	Attack->DebugSettings.bShowTrace = false;
@@ -42,7 +48,8 @@ bool FTerPlayerAttackAreaTest::RunTest(const FString& Parameters)
 	UTerAnimNotifyState_PlayerAttack* Source = NewObject<UTerAnimNotifyState_PlayerAttack>(Owner);
 	FTerPlayerAttackRequest Request;
 	Request.Source = Source;
-	Request.AreaTransform = FTransform(FVector(100.0, 0.0, 0.0));
+	Request.AnimationMesh = AnimationMesh;
+	Request.AreaTransform = FTransform(FVector(0.0, 100.0, 88.0));
 	Request.SphereRadius = 80.0f;
 	Request.BoxSize = FVector(140.0, 40.0, 40.0);
 	for (const ETerPlayerAttackShape Shape : { ETerPlayerAttackShape::Sphere, ETerPlayerAttackShape::Box })
