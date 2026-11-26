@@ -19,6 +19,8 @@ class TERGAME_API UStalkerGrabAbility : public UStalkerAttackAbility
 	GENERATED_BODY()
 
 public:
+	// 공격 중 이동(UStalkerAttackAbility)을 쓰지 않는다. Grab: 잡기 전 접근과 잡은 뒤 홀드 위치를 자체로 맞춘다.
+	virtual bool AllowsAttackMove() const override { return false; }
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 

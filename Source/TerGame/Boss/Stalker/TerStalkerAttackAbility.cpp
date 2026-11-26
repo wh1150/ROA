@@ -6,6 +6,8 @@
 #include "Boss/TerBossAIController.h"
 #include "Boss/TerBossBaseCharacter.h"
 #include "Boss/TerBossMovementSafety.h"
+#include "Boss/TerBossPatternData.h"
+#include "Boss/Stalker/TerStalkerAIController.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -24,6 +26,7 @@ void UStalkerAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 		if (TryStartReposition(ActorInfo)) { return; }
 	}
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+	if (AllowsAttackMove() && IsActive() && IsRedZonePattern()) { StartAttackMove(); }
 }
 
 bool UStalkerAttackAbility::TryStartReposition(const FGameplayAbilityActorInfo* ActorInfo)
@@ -201,5 +204,102 @@ void UStalkerAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, 
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	if (bRepositioning) { StopRepositionMovement(); }
+	StopAttackMove();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+bool UStalkerAttackAbility::IsRedZonePattern() const
+{
+	// 레드 패턴 = 시트 적정 거리의 최대가 레드 존 안(집게 거리)인 패턴. 존 표시 없이 거리만으로 가른다.
+	const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
+	const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
+	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	const AStalkerAIController* AI = Boss ? Cast<AStalkerAIController>(Boss->GetController()) : nullptr;
+	return Pattern && AI && Pattern->IdealMaxDistance <= AI->RedRange.Y + 1.0f;
+}
+
+void UStalkerAttackAbility::StartAttackMove()
+{
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (bAttackMoving || !Boss) { return; }
+	// 몽타주 루트 모션(있다면) 위에 더하는 속도. 매 틱 Force를 바꾼다.
+	TSharedPtr<FRootMotionSource_ConstantForce> Source = MakeShared<FRootMotionSource_ConstantForce>();
+	Source->InstanceName = TEXT("StalkerAttackMove");
+	Source->AccumulateMode = ERootMotionAccumulateMode::Additive;
+	Source->Priority = 4;
+	Source->Force = FVector::ZeroVector;
+	Source->Duration = -1.0f;
+	Source->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::MaintainLastRootMotionVelocity;
+	Source->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
+	AttackMoveRootMotionID = Boss->GetCharacterMovement()->ApplyRootMotionSource(Source);
+	AttackMoveVelocity = FVector::ZeroVector;
+	AttackMoveDir = 0;
+	bAttackMoving = true;
+	const int32 Serial = ++AttackMoveSerial;
+	Boss->GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &ThisClass::TickAttackMove, Serial));
+}
+
+void UStalkerAttackAbility::StopAttackMove()
+{
+	if (!bAttackMoving) { return; }
+	bAttackMoving = false;
+	++AttackMoveSerial;
+	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		Boss->GetCharacterMovement()->RemoveRootMotionSourceByID(AttackMoveRootMotionID);
+	}
+	AttackMoveRootMotionID = 0;
+	AttackMoveVelocity = FVector::ZeroVector;
+}
+
+void UStalkerAttackAbility::TickAttackMove(int32 Serial)
+{
+	if (!bAttackMoving || Serial != AttackMoveSerial || !IsActive()) { return; }
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	const AStalkerAIController* AI = Boss ? Cast<AStalkerAIController>(Boss->GetController()) : nullptr;
+	if (!Boss || !AI || !IsValid(AI->TargetActor))
+	{
+		StopAttackMove();
+		return;
+	}
+	const float DeltaSeconds = Boss->GetWorld()->GetDeltaSeconds();
+	const float Speed = AttackMoveSpeed > 0.0f ? AttackMoveSpeed : Boss->GetCharacterMovement()->MaxWalkSpeed;
+	const FVector ToTarget = AI->TargetActor->GetActorLocation() - Boss->GetActorLocation();
+	const float Distance = ToTarget.Size2D();
+	// 준비 이동(도약 등), 후딜(옵션), 경직/사망, 공중에서는 움직이지도 돌지도 않는다.
+	// 추적 구간(선딜)은 기존 추적과 GA별 맞춤 걸음(LegSweep 등)이 몸을 움직이므로 겹치지 않게 쉰다.
+	const bool bHalt = Boss->IsDead() || Boss->IsStaggered() || !Boss->GetCharacterMovement()->IsMovingOnGround()
+		|| Boss->IsTrackingAttackTarget()
+		|| AttackPhase == EBossAttackPhase::Preparation || AttackPhase == EBossAttackPhase::Inactive
+		|| (AttackPhase == EBossAttackPhase::Recovery && !bMoveDuringRecovery);
+	FVector Desired = FVector::ZeroVector;
+	if (!bHalt)
+	{
+		// 판정 중에는 느리게 돈다(옆으로 피하는 회피가 통하게).
+		const float TurnSpeed = AttackPhase == EBossAttackPhase::Active ? AttackMoveActiveTurnSpeed : AttackMoveTurnSpeed;
+		FRotator Rotation = Boss->GetActorRotation();
+		Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, ToTarget.Rotation().Yaw, TurnSpeed * DeltaSeconds);
+		Boss->SetActorRotation(Rotation);
+		// 목표 존 밖으로 나가면 따라가기 시작해서(멀면 다가가고, 너무 가까우면 물러난다) 경계 안쪽 StopDepth까지
+		// 들어와야 멈춘다. 존 안이면 제자리.
+		// 레드 패턴만 쓰므로 목표 존과 상관없이 집게 거리(레드)에 붙는다.
+		const FVector2D Range = AI->RedRange;
+		if (Distance > Range.Y) { AttackMoveDir = 1; }
+		else if (Range.X > 0.0f && Distance < Range.X) { AttackMoveDir = -1; }
+		else if ((AttackMoveDir > 0 && Distance < Range.Y - AttackMoveStopDepth)
+			|| (AttackMoveDir < 0 && Distance > Range.X + AttackMoveStopDepth)) { AttackMoveDir = 0; }
+		Desired = ToTarget.GetSafeNormal2D() * (static_cast<float>(AttackMoveDir) * Speed);
+		// 앞쪽 바닥이 끊기면 멈춘다(물러날 때는 뒤쪽).
+		if (!Desired.IsNearlyZero() && !BossMovementSafety::GroundPath(Boss, Boss->GetActorLocation(),
+			Boss->GetActorLocation() + Desired.GetSafeNormal2D() * 200.0f))
+		{
+			Desired = FVector::ZeroVector;
+		}
+	}
+	AttackMoveVelocity = FMath::VInterpConstantTo(AttackMoveVelocity, Desired, DeltaSeconds, Speed / AttackMoveAccelTime);
+	if (const TSharedPtr<FRootMotionSource> Source = Boss->GetCharacterMovement()->GetRootMotionSourceByID(AttackMoveRootMotionID))
+	{
+		static_cast<FRootMotionSource_ConstantForce*>(Source.Get())->Force = AttackMoveVelocity;
+	}
+	Boss->GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &ThisClass::TickAttackMove, Serial));
 }

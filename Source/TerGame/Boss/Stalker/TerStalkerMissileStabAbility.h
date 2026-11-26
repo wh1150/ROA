@@ -60,6 +60,8 @@ class TERGAME_API UStalkerMissileStabAbility : public UStalkerDoubleStabAbility
 	GENERATED_BODY()
 
 public:
+	// 공격 중 이동(UStalkerAttackAbility)을 쓰지 않는다. MissileStab: 미사일 구간은 제자리, 접근 구간은 자체 걸음이 맡는다.
+	virtual bool AllowsAttackMove() const override { return false; }
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

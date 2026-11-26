@@ -313,7 +313,7 @@ void ABossAIController::DecideNextAction(bool bForce)
 		{
 			PendingPattern = Boss->PatternSelector->SelectPattern(DistanceToTarget, EBossPatternPurpose::Reposition);
 		}
-		if (!PendingPattern) { PendingPattern = Boss->PatternSelector->SelectPattern(DistanceToTarget); }
+		if (!PendingPattern && CanSelectPattern()) { PendingPattern = Boss->PatternSelector->SelectPattern(DistanceToTarget); }
 		PendingSince = Now;
 		bPendingTurnDone = false;
 	}
