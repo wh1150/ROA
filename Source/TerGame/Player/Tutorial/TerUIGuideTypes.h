@@ -31,9 +31,6 @@ struct TERGAME_API FTerUIGuideStep
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="UI Guide")
 	FTerUIGuideAllowance CompleteOn;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="UI Guide")
-	TArray<FTerUIGuideAllowance> AlsoAllowed;
 };
 
 USTRUCT(BlueprintType)

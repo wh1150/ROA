@@ -102,8 +102,7 @@ namespace TerEventHostComponent_EditorPrivate
 					if (bNeedsUI && (Node.ActionTag == TerEventTags::Action_ShowPopup
 						|| Node.ActionTag == TerEventTags::Action_ShowHint
 						|| Node.ActionTag == TerEventTags::Action_FeatureLock
-						|| Node.ActionTag == TerEventTags::Action_FeatureUnlock
-						|| Node.ActionTag == TerEventTags::Action_RunUIGuide))
+						|| Node.ActionTag == TerEventTags::Action_FeatureUnlock))
 					{
 						*bNeedsUI = true;
 					}
@@ -279,7 +278,7 @@ EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext
 	}
 	if (bNeedsUI && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventUIReceiverComponent>())
 	{
-		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup, ShowHint, Feature Lock/Unlock, or RunGuide. Add a UI Receiver to its host actor.")));
+		Context.AddError(FText::FromString(TEXT("This Script uses ShowPopup, ShowHint, or Feature Lock/Unlock. Add a UI Receiver to its host actor.")));
 		Result = EDataValidationResult::Invalid;
 	}
 	if (bNeedsTraining && IsValid(Owner) && !Owner->FindComponentByClass<UTerEventTrainingReceiverComponent>())

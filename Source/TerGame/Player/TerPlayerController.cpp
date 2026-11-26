@@ -36,7 +36,7 @@
 #include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/Input/TerUIInput.h"
-#include "Player/Feature/TerFeatureAccessComponent.h"
+#include "Player/Tutorial/TerTutorialComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
@@ -217,15 +217,6 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	{
 		return true;
 	}
-	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey) && !LoadFailurePopup)
-	{
-		const ATerPlayerState* State = GetPlayerState<ATerPlayerState>();
-		const auto* Access = State ? State->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-		if (Access && !Access->CanCloseScreen())
-		{
-			return true;
-		}
-	}
 	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey)
 		&& UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
@@ -234,6 +225,15 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 			HandleRestMenuBack();
 		}
 		return true;
+	}
+	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey) && !LoadFailurePopup)
+	{
+		const ATerPlayerState* State = GetPlayerState<ATerPlayerState>();
+		const UTerTutorialComponent* Tutorial = State ? State->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+		if (Tutorial && !Tutorial->CanCloseScreen())
+		{
+			return true;
+		}
 	}
 	// Use captured mouse deltas so selection stays centered without changing input mode.
 	if (bSugetPingClickHeld && (Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY))
@@ -363,8 +363,8 @@ bool ATerPlayerController::TogglePauseMenu()
 	if (!LoadFailurePopup)
 	{
 		const ATerPlayerState* State = GetPlayerState<ATerPlayerState>();
-		const auto* Access = State ? State->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-		if (Access && !Access->CanCloseScreen())
+		const UTerTutorialComponent* Tutorial = State ? State->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+		if (Tutorial && !Tutorial->CanCloseScreen())
 		{
 			return false;
 		}

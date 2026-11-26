@@ -1,4 +1,4 @@
-#include "Player/Feature/TerFeatureAccessComponent.h"
+#include "Player/Tutorial/TerTutorialComponent.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -13,12 +13,14 @@
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/Tutorial/TerTutorialTags.h"
+#include "Skill/TerSkillComponent.h"
 #include "UI/Guide/TerUIGuideTextWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "Widgets/SViewport.h"
 
-namespace TerFeatureAccessComponent_GuidePrivate
+namespace TerTutorialComponent_GuidePrivate
 {
 	bool Matches(const FTerUIGuideAllowance& Allowance, FGameplayTag Action, FName TargetId)
 	{
@@ -43,16 +45,16 @@ namespace TerFeatureAccessComponent_GuidePrivate
 	class FGuideConfirmInputProcessor : public IInputProcessor
 	{
 	public:
-		FGuideConfirmInputProcessor(UTerFeatureAccessComponent* InAccess, ATerPlayerController* InController)
-			: Access(InAccess), Controller(InController)
+		FGuideConfirmInputProcessor(UTerTutorialComponent* InTutorial, ATerPlayerController* InController)
+			: Tutorial(InTutorial), Controller(InController)
 		{
 		}
 
 		bool HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event) override
 		{
-			UTerFeatureAccessComponent* FeatureAccess = Access.Get();
+			UTerTutorialComponent* Component = Tutorial.Get();
 			ATerPlayerController* Player = Controller.Get();
-			const FTerUIGuideStep* Step = FeatureAccess ? FeatureAccess->GetCurrentGuideStep() : nullptr;
+			const FTerUIGuideStep* Step = Component ? Component->GetCurrentGuideStep() : nullptr;
 			const ULocalPlayer* LocalPlayer = Player ? Player->GetLocalPlayer() : nullptr;
 			if (!Step || Step->CompleteOn.Action.IsValid() || !LocalPlayer || Player->IsTransitionInputBlocked()
 				|| Slate.GetUserIndexForController(LocalPlayer->GetControllerId()) != Event.GetUserIndex()
@@ -83,7 +85,7 @@ namespace TerFeatureAccessComponent_GuidePrivate
 
 			if (!Event.IsRepeat())
 			{
-				FeatureAccess->NotifyUIActionPerformed(TerPlayerTags::Input_UI_Confirm, NAME_None);
+				Component->NotifyUIActionPerformed(TerPlayerTags::Input_UI_Confirm, NAME_None);
 			}
 			return true;
 		}
@@ -93,35 +95,31 @@ namespace TerFeatureAccessComponent_GuidePrivate
 		}
 
 	private:
-		TWeakObjectPtr<UTerFeatureAccessComponent> Access;
+		TWeakObjectPtr<UTerTutorialComponent> Tutorial;
 		TWeakObjectPtr<ATerPlayerController> Controller;
 	};
 }
 
-bool UTerFeatureAccessComponent::StartGuide(FGuid OwnerId, FName GuideId, FTerUIGuideFinished OnFinished)
+bool UTerTutorialComponent::StartGuide(
+	FGuid RunId, FName GuideId, FGameplayTag OpenedScreen, FTerUIGuideFinished OnFinished)
 {
-	if (bGuideEndingPlay || GuideRunId.IsValid() || !OwnerId.IsValid() || GuideId.IsNone())
+	if (bGuideEndingPlay || GuideRunId.IsValid() || !RunId.IsValid() || ActiveTutorialRunId != RunId)
 	{
 		return false;
 	}
 
-	ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
-	ATerPlayerController* Player = PlayerState ? Cast<ATerPlayerController>(PlayerState->GetPlayerController()) : nullptr;
+	ATerPlayerController* Player = GetLocalAuthorityPlayer();
 	UGameInstance* GameInstance = Player ? Player->GetGameInstance() : nullptr;
 	UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
 	const FTerUIGuideRow* Row = GuideTable ? GuideTable->FindRow<FTerUIGuideRow>(GuideId, TEXT("UI Guide"), false) : nullptr;
-	if (!Player || !Player->IsLocalController() || !Player->HasAuthority() || Player->IsActorBeingDestroyed()
-		|| Player->IsTransitionInputBlocked() || !Manager || !Row || Row->Steps.IsEmpty())
+	if (!Manager || !Row || Row->Steps.IsEmpty())
 	{
 		return false;
 	}
 
-	const FGuid RunId = FGuid::NewGuid();
 	GuideRunId = RunId;
-	GuideOwnerId = OwnerId;
 	ActiveGuideId = GuideId;
 	ActiveGuideRow = *Row;
-	GuideController = Player;
 	GuideFinished = MoveTemp(OnFinished);
 
 	UTerUIActivatableWidget* Text = Manager->PushExtensionWidgetForPlayer(
@@ -130,7 +128,7 @@ bool UTerFeatureAccessComponent::StartGuide(FGuid OwnerId, FName GuideId, FTerUI
 	{
 		if (GuideTextWidget.Get() != Text)
 		{
-			TerFeatureAccessComponent_GuidePrivate::RemoveGuideText(Manager, Text);
+			TerTutorialComponent_GuidePrivate::RemoveGuideText(Manager, Text);
 		}
 		return false;
 	}
@@ -143,7 +141,8 @@ bool UTerFeatureAccessComponent::StartGuide(FGuid OwnerId, FName GuideId, FTerUI
 	}
 
 	const FGameplayTag Screen = ActiveGuideRow.Screen;
-	if (Screen.IsValid() && !Player->TryOpenMenuScreen(Screen, ETerMenuOpenSource::Event))
+	// Reuse the runner's screen, including a RestMenu child still transitioning in.
+	if (Screen.IsValid() && Screen != OpenedScreen && !Player->TryOpenMenuScreen(Screen, ETerMenuOpenSource::Event))
 	{
 		if (GuideRunId == RunId)
 		{
@@ -153,67 +152,104 @@ bool UTerFeatureAccessComponent::StartGuide(FGuid OwnerId, FName GuideId, FTerUI
 	}
 	if (GuideRunId != RunId)
 	{
-		return false;
-	}
-	if (!Player->AcquirePopupPause(RunId))
-	{
-		if (GuideRunId == RunId)
-		{
-			FinishGuide(true, false);
-		}
-		return false;
-	}
-	if (GuideRunId != RunId)
-	{
-		Player->ReleasePopupPause(RunId);
 		return false;
 	}
 
-	GuideStepIndex = 0;
-	if (FSlateApplication::IsInitialized())
+	const FGameplayTag GuideScreen = Screen.IsValid() ? Screen : OpenedScreen;
+	if (GuideScreen == TerMenuAccessTags::Screen_SkillTree)
 	{
-		GuideInputProcessor = MakeShared<TerFeatureAccessComponent_GuidePrivate::FGuideConfirmInputProcessor>(this, Player);
-		FSlateApplication::Get().RegisterInputPreProcessor(GuideInputProcessor, EInputPreProcessorType::PreEngine);
+		UTerUIActivatableWidget* SkillScreen = Manager->FindActiveExtensionWidgetForPlayer(
+			Player->GetLocalPlayer(), UITags::UI_Extension_Menu_Skill, true);
+		if (!Manager->IsWidgetInLayerForPlayer(Player->GetLocalPlayer(), UITags::UI_Layer_Menu, SkillScreen))
+		{
+			FinishGuide(true, false);
+			return false;
+		}
+		if (!SkillScreen->IsActivated())
+		{
+			PendingGuideScreen = SkillScreen;
+			PendingGuideActivationHandle = SkillScreen->OnActivated().AddUObject(this, &ThisClass::ActivateGuide, RunId);
+			return true;
+		}
 	}
-	BroadcastGuideChanged(GuideId, GuideStepIndex, false);
+
+	ActivateGuide(RunId);
 	return true;
 }
 
-void UTerFeatureAccessComponent::CancelGuide(FGuid OwnerId)
+void UTerTutorialComponent::ActivateGuide(FGuid RunId)
 {
-	if (GuideRunId.IsValid() && GuideOwnerId == OwnerId)
+	if (GuideRunId != RunId)
+	{
+		return;
+	}
+
+	ClearPendingGuideActivation();
+	ATerPlayerController* Player = GetLocalAuthorityPlayer();
+	if (!Player)
+	{
+		CancelGuide();
+		return;
+	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		GuideInputProcessor = MakeShared<TerTutorialComponent_GuidePrivate::FGuideConfirmInputProcessor>(this, Player);
+		FSlateApplication::Get().RegisterInputPreProcessor(GuideInputProcessor, EInputPreProcessorType::PreEngine);
+	}
+
+	AdvanceGuide();
+}
+
+void UTerTutorialComponent::ClearPendingGuideActivation()
+{
+	if (UTerUIActivatableWidget* Screen = PendingGuideScreen.Get())
+	{
+		Screen->OnActivated().Remove(PendingGuideActivationHandle);
+	}
+
+	PendingGuideActivationHandle.Reset();
+	PendingGuideScreen.Reset();
+}
+
+void UTerTutorialComponent::CancelGuide()
+{
+	if (GuideRunId.IsValid())
 	{
 		FinishGuide(true);
 	}
 }
 
-bool UTerFeatureAccessComponent::IsGuideActive() const
+void UTerTutorialComponent::NotifyScreenClosed(FGameplayTag Screen)
+{
+	if (Screen.IsValid() && GuideRunId.IsValid() && ActiveGuideRow.Screen == Screen)
+	{
+		CancelGuide();
+	}
+}
+
+bool UTerTutorialComponent::IsGuideActive() const
 {
 	return GuideStepIndex != INDEX_NONE;
 }
 
-bool UTerFeatureAccessComponent::IsUIActionAllowed(FGameplayTag Action, FName TargetId) const
+bool UTerTutorialComponent::IsUIActionAllowed(FGameplayTag Action, FName TargetId) const
 {
 	return !IsGuideActive() || IsUIActionHighlighted(Action, TargetId);
 }
 
-bool UTerFeatureAccessComponent::IsUIActionHighlighted(FGameplayTag Action, FName TargetId) const
+bool UTerTutorialComponent::IsUIActionHighlighted(FGameplayTag Action, FName TargetId) const
 {
-	using namespace TerFeatureAccessComponent_GuidePrivate;
 	const FTerUIGuideStep* Step = GetCurrentGuideStep();
-	return Step && (Matches(Step->CompleteOn, Action, TargetId) || Step->AlsoAllowed.ContainsByPredicate(
-		[Action, TargetId](const FTerUIGuideAllowance& Allowance)
-		{
-			return Matches(Allowance, Action, TargetId);
-		}));
+	return Step && TerTutorialComponent_GuidePrivate::Matches(Step->CompleteOn, Action, TargetId);
 }
 
-bool UTerFeatureAccessComponent::CanCloseScreen() const
+bool UTerTutorialComponent::CanCloseScreen() const
 {
 	return !IsGuideActive();
 }
 
-void UTerFeatureAccessComponent::NotifyUIActionPerformed(FGameplayTag Action, FName TargetId)
+void UTerTutorialComponent::NotifyUIActionPerformed(FGameplayTag Action, FName TargetId)
 {
 	const FTerUIGuideStep* Step = GetCurrentGuideStep();
 	if (!Step)
@@ -222,29 +258,51 @@ void UTerFeatureAccessComponent::NotifyUIActionPerformed(FGameplayTag Action, FN
 	}
 
 	const bool bCompletesStep = Step->CompleteOn.Action.IsValid()
-		? TerFeatureAccessComponent_GuidePrivate::Matches(Step->CompleteOn, Action, TargetId)
+		? TerTutorialComponent_GuidePrivate::Matches(Step->CompleteOn, Action, TargetId)
 		: Action == TerPlayerTags::Input_UI_Confirm;
 	if (!bCompletesStep)
 	{
 		return;
 	}
 
-	if (GuideStepIndex + 1 == ActiveGuideRow.Steps.Num())
+	AdvanceGuide();
+}
+
+void UTerTutorialComponent::AdvanceGuide()
+{
+	const UTerSkillComponent* Skills = GetOwner()->FindComponentByClass<UTerSkillComponent>();
+	int32 NextStep = GuideStepIndex + 1;
+	for (; ActiveGuideRow.Steps.IsValidIndex(NextStep); ++NextStep)
+	{
+		const FTerUIGuideAllowance& CompleteOn = ActiveGuideRow.Steps[NextStep].CompleteOn;
+		if (!Skills || CompleteOn.Action != TerMenuAccessTags::Action_SkillLearn || CompleteOn.TargetId.IsNone())
+		{
+			break;
+		}
+
+		const FGameplayTag SkillTag = FGameplayTag::RequestGameplayTag(CompleteOn.TargetId, false);
+		if (!Skills->HasSkill(SkillTag))
+		{
+			break;
+		}
+	}
+
+	if (!ActiveGuideRow.Steps.IsValidIndex(NextStep))
 	{
 		FinishGuide(false);
 		return;
 	}
 
-	++GuideStepIndex;
+	GuideStepIndex = NextStep;
 	BroadcastGuideChanged(ActiveGuideId, GuideStepIndex, false);
 }
 
-const FTerUIGuideStep* UTerFeatureAccessComponent::GetCurrentGuideStep() const
+const FTerUIGuideStep* UTerTutorialComponent::GetCurrentGuideStep() const
 {
 	return ActiveGuideRow.Steps.IsValidIndex(GuideStepIndex) ? &ActiveGuideRow.Steps[GuideStepIndex] : nullptr;
 }
 
-void UTerFeatureAccessComponent::BroadcastGuideChanged(FName GuideId, int32 StepIndex, bool bEnded) const
+void UTerTutorialComponent::BroadcastGuideChanged(FName GuideId, int32 StepIndex, bool bEnded) const
 {
 	if (GetWorld() && UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -253,42 +311,35 @@ void UTerFeatureAccessComponent::BroadcastGuideChanged(FName GuideId, int32 Step
 		Message.GuideId = GuideId;
 		Message.StepIndex = StepIndex;
 		Message.bEnded = bEnded;
-		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerMenuAccessTags::Message_UIGuideChanged, Message);
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerTutorialTags::Message_UIGuideChanged, Message);
 	}
 }
 
-void UTerFeatureAccessComponent::FinishGuide(bool bCancelled, bool bNotifyFinished)
+void UTerTutorialComponent::FinishGuide(bool bCancelled, bool bNotifyFinished)
 {
-	const FGuid RunId = GuideRunId;
 	const FName GuideId = ActiveGuideId;
 	const int32 LastStep = GuideStepIndex;
 	const auto Text = GuideTextWidget;
-	const auto Player = GuideController;
 	const auto InputProcessor = MoveTemp(GuideInputProcessor);
 	FTerUIGuideFinished OnFinished = MoveTemp(GuideFinished);
 
 	GuideRunId.Invalidate();
-	GuideOwnerId.Invalidate();
 	ActiveGuideId = NAME_None;
 	GuideStepIndex = INDEX_NONE;
 	ActiveGuideRow = FTerUIGuideRow();
-	GuideController.Reset();
 	GuideTextWidget.Reset();
 	GuideFinished.Unbind();
+	ClearPendingGuideActivation();
 
 	if (InputProcessor && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
 	}
-	if (ATerPlayerController* Controller = Player.Get())
-	{
-		Controller->ReleasePopupPause(RunId);
-	}
 	if (Text.IsValid() && GuideTextWidget.Get() != Text.Get())
 	{
 		UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 		UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
-		TerFeatureAccessComponent_GuidePrivate::RemoveGuideText(Manager, Text.Get());
+		TerTutorialComponent_GuidePrivate::RemoveGuideText(Manager, Text.Get());
 	}
 	if (LastStep != INDEX_NONE)
 	{

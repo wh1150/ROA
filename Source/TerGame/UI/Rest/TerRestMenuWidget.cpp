@@ -11,6 +11,8 @@
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/Tutorial/TerTutorialTags.h"
+#include "Player/Tutorial/TerUIGuideTypes.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerMenuTabWidget.h"
 
@@ -96,7 +98,7 @@ void UTerRestMenuWidget::NativeOnActivated()
 		CombatStateListener = Messages.RegisterListener(
 			TerPlayerTags::Message_CombatState, this, &ThisClass::HandleCombatStateChanged);
 		GuideListener = Messages.RegisterListener(
-			TerMenuAccessTags::Message_UIGuideChanged, this, &ThisClass::HandleGuideChanged);
+			TerTutorialTags::Message_UIGuideChanged, this, &ThisClass::HandleGuideChanged);
 	}
 }
 

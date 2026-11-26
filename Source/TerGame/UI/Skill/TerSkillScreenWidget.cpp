@@ -20,11 +20,12 @@
 #include "UI/Skill/TerSkillTreeWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "Player/Input/TerUIInput.h"
-#include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/Tutorial/TerTutorialComponent.h"
+#include "Player/Tutorial/TerTutorialTags.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/IInputProcessor.h"
 
@@ -110,9 +111,9 @@ void UTerSkillScreenWidget::NativeOnActivated()
     if (UGameplayMessageSubsystem::HasInstance(this))
     {
         GuideListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
-            TerMenuAccessTags::Message_UIGuideChanged, this, &ThisClass::HandleGuideChanged);
+            TerTutorialTags::Message_UIGuideChanged, this, &ThisClass::HandleGuideChanged);
     }
-    BP_RefreshGuideActions();
+    RefreshGuideHighlights();
 }
 
 bool UTerSkillScreenWidget::IsClosing() const
@@ -122,9 +123,7 @@ bool UTerSkillScreenWidget::IsClosing() const
 
 void UTerSkillScreenWidget::RequestSkillBack()
 {
-    const APlayerState* PlayerState = GetOwningPlayerState();
-    const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-    if (bClosing || (Access && !Access->CanCloseScreen()))
+    if (bClosing)
     {
         return;
     }
@@ -143,7 +142,9 @@ void UTerSkillScreenWidget::RequestSkillBack()
 
 void UTerSkillScreenWidget::CloseScreen()
 {
-    if (bClosing)
+    const APlayerState* PlayerState = GetOwningPlayerState();
+    const UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+    if (bClosing || (Tutorial && !Tutorial->CanCloseScreen()))
     {
         return;
     }
@@ -309,6 +310,13 @@ void UTerSkillScreenWidget::NativeConstruct()
 
 void UTerSkillScreenWidget::NativeDestruct()
 {
+    GuideListener.Unregister();
+    const APlayerState* PlayerState = GetOwningPlayerState();
+    if (UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr)
+    {
+        Tutorial->NotifyScreenClosed(TerMenuAccessTags::Screen_SkillTree);
+    }
+
     UGameInstance* GameInstance = GetGameInstance();
     if (UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr)
     {
@@ -381,6 +389,7 @@ void UTerSkillScreenWidget::RestoreTreeFocus()
 void UTerSkillScreenWidget::NativeOnDeactivated()
 {
     GuideListener.Unregister();
+    RefreshGuideHighlights();
     UnregisterLearnReleaseInput();
     // --- 다른 UI로 넘어가거나 강제로 닫혀도 진행 중이던 길게 누르기를 취소한다.
     if (SkillDetail)
@@ -400,9 +409,17 @@ void UTerSkillScreenWidget::NativeOnDeactivated()
 
 void UTerSkillScreenWidget::HandleSkillsChanged()
 {
-    if (!bLearningFromScreen)
+    if (!LearningSkillTag.IsValid())
     {
         RefreshFromSkills();
+        return;
+    }
+
+    // LearnSkill broadcasts after committing the skill and before it captures the autosave.
+    const APlayerState* PlayerState = GetOwningPlayerState();
+    if (UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr)
+    {
+        Tutorial->NotifyUIActionPerformed(TerMenuAccessTags::Action_SkillLearn, LearningSkillTag.GetTagName());
     }
 }
 
@@ -610,7 +627,6 @@ void UTerSkillScreenWidget::HandleNodeSelected(UTerSkillNodeWidget* Node)
     {
         SkillDetail->SetSkill(Node);
     }
-    BP_RefreshGuideActions();
 }
 
 void UTerSkillScreenWidget::HandleGuideChanged(FGameplayTag, const FTerUIGuideChangedMessage& Message)
@@ -623,7 +639,26 @@ void UTerSkillScreenWidget::HandleGuideChanged(FGameplayTag, const FTerUIGuideCh
     {
         SkillDetail->Refresh();
     }
-    BP_RefreshGuideActions();
+    RefreshGuideHighlights();
+}
+
+void UTerSkillScreenWidget::RefreshGuideHighlights()
+{
+    if (!SkillTree)
+    {
+        return;
+    }
+
+    const APlayerState* PlayerState = GetOwningPlayerState();
+    const UTerTutorialComponent* Tutorial = IsActivated() && PlayerState
+        ? PlayerState->FindComponentByClass<UTerTutorialComponent>()
+        : nullptr;
+    SkillTree->ForEachSkillNode([Tutorial](UTerSkillNodeWidget& Node)
+    {
+        const bool bHighlighted = IsValid(Tutorial) && Tutorial->IsUIActionHighlighted(
+            TerMenuAccessTags::Action_SkillLearn, Node.SkillTag.GetTagName());
+        Node.SetGuideHighlighted(bHighlighted);
+    });
 }
 
 FReply UTerSkillScreenWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -703,10 +738,8 @@ void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
         return;
     }
     const APlayerState* PlayerState = GetOwningPlayerState();
-    UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-    const FTerUIGuideStep* GuideStep = Access ? Access->GetCurrentGuideStep() : nullptr;
-    const FName TargetId = Node->SkillTag.GetTagName();
-    if (GuideStep && !Access->IsUIActionAllowed(TerMenuAccessTags::Action_SkillLearn, TargetId))
+    const UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+    if (Tutorial && !Tutorial->IsUIActionAllowed(TerMenuAccessTags::Action_SkillLearn, Node->SkillTag.GetTagName()))
     {
         return;
     }
@@ -717,7 +750,7 @@ void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
     bool bLearned = false;
     {
         // --- 직접 습득은 아래 습득 연출 경로로 갱신하므로 변경 알림은 무시한다.
-        TGuardValue<bool> LearningGuard(bLearningFromScreen, true);
+        TGuardValue<FGameplayTag> LearningGuard(LearningSkillTag, Node->SkillTag);
         bLearned = Skills && Skills->LearnSkill(Node->SkillTag, bSaveRequested, Error);
     }
     if (!bLearned)
@@ -752,8 +785,4 @@ void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
     StartLearnSpin();
     TerSkillUI::PlaySound(this, LearnSuccessSound);
     OnSkillLearned(Node);
-    if (GuideStep && IsValid(Access) && GuideStep == Access->GetCurrentGuideStep())
-    {
-        Access->NotifyUIActionPerformed(TerMenuAccessTags::Action_SkillLearn, TargetId);
-    }
 }

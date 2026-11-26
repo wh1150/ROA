@@ -41,7 +41,6 @@ void UTerEventUIReceiverComponent::BeginPlay()
 		TerEventTags::Action_FeatureLock, this, &ThisClass::HandleAction);
 	FeatureUnlockListener = Messages.RegisterListener(
 		TerEventTags::Action_FeatureUnlock, this, &ThisClass::HandleAction);
-	GuideListener = Messages.RegisterListener(TerEventTags::Action_RunUIGuide, this, &ThisClass::HandleAction);
 	AckListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Acknowledged, this, &ThisClass::HandleAcknowledged);
 	ClosedListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Closed, this, &ThisClass::HandleClosed);
 	ResetListener = Messages.RegisterListener(TerWorldResetTags::Message_Reset, this, &ThisClass::HandleReset);
@@ -50,7 +49,6 @@ void UTerEventUIReceiverComponent::BeginPlay()
 	Tags.AddTag(TerEventTags::Action_ShowHint);
 	Tags.AddTag(TerEventTags::Action_FeatureLock);
 	Tags.AddTag(TerEventTags::Action_FeatureUnlock);
-	Tags.AddTag(TerEventTags::Action_RunUIGuide);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
@@ -58,7 +56,6 @@ void UTerEventUIReceiverComponent::BeginPlay()
 		HintActionListener.Unregister();
 		FeatureLockListener.Unregister();
 		FeatureUnlockListener.Unregister();
-		GuideListener.Unregister();
 		AckListener.Unregister();
 		ClosedListener.Unregister();
 		ResetListener.Unregister();
@@ -99,7 +96,6 @@ void UTerEventUIReceiverComponent::ShutdownReceiver()
 	HintActionListener.Unregister();
 	FeatureLockListener.Unregister();
 	FeatureUnlockListener.Unregister();
-	GuideListener.Unregister();
 	AckListener.Unregister();
 	ClosedListener.Unregister();
 	ResetListener.Unregister();
@@ -113,16 +109,11 @@ void UTerEventUIReceiverComponent::HandleAction(FGameplayTag Channel, const FTer
 		|| Request.CompletionOwner != this || Request.TargetActor != GetOwner()
 		|| !IsValid(Request.Runner) || Request.Runner->GetWorld() != GetWorld()
 		|| !Host->OwnsRunningSession(Request.SessionId) || Channel != Request.ActionTag
-		|| Operations.Contains(Request.RequestId) || GuideOperations.Contains(Request.RequestId))
+		|| Operations.Contains(Request.RequestId))
 	{
 		return;
 	}
 	const FTerDialogueActionRequest Copy = Request;
-	if (Channel == TerEventTags::Action_RunUIGuide)
-	{
-		HandleRunGuide(Copy);
-		return;
-	}
 	if (Channel == TerEventTags::Action_ShowHint)
 	{
 		HandleShowHint(Copy);
@@ -234,65 +225,6 @@ void UTerEventUIReceiverComponent::HandleFeatureLock(const FTerDialogueActionReq
 	Finish(Request, true);
 }
 
-void UTerEventUIReceiverComponent::HandleRunGuide(const FTerDialogueActionRequest& Request)
-{
-	const FTerEventRunUIGuidePayload* Payload = Request.Payload.GetPtr<FTerEventRunUIGuidePayload>();
-	ATerPlayerController* Player = Cast<ATerPlayerController>(Host->GetSessionPlayerController(Request.SessionId));
-	ATerPlayerState* PlayerState = Player ? Player->GetPlayerState<ATerPlayerState>() : nullptr;
-	UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-	if (Request.PayloadVersion != 1 || !Payload || Payload->GuideId.IsNone()
-		|| !Request.bWaitForCompletion || !Access || !IsValid(Player) || !Player->IsLocalController()
-		|| !Player->HasAuthority() || Player->IsActorBeingDestroyed())
-	{
-		Finish(Request, false, FText::FromString(TEXT("RunGuide requires version 1, a GuideId, WaitForCompletion and a local authority player.")));
-		return;
-	}
-
-	FGuideOperation& Operation = GuideOperations.Add(Request.RequestId);
-	Operation.SessionId = Request.SessionId;
-	Operation.Access = Access;
-	Operation.Player = Player;
-	Player->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
-
-	const bool bStarted = Access->StartGuide(Request.SessionId, Payload->GuideId,
-		FTerUIGuideFinished::CreateWeakLambda(this, [this, Request](bool bCancelled)
-		{
-			CompleteGuide(Request, bCancelled);
-		}));
-	if (!bStarted)
-	{
-		FGuideOperation FailedOperation;
-		if (GuideOperations.RemoveAndCopyValue(Request.RequestId, FailedOperation))
-		{
-			UnbindPlayerIfIdle(FailedOperation.Player.Get());
-			Finish(Request, false, FText::FromString(TEXT("RunGuide could not start. Check the guide row, UI Extensions, screen availability and other active guides.")));
-		}
-	}
-}
-
-void UTerEventUIReceiverComponent::CompleteGuide(FTerDialogueActionRequest Request, bool bCancelled)
-{
-	FGuideOperation Operation;
-	if (GuideOperations.RemoveAndCopyValue(Request.RequestId, Operation))
-	{
-		UnbindPlayerIfIdle(Operation.Player.Get());
-		Finish(Request, !bCancelled, bCancelled ? FText::FromString(TEXT("The UI guide was interrupted.")) : FText());
-	}
-}
-
-void UTerEventUIReceiverComponent::CancelGuideOperation(FGuid RequestId)
-{
-	FGuideOperation Operation;
-	if (GuideOperations.RemoveAndCopyValue(RequestId, Operation))
-	{
-		UnbindPlayerIfIdle(Operation.Player.Get());
-		if (UTerFeatureAccessComponent* Access = Operation.Access.Get())
-		{
-			Access->CancelGuide(Operation.SessionId);
-		}
-	}
-}
-
 void UTerEventUIReceiverComponent::UnbindPlayerIfIdle(ATerPlayerController* Player)
 {
 	if (!IsValid(Player))
@@ -302,13 +234,6 @@ void UTerEventUIReceiverComponent::UnbindPlayerIfIdle(ATerPlayerController* Play
 	for (const auto& Pair : Operations)
 	{
 		if (Pair.Value.Presentation.PlayerController == Player)
-		{
-			return;
-		}
-	}
-	for (const auto& Pair : GuideOperations)
-	{
-		if (Pair.Value.Player.Get() == Player)
 		{
 			return;
 		}
@@ -394,12 +319,6 @@ void UTerEventUIReceiverComponent::Finish(FTerDialogueActionRequest Request, boo
 
 void UTerEventUIReceiverComponent::CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request)
 {
-	if (const FGuideOperation* Operation = GuideOperations.Find(Request.RequestId);
-		Operation && Operation->SessionId == Request.SessionId)
-	{
-		CancelGuideOperation(Request.RequestId);
-		return;
-	}
 	const FTerEventPopupOperation* Operation = Operations.Find(Request.RequestId);
 	if (Operation && Operation->Request.SessionId == Request.SessionId)
 	{
@@ -412,16 +331,6 @@ void UTerEventUIReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionI
 	if (bCancelled)
 	{
 		TArray<FGuid> Ids;
-		GuideOperations.GetKeys(Ids);
-		for (FGuid Id : Ids)
-		{
-			const FGuideOperation* Operation = GuideOperations.Find(Id);
-			if (Operation && Operation->SessionId == SessionId)
-			{
-				CancelGuideOperation(Id);
-			}
-		}
-		Ids.Reset();
 		Operations.GetKeys(Ids);
 		for (FGuid Id : Ids)
 		{
@@ -437,12 +346,6 @@ void UTerEventUIReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionI
 void UTerEventUIReceiverComponent::ClearAll()
 {
 	TArray<FGuid> Ids;
-	GuideOperations.GetKeys(Ids);
-	for (FGuid Id : Ids)
-	{
-		CancelGuideOperation(Id);
-	}
-	Ids.Reset();
 	Operations.GetKeys(Ids);
 	for (FGuid Id : Ids)
 	{

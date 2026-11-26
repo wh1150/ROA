@@ -35,7 +35,6 @@ void UTerFeatureAccessComponent::BeginPlay()
 
 void UTerFeatureAccessComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	bGuideEndingPlay = true;
 	const UWorld* World = GetWorld();
 	if (UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr)
 	{
@@ -47,7 +46,6 @@ void UTerFeatureAccessComponent::EndPlay(const EEndPlayReason::Type EndPlayReaso
 
 	DiscardPreparedSaveData();
 	Super::EndPlay(EndPlayReason);
-	CancelGuide(GuideOwnerId);
 }
 
 void UTerFeatureAccessComponent::LockFeatures(const FGameplayTagContainer& Features)

@@ -3,15 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
 #include "Save/TerSaveSectionParticipant.h"
-#include "Player/Feature/TerUIGuideTypes.h"
 #include "TerFeatureAccessComponent.generated.h"
-
-class ATerPlayerController;
-class IInputProcessor;
-class UDataTable;
-class UTerUIActivatableWidget;
-
-DECLARE_DELEGATE_OneParam(FTerUIGuideFinished, bool);
 
 class ATerPlayerState;
 
@@ -45,17 +37,6 @@ public:
 	void UnlockFeatures(const FGameplayTagContainer& Features);
 	bool IsFeatureLocked(FGameplayTag Feature) const;
 
-	bool StartGuide(FGuid OwnerId, FName GuideId, FTerUIGuideFinished OnFinished);
-	void CancelGuide(FGuid OwnerId);
-	bool IsGuideActive() const;
-	UFUNCTION(BlueprintPure, Category="UI Guide")
-	bool IsUIActionAllowed(FGameplayTag Action, FName TargetId) const;
-	UFUNCTION(BlueprintPure, Category="UI Guide")
-	bool IsUIActionHighlighted(FGameplayTag Action, FName TargetId) const;
-	bool CanCloseScreen() const;
-	void NotifyUIActionPerformed(FGameplayTag Action, FName TargetId);
-	const FTerUIGuideStep* GetCurrentGuideStep() const;
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -73,23 +54,6 @@ private:
 	virtual void DiscardPreparedSaveData() override;
 
 	void SetLockedFeatures(FGameplayTagContainer NewLockedFeatures);
-	void BroadcastGuideChanged(FName GuideId, int32 StepIndex, bool bEnded) const;
-	void FinishGuide(bool bCancelled, bool bNotifyFinished = true);
-
-	UPROPERTY(EditDefaultsOnly, Category="UI Guide", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerUIGuideRow"))
-	TObjectPtr<UDataTable> GuideTable;
-
-	FGuid GuideOwnerId;
-	FGuid GuideRunId;
-	FName ActiveGuideId;
-	UPROPERTY(Transient)
-	FTerUIGuideRow ActiveGuideRow;
-	int32 GuideStepIndex = INDEX_NONE;
-	TWeakObjectPtr<ATerPlayerController> GuideController;
-	TWeakObjectPtr<UTerUIActivatableWidget> GuideTextWidget;
-	TSharedPtr<IInputProcessor> GuideInputProcessor;
-	FTerUIGuideFinished GuideFinished;
-	bool bGuideEndingPlay = false;
 
 	FGameplayTagContainer LockedFeatures;
 	TOptional<FTerFeatureAccessSaveData> PreparedSaveData;

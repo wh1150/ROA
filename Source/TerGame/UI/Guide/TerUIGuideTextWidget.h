@@ -5,6 +5,7 @@
 #include "TerUIGuideTextWidget.generated.h"
 
 class UCommonRichTextBlock;
+class UTerKeyHintWidget;
 struct FTerUIGuideChangedMessage;
 
 UCLASS(Abstract, Blueprintable)
@@ -22,9 +23,15 @@ protected:
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UCommonRichTextBlock> GuideText;
 
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerKeyHintWidget> NextHint;
+
 private:
 	void HandleGuideChanged(FGameplayTag Channel, const FTerUIGuideChangedMessage& Message);
 	void RefreshGuideText();
+
+	UFUNCTION()
+	void HandleNextHintClicked();
 
 	FGameplayMessageListenerHandle GuideListener;
 };

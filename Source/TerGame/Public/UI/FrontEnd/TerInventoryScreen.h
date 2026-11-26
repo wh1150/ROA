@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "Camera/TerCameraComponent.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "TerInventoryScreen.generated.h"
 
@@ -11,7 +10,6 @@ class UTerCameraModifier_InventoryEntry;
 class UMaterialInterface;
 class ULocalPlayer;
 class IInputProcessor;
-struct FTerUIGuideChangedMessage;
 
 namespace TerInventoryScreenPrivate
 {
@@ -95,8 +93,6 @@ protected:
     virtual void NativeOnDeactivated() override;
     virtual void NativeDestruct() override;
 
-    UFUNCTION(BlueprintImplementableEvent, Category="UI Guide")
-    void BP_RefreshGuideActions();
     virtual UWidget* NativeGetDesiredFocusTarget() const override;
     virtual bool NativeOnHandleBackAction() override;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry,
@@ -112,7 +108,6 @@ private:
     void FinishInventoryEntry();
     void ReleaseInventoryEntry();
     void StartPlayerPresentation();
-    void HandleGuideChanged(FGameplayTag Channel, const FTerUIGuideChangedMessage& Message);
     void ReleaseInventoryCamera();
     // --- 화면이 소유한 입력·카메라 상태 -----------------------------
     TSharedPtr<IInputProcessor> MenuInputProcessor;
@@ -121,5 +116,4 @@ private:
     FTerCameraRequestHandle InventoryCameraRequest;
     TWeakObjectPtr<UTerCameraModifier_InventoryEntry> EntryModifier;
     FTimerHandle EntryTimer;
-    FGameplayMessageListenerHandle GuideListener;
 };

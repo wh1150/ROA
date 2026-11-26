@@ -6,6 +6,7 @@
 #include "Player/Combat/TerCombatMessages.h"
 #include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
+#include "Player/Tutorial/TerTutorialComponent.h"
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
@@ -242,8 +243,8 @@ FReply UTerPauseMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKe
 bool UTerPauseMenuWidget::NativeOnHandleBackAction()
 {
 	const ATerPlayerState* PlayerState = GetOwningPlayerState<ATerPlayerState>();
-	const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-	if (Access && !Access->CanCloseScreen())
+	const UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+	if (Tutorial && !Tutorial->CanCloseScreen())
 	{
 		return true;
 	}
@@ -306,8 +307,8 @@ void UTerPauseMenuWidget::OpenMenuScreen(FGameplayTag Screen)
 void UTerPauseMenuWidget::OpenSystemMenu()
 {
 	const ATerPlayerState* PlayerState = GetOwningPlayerState<ATerPlayerState>();
-	const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-	if (Access && Access->IsGuideActive())
+	const UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+	if (Tutorial && Tutorial->IsGuideActive())
 	{
 		return;
 	}

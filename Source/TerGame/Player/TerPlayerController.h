@@ -141,6 +141,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const;
 	bool IsRestMenuOpen() const;
+	FSimpleMulticastDelegate& OnRestMenuActivated();
 
 	bool TryOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr);
 	bool CanOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr) const;
@@ -367,6 +368,7 @@ private:
 	void ResetRestMenuTracking();
 	FGameplayMessageListenerHandle RestPresentationListener;
 	TWeakObjectPtr<UTerGameplayAbility_Rest> RestMenuSession;
+	FSimpleMulticastDelegate RestMenuActivated;
 	TWeakObjectPtr<UTerRestMenuWidget> RestMenu;
 	TWeakObjectPtr<UTerUIActivatableWidget> RestMenuChild;
 	FGameplayTag RestMenuChildExtension;

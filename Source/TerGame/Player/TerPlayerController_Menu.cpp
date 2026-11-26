@@ -9,6 +9,7 @@
 #include "Player/Combat/TerPlayerCombatStateComponent.h"
 #include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
+#include "Player/Tutorial/TerTutorialComponent.h"
 #include "Player/TerPlayerState.h"
 #include "TerLogChannels.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
@@ -141,7 +142,8 @@ bool ATerPlayerController::CanOpenMenuScreen(
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("FeatureLocked", "아직 잠겨 있습니다."));
 	}
-	if (Source != ETerMenuOpenSource::Event && FeatureAccess->IsGuideActive())
+	const UTerTutorialComponent* Tutorial = TerPlayerState->FindComponentByClass<UTerTutorialComponent>();
+	if (Source != ETerMenuOpenSource::Event && Tutorial && Tutorial->IsGuideActive())
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("GuideActive", "안내가 진행 중입니다."));
 	}
@@ -332,6 +334,12 @@ void ATerPlayerController::HandleRestPresentation(FGameplayTag, const FTerRestPr
 		RestMenu = Cast<UTerRestMenuWidget>(Widget);
 		if (RestMenu.IsValid())
 		{
+			// A synchronous activation can happen before the menu is tracked.
+			if (RestMenu->IsActivated())
+			{
+				HandleRestMenuActivated(RestMenu.Get());
+			}
+
 			return;
 		}
 		RestMenuSession.Reset();
@@ -351,13 +359,6 @@ void ATerPlayerController::HandleRestMenuBack()
 	{
 		return;
 	}
-	const ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
-	const UTerFeatureAccessComponent* Access = TerPlayerState ? TerPlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-	if (Access && !Access->CanCloseScreen())
-	{
-		return;
-	}
-
 	UTerUIActivatableWidget* Widget = RestMenuChild.Get();
 	if (!Widget || !Widget->IsActivated())
 	{
@@ -385,8 +386,20 @@ void ATerPlayerController::HandleRestMenuBack()
 	}
 	else if (Widget == RestMenu.Get())
 	{
+		const ATerPlayerState* State = GetPlayerState<ATerPlayerState>();
+		const UTerTutorialComponent* Tutorial = State ? State->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+		if (Tutorial && !Tutorial->CanCloseScreen())
+		{
+			return;
+		}
+
 		UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn()), true);
 	}
+}
+
+FSimpleMulticastDelegate& ATerPlayerController::OnRestMenuActivated()
+{
+	return RestMenuActivated;
 }
 
 void ATerPlayerController::HandleRestMenuActivated(const UTerRestMenuWidget* Widget)
@@ -394,6 +407,7 @@ void ATerPlayerController::HandleRestMenuActivated(const UTerRestMenuWidget* Wid
 	if (RestMenu.Get() == Widget)
 	{
 		ResetRestMenuChild();
+		RestMenuActivated.Broadcast();
 	}
 }
 

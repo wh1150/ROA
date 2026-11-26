@@ -32,12 +32,3 @@ struct TERGAME_API FTerEventFeatureLockPayload
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feature Access Action", meta=(Categories="Ter.Feature"))
 	FGameplayTag Feature;
 };
-
-USTRUCT(BlueprintType)
-struct TERGAME_API FTerEventRunUIGuidePayload
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="UI Guide Action")
-	FName GuideId;
-};

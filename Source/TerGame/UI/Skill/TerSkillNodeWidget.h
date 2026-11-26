@@ -80,6 +80,7 @@ public:
 
     // --- bBlend면 색을 State Blend Duration 동안 이전 색에서 새 색으로 바꾼다(습득 연출용).
     void ApplyState(ETerSkillNodeState InState, const FTerSkillNodeStyle& Style, bool bBlend = false);
+    void SetGuideHighlighted(bool bHighlighted);
 
     // --- 습득 연출에서 NewState로 바뀌는 노드의 애니메이션(Learn/Unlock Anim)을 재생한다. 트리가 선 진행도에 맞춰 호출한다.
     void PlayStateArrivalAnimation(ETerSkillNodeState NewState);
@@ -151,6 +152,9 @@ protected:
     // --- 상태가 바뀌었을 때만 호출된다. 추가 연출은 BP에서 처리한다.
     UFUNCTION(BlueprintImplementableEvent, Category="Skill Node")
     void OnStateChanged(ETerSkillNodeState NewState);
+
+    UFUNCTION(BlueprintImplementableEvent, Category="UI Guide")
+    void OnGuideHighlightChanged(bool bHighlighted);
 
     // --- 패드/키보드 포커스 표시용.
     UFUNCTION(BlueprintImplementableEvent, Category="Skill Node")
@@ -244,6 +248,7 @@ private:
     ETerSkillNodeState State = ETerSkillNodeState::Locked;
     bool bHasState = false;
     bool bSelected = false;
+    bool bGuideHighlighted = false;
     TSharedPtr<FStreamableHandle> IconLoadHandle;
 
     // --- 색 전환: From → Target으로 Shown을 보간한다.

@@ -17,8 +17,6 @@
 #include "Items/TerItemMessages.h"
 #include "Items/TerItemTags.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
-#include "Player/Feature/TerFeatureAccessComponent.h"
-#include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerState.h"
 #include "UI/FrontEnd/TerInventoryBlueprintLibrary.h"
 #include "UI/Viewmodel/TerEquipmentSlotViewModel.h"
@@ -574,21 +572,7 @@ bool UTerEquipmentViewModel::Equip(FTerEquipmentSlot Key, UTerItemInstance* Item
         return false;
     }
 
-    UTerFeatureAccessComponent* Access = PlayerState->FindComponentByClass<UTerFeatureAccessComponent>();
-    const FTerUIGuideStep* GuideStep = Access ? Access->GetCurrentGuideStep() : nullptr;
-    const UTerItemDefinition* Definition = IsValid(ItemInstance) ? ItemInstance->GetDefinition() : nullptr;
-    const FName TargetId = Definition ? Definition->GetRowName() : NAME_None;
-    if (GuideStep && (!Definition || !Access->IsUIActionAllowed(TerMenuAccessTags::Action_InventoryEquip, TargetId)))
-    {
-        return false;
-    }
-
-    const bool bAccepted = Equipment->EquipItem(ItemInstance, Key);
-    if (GuideStep && IsValid(Access) && GuideStep == Access->GetCurrentGuideStep())
-    {
-        Access->NotifyUIActionPerformed(TerMenuAccessTags::Action_InventoryEquip, TargetId);
-    }
-    return bAccepted;
+    return Equipment->EquipItem(ItemInstance, Key);
 }
 
 bool UTerEquipmentViewModel::Unequip(FTerEquipmentSlot Key)
@@ -600,21 +584,7 @@ bool UTerEquipmentViewModel::Unequip(FTerEquipmentSlot Key)
         return false;
     }
 
-    UTerFeatureAccessComponent* Access = PlayerState->FindComponentByClass<UTerFeatureAccessComponent>();
-    const FTerUIGuideStep* GuideStep = Access ? Access->GetCurrentGuideStep() : nullptr;
-    const UTerItemDefinition* Definition = GuideStep ? Equipment->GetItemDefinition(Key) : nullptr;
-    const FName TargetId = Definition ? Definition->GetRowName() : NAME_None;
-    if (GuideStep && !Access->IsUIActionAllowed(TerMenuAccessTags::Action_InventoryUnequip, TargetId))
-    {
-        return false;
-    }
-
-    const bool bRemoved = Equipment->ClearEquipment(Key);
-    if (bRemoved && GuideStep && IsValid(Access) && GuideStep == Access->GetCurrentGuideStep())
-    {
-        Access->NotifyUIActionPerformed(TerMenuAccessTags::Action_InventoryUnequip, TargetId);
-    }
-    return bRemoved;
+    return Equipment->ClearEquipment(Key);
 }
 
 void UTerEquipmentViewModel::SetActionDisplayData(const UTerItemActionDisplayData* DisplayData)

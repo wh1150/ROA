@@ -355,8 +355,6 @@ protected:
     UFUNCTION(BlueprintImplementableEvent, Category="Skill Screen")
     void OnSkillLearned(UTerSkillNodeWidget* Node);
 
-    UFUNCTION(BlueprintImplementableEvent, Category="UI Guide")
-    void BP_RefreshGuideActions();
 
     // --- 습득이 거절됐다. Error는 스킬 컴포넌트가 돌려준 사유다.
     UFUNCTION(BlueprintImplementableEvent, Category="Skill Screen")
@@ -389,6 +387,7 @@ private:
     void HandleLearnRequested(UTerSkillNodeWidget* Node);
 
     void HandleGuideChanged(FGameplayTag Channel, const FTerUIGuideChangedMessage& Message);
+    void RefreshGuideHighlights();
 
     UFUNCTION()
     void HandleHoldProgressChanged(UTerSkillNodeWidget* Node, float Progress);
@@ -503,7 +502,7 @@ private:
     void RefreshFromSkills();
     FDelegateHandle SkillsChangedHandle;
     // --- 이 화면이 직접 습득 중일 때는 알림 대신 습득 연출 경로로 갱신한다.
-    bool bLearningFromScreen = false;
+    FGameplayTag LearningSkillTag;
 
     // --- 활성 화면에서만 해제를 관찰한다. 키는 IA/IMC로 시작을 판정한 시점에 보존한다.
     TSharedPtr<IInputProcessor> LearnReleaseInputProcessor;

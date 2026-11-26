@@ -12,7 +12,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManager.h"
 #include "GameFramework/PlayerState.h"
-#include "Player/Feature/TerFeatureAccessComponent.h"
+#include "Player/Tutorial/TerTutorialComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
 #include "Skill/TerSkillDefinition.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
@@ -198,8 +198,8 @@ bool UTerSkillDetailWidget::CanLearn() const
         return false;
     }
     const APlayerState* PlayerState = GetOwningPlayerState();
-    const UTerFeatureAccessComponent* Access = PlayerState ? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
-    return !Access || Access->IsUIActionAllowed(TerMenuAccessTags::Action_SkillLearn, SkillNode->SkillTag.GetTagName());
+    const UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+    return !Tutorial || Tutorial->IsUIActionAllowed(TerMenuAccessTags::Action_SkillLearn, SkillNode->SkillTag.GetTagName());
 }
 
 bool UTerSkillDetailWidget::CanAffordSkill() const
