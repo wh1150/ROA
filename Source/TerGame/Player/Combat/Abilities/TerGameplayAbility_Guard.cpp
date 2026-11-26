@@ -502,7 +502,7 @@ void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const
 	const UAbilitySystemComponent* GuardASC = GetAbilitySystemComponentFromActorInfo();
 	const bool bHeavyMotion = !bPerfectGuard
 		|| (GuardASC && GuardASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_HeavyGuard));
-	const bool bGuardKnockback = Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
+	const bool bGuardKnockback = Combat->GetGuardImpactReactionStage().MatchesTag(TerCombatGameplayTags::Reaction_Falldown_GuardKnockback);
 	if (bHeavyMotion && GuardMotion->HeavyGuardHitMontage && bGuardKnockback)
 	{
 		ApplyHeavyGuardImpact(AttackDirection);
@@ -740,7 +740,7 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 		Sound->PlayAtLocation(SoundTag, Character->GetActorLocation(), Avatar);
 		if (Reaction == ETerCombatReaction::GuardHit && ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction()
 			&& ActiveGuardMotion && ActiveGuardMotion->HeavyGuardHitMontage
-			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
+			&& ReactionCombat->GetGuardImpactReactionStage().MatchesTag(TerCombatGameplayTags::Reaction_Falldown_GuardKnockback))
 		{
 			Sound->PlayAtLocation(TerSoundTags::Player_GuardKnockback, Character->GetActorLocation(), Avatar);
 		}
@@ -760,7 +760,8 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 void UTerGameplayAbility_Guard::HandleCombatReactionFinished(const FTerCombatReactionResult Result)
 {
 	const ETerCombatReaction Reaction = Result.Reaction;
-	if (Reaction == ETerCombatReaction::GuardHit)
+	if (Reaction == ETerCombatReaction::GuardHit
+		|| (Reaction == ETerCombatReaction::PerfectGuard && HeavyKnockbackPhase == EHeavyKnockbackPhase::Knockback))
 	{
 		StopHeavyGuardCameraEffect();
 		if (HeavyKnockbackPhase == EHeavyKnockbackPhase::Knockback)

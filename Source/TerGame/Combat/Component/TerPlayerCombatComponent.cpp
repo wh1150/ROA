@@ -936,7 +936,9 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 
 	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
 	const UTerGuardMotionData* GuardMotion = GuardMotionData.Get();
-	const bool bMovingParryAttack = GuardMotion && GuardMotion->AllowsMovingParry(CombatHitData.GetReactionStage());
+	const bool bMovingParryAttack = GuardMotion
+		&& CombatHitData.GetReactionStage() != TerCombatGameplayTags::Reaction_Falldown_GuardKnockback_Forced
+		&& GuardMotion->AllowsMovingParry(CombatHitData.GetReactionStage());
 	TGuardValue<bool> ResolvingMovingParry(bResolvingMovingParryAttack, bMovingParryAttack);
 	const bool bDirectionalGuard = CombatHitData.UsesAttackDirectionForGuard() && !Resolution.bKilled
 		&& (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded

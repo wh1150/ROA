@@ -146,7 +146,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="일반·퍼펙트 가드 충격|밀림", meta=(DisplayName="퍼펙트 가드 거리 배율", ClampMin="0.0", ClampMax="1.0"))
 	float PerfectGuardPushbackMultiplier = 0.5f;
 
-	/** 일반 가드 중 Falldown.GuardKnockback 공격을 막았을 때 재생합니다. 일반 Falldown이나 퍼펙트 가드에는 적용하지 않으며, 비우면 일반 가드 피격을 사용합니다. */
+	/** GuardKnockback 공격의 넉백 모션입니다. Forced 또는 퍼펙트 가드 전용 공격은 퍼펙트 가드 성공 시에도 적용합니다. 비우면 기존 가드 반응을 사용합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="가드 넉백", meta=(DisplayName="몽타주"))
 	TObjectPtr<UAnimMontage> HeavyGuardHitMontage = nullptr;
 
