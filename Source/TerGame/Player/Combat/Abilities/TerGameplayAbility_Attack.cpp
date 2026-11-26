@@ -1290,9 +1290,12 @@ void UTerGameplayAbility_Attack::OnTransitionReady()
 {
 	if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack)
 	{
-		return;
+		if (!bJumpAttackLanded)
+		{
+			return;
+		}
 	}
-	if (TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
+	else if (TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
 	{
 		const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 		if (bJumpAttackLanded || !Character || !Character->GetTerCharacterMovement()->CanStartJumpAttack())
