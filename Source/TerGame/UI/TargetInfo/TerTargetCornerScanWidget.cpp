@@ -60,7 +60,7 @@ void UTerTargetCornerScanWidget::UpdateTrackedBounds(const FBox2D& Bounds,
         ResetTracking();
         return;
     }
-    if (!bDampedTracking || !bTrackingInitialized || !bMarkerVisible)
+    if (CornerLengthPixels >= 0.0f || !bDampedTracking || !bTrackingInitialized || !bMarkerVisible)
     {
         ScreenBounds = Bounds;
         TrackingViewSize = ViewSize;
@@ -99,7 +99,7 @@ void UTerTargetCornerScanWidget::UpdateBackgroundFrame()
     const FVector2D Position = bVisible ? Bounds.Min : LastBackgroundPosition;
     const FVector2D Size = bVisible ? Bounds.GetSize() : LastBackgroundSize;
     FLinearColor Color = BackgroundTint;
-    Color.A *= bVisible ? FMath::Clamp(MarkerExpansion, 0.0f, 1.0f) : 0.0f;
+    Color.A *= bVisible ? CornerReveal * FMath::Clamp(MarkerExpansion, 0.0f, 1.0f) : 0.0f;
     if (bBackgroundFrameValid && Position.Equals(LastBackgroundPosition)
         && Size.Equals(LastBackgroundSize) && Color.Equals(LastBackgroundColor)) return;
     bBackgroundFrameValid = true;
@@ -113,7 +113,8 @@ void UTerTargetCornerScanWidget::SetMarkerState(const FGeometry& SourceGeometry,
     const FBox2D& Bounds, const FTerTargetCornerScanSettings& Settings, float Elapsed,
     float EraseStart, float Expansion, float Thickness,
     FLinearColor Color, bool bVisible, const FMargin& InBackgroundPadding,
-    const FMargin& InCornerPadding, const FMargin& InCornerInsetRatio, float DeltaTime)
+    const FMargin& InCornerPadding, const FMargin& InCornerInsetRatio, float DeltaTime,
+    float InCornerReveal, float InDotReveal)
 {
     FBox2D TargetBounds(ForceInit);
     const FGeometry& MarkerGeometry = GetCachedGeometry();
@@ -127,6 +128,8 @@ void UTerTargetCornerScanWidget::SetMarkerState(const FGeometry& SourceGeometry,
     ScanElapsed = Elapsed;
     ScanEraseStart = EraseStart;
     MarkerExpansion = Expansion;
+    CornerReveal = InCornerReveal;
+    DotReveal = InDotReveal;
     LineThickness = Thickness;
     MarkerColor = Color;
     bMarkerVisible = bVisible;
@@ -141,6 +144,12 @@ void UTerTargetCornerScanWidget::SetMarkerState(const FGeometry& SourceGeometry,
     {
         Cached->Invalidate(EInvalidateWidgetReason::Paint);
     }
+}
+
+void UTerTargetCornerScanWidget::SetScanSequenceFrame(float InCornerLengthPixels, float InDotOpacity)
+{
+    CornerLengthPixels = InCornerLengthPixels;
+    DotOpacity = InDotOpacity;
 }
 
 int32 UTerTargetCornerScanWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
@@ -204,6 +213,27 @@ void UTerTargetCornerScanWidget::PaintCornerScan(const FGeometry& Geometry,
     const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
     const FBox2D FinalBounds = GetCornerBounds(Scale);
     if (!FinalBounds.bIsValid) return;
+    if (CornerLengthPixels >= 0.0f)
+    {
+        const FVector2D Arms = FVector2D(CornerLengthPixels * CornerReveal / Scale);
+        FLinearColor Color = MarkerColor * Tint;
+        Color.A *= FMath::Min(LineThickness, 1.0f);
+        for (int32 Index = 0; CornerReveal > 0.0f && Index < 4; ++Index)
+        {
+            const bool bRight = (Index & 1) != 0;
+            const bool bBottom = (Index & 2) != 0;
+            const FVector2D Corner(bRight ? FinalBounds.Max.X : FinalBounds.Min.X,
+                bBottom ? FinalBounds.Max.Y : FinalBounds.Min.Y);
+            DrawPoints.Reset(3);
+            DrawPoints.Add(Corner + FVector2D(bRight ? -Arms.X : Arms.X, 0.0));
+            DrawPoints.Add(Corner);
+            DrawPoints.Add(Corner + FVector2D(0.0, bBottom ? -Arms.Y : Arms.Y));
+            UTerUIEffectLibrary::MakeStroke(OutDrawElements, LayerId, Geometry, DrawPoints,
+                Color, FMath::Max(LineThickness, 1.0f) / Scale);
+        }
+        PaintInnerDots(Geometry, OutDrawElements, LayerId, Tint);
+        return;
+    }
     float CurrentScale;
     float CurrentRotation;
     CornerScan.EvaluateCornerTransform(ScanElapsed, CurrentScale, CurrentRotation);
@@ -232,7 +262,7 @@ void UTerTargetCornerScanWidget::PaintCornerScan(const FGeometry& Geometry,
     for (int32 Index = 0; Index < 4; ++Index)
     {
         UTerUIEffectLibrary::BuildCornerStroke(CornerBounds.Min, CornerBounds.Max, Index,
-            CornerScan.CornerLength / Scale, 1.0f, Erase[Index], DrawPoints);
+            CornerScan.CornerLength / Scale, CornerReveal, Erase[Index], DrawPoints);
         for (FVector2D& Point : DrawPoints)
         {
             const FVector2D Offset = Point - Center;
@@ -249,7 +279,8 @@ void UTerTargetCornerScanWidget::PaintInnerDots(const FGeometry& Geometry,
     FSlateWindowElementList& DrawElements, int32 LayerId, const FLinearColor& Tint) const
 {
     const float Age = ScanElapsed - CornerScan.GetCornerArrivalTime();
-    if (Age < 0.0f) return;
+    if (CornerLengthPixels >= 0.0f ? DotOpacity <= 0.0f
+        : DotReveal == 0.0f || (DotReveal < 0.0f && Age < 0.0f)) return;
     FTerUIInnerDotSettings Settings;
     Settings.ExpandDuration = FMath::Max(0.0f, CornerScan.InnerExpandDuration);
     Settings.BlinkDuration = FMath::Max(0.0f, CornerScan.InnerBlinkDuration);
@@ -267,8 +298,19 @@ void UTerTargetCornerScanWidget::PaintInnerDots(const FGeometry& Geometry,
     {
         Frame.Opacity *= EvaluateScanProgress(CornerScan.DotOpacityCurve, Age / CornerScan.DotDuration);
     }
+    if (CornerLengthPixels >= 0.0f)
+    {
+        Frame.Expansion = DotReveal;
+        Frame.Opacity = DotOpacity;
+    }
+    else if (DotReveal >= 0.0f)
+    {
+        Frame.Expansion = DotReveal;
+        Frame.Opacity = DotReveal * FMath::Clamp(MarkerExpansion, 0.0f, 1.0f);
+    }
     if (Frame.Opacity <= 0.0f) return;
-    const FVector2D Extent = ScreenBounds.GetSize() * 0.5 * FMath::Lerp(
+    const FBox2D DotBounds = CornerLengthPixels >= 0.0f ? GetCornerBounds(Geometry.Scale) : ScreenBounds;
+    const FVector2D Extent = DotBounds.GetSize() * 0.5 * FMath::Lerp(
         FMath::Max(0.0f, CornerScan.InnerStartRatio), FMath::Max(0.0f, CornerScan.InnerEndRatio),
         Frame.Expansion);
     UTerUIEffectLibrary::BuildDiamondDots(Extent, DrawPoints);
@@ -280,7 +322,7 @@ void UTerTargetCornerScanWidget::PaintInnerDots(const FGeometry& Geometry,
     {
         FSlateDrawElement::MakeBox(DrawElements, LayerId,
             Geometry.ToPaintGeometry(FVector2D(DotSize), FSlateLayoutTransform(
-                ScreenBounds.GetCenter() + Offset - FVector2D(DotSize * 0.5))),
+                DotBounds.GetCenter() + Offset - FVector2D(DotSize * 0.5))),
             FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Color);
     }
 }
