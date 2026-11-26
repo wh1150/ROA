@@ -1105,3 +1105,33 @@ Combined 모드는 개별 아머의 복호화와 도킹을 끝낸 뒤 통합 바
 기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 21:05 KST.
 
 Combined 아머에서 부위 패널이 체력바로 도킹하면 위젯과 복호화 글리프의 표시를 함께 종료한다. L_HUDTest에서 Small Elite를 락온하고 통합 표시가 된 다음 해제하고 반복하여 화면 중간에 부위 텍스트가 남는지 확인한다.
+
+## Signal Loss 표시 위치
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:28 KST.
+
+Armor > Panel Layout > Signal Loss Placement에서 Beside Bone, Screen Top Center, Disabled를 선택한다. 각 옵션으로 아머를 파괴해 본 옆 표시, 상단 표시, 표시 생략을 확인한다.
+
+## 아머 배치 및 락온 애니메이션
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:36 KST.
+
+Armor > Panel Layout > Armor Placement는 None, Combine, Below Health 중 선택한다. Animation > Armor > Reveal and Docking > Armor Animation Enabled를 끄면 결합 바나 부위 행을 즉시 표시한다. 켜면 락온 때 부위별 리드라인을 재생한 뒤 선택한 형태로 합류한다. None은 아머와 파괴 표시를 모두 숨긴다.
+
+## Below Health 파괴 표시
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:41 KST.
+
+Signal Loss Placement의 In Below Health Row는 체력바 아래에 이미 도킹한 아머 행에서 파괴 문구를 표시하고 페이드아웃한다. 행의 레이아웃이나 위치를 재지정하지 않는다.
+
+## 타겟인포 변수 선언 정리
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:43 KST.
+
+타겟인포 DA 속성 선언과 아머 위젯 상태를 기능별로 묶고 한국어 주석을 추가했다. 기존 DA 편집 경로와 테스트 절차를 그대로 사용한다.
+
+## 파괴 연출 중 아머 수치
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:45 KST.
+
+파괴 연출 중 기존 아머 수치 텍스트를 숨긴다. Below Health 도킹 후 파괴해서 행에는 Signal Loss만 보이고 본 옆 수치가 사라지는지 확인한다.

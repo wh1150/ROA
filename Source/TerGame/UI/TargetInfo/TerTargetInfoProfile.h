@@ -57,10 +57,19 @@ enum class ETerTargetInfoFinalHealthPlacement : uint8
 UENUM(BlueprintType)
 enum class ETerTargetInfoArmorPlacement : uint8
 {
-    Inherit UMETA(DisplayName = "Auto"),
-    LeaderLine,
+    Inherit UMETA(Hidden),
+    LeaderLine UMETA(Hidden),
     BelowHealth,
-    Combined
+    Combined UMETA(DisplayName = "Combine"),
+    None
+};
+
+UENUM(BlueprintType)
+enum class ETerArmorSignalLossPlacement : uint8
+{
+    BesideBone UMETA(DisplayName = "Beside Bone"),
+    ScreenTopCenter UMETA(DisplayName = "In Below Health Row"),
+    Disabled
 };
 
 USTRUCT(BlueprintType)
@@ -68,15 +77,14 @@ struct FTerTargetInfoScanSequence
 {
     GENERATED_BODY()
 
+    // --- 타겟 영역 -----------------------------
     UPROPERTY(EditAnywhere, Category="Anchors", meta=(ClampMin="0.01"))
     float AreaScale = 1.0f;
 
+    // --- 코너 스캔 등장 및 퇴장 -----------------------------
     // 가로와 세로 코너 팔 각각의 화면 픽셀 길이.
     UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Entrance", meta=(ClampMin="0.0", DisplayName="Corner Length (px)"))
     float CornerLengthPixels = 40.0f;
-
-    UPROPERTY()
-    float CornerLengthRatio = 0.2f;
 
     UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Entrance", meta=(ClampMin="0.0", Units="s"))
     float CornerDuration = 0.25f;
@@ -93,18 +101,12 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Exit")
     TSoftObjectPtr<UCurveFloat> ExitCurve;
 
+    // --- 닷 등장, 이동 및 소멸 -----------------------------
     UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
     float DotDelay = 0.1f;
 
     UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
     float DotBlinkDuration = 0.15f;
-
-    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
-    float DotMoveDuration = 0.3f;
-
-    // 이동이 끝난 닷이 페이드 아웃 전에 3번 깜빡이는 시간.
-    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
-    float DotExitBlinkDuration = 0.15f;
 
     UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0"))
     float DotStartRatio = 0.35f;
@@ -112,8 +114,15 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0"))
     float DotEndRatio = 1.25f;
 
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
+    float DotMoveDuration = 0.3f;
+
     UPROPERTY(EditAnywhere, Category="Animation|Dots")
     TSoftObjectPtr<UCurveFloat> DotMoveCurve;
+
+    // 이동이 끝난 닷이 페이드 아웃 전에 3번 깜빡이는 시간.
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
+    float DotExitBlinkDuration = 0.15f;
 
     UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
     float DotFadeOutDuration = 0.15f;
@@ -122,9 +131,9 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Animation|Dots")
     TSoftObjectPtr<UCurveFloat> DotFadeOutCurve;
 
-
-    UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
-    float ArmorStartInterval = 0.12f;
+    // --- 아머 패널 배치 -----------------------------
+    UPROPERTY(EditAnywhere, Category="Armor|Panel Layout")
+    ETerTargetInfoArmorPlacement ArmorPlacement = ETerTargetInfoArmorPlacement::BelowHealth;
 
     // 아머 패널과 코너스캔·다른 리드라인 사이 간격, 화면 가장자리 여백 (화면 픽셀).
     UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.0"))
@@ -134,9 +143,17 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.0"))
     float ArmorLeaderRowGap = 6.0f;
 
-    UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.0", DisplayName="Signal Loss Offset (px)"))
+    UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.01", Units="s"))
+    float ArmorReorderInterval = 1.3f;
+
+    // --- 아머 파괴 표시 -----------------------------
+    UPROPERTY(EditAnywhere, Category="Armor|Panel Layout")
+    ETerArmorSignalLossPlacement SignalLossPlacement = ETerArmorSignalLossPlacement::BesideBone;
+
+    UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.0", DisplayName="Signal Loss Offset (px)", EditCondition="SignalLossPlacement == ETerArmorSignalLossPlacement::BesideBone"))
     float ArmorSignalLossOffsetPixels = 24.0f;
 
+    // --- 아머 리드라인 형태 -----------------------------
     // 리드라인 3D 꺾임점까지의 거리. 본에서 몸체 중심 반대쪽(수평)으로 몸체 수평 반경 x 이 값만큼 나간 월드 위치에서 꺾인다.
     UPROPERTY(EditAnywhere, Category="Armor|Leader Line Shape", meta=(ClampMin="0.05"))
     float ArmorLeaderReach = 0.5f;
@@ -154,14 +171,12 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Armor|Leader Line Shape", meta=(ClampMin="0.0"))
     float ArmorLeaderLanding = 24.0f;
 
-    UPROPERTY(EditAnywhere, Category="Armor|Panel Layout")
-    ETerTargetInfoArmorPlacement ArmorPlacement = ETerTargetInfoArmorPlacement::Inherit;
-
-    UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.01", Units="s"))
-    float ArmorReorderInterval = 1.3f;
+    // --- 아머 등장 및 합류 애니메이션 -----------------------------
+    UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(DisplayName="Armor Animation Enabled"))
+    bool bArmorAnimationEnabled = true;
 
     UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
-    float ArmorLeaderHold = 5.0f;
+    float ArmorStartInterval = 0.12f;
 
     UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
     float ArmorLeaderDuration = 0.25f;
@@ -173,12 +188,17 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
     float ArmorPanelBlinkDuration = 0.2f;
 
-    UPROPERTY(EditAnywhere, Category="Animation|Health", meta=(ClampMin="0.0", Units="s"))
-    float HealthBlinkDuration = 0.2f;
+    UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
+    float ArmorLeaderHold = 5.0f;
 
+    // --- 체력바 위치 및 등장 -----------------------------
     UPROPERTY(EditAnywhere, Category="Health|Placement")
     ETerTargetInfoFinalHealthPlacement FinalHealthPlacement = ETerTargetInfoFinalHealthPlacement::AboveTarget;
 
+    UPROPERTY(EditAnywhere, Category="Animation|Health", meta=(ClampMin="0.0", Units="s"))
+    float HealthBlinkDuration = 0.2f;
+
+    // --- 텍스트 복호화 -----------------------------
     UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Target", meta=(ClampMin="0.0", Units="s", DisplayName="Lock On Duration"))
     float TargetLockOnTextRevealDuration = 0.6f;
 
@@ -196,6 +216,10 @@ struct FTerTargetInfoScanSequence
 
     UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Scan Info", meta=(ClampMin="0.0", Units="s", DisplayName="Target Change Duration"))
     float ScanInfoTargetChangeTextRevealDuration = 0.6f;
+
+    // --- 이전 DA 직렬화 -----------------------------
+    UPROPERTY()
+    float CornerLengthRatio = 0.2f;
 
     float GetEntranceEndTime() const
     {

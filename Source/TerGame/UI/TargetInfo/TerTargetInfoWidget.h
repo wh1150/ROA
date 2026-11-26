@@ -1258,12 +1258,21 @@ private:
     FString CachedScrambleCharacters;
     TArray<FString> ScrambleGlyphs; // BP 문자 목록이 변경될 때만 경계를 계산한다
 
-    // Armor: 자식 위젯 / 순차 시작 상태
+    // --- 아머 위젯 수명과 순차 등장 -----------------------------
     UPROPERTY(Transient)
     TArray<TObjectPtr<UTerTargetInfoWidget>> ArmorWidgets; // 인덱스로 전체 TargetInfo를 공유하는 장갑 UI 목록
-    // --- 프레임 작업 배열은 용량을 재사용한다. ArmorWidgets는 생성 완료 시 인덱스로 정렬한다.
+    TWeakObjectPtr<UTerTargetInfoWidget> ParentHUD; // 장갑 UI를 관리하는 전체 HUD의 약한 참조
+    FBox TargetWorldBounds = FBox(ForceInit); // 장갑 높이 정렬에 사용하는 실제 월드 바운드
+    bool bArmorWidgetsCreated = false; // 목록의 최초 생성 완료 여부
+    float ArmorRevealElapsed = 0.0f; // 전체 마커 완성 이후 경과 시간
+    float ArmorStartDelay = 0.0f; // 이 장갑 항목의 시작 시간차
+    // --- 아머 프레임 작업 배열 -----------------------------
     TArray<UTerTargetInfoWidget*> OrderedArmorScratch;
     TArray<FBox2D> ArmorPanelScratch;
+    TArray<UTerTargetInfoWidget*> ArmorLeaderLayoutScratch;
+    TArray<FBox2D> ArmorLeaderBlockScratch;
+
+    // --- 아머 화면 배치와 리드라인 -----------------------------
     FBox2D ArmorLeaderClipBounds = FBox2D(ForceInit);
     TOptional<FVector2D> ArmorLeaderAnchor;
     FVector2D ArmorOrderAnchor = FVector2D::ZeroVector;
@@ -1286,23 +1295,18 @@ private:
     bool bArmorLeaderUseAlt = false; // 배치가 기본 3D 방향이 아닌 다른 방향 후보를 골랐는지 (디버그 표시용)
     TOptional<double> ArmorLeaderLastLineY; // 직전 프레임의 연결선 높이. 다음 프레임에 먼저 시도해 자리가 흔들리지 않게 한다.
     double ArmorLeaderLanding = 0.0; // 패널 앞 수평 착지선 최소 길이 (HUD 로컬 단위)
-    TArray<UTerTargetInfoWidget*> ArmorLeaderLayoutScratch;
     double ArmorLeaderDebugGap = 0.0; // 디버그 표시용: 마지막 배치의 화면 가장자리 여백 (HUD 로컬 단위)
 #if !UE_BUILD_SHIPPING
     bool bWasArmorLayoutDebugDrawn = false;
     int32 PaintArmorLayoutDebug(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements,
         int32 LayerId) const;
 #endif
-    TArray<FBox2D> ArmorLeaderBlockScratch;
+
+    // --- 아머 리드라인 등장과 도킹 -----------------------------
     bool bArmorLeaderDrawn = false;
+    float ArmorLeaderDrawElapsed = 0.0f;
     bool bArmorDockedOnce = false;
     bool bCombinedArmorRevealed = false;
-    float ArmorLeaderDrawElapsed = 0.0f;
-    TWeakObjectPtr<UTerTargetInfoWidget> ParentHUD; // 장갑 UI를 관리하는 전체 HUD의 약한 참조
-    FBox TargetWorldBounds = FBox(ForceInit); // 장갑 높이 정렬에 사용하는 실제 월드 바운드
-    bool bArmorWidgetsCreated = false; // 목록의 최초 생성 완료 여부
-    float ArmorRevealElapsed = 0.0f; // 전체 마커 완성 이후 경과 시간
-    float ArmorStartDelay = 0.0f; // 이 장갑 항목의 시작 시간차
     enum class EArmorDockPhase : uint8
     {
         Leader,
@@ -1310,6 +1314,14 @@ private:
         Docked
     };
     EArmorDockPhase ArmorDockPhase = EArmorDockPhase::Leader;
+    float ArmorLeaderElapsed = 0.0f; // 내용과 리드라인이 표시된 상태의 유지 시간
+    float ArmorDockElapsed = 0.0f; // 합류 이동 시간
+    FVector2D ArmorDockStartRatio = FVector2D::ZeroVector; // 이동 시작 좌표의 화면 비율
+    float ArmorDockLeaderAlpha = 0.0f; // 합류 시작 시 리드라인 불투명도
+    int32 ArmorDockOrder = INDEX_NONE; // 합류 시작 순서. 이미 합류한 행의 순서를 유지한다.
+    int32 NextArmorDockOrder = 0; // 전체 HUD가 할당하는 다음 합류 순서
+
+    // --- 아머 락온 포커스와 선택 표시 -----------------------------
     enum class EArmorFocusPhase : uint8
     {
         None,
@@ -1326,17 +1338,13 @@ private:
     void ReturnArmorFocus();
     void UpdateArmorFocus(const FGeometry& Geometry, float DeltaTime);
     float GetArmorFocusOpacity() const;
-    float ArmorLeaderElapsed = 0.0f; // 내용과 리드라인이 표시된 상태의 유지 시간
-    float ArmorDockElapsed = 0.0f; // 합류 이동 시간
-    FVector2D ArmorDockStartRatio = FVector2D::ZeroVector; // 이동 시작 좌표의 화면 비율
-    float ArmorDockLeaderAlpha = 0.0f; // 합류 시작 시 리드라인 불투명도
-    int32 ArmorDockOrder = INDEX_NONE; // 합류 시작 순서. 이미 합류한 행의 순서를 유지한다.
-    int32 NextArmorDockOrder = 0; // 전체 HUD가 할당하는 다음 합류 순서
     TWeakObjectPtr<UTerTargetInfoWidget> SelectedArmorRow;
     FVector2D ArmorSelectionStart = FVector2D::ZeroVector;
     FVector2D ArmorSelectionPosition = FVector2D::ZeroVector;
     float ArmorSelectionMoveElapsed = 0.0f;
     float ArmorSelectionBlinkElapsed = 0.0f;
+
+    // --- 체력 패널 도킹 여백 -----------------------------
     float HealthDockLift = 0.0f; // 체력 패널의 현재 상승 거리(HUD 로컬 단위)
     float HealthDockLiftStart = 0.0f;
     float HealthDockLiftGoal = 0.0f;
@@ -1374,7 +1382,6 @@ private:
     float ScanElapsed = 0.0f; // Corner Scan 전체 연출의 독립 경과 시간
     bool bLockOnEntryPending = false;
     // 이미 락온 연출을 끝낸 적을 다시 락온했을 때 진입 연출 없이 아머를 바로 체력 패널 아래로 합류시킨다.
-    bool bSkipLockOnEntry = false;
     void SkipArmorEntryToDock(const FGeometry& Geometry);
     float MarkerExpansion = 0.0f; // 마커 바운드 확장 비율
     bool bLeaderVisible = false; // 각도 조건으로 결정된 리드라인 목표 표시 여부

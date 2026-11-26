@@ -1241,3 +1241,33 @@ UpdateArmorDocking에서 통합 모드의 원문과 글리프 완료 상태를 �
 기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 21:05 KST.
 
 UpdateArmorDockPlacement에서 통합 도킹된 패널의 일반 텍스트 렌더 불투명도와 글리프 캐시를 함께 초기화한다. PaintGlyphText는 패널이 숨겨졌을 때 아머 정보 글리프를 그리지 않는다. Signal Loss는 패널이 표시되는 기존 경로를 사용한다.
+
+## Signal Loss 표시 위치
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:28 KST.
+
+ScanSequence.SignalLossPlacement 기본값은 BesideBone이다. UpdateArmorWidgets에서 표시 위치를 결정한다. ScreenTopCenter는 상단 체력바를 피하고 여러 표시를 세로로 쌓는다. Disabled는 파괴 안내 시계를 시작하지 않고 해당 부위 위젯을 접는다.
+
+## 아머 배치 및 락온 애니메이션
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:36 KST.
+
+기존 enum 숫자를 유지하고 Inherit 및 LeaderLine 항목을 숨겨 PostLoad에서 이관한다. 기본 배치는 BelowHealth이고 애니메이션은 활성이다. UpdateArmorWidgets는 None일 때 빈 아머 상태를 확정하고, 애니메이션 비활성은 SkipArmorEntryToDock과 즉시 텍스트 적용을 사용한다.
+
+## Below Health 파괴 표시
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:41 KST.
+
+저장된 enum 이름 ScreenTopCenter를 유지하고 표시 이름을 In Below Health Row로 변경했다. BelowHealth 배치의 Docked 행에서만 기존 UpdateSignalLoss 연출을 실행한다.
+
+## 타겟인포 변수 선언 정리
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:43 KST.
+
+Profile의 노출 속성을 영역, 코너, 닷, 아머, 체력, 복호화 순으로 정리했다. 위젯 내부는 수명, 프레임 작업 배열, 리드라인, 도킹, 포커스, 체력 여백으로 분류했다. 기존 속성 이름, 타입, 기본값 및 접근 권한을 보존했다.
+
+## 파괴 연출 중 아머 수치
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:45 KST.
+
+UpdateSignalLoss는 ArmorInfo TextBlock을 Hidden으로 설정해 공간을 보존하고 기본 Slate 및 수동 글리프 표시를 막는다. 기존 표시 상태는 복구 시 되돌린다.

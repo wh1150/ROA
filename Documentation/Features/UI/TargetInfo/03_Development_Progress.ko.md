@@ -1476,3 +1476,33 @@ DA 편집 경로로 변경했다. 빌드 및 PIE 미실행. 에디터에서 DA�
 기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 21:05 KST.
 
 TerGameEditor 빌드 성공. 반복 도킹을 3회 검증하는 CombinedArmorTextDocking과 기존 ArmorShields 및 ArmorSignalLoss 자동화 성공. 기존 ArmorDocking 테스트는 삭제된 WBP_ArmorInfoLayout 경로를 참조해 해당 항목에서 중단됐다. Small Elite 실맵의 락온 화면은 확인하지 않았다.
+
+## Signal Loss 표시 위치
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:28 KST.
+
+파괴 안내 표시 위치 enum과 세 가지 UI 경로를 구현했다. 빌드 및 PIE 미실행.
+
+## 아머 배치 및 락온 애니메이션
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:36 KST.
+
+최종 아머 배치와 락온 애니메이션 활성화를 분리했다. 빌드/PIE 미실행. Combine과 Below Health에서 토글을 각각 켜고 끈 뒤 락온과 재락온을 확인하고 None에서 아머 위젯이 생기지 않는지 확인한다.
+
+## Below Health 파괴 표시
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:41 KST.
+
+화면 상단으로 옮기던 코드를 제거했다. 빌드 및 PIE 미실행. Below Health 도킹 후 파괴해 행 위치에서 문구가 표시되고 사라지는지 확인한다.
+
+## 타겟인포 변수 선언 정리
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:43 KST.
+
+선언 순서와 주석 정리를 완료하고 diff 공백 검사를 통과했다. 빌드와 PIE는 미실행이다.
+
+## 파괴 연출 중 아머 수치
+
+기준 develop / e55df150a, 미커밋 변경 포함. 갱신 2026-11-26 22:45 KST.
+
+Signal Loss 중 아머 수치 숨김을 소스에 반영했다. 빌드 및 PIE 미실행.

@@ -450,7 +450,7 @@ bool UTerTargetInfoWidget::UsesCombinedArmor() const
 {
     const UTerTargetInfoViewModel* Target = GetLockOnTarget();
     if (const FTerTargetInfoScanSequence* Sequence = GetScanSequence();
-        Sequence && Sequence->ArmorPlacement != ETerTargetInfoArmorPlacement::Inherit)
+        Sequence)
     {
         return Sequence->ArmorPlacement == ETerTargetInfoArmorPlacement::Combined;
     }
