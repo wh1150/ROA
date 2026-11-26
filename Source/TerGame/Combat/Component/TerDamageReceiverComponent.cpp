@@ -135,7 +135,7 @@ void UTerDamageReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 }
 
 bool UTerDamageReceiverComponent::IsHitInGuardArc(
-	const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& Hit) const
+	const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& Hit, bool bUseAttackOrigin) const
 {
 	const AActor* Owner = GetOwner();
 	const AActor* Source = EffectContext.GetEffectCauser();
@@ -148,9 +148,13 @@ bool UTerDamageReceiverComponent::IsHitInGuardArc(
 		return false;
 	}
 
+	// 공격 방향으로 막는 타격(MULE 내려찍기 등)은 그 방향을, 아니면 공격 원점(있으면) 또는 공격자 위치를 기준으로 본다.
+	const FVector SourceLocation = bUseAttackOrigin && EffectContext.HasOrigin()
+		? EffectContext.GetOrigin()
+		: Source->GetActorLocation();
 	const FVector IncomingOrigin = Hit.UsesAttackDirectionForGuard()
 		? -Hit.GetAttackDirection().GetSafeNormal2D()
-		: (Source->GetActorLocation() - Owner->GetActorLocation()).GetSafeNormal2D();
+		: (SourceLocation - Owner->GetActorLocation()).GetSafeNormal2D();
 	return !IncomingOrigin.IsNearlyZero()
 		&& FVector::DotProduct(Owner->GetActorForwardVector(), IncomingOrigin) >= 0.0f;
 }

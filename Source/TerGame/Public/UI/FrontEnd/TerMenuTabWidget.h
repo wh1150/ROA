@@ -98,7 +98,6 @@ private:
     UFUNCTION()
     void HandleHovered();
     void RefreshHoverTarget();
-    bool IsSiblingTabHovered() const;
     void ApplyState();
     void ApplyMotion();
     void StartSelectEffect();

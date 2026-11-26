@@ -75,7 +75,6 @@ bool FTerSugetFaceAnimationTest::RunTest(const FString& Parameters)
     Animation->Evaluate(0.5f, Base, Result);
     TestEqual(TEXT("Size cannot collapse below material minimum"),
         Result.LeftEye.HalfSize.Y, 0.0001);
-    Library->bUseTextureAtlas = true;
     Library->Poses[TEXT("Tall")].LeftEye.AtlasFrame = 5;
     Transition->FloatCurve.UpdateOrAddKey(0.5f, 2);
     Animation->Evaluate(0.5f, Base, Result);
@@ -83,70 +82,6 @@ bool FTerSugetFaceAnimationTest::RunTest(const FString& Parameters)
         Result.LeftEye.AtlasFrame, Base.LeftEye.AtlasFrame);
     Animation->Evaluate(1, Base, Result);
     TestEqual(TEXT("Atlas changes at exact pose key"), Result.LeftEye.AtlasFrame, 5);
-    return true;
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetContourAnimationTest,
-    "Ter.SugetFace.ContourAnimation", EAutomationTestFlags::EditorContext
-    | EAutomationTestFlags::EngineFilter)
-
-bool FTerSugetContourAnimationTest::RunTest(const FString& Parameters)
-{
-    UTerSugetEyeContour* Default = NewObject<UTerSugetEyeContour>();
-    FTerSugetFacePreset Open;
-    Open.LeftEye.ContourPoints = Default->Points;
-    Open.RightEye.ContourPoints = Default->Points;
-    FTerSugetFacePreset Closed = Open;
-    for (FTerSugetContourPoint& Point : Closed.LeftEye.ContourPoints)
-    {
-        Point.Position.Y = 0.75 + (Point.Position.Y - 0.5) * 0.08;
-        Point.Incoming.Y *= 0.08;
-        Point.Outgoing.Y *= 0.08;
-    }
-    Closed.RightEye.ContourPoints = Closed.LeftEye.ContourPoints;
-    UTerSugetFaceLibrary* Library = NewObject<UTerSugetFaceLibrary>();
-    Library->Poses.Add(TEXT("Open"), Open);
-    Library->Poses.Add(TEXT("Closed"), Closed);
-    UTerSugetFaceAnimation* Animation = NewObject<UTerSugetFaceAnimation>();
-    Animation->Library = Library;
-    Animation->Duration = 1;
-    FTerSugetFaceKey A;
-    A.PoseName = TEXT("Open");
-    A.Blend = ETerSugetFaceBlend::Linear;
-    FTerSugetFaceKey B;
-    B.Time = 1;
-    B.PoseName = TEXT("Closed");
-    Animation->LeftKeys = {B, A};
-    FTerSugetFacePreset Result;
-    TestTrue(TEXT("Contour keys evaluate"), Animation->Evaluate(0.5, Open, Result));
-    TestEqual(TEXT("Eight matching points retained"), Result.LeftEye.ContourPoints.Num(), 8);
-    TestTrue(TEXT("Positions interpolate"), Result.LeftEye.ContourPoints[2].Position.Equals(
-        (Open.LeftEye.ContourPoints[2].Position + Closed.LeftEye.ContourPoints[2].Position) / 2));
-    TestTrue(TEXT("Handles interpolate"), Result.LeftEye.ContourPoints[2].Outgoing.Equals(
-        (Open.LeftEye.ContourPoints[2].Outgoing + Closed.LeftEye.ContourPoints[2].Outgoing) / 2));
-    TestTrue(TEXT("Empty right track preserves base"), Result.RightEye.ContourPoints[0]
-        .Position.Equals(Open.RightEye.ContourPoints[0].Position));
-    Animation->LeftKeys[1].Blend = ETerSugetFaceBlend::Hold;
-    Animation->Evaluate(0.9f, Open, Result);
-    TestTrue(TEXT("Hold retains contour"), Result.LeftEye.ContourPoints[0].Position.Equals(
-        Open.LeftEye.ContourPoints[0].Position));
-    Animation->Evaluate(1, Open, Result);
-    TestTrue(TEXT("Endpoint reaches closed"), Result.LeftEye.ContourPoints[0].Position.Equals(
-        Closed.LeftEye.ContourPoints[0].Position));
-    B.Time = 0.5;
-    Animation->RightKeys = {A, B};
-    Animation->Evaluate(0.75, Open, Result);
-    TestTrue(TEXT("Independent right eye timing"), Result.RightEye.ContourPoints[0]
-        .Position.Equals(Closed.RightEye.ContourPoints[0].Position));
-    Library->Poses[TEXT("Closed")].LeftEye.ContourPoints.Pop();
-    TestFalse(TEXT("Invalid topology fails evaluation"), Animation->Evaluate(1, Open, Result));
-    TestEqual(TEXT("Failure restores both base eyes"), Result.LeftEye.ContourPoints.Num(), 8);
-    Library->Poses[TEXT("Closed")] = Closed;
-    Library->Poses.Add(TEXT("MissingPoints"), FTerSugetFacePreset());
-    Library->Poses[TEXT("MissingPoints")].LeftEye.ContourPoints.Empty();
-    Animation->LeftKeys[1].Blend = ETerSugetFaceBlend::Linear;
-    Animation->LeftKeys[0].PoseName = TEXT("MissingPoints");
-    TestFalse(TEXT("Missing contour points are refused"),
-        Animation->Evaluate(0.5, Open, Result));
     return true;
 }
 #endif

@@ -19,6 +19,7 @@ public:
 	UFUNCTION(Exec)
 	void TerSkillLearn(int32 SkillIndex);
 
+	/** Learns every missing skill in the player's assigned SkillSet without spending N.U.X. */
 	UFUNCTION(Exec)
 	void TerSkillLearnAll();
 

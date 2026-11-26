@@ -2,6 +2,7 @@
 
 #include "GameFramework/Actor.h"
 #include "Engine/EngineTypes.h"
+#include "BoneContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TerCooperativeAttackActor.generated.h"
@@ -93,6 +94,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Trail")
 	bool bShowTrailWhilePreparing = true;
 
+	/** Animation-time sampling frequency for attack trails. Preparation uses the displayed bit positions. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Trail", meta=(ClampMin="30", ClampMax="1000", Units="Hz"))
+	float TrailSampleRate = 240.0f;
+
 	/** 합체 대기 자세(막대)에서 준비 자세로 모이는 시간입니다. 패턴 DA에서 덮어쓸 수 있습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
 	float PreparationDuration = 0.15f;
@@ -137,6 +142,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle")
 	FTransform IdleTargetTransform = FTransform(FVector(-30.0, 70.0, 60.0));
 
+	/** 합체 대기 자세에서 이웃한 비트 사이의 간격입니다. 가운데 비트(bit_b)에서 양옆 비트까지의 거리이며, 방향은 비트 리그 기준 자세를 따릅니다. 기본 40은 기준 자세와 같습니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle", meta=(ClampMin="0.0", Units="cm"))
+	float IdleBitSpacing = 40.0f;
+
 	/** 합체 대기 자세가 플레이어를 따라가는 방식입니다. 보간 속도, 순간이동 거리, 회피를 설정합니다. 회피는 합체 대기 상태에서만 동작합니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle")
 	FTerTransformFollowSettings IdleFollowSettings;
@@ -145,6 +154,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle")
 	FTerFloatingMotionSettings IdleFloatingSettings;
 
+	/** 장착 시 재생할 비트 리그 애니메이션입니다. 이동·회전·스케일·엇박은 시퀀스에서 편집합니다. 비우면 생략합니다. 마지막 프레임은 대기 자세에 맞춥니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Entrance")
+	TObjectPtr<UAnimSequenceBase> EntranceAnimation;
+
 	/** 켜면 준비 자세와 복귀 블렌드 중에 비트가 벽에 묻히지 않도록, 플레이어 몸 중심에서 비트까지 사이에 벽이 있으면 비트를 벽 앞으로 당깁니다. 공격 애니메이션 재생 중에는 적용하지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Wall")
 	bool bAvoidWalls = true;
@@ -152,6 +165,10 @@ public:
 	/** 벽 검사에 쓰는 비트 크기(구 반지름)입니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Wall", meta=(ClampMin="1.0", Units="cm", EditCondition="bAvoidWalls"))
 	float WallProbeRadius = 15.0f;
+
+	/** Ter Attack Area 노티파이 판정 한 번당 기본 대미지입니다. 패턴 DA의 Damage Multiplier를 곱해 적용합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Damage", meta=(ClampMin="0.0"))
+	float BaseDamage = 20.0f;
 
 	/** 벽과 비트 사이에 남길 여유 거리입니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Wall", meta=(ClampMin="0.0", Units="cm", EditCondition="bAvoidWalls"))
@@ -244,7 +261,12 @@ private:
 	void CaptureTransition();
 	void BeginPreparation();
 	void BeginReturn();
+	void TickEntrance(float DeltaSeconds);
+	void FinishEntrance();
 	void UpdateTrails();
+	void UpdateAttackTrails(float Position, float Elapsed, float DeltaSeconds);
+	void UpdateSurfaceImpacts(int32 BitIndex, float Time, const FVector& Tip);
+	bool SampleTrailPose(float Time, TArray<FTransform>& OutPose) const;
 	void TickFormation(float DeltaSeconds);
 	void TickAttack(float DeltaSeconds);
 	void FinishAttackAnimation();
@@ -280,6 +302,24 @@ private:
 		uint8 BitMask = 0;
 	};
 	TArray<FTrailWindow> TrailWindows;
+	struct FSurfaceImpactWindow
+	{
+		float Start = 0.0f;
+		float End = 0.0f;
+		float Radius = 2.0f;
+		uint8 BitMask = 0;
+		uint8 HitBits = 0;
+		uint8 SampledBits = 0;
+		FVector PreviousTips[3] = {};
+	};
+	TArray<FSurfaceImpactWindow> SurfaceImpactWindows;
+	FBoneContainer TrailPoseBones;
+	TArray<FCompactPoseBoneIndex> TrailBoneIndices;
+	TArray<FTransform> TrailSamplePose;
+	TArray<FVector> TrailPreviousCorrections;
+	FTransform TrailPreviousRoot;
+	float TrailPreviousPosition = -UE_KINDA_SMALL_NUMBER;
+	float TrailPreviousElapsed = 0.0f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCooperativeAttackPattern> ActivePattern;
@@ -298,6 +338,8 @@ private:
 	bool bTransitionLiftsValid = false;
 	bool bFollowActive = false;
 	FTransform CurrentRoot;
+	float EntranceElapsed = 0.0f;
+	bool bEntering = false;
 	FTransform TransitionFromRoot;
 	/** Preparation origin that keeps following the player while preparing, attacking and returning. */
 	FTransform FormationFrame;

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Boss/Ability/TerBossAttackAbility.h"
+#include "Boss/Stalker/TerStalkerAttackAbility.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "TerStalkerBodySlamAbility.generated.h"
 
 // 스토커 점프 바디슬램. 몽타주(루트 모션 없음)는 웅크림 -> 이륙 -> 공중 -> 몸통 착지 -> 회복을 담고,
@@ -9,7 +10,7 @@
 // 공중 궤적은 블렌더 미리보기와 같은 "중력 + 꼭대기 잠깐 머묾" 곡선(AirPower, ForwardEven)이다.
 // 착지 판정은 AttackWindow.Begin에서 보스 중심 반지름 HitRadius 한 번.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API UStalkerBodySlamAbility : public UBossAttackAbility
+class TERGAME_API UStalkerBodySlamAbility : public UStalkerAttackAbility
 {
 	GENERATED_BODY()
 
@@ -47,6 +48,20 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|BodySlam", meta=(ClampMin="1", Units="cm"))
 	float HitRadius = 650.0f;
 
+	// 판정 원 중심을 보스 정면으로 이만큼 옮긴다(덮치기: 집게가 박히는 자리). 0이면 몸 중심.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|BodySlam", meta=(Units="cm"))
+	float HitForwardOffset = 0.0f;
+
+	// 켜면 공중 궤적을 애니메이션 루트 모션(높이, 타이밍)으로 그리고, GA는 수평 거리만 타겟에 맞게 늘리거나 줄인다
+	// (크런치 점프의 Jump Warp와 같은 방식). 이륙~AirTime 구간만 Flying으로 루트 모션을 따른다.
+	// 끄면 AirCurve/JumpHeight로 캡슐을 직접 옮긴다(루트 모션 없는 몽타주).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|BodySlam")
+	bool bFlightFromRootMotion = false;
+
+	// 착지(AttackWindow.Begin) 때 HitRadius 원 판정을 한 번 낸다. 몽타주의 AI Attack Trace로 때리면 끈다(이중 타격 방지).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|BodySlam")
+	bool bApplyLandingSphereHit = true;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|BodySlam")
 	bool bHitCanBeGuarded = false;
 
@@ -65,6 +80,10 @@ private:
 	void ApplyHit();
 	// 0~1 공중 진행도 -> (수평 진행 0~1, 높이 0~1)
 	FVector2D AirCurve(float Alpha) const;
+	// 루트 모션 비행: 월드로 바뀐 루트 이동의 수평 성분에 FlightHorizontalScale을 곱한다.
+	FTransform ScaleFlightRootMotion(const FTransform& RootMotion, UCharacterMovementComponent* Movement, float DeltaSeconds);
+	FOnProcessRootMotion PreviousRootMotionPostConvert;
+	float FlightHorizontalScale = 1.0f;
 
 	bool bAirborne = false;
 	float LiftOffTime = 0.0f;       // 이륙한 몽타주 위치

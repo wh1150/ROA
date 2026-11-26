@@ -14,6 +14,50 @@
 #include "Sound/TerSoundSubsystem.h"
 #include "TimerManager.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
+#include "Squad/ARSquad/TerARSquadSubsystem.h"
+#include "Components/CapsuleComponent.h"
+
+namespace TerAssaultRifleShot
+{
+	// 사격 방향에 수직이고 월드 위쪽에 맞춘 평면 축
+	void GetShotPlaneAxes(const FVector& Direction, FVector& OutRight, FVector& OutUp)
+	{
+		OutRight = FVector::CrossProduct(Direction, FVector::UpVector).GetSafeNormal();
+		if (OutRight.IsNearlyZero()) OutRight = FVector::CrossProduct(Direction, FVector::ForwardVector).GetSafeNormal();
+		OutUp = FVector::CrossProduct(OutRight, Direction);
+	}
+
+	// 명중 탄 목표: 조준 뼈 기준 반경 HitSpreadRadius 원 안
+	FVector GetHitTargetPoint(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& MuzzleStart, const FVector& AimLocation)
+	{
+		FVector Right;
+		FVector Up;
+		GetShotPlaneAxes((AimLocation - MuzzleStart).GetSafeNormal(), Right, Up);
+		const FVector2D Offset = FMath::RandPointInCircle(Enemy.HitSpreadRadius);
+		return AimLocation + Right * Offset.X + Up * Offset.Y;
+	}
+
+	// 빗나간 탄 목표: 총구에서 본 플레이어 캡슐 윤곽 바깥 띠 안
+	FVector GetMissTargetPoint(const ATerAssaultRifleWalkerCharacter& Enemy, const ATerCharacter& Player, const FVector& MuzzleStart, float SpreadRadius)
+	{
+		const UCapsuleComponent* Capsule = Player.GetCapsuleComponent();
+		const FVector Center = Capsule->GetComponentLocation();
+		const float Radius = Capsule->GetScaledCapsuleRadius();
+		const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+
+		FVector Right;
+		FVector Up;
+		GetShotPlaneAxes((Center - MuzzleStart).GetSafeNormal(), Right, Up);
+
+		// 캡슐은 볼록하므로 방향 (Cos, Sin)으로 가장 멀리 뻗는 거리(Support)보다 멀면 반드시 윤곽 바깥이다.
+		const float Angle = FMath::FRandRange(0.f, UE_TWO_PI);
+		const float Cos = FMath::Cos(Angle);
+		const float Sin = FMath::Sin(Angle);
+		const float Support = Radius + FMath::Abs(Sin) * FMath::Max(HalfHeight - Radius, 0.f);
+		const float Distance = Support + Enemy.MissMargin + FMath::FRandRange(0.f, SpreadRadius);
+		return Center + Right * (Cos * Distance) + Up * (Sin * Distance);
+	}
+}
 
 UTerGA_AssaultRifleWalkerAttack::UTerGA_AssaultRifleWalkerAttack()
 {
@@ -40,6 +84,42 @@ void UTerGA_AssaultRifleWalkerAttack::AbortAttackGA(bool bNotifyStateTree)
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
+void UTerGA_AssaultRifleWalkerAttack::AbortForSightLoss()
+{
+	if (!IsActive()) return;
+
+	// Strafe 중이면 남은 시간을 저장한다. Strafe가 끝난 뒤(사격 단계)면 타이머가 없어 저장하지 않는다.
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	const float Remaining = GetWorld()->GetTimerManager().GetTimerRemaining(StrafeEndTimerHandle);
+	if (IsValid(Enemy) && Remaining > 0.f) Enemy->SavedStrafeRemaining = Remaining;
+
+	AbortAttackGA(true);
+}
+
+bool UTerGA_AssaultRifleWalkerAttack::CanGrantFireOrderNow() const
+{
+	return IsActive() && !bPausedByHitReaction && FireOrder.FireType == ETerARFireType::None
+		&& GetWorld()->GetTimerManager().TimerExists(StrafeEndTimerHandle);
+}
+
+bool UTerGA_AssaultRifleWalkerAttack::GrantFireOrderNow()
+{
+	if (!CanGrantFireOrderNow()) return false;
+
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	UTerARSquadSubsystem* SquadSubsystem = IsValid(Enemy) ? Enemy->GetARSquadSubsystem() : nullptr;
+	if (!SquadSubsystem) return false;
+
+	// Strafe 종료 처리가 집중 / 필중 사격만 이어받으므로 그 외 지시는 받지 않는다.
+	const FTerARFireOrder NewOrder = SquadSubsystem->RequestFireOrder(Enemy);
+	if (NewOrder.FireType != ETerARFireType::Focused && NewOrder.FireType != ETerARFireType::Perfect) return false;
+
+	FireOrder = NewOrder;
+	GetWorld()->GetTimerManager().ClearTimer(StrafeEndTimerHandle);
+	StopStrafeAndSelectNextTask();
+	return true;
+}
+
 void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
@@ -56,50 +136,54 @@ void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpec
 	TargetPlayer = Enemy->TargetPlayer;
 	EnemyAnimInstance = Enemy->GetMesh()->GetAnimInstance();
 	ShotsFired = 0;
-	bPausedByLightReaction = false;
+	FireOrder = FTerARFireOrder();
+	PlayerHitCount = 0;
+	bPausedByHitReaction = false;
 	bSendCompletionEvent = true;
 	bPerfectBurstDodged = false;
+	bFireWarningActive = false;
+	bRestartFireWarningAfterReaction = false;
+	bRepositionRequested = false;
 	AimWaitDeadline = 0.0;
+	HiddenTargetDeadline = 0.0;
 	Enemy->CombatComponent->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleReaction);
 	Enemy->CombatComponent->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleReactionFinished);
 	
-	const float StrafeDuration = FMath::FRandRange(Enemy->MinStrafeDuration, Enemy->MaxStrafeDuration);
+	// 시야를 잃어 중단된 Strafe가 있으면 남은 시간만큼만 이어서 한다.
+	float StrafeDuration = Enemy->SavedStrafeRemaining > 0.f
+		? Enemy->SavedStrafeRemaining
+		: FMath::FRandRange(Enemy->MinStrafeDuration, Enemy->MaxStrafeDuration);
+	Enemy->SavedStrafeRemaining = -1.f;
 	if (StrafeDuration <= 0.f || !Controller->StartAttackStrafe())
 	{
 		AbortAttackGA(true);
 		return;
 	}
 	
-	CurrentNormalFireCount = Enemy->NormalFireCount;
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	TimerManager.SetTimer(StrafeEndTimerHandle, this, &ThisClass::StopStrafeAndSelectNextTask, StrafeDuration, false);
 	
-	if (Enemy->bRetryPerfectFire)
+	// 사격 종류 선택
+	if (UTerARSquadSubsystem* SquadSubsystem = Enemy->GetARSquadSubsystem())
 	{
-		Enemy->bRetryPerfectFire = false;
-		FireState = ECurrentFireState::Perfect;
-		return;
+		FireOrder = SquadSubsystem->RequestFireOrder(Enemy);
 	}
-	
-	if (FireState == ECurrentFireState::Normal && CurrentNormalFireCount > 0)
-	{
-		if (Enemy->NormalFiresPerPerfectFire > 0 && CurrentNormalFireCount % Enemy->NormalFiresPerPerfectFire == 0)
-		{
-			FireState = ECurrentFireState::Perfect;
-			return;
-		}
+	// 서브 시스템 얻기 실패한 경우 방어 처리.
+	else FireOrder = { ETerARFireType::Normal, 1.f };
 
-		if (Enemy->NormalFiresPerFocusedFire > 0 && CurrentNormalFireCount % Enemy->NormalFiresPerFocusedFire == 0)
-		{
-			FireState = ECurrentFireState::Focused;
-			return;
-		}
+	// 정책이 Strafe 상한을 지정하면 그만큼만 이동하고 사격으로 넘어간다. 상한이 없으면(기본) 그대로 둔다.
+	if (FireOrder.MaxStrafeDuration >= 0.f && StrafeDuration > FireOrder.MaxStrafeDuration)
+	{
+		StrafeDuration = FMath::Max(FireOrder.MaxStrafeDuration, 0.01f);
+		TimerManager.SetTimer(StrafeEndTimerHandle, this, &ThisClass::StopStrafeAndSelectNextTask, StrafeDuration, false);
 	}
 
-	// 짧은 Strafe에서도 최소 절반은 이동한 뒤 격발한다.
-	FireState = ECurrentFireState::Normal;
-	const float FirstShotDelay = StrafeDuration - FMath::Min(BurstLeadTime, StrafeDuration * 0.5f);
-	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, FirstShotDelay, false);
+	if (FireOrder.FireType == ETerARFireType::Normal)
+	{
+		// 짧은 Strafe에서도 최소 절반은 이동한 뒤 격발한다. 격발 시점은 유지하고 그 직전에 경고를 시작한다.
+		const float FirstShotDelay = StrafeDuration - FMath::Min(BurstLeadTime, StrafeDuration * 0.5f);
+		TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartFireWarning, FMath::Max(FirstShotDelay - FireWarningDuration, 0.01f), false);
+	}
 }
 
 void UTerGA_AssaultRifleWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
@@ -129,9 +213,11 @@ void UTerGA_AssaultRifleWalkerAttack::EndAbility(const FGameplayAbilitySpecHandl
 			Enemy->AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_AttackFinished);
 		}
 		
-		if (FireState == ECurrentFireState::Normal && !bWasCancelled && ShotsFired == ShotsPerBurst)
+		// 사격 결과 보고
+		if (UTerARSquadSubsystem* SquadSubsystem = Enemy->GetARSquadSubsystem())
 		{
-			Enemy->NormalFireCount++;
+			FTerARFireResult ARFireResult = { !bWasCancelled && ShotsFired == ShotsPerBurst, FireOrder.FireType, PlayerHitCount };
+			SquadSubsystem->ReportFireResult(Enemy, ARFireResult);
 		}
 	}
 
@@ -150,9 +236,9 @@ void UTerGA_AssaultRifleWalkerAttack::StartFocusedFire()
 		return;
 	}
 		
-	// TODO: 추후 Focused 용 연출 기획 생기면 추가.
+	// 격발 시점은 유지하고 그 직전에 경고를 시작한다.
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
-	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, Enemy->FocusedFireDelay, false);
+	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartFireWarning, FMath::Max(Enemy->FocusedFireDelay - FireWarningDuration, 0.01f), false);
 }
 
 // SitDown을 마치면 호출됨. PerfectFireDelay 만큼 대기 후 격발
@@ -166,7 +252,7 @@ void UTerGA_AssaultRifleWalkerAttack::StartPerfectFire()
 	}
 	
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
-	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartPerfectFireWarning, Enemy->PerfectFireDelay, false);
+	TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::StartFireWarning, Enemy->PerfectFireDelay, false);
 }
 
 // Strafe 종료하고 일반 / 집중 / 필중 사격에 따라 행동 실행
@@ -179,17 +265,14 @@ void UTerGA_AssaultRifleWalkerAttack::StopStrafeAndSelectNextTask()
 	}
 	
 	// Normal 사격은 FireOnce에서 마지막 사격 후 종료처리됨.
-	if (FireState == ECurrentFireState::Focused) StartFocusedFire();
-	else if (FireState == ECurrentFireState::Perfect)
-	{
-		// 앉은 상태로 전환 -> 애님 종료 후 StartPerfectFire 호출
-		PlaySitDown();
-	}
+	if (FireOrder.FireType == ETerARFireType::Focused) StartFocusedFire();
+	else if (FireOrder.FireType == ETerARFireType::Perfect) PlaySitDown();
+	else if (FireOrder.FireType == ETerARFireType::None) FinishAttack();
 }
 
 void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 {
-	if (!IsActive() || bPausedByLightReaction) return;
+	if (!IsActive() || bPausedByHitReaction) return;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
 	ATerCharacter* Player = TargetPlayer.Get();
@@ -203,7 +286,7 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		return;
 	}
 	
-	if (FireState == ECurrentFireState::Perfect)
+	if (FireOrder.FireType == ETerARFireType::Perfect)
 	{
 		if (TryRepositionPerfectFire()) return;
 		if (Enemy->bStanding)
@@ -212,6 +295,7 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 			return;
 		}
 	}
+	if (WaitWhileTargetHidden(&ThisClass::FireOnce)) return;
 
 	// 총구에서 조준점으로 향하는 방향
 	FVector ShotDirection = (AimLocation - MuzzleStart).GetSafeNormal(UE_SMALL_NUMBER, MuzzleDirection);
@@ -230,35 +314,65 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		return;
 	}
 	AimWaitDeadline = 0.0;
-	if (FireState == ECurrentFireState::Perfect && ShotsFired == 0)
+	if (ShotsFired == 0)
 	{
-		bPerfectBurstDodged = Enemy->EndFireWarning(Player);
+		bFireWarningActive = false;
+		const bool bWarningDodged = Enemy->EndFireWarning(Player);
+		if (FireOrder.Accuracy >= 1.f) bPerfectBurstDodged = bWarningDodged;
 	}
-	
-	// ShotDirection 방향에 수직인 두 축 DiskX, DistY 생성
-	FVector DiskX;
-	FVector DiskY;
-	ShotDirection.FindBestAxisVectors(DiskX, DiskY);
-	
-	// 원 내부의 랜덤 지점 offset 뽑기
-	float BulletSpreadRadius = 0.f;
-	if (FireState == ECurrentFireState::Normal) BulletSpreadRadius = Enemy->NormalBulletSpreadRadius;
-	else if (FireState == ECurrentFireState::Focused) BulletSpreadRadius = Enemy->FocusedBulletSpreadRadius;
-	else if (FireState == ECurrentFireState::Perfect) BulletSpreadRadius = Enemy->PerfectBulletSpreadRadius;
 
-	const double Distance = FVector::Dist(MuzzleStart, AimLocation);
-	const double PlayerSpeed = Player->GetVelocity().Size2D();
-	const double DistanceMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadDistanceRange, Enemy->BulletSpreadDistanceMultiplierRange, Distance);
-	const double MovementMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadMovementSpeedRange, Enemy->BulletSpreadMovementMultiplierRange, PlayerSpeed);
-	BulletSpreadRadius = FMath::Max(0.f, BulletSpreadRadius * static_cast<float>(DistanceMultiplier * MovementMultiplier));
+	// 명중 판정 1) 정책 판정: 주문 명중률 × 거리·이동 속도 배수. 명중률 1.0(필중)은 사격 종류와 상관없이 거리/이동 속도 보정을 받지 않는다.
+	float PolicyAccuracy = FireOrder.Accuracy;
+	if (FireOrder.Accuracy < 1.f)
+	{
+		const double Distance = FVector::Dist(MuzzleStart, AimLocation);
+		const double PlayerSpeed = Player->GetVelocity().Size2D();
+		const double DistanceMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadDistanceRange, Enemy->AccuracyDistanceMultiplierRange, Distance);
+		const double SpeedMultiplier = FMath::GetMappedRangeValueClamped(Enemy->BulletSpreadPlayerSpeedRange, Enemy->AccuracyPlayerSpeedMultiplierRange, PlayerSpeed);
+		PolicyAccuracy *= static_cast<float>(DistanceMultiplier * SpeedMultiplier);
+	}
 
-	const FVector2D Offset = FMath::RandPointInCircle(BulletSpreadRadius);
-	
-	// MuzzleStart으로부터 offset의 x, y에 원판의 축 방향 DiskX, DistY을 곱한 위치를 더해서 원판 상의 지점을 목표로 한다.
-	ShotDirection = (AimLocation - MuzzleStart + DiskX * Offset.X + DiskY * Offset.Y).GetSafeNormal(UE_SMALL_NUMBER, MuzzleDirection);
+	// 정책이 최대 명중 수 차단/막판 따라잡기로 최종 결정하고, 이 결과를 정책의 명중으로 기록한다.
+	UTerARSquadSubsystem* SquadSubsystem = Enemy->GetARSquadSubsystem();
+	const bool bRolledHit = FMath::FRand() < PolicyAccuracy;
+	const bool bPolicyHit = SquadSubsystem ? SquadSubsystem->ResolveShot(Enemy, bRolledHit) : bRolledHit;
+
+	// 명중 판정 2) 체력 판정: 정책보다 우선하며 필중에도 적용된다. 여기서 빗나간 탄은 정책에는 명중으로 남는다.
+	const bool bAccuracyHit = bPolicyHit && FMath::FRand() < Enemy->GetAccuracyPlayerHealthMultiplier();
+
+	// 명중이면 조준 뼈 주변, 빗나가면 플레이어 캡슐 윤곽 바깥을 목표로 쏜다.
+	const float MissSpreadRadius = FireOrder.FireType == ETerARFireType::Normal ? Enemy->NormalBulletSpreadRadius : Enemy->FocusedBulletSpreadRadius;
+	const FVector TargetPoint = bAccuracyHit
+		? TerAssaultRifleShot::GetHitTargetPoint(*Enemy, MuzzleStart, AimLocation)
+		: TerAssaultRifleShot::GetMissTargetPoint(*Enemy, *Player, MuzzleStart, MissSpreadRadius);
+	ShotDirection = (TargetPoint - MuzzleStart).GetSafeNormal(UE_SMALL_NUMBER, MuzzleDirection);
 	const FVector TraceEnd = MuzzleStart + ShotDirection * Enemy->FireRange;
+
 	FHitResult Hit;
-	const bool bHit = Enemy->TraceCombatLine(MuzzleStart, TraceEnd, Hit);
+	bool bHit = false;
+	bool bHitPlayer = false;
+	if (bAccuracyHit)
+	{
+		bHit = Enemy->TraceCombatLine(MuzzleStart, TraceEnd, Hit);
+
+		// 명중 판정이어도 플레이어 앞의 엄폐물에 막히면 빗나감
+		const bool bBlockedByCover = bHit && Hit.GetActor() != Player && Hit.Distance < FVector::Dist(MuzzleStart, TargetPoint);
+		bHitPlayer = !bBlockedByCover;
+		if (bHitPlayer && (!bHit || Hit.GetActor() != Player))
+		{
+			// 플레이어 충돌 형상 틈으로 빠진 경우 목표 지점을 피격 위치로 쓴다.
+			Hit = FHitResult(Player, nullptr, TargetPoint, -ShotDirection);
+			Hit.bBlockingHit = true;
+			Hit.TraceStart = MuzzleStart;
+			Hit.TraceEnd = TraceEnd;
+			bHit = true;
+		}
+	}
+	else
+	{
+		// 캡슐 밖으로 나온 팔·무기에 맞지 않도록 플레이어는 무시한다.
+		bHit = Enemy->TraceCombatLine(MuzzleStart, TraceEnd, Hit, Player);
+	}
 	const bool bLastShot = ++ShotsFired == ShotsPerBurst;
 	
 	// 사격 몽타주 재생
@@ -271,7 +385,7 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		if (AnimInstance->Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, 0.f, false) > 0.f)
 		{
 			ActivePostureMontage = Montage;
-			if (bLastShot && FireState != ECurrentFireState::Perfect)
+			if (bLastShot && FireOrder.FireType != ETerARFireType::Perfect)
 			{
 				FOnMontageEnded EndDelegate;
 				EndDelegate.BindUObject(this, &ThisClass::OnStandingFireMontageEnded);
@@ -283,8 +397,7 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 
 	// 필중 사격일 때 플레이어가 저스트 회피 처리를 위해 첫 1발만 Dispatch하고 나머지 총알은 Dispatch 안한다.
 	// 나머지 총알은 플레이어를 통과하여 진행하도록 VFX 연출 처리함.
-	const bool bHitPlayer = bHit && Hit.GetActor() == Player;
-	const bool bPerfectHitPlayer = bHitPlayer && FireState == ECurrentFireState::Perfect;
+	const bool bPerfectHitPlayer = bHitPlayer && FireOrder.Accuracy >= 1.f;
 	const bool bSkipPlayerHit = bPerfectHitPlayer && bPerfectBurstDodged;
 	const UTerPlayerCombatComponent* PlayerCombat = bPerfectHitPlayer && !bSkipPlayerHit ? Player->GetPlayerCombatComponent() : nullptr;
 	const bool bDodgedThisShot = PlayerCombat && PlayerCombat->IsDodgeInvulnerable();
@@ -310,7 +423,7 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		// 다음 격발 예약
 		TimerManager.SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, Enemy->FireInterval, false);
 	}
-	else if (FireState == ECurrentFireState::Perfect)
+	else if (FireOrder.FireType == ETerARFireType::Perfect)
 	{
 		// Perfect 사격은 StandUp 몽타주 실행 완료 후 종료 처리
 		BurstTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::PlayStandUp);
@@ -320,11 +433,12 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		// Perfect 사격 아닌 경우, Perfect 사격이지만 몽타주 없거나 재생 실패한 경우 종료 예약
 		BurstTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::FinishAttack);
 	}
-
+	
+	bool bCountedHit = false;
 	if (bHitPlayer && !bSkipPlayerHit)
     {
         if (bDodgedThisShot) bPerfectBurstDodged = true;
-		
+
 		static const FName RifleShotHitId(TEXT("RifleShot"));
 		FTerCombatHitDispatchParams Params;
 		Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
@@ -337,8 +451,16 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		Params.PoiseDamage = PoiseDamage;
 		Params.bCanBeGuarded = true;
 		Params.ReactionStage = TerCombatGameplayTags::Reaction_Light;
-		FTerCombatHitDispatcher::Dispatch(Params);
+		
+		// 실제 명중 횟수 카운트. 플레이어 회피 아닌 경우 명중 처리한다.
+		const UTerPlayerCombatComponent* TargetCombat = Player->GetPlayerCombatComponent();
+		const bool bDodging = TargetCombat && TargetCombat->IsDodgeInvulnerable();
+		bCountedHit = FTerCombatHitDispatcher::Dispatch(Params) && !bDodging;
+		if (bCountedHit) ++PlayerHitCount;
 	}
+
+	// 체력 판정까지 통과한 탄이 엄폐물·회피로 맞지 않았으면 정책의 명중에서 뺀다.
+	if (bAccuracyHit && !bCountedHit && SquadSubsystem) SquadSubsystem->RevokeHit(Enemy);
 }
 
 bool UTerGA_AssaultRifleWalkerAttack::TraceCombatLine(const ATerAssaultRifleWalkerCharacter& Enemy, const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor) const
@@ -355,6 +477,7 @@ bool UTerGA_AssaultRifleWalkerAttack::TraceCombatLine(const ATerAssaultRifleWalk
 	return false;
 }
 
+// 앉은 상태로 전환 -> 애님 종료 후 StartPerfectFire 호출
 void UTerGA_AssaultRifleWalkerAttack::PlaySitDown()
 {
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
@@ -424,7 +547,7 @@ void UTerGA_AssaultRifleWalkerAttack::PlayStandUp()
 void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
 {
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 	if (bInterrupted || !IsValid(Enemy))
 	{
 		FinishAttack();
@@ -436,7 +559,7 @@ void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageBlendingOut(UAnimMontage* 
 void UTerGA_AssaultRifleWalkerAttack::OnStandUpMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
 {
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 	if (bInterrupted || !IsValid(Enemy))
 	{
 		FinishAttack();
@@ -447,7 +570,7 @@ void UTerGA_AssaultRifleWalkerAttack::OnStandUpMontageBlendingOut(UAnimMontage* 
 
 void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 	ActivePostureMontage = nullptr;
 	if (bInterrupted) FinishAttack();
 	else StartPerfectFire();
@@ -455,33 +578,77 @@ void UTerGA_AssaultRifleWalkerAttack::OnSitDownMontageEnded(UAnimMontage* Montag
 
 void UTerGA_AssaultRifleWalkerAttack::OnStandUpMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 	ActivePostureMontage = nullptr;
 	FinishAttack();
 }
 
 void UTerGA_AssaultRifleWalkerAttack::OnStandingFireMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (!IsActive() || bPausedByLightReaction || Montage != ActivePostureMontage.Get()) return;
+	if (!IsActive() || bPausedByHitReaction || Montage != ActivePostureMontage.Get()) return;
 
 	ActivePostureMontage = nullptr;
 	FinishAttack();
 }
 
-void UTerGA_AssaultRifleWalkerAttack::StartPerfectFireWarning()
+// 경고 VFX 재생 후 FireWarningDuration 뒤 첫 발 격발. 일반 / 집중 / 필중 사격 공통
+void UTerGA_AssaultRifleWalkerAttack::StartFireWarning()
 {
-	if (!IsActive() || bPausedByLightReaction || TryRepositionPerfectFire()) return;
+	if (!IsActive() || bPausedByHitReaction || TryRepositionPerfectFire()) return;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsValid(Enemy) || Enemy->bStanding)
+	if (!IsValid(Enemy) || (FireOrder.FireType == ETerARFireType::Perfect && Enemy->bStanding))
 	{
 		FinishAttack();
 		return;
 	}
-	
+	// 가려진 플레이어에게는 경고를 켜지 않는다.
+	if (WaitWhileTargetHidden(&ThisClass::StartFireWarning)) return;
+
 	bPerfectBurstDodged = false;
+	bFireWarningActive = true;
 	Enemy->BeginFireWarning(TargetPlayer.Get());
-	GetWorld()->GetTimerManager().SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, 0.4f, false);
+	GetWorld()->GetTimerManager().SetTimer(BurstTimerHandle, this, &ThisClass::FireOnce, FireWarningDuration, false);
+}
+
+bool UTerGA_AssaultRifleWalkerAttack::WaitWhileTargetHidden(void (UTerGA_AssaultRifleWalkerAttack::*Retry)())
+{
+	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	// 일반 사격은 Strafe 중 시야 확인(1초 허용)으로 처리하므로 여기서 다루지 않는다.
+	const bool bStationaryFire = FireOrder.FireType == ETerARFireType::Focused || FireOrder.FireType == ETerARFireType::Perfect;
+	if (!bStationaryFire || !IsValid(Enemy) || Enemy->IsAimTargetVisible())
+	{
+		HiddenTargetDeadline = 0.0;
+		return false;
+	}
+
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (HiddenTargetDeadline == 0.0) HiddenTargetDeadline = Now + 0.5;
+	if (Now < HiddenTargetDeadline)
+	{
+		TimerManager.SetTimer(BurstTimerHandle, this, Retry, 0.05f, false);
+		return true;
+	}
+
+	HiddenTargetDeadline = 0.0;
+	// 집중 사격은 서 있으므로 바로 끝낸다. 경고는 EndAbility 에서 꺼진다.
+	if (FireOrder.FireType == ETerARFireType::Focused)
+	{
+		FinishAttack();
+		return true;
+	}
+
+	// 필중 사격은 경고를 끄고 일어서기 몽타주 후 공격을 끝낸다. 일어서는 중 피격되면 재개 시 공격을 끝낸다.
+	TimerManager.ClearTimer(BurstTimerHandle);
+	if (bFireWarningActive)
+	{
+		Enemy->EndFireWarning();
+		bFireWarningActive = false;
+	}
+	bRepositionRequested = true;
+	PlayStandUp();
+	return true;
 }
 
 // 현재 몽타주 정지
@@ -502,12 +669,13 @@ void UTerGA_AssaultRifleWalkerAttack::FinishAttack()
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
-void UTerGA_AssaultRifleWalkerAttack::PauseForLightReaction()
+void UTerGA_AssaultRifleWalkerAttack::PauseForHitReaction()
 {
-	if (!IsActive() || bPausedByLightReaction) return;
+	if (!IsActive() || bPausedByHitReaction) return;
 
-	bPausedByLightReaction = true;
+	bPausedByHitReaction = true;
 	AimWaitDeadline = 0.0;
+	HiddenTargetDeadline = 0.0;
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	bResumeStrafeAfterReaction = TimerManager.TimerExists(StrafeEndTimerHandle);
 	TimerManager.PauseTimer(BurstTimerHandle);
@@ -516,12 +684,21 @@ void UTerGA_AssaultRifleWalkerAttack::PauseForLightReaction()
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsValid(Enemy)) return;
 	
-	if (FireState == ECurrentFireState::Perfect && !bResumeStrafeAfterReaction)
+	if (FireOrder.FireType == ETerARFireType::Perfect && !bResumeStrafeAfterReaction)
 	{
 		TimerManager.ClearTimer(BurstTimerHandle);
 		StopPostureMontage();
 		Enemy->EndFireWarning();
+		bFireWarningActive = false;
 		Enemy->bStanding = true;
+	}
+	else if (bFireWarningActive)
+	{
+		// 일반 / 집중 사격 경고 중 피격 시 경고를 끄고, 복귀 후 경고부터 다시 시작한다.
+		TimerManager.ClearTimer(BurstTimerHandle);
+		Enemy->EndFireWarning();
+		bFireWarningActive = false;
+		bRestartFireWarningAfterReaction = true;
 	}
 
 	if (IsValid(Enemy->AIController)) Enemy->AIController->CancelCombatMovement();
@@ -536,7 +713,7 @@ void UTerGA_AssaultRifleWalkerAttack::PauseForLightReaction()
 // perfect 사격에 적합하지 않은 상태이거나 플레이어가 일정 각도 이상 돌아가지 않았으면 false 리턴
 bool UTerGA_AssaultRifleWalkerAttack::TryRepositionPerfectFire()
 {
-	if (!IsActive() || bPausedByLightReaction || FireState != ECurrentFireState::Perfect
+	if (!IsActive() || bPausedByHitReaction || FireOrder.FireType != ETerARFireType::Perfect
 		|| ShotsFired > 0 || IsValid(ActivePostureMontage)) return false;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
@@ -548,7 +725,8 @@ bool UTerGA_AssaultRifleWalkerAttack::TryRepositionPerfectFire()
 
 	GetWorld()->GetTimerManager().ClearTimer(BurstTimerHandle);
 	Enemy->EndFireWarning();
-	Enemy->bRetryPerfectFire = true;
+	bFireWarningActive = false;
+	bRepositionRequested = true;
 	PlayStandUp();
 	return true;
 }
@@ -562,16 +740,16 @@ void UTerGA_AssaultRifleWalkerAttack::HandleReaction(FTerCombatReactionResult Re
 
 void UTerGA_AssaultRifleWalkerAttack::HandleReactionFinished(FTerCombatReactionResult Result)
 {
-	if (!IsActive() || !bPausedByLightReaction) return;
+	if (!IsActive() || !bPausedByHitReaction) return;
 
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	TimerManager.ClearTimer(ResumeAfterReactionTimerHandle);
-	ResumeAfterReactionTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::ResumeAfterLightReaction);
+	ResumeAfterReactionTimerHandle = TimerManager.SetTimerForNextTick(this, &ThisClass::ResumeAfterHitReaction);
 }
 
-void UTerGA_AssaultRifleWalkerAttack::ResumeAfterLightReaction()
+void UTerGA_AssaultRifleWalkerAttack::ResumeAfterHitReaction()
 {
-	if (!IsActive() || !bPausedByLightReaction) return;
+	if (!IsActive() || !bPausedByHitReaction) return;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
 	ATerAssaultRifleWalkerAIController* Controller = IsValid(Enemy) ? Cast<ATerAssaultRifleWalkerAIController>(Enemy->AIController) : nullptr;
@@ -583,10 +761,10 @@ void UTerGA_AssaultRifleWalkerAttack::ResumeAfterLightReaction()
 	}
 	if (Enemy->CombatComponent->IsReacting()) return;
 
-	bPausedByLightReaction = false;
+	bPausedByHitReaction = false;
 	
 	// 마지막 발 직후 피격 시 공격 종료
-	if (FireState != ECurrentFireState::Perfect && ShotsFired == ShotsPerBurst)
+	if (FireOrder.FireType != ETerARFireType::Perfect && ShotsFired == ShotsPerBurst)
 	{
 		FinishAttack();
 		return;
@@ -603,9 +781,9 @@ void UTerGA_AssaultRifleWalkerAttack::ResumeAfterLightReaction()
 			return;
 		}
 	}
-	else if (FireState == ECurrentFireState::Perfect)
+	else if (FireOrder.FireType == ETerARFireType::Perfect)
 	{
-		if (ShotsFired > 0 || Enemy->bRetryPerfectFire)
+		if (ShotsFired > 0 || bRepositionRequested)
 		{
 			FinishAttack();
 			return;
@@ -618,4 +796,10 @@ void UTerGA_AssaultRifleWalkerAttack::ResumeAfterLightReaction()
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	TimerManager.UnPauseTimer(BurstTimerHandle);
 	TimerManager.UnPauseTimer(StrafeEndTimerHandle);
+
+	if (bRestartFireWarningAfterReaction)
+	{
+		bRestartFireWarningAfterReaction = false;
+		StartFireWarning();
+	}
 }

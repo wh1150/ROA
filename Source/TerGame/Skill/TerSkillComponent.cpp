@@ -51,11 +51,12 @@ void UTerSkillComponent::GetDefaultSkills(FGameplayTagContainer& OutTags) const
 {
 	OutTags.Reset();
 	if (!SkillSet) return;
-	for (const UTerSkillDefinition* Definition : SkillSet->Skills)
+	// --- 정의가 없는 기본 습득 태그는 지급할 수 없으므로 건너뛴다(스킬 세트 검증이 오류로 알린다).
+	for (const FGameplayTag& Tag : SkillSet->DefaultSkills)
 	{
-		if (Definition && Definition->bLearnedByDefault && Definition->SkillTag.IsValid())
+		if (SkillSet->FindDefinition(Tag))
 		{
-			OutTags.AddTag(Definition->SkillTag);
+			OutTags.AddTag(Tag);
 		}
 	}
 }
@@ -203,6 +204,63 @@ bool UTerSkillComponent::LearnSkill(const FGameplayTag SkillTag, bool& bOutSaveR
 	if (!bOutSaveRequested) OutError = TEXT("Skill learned, but the automatic save request failed.");
 	return true;
 }
+
+#if !UE_BUILD_SHIPPING
+bool UTerSkillComponent::LearnAllSkills(int32& OutLearnedCount, bool& bOutSaveRequested, FString& OutError)
+{
+	OutLearnedCount = 0;
+	bOutSaveRequested = false;
+	if (!CanChangeSkills(OutError)) return false;
+	if (!SkillSet)
+	{
+		OutError = TEXT("No skill set is assigned.");
+		return false;
+	}
+	TGuardValue<bool> Guard(bChangingSkills, true);
+	UAbilitySystemComponent* AbilitySystem = GetAbilitySystem();
+	for (const UTerSkillDefinition* Definition : SkillSet->Skills)
+	{
+		if (!Definition)
+		{
+			OutError += TEXT("Empty skill definition. ");
+			continue;
+		}
+		const FGameplayTag Tag = Definition->SkillTag;
+		if (HasSkill(Tag)) continue;
+		FGameplayEffectSpecHandle Spec;
+		FString Error;
+		if (AbilitySystem->HasMatchingGameplayTag(Tag))
+		{
+			Error = TEXT("Skill tag is already provided outside this component.");
+		}
+		else if (BuildSkillSpec(Tag, Spec, Error))
+		{
+			const FActiveGameplayEffectHandle Handle = AbilitySystem->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+			if (Handle.IsValid())
+			{
+				if (const auto* SkillEffect = Cast<UTerSkillGameplayEffect>(Definition->EffectClass.GetDefaultObject()))
+				{
+					SkillEffect->OnSkillLearned(*AbilitySystem);
+				}
+				AppliedEffects.Add(Tag, Handle);
+				LearnedSkills.AddTag(Tag);
+				++OutLearnedCount;
+				continue;
+			}
+			Error = TEXT("Skill effect application was rejected.");
+		}
+		OutError += FString::Printf(TEXT("%s: %s "), *Tag.ToString(), *Error);
+	}
+	const bool bAllLearned = OutError.IsEmpty();
+	if (OutLearnedCount > 0)
+	{
+		OnSkillsChanged.Broadcast();
+		bOutSaveRequested = GetSaveSubsystem()->RequestAutoSave();
+		if (!bOutSaveRequested) OutError += TEXT("Automatic save request failed.");
+	}
+	return bAllLearned;
+}
+#endif
 
 bool UTerSkillComponent::ResetSkills(bool& bOutSaveRequested, FString& OutError)
 {

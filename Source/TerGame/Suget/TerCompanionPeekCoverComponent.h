@@ -73,30 +73,44 @@ class TERGAME_API UTerCompanionPeekCoverComponent : public UActorComponent
 
 public:
 	UTerCompanionPeekCoverComponent();
-	void SetDebugEnabled(bool bEnabled);
-	void SetPeekLeanAngle(float Angle) { PeekLeanAngle = FMath::Clamp(Angle, 0.0f, 80.0f); }
-	void SetArrivalTolerance(float Radius) { ArrivalTolerance = FMath::Max(1.0f, Radius); }
 
+	// --- 엄폐 탐색 및 검증 -----------------------------
 	/** Synchronous compatibility API. Runtime companion code uses BeginSearch/AdvanceSearch instead. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Cover")
 	bool FindBestPeekCover(AActor* LeaderActor, const TArray<AActor*>& ThreatActors,
 		FTerCompanionPeekCoverResult& OutResult) const;
+
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Cover")
 	void BeginSearch(AActor* LeaderActor, const TArray<AActor*>& ThreatActors);
+
 	void BeginValidation(const FTerCompanionPeekCoverResult& Cover, AActor* LeaderActor,
 		const TArray<AActor*>& ThreatActors, bool bUseActualLocation, const FVector* MoveTarget = nullptr);
+
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Cover")
 	ETerCompanionCoverSearchStatus AdvanceSearch();
-	UFUNCTION(BlueprintPure, Category="Ter|Companion|Cover")
-	ETerCompanionCoverSearchStatus GetSearchStatus() const { return SearchStatus; }
-	UFUNCTION(BlueprintPure, Category="Ter|Companion|Cover")
-	bool GetSearchResult(FTerCompanionPeekCoverResult& OutResult) const;
-	const FString& GetSearchReason() const { return SearchReason; }
+
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Cover")
 	void CancelSearch();
+
 	bool IsCoverValid(const FTerCompanionPeekCoverResult& Cover, AActor* LeaderActor,
 		const TArray<AActor*>& ThreatActors, bool bUseActualLocation, FString& OutReason) const;
 	bool IsMoveSegmentClear(const FVector& Start, const FVector& End) const;
+
+	// --- 탐색 결과 조회 -----------------------------
+	UFUNCTION(BlueprintPure, Category="Ter|Companion|Cover")
+	ETerCompanionCoverSearchStatus GetSearchStatus() const { return SearchStatus; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Companion|Cover")
+	bool GetSearchResult(FTerCompanionPeekCoverResult& OutResult) const;
+
+	const FString& GetSearchReason() const { return SearchReason; }
+
+	// --- 탐색 환경 설정 -----------------------------
+	void SetDebugEnabled(bool bEnabled);
+	void SetPeekLeanAngle(float Angle) { PeekLeanAngle = FMath::Clamp(Angle, 0.0f, 80.0f); }
+	void SetArrivalTolerance(float Radius) { ArrivalTolerance = FMath::Max(1.0f, Radius); }
+
+	// --- 엄폐 탐색 속성 -----------------------------
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cover Search", meta=(ClampMin="1.0"))
 	float SearchRadius = 1400.0f;
@@ -117,6 +131,10 @@ public:
 	float CoverSurfaceGap = 2.0f;
 
 private:
+	// --- 엔진 오버라이드 -----------------------------
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// --- 충돌, 시야 및 피킹 위치 계산 -----------------------------
 	float GetCollisionRadius() const;
 	float GetBodyRadius() const;
 	FVector GetObservationTarget(const AActor* Actor) const;
@@ -124,7 +142,8 @@ private:
 		const FVector& Location, float BodyRadius) const;
 	bool IsPlayerVisible(const FVector& CenterLocation, AActor* LeaderActor,
 		const TArray<AActor*>& ThreatActors) const;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// --- 프레임 분할 탐색 컨텍스트 -----------------------------
 	struct FSearchBudget
 	{
 		int32 Queries = 64;
@@ -210,6 +229,24 @@ private:
 		bool bCheckMoveTarget = false;
 		bool bFinalCheck = false;
 	};
+	// --- 탐색 단계 및 후보 검증 -----------------------------
+	void BeginContext(AActor* LeaderActor, const TArray<AActor*>& ThreatActors);
+	void AdvanceSearch(FSearchBudget& Budget);
+	bool GetCoverGeometry(UPrimitiveComponent* Component, FTerCompanionPeekCoverResult& OutBase);
+	FTerCompanionPeekCoverResult MakeSearchCandidate(float Offset) const;
+	void QueueSearchCandidate(const FTerCompanionPeekCoverResult& Candidate);
+	void RejectSearchCandidate(const TCHAR* Reason);
+	void FinishSearch(bool bFound, const TCHAR* Reason);
+	void StartCandidateValidation();
+	bool IsSearchGeometryCurrent(const FTerCompanionPeekCoverResult& Cover) const;
+
+	// --- 디버그 시각화 -----------------------------
+	void DebugLabel(const FVector& Location, const TCHAR* Text, const FColor& Color) const;
+	void DebugTrace(const FVector& Start, const FVector& End, const FHitResult& Hit,
+		const TCHAR* Label, const FColor& Color) const;
+	void DebugReport(const FString& Result) const;
+
+	// --- 탐색 런타임 상태 -----------------------------
 	FSearchState Search;
 	ETerCompanionCoverSearchStatus SearchStatus = ETerCompanionCoverSearchStatus::Idle;
 	FString SearchReason;
@@ -221,24 +258,13 @@ private:
 	FTerCompanionPeekCoverResult SearchBase;
 	UPROPERTY(Transient)
 	FTerCompanionPeekCoverResult SearchCandidate;
-	void BeginContext(AActor* LeaderActor, const TArray<AActor*>& ThreatActors);
-	void AdvanceSearch(FSearchBudget& Budget);
-	bool GetCoverGeometry(UPrimitiveComponent* Component, FTerCompanionPeekCoverResult& OutBase);
-	FTerCompanionPeekCoverResult MakeSearchCandidate(float Offset) const;
-	void QueueSearchCandidate(const FTerCompanionPeekCoverResult& Candidate);
-	void RejectSearchCandidate(const TCHAR* Reason);
-	void FinishSearch(bool bFound, const TCHAR* Reason);
-	void StartCandidateValidation();
-	bool IsSearchGeometryCurrent(const FTerCompanionPeekCoverResult& Cover) const;
-	friend struct FTerCompanionCoverTestAccess;
-	void DebugLabel(const FVector& Location, const TCHAR* Text, const FColor& Color) const;
-	void DebugTrace(const FVector& Start, const FVector& End, const FHitResult& Hit,
-		const TCHAR* Label, const FColor& Color) const;
-	void DebugReport(const FString& Result) const;
 
+	// --- 실행 시 설정 및 디버그 상태 -----------------------------
 	bool bDebugEnabled = false;
 	float PeekLeanAngle = 52.5f;
 	float ArrivalTolerance = 5.0f;
 	mutable TArray<FString> DebugRows;
 	mutable int32 DebugCandidateNumber = 0;
+
+	friend struct FTerCompanionCoverTestAccess;
 };

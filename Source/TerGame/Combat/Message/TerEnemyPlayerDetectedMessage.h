@@ -12,4 +12,7 @@ struct TERGAME_API FTerEnemyPlayerDetectedMessage
 
 	UPROPERTY(BlueprintReadOnly)
 	TObjectPtr<AActor> DiscovererCharacter = nullptr;
+
+	UPROPERTY(BlueprintReadOnly)
+	TObjectPtr<AActor> TargetPlayer = nullptr;
 };

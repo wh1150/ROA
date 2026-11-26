@@ -23,11 +23,11 @@ bool UTerInteractionAction_Dialogue::CanExecute_Implementation(const ATerCharact
 		&& IsValid(Cast<APlayerController>(Interactor->GetController()));
 }
 
-void UTerInteractionAction_Dialogue::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
+bool UTerInteractionAction_Dialogue::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
 {
 	if (!CanExecute(Interactor, Target))
 	{
-		return;
+		return false;
 	}
 
 	UWorld* World = Target->GetWorld();
@@ -37,7 +37,7 @@ void UTerInteractionAction_Dialogue::Execute_Implementation(ATerCharacter* Inter
 	if (!DialogueSubsystem)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Dialogue interaction '%s' failed: playback subsystem is unavailable."), *GetNameSafe(Target));
-		return;
+		return false;
 	}
 
 	FTerDialoguePlayRequest Request;
@@ -49,10 +49,11 @@ void UTerInteractionAction_Dialogue::Execute_Implementation(ATerCharacter* Inter
 	if (!Session)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Dialogue interaction '%s' failed: playback request was rejected."), *GetNameSafe(Target));
-		return;
+		return false;
 	}
 
 	Session->OnFinished.AddUniqueDynamic(this, &ThisClass::HandleDialogueFinished);
+	return true;
 }
 
 void UTerInteractionAction_Dialogue::HandleDialogueFinished(const ETerDialoguePlaybackState State, const FText Error)

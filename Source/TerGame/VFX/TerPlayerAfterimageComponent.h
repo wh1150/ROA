@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "Engine/EngineTypes.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "TransformMotion/TerPresentationActor.h"
@@ -49,7 +50,7 @@ struct FTerAfterimageSlot
 
 	double SpawnTime = -1.0;
 	double ExpireTime = -1.0;
-	bool bUseRealTime = false;
+	ETerTimeBasis TimeBasis = ETerTimeBasis::World;
 	/** Mesh snapshots only: body Niagara started at DissolveTime (slot clock). Null: the meshes just fade. */
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraSystem> DissolveSystem;
@@ -75,7 +76,7 @@ struct FTerAfterimageEffect
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> Niagara;
 
-	bool bUseRealTime = false;
+	ETerTimeBasis TimeBasis = ETerTimeBasis::World;
 };
 
 USTRUCT()
@@ -102,7 +103,8 @@ struct FTerAfterimageWindow
 	ETerAfterimageType Type = ETerAfterimageType::Mesh;
 	double EndTime = -1.0;
 	double NextSpawnTime = 0.0;
-	bool bUseRealTime = false;
+	ETerTimeBasis SpawnTimeBasis = ETerTimeBasis::World;
+	ETerTimeBasis LifetimeTimeBasis = ETerTimeBasis::World;
 #if WITH_EDITOR
 	uint64 LastPreviewUpdateFrame = 0;
 #endif
@@ -126,6 +128,7 @@ public:
 	void EndAfterimageWindow(const UObject* Requester);
 
 	/** Starts or replaces this requester's window with every afterimage setting, including the mesh dissolve Niagara. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Afterimage", meta=(DefaultToSelf="Requester"))
 	bool BeginSettingsWindow(const UObject* Requester, const FTerAfterimageSettings& Settings);
 
 	/**
@@ -140,6 +143,8 @@ public:
 		bool bUseRealTime = false, ETerAfterimageType Type = ETerAfterimageType::Mesh);
 
 	/**
+	 * bUseRealTime forces both clocks to Real when true. Otherwise the selected settings apply.
+	 * Duration follows the spawn clock; each snapshot and its dissolve follow the lifetime clock.
 	 * Timed request with full settings (e.g. from a UTerAfterimagePreset). A mesh dissolve Niagara is detached from
 	 * its snapshot after its spawn burst, so slots follow only the mesh lifetime.
 	 */
@@ -246,6 +251,8 @@ protected:
 	virtual void OnUnregister() override;
 
 private:
+	friend class FTerAfterimageTimeTest;
+	friend class FTerAfterimageSplitTimeTest;
 	/** Fills assets the request left empty from DefaultPreset. */
 	FTerAfterimageSettings ResolveSettings(const FTerAfterimageSettings& Requested) const;
 	void InitializePool();
@@ -260,7 +267,10 @@ private:
 	UFUNCTION()
 	void HandleWeaponPresentationStateChanged(FTerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
 	void ResetAfterimages();
-	double GetAfterimageTime() const;
+	double GetAfterimageTime(ETerTimeBasis TimeBasis = ETerTimeBasis::World) const;
+#if WITH_EDITOR
+	void AdvancePreviewPlayerTime();
+#endif
 	bool CaptureAfterimage(double Now, const FTerAfterimageWindow& Window, const FTerAfterimagePose* Pose = nullptr,
 		bool bIncludeTransitioningWeapons = false, const FVector& WorldOffset = FVector::ZeroVector);
 	bool CapturePart(FTerAfterimagePart& Part, UMeshComponent* Source, USkeletalMesh* SkeletalAsset,
@@ -268,9 +278,9 @@ private:
 		const FVector& FeetPosition, const FVector& ProjectionAxis, UTerAfterimageSamplingData* SamplingData = nullptr,
 		const FTerAfterimagePose* CapturedPose = nullptr, UMeshComponent* SnapshotBody = nullptr,
 		const FVector& WorldOffset = FVector::ZeroVector);
-	bool UpdatePart(FTerAfterimagePart& Part, const FTerAfterimageSlot& Slot, double Now, double RealNow);
+	bool UpdatePart(FTerAfterimagePart& Part, const FTerAfterimageSlot& Slot, double Now);
 	UNiagaraComponent* SpawnSnapshotNiagara(UMeshComponent& Mesh, const UPrimitiveComponent& Source,
-		UNiagaraSystem* NiagaraSystem, UTerAfterimageSamplingData* SamplingData, float HoldTime, bool bUseRealTime,
+		UNiagaraSystem* NiagaraSystem, UTerAfterimageSamplingData* SamplingData, float HoldTime, ETerTimeBasis TimeBasis,
 		const FVector& FeetPosition, const FVector& ProjectionAxis);
 	/** Starts the slot's DissolveSystem on the mesh snapshot's body, from its frozen pose. */
 	void BeginMeshDissolve(FTerAfterimageSlot& Slot);
@@ -278,11 +288,16 @@ private:
 	void HideSnapshotMeshes();
 	/** Detaches the slot's dissolve so the slot can be reused; the effect keeps playing until it completes. */
 	void HandOffDissolve(FTerAfterimageSlot& Slot);
-	/** Releases finished dissolves and keeps real-time ones on real time. True while any is still playing. */
+	/** Releases finished dissolves and preserves each effect's time basis. True while any is still playing. */
 	bool UpdateDissolveEffects();
 	void ReleaseNiagara(FTerAfterimagePart& Part);
 	void ReleaseNiagaraComponent(UNiagaraComponent* Niagara);
-	float GetNiagaraTimeDilation(const UNiagaraComponent* Niagara) const;
+	float GetNiagaraTimeDilation(const UNiagaraComponent* Niagara, ETerTimeBasis TimeBasis) const;
+
+#if WITH_EDITOR
+	FTerTimeClock PreviewPlayerTimeClock;
+	double PreviewPlayerTime = 0.0;
+#endif
 
 	UPROPERTY(Transient)
 	TArray<FTerAfterimageSlot> Pool;

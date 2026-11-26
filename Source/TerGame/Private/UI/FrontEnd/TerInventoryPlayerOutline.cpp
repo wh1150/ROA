@@ -101,6 +101,7 @@ void UTerInventoryPlayerWidget::EndBodyOutline()
     }
     OutlineMeshes.Reset();
     BodyOutlineMID = nullptr;
+    bOutlineParametersApplied = false;
     BodyOutlineCamera.Reset();
     BodyOutlinePawn.Reset();
     BodyStencil = 0;
@@ -112,6 +113,15 @@ void UTerInventoryPlayerWidget::UpdateBodyOutline()
     {
         return;
     }
-    BodyOutlineMID->SetVectorParameterValue(TEXT("OutlineColor"), OutlineColor);
-    BodyOutlineMID->SetScalarParameterValue(TEXT("OutlineThickness"), OutlineThickness);
+    if (!bOutlineParametersApplied || AppliedOutlineColor != OutlineColor)
+    {
+        BodyOutlineMID->SetVectorParameterValue(TEXT("OutlineColor"), OutlineColor);
+        AppliedOutlineColor = OutlineColor;
+    }
+    if (!bOutlineParametersApplied || AppliedOutlineThickness != OutlineThickness)
+    {
+        BodyOutlineMID->SetScalarParameterValue(TEXT("OutlineThickness"), OutlineThickness);
+        AppliedOutlineThickness = OutlineThickness;
+    }
+    bOutlineParametersApplied = true;
 }

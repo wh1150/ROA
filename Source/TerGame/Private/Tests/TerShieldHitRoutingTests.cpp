@@ -31,7 +31,7 @@ bool FTerShieldHitRoutingTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Player"), Player)) return false;
 	auto* ASC = Player->GetTerAbilitySystemComponent();
 	auto* Shield = Player->FindComponentByClass<UTerPlayerShieldVFXComponent>();
-	if (!TestNull(TEXT("Player has no shield VFX component"), Shield)) return false;
+	if (!TestNotNull(TEXT("Player shield VFX component exists"), Shield)) return false;
 	auto* Receiver = Player->FindComponentByClass<UTerDamageReceiverComponent>();
 	auto* Presentation = Player->FindComponentByClass<UTerWeaponPresentationComponent>();
 	if (!ASC || !Receiver || !Presentation) return false;

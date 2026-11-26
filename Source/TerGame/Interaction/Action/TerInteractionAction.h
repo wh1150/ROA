@@ -8,6 +8,12 @@ class AActor;
 class ATerCharacter;
 class UAnimMontage;
 
+enum class ETerInteractionExecutionMode : uint8
+{
+	Generic,
+	Delegated
+};
+
 UCLASS(Abstract, Blueprintable, EditInlineNew, DefaultToInstanced)
 class TERGAME_API UTerInteractionAction : public UObject
 {
@@ -15,12 +21,14 @@ class TERGAME_API UTerInteractionAction : public UObject
 
 public:
 	virtual UWorld* GetWorld() const override;
+	virtual ETerInteractionExecutionMode GetExecutionMode() const;
+	virtual bool ShouldBroadcastCompleted() const;
 
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|Interaction")
 	bool CanExecute(const ATerCharacter* Interactor, const AActor* Target) const;
 
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|Interaction")
-	void Execute(ATerCharacter* Interactor, AActor* Target);
+	bool Execute(ATerCharacter* Interactor, AActor* Target);
 
 	FText GetVerb() const { return Verb; }
 	int32 GetPriority() const { return Priority; }
@@ -28,6 +36,11 @@ public:
 	UAnimMontage* GetMontage() const { return Montage; }
 
 protected:
+	friend class ATerInteractableActor;
+
+	virtual void OnTargetBeginPlay(AActor* Target);
+	virtual void OnTargetEndPlay();
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Action")
 	FText Verb;
 

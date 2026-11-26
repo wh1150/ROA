@@ -22,7 +22,7 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
         ? ModuleLinks[ModuleIndex]->ListEntryCount : MAX_int32;
     const FGameplayTag CharacterSlots[] = { TerEquipmentSlotTags::CharacterModule_Head,
         TerEquipmentSlotTags::CharacterModule_Torso, TerEquipmentSlotTags::CharacterModule_Arm,
-        TerEquipmentSlotTags::CharacterModule_Leg };
+        TerEquipmentSlotTags::CharacterModule_Leg, TerEquipmentSlotTags::Frame };
     const FGameplayTag BurstSlots[] =
     {
         TerEquipmentSlotTags::BurstModule, TerEquipmentSlotTags::BurstModule,
@@ -158,6 +158,7 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
             MenuOwner->SetInventoryCameraProfile(ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType));
         }
         OnModuleSocketSelected(SelectedModuleSocketIndex);
+        SelectFirstInventoryRow();
     }
     if (Socket->EquipmentSlot.IsValid() && InventoryList)
     {

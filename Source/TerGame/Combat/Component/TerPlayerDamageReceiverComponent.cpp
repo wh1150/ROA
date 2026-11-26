@@ -89,7 +89,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const bool bHasRegenerativeArmor = AbilitySystem->HasAttributeSetForAttribute(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bInGuardArc = CombatHitData.CanBeGuarded()
-		&& IsHitInGuardArc(EffectContext, CombatHitData);
+		&& IsHitInGuardArc(EffectContext, CombatHitData, Request.bUseAttackOriginForGuard);
 	// Rifle Walker 총격의 가드 보정과 드론의 연속 패링은 각각 유지한다.
 	static const FName RifleShotHitId(TEXT("RifleShot"));
 	const bool bHasGuardState = AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);

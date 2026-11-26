@@ -1,0 +1,40 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Prologue.Prologue_3_Dialogue_Start",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G5F2D6C854CFB9EA09A04C182E0E33101"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G5F2D6C854CFB9EA09A04C182E0E33101",
+			"type": "Line",
+			"speakerId": "Suget",
+			"text":
+			{
+				"textId": "Text.G5F2D6C854CFB9EA09A04C182E0E33101",
+				"source": "우선, 자리를 피하자. \r\n여기는 너무 위험해."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 6,
+			"next": "Node.End"
+		}
+	]
+}

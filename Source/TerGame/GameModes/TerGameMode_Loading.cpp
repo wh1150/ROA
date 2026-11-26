@@ -2,7 +2,6 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Engine/GameInstance.h"
-#include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -12,27 +11,20 @@
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "GameModes/TerGameState.h"
+#include "HAL/PlatformTime.h"
+#include "Kismet/GameplayStatics.h"
 #include "LoadingScreenManager.h"
-#include "Misc/PackageName.h"
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "TimerManager.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
+#include "World/Rest/TerRestCatalogSubsystem.h"
 
-bool ATerGameMode::IsRequiredStartupLevel(FName Package) const
+namespace TerGameMode_LoadingPrivate
 {
-	const FString Map = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
-	for (const FTerStartupLevelRequirement& Requirement : StartupLevelRequirements)
-	{
-		if (Requirement.Map.ToSoftObjectPath().GetLongPackageName() == Map
-			&& FName(*Requirement.Level.ToSoftObjectPath().GetLongPackageName()) == Package)
-		{
-			return true;
-		}
-	}
-	return false;
+	constexpr double CatalogWaitSeconds = 75.0;
 }
 
 bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experience, FString& Reason, FString& Error)
@@ -61,46 +53,6 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 		if (!bTransitionSpawnHeld) { Error = TEXT("Could not hold enemy spawning during initial world preparation."); return false; }
 	}
 
-	const FString MapPackage = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
-	for (const FTerStartupLevelRequirement& Requirement : StartupLevelRequirements)
-	{
-		if (Requirement.Map.ToSoftObjectPath().GetLongPackageName() != MapPackage) continue;
-		const FString RequiredPackage = Requirement.Level.ToSoftObjectPath().GetLongPackageName();
-		ULevelStreaming* Required = nullptr;
-		for (ULevelStreaming* Streaming : GetWorld()->GetStreamingLevels())
-		{
-			if (Streaming && UWorld::RemovePIEPrefix(Streaming->GetWorldAssetPackageName()) == RequiredPackage)
-			{
-				Required = Streaming;
-				break;
-			}
-		}
-		if (!Required || !FPackageName::DoesPackageExist(RequiredPackage))
-		{
-			Error = FString::Printf(TEXT("Required terrain level is missing from %s: %s"), *MapPackage, *RequiredPackage);
-			return false;
-		}
-		if (Required->GetLevelStreamingState() == ELevelStreamingState::FailedToLoad)
-		{
-			Error = TEXT("Required terrain failed to load: ") + RequiredPackage;
-			return false;
-		}
-		if (!RequestedStartupLevels.Contains(Required))
-		{
-			// Mandatory terrain must not be unloaded by volumes while the camera/player is still being placed.
-			Required->EditorStreamingVolumes.Reset();
-			Required->bDisableDistanceStreaming = true;
-			Required->SetShouldBeLoaded(true);
-			Required->SetShouldBeVisible(true);
-			RequestedStartupLevels.Add(Required);
-		}
-		if (!Required->IsLevelLoaded() || !Required->IsLevelVisible() || Required->IsStreamingStatePending())
-		{
-			Reason = TEXT("Waiting for terrain: ") + RequiredPackage;
-			return false;
-		}
-	}
-
 	bool bHasPlayer = false;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -117,12 +69,29 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 		RegisterSaveSectionBundle(PC->GetPlayerState<ATerPlayerState>());
 	}
 	if (!bHasPlayer) { Reason = TEXT("Waiting for the local player controller"); return false; }
-	if (!PrepareSaveRuntime(Reason, Error)) return false;
+	if (!WaitForRestCatalog(Reason, Error) || !PrepareSaveRuntime(Reason, Error))
+	{
+		return false;
+	}
+
 	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
 	if (bSaveRuntimeFailureLatched) { Error = TEXT("Initial save restoration or player placement failed."); return false; }
-	if ((Save && Save->IsRuntimeLoadPending()) || (IsPlayerTransitionPending() && TransitionState != ETerPlayerTransitionState::WaitingForLoadingScreen))
+	if (!bInitialPlacementStarted && !IsPlayerTransitionPending() && !(Save && Save->IsRuntimeLoadPending()))
 	{
-		Reason = TEXT("Restoring the saved player placement");
+		ATerPlayerController* Controller = Cast<ATerPlayerController>(UGameplayStatics::GetPlayerController(this, 0));
+		if (!BeginPlayerTransition(Controller, false))
+		{
+			Error = TEXT("Could not begin initial PlayerStart placement.");
+			return false;
+		}
+	}
+	const bool bInitialPlacementReady = bInitialPlacementSucceeded
+		|| (bInitialPlacementStarted && IsPlayerTransitionPending()
+			&& TransitionState == ETerPlayerTransitionState::WaitingForLoadingScreen
+			&& !PlacementRequestId.IsValid());
+	if ((Save && Save->IsRuntimeLoadPending()) || !bInitialPlacementReady)
+	{
+		Reason = TEXT("Waiting for covered player placement");
 		return false;
 	}
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -135,6 +104,32 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 	}
 	bInitialWorldPrepared = true;
 	return true;
+}
+
+bool ATerGameMode::WaitForRestCatalog(FString& Reason, FString& Error)
+{
+	const UTerRestCatalogSubsystem* Catalog = GetGameInstance()->GetSubsystem<UTerRestCatalogSubsystem>();
+	if (!Catalog)
+	{
+		Error = TEXT("Rest catalog service is unavailable.");
+		return false;
+	}
+	if (Catalog->IsCatalogReady())
+	{
+		CatalogWaitDeadline = 0.0;
+		return true;
+	}
+
+	if (CatalogWaitDeadline == 0.0)
+	{
+		CatalogWaitDeadline = FPlatformTime::Seconds() + TerGameMode_LoadingPrivate::CatalogWaitSeconds;
+	}
+	Reason = TEXT("Waiting for the rest catalog");
+	if (FPlatformTime::Seconds() >= CatalogWaitDeadline)
+	{
+		Error = TEXT("Rest catalog preparation did not finish within 75 seconds.");
+	}
+	return false;
 }
 
 bool ATerGameMode::PrepareSaveRuntime(FString& Reason, FString& Error)

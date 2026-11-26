@@ -10,6 +10,8 @@
 #include "Math/RandomStream.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
+#include "World/Spawn/TerDeathDropSource.h"
+#include "World/Spawn/TerSelfDrivenEnemy.h"
 #include "TerDroneCarrierSphere.generated.h"
 
 class UAIHurtboxComponent;
@@ -41,7 +43,9 @@ class UTerMonsterDamageReceiverComponent;
 
 /** 드론을 거느리는 부유 구체 엘리트 몬스터. 시각 컴포넌트는 BP에서 HoverPivot 아래에 붙인다. */
 UCLASS()
-class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable
+class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemInterface, public ITerDamageable,
+	public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable, public ITerDeathDropSource,
+	public ITerSelfDrivenEnemy
 {
 	GENERATED_BODY()
 	friend class FTerDroneCarrierWeakPointTest;
@@ -64,8 +68,8 @@ public:
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
-	virtual bool RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const override;
-	virtual bool TryGetInteractionApproachTransform_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option, FTransform& OutTransform) const override;
+	virtual bool TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
+		const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const override;
 
 	/** 잠든 상태에서만 동작한다. 깜빡임 → 부유 위치로 상승 → Active. */
 	UFUNCTION(BlueprintCallable, Category="DroneCarrier|Power")
@@ -168,6 +172,9 @@ protected:
 	/** 사망 후 액터 제거까지의 시간(사망 연출 컴포넌트에 조각 메시가 없을 때만). 0이면 제거하지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0", Units="s"))
 	float DeathLifeSpan = 3.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
+	float KillNuxReward = 300.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="LockOn")
 	FVector LockOnOffset = FVector::ZeroVector;
@@ -308,6 +315,17 @@ protected:
 	TMap<FName, TSubclassOf<AActor>> FluidChildConfigs;
 
 private:
+	friend class UTerDroneCarrierDeathComponent;
+
+	virtual void SetPendingDrop(const FTerPendingDrop& Drop) override;
+	virtual FTerPendingDrop ConsumePendingDrop() override;
+	void SetDeathDropFallbackLocation(const FVector& Location);
+
+	UPROPERTY(Transient)
+	FTerPendingDrop PendingDrop;
+
+	bool bDeathDropConsumed = false;
+
 	friend class FTerDroneCarrierReengagementTest;
 	UFUNCTION()
 	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);

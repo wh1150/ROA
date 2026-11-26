@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modules/ModuleManager.h"
 
@@ -11,11 +11,15 @@
 #include "ToolMenus.h"
 #include "HAL/IConsoleManager.h"
 #include "PropertyEditorModule.h"
+#include "System/TerTimeValueDetails.h"
 #include "TargetInfo/TerTargetInfoDetails.h"
 #include "ScreenEffect/TerWorldScanDetails.h"
 #include "VFX/TerHitVFXEntryDetails.h"
 #include "VFX/TerFluidTrailAuthor.h"
 #include "VFX/TerFluidTrailPath.h"
+#include "World/TerRestCatalogDetails.h"
+#include "MapImport/TerBlueprintLevelPasteTool.h"
+#include "MessageLogModule.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
 
@@ -42,6 +46,12 @@ public:
 		RegisterSugetFaceSequencer();
 		FPropertyEditorModule& Properties =
 			FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		Properties.RegisterCustomClassLayout(TEXT("TerRestCatalog"),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FTerRestCatalogDetails::MakeInstance));
+		FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"))
+			.RegisterLogListing(TEXT("TerRestCatalog"), NSLOCTEXT("TerRestCatalog", "LogLabel", "Rest Catalog"));
+		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTimeValue"),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTimeValueDetails::MakeInstance));
 		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTargetCornerScanSettings"),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTargetInfoDetails::MakeInstance));
 		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTargetInfoPresentation"),
@@ -62,9 +72,15 @@ public:
 	virtual void ShutdownModule() override
 	{
 		UnregisterSugetFaceSequencer();
+		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
+		{
+			MessageLog->UnregisterLogListing(TEXT("TerRestCatalog"));
+		}
 		if (FPropertyEditorModule* Properties =
 			FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
+			Properties->UnregisterCustomClassLayout(TEXT("TerRestCatalog"));
+			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTimeValue"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerHitVFXEntry"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerDodgeWorldScanSettings"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetCornerScanSettings"));
@@ -105,6 +121,7 @@ private:
 			FText::FromString(TEXT("Fluid Trail Author")),
 			FText::FromString(TEXT("주먹 궤도를 추출하고 안개 반응 범위와 복구를 미리 봅니다.")), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateRaw(this, &FTerEditorModule::OpenFluidTrailAuthor)));
+		FTerBlueprintLevelPasteTool::RegisterMenus();
 	}
 
 	void OnBeginPIE(const bool bIsSimulating)

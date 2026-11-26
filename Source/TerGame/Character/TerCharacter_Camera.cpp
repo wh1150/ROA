@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Player/Combat/TerCombatMessages.h"
+#include "Player/Combat/TerPlayerCombatStateComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
@@ -16,21 +17,19 @@ namespace TerCharacter_CameraPrivate
 {
 	FAutoConsoleCommandWithWorldAndArgs CCmdTerSetCombatState(
 		TEXT("Ter.Debug.SetCombatState"),
-		TEXT("Broadcasts a combat state message for the first local player's pawn until a combat component sends it. Usage: Ter.Debug.SetCombatState 0|1"),
+		TEXT("Overrides the first local player's combat state. Usage: Ter.Debug.SetCombatState 0|1|reset"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			APlayerController* PlayerController = World ? World->GetFirstPlayerController() : nullptr;
-			APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-			if (!Pawn || !UGameplayMessageSubsystem::HasInstance(World))
+			ATerCharacter* Character = PlayerController ? Cast<ATerCharacter>(PlayerController->GetPawn()) : nullptr;
+			if (!Character)
 			{
 				return;
 			}
 
-			FTerCombatStateMessage Message;
-			Message.Instigator = Pawn;
-			Message.bInCombat = Args.IsEmpty() || Args[0].ToBool();
-
-			UGameplayMessageSubsystem::Get(World).BroadcastMessage(TerPlayerTags::Message_CombatState, Message);
+			const bool bEnabled = Args.IsEmpty() || !Args[0].Equals(TEXT("reset"), ESearchCase::IgnoreCase);
+			const bool bInCombat = Args.IsEmpty() || Args[0].ToBool();
+			Character->GetPlayerCombatStateComponent()->SetDebugCombatOverride(bEnabled, bInCombat);
 		}));
 }
 #endif
@@ -61,6 +60,11 @@ void ATerCharacter::InitializeCameraPolicy()
 		CameraActionStateListener = Messages.RegisterListener(
 			TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnCameraActionStateMessage);
 	}
+
+	FTerCombatStateMessage CombatState;
+	CombatState.Instigator = this;
+	CombatState.bInCombat = PlayerCombatStateComponent->IsInCombat();
+	OnCameraCombatStateMessage(TerPlayerTags::Message_CombatState, CombatState);
 
 	UTerCharacterMovementComponent* Movement = GetTerCharacterMovement();
 	CameraSprintStateListener = Movement->OnSprintStateChanged.AddUObject(this, &ThisClass::OnCameraSprintStateChanged);

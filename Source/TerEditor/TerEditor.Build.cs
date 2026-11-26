@@ -20,8 +20,12 @@ public class TerEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"DeveloperSettings",
+			"HTTP",
+			"Json",
 			"EditorFramework",
 			"DataValidation",
+			"MessageLog",
 			"GeometryCore",
 			"GeometryFramework",
 			"MeshDescription",
@@ -31,7 +35,11 @@ public class TerEditor : ModuleRules
 			"BlueprintGraph",
 			"ImageCore",
 			"ImageWrapper",
+			"Kismet",
+			"SubobjectDataInterface",
+			"ApplicationCore",
 			"PCG",
+			"Json",
 			"GameplayTags",
 			"NiagaraAnimNotifies",
 			"Niagara",
@@ -39,6 +47,7 @@ public class TerEditor : ModuleRules
 			"UnrealEd",
 			"GameplayAbilities",
 			"MotionWarping",
+			"NavigationSystem",
 			"Projects",
 			"Slate",
 			"SlateCore",
@@ -57,6 +66,7 @@ public class TerEditor : ModuleRules
 			"UMGEditor",
 			"PhysicsUtilities",
 			"AnimGraph",
+			"Landscape",
 			"TerAnimationGraph",
 			"AnimGraphRuntime"
 		});

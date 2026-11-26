@@ -1,9 +1,6 @@
 #include "World/Spawn/TerEnemySpawner.h"
 
 #include "AIController.h"
-#include "BrainComponent.h"
-#include "Perception/AIPerceptionComponent.h"
-#include "Perception/AISense_Sight.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemInterface.h"
@@ -15,16 +12,22 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameModes/TerExperienceManagerComponent.h"
+#include "Items/TerItemDefinition.h"
 #include "TerLogChannels.h"
 #include "World/Objective/TerObjectiveTargetComponent.h"
 #include "World/Progress/TerWorldProgressComponent.h"
+#include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Progress/TerWorldProgressTags.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
 #include "World/Event/TerTransitionDitherComponent.h"
 #include "World/Spawn/TerEnemySpawnPreviewComponent.h"
+#include "World/Spawn/TerSelfDrivenEnemy.h"
 #include "World/Spawn/TerSpawnAppearanceDefinition.h"
+#include "World/DropPod/TerDropPod.h"
+#include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
+#include "World/Spawn/TerSummoningPawn.h"
 
 ATerEnemySpawner::ATerEnemySpawner()
 {
@@ -61,23 +64,37 @@ void ATerEnemySpawner::BeginPlay()
 	}
 	ResetListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerWorldResetMessage>(
 		TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
-	if (bNeverRespawnAfterDefeat)
+	const bool bHasLimitedDrops = HasLimitedDropEntries();
+	if (bNeverRespawnAfterDefeat || bHasLimitedDrops)
 	{
-		TInlineComponentArray<UTerWorldProgressComponent*> Components(this);
+		const TInlineComponentArray<UTerWorldProgressComponent*> Components(this);
 		for (UTerWorldProgressComponent* Component : Components)
 		{
-			if (Component->GetProgressKey().Kind == TerWorldProgressTags::Kind_Defeated)
+			const bool bDefeatedProgress = Component->GetProgressKey().Kind == TerWorldProgressTags::Kind_Defeated;
+			if ((bNeverRespawnAfterDefeat && bDefeatedProgress)
+				|| (!bNeverRespawnAfterDefeat && Component->IsPersistentParticipant()))
 			{
 				ProgressComponent = Component;
 				break;
 			}
 		}
-		if (!ProgressComponent)
-		{
-			UE_LOG(LogTer, Error, TEXT("Enemy spawner %s requires a Defeated world-progress component."), *GetPathName());
-			FailSpawn();
-			return;
-		}
+	}
+
+	if (bNeverRespawnAfterDefeat && !ProgressComponent)
+	{
+		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s requires a Defeated world-progress component."), *GetPathName());
+		FailSpawn();
+		return;
+	}
+
+	if (bHasLimitedDrops && (!ProgressComponent || !ProgressComponent->IsPersistentParticipant()))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Enemy spawner %s will skip limited drops without a persistent progress component."),
+			*GetPathName());
+	}
+
+	if (ProgressComponent)
+	{
 		ProgressComponent->OnProgressResolved.AddUniqueDynamic(this, &ThisClass::HandleProgressResolved);
 	}
 	else
@@ -303,11 +320,22 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	UClass* Class = EnemyClass.Get();
 	if (!Class) return;
 	TGuardValue<bool> SpawnGuard(bProcessingSpawn, true);
+	const bool bResetSpawn = bResetRequested;
 	bResetRequested = false;
 	bInitialized = true;
 	DestroySpawnedEnemy();
 	if (bEndingPlay || IsActorBeingDestroyed() || IsCompleted()) return;
 	bDeathNotified = false;
+
+	const bool bDropPodClass = Class->IsChildOf(ATerDropPod::StaticClass());
+	const bool bSpawnAnim = SpawnAppearance.Get() && SpawnAppearance.Get()->IsA<UTerSpawnAppearance_SpawnAnim>();
+	if (bDropPodClass != bSpawnAnim)
+	{
+		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s must pair a DropPod class with a SpawnAnim definition."), *GetPathName());
+		FailSpawn();
+		return;
+	}
+
 	const FTransform WorldTransform = SpawnTransform * GetActorTransform();
 	APawn* Enemy = GetWorld()->SpawnActorDeferred<APawn>(Class, WorldTransform, this, nullptr,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -320,10 +348,56 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	SpawnedEnemy = Enemy;
 	Enemy->OnDestroyed.AddDynamic(this, &ThisClass::HandleSpawnedEnemyDestroyed);
 	Enemy->ReceiveControllerChangedDelegate.AddDynamic(this, &ThisClass::HandleEnemyControllerChanged);
+	AssignDeathDrop(Enemy);
+
+	TWeakObjectPtr<UTerObjectiveTargetComponent> DeferredObjectiveTarget;
+	if (ITerSummoningPawn* Summoner = Cast<ITerSummoningPawn>(Enemy))
+	{
+		FTerSummoningContext Context;
+		if (!ObjectiveTargetId.IsNone())
+		{
+			// Hand out the reference now and keep registration after FinishSpawning.
+			UTerObjectiveTargetComponent* ObjectiveTarget = NewObject<UTerObjectiveTargetComponent>(Enemy);
+			ObjectiveTarget->bAutoRegister = false;
+			DeferredObjectiveTarget = ObjectiveTarget;
+			Context.SpawnerObjective = DeferredObjectiveTarget;
+		}
+
+		const TWeakObjectPtr<APawn> SummonerReference(Enemy);
+		Context.AssignDeathDrop = TDelegate<void(APawn&)>::CreateWeakLambda(
+			this, [this, SummonerReference](APawn& Summon)
+			{
+				const APawn* CurrentSummoner = SummonerReference.Get();
+				if (HasAuthority() && !bEndingPlay && !bResetRequested && CurrentSummoner &&
+					SpawnedEnemy == CurrentSummoner && !CurrentSummoner->IsActorBeingDestroyed() &&
+					IsValid(&Summon) && !Summon.IsActorBeingDestroyed())
+				{
+					AssignDeathDrop(&Summon);
+				}
+			});
+		Context.ReleaseDropReservation = TDelegate<void(APawn&)>::CreateWeakLambda(
+			this, [this](APawn& Summon)
+			{
+				TakeDeathDropReservation(&Summon);
+			});
+
+		Summoner->InitializeSummoningContext(Context);
+		if (bEndingPlay || IsActorBeingDestroyed() || !IsValid(Enemy) || SpawnedEnemy != Enemy)
+		{
+			return;
+		}
+	}
+
 	Enemy->FinishSpawning(WorldTransform);
 	if (bEndingPlay || IsActorBeingDestroyed() || !IsValid(Enemy) || SpawnedEnemy != Enemy) return;
-	if (AAIController* Controller = Cast<AAIController>(Enemy->GetController())) SpawnedController = Controller;
-	if (!SpawnedController)
+	if (AAIController* Controller = Cast<AAIController>(Enemy->GetController()))
+	{
+		SpawnedController = Controller;
+	}
+
+	const bool bSummoningPawn = Enemy->GetClass()->ImplementsInterface(UTerSummoningPawn::StaticClass());
+	const bool bSelfDrivenEnemy = Enemy->GetClass()->ImplementsInterface(UTerSelfDrivenEnemy::StaticClass());
+	if (!SpawnedController && !bSummoningPawn && !bSelfDrivenEnemy)
 	{
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s: spawned enemy has no AI controller. Check AutoPossessAI and AIControllerClass in its Blueprint."), *GetPathName());
 		DestroySpawnedEnemy();
@@ -341,93 +415,147 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	// Attach before the death check: its observers may reset or destroy this spawn synchronously.
 	if (!ObjectiveTargetId.IsNone())
 	{
-		UTerObjectiveTargetComponent* ObjectiveTarget = NewObject<UTerObjectiveTargetComponent>(Enemy);
+		UTerObjectiveTargetComponent* ObjectiveTarget = DeferredObjectiveTarget.Get();
+		if (!ObjectiveTarget)
+		{
+			ObjectiveTarget = NewObject<UTerObjectiveTargetComponent>(Enemy);
+		}
+
+		ObjectiveTarget->bAutoRegister = true;
 		ObjectiveTarget->TargetId = ObjectiveTargetId;
 		ObjectiveTarget->bDetectReach = false;
 		// Reach detection is off; a zero box keeps actor bounds (spawn dither reach) unchanged.
 		ObjectiveTarget->InitBoxExtent(FVector::ZeroVector);
 		ObjectiveTarget->SetupAttachment(Enemy->GetRootComponent());
+
 		ObjectiveTarget->RegisterComponent();
+		if (bEndingPlay || bResetRequested || !IsValid(Enemy) || SpawnedEnemy != Enemy)
+		{
+			return;
+		}
 	}
 	EnemyAbilitySystem = ASC;
 	EnemyDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnemyDeath);
 	HandleEnemyDeath(TerCombatGameplayTags::State_Dead, ASC->GetTagCount(TerCombatGameplayTags::State_Dead));
-	BeginSpawnAppearance(Enemy);
+	BeginSpawnAppearance(Enemy, bSummoningPawn, bResetSpawn);
 }
 
-void ATerEnemySpawner::BeginSpawnAppearance(APawn* Enemy)
+void ATerEnemySpawner::BeginSpawnAppearance(APawn* Enemy, bool bSummoningPawn, bool bResetSpawn)
 {
 	if (bEndingPlay || bResetRequested || bDeathNotified || !IsValid(Enemy) || Enemy != SpawnedEnemy)
 	{
 		return;
 	}
+	if (bSummoningPawn)
+	{
+		AppearanceMaterial.Reset();
+	}
+
 	const bool bReleaseAppearance = AppearanceMaterial.IsValid();
 	const UTerSpawnAppearanceDefinition* Definition = SpawnAppearance.Get();
-	if (!bReleaseAppearance && !Definition)
+	const bool bSkipAppearance = bResetSpawn && !bReplayAppearanceOnReset;
+	const bool bInvalidDuration = Definition &&
+		(!FMath::IsFinite(Definition->MaxDuration) || Definition->MaxDuration <= 0.0f);
+	if (!bReleaseAppearance && (!Definition || bSkipAppearance || (bSummoningPawn && bInvalidDuration)))
 	{
+		if (Definition)
+		{
+			if (!bSkipAppearance)
+			{
+				UE_LOG(LogTer, Warning, TEXT("Enemy spawner %s: appearance has invalid MaxDuration."), *GetPathName());
+			}
+			Definition->SkipAppearance(Enemy);
+		}
+
 		NotifyCombatReady(Enemy);
 		return;
 	}
 
 	const uint64 Generation = ++AppearanceGeneration;
 	bAppearanceInProgress = true;
-	UAbilitySystemComponent* ASC = EnemyAbilitySystem.Get();
-	ASC->AddLooseGameplayTag(TerCombatGameplayTags::State_Appearing);
-	// Tag observers can reset or destroy this spawn synchronously.
-	if (!bAppearanceInProgress || Generation != AppearanceGeneration || Enemy != SpawnedEnemy || !IsValid(Enemy))
+	const auto GetController = [this]()
 	{
-		return;
-	}
-	AAIController* Controller = SpawnedController;
-	AppearanceBrain = Controller ? Controller->GetBrainComponent() : nullptr;
-	AppearancePerception = Controller ? Controller->GetPerceptionComponent() : nullptr;
-	if (UAIPerceptionComponent* Perception = AppearancePerception.Get())
+		return SpawnedController.Get();
+	};
+	const auto IsCurrent = [this, Generation, Enemy]()
 	{
-		bRestoreSight = Perception->IsSenseEnabled(UAISense_Sight::StaticClass());
-		if (bRestoreSight)
-		{
-			Perception->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
-		}
-	}
-	if (UBrainComponent* Brain = AppearanceBrain.Get())
-	{
-		Brain->PauseLogic(TEXT("Spawn appearance"));
-	}
-	if (!bAppearanceInProgress || Generation != AppearanceGeneration || !IsValid(Enemy) || Enemy != SpawnedEnemy)
+		return IsCurrentAppearance(Generation, Enemy);
+	};
+	if (!AppearanceLock.Begin(*EnemyAbilitySystem.Get(), GetController, IsCurrent))
 	{
 		return;
 	}
 
-	const FTimerDelegate Finish = FTimerDelegate::CreateWeakLambda(this, [this, Generation]()
-	{
-		FinishSpawnAppearance(Generation);
-	});
 	if (bReleaseAppearance)
 	{
 		UTerTransitionDitherComponent* Dither = ApplyReleaseAppearance(Enemy);
+		if (!IsCurrent())
+		{
+			return;
+		}
+
 		const double Remaining = Dither ? Dither->GetEndTime() - GetWorld()->GetTimeSeconds() : 0.0;
 		if (Remaining <= 0.0)
 		{
 			FinishSpawnAppearance(Generation);
 			return;
 		}
+
+		const FTimerDelegate Finish = FTimerDelegate::CreateWeakLambda(this, [this, Generation]()
+		{
+			FinishSpawnAppearance(Generation);
+		});
 		GetWorldTimerManager().SetTimer(AppearanceTimer, Finish, static_cast<float>(Remaining), false);
 		return;
 	}
 
-	if (!FMath::IsFinite(Definition->MaxDuration) || Definition->MaxDuration <= 0.0f)
+	if (bInvalidDuration)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Enemy spawner %s: appearance has invalid MaxDuration."), *GetPathName());
 		FinishSpawnAppearance(Generation);
 		return;
 	}
-	GetWorldTimerManager().SetTimer(AppearanceTimer, Finish, Definition->MaxDuration, false);
+
 	const FSimpleDelegate Finished = FSimpleDelegate::CreateWeakLambda(this, [this, Generation]()
 	{
 		FinishSpawnAppearance(Generation);
 	});
+	const TWeakObjectPtr<APawn> WeakEnemy = Enemy;
+	const TWeakObjectPtr<const UTerSpawnAppearanceDefinition> WeakDefinition = Definition;
+	const FTimerDelegate Timeout = FTimerDelegate::CreateUObject(this, &ThisClass::HandleAppearanceTimeout,
+		Generation, WeakEnemy, WeakDefinition);
+
+	GetWorldTimerManager().SetTimer(AppearanceTimer, Timeout, Definition->MaxDuration, false);
 	if (!Definition->StartAppearance(Enemy, Finished))
+	{
+		FinishSpawnAppearance(Generation);
+	}
+}
+
+bool ATerEnemySpawner::IsCurrentAppearance(uint64 Generation, const APawn* Enemy) const
+{
+	return bAppearanceInProgress && Generation == AppearanceGeneration && Enemy == SpawnedEnemy && IsValid(Enemy);
+}
+
+void ATerEnemySpawner::HandleAppearanceTimeout(uint64 Generation, TWeakObjectPtr<APawn> Enemy,
+	TWeakObjectPtr<const UTerSpawnAppearanceDefinition> Definition)
+{
+	APawn* CurrentEnemy = Enemy.Get();
+	if (!IsCurrentAppearance(Generation, CurrentEnemy))
+	{
+		return;
+	}
+
+	// The one-shot timer is already expiring. A synchronous completion must not clear its running delegate.
+	AppearanceTimer.Invalidate();
+	const UTerSpawnAppearanceDefinition* TimedOutDefinition = Definition.Get();
+	if (TimedOutDefinition && !bEndingPlay && !bResetRequested && !bDeathNotified &&
+		!CurrentEnemy->IsActorBeingDestroyed())
+	{
+		TimedOutDefinition->OnAppearanceTimedOut(CurrentEnemy);
+	}
+	if (IsCurrentAppearance(Generation, Enemy.Get()))
 	{
 		FinishSpawnAppearance(Generation);
 	}
@@ -442,39 +570,19 @@ void ATerEnemySpawner::FinishSpawnAppearance(uint64 Generation)
 	// Invalidate before any delegate, ResumeLogic or readiness observer can reenter.
 	bAppearanceInProgress = false;
 	GetWorldTimerManager().ClearTimer(AppearanceTimer);
+
 	const TWeakObjectPtr<APawn> Enemy = SpawnedEnemy;
-	const TWeakObjectPtr<UBrainComponent> Brain = AppearanceBrain;
-	const TWeakObjectPtr<UAIPerceptionComponent> Perception = AppearancePerception;
-	const bool bEnableSight = bRestoreSight;
-	AppearanceBrain.Reset();
-	AppearancePerception.Reset();
-	bRestoreSight = false;
 	if (bEndingPlay || bResetRequested || bDeathNotified || !Enemy.IsValid() || Enemy->IsActorBeingDestroyed())
 	{
+		AppearanceLock.Reset();
 		return;
 	}
-	if (UAbilitySystemComponent* ASC = EnemyAbilitySystem.Get())
+
+	const auto IsCurrent = [this, Generation, Enemy]()
 	{
-		ASC->RemoveLooseGameplayTag(TerCombatGameplayTags::State_Appearing);
-	}
-	if (Generation != AppearanceGeneration || Enemy.Get() != SpawnedEnemy || !Enemy.IsValid())
-	{
-		return;
-	}
-	if (Brain.IsValid())
-	{
-		Brain->ResumeLogic(TEXT("Spawn appearance complete"));
-	}
-	if (Generation != AppearanceGeneration || Enemy.Get() != SpawnedEnemy || !Enemy.IsValid())
-	{
-		return;
-	}
-	if (bEnableSight && Perception.IsValid())
-	{
-		Perception->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
-		Perception->RequestStimuliListenerUpdate();
-	}
-	if (Generation == AppearanceGeneration)
+		return Generation == AppearanceGeneration && Enemy.IsValid() && Enemy.Get() == SpawnedEnemy;
+	};
+	if (AppearanceLock.End(EnemyAbilitySystem.Get(), IsCurrent))
 	{
 		NotifyCombatReady(Enemy.Get());
 	}
@@ -485,9 +593,7 @@ void ATerEnemySpawner::InvalidateSpawnAppearance()
 	++AppearanceGeneration;
 	bAppearanceInProgress = false;
 	GetWorldTimerManager().ClearTimer(AppearanceTimer);
-	AppearanceBrain.Reset();
-	AppearancePerception.Reset();
-	bRestoreSight = false;
+	AppearanceLock.Reset();
 }
 
 UTerTransitionDitherComponent* ATerEnemySpawner::ApplyReleaseAppearance(APawn* Enemy)
@@ -572,6 +678,7 @@ void ATerEnemySpawner::UnbindEnemyDeath()
 
 void ATerEnemySpawner::DestroySpawnedEnemy()
 {
+	ClearDeathDropReservations();
 	InvalidateSpawnAppearance();
 	bCombatReady = false;
 	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
@@ -592,7 +699,12 @@ void ATerEnemySpawner::DestroySpawnedEnemy()
 
 void ATerEnemySpawner::HandleSpawnedEnemyDestroyed(AActor* Actor)
 {
-	if (Actor != SpawnedEnemy) return;
+	if (Actor != SpawnedEnemy)
+	{
+		return;
+	}
+
+	ClearDeathDropReservations();
 	InvalidateSpawnAppearance();
 	if (!bDeathNotified)
 	{
@@ -606,6 +718,176 @@ void ATerEnemySpawner::HandleSpawnedEnemyDestroyed(AActor* Actor)
 	bCombatReady = false;
 	if (IsValid(Controller)) Controller->Destroy();
 	NotifySpawnStateChanged();
+}
+
+bool ATerEnemySpawner::HasLimitedDropEntries() const
+{
+	return DropEntries.ContainsByPredicate([](const FTerEnemyDropEntry& Entry)
+	{
+		return Entry.MaxTotalCount > 0;
+	});
+}
+
+void ATerEnemySpawner::AssignDeathDrop(APawn* Enemy)
+{
+	ITerDeathDropSource* Source = Cast<ITerDeathDropSource>(Enemy);
+	if (!Source || DropEntries.IsEmpty())
+	{
+		return;
+	}
+
+	const UTerWorldProgressSubsystem* Progress = nullptr;
+	FGuid SpawnerId;
+	if (ProgressComponent && ProgressComponent->IsPersistentParticipant())
+	{
+		Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+		SpawnerId = ProgressComponent->GetPersistentId();
+	}
+
+	FTerPendingDrop Drop;
+	Drop.PickupClass = DropPickupClass;
+	Drop.Spawner = this;
+	TSet<FPrimaryAssetId> ReservedItems;
+	for (const FTerEnemyDropEntry& Entry : DropEntries)
+	{
+		if (MaxItemsPerKill > 0 && Drop.Items.Num() >= MaxItemsPerKill)
+		{
+			break;
+		}
+
+		if (!IsValid(Entry.Item) || Entry.Quantity <= 0 || Entry.Probability <= 0.0f)
+		{
+			continue;
+		}
+
+		FPrimaryAssetId ItemId;
+		if (Entry.MaxTotalCount > 0)
+		{
+			ItemId = Entry.Item->GetPrimaryAssetId();
+			if (!Progress || !Progress->IsProgressReady() || !ItemId.IsValid() || ReservedItems.Contains(ItemId))
+			{
+				continue;
+			}
+
+			int64 Count = Progress->GetDropCount(SpawnerId, ItemId);
+			Count += ReleasingDropItems.FindRef(ItemId);
+			for (const auto& Reservation : ReservedDropItemsByEnemy)
+			{
+				if (Reservation.Value.Contains(ItemId))
+				{
+					++Count;
+				}
+			}
+
+			if (Count >= Entry.MaxTotalCount)
+			{
+				continue;
+			}
+		}
+
+		if (Entry.Probability < 1.0f && FMath::FRand() >= Entry.Probability)
+		{
+			continue;
+		}
+
+		FTerItemGrant& Grant = Drop.Items.AddDefaulted_GetRef();
+		Grant.Definition = Entry.Item;
+		Grant.Quantity = Entry.Quantity;
+		if (ItemId.IsValid())
+		{
+			ReservedItems.Add(ItemId);
+		}
+	}
+
+	if (!ReservedItems.IsEmpty())
+	{
+		ReservedDropItemsByEnemy.Add(TWeakObjectPtr<AActor>(Enemy), MoveTemp(ReservedItems));
+		Enemy->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandleDropSourceDestroyed);
+		Enemy->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleDropSourceEndPlay);
+	}
+
+	Source->SetPendingDrop(Drop);
+}
+
+void ATerEnemySpawner::ClearDeathDropReservations()
+{
+	for (const auto& Reservation : ReservedDropItemsByEnemy)
+	{
+		if (AActor* Enemy = Reservation.Key.Get())
+		{
+			Enemy->OnDestroyed.RemoveDynamic(this, &ThisClass::HandleDropSourceDestroyed);
+			Enemy->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleDropSourceEndPlay);
+		}
+	}
+
+	ReservedDropItemsByEnemy.Reset();
+}
+
+TSet<FPrimaryAssetId> ATerEnemySpawner::TakeDeathDropReservation(AActor* Enemy)
+{
+	TSet<FPrimaryAssetId> ReservedItems;
+	if (ReservedDropItemsByEnemy.RemoveAndCopyValue(TWeakObjectPtr<AActor>(Enemy), ReservedItems))
+	{
+		Enemy->OnDestroyed.RemoveDynamic(this, &ThisClass::HandleDropSourceDestroyed);
+		Enemy->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleDropSourceEndPlay);
+	}
+
+	return ReservedItems;
+}
+
+void ATerEnemySpawner::HandleDropSourceDestroyed(AActor* Actor)
+{
+	TakeDeathDropReservation(Actor);
+}
+
+void ATerEnemySpawner::HandleDropSourceEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason)
+{
+	TakeDeathDropReservation(Actor);
+}
+
+TSet<FPrimaryAssetId> ATerEnemySpawner::BeginDeathDropRelease(AActor* Enemy, FGuid& OutSpawnerId,
+	uint64& OutSnapshotGeneration)
+{
+	TSet<FPrimaryAssetId> ReservedItems = TakeDeathDropReservation(Enemy);
+	if (ReservedItems.IsEmpty() || !ProgressComponent)
+	{
+		return {};
+	}
+
+	const UTerWorldProgressSubsystem* Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+	if (!Progress)
+	{
+		return {};
+	}
+
+	OutSpawnerId = ProgressComponent->GetPersistentId();
+	OutSnapshotGeneration = Progress->GetDropSnapshotGeneration();
+	for (const FPrimaryAssetId& ItemId : ReservedItems)
+	{
+		++ReleasingDropItems.FindOrAdd(ItemId);
+	}
+
+	return ReservedItems;
+}
+
+void ATerEnemySpawner::FinishDeathDropRelease(const TSet<FPrimaryAssetId>& ReleasedItems, FGuid SpawnerId,
+	uint64 DropSnapshotGeneration, bool bPickupSpawned)
+{
+	UTerWorldProgressSubsystem* Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+	for (const FPrimaryAssetId& ItemId : ReleasedItems)
+	{
+		int32& InFlightCount = ReleasingDropItems.FindChecked(ItemId);
+		--InFlightCount;
+		if (InFlightCount == 0)
+		{
+			ReleasingDropItems.Remove(ItemId);
+		}
+
+		if (bPickupSpawned && Progress)
+		{
+			Progress->RecordDrop(SpawnerId, ItemId, DropSnapshotGeneration);
+		}
+	}
 }
 
 void ATerEnemySpawner::HandleEnemyControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)

@@ -381,6 +381,9 @@ private:
 	void Input_Respawn();
 	void Input_Scan();
 	void Input_InteractionWheel(const FInputActionValue& Value);
+	void Input_CameraWheel(const FInputActionValue& Value);
+	/** Returns true when lock-on owns the wheel, even if no alternative target is found. */
+	bool TrySwitchLockOnTargetFromWheel(float WheelDelta);
 	void Input_QuickBarSlot(int32 SlotIndex);
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")

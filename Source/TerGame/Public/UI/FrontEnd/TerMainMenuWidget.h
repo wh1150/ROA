@@ -158,7 +158,17 @@ private:
  * Focus moves category <-> items <-> option popup and wraps inside each column. Every change is applied and saved
  * immediately; only resolution, window mode and monitor wait for a 15-second keep/revert confirmation.
  */
-UCLASS(Abstract, Blueprintable)
+USTRUCT(BlueprintType)
+struct FTerSettingsFocusPage
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Navigation")
+    TArray<FName> ControlNames;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Navigation", meta=(ToolTip="이 페이지에 현재 입력 장치의 키 설정 버튼을 추가합니다."))
+    bool bIncludeKeyBindings = false;
+};
+
+UCLASS(Abstract, Blueprintable, Config=Game)
 class TERGAME_API UTerSettingsWidget : public UTerUIActivatableWidget
 {
 	GENERATED_BODY()
@@ -196,11 +206,14 @@ public:
 	/** Right stick scrolls the settings page wherever focus is (Slate units per second at full tilt). */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Settings", meta=(ClampMin="0"))
 	float StickScrollSpeed = 1400.f;
+	UPROPERTY(Config, EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Settings|Navigation", meta=(ToolTip="카테고리별 탐색 순서입니다. 페이지 WBP의 컨트롤 이름 또는 옵션 행 이름을 지정합니다."))
+	TMap<FName, FTerSettingsFocusPage> FocusPages;
 	static const TArray<FName>& GetTabNames();
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& Event) override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
@@ -270,6 +283,12 @@ protected:
 
 	// Controls. KeyBindingsList creates one entry (its Entry Widget Class) per mapping for the current input device.
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> MouseSensitivity;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerSettingsChoiceButton> LockOnMouseSwitchMode;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> LockOnMouseSwitchPrevious;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> LockOnMouseSwitchNext;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadSensitivity;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerStepSlider> GamepadDeadZone;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCheckBox> VibrationEnabled;
@@ -349,6 +368,11 @@ private:
 	UTerGameUserSettings* GetSettings() const;
 	UEnhancedInputUserSettings* GetInputUserSettings() const;
 	void HandleChoiceChanged(UTerSettingsChoiceButton* Choice) { ApplyChanges(); }
+	void CycleLockOnMouseSwitchMode(int32 Step);
+	UFUNCTION()
+	void OnLockOnMouseSwitchPrevious();
+	UFUNCTION()
+	void OnLockOnMouseSwitchNext();
 	void HandlePopupOptionPicked(int32 Index) { CloseChoicePopup(Index); }
 	UFUNCTION() void OnLanguageTab() { SelectTab(TEXT("Language")); FocusItems(); }
 	UFUNCTION() void OnGameplayTab() { SelectTab(TEXT("Gameplay")); FocusItems(); }
@@ -375,6 +399,10 @@ private:
 	TArray<TObjectPtr<UButton>> Tabs;
 	TArray<TObjectPtr<UTerMenuTabWidget>> CategoryTabWidgets;
 	bool bOptionWidgetsBound = false;
+	bool bFocusRefreshPending = true;
+	void HandlePopupEntryLoaded();
+	TSharedPtr<struct FStreamableHandle> PopupEntryLoadHandle;
+	TWeakObjectPtr<UTerSettingsChoiceButton> PendingPopupOwner;
 	TWeakObjectPtr<UTerSettingsOptionRow> SelectedOptionRow;
 	FName CurrentTab = TEXT("Language");
 	EFocusColumn FocusColumn = EFocusColumn::Categories;
@@ -421,19 +449,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|FrontEnd") void OpenSettings();
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") TSubclassOf<UTerSettingsWidget> SettingsWidgetClass;
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") TObjectPtr<UTerUserFacingExperienceDefinition> StartExperience;
+	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd")
+	TSubclassOf<UTerConfirmDialogWidget> ConfirmDialogClass;
 	/** UI-only test Experiences can start without travelling to another world. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") bool bStartInCurrentLevel = false;
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnActivated() override;
+	virtual FReply NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event) override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UOverlay> Root;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> StartButton;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerMenuTabWidget> ContinueButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SettingsButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> ExitButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> MenuStatus;
 private:
 	UFUNCTION() void StartGame();
+	UFUNCTION()
+	void ContinueGame();
+	void HandleCatalogReady();
+	void RefreshMenuNavigation();
+	void ShowPendingLoadFailure();
+	bool bContinueAvailable = false;
+	bool bContinueTravelRequested = false;
 	UFUNCTION() void ExitGame();
 	UFUNCTION() void HandleSettingsClosed();
 	UPROPERTY(Transient) TObjectPtr<UTerSettingsWidget> SettingsPanel;

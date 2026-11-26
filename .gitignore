@@ -155,7 +155,9 @@ SourceArt/**/*.tga
 
 # Local source art and one-off authoring / inspection / validation tools
 /SourceArt/
-/Tools/
+/ContentSource/
+/Tools/*
+!/Tools/VFXEnvironmentSheets/
 /Scripts/Editor/
 
 # Binary Files
@@ -251,3 +253,11 @@ Source/**/*FTTemp*.h
 
 # Machine-local Fab plugin copy used for project-scoped incremental builds
 /Plugins/NarshaMCP/
+
+# NarshaMCP plugin: track plugin source & narshamcp.exe in Git so teammates get it via git pull,
+# while ignoring machine-specific auto-mutated config.ini and WebView2 runtime cache
+!/Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe
+/Plugins/Marketplace/NarshaMCP/Source/ThirdParty/bin/narshamcp.exe.WebView2/
+/Plugins/Marketplace/NarshaMCP/MCP/config/config.ini
+/Plugins/Marketplace/NarshaMCP/Content/Python/extract_blueprint_metadata.py
+/Plugins/Marketplace/NarshaMCP/Content/Python/extract_ability_tags.py

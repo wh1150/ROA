@@ -24,7 +24,7 @@
 UTerLoadingScreenWidget::UTerLoadingScreenWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	IndicatorMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Ter/UI/LoadingScreen/M_TerLoadingMorph.M_TerLoadingMorph")));
+
 	SetVisibilityInternal(ESlateVisibility::SelfHitTestInvisible);
 }
 
@@ -114,6 +114,10 @@ void UTerLoadingScreenWidget::NativeDestruct()
 void UTerLoadingScreenWidget::ResolveVisualAssets()
 {
 	TArray<FSoftObjectPath> Paths;
+	if (IndicatorMaterial.IsNull())
+	{
+		IndicatorMaterial = UTerUIStyleSettings::Get().DefaultLoadingIndicatorMaterial;
+	}
 	if (LoadingIndicator && !IndicatorMaterial.IsNull())
 	{
 		if (UMaterialInterface* Material = IndicatorMaterial.Get())
@@ -204,11 +208,16 @@ void UTerLoadingScreenWidget::RefreshReason()
 
 void UTerLoadingScreenWidget::ReturnToMainMenu()
 {
+	const TSoftObjectPtr<UWorld>& MenuMap = UTerUIStyleSettings::Get().MainMenuMap;
+	if (MenuMap.IsNull())
+	{
+		return;
+	}
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		PC->SetPause(false);
 		PC->bShowMouseCursor = false;
 		PC->SetInputMode(FInputModeGameOnly());
 	}
-	UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Ter/Map/L_MainMenu")), true);
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, MenuMap, true);
 }

@@ -23,8 +23,8 @@ FTerAfterimageSettings UTerAnimNotifyState_PlayerAfterimage::GetSettings() const
 	}
 	FTerAfterimageSettings Settings;
 	Settings.Type = Type;
-	Settings.SpawnInterval = SpawnInterval;
-	Settings.Lifetime = Lifetime;
+	Settings.SpawnTiming = SpawnTiming;
+	Settings.LifetimeTiming = LifetimeTiming;
 	Settings.MaterialOverride = MaterialOverride;
 	Settings.NiagaraOverride = NiagaraOverride;
 	Settings.DissolveNiagara = DissolveNiagara;

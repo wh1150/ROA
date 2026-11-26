@@ -2,6 +2,7 @@
 #include "Character/TerMeleeWalkerCharacter.h"
 #include "Character/TerCharacter.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
+#include "Squad/MeleeSquad/TerMeleeSquadSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 
@@ -18,7 +19,16 @@ ATerMeleeWalkerCharacter* ATerMeleeWalkerAIController::GetMeleeEnemy() const
 bool ATerMeleeWalkerAIController::StartApproach()
 {
 	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
-	if (!IsValid(TargetPlayer)) return false;
+	if (!IsValid(Enemy) || !IsValid(TargetPlayer)) return false;
+
+	// 공격권 확인
+	UTerMeleeSquadSubsystem* SquadSubsystem = Enemy->GetMeleeSquadSubsystem();
+	if (!IsValid(SquadSubsystem)) return false;
+	if (!SquadSubsystem->HasAttackToken(Enemy))
+	{
+		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_StrafeRequested);
+		return true;
+	}
 
 	Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
 	Enemy->GetCharacterMovement()->bOrientRotationToMovement = false;

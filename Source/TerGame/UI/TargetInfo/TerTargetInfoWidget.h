@@ -18,6 +18,7 @@ class UInputAction;
 class UEnhancedInputComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+struct FStreamableHandle;
 class UCurveFloat;
 class FSlateTextLayout;
 struct FTerLockOnTargetChangedMessage;
@@ -916,6 +917,8 @@ protected:
     virtual void NativePreConstruct() override;
     // --- 함수 --------------------------------------------------------------------------------------
     // Widget 생명주기
+    void HandleDefaultLeaderLoaded();
+    TSharedPtr<FStreamableHandle> DefaultLeaderLoadHandle;
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;

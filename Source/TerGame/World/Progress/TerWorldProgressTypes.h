@@ -89,9 +89,13 @@ struct FTerWorldProgressMapSaveData
 
 	UPROPERTY()
 	TArray<FTerWorldProgressKey> Completed;
+
+	/** Spawner GUID and item PrimaryAssetId, joined into a JSON map key. */
+	UPROPERTY()
+	TMap<FString, int32> DropCounts;
 };
 
-/** World.Progress v2 replaces every map's records as one atomic section. */
+/** World.Progress replaces every map's records as one atomic section. */
 USTRUCT()
 struct FTerGlobalWorldProgressSaveData
 {

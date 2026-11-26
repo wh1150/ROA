@@ -10,7 +10,6 @@
 #include "Engine/LevelStreamingAlwaysLoaded.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
-#include "GameModes/TerGameMode.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
 #include "TerLogChannels.h"
@@ -520,13 +519,11 @@ bool UTerWorldStreamingSubsystem::RegisterLevel(const TSoftObjectPtr<UWorld>& Ta
 		}
 	}
 
-	const ATerGameMode* GameMode = GetWorld()->GetAuthGameMode<ATerGameMode>();
-	const bool bStartup = GameMode && GameMode->IsRequiredStartupLevel(Key);
 	const FTerStreamingGoal* InitialGoal = InitialLevels.Find(Key);
 	if (!Found || !InitialGoal || !Found->EditorStreamingVolumes.IsEmpty()
-		|| (bHiding && (bStartup || Found->IsA<ULevelStreamingAlwaysLoaded>())))
+		|| (bHiding && Found->IsA<ULevelStreamingAlwaysLoaded>()))
 	{
-		Error = FText::FromString(FString::Printf(TEXT("Level '%s' is missing, volume-controlled, or mandatory startup terrain cannot be hidden."), *Package));
+		Error = FText::FromString(FString::Printf(TEXT("Level '%s' is missing, volume-controlled, or Always Loaded terrain cannot be hidden."), *Package));
 		return false;
 	}
 
@@ -534,8 +531,8 @@ bool UTerWorldStreamingSubsystem::RegisterLevel(const TSoftObjectPtr<UWorld>& Ta
 	{
 		FTerWorldStreamingState State;
 		State.Level = Found;
-		State.DefaultGoal.bLoaded = bStartup || InitialGoal->bLoaded;
-		State.DefaultGoal.bVisible = bStartup || InitialGoal->bVisible;
+		State.DefaultGoal.bLoaded = InitialGoal->bLoaded;
+		State.DefaultGoal.bVisible = InitialGoal->bVisible;
 		State.CommittedGoal = TerWorldStreamingLevelState::GetRequestedGoal(Found);
 		States.Add(Key, State);
 	}

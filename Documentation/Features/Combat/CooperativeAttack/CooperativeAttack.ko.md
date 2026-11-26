@@ -1,7 +1,73 @@
 # 공격 보조 시스템 — 협공
 
-기준일: 2026-10-22. 버스트 모듈 연결 전, 모든 플레이어 공격에 반응하는 테스트용 기반이다.
+기준일: 2026-11-19. 협공 모듈 하나에 1~4버스트별 협공 설정을 통합한다.
 요구사항 원문은 `Documentation/Features/Combat/BurstUpgradeModule/CombatUpgradeRequirements.ko.md`를 따른다.
+
+## 공용 버스트 모듈 전환
+
+`UTerCooperativeAttackModuleData.BurstPatterns[0..3]`은 각각 1~4버스트의 설정이다. 각 항목의 `MainPattern`과 `FollowUpPatterns`에 본타·후속타 협공을 지정한다. 협공 GA는 이벤트의 `EventMagnitude`(버스트 번호)와 후속타 단계로 패턴을 선택하고, 프리로드는 네 항목 전체를 수집한다.
+
+기존 `DA_CoopModule_ThrustTogether`와 `DA_BurstModule_1_Coop_ThrustTogether`를 통합 모듈·아이템으로 재사용한다. 에셋 경로는 유지한다. 기존 설정은 `scripts/CooperativeAttackModulesBeforeMerge.json`에 보존했다.
+
+| 버스트 | 본타 협공 | 첫 후속타 협공 |
+|---|---|---|
+| 1 | ThrustTogether | 없음 |
+| 2 | BodyOrbit | DownwardStrike |
+| 3 | FlurrySlash | 없음 |
+| 4 | PinRainDense | 없음 |
+
+C++ 빌드 후 에디터를 다시 열고 PIE를 종료한 상태에서 아래를 Unreal Python으로 실행한다. `dry_run=True`는 대상 확인만 수행한다. 실제 변환은 원본 파일을 `Saved/CooperativeAttackModuleMerge`에 백업한 뒤 모듈, 아이템의 `Equipped` 번들, 공통 테이블의 해당 아이템 이름·설명을 저장한다. 나머지 세 모듈·아이템 에셋은 삭제하지 않는다.
+
+```python
+import runpy, unreal
+path = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + "Documentation/Features/Combat/CooperativeAttack/scripts/MigrateCooperativeAttackModules.py"
+migration = runpy.run_path(path)
+migration["migrate"](dry_run=False)
+```
+
+변환 후 `Test-CoopAttack`은 `BurstModule[0]`에 통합 아이템 하나를 장착한다. 다른 칸의 협공 모듈은 해제하며, 다른 종류의 모듈은 유지한다. 1~4버스트의 본타와 2버스트 후속타를 각각 확인한다. 빌드와 에셋 변환 전에는 기존 에셋에 새 `BurstPatterns`가 저장되지 않은 상태다.
+
+2026-11-19 에셋 변환을 적용했다. 통합 모듈의 네 설정과 2버스트 후속타가 원본 스냅샷과 일치함을 에디터에서 확인했다. 아이템 표시명은 `버스트 협공 모듈`이며, 저장된 아이템의 `Equipped` 번들에는 본타 네 개와 후속타의 몽타주 총 다섯 개가 포함돼 있다. 원본 세 파일은 `Saved/CooperativeAttackModuleMerge/20261119_103511_172374`에 백업했다. 게임 내 발동·판정 확인은 별도로 필요하다.
+
+## 장착 시 등장
+
+등장은 기존 협공 공격과 동일하게 FK Control Rig LevelSequence에서 편집하고 AnimSequence로 베이크한다. C++의 등장 위치·시간차·스케일 계산은 제거했다.
+
+- 편집 원본: `/Game/Ter/Player/Combat/CooperativeAttack/Rig/Sequences/LS_CoopRig_Entrance`
+- 런타임 애니메이션: `/Game/Ter/Player/Combat/CooperativeAttack/Rig/Animations/A_Coop_Entrance`
+- 재작성·베이크 스크립트: `scripts/CreateCooperativeEntrance.py`. 실행하면 등장 시퀀스의 키를 재작성하므로 수동 편집 후에는 Sequencer에서 링크된 애니메이션을 베이크한다.
+
+60 FPS·1초 구성이다. `bit_a`는 0f에 시작해 33f에, `bit_b`는 8f에 시작해 39f에, `bit_c`는 20f에 시작해 55f에 합류한다. 조립 순서는 아래(a) → 중간(b) → 위(c)다. 서로 다른 시작 위치와 곡선 경로를 사용하고, 스케일 0→1은 zero tangent cubic 키로 제어한다. b와 c는 결합 직전 짧은 거리를 정렬 후 밀어 넣는다. b가 접촉하면 먼저 자리 잡은 a가 최대 3cm 밀리고 2도 기울었다가 45f에 복원된다. c의 마지막 접촉에는 받는 쪽 a/b도 약 2cm 밀리고 전체가 1.5cm 반동 후 60f에 안정된다. 마지막에는 현재 BP의 `IdleBitSpacing=25`에 맞춘 대기 자세를 유지한다. 대기 간격을 바꾸면 시퀀스 마지막 자세도 맞춰야 한다.
+
+C++ 빌드 후 에디터를 다시 열고 `BP_CooperativeAttack`의 Class Defaults → `Cooperative Attack | Entrance` → `Entrance Animation`에 `A_Coop_Entrance`를 지정한다. 비우면 등장 연출을 생략한다. 시퀀스 좌표는 대기 기준점(`GetIdleRoot`)의 로컬 공간이며, 플레이어가 움직여도 기준점을 따라간다. 등장 중 칼날·트레일은 꺼져 있고, 준비·공격 요청이 오면 대기 배치를 완료하고 요청 동작으로 전환한다.
+
+베이크된 애니메이션의 시작 스케일 0, 비트별 합류 시점, 마지막 스케일 1과 위치(-25/0/25cm), 공격 노티파이 없음과 원본 시퀀스 링크를 확인했다. 새 속성이 로드된 에디터에서 `BP_CooperativeAttack.EntranceAnimation`에 `A_Coop_Entrance`를 연결하고 저장했다. 저장된 BP 파일의 애니메이션 참조도 확인했다. Codex는 빌드와 게임 내 재생 검증을 수행하지 않았다. 연결 전 BP는 `Saved/CooperativeEntranceApply/20261119_204040`에 백업했다.
+
+## 비트 공통 타격 VFX
+
+`BP_CoopBit`의 Class Defaults → `Cooperative Attack | Hit VFX`에서 모든 협공 공격에 사용할 `HitVFX`를 지정한다. `EffectTag`는 공격 측 효과 선택과 대상 측 피격 효과 선택에 함께 전달한다. 판정 한 번당 대미지는 `BP_CooperativeAttack`의 `BaseDamage`(기본 20) × 패턴 DA의 `DamageMultiplier`(기본 1)다.
+
+- `Weapon Default`: 비트의 `AttackHitVFX` 컴포넌트에서 `Attack VFX Profile`을 지정한다.
+- `Preset`: `HitVFX.OverrideProfile`을 지정한다. 기존 프로필 선택 규칙에 따라 비트 기본 프로필도 참조한다.
+- `Inline Override`: `HitVFX.InlineEffect.AttackEffect`에 Niagara·배치·부착 여부를 직접 지정한다.
+- `EffectTag = Ter.VFX.Hit.None`: 기존 규칙대로 접촉 VFX를 끈다.
+
+현재 판정 콜백은 타격 비트를 구분하지 않으므로 첫 비트 인스턴스를 공통 설정과 VFX 컴포넌트의 대표로 사용한다. a/b/c별 설정 분기는 지원하지 않는다. `ScratchSystem` 등 궤적 스크래치는 연결하지 않으며, 순간 타격 효과만 사용한다. 프로필과 Niagara가 비어 있으면 공격 측 순간 효과를 생성하지 않는다.
+
+C++ 빌드 후 에디터를 다시 열어 비트 BP에 원하는 효과를 지정한다. 기존 몽타주의 `Ter Attack Area`는 그대로 사용한다. 새 설정의 게임 내 재생은 아직 검증하지 않았다.
+
+## 협공 트레일 샘플링
+
+기존 `Ter Coop Trail`의 a/b/c 선택과 구간을 그대로 사용한다. `BP_CoopBit`의 기존 Niagara 템플릿과 `SM_CoopBit_Blade`의 `Blade_Base`, `Blade_Tip` 소켓을 사용하며, WeaponTrail 컴포넌트로 교체하지 않는다.
+
+- 공격 중에는 협공 리그의 세 본을 `TrailSampleRate`(기본 240 Hz, 애니메이션 시간 기준)로 한 번에 평가한다. 시작 블렌딩과 비트 메시 스케일을 반영하고, 프레임 사이 기준점 이동·위치 보정은 보간한다.
+- 노티파이 시작·끝도 샘플에 포함하므로 한 프레임 사이에 구간 전체가 지나가도 처리한다. 겹친 구간은 비트별로 합쳐 켜고, 분리된 구간은 별도 리본을 사용한다.
+- 준비 동작은 기존 `bShowTrailWhilePreparing`을 따르며, 최종 표시된 칼날 위치를 프레임당 한 번 전달한다. 복귀 중 트레일을 새로 켜는 동작은 추가하지 않는다.
+- Niagara에는 `User.BladeBaseSamples`·`BladeTipSamples`(Position 배열), `BladeSampleAges`(Float 배열), 선택적으로 `BladeSideSamples`(Vector 배열)를 전달한다. 현재 `NS_WeaponTrail_StellarThin`은 네 배열을 모두 제공한다. 배열을 지원하지 않는 기존 이펙트는 기존 부착 방식으로 재생한다.
+- Niagara는 협공 액터의 위치·샘플 갱신 뒤에 실행한다. 이전 프레임 배열은 비워 정지 중 중복 생성을 막는다. 구간 마지막 배열을 소비한 다음 프레임에 이펙트를 비활성화하고, 기존 꼬리는 수명에 따라 소멸시킨다.
+- 역방향 재생 위치 변경, 기존 `IdleFollowSettings.TeleportDistance` 기준의 순간이동, 프레임당 64개 정규 샘플을 초과하는 지연에서는 리본을 끊고 다음 샘플부터 다시 시작한다. 샘플링은 현재의 단일 슬롯·비가산 몽타주와 일반 비가산 애니메이션을 지원한다.
+
+정적 확인 및 에디터 읽기 검사: 현재 다섯 협공 몽타주의 단일 슬롯 구성, a/b/c 트레일 구간, 비트 메시 소켓, Niagara 배열 이름·타입을 확인했다. C++ 빌드와 새 코드의 게임 내 검증은 실행하지 않았다. 빌드 후 `Test-CoopAttack`으로 1~4버스트와 2버스트 후속타를 재생해 30/60 FPS에서 빠른 회전·칼끝 정렬, 준비→공격 전환, 공격 중 장착 해제 시 꼬리 정리를 확인한다. 실제 CPU 비용은 측정하지 않았다.
 
 ## 1. 구성 요약
 
@@ -31,7 +97,7 @@
 - 출격 순간의 플레이어 전방 방향과 `OriginOffset`으로 공격 기준점을 확정한다. 비트 리그의 root가 이 기준점이다.
 - 기본은 출격 지점을 유지한다. 몽타주의 `Ter Coop Follow Player` 노티파이 구간 동안만 플레이어를 따라간다(BodyOrbit은 전체 구간).
 - 준비 유지 시간(`PreparationHoldDuration`, 기본 2초)은 협공 모션(복귀 블렌드 포함)이 끝난 순간과 마지막 플레이어 공격 시작 중 더 늦은 쪽부터 센다.
-- **패턴 선택:** 협공 모듈(`UTerCooperativeAttackModuleData`, `UTerBurstSlotUpgradeModuleData` 상속)을 아이템의 `BurstSlotUpgradeModule.Module`에 지정한다. `Equippable.SlotType`은 `Ter.Item.Equipment.Slot.BurstModule.1`~`.4` 또는 `.Common`을 허용하고, Manager가 장착한 칸 번호로 조회한다. 기존 번호별 아이템은 유지한다. `MainPattern`은 그 버스트 본 동작에, `FollowUpPatterns[i]`는 i번째 후속타에 나간다. 아이템이 부여한 협공 GA가 기존 버스트 이벤트와 번호 필터로 패턴을 선택한다. 모듈이 없거나 평타면 출격하지 않는다.
+- **패턴 선택:** 협공 모듈(`UTerCooperativeAttackModuleData`, `UTerBurstSlotUpgradeModuleData` 상속)을 아이템의 `BurstSlotUpgradeModule.Module`에 지정한다. 공용 `Ter.Item.Equipment.Slot.BurstModule` 칸 하나에 장착하며, `BurstPatterns[버스트 번호 - 1]`의 `MainPattern`은 본타에, `FollowUpPatterns[i]`는 i번째 후속타에 나간다. 모듈이 없거나 평타면 출격하지 않는다.
 - **장비 액터와 프리로드:** 모듈 `EquipmentActors`와 장비 액터 레지스트리의 키는 `Ter.Item.Equipment.Actor.CooperativeAttack`으로 지정한다. 저장된 `Ter.Equipment.Actor.CooperativeAttack`은 redirect로 읽고 에셋을 다시 저장한다. `MainPattern`·`FollowUpPatterns`의 애니메이션은 데이터 에셋 `GetPreloadAssets`를 통해 아이템 `Equipped` 번들과 GA에 같은 목록으로 전달한다. 아이템도 다시 저장해 번들을 갱신한다.
 - 패턴 DA의 애니메이션 경로를 바꾸면 그 협공 모듈을 참조하는 아이템도 다시 저장해야 `Equipped` 번들이 갱신되고, 번들 경로가 로드되지 않으면 장착과 세이브 복원이 실패한다.
 - **한 모션 안 여러 번 출격:** 플레이어 공격 모션이 이어지는 동안 그 모션의 패턴을 기억하고, `AttackTrace` 노티파이(발동 신호)가 올 때마다 협공이 공격 가능한 상태(협공 애니 중이 아니고 쿨타임 끝)면 출격한다. 기억은 플레이어가 공격 상태를 벗어나거나 다음 공격 모션이 시작될 때 지운다. 테스트 모드는 출격할 때마다 다음 테스트 패턴으로 넘어간다.
@@ -101,7 +167,7 @@ Pose  = Blend(복귀 시작, 준비 자리, Alpha) + 준비 기준 프레임 회
 | `Animations/A_Coop_*` | 편집 원본을 구운 AnimSequence. 시퀀스와 링크돼 자동으로 다시 구워진다. |
 | `Sequences/LS_CoopRig_Prep` / `Animations/A_CoopRig_Prep` | 공통 준비 자세. 첫 프레임만 쓴다. 칼끝 정면, 칼을 세운 자세(a·b는 바깥으로 10° 벌리고 위쪽이 바깥으로 25° 기울임, c는 똑바로) |
 | `Model/SM_CoopBit_Blade` | 게임에서 보이는 비트 메시(`BP_CoopBit`의 Mesh). 원점이 손잡이, 칼끝이 +X |
-| `BP_CoopBit` (`ATerCooperativeBitActor`) | 보이는 비트 하나. 메시·머티리얼·트레일(Niagara) 컴포넌트와 위치를 여기서 정한다. 루트는 위치·회전만 받고, 애니메이션 스케일은 Mesh의 BP 스케일에 곱해진다(트레일에는 적용 안 됨). `OnBitInitialized(Index)`로 비트별 머티리얼, `OnTrailChanged`로 트레일 외 연출을 맞춘다 |
+| `BP_CoopBit` (`ATerCooperativeBitActor`) | 보이는 비트 하나. 메시·머티리얼·트레일(Niagara) 컴포넌트와 위치를 여기서 정한다. 루트는 위치·회전만 받고, 애니메이션 스케일은 Mesh의 BP 스케일에 곱해진다. 트레일 컴포넌트 자체의 스케일은 유지하고, 칼날 샘플 좌표에는 메시 스케일을 반영한다. `OnBitInitialized(Index)`로 비트별 머티리얼, `OnTrailChanged`로 트레일 외 연출을 맞춘다 |
 | `Old/` (각 폴더 아래) | 보관용. 이전 버전 패턴(SlashLeftToRight 원본·B·C·D)과 교체 전 몽타주. 테스트 목록에서 빠져 있음 |
 | `AM_Coop_*` (Rig 바로 아래) | 런타임에 쓰는 몽타주. **판정 노티파이는 여기에 둔다.** 블렌드 인/아웃 0 |
 
@@ -168,7 +234,7 @@ LS_CoopRig_* 에서 Control Rig 키 수정
 | `bFollowRotation` (기본 끔) | 플레이어가 보는 방향도 따라 돈다. 끄면 구간 시작 순간 방향 유지 |
 | `FollowSpeed` (기본 0) | 0이면 바로 붙어 따라가고, 값이 있으면 그 속도로 부드럽게 따라간다. |
 
-- 협공 대미지: 맞은 적에게 `FTerCombatHitDispatcher`로 약공격 + 패턴 `FixedDamage`(기본 20). 플레이어 자신은 제외.
+- 협공 대미지: 맞은 적에게 `FTerCombatHitDispatcher`로 약공격 + `BaseDamage`(협공 BP, 기본 20) × 패턴 `DamageMultiplier`(기본 1). 플레이어 자신은 제외.
 
 ## 5. 조절할 값
 
@@ -183,7 +249,7 @@ LS_CoopRig_* 에서 Control Rig 키 수정
 | | `ReturnToIdleDuration` | 준비 자세에서 막대로 합체하는 시간 |
 | | `IdleOffset`, `HoverAmplitude` | 막대 대기 위치, 부유 폭 |
 | | `bTestAllPlayerAttacks`, `bTestIgnoreCooldown`, `TestPatterns` | 테스트용. `bTestAllPlayerAttacks`가 켜져 있으면 장착된 협공 모듈 대신 테스트 패턴을 쓴다 |
-| 협공 모듈 DA (`UTerCooperativeAttackModuleData`) | `MainPattern`, `FollowUpPatterns` | 장착된 버스트 본 동작·후속타별 협공 패턴(비우면 없음). 버스트 슬롯 강화 모듈이라 `NiagaraOverrides`도 함께 쓸 수 있음 |
+| 협공 모듈 DA (`UTerCooperativeAttackModuleData`) | `BurstPatterns[0..3]`의 `MainPattern`, `FollowUpPatterns` | 1~4버스트의 본타·후속타별 협공 패턴(비우면 없음). 버스트 슬롯 강화 모듈이라 `NiagaraOverrides`도 함께 쓸 수 있음 |
 | `BP_CoopBit` | `Mesh`, `Trail` 컴포넌트 | 메시·머티리얼·스케일, 트레일 이펙트·위치. `Trail`은 원본이라 직접 켜지지 않고, 트레일 구간마다 같은 에셋·배치의 사본을 Niagara 엔진 풀(AutoRelease)에서 꺼내 붙임. 구간이 끝나면 사본을 떼어 그 자리에서 꼬리가 사라지게 하고, 다 사라지면 풀로 돌아감(순간 이동해도 꼬리가 따라가지 않음). 사용자 파라미터 덮어쓰기는 사본에 복사되지 않으니 이펙트 에셋에서 설정 |
 | `BP_CooperativeAttack` | `bShowTrailWhilePreparing` | 대기→준비로 모이는 동안(Preparing) 트레일을 켤지(기본 켬) |
 | `AM_Coop_*` | `Ter Coop Trail` 노티파이 | 공격 중 트레일 구간. 대상 비트 bit_a/b/c 선택. 협공 액터가 매 프레임 '현재 재생 중인 몽타주의 현재 위치'가 구간 안인지로 판단해서(시작/끝 이벤트 미사용) 애니 전환·중단 때 이전 몽타주 구간이 섞이지 않는다. 노티파이가 없는 패턴은 공격 중 트레일 없음. 그 외 상태(준비 유지, 복귀, 합체 대기)는 꺼짐 |
@@ -191,7 +257,7 @@ LS_CoopRig_* 에서 Control Rig 키 수정
 | | `OriginOffset` | 공격 기준점 |
 | | `PreparationTransforms`, `PreparationDuration` | 준비 자세 3개, 준비 진입 시간 |
 | | `ReturnDuration`, `ReturnAlphaCurve`, `ReturnArcCurve`, `BitReturns[].CurveOffset` | 복귀 |
-| | `FixedDamage` | 판정 한 번당 고정 대미지 |
+| | `DamageMultiplier` | 협공 BP `BaseDamage`에 곱하는 배율(판정 한 번당) |
 
 ## 6. 결정 기록
 
@@ -239,7 +305,7 @@ LS_CoopRig_* 에서 Control Rig 키 수정
 - 공격→준비: 끝 자세에서 첫 프레임 자세로, 출격 지점에서 현재 준비 위치로 `ReturnDuration` 동안 `ReturnAlphaCurve`로 함께 진행
 - 출격: `AttackBlendInDuration`(BP 기본 0.1초, DA `bOverrideAttackBlendIn`으로 패턴별 지정) 동안 현재 자세에서 공격 애니로 섞임. 공격 후에는 항상 준비 자세로 돌아온다.
 - 블렌드는 3개 본의 트랜스폼을 C++에서 섞는다(AnimBP 블렌드와 같은 계산). 비트별 휘어짐 복귀(`BitReturns`, `ReturnArcCurve`)와 `PreparationTransforms`, `IdleOffset`, `HoverAmplitude`는 제거했다.
-- 합체 대기 설정: `IdleTargetSocketName`(플레이어 소켓, 없으면 루트), `IdleTargetTransform`, `IdleFollowSettings`, `IdleFloatingSettings`, `IdleAvoidanceRadius`(기본 65, 막대 끝까지 감쌈). 회피는 합체 대기 상태에서만 켠다.
+- 합체 대기 설정: `IdleTargetSocketName`(플레이어 소켓, 없으면 루트), `IdleTargetTransform`, `IdleBitSpacing`(이웃 비트 간격, 기본 40cm=기준 자세), `IdleFollowSettings`, `IdleFloatingSettings`, `IdleAvoidanceRadius`(기본 65, 막대 끝까지 감쌈). 회피는 합체 대기 상태에서만 켠다.
 
 ### 준비 자세 벽 보정
 

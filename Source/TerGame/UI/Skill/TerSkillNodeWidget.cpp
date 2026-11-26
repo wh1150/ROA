@@ -8,6 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "GameplayEffect.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Skill/TerSkillDefinition.h"
 
@@ -20,6 +21,13 @@ namespace TerSkillNodeWidgetPrivate
     // --- 프레임 머티리얼의 채움·테두리 색 파라미터 이름.
     const FName FrameFillParameterName(TEXT("Fill"));
     const FName FrameOutlineParameterName(TEXT("Outline"));
+
+    FLinearColor TintWithIcon(const FLinearColor& Base, const FLinearColor& Icon)
+    {
+        // --- 유색 기본값의 색조 간섭을 없애고 기존 RGB 최대 밝기와 알파를 유지한다.
+        const float Brightness = FMath::Max3(Base.R, Base.G, Base.B);
+        return FLinearColor(Icon.R * Brightness, Icon.G * Brightness, Icon.B * Brightness, Base.A);
+    }
 }
 
 void UTerSkillNodeWidget::NativeOnInitialized()
@@ -56,10 +64,20 @@ void UTerSkillNodeWidget::NativeConstruct()
     {
         Currency->OnNuxChanged.AddUniqueDynamic(this, &ThisClass::HandleNuxChanged);
     }
+    if (bHasState)
+    {
+        ApplyColors();
+    }
 }
 
 void UTerSkillNodeWidget::NativeDestruct()
 {
+    if (ColorBlendTicker.IsValid())
+    {
+        FTSTicker::GetCoreTicker().RemoveTicker(ColorBlendTicker);
+        ColorBlendTicker.Reset();
+    }
+    bBlending = false;
     if (IconLoadHandle)
     {
         IconLoadHandle->CancelHandle();
@@ -75,16 +93,38 @@ void UTerSkillNodeWidget::NativeDestruct()
 void UTerSkillNodeWidget::HandleNuxChanged(int32 OldNux, int32 NewNux)
 {
     UpdatePriceTag();
+    if (bHasState && State != ETerSkillNodeState::Learned)
+    {
+        ApplyColors(true);
+    }
+}
+
+bool UTerSkillNodeWidget::CanPurchase() const
+{
+    if (!SkillDefinition || !SkillDefinition->EffectClass)
+    {
+        return false;
+    }
+    if (SkillDefinition->Price <= 0)
+    {
+        return true;
+    }
+    const UTerCurrencyComponent* Currency = UTerCurrencyComponent::GetCurrency(this);
+    return Currency && Currency->CanAffordNux(SkillDefinition->Price);
 }
 
 void UTerSkillNodeWidget::UpdatePriceTag()
 {
+    
     if (!PriceTag)
     {
         return;
     }
     const bool bShow = (bAlwaysShowPrice || bSelected) && SkillDefinition && State != ETerSkillNodeState::Learned;
-    PriceTag->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+
+    PriceTag->SetVisibility(ESlateVisibility::Collapsed);
+    
+    //PriceTag->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     if (!bShow || !PriceText)
     {
         return;
@@ -98,9 +138,15 @@ void UTerSkillNodeWidget::UpdatePriceTag()
 
 void UTerSkillNodeWidget::SetSelectionColor(const FLinearColor& Color)
 {
+    SelectionEffectColor = Color;
+    PushSelectionColors();
+}
+
+void UTerSkillNodeWidget::PushSelectionColors()
+{
+    const FLinearColor Color = TerSkillNodeWidgetPrivate::TintWithIcon(SelectionEffectColor, ShownIcon);
     if (FocusHalo)
     {
-        // --- 디자이너 미리보기에서는 에셋을 바꾸지 않도록 동적 머티리얼을 만들지 않는다.
         if (UMaterialInstanceDynamic* Material = IsDesignTime() ? nullptr : FocusHalo->GetDynamicMaterial())
         {
             Material->SetVectorParameterValue(TerSkillNodeWidgetPrivate::HaloColorParameterName, Color);
@@ -108,7 +154,6 @@ void UTerSkillNodeWidget::SetSelectionColor(const FLinearColor& Color)
     }
     if (SelectionRing)
     {
-        // --- 원형 링은 브러시 외곽선으로 그리므로 외곽선 색을 바꾼다.
         FSlateBrush Brush = SelectionRing->GetBrush();
         Brush.OutlineSettings.Color = Color;
         SelectionRing->SetBrush(Brush);
@@ -263,6 +308,13 @@ void UTerSkillNodeWidget::ApplyColors(const bool bBlend)
     TargetOutline = (CurrentStyle.bOutlineUsesCategoryColor ? CategoryColor.Get(OutlineBase) : CurrentStyle.OutlineColor)
         * CurrentStyle.CoverTint;
 
+    if (State != ETerSkillNodeState::Learned)
+    {
+        const bool bUnlocked = State == ETerSkillNodeState::Available;
+        TargetOutline = bUnlocked ? UnlockedOutlineColor : UnavailableColor;
+        TargetIcon = bUnlocked && CanPurchase() ? PurchasableIconColor : UnavailableColor;
+    }
+
     if (bBlend && bHasShownColors && StateBlendDuration > 0.0f && !IsDesignTime())
     {
         FromIcon = ShownIcon;
@@ -270,6 +322,11 @@ void UTerSkillNodeWidget::ApplyColors(const bool bBlend)
         FromOutline = ShownOutline;
         BlendElapsed = 0.0f;
         bBlending = true;
+        if (!ColorBlendTicker.IsValid())
+        {
+            ColorBlendTicker = FTSTicker::GetCoreTicker().AddTicker(
+                FTickerDelegate::CreateUObject(this, &ThisClass::TickColorBlend));
+        }
         return;
     }
     bBlending = false;
@@ -298,11 +355,16 @@ void UTerSkillNodeWidget::PushColors()
     }
     if (CoverImage && Cast<UMaterialInterface>(CoverImage->GetBrush().GetResourceObject()))
     {
+        // --- 이 UI 머티리얼은 이미지 Tint를 읽지 않으므로 실제 출력 파라미터에 색을 반영한다.
+        CoverImage->SetColorAndOpacity(CurrentStyle.CoverTint);
         // --- 프레임 머티리얼: 채움·테두리 색을 파라미터로 넣는다. 디자이너에서는 에셋 기본색으로 보인다.
         if (UMaterialInstanceDynamic* Material = IsDesignTime() ? nullptr : CoverImage->GetDynamicMaterial())
         {
-            Material->SetVectorParameterValue(TerSkillNodeWidgetPrivate::FrameFillParameterName, ShownFill);
-            Material->SetVectorParameterValue(TerSkillNodeWidgetPrivate::FrameOutlineParameterName, ShownOutline);
+            Material->SetVectorParameterValue(TerSkillNodeWidgetPrivate::FrameFillParameterName,
+                TerSkillNodeWidgetPrivate::TintWithIcon(ShownFill, ShownIcon));
+            Material->SetVectorParameterValue(TerSkillNodeWidgetPrivate::FrameOutlineParameterName,
+                State == ETerSkillNodeState::Learned
+                    ? TerSkillNodeWidgetPrivate::TintWithIcon(ShownOutline, ShownIcon) : ShownOutline);
         }
     }
     else if (CoverImage)
@@ -311,14 +373,15 @@ void UTerSkillNodeWidget::PushColors()
         Brush.OutlineSettings.Color = ShownOutline;
         CoverImage->SetBrush(Brush);
     }
+    PushSelectionColors();
 }
 
-void UTerSkillNodeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+bool UTerSkillNodeWidget::TickColorBlend(float InDeltaTime)
 {
-    Super::NativeTick(MyGeometry, InDeltaTime);
     if (!bBlending)
     {
-        return;
+        ColorBlendTicker.Reset();
+        return false;
     }
     BlendElapsed += InDeltaTime;
     const float Alpha = FMath::Clamp(BlendElapsed / FMath::Max(StateBlendDuration, 0.001f), 0.0f, 1.0f);
@@ -328,6 +391,8 @@ void UTerSkillNodeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
     ShownOutline = FMath::Lerp(FromOutline, TargetOutline, Eased);
     PushColors();
     bBlending = Alpha < 1.0f;
+    if (!bBlending) { ColorBlendTicker.Reset(); }
+    return bBlending;
 }
 
 void UTerSkillNodeWidget::HandleClicked()

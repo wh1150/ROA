@@ -56,6 +56,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnCombatStateChanged(bool bInCombat);
+	FGameplayTag GetCombatMusicTag() const;
 
 	// --- 실제 전투 시작 때 호출한다. HUD는 라우터를 구독하며 전투 이탈 후에도 사망까지 유지한다.
 	void NotifyEncounterStarted(AActor* Target);

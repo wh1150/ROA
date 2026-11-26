@@ -17,6 +17,15 @@
 					}
 				},
 				{
+					"key": "Ellie.DisplayName",
+					"source": "Ellie",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "Ellie"
+					}
+				},
+				{
 					"key": "fef.DisplayName",
 					"source": "fef",
 					"metadata":
@@ -407,6 +416,17 @@
 					}
 				},
 				{
+					"key": "Text.G345C838147E9E82377599A8FDF723AE6",
+					"source": "우리를 추적하기 위해 아이기스가 병력 증원을 요청했나봐.\r\n이쪽으로는 못갈 것 같아. 돌아가보자.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_3_Spawn_Dropship",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_3_Spawn_Dropship.dialogue.json",
+						"NodeId": "Node.G345C838147E9E82377599A8FDF723AE6",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
 					"key": "Text.G39425FF04B421C82D6A63C89F9EC11CF",
 					"source": "앞 쪽으로 이동해보자.",
 					"metadata":
@@ -451,6 +471,17 @@
 					}
 				},
 				{
+					"key": "Text.G5F2D6C854CFB9EA09A04C182E0E33101",
+					"source": "우선, 자리를 피하자. \r\n여기는 너무 위험해.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_3_Dialogue_Start",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_3_Dialogue_Start.dialogue.json",
+						"NodeId": "Node.G5F2D6C854CFB9EA09A04C182E0E33101",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
 					"key": "Text.G68D41EDB40DE1FD70C92B0923C91C8BD",
 					"source": "앞으로 이동해보자.",
 					"metadata":
@@ -473,6 +504,17 @@
 					}
 				},
 				{
+					"key": "Text.G8B501146463F0663CD4D79B3FBCB5CBB",
+					"source": "Hello",
+					"metadata":
+					{
+						"DialogueId": "Test.SHS_DialogueTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/SHS_DialogueTest.dialogue.json",
+						"NodeId": "Node.G8B501146463F0663CD4D79B3FBCB5CBB",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
 					"key": "Text.G91E44C164435EEBA237E9DB5D4BA1D2F",
 					"source": "잠시 뒤 시뮬레이션이 시작될 거야. 준비해",
 					"metadata":
@@ -481,6 +523,17 @@
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_Enter.dialogue.json",
 						"NodeId": "Node.G91E44C164435EEBA237E9DB5D4BA1D2F",
 						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GA1A7D84B44164628229317A4049797EC",
+					"source": "Hello",
+					"metadata":
+					{
+						"DialogueId": "Test.SHS_DialogueTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/SHS_DialogueTest.dialogue.json",
+						"NodeId": "Node.GA1A7D84B44164628229317A4049797EC",
+						"SpeakerId": "Ellie"
 					}
 				},
 				{

@@ -36,7 +36,7 @@ ETerCooperativeAttackLength UTerCooperativeAttackPattern::GetLengthCategory() co
 bool UTerCooperativeAttackPattern::IsUsable() const
 {
 	if (!Animation.Get() || OriginOffset.ContainsNaN() || !FMath::IsFinite(PreparationDuration) || PreparationDuration < 0.0f ||
-		!FMath::IsFinite(FixedDamage) || FixedDamage < 0.0f || !FMath::IsFinite(PlayRate) || PlayRate < 0.01f)
+		!FMath::IsFinite(DamageMultiplier) || DamageMultiplier < 0.0f || !FMath::IsFinite(PlayRate) || PlayRate < 0.01f)
 	{
 		return false;
 	}

@@ -87,6 +87,12 @@ void UTerBodyPartComponent::ClearPart(const FName Slot)
 	ApplyParts();
 }
 
+TSoftObjectPtr<UTerBodyPartDefinition> UTerBodyPartComponent::GetPartDefinition(const FName Slot) const
+{
+	const FTerBodyPartSlot* Found = Parts.FindByPredicate([Slot](const FTerBodyPartSlot& P) { return P.Slot == Slot; });
+	return Found ? Found->Definition : TSoftObjectPtr<UTerBodyPartDefinition>();
+}
+
 USkeletalMeshComponent* UTerBodyPartComponent::GetPartComponent(const FName Slot) const
 {
 	const TObjectPtr<USkeletalMeshComponent>* Found = Spawned.Find(Slot);

@@ -6,8 +6,11 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "Items/TerItemMessages.h"
+#include "Items/TerItemTags.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
+#include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "Save/TerSaveSectionSerialization.h"
 
@@ -105,7 +108,25 @@ void UTerCurrencyComponent::OnRep_Nux(const int32 OldNux)
 
 void UTerCurrencyComponent::HandleEnemyDeath(FGameplayTag Channel, const FTerEnemyDeathMessage& Message)
 {
+	const int32 PreviousNux = Nux;
 	AddNux(FMath::RoundToInt(Message.NUX));
+
+	const int32 GrantedNux = Nux - PreviousNux;
+	if (GrantedNux <= 0)
+	{
+		return;
+	}
+
+	ATerPlayerState* PlayerState = GetOwner<ATerPlayerState>();
+	if (!PlayerState)
+	{
+		return;
+	}
+
+	FTerItemAcquiredMessage Acquisition;
+	Acquisition.PlayerState = PlayerState;
+	Acquisition.Nux = GrantedNux;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerItemTags::Message_Acquired, Acquisition);
 }
 
 FName UTerCurrencyComponent::GetSaveCategory() const { return FName(TEXT("Player")); }

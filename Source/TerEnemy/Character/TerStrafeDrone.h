@@ -9,6 +9,7 @@
 #include "Player/Component/TerLockOnTarget.h"
 #include "Common/TerDroneCorpseDissolve.h"
 #include "Combat/Damage/TerDroneParryChain.h"
+#include "World/Spawn/TerSelfDrivenEnemy.h"
 #include "TerStrafeDrone.generated.h"
 
 class UAIHurtboxComponent;
@@ -70,7 +71,8 @@ enum class ETerStrafeDroneState : uint8
  * 이동은 물리 없이 직접 계산한다. 시각 메시(DroneMesh/MinigunMesh)와 MuzzleFlash는 BP에 있다.
  */
 UCLASS()
-class TERENEMY_API ATerStrafeDrone : public APawn, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerRideable, public ITerInteractable
+class TERENEMY_API ATerStrafeDrone : public APawn, public IAbilitySystemInterface, public ITerDamageable,
+	public ITerLockOnTarget, public ITerRideable, public ITerInteractable, public ITerSelfDrivenEnemy
 {
 	GENERATED_BODY()
 
@@ -111,8 +113,7 @@ public:
 	bool IsRidden() const { return State == ETerStrafeDroneState::Startled || State == ETerStrafeDroneState::Ridden; }
 
 	// ITerInteractable: 기총소사로 내려온 그 순간에만 "올라타기"를 받는다(CanBeRidden과 같은 조건).
-	/** 지나가는 드론을 쫓아가지 않는다: 접근 이동 없이 바로 실행한다. */
-	virtual bool RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const override { return false; }
+	/** 접근 이동은 생략한다. 공중·락온·컨트롤러 회전 중에는 즉시 실행하고, 그 외에는 최대 0.3초 방향을 맞춘다. */
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
@@ -182,6 +183,9 @@ protected:
 	/** 플레이어 피해의 출처(가드 방향 판정이 드론 기준이 된다). 속성은 없다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
+	float KillNuxReward = 0.0f;
 
 	/** 탑승자가 붙는 위치. 드론 기준 앞이 +X, 위가 +Z다. 캐릭터 캡슐 중심이 놓이므로 BP에서 발이 기체 위에 오도록 옮긴다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone|Ride")

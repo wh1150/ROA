@@ -85,6 +85,9 @@ public:
 	 */
 	bool RequestSwitchLockOnTarget(const FVector2D& ScreenDirection);
 
+	/** Cycles in screen X order: +1 right, -1 left, wrapping at either end. */
+	bool RequestCycleLockOnTarget(int32 Step);
+
 	void InitializeLookInput(UEnhancedInputComponent* InputComponent,
 		const UInputAction* MouseAction, const UInputAction* GamepadAction);
 
@@ -125,6 +128,10 @@ protected:
 	/** Screen border (fraction of the viewport) treated as off screen when acquiring a target. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="0.45"))
 	float AcquireScreenMargin = 0.05f;
+
+	/** Automatic target selection weight. 0 favors screen center only, 1 favors world distance. */
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="1.0", UIMin="0.0", UIMax="1.0"))
+	float AutoTargetDistanceWeight = 1.0f;
 
 	/** Candidates farther than this angle from the requested switch direction are ignored. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="90.0", Units="deg"))
@@ -182,6 +189,7 @@ private:
 		AController* NewController);
 
 	bool ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const;
+	bool IsTargetPointVisible(const AActor* Target, const FVector& TargetLocation) const;
 	AActor* FindBestTarget() const;
 	void SetLockOnTarget(AActor* NewTarget);
 	void SetLockOnSelection(AActor* NewTarget, FName PointId);

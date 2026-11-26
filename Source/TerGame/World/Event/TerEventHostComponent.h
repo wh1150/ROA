@@ -31,6 +31,16 @@ enum class ETerEventHostState : uint8
 	Completed
 };
 
+UENUM(BlueprintType)
+enum class ETerEventSessionResult : uint8
+{
+	Completed,
+	Failed,
+	Cancelled
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerEventSessionEnded, ETerEventSessionResult, Result);
+
 /**
  * Event lifetime, Script and role bindings on any actor.
  * The same actor carries one Event Receiver and one Cinematic Receiver; add one World Progress component for one-shot events.
@@ -45,6 +55,13 @@ public:
 	UTerEventHostComponent();
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/**
+	 * Published after session cleanup and progress recording; never during teardown or a rejected start.
+	 * External progress can cancel a Script while leaving the host Completed. Reset callbacks cannot restart it.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Ter|Event Host")
+	FTerEventSessionEnded OnSessionEnded;
 
 	/** First event host component on Actor. Only that component initializes; more than one per actor is invalid. */
 	UFUNCTION(BlueprintPure, Category="Ter|Event Host", meta=(DefaultToSelf="Actor"))
@@ -155,6 +172,7 @@ private:
 	bool bInitialized = false;
 	bool bEndingPlay = false;
 	bool bStoppingSession = false;
+	bool bHandlingWorldReset = false;
 	bool bAutoStartAttempted = false;
 	bool bAutoStartStopped = false;
 

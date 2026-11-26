@@ -36,6 +36,11 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Skills")
 	bool LearnSkill(FGameplayTag SkillTag, bool& bOutSaveRequested, FString& OutError);
 
+#if !UE_BUILD_SHIPPING
+	/** Learns all missing skills in the assigned set for free, with one change notification and save request. */
+	bool LearnAllSkills(int32& OutLearnedCount, bool& bOutSaveRequested, FString& OutError);
+#endif
+
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Skills")
 	bool ResetSkills(bool& bOutSaveRequested, FString& OutError);
 
@@ -83,7 +88,7 @@ private:
 	UTerSaveGameSubsystem* GetSaveSubsystem() const;
 	bool CanChangeSkills(FString& OutError) const;
 	bool BuildSkillSpec(FGameplayTag SkillTag, FGameplayEffectSpecHandle& OutSpec, FString& OutError) const;
-	/** Skills whose definition has bLearnedByDefault. */
+	/** The skill set's Default Skills (granted for free). */
 	void GetDefaultSkills(FGameplayTagContainer& OutTags) const;
 	/** Applies missing default skills for free. Used at game start and after a reset. */
 	void GrantDefaultSkills();

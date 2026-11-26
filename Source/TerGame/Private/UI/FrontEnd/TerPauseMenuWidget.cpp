@@ -10,6 +10,9 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 
+#include "Player/Input/TerUIInput.h"
+#include "Player/TerPlayerTags.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPauseMenuWidget)
 
 #define LOCTEXT_NAMESPACE "Ter.PauseMenu"
@@ -18,6 +21,7 @@ UTerPauseMenuWidget::UTerPauseMenuWidget(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer)
 {
 	InputConfig = ETerUIWidgetInputMode::Menu;
+	SkillExtensionTag = UITags::UI_Extension_Menu_Skill;
 	SetIsFocusable(true);
 }
 
@@ -39,7 +43,7 @@ void UTerPauseMenuWidget::NativeConstruct()
 		SkillButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSkillScreen);
 	}
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
-	if (ConfirmHint) { ConfirmHint->SetHint(ETerUIKeyHint::Confirm); ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
+	if (ConfirmHint) { ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
 }
 
 void UTerPauseMenuWidget::NativeDestruct()
@@ -112,7 +116,7 @@ FReply UTerPauseMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, con
 FReply UTerPauseMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
+	if (TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Back, Key) || TerUIInput::IsActionKey(*this, TerPlayerTags::Input_UI_Menu, Key))
 	{
 		CloseMenu();
 		return FReply::Handled();
@@ -178,15 +182,15 @@ void UTerPauseMenuWidget::OpenSkillScreen()
 	UTerUIManagerSubsystem* Manager = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
 		: nullptr;
-	if (!SkillScreenClass || !Manager || !Manager->IsPolicyInitialized())
+	if (!SkillExtensionTag.IsValid() || !Manager || !Manager->IsPolicyInitialized())
 	{
 		StatusText->SetText(LOCTEXT("NoSkillScreen", "스킬 화면을 열 수 없습니다."));
 		return;
 	}
 
-	// --- 인벤토리와 같은 순서: 메뉴를 닫아 Menu 레이어를 정리한 뒤 스킬 화면을 연다.
+	// --- 인벤토리와 같은 순서: 메뉴를 닫아 Menu 레이어를 정리한 뒤 Extension 데이터의 스킬 화면을 연다.
 	CloseMenu();
-	Manager->PushWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, SkillScreenClass);
+	Manager->PushExtensionWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, SkillExtensionTag);
 }
 
 void UTerPauseMenuWidget::OpenSystemMenu()

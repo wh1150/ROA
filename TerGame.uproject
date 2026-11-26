@@ -84,7 +84,8 @@
 		},
 		{
 			"Name": "NarshaMCP",
-			"Enabled": true
+			"Enabled": true,
+			"Optional": true
 		},
 		{
 			"Name": "UE_MCP_Bridge",
@@ -96,6 +97,14 @@
 		},
 		{
 			"Name": "PCG",
+			"Enabled": true
+		},
+		{
+			"Name": "Water",
+			"Enabled": true
+		},
+		{
+			"Name": "LandscapePatch",
 			"Enabled": true
 		},
 		{

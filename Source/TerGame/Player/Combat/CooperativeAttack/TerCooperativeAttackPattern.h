@@ -83,9 +83,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s", EditCondition="bOverridePreparationDuration"))
 	float PreparationDuration = 0.15f;
 
-	/** Ter Attack Area 노티파이 판정 한 번당 주는 고정 대미지입니다. */
+	/** 협공 BP의 Base Damage에 곱하는 대미지 배율입니다. Ter Attack Area 노티파이 판정 한 번마다 적용합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(ClampMin="0.0"))
-	float FixedDamage = 20.0f;
+	float DamageMultiplier = 1.0f;
 
 	/** 이 패턴의 판정이 맞혔을 때 히트스톱을 요청할지입니다. Ter Attack Area 노티파이의 Hit Stop Override로 판정마다 바꿀 수 있습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack")

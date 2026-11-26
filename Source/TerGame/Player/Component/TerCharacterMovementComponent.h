@@ -2,6 +2,7 @@
 
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Engine/EngineTypes.h"
+#include "Containers/Ticker.h"
 #include "GameplayTagContainer.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -56,6 +57,19 @@ struct TERGAME_API FTerLocomotionInputState
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerSprintStateChanged, bool);
+
+/** Latest collision facts read by the player debug component's Capsule mode. */
+struct FTerMovementCollisionDebug
+{
+	TWeakObjectPtr<const AActor> ImpactActor;
+	FVector ImpactNormal = FVector::ZeroVector;
+	double ImpactTime = -1.0;
+	/** Airborne root motion was shortened in front of this enemy. */
+	TWeakObjectPtr<const APawn> StopPawn;
+	double StopGap = 0.0;
+	double StopRemovedSpeed = 0.0;
+	double StopTime = -1.0;
+};
 
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
@@ -122,8 +136,20 @@ public:
 	void ToggleWalk();
 	void ToggleStrafe();
 	void SetAimRequested(bool bRequested);
-	void BeginAttackRotation() { bAttackRotationAllowed = true; }
-	void EndAttackRotation() { bAttackRotationAllowed = false; }
+	/** Override values of 0 or less use the movement profile's Attack Aim Assist search settings. */
+	void BeginAttackRotation(float SearchDistanceOverride = 0.0f, float SearchHalfAngleOverride = 0.0f);
+	void EndAttackRotation();
+	/** Steers toward this attack's auto-selected target's current location, even after the hit starts. */
+	void BeginAttackAimGuide(float RotationSpeed, float StopDistance, float MaxAngle);
+	void EndAttackAimGuide() { bAttackAimGuideActive = false; }
+	bool IsAttackAimGuideActive() const { return bAttackAimGuideActive; }
+	/** This attack's auto-selected target; kept until the next attack starts. */
+	AActor* GetAttackAimGuideTarget() const { return AttackAimGuideTarget.Get(); }
+	const FTerMovementCollisionDebug& GetCollisionDebug() const { return CollisionDebug; }
+	void EndAttackAimAssist();
+	AActor* GetAttackAimAssistTarget() const { return AttackAimAssistTarget.Get(); }
+	float GetAttackAimAssistTimeRemaining() const { return AttackAimAssistTimeRemaining; }
+	float GetAttackAimAssistYaw() const { return AttackAimAssistYaw; }
 	void BeginAttackRotationWindow() { bAttackRotationWindowActive = true; }
 	void EndAttackRotationWindow() { bAttackRotationWindowActive = false; }
 	/** Guard forces the walk gait and faces the control rotation (lock-on target or camera). */
@@ -223,10 +249,13 @@ protected:
 	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
 	virtual void PhysFalling(float DeltaTime, int32 Iterations) override;
 	virtual void HandleImpact(const FHitResult& Hit, float TimeSlice = 0.0f, const FVector& MoveDelta = FVector::ZeroVector) override;
+	virtual FVector CalcAnimRootMotionVelocity(const FVector& RootMotionDeltaMove, float DeltaSeconds, const FVector& CurrentVelocity) const override;
 	virtual void PhysicsRotation(float DeltaTime) override;
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
+	// Mutable because CalcAnimRootMotionVelocity is const; only debug readers use it.
+	mutable FTerMovementCollisionDebug CollisionDebug;
 	void UpdateDeferredActorCollisionRestores();
 	void ClearDeferredActorCollisionRestores();
 	TArray<TWeakObjectPtr<AActor>> PendingActorCollisionRestores;
@@ -259,12 +288,15 @@ private:
 	TWeakObjectPtr<UTerPlayerCombatComponent> JumpAttackLandingSlideCombat;
 	bool GetJumpAttackGroundHit(const FVector& CapsuleLocation, FHitResult& OutHit) const;
 
-	void UpdateDashCharges(float DeltaTime);
+	/** Ticker callback; recharge follows shared Player time, not the ticker delta. */
+	bool UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);
 	void UpdateAnimSpeedMatch(float DeltaTime);
 	void UpdateSmoothedMovementReferenceYaw(float DeltaTime);
 	bool GetLockOnFacingYaw(float& OutYaw) const;
-	float GetAttackRotationYaw() const;
+	AActor* FindAttackAimAssistTarget(float SearchDistance, float SearchHalfAngle, float& OutYaw, FString* OutDebugResult) const;
+	bool GetAttackAimGuideYaw(float& OutYaw);
+	float GetAttackRotationYaw(float DeltaTime, float& OutRotationDelta);
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
 	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
 	void SetStateTag(FGameplayTag& CurrentTag, const FGameplayTag& NewTag);
@@ -348,8 +380,20 @@ private:
 	mutable int32 LastMaxDashCharges = INDEX_NONE;
 	mutable bool bLastCanDash = false;
 	float DashRechargeTimeRemaining = 0.0f;
+	double NextDashRechargeTime = -1.0;
+	FTSTicker::FDelegateHandle DashRechargeTickerHandle;
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;
+	TWeakObjectPtr<AActor> AttackAimAssistTarget;
+	TWeakObjectPtr<AActor> PreviousAttackAimAssistTarget;
+	float AttackAimAssistYaw = 0.0f;
+	float AttackAimAssistTimeRemaining = 0.0f;
+	// Kept for the whole attack; AttackAimAssistTarget is cleared when the start-of-attack assist ends.
+	TWeakObjectPtr<AActor> AttackAimGuideTarget;
+	bool bAttackAimGuideActive = false;
+	float AttackAimGuideRotationSpeed = 0.0f;
+	float AttackAimGuideStopDistance = 0.0f;
+	float AttackAimGuideMinDot = 0.0f;
 	bool bGuardMovement = false;
 	bool bGuardTurning = false;
 	float GuardTurnDirection = 0.0f;

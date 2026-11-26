@@ -5,6 +5,7 @@
 #include "UI/Skill/TerSkillTreeTypes.h"
 #include "TerSkillDetailWidget.generated.h"
 
+class UCurveFloat;
 class UButton;
 class UImage;
 class UProgressBar;
@@ -15,6 +16,7 @@ class UTerSkillNodeWidget;
 struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSkillDetailLearnRequested, UTerSkillNodeWidget*, Node);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerSkillDetailHoldChanged, UTerSkillNodeWidget*, Node, float, Progress);
 
 // --- 선택한 스킬의 상세 패널(View): 아이콘, 이름, 설명, 비용(= 배우기 버튼).
 // --- 표시 데이터는 ViewModel(UTerSkillDetailViewModel)에 모으고, 아래 BindWidget들은 ViewModel 변경을 구독해 갱신한다.
@@ -48,9 +50,29 @@ public:
     UFUNCTION(BlueprintCallable, Category="Skill Detail")
     void EndHold();
 
+    void PlayLearnHintCompletion();
+
+    // --- 화면/대상 전환 때 복귀 연출 없이 홀드 상태를 즉시 정리한다.
+    void ResetHold();
+
     // --- 이 시간(초) 동안 계속 누르면 습득을 요청한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(ClampMin="0.05", Units="s"))
     float HoldDuration = 0.8f;
+
+    // --- 홀드 취소 후 현재 진행값에서 0까지 돌아가는 시간과 커브. 커브 X/Y는 0~1 진행이며 끝점은 고정한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(ClampMin="0", Units="s", ToolTip="홀드 해제 시 연결선과 KeyHint가 0으로 복귀하는 시간(초). 0이면 즉시 초기화. 기본 0.25초."))
+    float HoldReturnDuration = 0.25f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill UI|1. Learn", meta=(ToolTip="복귀 시간 0~1을 복귀 비율 0~1로 바꾸는 커브. 위젯 생성 때 비동기 로드하며 비어 있거나 준비 전이면 부드러운 S자 보간."))
+    TSoftObjectPtr<UCurveFloat> HoldReturnCurve;
+
+    // --- 습득 성공 후 키 힌트가 깜빡이는 시간이다. 0이면 즉시 숨긴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(ClampMin="0", Units="s"))
+    float LearnHintBlinkDuration = 0.24f;
+
+    // --- 습득 성공 후 키 힌트가 깜빡이는 횟수다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn", meta=(ClampMin="1"))
+    int32 LearnHintBlinkCount = 3;
 
     // --- 길게 누르기를 시작할 때 / 다 채우기 전에 손을 뗐을 때(사운드 태그 또는 사운드 에셋).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. Learn")
@@ -74,9 +96,13 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|2. Look", meta=(ClampMin="16"))
     float IconSize = 128.0f;
 
-    // --- 버튼 위 가격 문구(PriceText). {0} = 가격.
+    // --- 버튼 위 가격 문구(PriceText). {0} = 가격. 화폐 표시는 옆의 PriceIcon이 맡는다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. Text")
-    FText CostFormat = NSLOCTEXT("TerSkillDetail", "CostFormat", "{0} N.U.X");
+    FText CostFormat = NSLOCTEXT("TerSkillDetail", "CostFormat", "{0}");
+
+    // --- 이미 배운 스킬의 가격 자리 문구(PriceText). 화폐 아이콘은 숨긴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. Text")
+    FText LearnedPriceText = NSLOCTEXT("TerSkillDetail", "LearnedPriceText", "습득");
 
     // --- 배울 수 있을 때 버튼 문구.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. Text")
@@ -95,6 +121,10 @@ public:
     // --- 길게 누르기를 다 채웠다. 실제 습득은 받는 쪽(스킬 화면)이 처리한다.
     UPROPERTY(BlueprintAssignable, Category="Skill Detail")
     FTerSkillDetailLearnRequested OnLearnRequested;
+
+    // --- KeyHint와 같은 홀드/복귀 진행값. 화면은 이를 해당 노드의 연결선에 전달한다.
+    UPROPERTY(BlueprintAssignable, Category="Skill Detail")
+    FTerSkillDetailHoldChanged OnHoldProgressChanged;
 
     // --- 설명창 표시 모델. 위젯이 만들고 소유한다.
     UPROPERTY(Transient, BlueprintReadOnly, Category="Skill Detail|ViewModel")
@@ -128,17 +158,21 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
     TObjectPtr<UTextBlock> DescriptionText;
 
-    // --- 배우기 버튼.
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
+    // --- 배우기 버튼(선택 사항). 있으면 마우스로 길게 눌러 습득한다. 없으면 키보드(Learn Key)·패드로만 습득한다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UButton> CostButton;
 
-    // --- 버튼 글자: 습득하기 / 습득 완료 / 잠김 / 준비 중.
-    UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
+    // --- 버튼 글자(선택 사항): 습득하기 / 습득 완료 / 잠김 / 준비 중.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UTextBlock> CostText;
 
     // --- 버튼 위 가격(선택 사항). 이미 배운 스킬이면 숨긴다. N.U.X가 부족하면 Cost Unaffordable Color.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UTextBlock> PriceText;
+
+    // --- 가격 옆 화폐 아이콘(선택 사항). PriceText와 같이 보이고 숨으며 같은 색(살 수 있음/부족)을 따른다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UImage> PriceIcon;
 
     // --- 길게 누르기 진행 표시(선택 사항).
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
@@ -189,5 +223,15 @@ private:
 
     float HoldElapsed = 0.0f;
     bool bHolding = false;
+    bool bLearnHintCompleted = false;
+    bool bLearnHintBlinking = false;
+    float LearnHintBlinkElapsed = 0.0f;
+    float LearnHintOriginalOpacity = 1.0f;
+    bool bReturningHold = false;
+    float HoldReturnElapsed = 0.0f;
+    float HoldReturnStart = 0.0f;
+    UPROPERTY(Transient)
+    TObjectPtr<UCurveFloat> ActiveHoldReturnCurve;
+    TSharedPtr<FStreamableHandle> HoldReturnCurveLoadHandle;
     TSharedPtr<FStreamableHandle> IconLoadHandle;
 };

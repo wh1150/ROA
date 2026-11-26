@@ -4,18 +4,19 @@
 #include "Sound/SoundBase.h"
 #include "Sound/TerSoundSubsystem.h"
 
-#include "AbilitySystemBlueprintLibrary.h"
-#include "AbilitySystemComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Layout/ArrangedChildren.h"
 #include "Rendering/DrawElements.h"
 #include "Skill/TerSkillComponent.h"
 #include "Skill/TerSkillDefinition.h"
+#include "Skill/TerSkillSet.h"
 #include "TerLogChannels.h"
 #if WITH_EDITOR
 #include "AssetRegistry/IAssetRegistry.h"
@@ -36,8 +37,10 @@ namespace TerSkillTreeWidgetPrivate
 
     // --- SWidget::FindChildGeometries(protected)와 같은 방식으로 배치를 내려가며 노드 위치를 찾는다.
     // --- 보이지 않는 위젯은 배치 결과에서 빠지며, 노드를 찾으면 그 안으로는 내려가지 않는다.
+    // --- CanvasWidget을 지나가면 그 Geometry도 OutCanvasGeometry에 담는다(노드와 같은 Paint 좌표계).
     void FindNodeGeometries(const SWidget& Widget, const FGeometry& Geometry,
-        const TSet<TSharedRef<SWidget>>& NodeWidgets, TMap<TSharedRef<SWidget>, FArrangedWidget>& OutGeometries)
+        const TSet<TSharedRef<SWidget>>& NodeWidgets, TMap<TSharedRef<SWidget>, FArrangedWidget>& OutGeometries,
+        const SWidget* CanvasWidget, FGeometry& OutCanvasGeometry, bool& bOutCanvasFound)
     {
         FArrangedChildren ArrangedChildren(EVisibility::Visible);
         Widget.ArrangeChildren(Geometry, ArrangedChildren);
@@ -49,7 +52,12 @@ namespace TerSkillTreeWidgetPrivate
                 OutGeometries.Add(Child.Widget, Child);
                 continue;
             }
-            FindNodeGeometries(*Child.Widget, Child.Geometry, NodeWidgets, OutGeometries);
+            if (&Child.Widget.Get() == CanvasWidget)
+            {
+                OutCanvasGeometry = Child.Geometry;
+                bOutCanvasFound = true;
+            }
+            FindNodeGeometries(*Child.Widget, Child.Geometry, NodeWidgets, OutGeometries, CanvasWidget, OutCanvasGeometry, bOutCanvasFound);
         }
     }
 
@@ -95,6 +103,11 @@ void UTerSkillTreeWidget::NativePreConstruct()
         // --- 디자이너는 Focus 배율로 미리 보여 준다.
         CurrentZoom = ClampZoom(ViewZoom);
     }
+    else if (bMouseDragPan || WheelZoomStep > 0.0f)
+    {
+        // --- 빈 곳에서도 드래그·휠을 받도록 트리 영역 자체를 히트 대상으로 둔다.
+        SetVisibility(ESlateVisibility::Visible);
+    }
     ApplyCanvasTransform();
     RebuildTree();
 }
@@ -116,19 +129,42 @@ void TerSkillUI::PlaySound(const UObject* WorldContext, const FTerSkillUISound& 
     }
 }
 
-void UTerSkillTreeWidget::PlayNodeArrival(UTerSkillNodeWidget* Node, const ETerSkillNodeState NewState)
+void UTerSkillTreeWidget::SyncDefaultSkillSet()
 {
-    if (!Node)
+#if WITH_EDITOR
+    if (!IsDesignTime() || !DefaultSkillSet)
     {
         return;
     }
-    Node->PlayStateArrivalAnimation(NewState);
-    uint64& LastFrame = NewState == ETerSkillNodeState::Learned ? LastLearnSoundFrame : LastUnlockSoundFrame;
-    if (LastFrame != GFrameCounter)
+    FGameplayTagContainer Defaults;
+    for (const FTerSkillTreeLayoutEntry& Entry : Entries)
     {
-        LastFrame = GFrameCounter;
-        TerSkillUI::PlaySound(this, NewState == ETerSkillNodeState::Learned ? NodeLearnSound : NodeUnlockSound);
+        // --- Learned By Default를 켠 노드만 모은다. 태그가 없거나 스킬 세트에 정의가 없으면 지급할 수 없으므로 뺀다.
+        const FGameplayTag& Tag = Entry.Widget->SkillTag;
+        if (!Entry.Widget->bLearnedByDefault)
+        {
+            continue;
+        }
+        if (Tag.IsValid() && DefaultSkillSet->FindDefinition(Tag))
+        {
+            Defaults.AddTag(Tag);
+        }
+        else
+        {
+            UE_LOG(LogTer, Warning, TEXT("SkillTree %s: default-learned node %s has no skill definition for tag %s."),
+                *GetName(), *Entry.Widget->GetName(), *Tag.ToString());
+        }
     }
+    if (Defaults.HasAllExact(DefaultSkillSet->DefaultSkills) && DefaultSkillSet->DefaultSkills.HasAllExact(Defaults))
+    {
+        return;
+    }
+    UE_LOG(LogTer, Log, TEXT("SkillTree %s: Default Skills of %s updated: %s -> %s"), *GetName(), *DefaultSkillSet->GetName(),
+        *DefaultSkillSet->DefaultSkills.ToStringSimple(), *Defaults.ToStringSimple());
+    DefaultSkillSet->Modify();
+    DefaultSkillSet->DefaultSkills = Defaults;
+    DefaultSkillSet->MarkPackageDirty();
+#endif
 }
 
 void UTerSkillTreeWidget::ClearSlateCaches()
@@ -138,8 +174,24 @@ void UTerSkillTreeWidget::ClearSlateCaches()
     PaintNodeGeometries.Reset();
 }
 
+void UTerSkillTreeWidget::NativeConstruct()
+{
+    Super::NativeConstruct();
+    if (!LearnLineFillCurve.IsNull() && !LearnLineFillCurveLoadHandle)
+    {
+        LearnLineFillCurveLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+            LearnLineFillCurve.ToSoftObjectPath());
+    }
+}
+
 void UTerSkillTreeWidget::NativeDestruct()
 {
+    if (LearnLineFillCurveLoadHandle)
+    {
+        LearnLineFillCurveLoadHandle->CancelHandle();
+        LearnLineFillCurveLoadHandle.Reset();
+    }
+    StopLinePresentation();
     ClearSlateCaches();
     Super::NativeDestruct();
 }
@@ -186,14 +238,21 @@ void UTerSkillTreeWidget::SetViewMode(const ETerSkillTreeViewMode Mode, const bo
     {
         TerSkillUI::PlaySound(this, Mode == ETerSkillTreeViewMode::Focus ? FocusEnterSound : FocusExitSound);
     }
+    // --- Idle에서 Focus로 들어갈 때 선택된 노드를 기준으로 삼아 화면 중앙(Follow Anchor)에 둔다.
+    if (Mode == ETerSkillTreeViewMode::Focus && (ViewMode != ETerSkillTreeViewMode::Focus || !FocusReferenceNode.IsValid()))
+    {
+        FocusReferenceNode = SelectedNode;
+    }
     ViewMode = Mode;
     bOpenIntroPending = false;
+    bManualView = false;
     RequestViewUpdate(bInstant, TransitionDuration);
 }
 
 void UTerSkillTreeWidget::PlayOpenIntro()
 {
     ViewMode = ETerSkillTreeViewMode::Idle;
+    bManualView = false;
     const bool bIntro = OpenIntroDuration > 0.0f && !IsDesignTime();
     RequestViewUpdate(!bIntro, OpenIntroDuration);
     bOpenIntroPending = bIntro;
@@ -241,7 +300,13 @@ void UTerSkillTreeWidget::ApplyFade()
 
 void UTerSkillTreeWidget::RebuildTree()
 {
+    StopLinePresentation();
     Entries.Reset();
+    DetailRelationNode.Reset();
+    DetailRelationDistances.Reset();
+    DetailOcclusionCache.bValid = false;
+    HoldPreviewIndex = INDEX_NONE;
+    HoldPreviewProgress = 0.0f;
     if (!NodeCanvas)
     {
         Invalidate(EInvalidateWidgetReason::Paint);
@@ -397,8 +462,11 @@ void UTerSkillTreeWidget::RebuildTree()
         Entry.Widget->OnNodePressed.AddUniqueDynamic(this, &ThisClass::HandleNodePressed);
         Entry.Widget->OnNodeReleased.AddUniqueDynamic(this, &ThisClass::HandleNodeReleased);
     }
+    bHasPaintedNodeBounds = false;
     ApplyNavigationRules();
     RefreshSkillStates();
+
+    SyncDefaultSkillSet();
 
     // --- 게임 중에는 항상 선택 노드가 있다. 기존 선택이 사라졌으면 첫 '배울 수 있음' 노드, 그다음 첫 노드를 고른다.
     if (!IsDesignTime())
@@ -408,7 +476,12 @@ void UTerSkillTreeWidget::RebuildTree()
         if (!bSelectionAlive)
         {
             const FTerSkillTreeLayoutEntry* Initial = Entries.FindByPredicate(
-                [](const FTerSkillTreeLayoutEntry& Entry) { return Entry.State == ETerSkillNodeState::Available; });
+                [this](const FTerSkillTreeLayoutEntry& Entry) { return InitialSelection.IsValid() && Entry.Widget->GetSkillDefinition() == InitialSelection.Get(); });
+            if (!Initial)
+            {
+                Initial = Entries.FindByPredicate(
+                    [](const FTerSkillTreeLayoutEntry& Entry) { return Entry.State == ETerSkillNodeState::Available; });
+            }
             Initial = Initial ? Initial : (Entries.IsEmpty() ? nullptr : &Entries[0]);
             SelectedNode = nullptr;
             SelectNode(Initial ? Initial->Widget.Get() : nullptr, true);
@@ -438,6 +511,7 @@ void UTerSkillTreeWidget::SelectNode(UTerSkillNodeWidget* Node, bool bInstantScr
         // --- Idle에서는 전체 보기를 유지하고 선택 표시만 옮긴다.
         if (ViewMode == ETerSkillTreeViewMode::Focus)
         {
+            bManualView = false;
             // --- 노드 이동은 지금 속도를 이어받는 스프링으로 따라가 연속 이동해도 멈칫하지 않는다.
             RequestViewUpdate(bInstantScroll, SelectionMoveDuration, true);
         }
@@ -451,23 +525,49 @@ bool UTerSkillTreeWidget::ComputeViewTarget(FVector2D& OutOffset, float& OutZoom
     {
         return false;
     }
-    // --- NodeCanvas가 이 위젯 원점에서 시작하고 좌상단 기준으로 확대된다고 본다.
-    const FGeometry& TreeGeometry = GetCachedGeometry();
-    const FVector2D TreeSize = TreeGeometry.GetLocalSize();
+    // --- 화면 위치 = Canvas Origin + Scroll Offset + 캔버스 좌표 × 배율(좌상단 기준 확대).
+    const FVector2D TreeSize = GetCachedGeometry().GetLocalSize();
     if (TreeSize.X <= 0.0f || TreeSize.Y <= 0.0f || CurrentZoom <= 0.0f)
     {
         return false;
     }
-    // --- 캐시된 위치에는 지난 Paint에 적용한 이동·확대가 들어 있으므로 빼서 변환 전 캔버스 좌표로 되돌린다.
-    const auto ToCanvas = [&TreeGeometry, this](const FGeometry& NodeGeometry, const FVector2D& Normal)
+    const FVector2D Origin = GetCanvasOrigin();
+
+    // --- Idle 시점은 최근 Paint에서 모은 노드 영역을 사용하며, 첫 Paint 전에는 직접 계산한다.
+    // --- Focus 치우침, 휠·드래그 한계, 배경 원근(GetViewShift)의 기준이다.
+    FBox2D Bounds = PaintedNodeBounds;
+    if (!bHasPaintedNodeBounds)
     {
-        const FVector2D Shown = TreeGeometry.AbsoluteToLocal(NodeGeometry.GetAbsolutePositionAtCoordinates(Normal));
-        return (Shown - ScrollOffset) / CurrentZoom;
-    };
-    const auto GetNodeGeometry = [this](const UTerSkillNodeWidget* Node) -> const FGeometry&
+        Bounds = FBox2D(ForceInit);
+        for (const FTerSkillTreeLayoutEntry& Entry : Entries)
+        {
+            FVector2D Min, Max;
+            if (!IsNodeShown(Entry.Widget)
+                || !GetNodeCanvasPoint(Entry.Widget, FVector2D::ZeroVector, Min)
+                || !GetNodeCanvasPoint(Entry.Widget, FVector2D::UnitVector, Max))
+            {
+                continue;
+            }
+            Bounds += Min;
+            Bounds += Max;
+        }
+    }
+    if (Bounds.bIsValid)
     {
-        return GetLatestNodeGeometry(Node);
-    };
+        const FVector2D Available = (TreeSize - FVector2D(2.0f * IdleFitPadding)).ComponentMax(FVector2D(1.0f));
+        const FVector2D BoundsSize = Bounds.GetSize().ComponentMax(FVector2D(1.0f));
+        const float FitZoom = static_cast<float>(FMath::Min(Available.X / BoundsSize.X, Available.Y / BoundsSize.Y));
+        IdleViewZoom = ClampZoom(FMath::Min(FitZoom, IdleZoom));
+        IdleViewOffset = TreeSize * IdleAnchor - Origin - Bounds.GetCenter() * IdleViewZoom;
+        CanvasBounds = Bounds;
+    }
+
+    if (bManualView)
+    {
+        OutOffset = ManualOffset;
+        OutZoom = ManualZoom;
+        return true;
+    }
 
     if (ViewMode == ETerSkillTreeViewMode::Focus)
     {
@@ -477,79 +577,187 @@ bool UTerSkillTreeWidget::ComputeViewTarget(FVector2D& OutOffset, float& OutZoom
             OutOffset = ScrollOffset;
             return true;
         }
-        const FGeometry& NodeGeometry = GetNodeGeometry(SelectedNode);
-        if (NodeGeometry.GetLocalSize().X <= 0.0f)
+        FVector2D NodeCenter;
+        if (!GetNodeCanvasPoint(SelectedNode, FVector2D(0.5f, 0.5f), NodeCenter))
         {
             return false;
         }
-        OutOffset = TreeSize * FollowAnchor - ToCanvas(NodeGeometry, FVector2D(0.5f, 0.5f)) * OutZoom;
+        // --- 처음 선택한 노드는 Follow Anchor(화면 중앙)에 온다. 이후 노드는 Idle 화면에서 그 노드와 떨어진 만큼
+        // --- Follow Anchor에서 치우친다(기준보다 왼쪽 노드 → 화면이 더 왼쪽으로).
+        FVector2D Anchor = FollowAnchor;
+        FVector2D ReferenceCenter;
+        const UTerSkillNodeWidget* Reference = FocusReferenceNode.Get();
+        if (Bounds.bIsValid && Reference && Reference != SelectedNode
+            && GetNodeCanvasPoint(Reference, FVector2D(0.5f, 0.5f), ReferenceCenter))
+        {
+            Anchor += (NodeCenter - ReferenceCenter) * IdleViewZoom / TreeSize * FocusEdgeBias;
+        }
+        OutOffset = TreeSize * Anchor - Origin - NodeCenter * OutZoom;
         return true;
     }
 
-    // --- Idle: 보이는 노드 전체를 감싸는 영역을 여백 안에 맞춘다.
-    FBox2D Bounds(ForceInit);
-    for (const FTerSkillTreeLayoutEntry& Entry : Entries)
-    {
-        const FGeometry& NodeGeometry = GetNodeGeometry(Entry.Widget);
-        if (!IsNodeShown(Entry.Widget) || NodeGeometry.GetLocalSize().X <= 0.0f)
-        {
-            continue;
-        }
-        Bounds += ToCanvas(NodeGeometry, FVector2D::ZeroVector);
-        Bounds += ToCanvas(NodeGeometry, FVector2D::UnitVector);
-    }
     if (!Bounds.bIsValid)
     {
         return false;
     }
-    const FVector2D Available = (TreeSize - FVector2D(2.0f * IdleFitPadding)).ComponentMax(FVector2D(1.0f));
-    const FVector2D BoundsSize = Bounds.GetSize().ComponentMax(FVector2D(1.0f));
-    const float FitZoom = static_cast<float>(FMath::Min(Available.X / BoundsSize.X, Available.Y / BoundsSize.Y));
-    OutZoom = ClampZoom(FMath::Min(FitZoom, IdleZoom));
-    OutOffset = TreeSize * IdleAnchor - Bounds.GetCenter() * OutZoom;
+    OutOffset = IdleViewOffset;
+    OutZoom = IdleViewZoom;
+    return true;
+}
+
+void UTerSkillTreeWidget::BeginManualView()
+{
+    if (!bManualView)
+    {
+        // --- 지금 보이는 시점에서 이어서 조작한다.
+        bManualView = true;
+        ManualOffset = ScrollOffset;
+        ManualZoom = CurrentZoom;
+    }
+}
+
+void UTerSkillTreeWidget::ClampManualOffset()
+{
+    const FVector2D Center = GetCachedGeometry().GetLocalSize() * 0.5 - GetCanvasOrigin();
+    if (!CanvasBounds.bIsValid || ManualZoom <= 0.0f)
+    {
+        return;
+    }
+    const FVector2D Content = (Center - ManualOffset) / ManualZoom;
+    const FVector2D Clamped(
+        FMath::Clamp(Content.X, CanvasBounds.Min.X, CanvasBounds.Max.X),
+        FMath::Clamp(Content.Y, CanvasBounds.Min.Y, CanvasBounds.Max.Y));
+    ManualOffset = Center - Clamped * ManualZoom;
+}
+
+FReply UTerSkillTreeWidget::NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+    if (IsDesignTime() || !NodeCanvas || WheelZoomStep <= 0.0f || InMouseEvent.GetWheelDelta() == 0.0f)
+    {
+        return Super::NativeOnMouseWheel(InGeometry, InMouseEvent);
+    }
+    BeginManualView();
+    // --- 커서 아래 지점을 고정한 채 확대·축소한다. 연속으로 굴리면 목표 배율이 쌓이고 스프링으로 따라간다.
+    const float NewZoom = ClampZoom(ManualZoom * FMath::Pow(1.0f + WheelZoomStep, InMouseEvent.GetWheelDelta()));
+    const FVector2D CursorPosition = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()) - GetCanvasOrigin();
+    const FVector2D Content = (CursorPosition - ManualOffset) / ManualZoom;
+    ManualZoom = NewZoom;
+    ManualOffset = CursorPosition - Content * NewZoom;
+    ClampManualOffset();
+    RequestViewUpdate(false, SelectionMoveDuration, true);
+    return FReply::Handled();
+}
+
+FReply UTerSkillTreeWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+    // --- 노드 버튼이 처리하지 않은 빈 곳 클릭만 여기로 온다.
+    if (IsDesignTime() || !bMouseDragPan || InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+    {
+        return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+    }
+    bDragging = true;
+    LastDragPosition = InMouseEvent.GetScreenSpacePosition();
+    return FReply::Handled().CaptureMouse(TakeWidget());
+}
+
+FReply UTerSkillTreeWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+    if (!bDragging || !HasMouseCapture())
+    {
+        return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+    }
+    const FVector2D Position = InMouseEvent.GetScreenSpacePosition();
+    const FVector2D Delta = InGeometry.AbsoluteToLocal(Position) - InGeometry.AbsoluteToLocal(LastDragPosition);
+    LastDragPosition = Position;
+    if (Delta.IsNearlyZero())
+    {
+        return FReply::Handled();
+    }
+    BeginManualView();
+    const FVector2D Before = ManualOffset;
+    ManualOffset += Delta;
+    ClampManualOffset();
+    // --- 손을 따라 바로 움직인다. 휠 확대가 진행 중이면 그 스프링은 이어서 돈다.
+    ScrollOffset += ManualOffset - Before;
+    ApplyCanvasTransform();
+    return FReply::Handled();
+}
+
+FReply UTerSkillTreeWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+    if (!bDragging || InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+    {
+        return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
+    }
+    bDragging = false;
+    return FReply::Handled().ReleaseMouseCapture();
+}
+
+void UTerSkillTreeWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+    bDragging = false;
+    Super::NativeOnMouseCaptureLost(CaptureLostEvent);
+}
+
+bool UTerSkillTreeWidget::GetViewShift(FVector2D& OutShift, float& OutZoomRatio) const
+{
+    OutShift = FVector2D::ZeroVector;
+    OutZoomRatio = 1.0f;
+    const FVector2D TreeSize = GetCachedGeometry().GetLocalSize();
+    if (IdleViewZoom <= 0.0f || CurrentZoom <= 0.0f || TreeSize.X <= 0.0 || TreeSize.Y <= 0.0)
+    {
+        return false;
+    }
+    // --- 화면 가운데에 보이는 캔버스 지점을 Idle 때와 비교한다.
+    const FVector2D Center = TreeSize * 0.5 - GetCanvasOrigin();
+    const FVector2D Now = (Center - ScrollOffset) / CurrentZoom;
+    const FVector2D Idle = (Center - IdleViewOffset) / IdleViewZoom;
+    OutShift = (Now - Idle) * IdleViewZoom / TreeSize;
+    OutZoomRatio = CurrentZoom / IdleViewZoom;
+    return true;
+}
+
+bool UTerSkillTreeWidget::GetViewMapping(float& OutScale, FVector2D& OutTranslation) const
+{
+    OutScale = 1.0f;
+    OutTranslation = FVector2D::ZeroVector;
+    if (IdleViewZoom <= 0.0f || CurrentZoom <= 0.0f)
+    {
+        return false;
+    }
+    // --- 캔버스 점 p: Idle 화면 = 원점 + Idle 이동 + p × Idle 배율, 지금 화면 = 원점 + 지금 이동 + p × 지금 배율.
+    const FVector2D Origin = GetCanvasOrigin();
+    OutScale = CurrentZoom / IdleViewZoom;
+    OutTranslation = Origin + ScrollOffset - (Origin + IdleViewOffset) * OutScale;
     return true;
 }
 
 void UTerSkillTreeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
     Super::NativeTick(MyGeometry, InDeltaTime);
-    if (!LineAnims.IsEmpty())
+    if (bLineIntroPlaying)
     {
-        // --- 끝난 연출은 노드 상태를 바꾸고 이벤트를 보낸다. 뒤에서부터 지워 인덱스가 밀리지 않게 한다.
-        for (int32 Index = LineAnims.Num() - 1; Index >= 0; --Index)
+        LineIntroElapsed += InDeltaTime;
+        ApplyNodeIntroFade();
+        if (LineIntroElapsed >= LineIntroGrowEnd + LineIntroBlinkDuration)
         {
-            FTerSkillLineAnim& Anim = LineAnims[Index];
-            Anim.Elapsed += InDeltaTime;
-            const float ArriveTime = Anim.Delay + Anim.Duration;
-            // --- 선이 화면상 Node Anim Trigger Ratio만큼 차오르면 도착 노드 애니메이션을 미리 재생한다.
-            if (!Anim.bNodeAnimPlayed && Entries.IsValidIndex(Anim.EntryIndex))
-            {
-                const float Progress = Anim.Duration > 0.0f
-                    ? FMath::Clamp((Anim.Elapsed - Anim.Delay) / Anim.Duration, 0.0f, 1.0f)
-                    : (Anim.Elapsed >= Anim.Delay ? 1.0f : 0.0f);
-                const float Shown = FMath::InterpEaseOut(0.0f, 1.0f, Progress, LearnLineEaseExponent);
-                if (Progress > 0.0f && Shown >= NodeAnimTriggerRatio)
-                {
-                    Anim.bNodeAnimPlayed = true;
-                    PlayNodeArrival(Entries[Anim.EntryIndex].Widget, Anim.ToState);
-                }
-            }
-            if (!Anim.bArrived && Anim.Elapsed >= ArriveTime)
-            {
-                ApplyLineArrival(Index);
-                // --- 도착 이벤트에서 연출 목록이 바뀌었을 수 있으므로 다시 확인한다.
-                if (!LineAnims.IsValidIndex(Index))
-                {
-                    continue;
-                }
-            }
-            // --- 도착 후 빛 퇴장 시간까지 남았다가 지운다.
-            if (LineAnims[Index].bArrived && LineAnims[Index].Elapsed >= ArriveTime + LineHeadFadeOutTime)
-            {
-                LineAnims.RemoveAt(Index);
-            }
+            bLineIntroPlaying = false;
         }
         Invalidate(EInvalidateWidgetReason::Paint);
+    }
+    TickLineAnimations(InDeltaTime);
+    // --- 멈춰 있는 시점이 목표와 어긋났으면(열 때 첫 배치 전 값으로 맞춰졌거나 화면 크기가 바뀜) 다시 따라간다.
+    // --- 노드 위치는 지난 Paint 기준이므로, 그 Paint가 지금 이동·배율로 그려졌을 때만 비교해 흔들리지 않게 한다.
+    if (!bViewPending && !bManualView && !bDragging && NodeCanvas && !IsDesignTime()
+        && PaintedScrollOffset.Equals(ScrollOffset, 0.01) && FMath::IsNearlyEqual(PaintedZoom, CurrentZoom, 0.0001f))
+    {
+        FVector2D SettleOffset;
+        float SettleZoom = CurrentZoom;
+        if (ComputeViewTarget(SettleOffset, SettleZoom)
+            && (!SettleOffset.Equals(ScrollOffset, 1.0) || !FMath::IsNearlyEqual(SettleZoom, CurrentZoom, 0.001f)))
+        {
+            RequestViewUpdate(false, SelectionMoveDuration, true);
+        }
     }
     if (!bViewPending || !NodeCanvas)
     {
@@ -566,7 +774,7 @@ void UTerSkillTreeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
     {
         // --- Idle 목표에서 Idle Anchor 지점을 고정한 채 확대한 시점에서 출발한다.
         bOpenIntroPending = false;
-        const FVector2D Anchor = MyGeometry.GetLocalSize() * IdleAnchor;
+        const FVector2D Anchor = MyGeometry.GetLocalSize() * IdleAnchor - GetCanvasOrigin();
         const FVector2D AnchorContent = (Anchor - TargetOffset) / TargetZoom;
         TransitionStartZoom = ClampZoom(TargetZoom * OpenIntroZoomScale);
         TransitionStartOffset = Anchor - AnchorContent * TransitionStartZoom;
@@ -641,106 +849,6 @@ void UTerSkillTreeWidget::PlaceNode(const TArray<UTerSkillNodeWidget*>& Nodes,
         bPlacedFirstChild = true;
         PlaceNode(Nodes, ChildrenOf, Child, Index, Column + 1, ChildRow, OccupiedCells, NextFreeRow);
     }
-}
-
-void UTerSkillTreeWidget::RefreshSkillStates(const bool bAnimate)
-{
-    const bool bPlayAnimation = bAnimate && !IsDesignTime();
-    if (!bPlayAnimation)
-    {
-        // --- 즉시 갱신이면 진행 중인 연출은 버리고 최종 상태로 맞춘다.
-        LineAnims.Reset();
-    }
-    FGameplayTagContainer OwnerTags;
-    if (bReadOwnerSkillTags && !IsDesignTime())
-    {
-        if (const UAbilitySystemComponent* AbilitySystem =
-            UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(GetOwningPlayerPawn()))
-        {
-            AbilitySystem->GetOwnedGameplayTags(OwnerTags);
-        }
-        // --- 스킬 컴포넌트가 기록한 습득 스킬도 습득으로 본다.
-        if (const UTerSkillComponent* SkillComponent = FindSkillComponent())
-        {
-            OwnerTags.AppendTags(SkillComponent->GetLearnedSkills());
-        }
-    }
-
-    // --- Entries는 부모가 먼저 오므로 한 번의 순회로 부모 상태를 참조할 수 있다.
-    // --- 연출 중에는 Entry.State가 화면에 보이는 이전 상태이므로 새 상태는 따로 계산한다.
-    TArray<ETerSkillNodeState, TInlineAllocator<32>> NewStates;
-    NewStates.SetNumUninitialized(Entries.Num());
-    for (int32 Index = 0; Index < Entries.Num(); ++Index)
-    {
-        FTerSkillTreeLayoutEntry& Entry = Entries[Index];
-        const FGameplayTag& Tag = Entry.Widget->SkillTag;
-        // --- 게임 중에는 실제 습득 상태만 본다. 디자이너에는 스킬 컴포넌트가 없으므로 정의의 기본 습득 값으로 미리 보여 준다.
-        const UTerSkillDefinition* Definition = Entry.Widget->GetSkillDefinition();
-        const bool bPreviewDefault = IsDesignTime() && Definition && Definition->bLearnedByDefault;
-        const bool bLearned = bPreviewDefault || LearnedSkillTags.HasTagExact(Tag) || OwnerTags.HasTagExact(Tag);
-        const bool bParentLearned = !Entries.IsValidIndex(Entry.ParentIndex) ||
-            NewStates[Entry.ParentIndex] == ETerSkillNodeState::Learned;
-        const ETerSkillNodeState NewState = bLearned ? ETerSkillNodeState::Learned
-            : bParentLearned ? ETerSkillNodeState::Available : ETerSkillNodeState::Locked;
-        NewStates[Index] = NewState;
-
-        // --- 같은 노드에 이전 연출이 남아 있으면 새 결과로 대체한다.
-        LineAnims.RemoveAll([Index](const FTerSkillLineAnim& Anim) { return Anim.EntryIndex == Index; });
-        if (bPlayAnimation && NewState != Entry.State && Entries.IsValidIndex(Entry.ParentIndex))
-        {
-            // --- 배운 노드: 부모에서 선이 차오른다. 열린 자식: 부모의 차오름이 끝난 뒤 뻗어 나간다.
-            FTerSkillLineAnim& Anim = LineAnims.AddDefaulted_GetRef();
-            Anim.EntryIndex = Index;
-            Anim.ToState = NewState;
-            if (NewState == ETerSkillNodeState::Learned)
-            {
-                Anim.Duration = LearnFillDuration;
-            }
-            else
-            {
-                const FTerSkillLineAnim* ParentAnim = LineAnims.FindByPredicate(
-                    [&Entry](const FTerSkillLineAnim& Other) { return Other.EntryIndex == Entry.ParentIndex; });
-                Anim.Delay = (ParentAnim ? ParentAnim->Delay + ParentAnim->Duration : 0.0f) + LearnBranchDelay;
-                Anim.Duration = LearnBranchDuration;
-            }
-            continue;
-        }
-        const ETerSkillNodeState PreviousState = Entry.State;
-        Entry.State = NewState;
-        // --- 연출 중 바로 바뀌는 노드(부모 없는 루트 등)도 색은 천천히 바꾸고 도착 애니메이션을 재생한다.
-        const bool bAnimatedChange = bPlayAnimation && Entry.State != PreviousState;
-        Entry.Widget->ApplyState(Entry.State, GetStyle(Entry.State), bAnimatedChange);
-        if (bAnimatedChange)
-        {
-            PlayNodeArrival(Entry.Widget, Entry.State);
-        }
-    }
-    if (bPlayAnimation && !LineAnims.IsEmpty())
-    {
-        TerSkillUI::PlaySound(this, LineGrowSound);
-    }
-    Invalidate(EInvalidateWidgetReason::Paint);
-}
-
-void UTerSkillTreeWidget::ApplyLineArrival(const int32 AnimIndex)
-{
-    FTerSkillLineAnim& Anim = LineAnims[AnimIndex];
-    Anim.bArrived = true;
-    if (!Entries.IsValidIndex(Anim.EntryIndex))
-    {
-        return;
-    }
-    FTerSkillTreeLayoutEntry& Entry = Entries[Anim.EntryIndex];
-    Entry.State = Anim.ToState;
-    // --- 선이 닿은 노드는 색이 천천히 바뀐다(노드의 State Blend Duration).
-    Entry.Widget->ApplyState(Entry.State, GetStyle(Entry.State), true);
-    // --- 진행도 기준으로 아직 재생하지 않았다면(비율 1 등) 닿는 순간 재생한다.
-    if (!Anim.bNodeAnimPlayed)
-    {
-        Anim.bNodeAnimPlayed = true;
-        PlayNodeArrival(Entry.Widget, Entry.State);
-    }
-    OnLineReachedNode.Broadcast(Entry.Widget);
 }
 
 ETerSkillNodeState UTerSkillTreeWidget::GetSkillState(FGameplayTag SkillTag) const
@@ -850,6 +958,59 @@ bool UTerSkillTreeWidget::BuildEdgePoints(const FGeometry& Geometry, const int32
     }
     // --- 선은 노드 테두리(모양별)에서 Line End Gap만큼 떨어져 시작·끝난다.
     const float Gap = LineEndGap * CurrentZoom;
+    if (LineStyle == ETerSkillLineStyle::Trace)
+    {
+        // --- 중심끼리 대각선(45도)-직선-대각선 경로를 만든다. 직선은 두 노드 사이 차이가 큰 축을 따른다.
+        const FVector2D Delta = ChildCenter - ParentCenter;
+        const FVector2D Abs = Delta.GetAbs();
+        const FVector2D Sign(Delta.X < 0.0 ? -1.0 : 1.0, Delta.Y < 0.0 ? -1.0 : 1.0);
+        const FVector2D Diagonal = Sign * FMath::Min(Abs.X, Abs.Y);
+        const FVector2D Run = Abs.X >= Abs.Y ? FVector2D(Delta.X - Diagonal.X, 0.0) : FVector2D(0.0, Delta.Y - Diagonal.Y);
+        const double Bend = FMath::Clamp(Entries[EntryIndex].Widget->LineBend, 0.0f, 1.0f);
+        const FVector2D Corner = ParentCenter + Diagonal * Bend;
+        const FVector2D Path[] = { ParentCenter, Corner, Corner + Run, ChildCenter };
+        TArray<FVector2D, TInlineAllocator<4>> Points;
+        for (const FVector2D& Point : Path)
+        {
+            if (Points.IsEmpty() || !Points.Last().Equals(Point, 0.01))
+            {
+                Points.Add(Point);
+            }
+        }
+        if (Points.Num() < 2)
+        {
+            return false;
+        }
+        // --- 양 끝을 첫·마지막 구간 방향의 테두리 거리만큼 경로를 따라 잘라 낸다. 노드 안에 묻힌 짧은 구간은 빠진다.
+        const double StartCut = GetNodeEdgeDistance(ParentRadius, (Points[1] - Points[0]).GetSafeNormal()) + Gap;
+        const double EndCut = GetNodeEdgeDistance(ChildRadius, (Points.Last(1) - Points.Last()).GetSafeNormal()) + Gap;
+        double Total = 0.0;
+        for (int32 Index = 1; Index < Points.Num(); ++Index)
+        {
+            Total += FVector2D::Distance(Points[Index - 1], Points[Index]);
+        }
+        if (Total <= StartCut + EndCut)
+        {
+            return false;
+        }
+        double Walked = 0.0;
+        for (int32 Index = 1; Index < Points.Num(); ++Index)
+        {
+            const double Length = FVector2D::Distance(Points[Index - 1], Points[Index]);
+            const double From = FMath::Max(StartCut - Walked, 0.0);
+            const double To = FMath::Min(Total - EndCut - Walked, Length);
+            if (To > From)
+            {
+                if (OutPoints.IsEmpty())
+                {
+                    OutPoints.Add(FMath::Lerp(Points[Index - 1], Points[Index], From / Length));
+                }
+                OutPoints.Add(FMath::Lerp(Points[Index - 1], Points[Index], To / Length));
+            }
+            Walked += Length;
+        }
+        return OutPoints.Num() >= 2;
+    }
     FVector2D Start, End;
     if (LineStyle == ETerSkillLineStyle::Straight)
     {
@@ -920,6 +1081,36 @@ float UTerSkillTreeWidget::GetNodeEdgeDistance(const float Radius, const FVector
     return InRadius / FMath::Cos(FMath::DegreesToRadians(Angle - NormalAngle));
 }
 
+bool UTerSkillTreeWidget::GetNodeCanvasPoint(const UTerSkillNodeWidget* Node, const FVector2D& Normal, FVector2D& OutPoint) const
+{
+    const FGeometry& NodeGeometry = GetLatestNodeGeometry(Node);
+    if (!NodeCanvas || NodeGeometry.GetLocalSize().X <= 0.0f)
+    {
+        return false;
+    }
+    // --- 레이아웃 변환에는 렌더 변환(시점 이동·확대)이 들어가지 않으므로 NodeCanvas 기준 위치는 시점과 무관하다.
+    // --- 노드와 캔버스는 같은 Paint에서 배치 계산한 Geometry를 써서 같은 좌표계로 비교한다.
+    const FGeometry& CanvasGeometry = bHasPaintCanvasGeometry ? PaintCanvasGeometry : NodeCanvas->GetCachedGeometry();
+    const FVector2D NodeLocal = FVector2D(NodeGeometry.GetLocalSize()) * Normal;
+    const FVector2D Absolute = FVector2D(NodeGeometry.GetAccumulatedLayoutTransform().TransformPoint(NodeLocal));
+    OutPoint = FVector2D(Inverse(CanvasGeometry.GetAccumulatedLayoutTransform()).TransformPoint(Absolute));
+    return true;
+}
+
+FVector2D UTerSkillTreeWidget::GetCanvasOrigin() const
+{
+    if (!NodeCanvas)
+    {
+        return FVector2D::ZeroVector;
+    }
+    if (bHasPaintCanvasGeometry)
+    {
+        return PaintCanvasOrigin;
+    }
+    const FVector2D CanvasAbsolute = FVector2D(NodeCanvas->GetCachedGeometry().GetAccumulatedLayoutTransform().GetTranslation());
+    return FVector2D(Inverse(GetCachedGeometry().GetAccumulatedLayoutTransform()).TransformPoint(CanvasAbsolute));
+}
+
 const FGeometry& UTerSkillTreeWidget::GetLatestNodeGeometry(const UTerSkillNodeWidget* Node) const
 {
     // --- 화면 밖으로 잘린 노드는 캐시가 갱신되지 않으므로 지난 Paint에서 배치 계산한 위치를 우선 쓴다.
@@ -940,18 +1131,17 @@ UWidget* UTerSkillTreeWidget::HandleDirectionalNavigation(EUINavigation Navigati
             break;
         }
     }
-    const FGeometry& TreeGeometry = GetCachedGeometry();
     if (FromIndex == INDEX_NONE || CurrentZoom <= 0.0f)
     {
         return nullptr;
     }
 
     // --- 줌·스크롤을 뺀 캔버스 좌표로 비교해 배율과 상관없이 같은 거리 설정이 적용되게 한다.
-    const auto CanvasCenter = [this, &TreeGeometry](const UTerSkillNodeWidget* Node)
+    const auto CanvasCenter = [this](const UTerSkillNodeWidget* Node)
     {
-        const FVector2D Shown = TreeGeometry.AbsoluteToLocal(
-            GetLatestNodeGeometry(Node).GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f)));
-        return (Shown - ScrollOffset) / CurrentZoom;
+        FVector2D Center = FVector2D::ZeroVector;
+        GetNodeCanvasPoint(Node, FVector2D(0.5f, 0.5f), Center);
+        return Center;
     };
     FVector2D Forward;
     switch (NavigationDirection)
@@ -1062,6 +1252,8 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
 {
     // --- 이번 프레임의 Geometry로 노드 위치를 배치 계산한다. 마지막 Paint 위치는 잘린 노드에서 오래된 값이다.
     // --- 선 그리기와 시점 계산(ComputeViewTarget)이 함께 쓴다.
+    PaintedScrollOffset = ScrollOffset;
+    PaintedZoom = CurrentZoom;
     PaintNodeWidgets.Reset();
     PaintArrangedScratch.Reset();
     PaintNodeGeometries.Reset();
@@ -1074,8 +1266,20 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
     }
     if (const TSharedPtr<SWidget> TreeWidget = GetCachedWidget())
     {
-        TerSkillTreeWidgetPrivate::FindNodeGeometries(*TreeWidget, Geometry, PaintNodeWidgets, PaintArrangedScratch);
+        const TSharedPtr<SWidget> CanvasWidget = NodeCanvas ? NodeCanvas->GetCachedWidget() : nullptr;
+        bool bCanvasFound = false;
+        TerSkillTreeWidgetPrivate::FindNodeGeometries(*TreeWidget, Geometry, PaintNodeWidgets, PaintArrangedScratch,
+            CanvasWidget.Get(), PaintCanvasGeometry, bCanvasFound);
+        bHasPaintCanvasGeometry = bCanvasFound;
+        if (bCanvasFound)
+        {
+            // --- 변환 전 NodeCanvas 왼쪽 위가 이 위젯 로컬 좌표에서 놓인 곳.
+            const FVector2D CanvasAbsolute = FVector2D(PaintCanvasGeometry.GetAccumulatedLayoutTransform().GetTranslation());
+            PaintCanvasOrigin = FVector2D(Inverse(Geometry.GetAccumulatedLayoutTransform()).TransformPoint(CanvasAbsolute));
+        }
     }
+    // --- 이미 순회하는 Paint에서 영역을 함께 저장해 Tick의 전체 노드 재탐색을 없앤다.
+    PaintedNodeBounds = FBox2D(ForceInit);
     // --- 결과는 노드 약한 참조 → FGeometry로 옮기고, Slate 위젯을 잡는 버퍼는 이번 Paint 안에서 비운다.
     for (const FTerSkillTreeLayoutEntry& Entry : Entries)
     {
@@ -1083,13 +1287,43 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
         if (const FArrangedWidget* Arranged = NodeWidget ? PaintArrangedScratch.Find(NodeWidget.ToSharedRef()) : nullptr)
         {
             PaintNodeGeometries.Add(Entry.Widget.Get(), Arranged->Geometry);
+            FVector2D Min, Max;
+            if (IsNodeShown(Entry.Widget)
+                && GetNodeCanvasPoint(Entry.Widget, FVector2D::ZeroVector, Min)
+                && GetNodeCanvasPoint(Entry.Widget, FVector2D::UnitVector, Max))
+            {
+                PaintedNodeBounds += Min;
+                PaintedNodeBounds += Max;
+            }
         }
     }
+    bHasPaintedNodeBounds = true;
     PaintNodeWidgets.Reset();
     PaintArrangedScratch.Reset();
     if (LineThickness > 0.0f)
     {
-        const FLinearColor Tint = Style.GetColorAndOpacityTint();
+        FLinearColor Tint = Style.GetColorAndOpacityTint();
+        // --- 등장 연출 중에는 선을 뻗은 만큼만 그리고 불투명도를 낮췄다가 깜빡이며 1로 올린다.
+        Tint.A *= GetLineIntroOpacity();
+        const auto DrawEdge = [this, &Geometry, &DrawElements, LayerId](const int32 Index, const FLinearColor& Color, const float Thickness)
+        {
+            const float Reveal = GetLineIntroReveal(Index) * GetLineOutroReveal(Index);
+            const float ExitAlpha = GetLineOutroOpacity(Index);
+            if (ExitAlpha <= 0.0f || Reveal <= 0.0f || !BuildEdgePoints(Geometry, Index, LinePoints))
+            {
+                return;
+            }
+            const TArray<FVector2D>* Points = &LinePoints;
+            if (Reveal < 1.0f)
+            {
+                TrimPolyline(LinePoints, Reveal, TrimmedPoints);
+                Points = &TrimmedPoints;
+            }
+            FLinearColor ShownColor = Color;
+            ShownColor.A *= ExitAlpha;
+            FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), *Points,
+                ESlateDrawEffect::None, ShownColor, true, Thickness);
+        };
         // --- 루트에서 선택 노드까지의 경로. 노드 i가 경로에 있으면 i로 들어오는 선이 경로 선이다.
         TArray<bool, TInlineAllocator<32>> OnPath;
         OnPath.Init(false, Entries.Num());
@@ -1113,21 +1347,19 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
             const FLinearColor Color = GetStyle(DrawState).LineColor * Tint;
             for (int32 Index = 0; Index < Entries.Num(); ++Index)
             {
-                if (Entries[Index].State != DrawState || OnPath[Index] || !BuildEdgePoints(Geometry, Index, LinePoints))
+                if (Entries[Index].State != DrawState || OnPath[Index])
                 {
                     continue;
                 }
-                FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), LinePoints,
-                    ESlateDrawEffect::None, Color, true, LineThickness);
+                DrawEdge(Index, DrawState == ETerSkillNodeState::Learned ? GetLineSourceColor(Index, DrawState) * Tint : Color, LineThickness);
             }
         }
         const float PathThickness = SelectedPathThickness > 0.0f ? SelectedPathThickness : LineThickness;
         for (int32 Index = 0; Index < Entries.Num(); ++Index)
         {
-            if (OnPath[Index] && BuildEdgePoints(Geometry, Index, LinePoints))
+            if (OnPath[Index])
             {
-                FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), LinePoints,
-                    ESlateDrawEffect::None, SelectedPathColor * Tint, true, PathThickness);
+                DrawEdge(Index, SelectedPathColor * Tint, PathThickness);
             }
         }
 
@@ -1138,13 +1370,14 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
             const float Progress = Anim.Duration > 0.0f
                 ? FMath::Clamp((Anim.Elapsed - Anim.Delay) / Anim.Duration, 0.0f, 1.0f)
                 : (Anim.Elapsed >= Anim.Delay ? 1.0f : 0.0f);
-            if (Progress <= 0.0f || !BuildEdgePoints(Geometry, Anim.EntryIndex, LinePoints))
+            const float Alpha = EvaluateLearnLineFill(Progress, false);
+            if (Alpha <= 0.0f || !BuildEdgePoints(Geometry, Anim.EntryIndex, LinePoints))
             {
                 continue;
             }
-            const float Alpha = FMath::InterpEaseOut(0.0f, 1.0f, Progress, LearnLineEaseExponent);
             const FVector2D Head = TrimPolyline(LinePoints, Alpha, TrimmedPoints);
-            const FLinearColor Color = GetStyle(Anim.ToState).LineColor * Tint;
+            FLinearColor Color = GetLineSourceColor(Anim.EntryIndex, Anim.ToState) * Tint;
+            Color.A *= GetLineOutroOpacity(Anim.EntryIndex);
             const float Thickness = OnPath[Anim.EntryIndex] ? PathThickness : LineThickness;
             FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), TrimmedPoints,
                 ESlateDrawEffect::None, Color, true, Thickness);
@@ -1171,6 +1404,19 @@ int32 UTerSkillTreeWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
                 }
             }
         }
+        // --- 누르는 동안 실시간으로 채우고, 취소하면 상세 패널의 복귀 커브 값으로 뒤로 거둔다.
+        if (HoldPreviewProgress > 0.0f && Entries.IsValidIndex(HoldPreviewIndex)
+            && Entries[HoldPreviewIndex].State == ETerSkillNodeState::Available
+            && BuildEdgePoints(Geometry, HoldPreviewIndex, LinePoints))
+        {
+            TrimPolyline(LinePoints, HoldPreviewProgress, TrimmedPoints);
+            FLinearColor PreviewColor = GetLineSourceColor(HoldPreviewIndex, ETerSkillNodeState::Learned) * Tint;
+            PreviewColor.A *= GetLineOutroOpacity(HoldPreviewIndex);
+            FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), TrimmedPoints,
+                ESlateDrawEffect::None, PreviewColor,
+                true, OnPath[HoldPreviewIndex] ? PathThickness : LineThickness);
+        }
+
     }
     // --- 노드는 선 위에 그린다.
     return Super::NativePaint(Args, Geometry, CullingRect, DrawElements, LayerId + 1, Style, bParentEnabled);
@@ -1198,6 +1444,12 @@ void UTerSkillTreeWidget::HandleNodeFocused(UTerSkillNodeWidget* NodeWidget)
 
 void UTerSkillTreeWidget::HandleNodePressed(UTerSkillNodeWidget* NodeWidget)
 {
+    // --- 휠·드래그로 옮긴 뒤 이미 선택된 노드를 다시 눌러도 그 노드로 다시 포커싱한다.
+    if (bManualView && NodeWidget == SelectedNode && !IsDesignTime())
+    {
+        bManualView = false;
+        RequestViewUpdate(false, SelectionMoveDuration, true);
+    }
     // --- 마우스로 아직 포커스되지 않은 노드를 바로 누른 경우에도 그 노드를 대상으로 한다.
     SelectNode(NodeWidget);
     // --- Idle에서 누르면 그 노드로 Focus 전환만 하고 길게 누르기 습득은 시작하지 않는다.

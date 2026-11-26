@@ -15,9 +15,11 @@
 #include "Common/TerWeaponAirTrailComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier.h"
+#include "Squad/MeleeSquad/TerMeleeSquadSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 ATerMeleeWalkerCharacter::ATerMeleeWalkerCharacter(const FObjectInitializer& ObjectInitializer)
@@ -27,18 +29,49 @@ ATerMeleeWalkerCharacter::ATerMeleeWalkerCharacter(const FObjectInitializer& Obj
 	WeaponAirTrail = CreateDefaultSubobject<UTerWeaponAirTrailComponent>(TEXT("WeaponAirTrail"));
 }
 
+void ATerMeleeWalkerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// 손 소켓에 붙은 스태틱 메시를 칼로 본다. 검집 소켓이나 칼이 없는 Walker(창 Walker 등)는 전환하지 않는다.
+	USkeletalMeshComponent* CharacterMesh = GetMesh();
+	if (!IsValid(CharacterMesh) || !CharacterMesh->DoesSocketExist(SwordSheathSocketName)) return;
+
+	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
+	for (UStaticMeshComponent* StaticMesh : StaticMeshes)
+	{
+		if (StaticMesh->GetAttachParent() != CharacterMesh || StaticMesh->GetAttachSocketName() != SwordHandSocketName) continue;
+		SwordMesh = StaticMesh;
+		break;
+	}
+	SyncSwordAttachment();
+}
+
+void ATerMeleeWalkerCharacter::AttachSwordToHand(bool bToHand)
+{
+	USkeletalMeshComponent* CharacterMesh = GetMesh();
+	// 사망 시 떨어뜨린 칼(부모가 메시가 아님)은 다시 붙이지 않는다.
+	if (!IsValid(SwordMesh) || !IsValid(CharacterMesh) || SwordMesh->GetAttachParent() != CharacterMesh) return;
+
+	const FName TargetSocket = bToHand ? SwordHandSocketName : SwordSheathSocketName;
+	if (SwordMesh->GetAttachSocketName() == TargetSocket) return;
+
+	// 칼 메시는 두 소켓 모두에 오프셋 0으로 붙는다. 납도 애니의 weapon_r1 은 칼이 검집 소켓과 겹치도록 구워져 있어 전환 시 튀지 않는다.
+	SwordMesh->AttachToComponent(CharacterMesh, FAttachmentTransformRules::KeepRelativeTransform, TargetSocket);
+}
+
 void ATerMeleeWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
 	Super::EndPlay(EndPlayReason);
 }
 
-void ATerMeleeWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
+bool ATerMeleeWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
-	if (!IsValid(Player) || !IsValid(AIController)) return;
+	if (!IsValid(Player) || !IsValid(AIController)) return false;
 
 	MaintainDistanceToPlayer = GetCapsuleComponent()->GetScaledCapsuleRadius() + Player->GetCapsuleComponent()->GetScaledCapsuleRadius() + AttackDistanceAdjustment;
-	Super::OnSquadEngaged(Player);
+	return Super::OnSquadJoined(Player);
 }
 
 ATerMeleeWalkerAIController* ATerMeleeWalkerCharacter::GetMeleeAIController() const
@@ -228,9 +261,24 @@ bool ATerMeleeWalkerCharacter::SetAttackWarpTarget()
 bool ATerMeleeWalkerCharacter::StartAttack()
 {
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsValid(AnimInstance) || !IsValid(ReservedAttackMontage)) return false;
+	UTerMeleeSquadSubsystem* SquadSubsystem = GetMeleeSquadSubsystem();
+	if (!IsValid(SquadSubsystem)) return false;
+	
+	if (!IsValid(AnimInstance) || !IsValid(ReservedAttackMontage))
+	{
+		SquadSubsystem->ReleaseAttackToken(this);
+		return false;
+	}
+	
+	if (!SquadSubsystem->HasAttackToken(this)) return false;
 
-	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MeleeWalkerAttack::StaticClass(), false);
+	// 실패 시 공격권 반납. 공격 시작에 실패했으므로 공격 완료 시각 갱신은 안한다.
+	if (!AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MeleeWalkerAttack::StaticClass(), false))
+	{
+		SquadSubsystem->ReleaseAttackToken(this);
+		return false;
+	}
+	return true;
 }
 
 bool ATerMeleeWalkerCharacter::StartDraw()
@@ -378,24 +426,30 @@ void ATerMeleeWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 M
 	}
 }
 
+UTerMeleeSquadSubsystem* ATerMeleeWalkerCharacter::GetMeleeSquadSubsystem()
+{
+	UTerMeleeSquadSubsystem* SquadSubsystem = CachedMeleeSquadSubsystem.Get();
+	if (IsValid(SquadSubsystem)) return SquadSubsystem;
+	SquadSubsystem = GetWorld()->GetSubsystem<UTerMeleeSquadSubsystem>();
+	CachedMeleeSquadSubsystem = SquadSubsystem;
+	return SquadSubsystem;
+}
+
 void ATerMeleeWalkerCharacter::HandleAttackComboLink()
 {
 	if (!IsValid(TargetPlayer) || CombatComponent->IsDead() || CombatComponent->IsReacting()
 		|| bPlayerDead) return;
-
-	// 플레이어와 거리 체크
+	
 	const float CurrentDistance = (GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
-
-	// 최대 연속 공격 수 처리
-	if (CurrentAttackComboCount >= MaxAttackComboCount || CurrentDistance < MaintainDistanceToPlayer)
+	const float AttackComboProbability = FMath::Clamp(0.3 + 0.65 * Aggressiveness - 0.1 * CurrentAttackComboCount, 0, 0.95);
+	
+	// 연속 공격 확률, 최대 연속 공격 수, 플레이어와 거리 체크
+	if (FMath::FRand() >= AttackComboProbability || CurrentAttackComboCount >= MaxAttackComboCount 
+		|| CurrentDistance < MaintainDistanceToPlayer)
 	{
 		CurrentAttackComboCount = 0;
 		return;
 	}
-
-	// 연속 공격 확률 처리
-	float AttackComboProbability = FMath::Clamp(0.3 + 0.65 * Aggressiveness - 0.1 * CurrentAttackComboCount, 0, 0.95);
-	if (FMath::FRand() >= AttackComboProbability) return;
 
 	// GA 종료 처리
 	FGameplayAbilitySpec* Spec = AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_MeleeWalkerAttack::StaticClass());
@@ -436,7 +490,8 @@ void ATerMeleeWalkerCharacter::OnDrawMontageEnded(UAnimMontage* Montage, bool bI
 	if (bInterrupted && AnimInstance && AnimInstance->Montage_IsActive(Montage)) return;
 
 	if (!bInterrupted) bDrawn = true;
-	
+	SyncSwordAttachment();
+
 	if (!IsValid(AIController)) return;
 	// 중단됐어도 칼을 뽑은 지점을 지났으면(bDrawn) 완료로 처리한다.
 	const FGameplayTag EventTag = bDrawn ? TerEnemyNativeGameplayTags::Enemy_DrawFinished : TerEnemyNativeGameplayTags::Enemy_DrawFailed;
@@ -457,6 +512,7 @@ void ATerMeleeWalkerCharacter::OnSheatheMontageEnded(UAnimMontage* Montage, bool
 	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (bInterrupted && AnimInstance && AnimInstance->Montage_IsActive(Montage)) return;
 	if (!bInterrupted) bDrawn = false;
+	SyncSwordAttachment();
 	if (!IsValid(AIController)) return;
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_SheatheFailed : TerEnemyNativeGameplayTags::Enemy_SheatheFinished;
