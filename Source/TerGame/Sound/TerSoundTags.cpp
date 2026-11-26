@@ -36,6 +36,7 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Player_Death, "Ter.Sound.Player.Death");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Heal, "Ter.Sound.Player.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Break, "Ter.Sound.Player.Shield.Break");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep, "Ter.Sound.Player.Footstep");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_Walk, "Ter.Sound.Player.Footstep.Walk");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_Run, "Ter.Sound.Player.Footstep.Run");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_WalkBackwards, "Ter.Sound.Player.Footstep.WalkBackwards");
