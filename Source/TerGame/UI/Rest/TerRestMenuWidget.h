@@ -49,9 +49,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Rest Menu")
 	TArray<FTerRestMenuEntry> Entries;
 
-	/** Row label alignment (the main menu centers its tab labels). */
+	/** Row label alignment (left like the pause menu tabs). */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Rest Menu")
-	TEnumAsByte<ETextJustify::Type> EntryLabelJustification = ETextJustify::Center;
+	TEnumAsByte<ETextJustify::Type> EntryLabelJustification = ETextJustify::Left;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Rest Menu")
 	bool CanOpenRestMenuEntry(FGameplayTag Screen) const;
