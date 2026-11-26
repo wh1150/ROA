@@ -6,14 +6,12 @@ void UTerTargetInfoProfile::PostLoad()
 
     if (ScanSequence.ArmorPlacement == ETerTargetInfoArmorPlacement::Inherit)
     {
-        if (ShieldMode == ETerTargetInfoShieldMode::Summary)
-        {
-            ScanSequence.ArmorPlacement = ETerTargetInfoArmorPlacement::Combined;
-        }
-        else if (ShieldMode == ETerTargetInfoShieldMode::PerArmorRow)
-        {
-            ScanSequence.ArmorPlacement = ETerTargetInfoArmorPlacement::LeaderLine;
-        }
+        ScanSequence.ArmorPlacement = ShieldMode == ETerTargetInfoShieldMode::Summary
+            ? ETerTargetInfoArmorPlacement::Combined : ETerTargetInfoArmorPlacement::BelowHealth;
+    }
+    else if (ScanSequence.ArmorPlacement == ETerTargetInfoArmorPlacement::LeaderLine)
+    {
+        ScanSequence.ArmorPlacement = ETerTargetInfoArmorPlacement::BelowHealth;
     }
     ShieldMode = ETerTargetInfoShieldMode::Inherit;
 }
