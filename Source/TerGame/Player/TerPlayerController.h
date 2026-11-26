@@ -31,6 +31,7 @@ class UTerSugetLocationWidget;
 class UTerInventoryScreen;
 class UTerGameplayAbility_Rest;
 class UTerRestMenuWidget;
+class UTerTutorialComponent;
 class UTerUIActivatableWidget;
 struct FTerCombatStateMessage;
 struct FTerRestPresentationMessage;
@@ -362,6 +363,10 @@ private:
 
 	friend class UTerRestMenuWidget;
 	friend class UTerGameplayAbility_Rest;
+	friend class UTerTutorialComponent;
+	bool TryOpenTutorialRestSkillTree(FText* OutBlockedReason);
+	bool TryOpenMenuScreenInternal(FGameplayTag Screen, ETerMenuOpenSource Source,
+		bool bFromRestMenu, FText* OutBlockedReason);
 	void HandleRestPresentation(FGameplayTag Channel, const FTerRestPresentationMessage& Message);
 	void HandleRestMenuActivated(const UTerRestMenuWidget* Widget);
 	void HandleRestMenuBack();

@@ -15,6 +15,7 @@
 #include "Player/TerPlayerTags.h"
 #include "Player/Tutorial/TerTutorialTags.h"
 #include "Skill/TerSkillComponent.h"
+#include "TerLogChannels.h"
 #include "UI/Guide/TerUIGuideTextWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
@@ -112,8 +113,14 @@ bool UTerTutorialComponent::StartGuide(
 	UGameInstance* GameInstance = Player ? Player->GetGameInstance() : nullptr;
 	UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
 	const FTerUIGuideRow* Row = GuideTable ? GuideTable->FindRow<FTerUIGuideRow>(GuideId, TEXT("UI Guide"), false) : nullptr;
-	if (!Manager || !Row || Row->Steps.IsEmpty())
+	if (!Manager)
 	{
+		return false;
+	}
+	if (!Row || Row->Steps.IsEmpty())
+	{
+		UE_LOG(LogTer, Warning, TEXT("UI guide '%s' is missing or has no steps in '%s'."),
+			*GuideId.ToString(), *GetNameSafe(GuideTable));
 		return false;
 	}
 
@@ -138,18 +145,27 @@ bool UTerTutorialComponent::StartGuide(
 	GuideTextWidget = Text;
 	if (!Cast<UTerUIGuideTextWidget>(Text))
 	{
+		UE_LOG(LogTer, Warning, TEXT("UI guide '%s' could not attach its text widget. "
+			"Check the Guide.Text extension and the root GuideOverlay attachment."),
+			*GuideId.ToString());
 		FinishGuide(false);
 		return false;
 	}
 
 	// Reuse the runner's screen, including a RestMenu child still transitioning in.
-	if (Screen.IsValid() && Screen != OpenedScreen && !Player->TryOpenMenuScreen(Screen, ETerMenuOpenSource::Event))
+	if (Screen.IsValid() && Screen != OpenedScreen)
 	{
-		if (GuideRunId == RunId)
+		FText BlockedReason;
+		if (!TryOpenTutorialScreen(*Player, Screen, BlockedReason))
 		{
-			FinishGuide(false);
+			if (GuideRunId == RunId)
+			{
+				UE_LOG(LogTer, Warning, TEXT("UI guide '%s' could not open screen '%s': %s"),
+					*GuideId.ToString(), *Screen.ToString(), *BlockedReason.ToString());
+				FinishGuide(false);
+			}
+			return false;
 		}
-		return false;
 	}
 	if (GuideRunId != RunId)
 	{
@@ -162,6 +178,7 @@ bool UTerTutorialComponent::StartGuide(
 			Player->GetLocalPlayer(), UITags::UI_Extension_Menu_Skill, true);
 		if (!Manager->IsWidgetInLayerForPlayer(Player->GetLocalPlayer(), UITags::UI_Layer_Menu, SkillScreen))
 		{
+			UE_LOG(LogTer, Warning, TEXT("UI guide '%s' could not find SkillTree on the Menu layer."), *GuideId.ToString());
 			FinishGuide(false);
 			return false;
 		}

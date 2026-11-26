@@ -159,6 +159,19 @@ bool ATerPlayerController::CanOpenMenuScreen(
 bool ATerPlayerController::TryOpenMenuScreen(
 	FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason)
 {
+	return TryOpenMenuScreenInternal(Screen, Source, Source == ETerMenuOpenSource::RestMenu, OutBlockedReason);
+}
+
+bool ATerPlayerController::TryOpenTutorialRestSkillTree(FText* OutBlockedReason)
+{
+	// The tutorial uses Event access rules. The active rest session still owns the screen.
+	return TryOpenMenuScreenInternal(
+		TerMenuAccessTags::Screen_SkillTree, ETerMenuOpenSource::Event, true, OutBlockedReason);
+}
+
+bool ATerPlayerController::TryOpenMenuScreenInternal(
+	FGameplayTag Screen, ETerMenuOpenSource Source, bool bFromRestMenu, FText* OutBlockedReason)
+{
 	using namespace TerPlayerController_MenuPrivate;
 
 	if (!CanOpenMenuScreen(Screen, Source, OutBlockedReason))
@@ -166,9 +179,8 @@ bool ATerPlayerController::TryOpenMenuScreen(
 		return false;
 	}
 
-	const bool bFromRestMenu = Source == ETerMenuOpenSource::RestMenu;
 	const TWeakObjectPtr<UTerGameplayAbility_Rest> OpeningRestSession = RestMenuSession;
-	if (bFromRestMenu && (!IsRestMenuOpen() || !RestMenu.IsValid() || !RestMenu->IsActivated() || RestMenuChild.IsValid()
+	if (bFromRestMenu && (!IsRestMenuOpen() || !RestMenu.IsValid()
 		|| IsTransitionInputBlocked()))
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("RestMenuUnavailable", "휴식 메뉴가 준비되지 않았습니다."));
@@ -180,6 +192,27 @@ bool ATerPlayerController::TryOpenMenuScreen(
 	if (!Manager || !Manager->IsPolicyInitializedForPlayer(LocalPlayer))
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("UINotReady", "UI가 준비되지 않았습니다."));
+	}
+
+	FGameplayTag Feature;
+	const FGameplayTag Extension = GetMenuScreenExtension(Screen, Feature);
+	if (bFromRestMenu)
+	{
+		const UTerSkillScreenWidget* ExistingSkill = Cast<UTerSkillScreenWidget>(RestMenuChild.Get());
+		if (Screen == TerMenuAccessTags::Screen_SkillTree && RestMenuChildExtension == Extension
+			&& IsValid(ExistingSkill) && !ExistingSkill->IsClosing()
+			&& Manager->IsWidgetInLayerForPlayer(LocalPlayer, UITags::UI_Layer_Menu, ExistingSkill))
+		{
+			if (Source == ETerMenuOpenSource::Event)
+			{
+				CombatRestrictedMenuScreens.Remove(Extension);
+			}
+			return true;
+		}
+		if (!RestMenu->IsActivated() || RestMenuChild.IsValid())
+		{
+			return BlockMenuScreen(OutBlockedReason, LOCTEXT("RestMenuUnavailable", "휴식 메뉴가 준비되지 않았습니다."));
+		}
 	}
 
 	if (Source == ETerMenuOpenSource::PauseMenu)
@@ -195,8 +228,6 @@ bool ATerPlayerController::TryOpenMenuScreen(
 		}
 	}
 
-	FGameplayTag Feature;
-	const FGameplayTag Extension = GetMenuScreenExtension(Screen, Feature);
 	if (UTerUIActivatableWidget* Existing = Manager->FindActiveExtensionWidgetForPlayer(
 		LocalPlayer, Extension, true))
 	{
@@ -211,7 +242,7 @@ bool ATerPlayerController::TryOpenMenuScreen(
 				}
 			}
 
-			if (!Existing->IsActivated())
+			if (!Existing->IsActivated() || (bFromRestMenu && Source == ETerMenuOpenSource::Event))
 			{
 				return BlockMenuScreen(OutBlockedReason, LOCTEXT("ScreenCovered", "이미 다른 메뉴 뒤에 열려 있습니다."));
 			}
@@ -248,18 +279,18 @@ bool ATerPlayerController::TryOpenMenuScreen(
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("ScreenUnavailable", "메뉴를 열 수 없습니다."));
 	}
 
+	if (bFromRestMenu && (RestMenuSession != OpeningRestSession || !IsRestMenuOpen()))
+	{
+		RemoveRestMenuChild(*Manager, *LocalPlayer, Extension, *Widget, !Widget->IsActivated());
+		return BlockMenuScreen(OutBlockedReason, LOCTEXT("RestEnded", "휴식이 종료되었습니다."));
+	}
+
 	if (Source == ETerMenuOpenSource::Event)
 	{
 		CombatRestrictedMenuScreens.Remove(Extension);
 	}
 	else
 	{
-		if (bFromRestMenu && (RestMenuSession != OpeningRestSession || !IsRestMenuOpen()))
-		{
-			RemoveRestMenuChild(*Manager, *LocalPlayer, Extension, *Widget, !Widget->IsActivated());
-			return BlockMenuScreen(OutBlockedReason, LOCTEXT("RestEnded", "휴식이 종료되었습니다."));
-		}
-
 		// Push can run activation callbacks before the new widget is tracked.
 		if (IsPlayerInCombat(GetPawn()))
 		{
@@ -268,22 +299,23 @@ bool ATerPlayerController::TryOpenMenuScreen(
 		}
 
 		CombatRestrictedMenuScreens.Add(Extension, Widget);
-		if (bFromRestMenu)
+	}
+
+	if (bFromRestMenu)
+	{
+		RestMenuChild = Widget;
+		RestMenuChildExtension = Extension;
+		if (!Widget->IsActivated())
 		{
-			RestMenuChild = Widget;
-			RestMenuChildExtension = Extension;
-			if (!Widget->IsActivated())
+			RestMenuChildActivationHandle = Widget->OnActivated().AddWeakLambda(this, [this, Widget]()
 			{
-				RestMenuChildActivationHandle = Widget->OnActivated().AddWeakLambda(this, [this, Widget]()
+				if (RestMenuChild.Get() == Widget)
 				{
-					if (RestMenuChild.Get() == Widget)
-					{
-						const FDelegateHandle ActivatedHandle = RestMenuChildActivationHandle;
-						RestMenuChildActivationHandle.Reset();
-						Widget->OnActivated().Remove(ActivatedHandle);
-					}
-				});
-			}
+					const FDelegateHandle ActivatedHandle = RestMenuChildActivationHandle;
+					RestMenuChildActivationHandle.Reset();
+					Widget->OnActivated().Remove(ActivatedHandle);
+				}
+			});
 		}
 	}
 

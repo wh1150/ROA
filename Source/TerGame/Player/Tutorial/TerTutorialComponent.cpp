@@ -155,7 +155,8 @@ void UTerTutorialComponent::HandleRestMenuActivated()
 
 void UTerTutorialComponent::QueueTutorial(ETerTutorialTrigger Trigger)
 {
-	if (bGuideEndingPlay || !ActiveTutorialId.IsNone() || !TutorialTable || !GetLocalAuthorityPlayer())
+	UWorld* World = GetWorld();
+	if (bGuideEndingPlay || !ActiveTutorialId.IsNone() || !TutorialTable || !World || !GetLocalAuthorityPlayer())
 	{
 		return;
 	}
@@ -173,15 +174,31 @@ void UTerTutorialComponent::QueueTutorial(ETerTutorialTrigger Trigger)
 			ActiveTutorialId = TutorialId;
 			ActiveTutorialRunId = FGuid::NewGuid();
 			ActiveTutorialRow = *Row;
-			StartTicker = FTSTicker::GetCoreTicker().AddTicker(
-				FTickerDelegate::CreateUObject(this, &ThisClass::StartQueuedTutorial, GFrameCounter));
+
+			const float DelaySeconds = Row->TriggerDelaySeconds;
+			if (FMath::IsFinite(DelaySeconds) && DelaySeconds > 0.0f)
+			{
+				const FTimerDelegate Start = FTimerDelegate::CreateUObject(
+					this, &ThisClass::StartTutorial, ActiveTutorialRunId);
+				World->GetTimerManager().SetTimer(StartDelayTimer, Start, DelaySeconds, false);
+			}
+			else
+			{
+				StartTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(
+					this, &ThisClass::StartQueuedTutorial, GFrameCounter, ActiveTutorialRunId));
+			}
 			return;
 		}
 	}
 }
 
-bool UTerTutorialComponent::StartQueuedTutorial(float, uint64 QueuedFrame)
+bool UTerTutorialComponent::StartQueuedTutorial(float, uint64 QueuedFrame, FGuid RunId)
 {
+	if (RunId != ActiveTutorialRunId)
+	{
+		return false;
+	}
+
 	// The core ticker can run after the world tick in the same frame.
 	if (GFrameCounter == QueuedFrame)
 	{
@@ -189,12 +206,31 @@ bool UTerTutorialComponent::StartQueuedTutorial(float, uint64 QueuedFrame)
 	}
 
 	StartTicker.Reset();
-	const FGuid RunId = ActiveTutorialRunId;
+	StartTutorial(RunId);
+	return false;
+}
+
+void UTerTutorialComponent::StartTutorial(FGuid RunId)
+{
+	if (!RunId.IsValid() || ActiveTutorialRunId != RunId)
+	{
+		return;
+	}
+
+	const bool bDelayed = StartDelayTimer.IsValid();
+	StartDelayTimer.Invalidate();
 	ATerPlayerController* Player = GetLocalAuthorityPlayer();
 	if (!Player || bGuideEndingPlay)
 	{
 		FinishTutorial(RunId);
-		return false;
+		return;
+	}
+
+	if (bDelayed && ActiveTutorialRow.Trigger == ETerTutorialTrigger::RestMenuActivated
+		&& !Player->IsRestMenuOpen())
+	{
+		FinishTutorial(RunId);
+		return;
 	}
 
 	// The row is recorded once execution starts, even if presentation fails.
@@ -206,14 +242,14 @@ bool UTerTutorialComponent::StartQueuedTutorial(float, uint64 QueuedFrame)
 		if (!Access)
 		{
 			FinishTutorial(RunId);
-			return false;
+			return;
 		}
 
 		const FGameplayTagContainer UnlockFeatures = ActiveTutorialRow.UnlockFeatures;
 		Access->UnlockFeatures(UnlockFeatures);
 		if (ActiveTutorialRunId != RunId)
 		{
-			return false;
+			return;
 		}
 	}
 
@@ -225,8 +261,6 @@ bool UTerTutorialComponent::StartQueuedTutorial(float, uint64 QueuedFrame)
 	{
 		ShowTutorialPopup(RunId, *Player);
 	}
-
-	return false;
 }
 
 void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
@@ -246,20 +280,6 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 	const FGameplayTag Screen = ActiveTutorialRow.Screen;
 	if (Screen.IsValid())
 	{
-		ETerMenuOpenSource Source = ETerMenuOpenSource::Event;
-		if (Screen == TerMenuAccessTags::Screen_SkillTree)
-		{
-			if (Player->IsRestMenuOpen())
-			{
-				Source = ETerMenuOpenSource::RestMenu;
-			}
-			else if (ActiveTutorialRow.Trigger == ETerTutorialTrigger::RestMenuActivated)
-			{
-				FinishTutorial(RunId);
-				return;
-			}
-		}
-
 		const bool bHasInventoryEntrySlot = Screen == TerMenuAccessTags::Screen_Inventory
 			&& ActiveTutorialRow.InventoryEntrySlot.IsValid();
 		if (bHasInventoryEntrySlot)
@@ -272,8 +292,11 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 			Player->SetPendingInventoryEntrySlot(ActiveTutorialRow.InventoryEntrySlot);
 		}
 
-		if (!Player->TryOpenMenuScreen(Screen, Source))
+		FText BlockedReason;
+		if (!TryOpenTutorialScreen(*Player, Screen, BlockedReason))
 		{
+			UE_LOG(LogTer, Warning, TEXT("Tutorial '%s' could not open screen '%s': %s"),
+				*ActiveTutorialId.ToString(), *Screen.ToString(), *BlockedReason.ToString());
 			FinishTutorial(RunId);
 			return;
 		}
@@ -286,6 +309,18 @@ void UTerTutorialComponent::ContinueTutorial(FGuid RunId)
 	ContinueAfterOpeningScreen(RunId);
 }
 
+bool UTerTutorialComponent::TryOpenTutorialScreen(
+	ATerPlayerController& Player, FGameplayTag Screen, FText& OutBlockedReason) const
+{
+	if (Screen == TerMenuAccessTags::Screen_SkillTree
+		&& (ActiveTutorialRow.Trigger == ETerTutorialTrigger::RestMenuActivated || Player.IsRestMenuOpen()))
+	{
+		return Player.TryOpenTutorialRestSkillTree(&OutBlockedReason);
+	}
+
+	return Player.TryOpenMenuScreen(Screen, ETerMenuOpenSource::Event, &OutBlockedReason);
+}
+
 void UTerTutorialComponent::ContinueAfterOpeningScreen(FGuid RunId)
 {
 	if (!RunId.IsValid() || ActiveTutorialRunId != RunId)
@@ -296,6 +331,12 @@ void UTerTutorialComponent::ContinueAfterOpeningScreen(FGuid RunId)
 	const FName GuideId = ActiveTutorialRow.GuideId;
 	if (GuideId.IsNone())
 	{
+		const FName PopupId = ActiveTutorialRow.PopupId;
+		if (!PopupId.IsNone() && GuideTable && GuideTable->FindRow<FTerUIGuideRow>(PopupId, TEXT("UI Guide"), false))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Tutorial '%s' has no GuideId. '%s' matches a row in GuideTable but is assigned to PopupId."),
+				*ActiveTutorialId.ToString(), *PopupId.ToString());
+		}
 		FinishTutorial(RunId);
 		return;
 	}
@@ -410,6 +451,14 @@ void UTerTutorialComponent::FinishTutorial(FGuid RunId)
 	{
 		FTSTicker::RemoveTicker(StartTicker);
 		StartTicker.Reset();
+	}
+	if (StartDelayTimer.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(StartDelayTimer);
+		}
+		StartDelayTimer.Invalidate();
 	}
 
 	ClearTutorialPopup(RunId, true);

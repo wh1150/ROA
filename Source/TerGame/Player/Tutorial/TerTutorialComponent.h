@@ -33,6 +33,10 @@ struct TERGAME_API FTerTutorialRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tutorial")
 	ETerTutorialTrigger Trigger = ETerTutorialTrigger::EquipmentPickedUp;
 
+	/** Seconds of game time to wait after the trigger before starting this row. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tutorial", meta=(ClampMin="0.0", Units="s"))
+	float TriggerDelaySeconds = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tutorial")
 	FName PopupId;
 
@@ -110,8 +114,10 @@ private:
 
 	ATerPlayerController* GetLocalAuthorityPlayer() const;
 	void QueueTutorial(ETerTutorialTrigger Trigger);
-	bool StartQueuedTutorial(float DeltaTime, uint64 QueuedFrame);
+	bool StartQueuedTutorial(float DeltaTime, uint64 QueuedFrame, FGuid RunId);
+	void StartTutorial(FGuid RunId);
 	void ContinueTutorial(FGuid RunId);
+	bool TryOpenTutorialScreen(ATerPlayerController& Player, FGameplayTag Screen, FText& OutBlockedReason) const;
 	void ContinueAfterOpeningScreen(FGuid RunId);
 	void FinishTutorial(FGuid RunId);
 	bool BeginInventoryEntry(ATerPlayerController& Player);
@@ -149,6 +155,7 @@ private:
 	TOptional<FTerTutorialSaveData> PreparedSaveData;
 
 	FTSTicker::FDelegateHandle StartTicker;
+	FTimerHandle StartDelayTimer;
 	FName ActiveTutorialId;
 	FGuid ActiveTutorialRunId;
 	FTerTutorialRow ActiveTutorialRow;
