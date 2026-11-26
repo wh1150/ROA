@@ -1062,3 +1062,46 @@ Project Settings > Game > Ter Target Info > Default Profile에 공통 DA를 지�
 - 2026-11-26 19:02 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 닷의 종료 블링크 뒤 페이드 아웃을 추가했다. Target Entrance > Dots의 Dot Fade Out Duration 기본값은 0.15초이며 Dot Fade Out Curve를 비우면 선형으로 감소한다. 커브는 기존 비동기 에셋 로딩에 연결하고, 완료 시간에는 페이드까지 포함한다. 빌드와 PIE는 미실행이다.
 
 - 2026-11-26 19:02 KST (develop / eb8fdb7b8, 미커밋 작업 포함) DA의 Target Entrance > Corners에 Corner Length (px)를 추가했다. 타겟과 아머의 각 가로·세로 팔은 화면 기준 절대 길이이며 기본 40px이다. 기존 비율 필드는 저장 호환용으로 보존한다. 필요 시 기존 DA에서 새 값을 설정한다. 빌드와 PIE는 미실행이다.
+
+
+## DA 프로필 선택 단순화
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:00 KST.
+
+몬스터 BP의 TerTargetInfoProfileComponent에 연결한 DA 하나로 앵커, 표시 방식, 스캔, 리드라인 설정을 모두 편집한다. 몬스터 DA가 없으면 Project Settings > Game > Ter Target Info > Default Profile을 사용한다. 이전에 공통 DA에서 상속하던 값이 필요하면 몬스터 DA에 직접 복사한다. 몬스터 DA를 연결한 대상과 연결하지 않은 대상을 각각 락온해 확인한다.
+
+## DA 편집 카테고리
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:13 KST.
+
+DA Details의 Animation 아래에 Corner Scan, Dots, Armor, Health, Target Leader Line 연출 설정을 모은다. 영역과 배치 설정은 Anchors, Armor, Health에서 편집한다.
+
+## 아머 배치 설정 통합
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:20 KST.
+
+Armor > Panel Layout > Armor Placement에서 Auto, Leader Line, Below Health, Combined 중 선택한다. 기존 DA를 다시 열어 전환된 값을 확인하고 저장한다.
+
+## 타겟 리드라인 타이밍
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:21 KST.
+
+타겟 리드라인의 Use Custom Timing 및 하위 설정을 제거했다. 스캔 프로필의 타겟 리드라인은 코너 스캔이 끝나면 나타난다. 아머 리드라인은 전용 길이 연출 시간과 커브를 계속 사용한다.
+
+## 텍스트 복호화 시간 편집
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:38 KST.
+
+타겟인포 DA의 Animation > Text Reveal에서 Target, Armor, Scan Info 각각의 Lock On Duration과 Target Change Duration을 초 단위로 편집한다. 0이면 즉시 복원한다. 이전에 WBP에서 별도로 조정한 값은 DA에 입력해야 한다.
+
+## 통합 아머와 파괴 표시
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:47 KST.
+
+Combined 모드는 개별 아머의 복호화와 도킹을 끝낸 뒤 통합 바를 표시한다. Armor > Panel Layout > Signal Loss Offset (px)로 파괴 위치의 좌우 간격을 조절한다. 몬스터가 바라보는 방향 기준으로 좌우를 결정한다.
+
+## 통합 아머 도킹 후 남는 텍스트
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 21:05 KST.
+
+Combined 아머에서 부위 패널이 체력바로 도킹하면 위젯과 복호화 글리프의 표시를 함께 종료한다. L_HUDTest에서 Small Elite를 락온하고 통합 표시가 된 다음 해제하고 반복하여 화면 중간에 부위 텍스트가 남는지 확인한다.

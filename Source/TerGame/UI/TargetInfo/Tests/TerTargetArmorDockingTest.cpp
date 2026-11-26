@@ -586,4 +586,39 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Unchanged values do not add text animations"), Armor->TextLines.Num(), ValueLineCount);
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerCombinedArmorTextDockingTest,
+    "Ter.UI.TargetInfo.CombinedArmorTextDocking",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerCombinedArmorTextDockingTest::RunTest(const FString& Parameters)
+{
+    UTerTargetInfoWidget* Parent = NewObject<UTerArmorInfoWidget>();
+    Parent->InfoPanel = NewObject<UVerticalBox>(Parent);
+    UTerTargetInfoProfile* Profile = NewObject<UTerTargetInfoProfile>(Parent);
+    Profile->ScanSequence.ArmorPlacement = ETerTargetInfoArmorPlacement::Combined;
+    Parent->ActiveTargetProfile = Profile;
+
+    UTerTargetInfoWidget* Armor = NewObject<UTerArmorInfoWidget>();
+    Armor->ParentHUD = Parent;
+    Armor->InfoPanel = NewObject<UVerticalBox>(Armor);
+    UTextBlock* DetachedText = NewObject<UTextBlock>(Armor);
+    FTerTargetTextLine& Line = Armor->TextLines.AddDefaulted_GetRef();
+    Line.Widget = DetachedText;
+
+    const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(1000, 800), FSlateLayoutTransform());
+    for (int32 Repeat = 0; Repeat < 3; ++Repeat)
+    {
+        Armor->ArmorDockPhase = UTerTargetInfoWidget::EArmorDockPhase::Moving;
+        Armor->InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+        DetachedText->SetRenderOpacity(1.0f);
+        Line.PaintAlpha = 1.0f;
+
+        TestTrue(TEXT("Combined armor uses dock placement"), Armor->UpdateArmorDockPlacement(Geometry, 10.0f));
+        TestFalse(TEXT("Combined armor hides the part panel"), Armor->InfoPanel->IsVisible());
+        TestEqual(TEXT("Detached armor value no longer paints through Slate"), DetachedText->GetRenderOpacity(), 0.0f);
+        TestEqual(TEXT("Detached armor value no longer paints as glyphs"), Line.PaintAlpha, 0.0f);
+    }
+    return true;
+}
 #endif

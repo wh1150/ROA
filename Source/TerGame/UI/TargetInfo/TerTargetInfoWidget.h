@@ -1029,6 +1029,7 @@ private:
     friend class FTerLockOnEntryTest;
     friend class FTerTargetArmorDockingTest;
     friend class FTerArmorSignalLossTest;
+    friend class FTerCombinedArmorTextDockingTest;
     friend class FTerTargetHUDUpdateCacheTest;
     friend class FTerTargetRankHealthTest;
 
@@ -1051,7 +1052,6 @@ private:
     void ApplyDefaultProfile();
     void RefreshToggleInput();
     const UTerTargetInfoProfile* GetTargetProfile() const;
-    const UTerTargetInfoProfile* GetProfileForOverride(bool UTerTargetInfoProfile::* OverrideToggle) const;
     const FTerTargetInfoScanSequence* GetScanSequence() const;
     void UpdateArmorScreenOrder(const FGeometry& Geometry, float DeltaTime,
         const FTerTargetInfoScanSequence& Sequence);

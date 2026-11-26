@@ -37,7 +37,7 @@ void UTerTargetInfoProfileComponent::LoadEffectCurves()
 	}
 
 	TArray<FSoftObjectPath> Paths;
-	Settings->CollectAssetPaths(Paths, false);
+	Settings->CollectAssetPaths(Paths);
 	if (!Paths.IsEmpty())
 	{
 		EffectLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths),

@@ -134,21 +134,6 @@ void FTerTargetCornerScanSettings::EvaluateCornerTransform(float Elapsed,
         UTerUIEffectLibrary::EvaluateProgress(RotationCurve, Time, true));
 }
 
-namespace TerTargetProfilePresentation
-{
-    float EvaluateEffect(const FTerTargetInfoEffectProfile& Effect, float Elapsed)
-    {
-        if (!Effect.bEnabled || Elapsed < Effect.Delay)
-        {
-            return 0.0f;
-        }
-
-        return Effect.Duration > 0.0f
-            ? UTerUIEffectLibrary::EvaluateProgress(Effect.Curve.Get(), (Elapsed - Effect.Delay) / Effect.Duration, true)
-            : 1.0f;
-    }
-}
-
 void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry, float DeltaTime)
 {
     if (!CornerScanMarker) return;
@@ -309,7 +294,7 @@ void UTerTargetInfoWidget::HandleDefaultProfileLoaded()
         return;
     }
     TArray<FSoftObjectPath> Paths;
-    Profile->CollectAssetPaths(Paths, true);
+    Profile->CollectAssetPaths(Paths);
     if (Paths.IsEmpty())
     {
         ApplyDefaultProfile();
@@ -606,7 +591,7 @@ ETerTargetHealthPlacement UTerTargetInfoWidget::GetEffectiveHealthBarPlacement()
         return Sequence->FinalHealthPlacement == ETerTargetInfoFinalHealthPlacement::ScreenTopCenter
             ? ETerTargetHealthPlacement::ScreenTopCenter : ETerTargetHealthPlacement::AboveTarget;
     }
-    if (const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverridePresentation);
+    if (const UTerTargetInfoProfile* Profile = GetTargetProfile();
         Profile && !ParentHUD.IsValid())
     {
         switch (Profile->HealthMode)
@@ -719,8 +704,7 @@ bool UTerTargetInfoWidget::ShouldShowBossHealthPanel() const
     }
     const UTerTargetInfoProfileComponent* Source = BossProfileSource.Get();
     const UTerTargetInfoProfile* Profile = Source ? Source->GetLoadedProfile() : nullptr;
-    if (!Profile || (!Profile->bOverridePresentation
-        && !GetDefault<UTerTargetInfoProfileSettings>()->DefaultProfile.IsNull()))
+    if (!Profile)
     {
         Profile = DefaultProfile.Get();
     }
@@ -739,7 +723,7 @@ bool UTerTargetInfoWidget::ShouldShowBossHealthPanel() const
     }
     return Profile->HealthMode != ETerTargetInfoHealthMode::AboveTarget
         && Profile->HealthMode != ETerTargetInfoHealthMode::LeaderLine
-        && (!bBossSelected || Profile->ShieldMode != ETerTargetInfoShieldMode::Summary);
+        && (!bBossSelected || Profile->ScanSequence.ArmorPlacement != ETerTargetInfoArmorPlacement::Combined);
 }
 
 bool UTerTargetInfoWidget::UsesBossHealthPanel() const
@@ -903,7 +887,7 @@ void UTerTargetInfoWidget::HandleInfoChanged()
     UTerTargetInfoViewModel* Target = GetLockOnTarget();
     if (NormalArmorLayout)
     {
-        const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverridePresentation);
+        const UTerTargetInfoProfile* Profile = GetTargetProfile();
         const bool bShowArmor = Target && Target->MaxTotalArmor > 0.0f
             && (Profile ? UsesCombinedArmor()
                 : Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal);
@@ -1074,12 +1058,8 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
 
 void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoViewModel* Target)
 {
-    const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverridePresentation);
-    const ETerTargetInfoShieldMode ShieldMode = Profile ? Profile->ShieldMode : ETerTargetInfoShieldMode::Inherit;
     const FTerTargetInfoScanSequence* Sequence = GetScanSequence();
-    if (!Sequence && (ShieldMode == ETerTargetInfoShieldMode::Summary
-        || (ShieldMode == ETerTargetInfoShieldMode::Inherit
-            && Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal)))
+    if (!Sequence && Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal)
     {
         bArmorWidgetsCreated = true;
         return;
@@ -1171,6 +1151,44 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
     for (UTerTargetInfoWidget* Widget : ArmorWidgets)
     {
         UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(Widget);
+        if (Armor && !Armor->IsSignalLossCollapsed())
+        {
+            UTerArmorInfoViewModel* Model = Target->ArmorViewModels[Widget->ArmorIndex].Get();
+            const AActor* TargetActor = Target->GetTargetActor();
+            APlayerController* Player = GetOwningPlayer();
+            if (Model && Model->bDepleted && TargetActor && Player && Widget->InfoPanel)
+            {
+                FVector Anchor;
+                FVector BoundsMin, BoundsMax;
+                const bool bHasSocket = Model->TryGetLeaderWorldLocation(Anchor);
+                const bool bHasBounds = !bHasSocket && Model->GetWorldBounds(BoundsMin, BoundsMax);
+                if (bHasBounds)
+                {
+                    Anchor = (BoundsMin + BoundsMax) * 0.5;
+                }
+                FVector2D Pixels;
+                if ((bHasSocket || bHasBounds) && Player->ProjectWorldLocationToScreen(Anchor, Pixels, false))
+                {
+                    const FVector2D Viewport = UWidgetLayoutLibrary::GetViewportSize(this);
+                    const FVector2D HUDSize = Geometry.GetLocalSize();
+                    if (Viewport.GetMin() > 0.0 && HUDSize.GetMin() > 0.0)
+                    {
+                        Armor->SetCompactLayout(false);
+                        const FVector2D PanelSize = Widget->InfoPanel->GetDesiredSize();
+                        const bool bRight = FVector::DotProduct(Anchor - TargetActor->GetActorLocation(),
+                            TargetActor->GetActorRightVector()) >= 0.0;
+                        const double Offset = Sequence ? FMath::Max(0.0f, Sequence->ArmorSignalLossOffsetPixels) : 0.0;
+                        Pixels.X += bRight ? Offset : -Offset;
+                        FVector2D Position = Pixels * (HUDSize / Viewport);
+                        if (!bRight) Position.X -= PanelSize.X;
+                        Position.Y -= PanelSize.Y * 0.5;
+                        Widget->InfoPositionRatio = Position / HUDSize;
+                        Widget->bHasInfoPosition = true;
+                        Widget->SetInfoPanelPosition(Position);
+                    }
+                }
+            }
+        }
         if (Armor && Armor->UpdateSignalLoss(DeltaTime))
         {
             Widget->ArmorFocusPhase = EArmorFocusPhase::None;
@@ -1414,7 +1432,6 @@ void UTerTargetInfoWidget::SkipArmorEntryToDock(const FGeometry& Geometry)
     if (ArmorDockOrder == INDEX_NONE) ArmorDockOrder = Parent->NextArmorDockOrder++;
     ArmorDockPhase = EArmorDockPhase::Docked;
     bArmorDockedOnce = true;
-    Parent->bCombinedArmorRevealed = true;
     const FVector2D HUDSize = Geometry.GetLocalSize();
     if (HUDSize.X > 0.0 && HUDSize.Y > 0.0)
     {
@@ -1476,6 +1493,15 @@ void UTerTargetInfoWidget::UpdateArmorDocking(const FGeometry& Geometry, float D
         if (!bHidden && !bVisibleReady) return;
         ArmorLeaderElapsed += FMath::Max(0.0f, DeltaTime);
         if (ArmorLeaderElapsed < HoldDuration) return;
+    }
+    if (Sequence && Parent->UsesCombinedArmor() && !bHidden && !bInfoFallback && !bDirectDock
+        && (InfoRevealPhase != EInfoRevealPhase::Complete || !bTextRevealStarted
+            || TextLines.ContainsByPredicate([](const FTerTargetTextLine& Line)
+            {
+                return Line.Widget && !Line.bMarkerText && (!Line.bFinalTextApplied || !Line.bGlyphAnimationComplete);
+            })))
+    {
+        return;
     }
     // 보이는 항목은 코너스캔 중앙 축소가 끝난 뒤 합류를 시작한다.
     if (!Sequence && !bInfoFallback && !bHidden && MarkerPhase != ETerTargetMarkerPhase::Settled) return;
@@ -1599,14 +1625,27 @@ bool UTerTargetInfoWidget::UpdateArmorDockPlacement(const FGeometry& Geometry, f
     {
         ArmorDockPhase = EArmorDockPhase::Docked;
         bArmorDockedOnce = true;
-        Parent->bCombinedArmorRevealed = true;
     }
     InfoPositionRatio = Position / HUDSize;
     bHasInfoPosition = true;
     bInfoFallback = false;
     SetInfoPanelPosition(Position);
-    InfoPanel->SetVisibility(ArmorDockPhase == EArmorDockPhase::Docked && Parent->UsesCombinedArmor()
+    const bool bCollapsedIntoSummary = ArmorDockPhase == EArmorDockPhase::Docked && Parent->UsesCombinedArmor();
+    InfoPanel->SetVisibility(bCollapsedIntoSummary
         ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    if (bCollapsedIntoSummary)
+    {
+        for (FTerTargetTextLine& Line : TextLines)
+        {
+            if (!Line.Widget || Line.bMarkerText) continue;
+            Line.GlyphLayout.Reset();
+            Line.PaintAlpha = 0.0f;
+            if (Line.Widget->GetRenderOpacity() != 0.0f)
+            {
+                Line.Widget->SetRenderOpacity(0.0f);
+            }
+        }
+    }
     return true;
 }
 
@@ -1714,17 +1753,6 @@ const UTerTargetInfoProfile* UTerTargetInfoWidget::GetTargetProfile() const
     return ActiveTargetProfile.Get();
 }
 
-const UTerTargetInfoProfile* UTerTargetInfoWidget::GetProfileForOverride(
-    bool UTerTargetInfoProfile::* OverrideToggle) const
-{
-    const UTerTargetInfoWidget* Parent = ParentHUD.Get();
-    const UTerTargetInfoProfile* Profile = GetTargetProfile();
-    const UTerTargetInfoProfile* BaseProfile = Parent ? Parent->DefaultProfile.Get() : DefaultProfile.Get();
-    if (!Profile || Profile == BaseProfile) return BaseProfile;
-    return (Profile->*OverrideToggle) || (!BaseProfile && GetDefault<UTerTargetInfoProfileSettings>()->DefaultProfile.IsNull())
-        ? Profile : BaseProfile;
-}
-
 void UTerTargetInfoWidget::RefreshTargetProfile()
 {
     if (ParentHUD.IsValid())
@@ -1741,7 +1769,7 @@ void UTerTargetInfoWidget::RefreshTargetProfile()
     }
 
     ActiveTargetProfile = ActiveProfile;
-    const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverrideAnchors);
+    const UTerTargetInfoProfile* Profile = GetTargetProfile();
     ProfileMesh.Reset();
     ProfileAreaBones.Reset();
     ProfileHealthBone = NAME_None;
@@ -1814,7 +1842,7 @@ void UTerTargetInfoWidget::RefreshTargetProfile()
 FBox2D UTerTargetInfoWidget::ProjectProfileArea(const FGeometry& Geometry) const
 {
     FBox2D Bounds(ForceInit);
-    const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverrideAnchors);
+    const UTerTargetInfoProfile* Profile = GetTargetProfile();
     const USkeletalMeshComponent* Mesh = ProfileMesh.Get();
     APlayerController* Player = GetOwningPlayer();
     if (!Profile || !Mesh || !Player || ProfileAreaBones.IsEmpty())
@@ -2004,7 +2032,7 @@ void UTerTargetInfoWidget::UpdateScreenBounds(const FGeometry& Geometry)
 
     if (UTerTargetInfoWidget* Parent = ParentHUD.Get())
     {
-        const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverridePresentation);
+        const UTerTargetInfoProfile* Profile = GetTargetProfile();
         if (!Profile || Profile->bConstrainArmorMarkersToBody)
         {
             const FBox2D& ArmorBounds = Parent->ArmorReferenceScreenBounds.Get(Parent->ScreenBounds);
@@ -2141,7 +2169,7 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, 
     if (ParentHUD.IsValid() || InfoKind != ETerTargetInfoKind::WholeTarget) return;
     const ETerTargetHealthPlacement Placement = GetEffectiveHealthBarPlacement();
     const UTerTargetInfoViewModel* Target = GetLockOnTarget();
-    const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverridePresentation);
+    const UTerTargetInfoProfile* Profile = GetTargetProfile();
     if ((!Profile || Profile->HealthMode == ETerTargetInfoHealthMode::Inherit)
         && Target && (Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Elite
         || Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal))
@@ -2293,8 +2321,15 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
     InfoPanel->SetVisibility(ESlateVisibility::Hidden);
     if (!ParentHUD.IsValid() && NormalArmorLayout)
     {
+        bCombinedArmorRevealed = bCombinedArmorRevealed || (bArmorWidgetsCreated
+            && !ArmorWidgets.ContainsByPredicate([](const UTerTargetInfoWidget* Widget)
+            {
+                if (!IsValid(Widget) || Widget->bArmorDockedOnce) return false;
+                const UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(Widget);
+                return !Armor || !Armor->IsSignalLossCollapsed();
+            }));
         UTerUIEffectLibrary::ApplyOpacity(NormalArmorLayout,
-            !GetScanSequence() || bCombinedArmorRevealed || (bArmorWidgetsCreated && ArmorWidgets.IsEmpty()) ? 1.0f : 0.0f);
+            !GetScanSequence() || bCombinedArmorRevealed ? 1.0f : 0.0f);
     }
     if (UsesBossHealthPanel()) return;
     const FVector2D ViewportSize = Geometry.GetLocalSize();
@@ -2911,7 +2946,7 @@ void UTerTargetInfoWidget::ResetLeaderAnimation()
 
 const FTerTargetInfoScanSequence* UTerTargetInfoWidget::GetScanSequence() const
 {
-    const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverrideScanSequence);
+    const UTerTargetInfoProfile* Profile = GetTargetProfile();
     return Profile ? &Profile->ScanSequence : nullptr;
 }
 
@@ -2953,17 +2988,9 @@ bool UTerTargetInfoWidget::IsLeaderReady() const
             return ArmorFocusPhase != EArmorFocusPhase::None
                 || ScanElapsed >= Sequence->GetEntranceEndTime();
         }
-        const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverrideTargetLeaderSettings);
-        return ScanElapsed >= Sequence->CornerDuration
-            + (Profile && Profile->LeaderLine.bOverride && Profile->LeaderLine.bEnabled
-                ? Profile->LeaderLine.Delay : 0.0f);
+        return ScanElapsed >= Sequence->CornerDuration;
     }
     // 내부 점 도착 즉시 리드라인을 시작하고, 점멸/페이드와 스캔 정보는 별도로 진행한다.
-    if (const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverrideTargetLeaderSettings);
-        Profile && Profile->LeaderLine.bOverride)
-    {
-        return !Profile->LeaderLine.bEnabled || ScanElapsed >= Profile->LeaderLine.Delay;
-    }
     return ScanElapsed >= GetScanInnerArrivalTime();
 }
 
@@ -3506,6 +3533,21 @@ TArray<float> UTerTargetInfoWidget::GetGlyphRestoreProgress(
 
 float UTerTargetInfoWidget::GetTextRevealDuration(bool bScanInfo) const
 {
+    if (const FTerTargetInfoScanSequence* Sequence = GetScanSequence())
+    {
+        if (bScanInfo)
+        {
+            return FMath::Max(0.0f, bTargetChangeAnimation
+                ? Sequence->ScanInfoTargetChangeTextRevealDuration : Sequence->ScanInfoLockOnTextRevealDuration);
+        }
+        if (ParentHUD.IsValid() || InfoKind == ETerTargetInfoKind::Armor)
+        {
+            return FMath::Max(0.0f, bTargetChangeAnimation
+                ? Sequence->ArmorTargetChangeTextRevealDuration : Sequence->ArmorLockOnTextRevealDuration);
+        }
+        return FMath::Max(0.0f, bTargetChangeAnimation
+            ? Sequence->TargetTargetChangeTextRevealDuration : Sequence->TargetLockOnTextRevealDuration);
+    }
     // 복원 판정·글자 점멸·스캔 정보 유지 시간을 동일한 상황별 시간에 맞춘다.
     if (bScanInfo)
     {
@@ -3617,6 +3659,7 @@ int32 UTerTargetInfoWidget::PaintGlyphText(const FPaintArgs& Args, const FSlateR
     for (const FTerTargetTextLine& Line : TextLines)
     {
         if (!Line.Widget || !Line.GlyphLayout || Line.PaintAlpha <= 0.0f) continue;
+        if (ParentHUD.IsValid() && !Line.bMarkerText && (!InfoPanel || !InfoPanel->IsVisible())) continue;
         float ParentAlpha = 1.0f;
         for (UWidget* Parent = Line.Widget->GetParent(); Parent; Parent = Parent->GetParent())
         {
@@ -3955,15 +3998,6 @@ void UTerTargetInfoWidget::UpdateLeader(const FGeometry& Geometry, float DeltaTi
         bArmorLeaderDrawn = ArmorLeaderDrawElapsed >= Sequence->ArmorLeaderDuration;
         Reveal = bArmorLeaderDrawn ? 1.0f : EvaluateScanProgress(Sequence->ArmorLeaderCurve.Get(),
             ArmorLeaderDrawElapsed / Sequence->ArmorLeaderDuration, true);
-    }
-    else if (!bArmorSequence)
-    {
-        if (const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverrideTargetLeaderSettings);
-            Profile && Profile->LeaderLine.bOverride)
-        {
-            Reveal = TerTargetProfilePresentation::EvaluateEffect(Profile->LeaderLine,
-                ScanElapsed - (Sequence ? Sequence->CornerDuration : 0.0f));
-        }
     }
     if (bArmorSequence && !IsArmorLeaderRouteClear(GetInfoPanelPosition(Geometry), InfoPanel->GetDesiredSize()))
     {

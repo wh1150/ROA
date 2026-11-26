@@ -1198,3 +1198,46 @@ Default Profile이 로드되면 앵커·표시·스캔·타겟 리드라인·타
 - 2026-11-26 19:02 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 닷의 종료 블링크 뒤 페이드 아웃을 추가했다. Target Entrance > Dots의 Dot Fade Out Duration 기본값은 0.15초이며 Dot Fade Out Curve를 비우면 선형으로 감소한다. 커브는 기존 비동기 에셋 로딩에 연결하고, 완료 시간에는 페이드까지 포함한다. 빌드와 PIE는 미실행이다.
 
 - 2026-11-26 19:02 KST (develop / eb8fdb7b8, 미커밋 작업 포함) DA의 Target Entrance > Corners에 Corner Length (px)를 추가했다. 타겟과 아머의 각 가로·세로 팔은 화면 기준 절대 길이이며 기본 40px이다. 기존 비율 필드는 저장 호환용으로 보존한다. 필요 시 기존 DA에서 새 값을 설정한다. 빌드와 PIE는 미실행이다.
+
+
+## DA 프로필 선택 단순화
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:00 KST.
+
+그룹별 오버라이드와 CanEditChange 제약을 제거했다. GetTargetProfile은 부모 HUD 또는 자신의 활성 DA를 반환하고, RefreshTargetProfile은 준비된 몬스터 DA를 우선 선택한다. 보스 체력 패널도 동일한 우선순위다. CollectAssetPaths는 선택 그룹과 무관하게 스캔 커브를 수집하며, 타겟 리드라인의 Use Custom Timing은 연출 모드로 유지한다.
+
+## DA 편집 카테고리
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:13 KST.
+
+ScanSequence에 ShowOnlyInnerProperties를 사용해 Details에서 구조체 필드를 펼치고 각 필드의 Category를 적용한다. 연출은 Animation 하위에, 영역과 배치 설정은 기능별 카테고리에 둔다. 기존 UPROPERTY 이름, 타입, 기본값 및 직렬화 구조는 유지한다.
+
+## 아머 배치 설정 통합
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:20 KST.
+
+PostLoad에서 기존 ShieldMode를 읽는다. 기존 ArmorPlacement가 Inherit일 때만 Summary를 Combined, PerArmorRow를 LeaderLine으로 이관한다. Inherit는 에디터에서 Auto로 표시하고 일반 적만 통합하는 기존 규칙을 적용한다.
+
+## 타겟 리드라인 타이밍
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:21 KST.
+
+LeaderLine 프로필 항목, 전용 커브 로드, 타겟 리드라인의 별도 시간 평가를 제거했다. 프로필 없이 실행하는 기존 스캔의 리드라인 시작 조건을 유지했다.
+
+## 텍스트 복호화 시간 편집
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:38 KST.
+
+ScanSequence에 복호화 시간 6개를 추가했다. GetTextRevealDuration은 활성 프로필을 우선 사용한다. 아머는 부모 HUD의 프로필을 참조한다. 프로필 없는 기존 경로는 WBP 값을 사용하며 이전에 추가한 EditDefaultsOnly를 제거했다.
+
+## 통합 아머와 파괴 표시
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:47 KST.
+
+UpdateArmorDocking에서 통합 모드의 원문과 글리프 완료 상태를 대기한다. 통합 바는 모든 아머 항목이 도킹 또는 표시 종료 상태일 때 노출한다. UpdateArmorWidgets의 파괴 분기는 리드라인 소켓 또는 아머 바운드 중심을 투영한 뒤 화면 픽셀 오프셋을 적용한다.
+
+## 통합 아머 도킹 후 남는 텍스트
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 21:05 KST.
+
+UpdateArmorDockPlacement에서 통합 도킹된 패널의 일반 텍스트 렌더 불투명도와 글리프 캐시를 함께 초기화한다. PaintGlyphText는 패널이 숨겨졌을 때 아머 정보 글리프를 그리지 않는다. Signal Loss는 패널이 표시되는 기존 경로를 사용한다.

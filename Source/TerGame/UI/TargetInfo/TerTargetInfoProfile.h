@@ -57,7 +57,7 @@ enum class ETerTargetInfoFinalHealthPlacement : uint8
 UENUM(BlueprintType)
 enum class ETerTargetInfoArmorPlacement : uint8
 {
-    Inherit,
+    Inherit UMETA(DisplayName = "Auto"),
     LeaderLine,
     BelowHealth,
     Combined
@@ -68,62 +68,62 @@ struct FTerTargetInfoScanSequence
 {
     GENERATED_BODY()
 
-    UPROPERTY(EditAnywhere, Category="Target Area", meta=(ClampMin="0.01"))
+    UPROPERTY(EditAnywhere, Category="Anchors", meta=(ClampMin="0.01"))
     float AreaScale = 1.0f;
 
     // 가로와 세로 코너 팔 각각의 화면 픽셀 길이.
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Corners", meta=(ClampMin="0.0", DisplayName="Corner Length (px)"))
+    UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Entrance", meta=(ClampMin="0.0", DisplayName="Corner Length (px)"))
     float CornerLengthPixels = 40.0f;
 
     UPROPERTY()
     float CornerLengthRatio = 0.2f;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Corners", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Entrance", meta=(ClampMin="0.0", Units="s"))
     float CornerDuration = 0.25f;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Corners")
+    UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Entrance")
     TSoftObjectPtr<UCurveFloat> CornerCurve;
 
-    UPROPERTY(EditAnywhere, Category="Target Exit", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Exit", meta=(ClampMin="0.0", Units="s"))
     float ExitDelay = 1.0f;
 
-    UPROPERTY(EditAnywhere, Category="Target Exit", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Exit", meta=(ClampMin="0.0", Units="s"))
     float ExitDuration = 0.25f;
 
-    UPROPERTY(EditAnywhere, Category="Target Exit")
+    UPROPERTY(EditAnywhere, Category="Animation|Corner Scan|Exit")
     TSoftObjectPtr<UCurveFloat> ExitCurve;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
     float DotDelay = 0.1f;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
     float DotBlinkDuration = 0.15f;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
     float DotMoveDuration = 0.3f;
 
     // 이동이 끝난 닷이 페이드 아웃 전에 3번 깜빡이는 시간.
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
     float DotExitBlinkDuration = 0.15f;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots", meta=(ClampMin="0.0"))
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0"))
     float DotStartRatio = 0.35f;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots", meta=(ClampMin="0.0"))
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0"))
     float DotEndRatio = 1.25f;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots")
+    UPROPERTY(EditAnywhere, Category="Animation|Dots")
     TSoftObjectPtr<UCurveFloat> DotMoveCurve;
 
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Dots", meta=(ClampMin="0.0", Units="s"))
     float DotFadeOutDuration = 0.15f;
 
     // 커브의 0에서 1까지의 진행값을 반전해 닷의 불투명도로 사용한다.
-    UPROPERTY(EditAnywhere, Category="Target Entrance|Dots")
+    UPROPERTY(EditAnywhere, Category="Animation|Dots")
     TSoftObjectPtr<UCurveFloat> DotFadeOutCurve;
 
 
-    UPROPERTY(EditAnywhere, Category="Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
     float ArmorStartInterval = 0.12f;
 
     // 아머 패널과 코너스캔·다른 리드라인 사이 간격, 화면 가장자리 여백 (화면 픽셀).
@@ -133,6 +133,9 @@ struct FTerTargetInfoScanSequence
     // 같은 쪽에 쌓인 아머 패널 사이 세로 간격 (화면 픽셀).
     UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.0"))
     float ArmorLeaderRowGap = 6.0f;
+
+    UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.0", DisplayName="Signal Loss Offset (px)"))
+    float ArmorSignalLossOffsetPixels = 24.0f;
 
     // 리드라인 3D 꺾임점까지의 거리. 본에서 몸체 중심 반대쪽(수평)으로 몸체 수평 반경 x 이 값만큼 나간 월드 위치에서 꺾인다.
     UPROPERTY(EditAnywhere, Category="Armor|Leader Line Shape", meta=(ClampMin="0.05"))
@@ -157,24 +160,42 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Armor|Panel Layout", meta=(ClampMin="0.01", Units="s"))
     float ArmorReorderInterval = 1.3f;
 
-    UPROPERTY(EditAnywhere, Category="Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
     float ArmorLeaderHold = 5.0f;
 
-    UPROPERTY(EditAnywhere, Category="Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
     float ArmorLeaderDuration = 0.25f;
 
-    UPROPERTY(EditAnywhere, Category="Armor|Reveal and Docking")
+    UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking")
     TSoftObjectPtr<UCurveFloat> ArmorLeaderCurve;
 
     // 리드라인이 다 뻗은 뒤 아머 위젯이 3번 깜빡이며 나타나는 시간.
-    UPROPERTY(EditAnywhere, Category="Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
     float ArmorPanelBlinkDuration = 0.2f;
 
-    UPROPERTY(EditAnywhere, Category="Health|Reveal", meta=(ClampMin="0.0", Units="s"))
+    UPROPERTY(EditAnywhere, Category="Animation|Health", meta=(ClampMin="0.0", Units="s"))
     float HealthBlinkDuration = 0.2f;
 
-    UPROPERTY(EditAnywhere, Category="Health|After Scan")
+    UPROPERTY(EditAnywhere, Category="Health|Placement")
     ETerTargetInfoFinalHealthPlacement FinalHealthPlacement = ETerTargetInfoFinalHealthPlacement::AboveTarget;
+
+    UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Target", meta=(ClampMin="0.0", Units="s", DisplayName="Lock On Duration"))
+    float TargetLockOnTextRevealDuration = 0.6f;
+
+    UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Target", meta=(ClampMin="0.0", Units="s", DisplayName="Target Change Duration"))
+    float TargetTargetChangeTextRevealDuration = 0.6f;
+
+    UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Armor", meta=(ClampMin="0.0", Units="s", DisplayName="Lock On Duration"))
+    float ArmorLockOnTextRevealDuration = 0.6f;
+
+    UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Armor", meta=(ClampMin="0.0", Units="s", DisplayName="Target Change Duration"))
+    float ArmorTargetChangeTextRevealDuration = 0.6f;
+
+    UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Scan Info", meta=(ClampMin="0.0", Units="s", DisplayName="Lock On Duration"))
+    float ScanInfoLockOnTextRevealDuration = 0.6f;
+
+    UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Scan Info", meta=(ClampMin="0.0", Units="s", DisplayName="Target Change Duration"))
+    float ScanInfoTargetChangeTextRevealDuration = 0.6f;
 
     float GetEntranceEndTime() const
     {
@@ -188,16 +209,8 @@ class TERGAME_API UTerTargetInfoProfile : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
-	void CollectAssetPaths(TArray<FSoftObjectPath>& OutPaths, bool bIncludeDefaultSettings) const;
-#if WITH_EDITOR
-    virtual bool CanEditChange(const FProperty* InProperty) const override;
-#endif
-
-	// 기본 프로필은 항상 사용하고, 몬스터별 프로필은 각 bOverride 스위치를 켠 항목만 덮어쓴다.
-	// 위젯 스타일(머티리얼·두께·간격 등)은 각 WBP 기본값에서, 연출은 ScanSequence에서 편집한다.
-    // 기본 DA에서는 이 스위치와 관계없이 앵커 값을 사용한다.
-    UPROPERTY(EditAnywhere, Category="Anchors")
-    bool bOverrideAnchors = false;
+	virtual void PostLoad() override;
+	void CollectAssetPaths(TArray<FSoftObjectPath>& OutPaths) const;
 
 	/** 비우면 ViewModel이 추적 중인 메시를 사용한다. */
 	UPROPERTY(EditAnywhere, Category="Anchors")
@@ -213,17 +226,11 @@ public:
 	UPROPERTY(EditAnywhere, Category="Anchors")
 	FName HealthBoneOrSocket;
 
-    UPROPERTY(EditAnywhere, Category="Presentation")
-    bool bOverridePresentation = false;
-
-	UPROPERTY(EditAnywhere, Category="Presentation|Health")
+	UPROPERTY(EditAnywhere, Category="Health|Placement")
 	ETerTargetInfoHealthMode HealthMode = ETerTargetInfoHealthMode::Inherit;
 
-	UPROPERTY(EditAnywhere, Category="Presentation|Armor")
-	ETerTargetInfoShieldMode ShieldMode = ETerTargetInfoShieldMode::Inherit;
-
 	/** 끄면 아머 마커를 몬스터 몸체 영역에서 자르지 않고 각 장갑 위치에 표시한다. */
-	UPROPERTY(EditAnywhere, Category="Presentation|Armor")
+	UPROPERTY(EditAnywhere, Category="Armor|Panel Layout")
 	bool bConstrainArmorMarkersToBody = true;
 
     // 기존 프로필의 직렬화 데이터를 유지한다. 새 연출은 ScanSequence에서 편집한다.
@@ -233,17 +240,13 @@ public:
     UPROPERTY()
     FTerTargetInfoEffectProfile Dots;
 
-    UPROPERTY(EditAnywhere, Category="Animation|Target Leader Line")
-    bool bOverrideTargetLeaderSettings = false;
-
-	UPROPERTY(EditAnywhere, Category="Animation|Target Leader Line")
-	FTerTargetInfoEffectProfile LeaderLine;
-
-    UPROPERTY(EditAnywhere, Category="Animation|Scan Sequence")
-    bool bOverrideScanSequence = false;
-
-    UPROPERTY(EditAnywhere, Category="Animation|Scan Sequence")
+    UPROPERTY(EditAnywhere, Category="Scan Sequence", meta=(ShowOnlyInnerProperties))
     FTerTargetInfoScanSequence ScanSequence;
+
+private:
+    // 기존 DA의 쉴드 표시 설정을 로드할 때 이관한다.
+    UPROPERTY()
+    ETerTargetInfoShieldMode ShieldMode = ETerTargetInfoShieldMode::Inherit;
 };
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Ter Target Info"))

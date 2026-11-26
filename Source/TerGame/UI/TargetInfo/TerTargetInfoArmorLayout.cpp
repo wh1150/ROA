@@ -448,16 +448,13 @@ void UTerTargetInfoWidget::UpdateArmorLeaderLayout(const FGeometry& Geometry,
 
 bool UTerTargetInfoWidget::UsesCombinedArmor() const
 {
-    const UTerTargetInfoProfile* Profile = GetProfileForOverride(&UTerTargetInfoProfile::bOverridePresentation);
     const UTerTargetInfoViewModel* Target = GetLockOnTarget();
     if (const FTerTargetInfoScanSequence* Sequence = GetScanSequence();
         Sequence && Sequence->ArmorPlacement != ETerTargetInfoArmorPlacement::Inherit)
     {
         return Sequence->ArmorPlacement == ETerTargetInfoArmorPlacement::Combined;
     }
-    return Profile && (Profile->ShieldMode == ETerTargetInfoShieldMode::Summary
-        || (Profile->ShieldMode == ETerTargetInfoShieldMode::Inherit && Target
-            && Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal));
+    return Target && Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal;
 }
 
 void UTerTargetInfoWidget::BuildArmorLeaderRoute(const FVector2D& Position,
