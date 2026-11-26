@@ -7,6 +7,7 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "GameFramework/InputSettings.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/Input/TerUIInput.h"
@@ -23,6 +24,8 @@
 
 namespace TerTutorialComponent_GuidePrivate
 {
+	constexpr float AnalogDeadZone = 0.2f;
+
 	bool Matches(const FTerUIGuideAllowance& Allowance, FGameplayTag Action, FName TargetId)
 	{
 		return Action.IsValid() && Action == Allowance.Action
@@ -43,34 +46,80 @@ namespace TerTutorialComponent_GuidePrivate
 		Widget->RemoveFromParent();
 	}
 
-	class FGuideConfirmInputProcessor : public IInputProcessor
+	class FGuideDescriptionInputProcessor : public IInputProcessor
 	{
 	public:
-		FGuideConfirmInputProcessor(UTerTutorialComponent* InTutorial, ATerPlayerController* InController)
-			: Tutorial(InTutorial), Controller(InController)
+		FGuideDescriptionInputProcessor(UTerTutorialComponent* InTutorial, ATerPlayerController* InController)
+			: Tutorial(InTutorial)
+			, Controller(InController)
 		{
 		}
 
 		bool HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event) override
 		{
-			UTerTutorialComponent* Component = Tutorial.Get();
-			ATerPlayerController* Player = Controller.Get();
-			const FTerUIGuideStep* Step = Component ? Component->GetCurrentGuideStep() : nullptr;
-			const ULocalPlayer* LocalPlayer = Player ? Player->GetLocalPlayer() : nullptr;
-			if (!Step || Step->CompleteOn.Action.IsValid() || !LocalPlayer || Player->IsTransitionInputBlocked()
-				|| Slate.GetUserIndexForController(LocalPlayer->GetControllerId()) != Event.GetUserIndex()
-				|| !TerUIInput::IsActionKey(LocalPlayer, TerPlayerTags::Input_UI_Confirm, Event.GetKey()))
+			const FKey Key = Event.GetKey();
+			if (Key.IsMouseButton() || GetDefault<UInputSettings>()->ConsoleKeys.Contains(Key))
 			{
 				return false;
 			}
 
-			const UGameViewportClient* Viewport = LocalPlayer->ViewportClient.Get();
-			const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
-			const TSharedPtr<SWidget> FocusedWidget = Slate.GetUserFocusedWidget(Event.GetUserIndex());
-			if (!ViewportWidget || (!Slate.HasUserFocusedDescendants(ViewportWidget.ToSharedRef(), Event.GetUserIndex())
-				&& FocusedWidget.Get() != ViewportWidget.Get()))
+			UTerTutorialComponent* Component = Tutorial.Get();
+			const FTerUIGuideStep* Step = Component ? Component->GetCurrentGuideStep() : nullptr;
+			const ULocalPlayer* LocalPlayer = GetLocalPlayerForDescriptionInput(Slate, Event.GetUserIndex(), Step);
+			if (!LocalPlayer)
 			{
 				return false;
+			}
+
+			if (!TerUIInput::IsActionKey(LocalPlayer, TerPlayerTags::Input_UI_Confirm, Key))
+			{
+				return Step->bDimBackground;
+			}
+
+			if (!Event.IsRepeat())
+			{
+				Component->NotifyUIActionPerformed(TerPlayerTags::Input_UI_Confirm, NAME_None);
+			}
+
+			return true;
+		}
+
+		bool HandleAnalogInputEvent(FSlateApplication& Slate, const FAnalogInputEvent& Event) override
+		{
+			if (FMath::Abs(Event.GetAnalogValue()) <= AnalogDeadZone)
+			{
+				return false;
+			}
+
+			const UTerTutorialComponent* Component = Tutorial.Get();
+			const FTerUIGuideStep* Step = Component ? Component->GetCurrentGuideStep() : nullptr;
+			return Step && Step->bDimBackground
+				&& GetLocalPlayerForDescriptionInput(Slate, Event.GetUserIndex(), Step) != nullptr;
+		}
+
+		void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override
+		{
+		}
+
+	private:
+		const ULocalPlayer* GetLocalPlayerForDescriptionInput(
+			FSlateApplication& Slate, uint32 UserIndex, const FTerUIGuideStep* Step) const
+		{
+			const ATerPlayerController* Player = Controller.Get();
+			ULocalPlayer* LocalPlayer = Player ? Player->GetLocalPlayer() : nullptr;
+			if (!Step || Step->CompleteOn.Action.IsValid() || !LocalPlayer || Player->IsTransitionInputBlocked()
+				|| Slate.GetUserIndexForController(LocalPlayer->GetControllerId()) != UserIndex)
+			{
+				return nullptr;
+			}
+
+			const UGameViewportClient* Viewport = LocalPlayer->ViewportClient.Get();
+			const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+			const TSharedPtr<SWidget> FocusedWidget = Slate.GetUserFocusedWidget(UserIndex);
+			if (!ViewportWidget || (FocusedWidget.Get() != ViewportWidget.Get()
+				&& !Slate.HasUserFocusedDescendants(ViewportWidget.ToSharedRef(), UserIndex)))
+			{
+				return nullptr;
 			}
 
 			const auto* Router = LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>();
@@ -79,23 +128,14 @@ namespace TerTutorialComponent_GuidePrivate
 			const UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
 			const auto* LeafScreen = Cast<UTerUIActivatableWidget>(Leaf);
 			if (Leaf && (Leaf->IsModal() || (Manager && Manager->IsWidgetInLayerForPlayer(
-				Player->GetLocalPlayer(), UITags::UI_Layer_Modal, LeafScreen))))
+				LocalPlayer, UITags::UI_Layer_Modal, LeafScreen))))
 			{
-				return false;
+				return nullptr;
 			}
 
-			if (!Event.IsRepeat())
-			{
-				Component->NotifyUIActionPerformed(TerPlayerTags::Input_UI_Confirm, NAME_None);
-			}
-			return true;
+			return LocalPlayer;
 		}
 
-		void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override
-		{
-		}
-
-	private:
 		TWeakObjectPtr<UTerTutorialComponent> Tutorial;
 		TWeakObjectPtr<ATerPlayerController> Controller;
 	};
@@ -122,6 +162,16 @@ bool UTerTutorialComponent::StartGuide(
 		UE_LOG(LogTer, Warning, TEXT("UI guide '%s' is missing or has no steps in '%s'."),
 			*GuideId.ToString(), *GetNameSafe(GuideTable));
 		return false;
+	}
+
+	for (int32 StepIndex = 0; StepIndex < Row->Steps.Num(); ++StepIndex)
+	{
+		const FTerUIGuideStep& Step = Row->Steps[StepIndex];
+		if (Step.bDimBackground && Step.CompleteOn.Action.IsValid())
+		{
+			UE_LOG(LogTer, Warning, TEXT("UI guide '%s' step %d enables background dimming on an action step. Dimming is ignored."),
+				*GuideId.ToString(), StepIndex + 1);
+		}
 	}
 
 	const FGameplayTag Screen = Row->Screen;
@@ -211,7 +261,7 @@ void UTerTutorialComponent::ActivateGuide(FGuid RunId)
 
 	if (FSlateApplication::IsInitialized())
 	{
-		GuideInputProcessor = MakeShared<TerTutorialComponent_GuidePrivate::FGuideConfirmInputProcessor>(this, Player);
+		GuideInputProcessor = MakeShared<TerTutorialComponent_GuidePrivate::FGuideDescriptionInputProcessor>(this, Player);
 		FSlateApplication::Get().RegisterInputPreProcessor(GuideInputProcessor, EInputPreProcessorType::PreEngine);
 	}
 

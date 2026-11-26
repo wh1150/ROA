@@ -31,6 +31,9 @@ struct TERGAME_API FTerUIGuideStep
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="UI Guide")
 	FTerUIGuideAllowance CompleteOn;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="UI Guide", meta=(ToolTip="설명 단계에서만 적용"))
+	bool bDimBackground = false;
 };
 
 USTRUCT(BlueprintType)

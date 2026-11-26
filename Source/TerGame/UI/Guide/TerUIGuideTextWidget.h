@@ -6,6 +6,7 @@
 
 class UCommonRichTextBlock;
 class UTerKeyHintWidget;
+class UWidget;
 struct FTerUIGuideChangedMessage;
 
 UCLASS(Abstract, Blueprintable)
@@ -25,6 +26,12 @@ protected:
 
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTerKeyHintWidget> NextHint;
+
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> InputBlocker;
+
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> DimLayer;
 
 private:
 	void HandleGuideChanged(FGameplayTag Channel, const FTerUIGuideChangedMessage& Message);

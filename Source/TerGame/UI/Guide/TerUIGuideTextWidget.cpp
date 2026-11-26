@@ -2,6 +2,7 @@
 
 #include "CommonRichTextBlock.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/Widget.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Tutorial/TerTutorialComponent.h"
@@ -56,10 +57,22 @@ void UTerUIGuideTextWidget::RefreshGuideText()
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwningPlayerState());
 	const UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
 	const FTerUIGuideStep* Step = Tutorial ? Tutorial->GetCurrentGuideStep() : nullptr;
-	const bool bShowNext = NextHint && Step && !Step->CompleteOn.Action.IsValid();
+	const bool bIsExplanationStep = Step && !Step->CompleteOn.Action.IsValid();
+	const bool bIsDimmed = bIsExplanationStep && Step->bDimBackground;
+
+	if (InputBlocker)
+	{
+		InputBlocker->SetVisibility(bIsDimmed ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+
+	if (DimLayer)
+	{
+		DimLayer->SetVisibility(bIsDimmed ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
 	if (NextHint)
 	{
-		NextHint->SetVisibility(bShowNext ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		NextHint->SetVisibility(bIsExplanationStep ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	const bool bShowText = GuideText && Step && !Step->Text.IsEmpty();
@@ -67,7 +80,8 @@ void UTerUIGuideTextWidget::RefreshGuideText()
 	{
 		GuideText->SetVisibility(bShowText ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
-	if (!bShowText && !bShowNext)
+
+	if (!bShowText && !bIsExplanationStep)
 	{
 		SetVisibility(ESlateVisibility::Collapsed);
 		return;
