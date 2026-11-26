@@ -9,24 +9,6 @@
 
 class AActor;
 
-UENUM(BlueprintType)
-enum class ETerCompanionService : uint8
-{
-	None,
-	Inventory,
-	Settings,
-};
-
-UENUM(BlueprintType)
-enum class ETerCompanionServiceResponse : uint8
-{
-	AvailableNow,
-	Returning,
-	Delayed,
-	BlockedByCombat,
-	Unavailable,
-};
-
 /** A behavior the companion may choose while several world and player requests compete. */
 USTRUCT(BlueprintType)
 struct FTerCompanionBehaviorRequest

@@ -65,7 +65,6 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	CombatMusicTag = TerSoundTags::Music_Boss_Crunch;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FaultSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Groggy/NS_TerGroggy_JointFault"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SmokeSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerBlackMachinerySmoke"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> OilSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerViscousOilLeak"));
 	auto AddGroggyEffect = [this](FName Name, UNiagaraSystem* System, FName Socket,
 		const FVector& Offset, float Scale)
 	{
@@ -79,12 +78,11 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	};
 	AddGroggyEffect(TEXT("Groggy_LeftShoulder"), FaultSystem.Object, TEXT("clavicle_l"), FVector(6.6f, 8.2f, 13.7f), 1.0f);
 	AddGroggyEffect(TEXT("Groggy_RightElbow"), FaultSystem.Object, TEXT("lowerarm_r"), FVector(-10.1f, -2.1f, 14.7f), 0.9f);
-	AddGroggyEffect(TEXT("Groggy_Chest"), FaultSystem.Object, TEXT("Chest"), FVector(18.5f, -18.8f, 16.4f), 1.65f);
+	AddGroggyEffect(TEXT("Groggy_Chest"), FaultSystem.Object, TEXT("Chest"), FVector(32.5f, -18.8f, 16.4f), 1.65f);
 	AddGroggyEffect(TEXT("Groggy_BackSmoke"), SmokeSystem.Object, TEXT("FX_UltSteam_Back"), FVector::ZeroVector, 1.0f);
 	AddGroggyEffect(TEXT("Groggy_LeftArmEmbers"), FaultSystem.Object, TEXT("lowerarm_l"), FVector(28, 0, -20), 0.55f);
 	AddGroggyEffect(TEXT("Groggy_RightArmEmbers"), FaultSystem.Object, TEXT("lowerarm_r"), FVector(-28, 0, -20), 0.55f);
-	AddGroggyEffect(TEXT("Groggy_LeftOilLeak"), OilSystem.Object, TEXT("lowerarm_l"), FVector(35.5f, -10.3f, -20.2f), 1.0f);
-	AddGroggyEffect(TEXT("Groggy_RightOilLeak"), OilSystem.Object, TEXT("lowerarm_r"), FVector(-36.5f, 8.2f, -17.8f), 1.0f);
+
 	AddHurtbox(TEXT("Hurtbox_Body"), EAIHitRegion::Body, TEXT("spine_03"), FVector(62, 42, 42), FVector(-10, 8, 0));
 	AddHurtbox(TEXT("Hurtbox_Head"), EAIHitRegion::Head, TEXT("head"), FVector(22, 22, 22), FVector(12, 0, 0));
 	AddHurtbox(TEXT("Hurtbox_UpperArm_L"), EAIHitRegion::LeftArm, TEXT("upperarm_l"), FVector(30, 25, 25), FVector(25, 0, 0));
@@ -164,24 +162,29 @@ void ACrunchBossCharacter::OnRep_GroggyGlowSuppressed()
 {
 	if (GetNetMode() == NM_DedicatedServer) { return; }
 	UpdateEngineLoopSound();
-	for (UNiagaraComponent* Effect : GroggyEffects)
-	{
-		if (!Effect) { continue; }
-		if (bGroggyGlowSuppressed && !IsDead())
-		{
-			Effect->Activate(true);
-			if (Effect->GetFName() == TEXT("Groggy_LeftArmEmbers") || Effect->GetFName() == TEXT("Groggy_RightArmEmbers"))
-			{
-				Effect->SetEmitterEnable(TEXT("NE_TerGroggy_ElectricArc"), false);
-			}
-		}
-		else { Effect->Deactivate(); }
-	}
+	SetGroggyEffectsActive(bGroggyGlowSuppressed && !IsDead());
 	if (!ArmGlowMaterial && !HeadGlowMaterial) { return; }
 	GroggyGlowStartAlpha = GroggyGlowAlpha;
 	GroggyGlowStartTime = GetWorld()->GetTimeSeconds();
 	GetWorldTimerManager().SetTimer(ArmGlowTimer, this, &ThisClass::UpdateArmGlow, 1.0f / 60.0f, true);
 	UpdateArmGlow();
+}
+
+void ACrunchBossCharacter::SetGroggyEffectsActive(bool bActive)
+{
+	if (GetNetMode() == NM_DedicatedServer) { return; }
+	for (UNiagaraComponent* Effect : GroggyEffects)
+	{
+		// Niagara stays IsActive while old particles finish after Deactivate(). Compare
+		// the requested state so a new groggy can restart emission during that tail.
+		if (!Effect || (Effect->GetRequestedExecutionState() == ENiagaraExecutionState::Active) == bActive) { continue; }
+		if (!bActive) { Effect->Deactivate(); continue; }
+		Effect->Activate(true);
+		if (Effect->GetFName() == TEXT("Groggy_LeftArmEmbers") || Effect->GetFName() == TEXT("Groggy_RightArmEmbers"))
+		{
+			Effect->SetEmitterEnable(TEXT("NE_TerGroggy_ElectricArc"), false);
+		}
+	}
 }
 
 void ACrunchBossCharacter::SetGroggyGlowSuppressed(bool bSuppressed)
@@ -194,7 +197,11 @@ void ACrunchBossCharacter::SetGroggyGlowSuppressed(bool bSuppressed)
 
 void ACrunchBossCharacter::HandleGlowReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
-	if (Result.Reaction == ETerCombatReaction::Death) { UpdateEngineLoopSound(); }
+	if (Result.Reaction == ETerCombatReaction::Death)
+	{
+		UpdateEngineLoopSound();
+		SetGroggyEffectsActive(false);
+	}
 	// Armor depletion plays the long groggy montage; ordinary hit flinches keep their lights.
 	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && CombatComponent->GetActiveReaction() == Result.Reaction)
 	{
@@ -217,7 +224,7 @@ void ACrunchBossCharacter::HandleGlowReactionFinished(FTerCombatReactionResult R
 	}
 	if (IsDead())
 	{
-		for (UNiagaraComponent* Effect : GroggyEffects) { if (Effect) { Effect->Deactivate(); } }
+		SetGroggyEffectsActive(false);
 	}
 }
 
@@ -353,6 +360,7 @@ void ACrunchBossCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 
 void ACrunchBossCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SetGroggyEffectsActive(false);
 	bEngineSoundActive = false;
 	GetWorldTimerManager().ClearTimer(EngineLoopCrossfadeTimer);
 	PendingEngineStartSounds = 0;

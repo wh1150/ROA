@@ -21,6 +21,7 @@ public:
 	static UStateTree* CreateDefaultDefinition();
 protected:
 	friend struct FTerSugetStateTreeTestAccess;
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Suget|Behavior")
+	// 소유 액터의 "Ter|Suget|..." 하위 카테고리와 겹치면 디테일 패널이 인라인 컴포넌트를 무한 재귀 생성한다.
+	UPROPERTY(EditDefaultsOnly, Category="StateTree")
 	TObjectPtr<UStateTree> BehaviorDefinition;
 };

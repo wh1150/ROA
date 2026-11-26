@@ -12,38 +12,53 @@ void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	// 못움직임 방어처리 리셋
 	if (ShouldSkipUpdate(DeltaTime) || !UpdatedComponent)
 	{
 		ResetBlockedMoveTime();
 		return;
 	}
+	
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (LastMovementSampleAt >= 0.0 && Now - LastMovementSampleAt > FMath::Max(0.1f, DeltaTime * 2.0f))
 		ResetBlockedMoveTime();
 	LastMovementSampleAt = Now;
+	
+	// 도착
 	if (IsAtMoveGoal())
 	{
 		StopMovementImmediately();
 		return;
 	}
 
+	// 이동해야함
 	FVector DesiredVelocity = FVector::ZeroVector;
 	FVector GoalDirection = FVector::ZeroVector;
 	float RemainingDistance = 0.0f;
 	float GoalSpeed = MaxSpeed;
 	bool bNormalBraking = false;
 	bool bPreciseBraking = false;
+	
+	// 목표 지점이 있을 경우
 	if (bHasMoveGoal)
 	{
+		// 목표 위치
 		const FVector ToGoal = MoveGoal - UpdatedComponent->GetComponentLocation();
-		// Precise/soft goals use the full remaining distance rather than the normal acceptance radius.
+		
+		// 도착 위치 - 러프 > 디테일
 		const float GoalRadius = PreciseFinalApproachDistance >= 0.0f || bSoftMoveGoal ? 0.0f : ArrivalRadius;
+		
+		
+		// 도착 여부 체크
 		if (ToGoal.SizeSquared() > FMath::Square(GoalRadius))
 		{
 			RemainingDistance = FMath::Max(0.0f, ToGoal.Size() - GoalRadius);
 			GoalDirection = ToGoal.GetSafeNormal();
+			
+			// 러프 도착위치 체크			
 			if (PreciseFinalApproachDistance >= 0.0f)
 			{
+				// 디테일 도착 위치 체크
 				if (RemainingDistance <= PreciseFinalApproachDistance)
 				{
 					// Finish exactly without teleporting through an obstacle. A blocked sweep is not arrival.
@@ -52,6 +67,7 @@ void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 					StopMovementImmediately();
 					return;
 				}
+				
 				bPreciseBraking = RemainingDistance <= FMath::Max(BrakingDistance, PreciseFinalApproachDistance);
 				GoalSpeed = FMath::Min(GoalSpeed, FMath::Sqrt(2.0f * FMath::Max(Deceleration, 1.0f) * RemainingDistance));
 				GoalSpeed = FMath::Min(GoalSpeed, ToGoal.Size() / FMath::Max(DeltaTime, SMALL_NUMBER));
@@ -81,6 +97,7 @@ void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 		}
 	}
 
+	
 	const bool bSlowingDown = DesiredVelocity.SizeSquared() < Velocity.SizeSquared();
 	const float ChangeRate = bSoftMoveGoal && SoftAccelerationLimit >= 0.0f ? SoftAccelerationLimit
 		: (DesiredVelocity.IsNearlyZero() || bSlowingDown ? Deceleration : Acceleration);

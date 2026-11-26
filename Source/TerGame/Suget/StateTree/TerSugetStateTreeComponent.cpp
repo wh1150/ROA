@@ -27,6 +27,7 @@ void UTerSugetStateTreeComponent::StartBehavior()
 	SetComponentTickEnabled(false);
 }
 
+// 시간을 진행시키지 않고 현재 행동 요청에 따른 전환을 평가한다.
 void UTerSugetStateTreeComponent::SelectBehavior()
 {
 	if (IsRunning() && !IsPaused())
@@ -36,6 +37,7 @@ void UTerSugetStateTreeComponent::SelectBehavior()
 	}
 }
 
+// 수젯 Tick이 피격·핑 처리를 끝낸 뒤 실제 경과 시간으로 행동을 진행한다.
 void UTerSugetStateTreeComponent::TickBehavior(float DeltaSeconds)
 {
 	if (IsRunning() && !IsPaused())

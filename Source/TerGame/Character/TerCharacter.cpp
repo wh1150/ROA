@@ -26,6 +26,7 @@
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "VFX/TerPlayerAfterimageComponent.h"
+#include "VFX/TerPlayerShieldVFXComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
@@ -75,6 +76,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
 	PlayerCombatStateComponent = CreateDefaultSubobject<UTerPlayerCombatStateComponent>(TEXT("PlayerCombatStateComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
+	ShieldVFXComponent = CreateDefaultSubobject<UTerPlayerShieldVFXComponent>(TEXT("ShieldVFXComponent"));
 
 	PingCameraModeClass = UTerCameraMode_SugetAim::StaticClass();
 
@@ -374,6 +376,10 @@ void ATerCharacter::InitializeAbilitySystem()
 		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		if (ShieldVFXComponent->SurfaceOverlayMaterial)
+		{
+			ShieldVFXComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		}
 		PlayerCombatStateComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
@@ -389,6 +395,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 	PlayerCombatStateComponent->UninitializeFromAbilitySystem();
 	EquipmentActorComponent->Uninitialize();
 	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
+	ShieldVFXComponent->UninitializeFromAbilitySystem();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();

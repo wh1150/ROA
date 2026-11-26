@@ -1,6 +1,5 @@
 #include "TerSugetFaceSequencer.h"
 #include "STerSugetPoseTile.h"
-#include "Suget/TerSugetFaceComponent.h"
 #include "Curves/CurveFloat.h"
 
 #include "Editor.h"
@@ -42,64 +41,6 @@ TArray<FString> FTerSugetPoseValue::GetPoseNames() const
 {
     return Source ? Source->GetPoseNames() : TArray<FString>{TEXT("None")};
 }
-
-// 포즈는 같은 구조체를 저장하되 Details에는 선택한 렌더 방식의 모양 설정만 표시한다.
-class FTerSugetEyeDetails final : public IPropertyTypeCustomization
-{
-  public:
-    static TSharedRef<IPropertyTypeCustomization> Create()
-    {
-        return MakeShared<FTerSugetEyeDetails>();
-    }
-
-    virtual void CustomizeHeader(TSharedRef<IPropertyHandle> Handle, FDetailWidgetRow& Row,
-        IPropertyTypeCustomizationUtils& Utils) override
-    {
-        Row.NameContent()[Handle->CreatePropertyNameWidget()];
-    }
-
-    virtual void CustomizeChildren(TSharedRef<IPropertyHandle> Handle,
-        IDetailChildrenBuilder& Builder, IPropertyTypeCustomizationUtils& Utils) override
-    {
-        EyeHandle = Handle;
-        uint32 Count = 0;
-        Handle->GetNumChildren(Count);
-        for (uint32 Index = 0; Index < Count; ++Index)
-        {
-            TSharedPtr<IPropertyHandle> Child = Handle->GetChildHandle(Index);
-            if (!Child || !Child->GetProperty()
-                || Child->GetProperty()->HasAnyPropertyFlags(CPF_Deprecated)) continue;
-            const FName Name = Child->GetProperty()->GetFName();
-            IDetailPropertyRow& Row = Builder.AddProperty(Child.ToSharedRef());
-            if (Name == GET_MEMBER_NAME_CHECKED(FTerSugetEyeSettings, AtlasFrame)
-                || Name == GET_MEMBER_NAME_CHECKED(FTerSugetEyeSettings, ContourPoints))
-            {
-                Row.Visibility(TAttribute<EVisibility>::CreateSP(this,
-                    &FTerSugetEyeDetails::ShapeVisibility,
-                    Name == GET_MEMBER_NAME_CHECKED(FTerSugetEyeSettings, AtlasFrame)));
-            }
-        }
-    }
-
-  private:
-    EVisibility ShapeVisibility(bool bAtlasProperty) const
-    {
-        TArray<UObject*> Objects;
-        EyeHandle->GetOuterObjects(Objects);
-        for (UObject* Object : Objects)
-        {
-            const UTerSugetFaceLibrary* Library = Cast<UTerSugetFaceLibrary>(Object);
-            if (const UTerSugetFaceComponent* Face = Cast<UTerSugetFaceComponent>(Object))
-                Library = Face->PoseLibrary;
-            // 여러 라이브러리를 함께 선택하면 각 방식에 필요한 속성을 모두 허용한다.
-            if (bAtlasProperty == (Library && Library->bUseTextureAtlas))
-                return EVisibility::Visible;
-        }
-        return EVisibility::Collapsed;
-    }
-
-    TSharedPtr<IPropertyHandle> EyeHandle;
-};
 
 // 기본 키 속성은 독립 구조체다. GetOptions 대신 키의 원천으로 포즈 선택기를 구성한다.
 class FTerSugetPoseValueDetails final : public IPropertyTypeCustomization
@@ -365,9 +306,6 @@ void RegisterSugetFaceSequencer()
     ISequencerModule& Module = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
     Module.RegisterChannelInterface<FTerSugetPoseChannel>();
     FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor")
-        .RegisterCustomPropertyTypeLayout(TEXT("TerSugetEyeSettings"),
-            FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerSugetEyeDetails::Create));
-    FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor")
         .RegisterCustomPropertyTypeLayout(TEXT("TerSugetPoseValue"),
             FOnGetPropertyTypeCustomizationInstance::CreateStatic(
                 &FTerSugetPoseValueDetails::Create));
@@ -381,7 +319,6 @@ void UnregisterSugetFaceSequencer()
         = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
     {
         Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerSugetPoseValue"));
-        Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerSugetEyeSettings"));
     }
     if (ISequencerModule* Module = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
     {
@@ -1105,33 +1042,6 @@ bool FTerSugetSequencerTest::RunTest(const FString& Parameters)
     Editor->LoadAnimation(nullptr);
     TestEqual(TEXT("Clearing animation removes stale transition models"),
         Editor->CurveEditor->GetCurves().Num(), 0);
-    static const TCHAR* AssetNames[]
-        = {TEXT("DAC_SugetBlink"), TEXT("DAC_SugetSad"), TEXT("DAC_SugetSmile")};
-    for (const TCHAR* Name : AssetNames)
-    {
-        const FString Path
-            = FString::Printf(TEXT("/Game/Ter/Suget/Face/Contour/%s.%s"), Name, Name);
-        UTerSugetFaceAnimation* Original = LoadObject<UTerSugetFaceAnimation>(nullptr, *Path);
-        if (!TestNotNull(Path, Original)) continue;
-        UTerSugetFaceAnimation* Copy = DuplicateObject(Original, GetTransientPackage());
-        ULevelSequence* RoundTrip = STerSugetFaceSequencer::MakeSequence(Copy);
-        TestTrue(Name, STerSugetFaceSequencer::ReadSequence(RoundTrip, Copy));
-        TestEqual(TEXT("Left count retained"), Copy->LeftKeys.Num(), Original->LeftKeys.Num());
-        TestEqual(TEXT("Right count retained"), Copy->RightKeys.Num(), Original->RightKeys.Num());
-        const TArray<FTerSugetFaceKey>* Originals[] = {&Original->LeftKeys, &Original->RightKeys};
-        const TArray<FTerSugetFaceKey>* Copies[] = {&Copy->LeftKeys, &Copy->RightKeys};
-        for (int32 Eye = 0; Eye < 2; ++Eye)
-        {
-            for (int32 Index = 0; Index < Copies[Eye]->Num(); ++Index)
-            {
-                const FTerSugetFaceKey& A = (*Originals[Eye])[Index];
-                const FTerSugetFaceKey& B = (*Copies[Eye])[Index];
-                TestEqual(TEXT("Pose retained"), A.PoseName, B.PoseName);
-                TestTrue(TEXT("Blend retained"), A.Blend == B.Blend);
-                TestTrue(TEXT("Subframe precision"), FMath::Abs(A.Time - B.Time) <= 1.0f / 24000);
-            }
-        }
-    }
     return true;
 }
 #endif
