@@ -1,10 +1,12 @@
 #include "UI/Popup/TerPopupDialogWidget.h"
 
+#include "CommonRichTextBlock.h"
 #include "CommonTextBlock.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Engine/Texture2D.h"
+#include "Input/NavigationReply.h"
 #include "Materials/MaterialInterface.h"
 #include "TerLogChannels.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
@@ -46,6 +48,7 @@ void UTerPopupDialogWidget::NativeConstruct()
 	if (BackHint)
 	{
 		BackHint->SetHint(ETerUIKeyHint::Back);
+		BackHint->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleBackHintClicked);
 	}
 }
 
@@ -176,7 +179,7 @@ void UTerPopupDialogWidget::ApplyPage()
 	if (PageText)
 	{
 		PageText->SetText(FText::Format(
-			LOCTEXT("PageIndicator", "◀  {0} / {1}  ▶"),
+			LOCTEXT("PageIndicator", "{0} / {1}"),
 			FText::AsNumber(PageIndex + 1),
 			FText::AsNumber(Pages.Num())));
 		PageText->SetVisibility(Pages.Num() > 1 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -193,11 +196,12 @@ void UTerPopupDialogWidget::ApplyPage()
 		BackHint->SetVisibility(bLastPage ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
-	// 비활성 버튼에 포커스가 남으면 일시정지 중 방향키와 Esc가 팝업에 닿지 않는다. 포커스 규칙을 다시 적용한다.
-	UWidget* FocusTarget = NativeGetDesiredFocusTarget();
-	if (FocusTarget && FocusTarget->GetCachedWidget().IsValid())
+	OnPageChanged(PageIndex, Pages.Num());
+
+	// --- 페이지를 바꾼 뒤에도 팝업 본체가 입력을 받는다.
+	if (GetCachedWidget().IsValid())
 	{
-		FocusTarget->SetFocus();
+		SetFocus();
 	}
 }
 
@@ -292,6 +296,11 @@ void UTerPopupDialogWidget::CloseWithoutDismiss()
 
 void UTerPopupDialogWidget::NativeDestruct()
 {
+	if (BackHint)
+	{
+		BackHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleBackHintClicked);
+	}
+
 	// 확인·뒤로가 아닌 경로(레이어 정리, 다른 코드의 제거)로 빠져도 요청 쪽이 일시정지를 풀 수 있게 알린다.
 	// 스택에서 덮인 위젯은 해체되지 않으므로 여기로 오지 않는다.
 	if (!bDismissed)
@@ -307,12 +316,6 @@ void UTerPopupDialogWidget::NativeDestruct()
 
 UWidget* UTerPopupDialogWidget::NativeGetDesiredFocusTarget() const
 {
-	// 마지막 페이지 전에는 확인 버튼이 비활성이므로 팝업 자신이 입력을 받는다.
-	if (IsLastPage() && ConfirmButton)
-	{
-		return ConfirmButton;
-	}
-
 	return const_cast<UTerPopupDialogWidget*>(this);
 }
 
@@ -361,6 +364,23 @@ FReply UTerPopupDialogWidget::NativeOnKeyDown(const FGeometry& Geometry, const F
 	return Super::NativeOnKeyDown(Geometry, Event);
 }
 
+FNavigationReply UTerPopupDialogWidget::NativeOnNavigation(const FGeometry&, const FNavigationEvent& Event,
+	const FNavigationReply&)
+{
+	const EUINavigation Direction = Event.GetNavigationType();
+	if (Direction == EUINavigation::Left)
+	{
+		ShowPreviousPage();
+	}
+	else if (Direction == EUINavigation::Right)
+	{
+		ShowNextPage();
+	}
+
+	// --- 왼쪽 스틱을 비롯한 Slate 내비게이션에서도 버튼으로 포커스가 이동하지 않는다.
+	return FNavigationReply::Explicit(GetCachedWidget());
+}
+
 FReply UTerPopupDialogWidget::NativeOnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event)
 {
 	const float Value = Event.GetAnalogValue();
@@ -383,6 +403,11 @@ bool UTerPopupDialogWidget::NativeOnHandleBackAction()
 void UTerPopupDialogWidget::HandleConfirmClicked()
 {
 	TryDismissFromInput(ETerUIDialogResult::Confirmed);
+}
+
+void UTerPopupDialogWidget::HandleBackHintClicked()
+{
+	TryDismissFromInput(ETerUIDialogResult::Cancelled);
 }
 
 #undef LOCTEXT_NAMESPACE

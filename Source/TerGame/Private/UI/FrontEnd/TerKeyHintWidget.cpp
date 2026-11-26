@@ -14,6 +14,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "InputAction.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerKeyHintWidget)
@@ -22,15 +23,57 @@ namespace TerUIKeyIcons
 {
 	namespace TerKeyHintWidgetPrivate
 	{
+		template <typename TIcons>
+		FSoftObjectPath GetDeviceIconPath(const TIcons& Icons, ECommonInputType InputType, const FString& GamepadName)
+		{
+			if (InputType != ECommonInputType::Gamepad)
+			{
+				return Icons.Keyboard.ToSoftObjectPath();
+			}
+			if (IsPlayStationGamepad(GamepadName) && !Icons.PlayStation.IsNull())
+			{
+				return Icons.PlayStation.ToSoftObjectPath();
+			}
+			if (IsNintendoGamepad(GamepadName) && !Icons.Nintendo.IsNull())
+			{
+				return Icons.Nintendo.ToSoftObjectPath();
+			}
+
+			return Icons.Xbox.ToSoftObjectPath();
+		}
+
+		template <typename TIcons>
+		void AddDeviceIconPreloadPaths(const TIcons& Icons, TArray<FSoftObjectPath>& OutPaths)
+		{
+			for (const TSoftObjectPtr<UTexture2D>* Icon : {&Icons.Keyboard, &Icons.Xbox, &Icons.PlayStation, &Icons.Nintendo})
+			{
+				if (!Icon->IsNull())
+				{
+					OutPaths.AddUnique(Icon->ToSoftObjectPath());
+				}
+			}
+		}
+
+		FSoftObjectPath FindActionIcon(const UInputAction* Action, ECommonInputType InputType, const FString& GamepadName)
+		{
+			const FSoftObjectPath ActionPath(Action);
+			for (const FTerKeyHintActionIcons& Icons : GetDefault<UTerKeyIconSettings>()->ActionIcons)
+			{
+				if (Icons.Action.ToSoftObjectPath() == ActionPath)
+				{
+					return GetDeviceIconPath(Icons, InputType, GamepadName);
+				}
+			}
+
+			return FSoftObjectPath();
+		}
+
         FSoftObjectPath FindKeyIcon(const FName KeyName, const ECommonInputType InputType, const FString& GamepadName)
         {
             for (const FTerKeyHintKeyIcons& Icons : GetDefault<UTerKeyIconSettings>()->KeyIcons)
             {
                 if (Icons.KeyName != KeyName) { continue; }
-                if (InputType != ECommonInputType::Gamepad) { return Icons.Keyboard.ToSoftObjectPath(); }
-                if (IsPlayStationGamepad(GamepadName) && !Icons.PlayStation.IsNull()) { return Icons.PlayStation.ToSoftObjectPath(); }
-                if (IsNintendoGamepad(GamepadName) && !Icons.Nintendo.IsNull()) { return Icons.Nintendo.ToSoftObjectPath(); }
-                return Icons.Xbox.ToSoftObjectPath();
+                return GetDeviceIconPath(Icons, InputType, GamepadName);
             }
             return FSoftObjectPath();
         }
@@ -60,10 +103,7 @@ namespace TerUIKeyIcons
             for (const FTerDirectionHintIcons& Icons : Defaults->DirectionIcons)
             {
                 if (Icons.Hint != Hint) { continue; }
-                if (InputType != ECommonInputType::Gamepad) { return Icons.Keyboard.ToSoftObjectPath(); }
-                if (IsPlayStationGamepad(GamepadName) && !Icons.PlayStation.IsNull()) { return Icons.PlayStation.ToSoftObjectPath(); }
-                if (IsNintendoGamepad(GamepadName) && !Icons.Nintendo.IsNull()) { return Icons.Nintendo.ToSoftObjectPath(); }
-                return Icons.Xbox.ToSoftObjectPath();
+                return GetDeviceIconPath(Icons, InputType, GamepadName);
             }
             return FSoftObjectPath();
         }
@@ -76,13 +116,16 @@ namespace TerUIKeyIcons
 
 	void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths)
 	{
-        for (const FTerKeyHintKeyIcons& Icons : GetDefault<UTerKeyIconSettings>()->KeyIcons)
-        {
-            for (const TSoftObjectPtr<UTexture2D>* Icon : {&Icons.Keyboard, &Icons.Xbox, &Icons.PlayStation, &Icons.Nintendo})
-            {
-                if (!Icon->IsNull()) { OutPaths.AddUnique(Icon->ToSoftObjectPath()); }
-            }
-        }
+		const UTerKeyIconSettings* KeySettings = GetDefault<UTerKeyIconSettings>();
+		for (const FTerKeyHintKeyIcons& Icons : KeySettings->KeyIcons)
+		{
+			AddDeviceIconPreloadPaths(Icons, OutPaths);
+		}
+		for (const FTerKeyHintActionIcons& Icons : KeySettings->ActionIcons)
+		{
+			AddDeviceIconPreloadPaths(Icons, OutPaths);
+		}
+
 		static constexpr ETerUIKeyHint Hints[] =
 		{
 			ETerUIKeyHint::Back,
@@ -102,13 +145,7 @@ namespace TerUIKeyIcons
 		}
 		for (const FTerDirectionHintIcons& Icons : GetDefault<UTerKeyHintWidget>()->DirectionIcons)
 		{
-			for (const TSoftObjectPtr<UTexture2D>* Icon : {&Icons.Keyboard, &Icons.Xbox, &Icons.PlayStation, &Icons.Nintendo})
-			{
-				if (!Icon->IsNull())
-				{
-					OutPaths.AddUnique(Icon->ToSoftObjectPath());
-				}
-			}
+			AddDeviceIconPreloadPaths(Icons, OutPaths);
 		}
 	}
 
@@ -432,6 +469,19 @@ FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FStr
 
 void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FString& GamepadName)
 {
+	FSoftObjectPath ActionIconPath;
+	if (InputAction && PlayerMappingName.IsNone())
+	{
+		ActionIconPath = TerUIKeyIcons::TerKeyHintWidgetPrivate::FindActionIcon(InputAction.Get(), InputType, GamepadName);
+	}
+
+	const bool bUseActionIcon = ActionIconPath.IsValid();
+	if (bUseActionIcon && ActionKeyIndex > 0)
+	{
+		SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
 	const ULocalPlayer* Player = GetOwningLocalPlayer();
 	const auto* Input = Player ? Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
 	FKey Key;
@@ -474,7 +524,8 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 			return;
 		}
 	}
-	const FSoftObjectPath Path = ResolveActionIcon(Key, GamepadName);
+
+	const FSoftObjectPath Path = bUseActionIcon ? ActionIconPath : ResolveActionIcon(Key, GamepadName);
 	UTexture2D* Texture = Cast<UTexture2D>(Path.ResolveObject());
 	if (KeyIcon)
 	{
@@ -487,8 +538,18 @@ void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FStrin
 		KeyLabel->SetText(Label);
 		KeyLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
-	UCommonTextBlock* FallbackText = KeyText ? KeyText.Get()
-		: (Label.IsEmpty() && !PlayerMappingName.IsNone() ? KeyLabel.Get() : nullptr);
+	UCommonTextBlock* FallbackText = KeyText.Get();
+	if (!FallbackText && KeyLabel && Label.IsEmpty())
+	{
+		if (bUseActionIcon || !PlayerMappingName.IsNone())
+		{
+			FallbackText = KeyLabel.Get();
+		}
+		else
+		{
+			KeyLabel->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
 	if (FallbackText)
 	{
 		FallbackText->SetText(Key.IsValid() ? FText::FromString(FString::Printf(TEXT("[%s]"), *Key.GetDisplayName().ToString()))

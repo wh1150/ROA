@@ -23,7 +23,7 @@ struct TERGAME_API FTerUIGuideStep
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="UI Guide")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="UI Guide", meta=(MultiLine="true"))
 	FText Text;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="UI Guide")
