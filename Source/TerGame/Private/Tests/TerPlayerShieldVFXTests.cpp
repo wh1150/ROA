@@ -32,7 +32,7 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Ter player exists"), Player)) return false;
 	UTerPlayerShieldVFXComponent* VFX = Player->FindComponentByClass<UTerPlayerShieldVFXComponent>();
 	UTerPlayerAbilitySystemComponent* ASC = Player->GetTerAbilitySystemComponent();
-	if (!TestNull(TEXT("Player has no shield VFX component"), VFX) || !TestNotNull(TEXT("Player ASC exists"), ASC)) return false;
+	if (!TestNotNull(TEXT("Player shield VFX component exists"), VFX) || !TestNotNull(TEXT("Player ASC exists"), ASC)) return false;
 	const float OldHealth = ASC->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute());
 	const float OldArmor = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const float Maximum = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());

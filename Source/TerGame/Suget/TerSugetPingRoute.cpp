@@ -1,3 +1,4 @@
+#include "Suget/TerSugetPingComponent.h"
 #include "Suget/TerSuget.h"
 
 #include "Algo/Reverse.h"
@@ -8,17 +9,17 @@
 #include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
-bool ATerSuget::FPingRouteBudget::HasWork() const
+bool UTerSugetPingComponent::FPingRouteBudget::HasWork() const
 {
 	return Operations > 0 && FPlatformTime::Seconds() < Deadline;
 }
 
-bool ATerSuget::FPingRouteSearch::IsActive() const
+bool UTerSugetPingComponent::FPingRouteSearch::IsActive() const
 {
 	return Phase != EPingRoutePhase::None && Phase != EPingRoutePhase::Done && Phase != EPingRoutePhase::Failed;
 }
 
-void ATerSuget::FPingRouteSearch::Reset()
+void UTerSugetPingComponent::FPingRouteSearch::Reset()
 {
 	Phase = EPingRoutePhase::None;
 	Leader.Reset();
@@ -38,21 +39,22 @@ void ATerSuget::FPingRouteSearch::Reset()
 	Nearest = INDEX_NONE;
 }
 
-void ATerSuget::CancelPingRouteSearch()
+void UTerSugetPingComponent::CancelPingRouteSearch()
 {
 	PingRouteSearch.Reset();
 	PingShortcutIndex = INDEX_NONE;
 }
 
-void ATerSuget::BeginPingRouteSearch(const FVector& Goal, const FHitResult* DirectHit)
+void UTerSugetPingComponent::BeginPingRouteSearch(const FVector& Goal, const FHitResult* DirectHit)
 {
+	ATerSuget& Suget = *CastChecked<ATerSuget>(GetOwner());
 	CancelPingRouteSearch();
 	FPingRouteSearch& Search = PingRouteSearch;
-	Search.Start = GetActorLocation();
+	Search.Start = Suget.GetActorLocation();
 	Search.Goal = Goal;
-	Search.Radius = CollisionComponent->GetScaledSphereRadius();
-	Search.Profile = CollisionComponent->GetCollisionProfileName();
-	Search.Leader = GetCompanionLeader();
+	Search.Radius = Suget.GetCollisionComponent()->GetScaledSphereRadius();
+	Search.Profile = Suget.GetCollisionComponent()->GetCollisionProfileName();
+	Search.Leader = Suget.GetCompanionLeader();
 	Search.Nodes.Add(Search.Start);
 	Search.Nodes.Add(Goal);
 	// Reuse old route points as candidates, but recheck their occupancy and all edges in this search.
@@ -71,14 +73,15 @@ void ATerSuget::BeginPingRouteSearch(const FVector& Goal, const FHitResult* Dire
 	PingRouteStatus = ETerSugetPingRouteStatus::Pending;
 }
 
-void ATerSuget::AdvancePingRouteSearch(FPingRouteBudget& Budget)
+void UTerSugetPingComponent::AdvancePingRouteSearch(FPingRouteBudget& Budget)
 {
+	ATerSuget& Suget = *CastChecked<ATerSuget>(GetOwner());
 	TRACE_CPUPROFILER_EVENT_SCOPE(SugetPingRouteSlice);
 	FPingRouteSearch& Search = PingRouteSearch;
 	if (!Search.IsActive()) return;
-	if (!GetWorld() || !Search.Leader.IsValid() || Search.Leader.Get() != GetCompanionLeader()
-		|| Search.Radius != CollisionComponent->GetScaledSphereRadius()
-		|| Search.Profile != CollisionComponent->GetCollisionProfileName())
+	if (!GetWorld() || !Search.Leader.IsValid() || Search.Leader.Get() != Suget.GetCompanionLeader()
+		|| Search.Radius != Suget.GetCollisionComponent()->GetScaledSphereRadius()
+		|| Search.Profile != Suget.GetCollisionComponent()->GetCollisionProfileName())
 	{
 		Search.Phase = EPingRoutePhase::Failed;
 		return;
@@ -86,8 +89,8 @@ void ATerSuget::AdvancePingRouteSearch(FPingRouteBudget& Budget)
 	constexpr int32 MaximumNodes = 128;
 	constexpr int32 MaximumPasses = 8;
 	const float Clearance = Search.Radius + 15.0f;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingRouteNode), false, this);
-	Params.AddIgnoredActor(GetCompanionLeader());
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingRouteNode), false, &Suget);
+	Params.AddIgnoredActor(Suget.GetCompanionLeader());
 	const auto FinishSearch = [&Search]()
 	{
 		Search.RouteIndex = 0;
@@ -116,7 +119,7 @@ void ATerSuget::AdvancePingRouteSearch(FPingRouteBudget& Budget)
 		{
 			if (Budget.Queries <= 0) return;
 			--Budget.Queries;
-			Search.Start = GetActorLocation();
+			Search.Start = Suget.GetActorLocation();
 			Search.Nodes[0] = Search.Start;
 			FHitResult Hit;
 			if (IsPingSegmentClear(Search.Start, Search.Goal, Hit))
@@ -294,7 +297,7 @@ void ATerSuget::AdvancePingRouteSearch(FPingRouteBudget& Budget)
 			}
 			if (Budget.Queries <= 0) return;
 			--Budget.Queries;
-			const FVector From = Search.RouteIndex == 0 ? GetActorLocation() : Search.BestRoute[Search.RouteIndex - 1];
+			const FVector From = Search.RouteIndex == 0 ? Suget.GetActorLocation() : Search.BestRoute[Search.RouteIndex - 1];
 			FHitResult Hit;
 			if (!IsPingSegmentClear(From, Search.BestRoute[Search.RouteIndex], Hit)) Search.Phase = EPingRoutePhase::Failed;
 			else ++Search.RouteIndex;
@@ -306,7 +309,7 @@ void ATerSuget::AdvancePingRouteSearch(FPingRouteBudget& Budget)
 			if (Budget.Queries <= 0) return;
 			--Budget.Queries;
 			FHitResult Hit;
-			Search.Phase = IsPingSegmentClear(GetActorLocation(), Search.BestRoute[0], Hit)
+			Search.Phase = IsPingSegmentClear(Suget.GetActorLocation(), Search.BestRoute[0], Hit)
 				? EPingRoutePhase::Done : EPingRoutePhase::Failed;
 			break;
 		}

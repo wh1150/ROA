@@ -18,7 +18,7 @@ void UStalkerLegStabAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	LegIndex = INDEX_NONE;
 	bHit = false;
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
-	if (!IsActive()) { return; }
+	if (!IsActive() || IsRepositioning()) { return; }
 
 	AStalkerBossCharacter* Boss = Cast<AStalkerBossCharacter>(GetAvatarActorFromActorInfo());
 	const ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;

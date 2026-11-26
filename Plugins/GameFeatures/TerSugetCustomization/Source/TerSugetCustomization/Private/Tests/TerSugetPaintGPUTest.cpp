@@ -1,6 +1,7 @@
 #include "TerSugetPaintGPU.h"
 #include "Suget/TerSuget.h"
 #include "Suget/TerSugetFaceComponent.h"
+#include "Suget/TerSugetFaceLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Suget/Customization/TerSugetPaintComponent.h"
 #include "Companion/Customization/TerSugetPaintWidget.h"
@@ -221,7 +222,7 @@ bool FTerSugetPaintSurfaceTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("Visor stroke: %d texels"), VisorPainted));
 	if (Face && Face->GetFaceMaterial())
 	{
-		TestEqual(TEXT("Expression material uses paint-aware parent"), Face->GetFaceMaterial()->Parent.Get(), Paint->GetVisorMaterial(Face->FaceMaterial));
+		TestEqual(TEXT("Expression material uses paint-aware parent"), Face->GetFaceMaterial()->Parent.Get(), Paint->GetVisorMaterial(Face->PoseLibrary ? Face->PoseLibrary->AtlasMaterial.Get() : nullptr));
 		TestEqual(TEXT("Gameplay face receives the live visor texture"), Face->GetFaceMaterial()->K2_GetTextureParameterValue(TEXT("PaintVisor")), Paint->GetVisorTexture());
 		UMaterialInstanceDynamic* Before = Face->GetFaceMaterial();
 		Face->InitializeFace();

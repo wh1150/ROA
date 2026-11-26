@@ -934,3 +934,174 @@ WBP_ArmorInfoHUDSurface에 과거 HUDInfo 변수 GUID가 남아 컴파일 Ensure
 - 기존 WBP_ArmorInfoLayout의 Target Info → Armor → Placement 속성과 즉시 합류/선택 복귀 사용법은 동일하다.
 보스 HP는 중앙 상단에, 엘리트와 Normal HP는 대상 머리 위에 표시한다. 보스·엘리트는 기존 부위별 아머 합류 연출을 사용한다. Normal은 `WBP_TargetInfoHUD → InfoContent → NormalArmorLayout`에서 HP 바로 아래 합산 아머를 표시한다. 바 높이와 스타일은 `WBP_ArmorInfoWidget_Normal`에서 편집한다.
 
+
+
+## 몬스터별 TargetInfo 표시 프로필
+
+기준 develop / eb8fdb7b8 (미커밋 작업 포함). 갱신 2026-11-26 09:49 KST.
+
+빌드 후 Content Browser에서 TerTargetInfoProfile 타입의 Data Asset을 만든다. 대상 몬스터 BP 컴포넌트에 TerTargetInfoProfileComponent를 추가하고 Profile을 할당한다. Anchors에서 추적 메시 이름(선택), AreaBonesOrSockets, MinimumAreaSize, HealthBoneOrSocket을 설정한다. Layout에서는 ScreenTopCenter/AboveTarget/LeaderLine 및 Summary/PerArmorRow를 선택한다. Animation에서는 CornerScan, Dots, LeaderLine 각각 Override와 Enabled, Delay/Duration 및 Curve Float를 설정한다. 별도 WBP View Binding은 필요 없다. 프로필 없는 몬스터와 프로필 몬스터를 번갈아 락온해 영역, 배치, 쉴드와 연출을 확인한다.
+
+
+## 기본 TargetInfo DA로 표시 설정 이전
+
+기준 develop / eb8fdb7b8 (미커밋 작업 포함). 갱신 2026-11-26 10:11 KST.
+
+빌드 후 TerTargetInfoProfile DA를 생성하고 Project Settings > Game > Ter Target Info > Default Profile에 지정한다. DA의 Widget Settings에서 기존 TargetInfo WBP 표시 속성을 편집한다. 특히 Vertical Armor Widget Class에 WBP_ArmorInfoHUD_Surface, Toggle Input Action에 기존 IMC의 토글 액션, 필요한 머티리얼과 HUD Layer Tag를 지정한다. HUD의 BindWidget 슬롯과 View Binding은 WBP에서 유지한다. 별도 아머 설정을 원하면 Override Armor Widget Settings를 켠다. 기존 WBP에 저장된 조정값은 DA에 자동 복사되지 않는다.
+
+
+## 아머 영역 기준 복구
+
+기준 develop / eb8fdb7b8 (미커밋 작업 포함). 갱신 2026-11-26 10:28 KST.
+
+영역 앵커를 지정해도 장갑 위치는 기존 메시 영역을 기준으로 한다. 좁은 영역 앵커를 가진 프로필을 장착한 몬스터에서 장갑의 위치를 비교한다.
+
+
+## 아머 마커 몸체 제한 옵션
+
+기준 develop / eb8fdb7b8 (미커밋 작업 포함). 갱신 2026-11-26 10:38 KST.
+
+프로필의 Layout에서 Constrain Armor Markers to Body를 끄면 아머 마커가 몸체 범위 바깥에서도 장갑 본/소켓 위치에 표시된다. 기존 도킹과 회피 규칙은 적용된다.
+
+
+## 아머 패널의 TargetInfo 회피 기준
+
+기준 develop / eb8fdb7b8 (미커밋 작업 포함). 갱신 2026-11-26 10:47 KST.
+
+아머 패널의 회피·배치 기준은 부모 TargetInfo의 화면 영역이다. 프로필의 Area Bones or Sockets로 영역을 좁힌 몬스터에서 패널이 그 경계 부근에 배치되는지 확인한다.
+
+
+## TargetInfo DA 카테고리 정리
+
+기준 develop / eb8fdb7b8 (미커밋 작업 포함). 갱신 2026-11-26 11:26 KST.
+
+DA에서 앵커는 Anchors, 표시 모드는 Layout, 몬스터별 연출은 Animation에 있다. HUD Settings의 Target 및 Armor 아래에서 HUD, Placement, Animation, Scan Info, Style, Armor 세부 항목을 찾는다.
+
+
+## 2026-11-26 — TargetInfo 연출 리팩터링 확정 요구사항
+
+기준 develop / eb8fdb7b8 (미커밋 작업 포함). 갱신 2026-11-26 12:27 KST.
+
+1. DA에 지정한 스켈레톤 소켓을 모두 감싸는 화면 박스를 만들고, 박스 스케일을 DA에서 조정한다. 네 꼭짓점의 가로·세로 코너 팔이 동시에 자란다. 각 팔 길이는 대응하는 박스 변 길이의 비율이다.
+2. 코너 그리기가 끝나면 이름 복호화와 체력바 블링크를 시작한다. 체력바 초기 위치는 대상 상단 중앙, 화면 상단 중앙, 기존 리드라인 중 선택한다.
+3. 점 네 개는 코너와 독립된 시작 지연 후 블링크로 나타나 십자 방향으로 박스 안에서 밖으로 이동한다. 시작·도착 거리는 박스 크기 기준 배율이고, 도착 후 페이드 아웃한다.
+4. 타겟 코너와 점 연출이 모두 끝나면 존재하는 아머만 동일한 코너·점 연출을 다른 색으로 시간차를 두고 시작한다. 아머 표시 방식은 리드라인, 체력바 아래 개별 행, 통합을 유지한다. 리드라인은 해당 아머의 코너·점 연출이 끝나면 실제 아머 본에서 정보 위젯까지 그린다.
+5. 아머 리드라인은 플레이어와 다른 아머 리드라인을 피한다. 아머 정보 위젯은 전체 타겟 코너 박스 내부를 피한다. 1.8초마다 화면에 투영된 본 위치를 기준으로 좌상단부터 우하단 순으로 재정렬하고, 중앙 본은 좌우 중 빈 공간이 더 넓은 쪽에 배치한다.
+6. 각 아머는 자기 리드라인 그리기가 끝난 뒤 5초 후 개별 행 또는 통합 방식으로 체력바 아래에 합류한다. 배치할 수 없는 아머는 즉시 합류한다. 개별 행 순서는 최초 락온 배치를 유지한다. 아머로 락온을 바꾸면 선택한 아머만 기존 방식으로 리드라인을 다시 표시하고 원래 자리로 돌아간다.
+7. 마지막 아머가 합류하고 DA에서 지정한 시간이 지나면 타겟 종료 연출을 시작한다. 아머가 없으면 타겟 코너·점 연출이 모두 끝난 시점부터 대기한다. 코너는 팔 끝에서 꼭짓점으로 줄어들고, 체력바 최종 위치는 대상 상단 중앙 또는 화면 상단 중앙이다. 체력바와 합류한 아머는 락온이 유지되는 동안 표시한다.
+
+박스 스케일, 코너 길이 비율과 커브, 점 지연·거리 배율·커브, 아머 시작 간격, 표시 방식과 체력바 배치, 종료 대기는 DA에서 편집한다. 커브에는 Curve Float 에셋을 할당한다.
+
+### 구현 후 에디터 설정 및 확인
+
+1. 빌드 후 `TerTargetInfoProfile` Data Asset을 생성하고 Project Settings > Game > Ter Target Info > Default Profile에 지정한다. 몬스터별 설정은 해당 BP의 `TerTargetInfoProfileComponent`에 프로필을 지정한다. 체크아웃에는 기본 프로필 에셋 할당이 없다.
+2. DA의 Anchors에서 Mesh Component Name, Area Bones or Sockets, 필요 시 Health Bone or Socket을 설정한다. Layout의 Health Mode에서 체력바 초기 위치를, Animation > Scan Sequence의 Final Health Placement에서 최종 위치를 선택한다.
+3. Animation > Scan Sequence에서 코너 길이 비율, 박스 스케일, 점 타이밍과 시작·도착 배율, 리드라인/합류/종료 타이밍을 편집한다. 커브 슬롯에는 Curve Float 에셋을 넣는다. 이전 Corner Scan/Dots 프로필 설정을 사용했다면 새 필드에 값을 옮긴다. 아머 마커 색은 기존 아머 스타일/머티리얼을 사용한다.
+4. Widget Settings > Target > Vertical Armor Widget Class에 `/Game/Ter/UI/Hud/TargetInfo/WBP_ArmorInfoHUD_Surface`를 지정한다. 기존 `/Game/Ter/UI/Hud/TargetInfo/WBP_TargetInfoHUDSurface`와 내부 TargetInfo HUD, 아머 패널 및 View Binding을 사용한다. C++에서 기존 타겟 VM을 받아 아머 위젯에 동일 VM과 아머 인덱스를 전달한다.
+5. PIE에서 아머 없는 적과 여러 부위가 있는 적을 각각 락온한다. 코너 비율과 점의 독립 타이밍, 앞뒤로 돌 때 1.8초 배치 갱신, 공간을 막았을 때 즉시 합류, 각 리드라인 완료 5초 후 합류, 고정된 개별 행 순서, 선택 아머만 펼쳤다가 복귀하는지 확인한다. 코너가 사라진 뒤 락온을 유지해 체력바와 아머가 남는지 확인한다.
+
+Armor Placement의 Leader Line은 리드라인 표시 후 개별 행으로, Below Health는 아머 스캔 완료 후 개별 행으로, Combined는 리드라인 표시 후 통합 게이지로 합류한다. Inherit는 기존 Shield Mode와 노멀 랭크 규칙을 따른다. 리드라인은 아머 본부터 그리며 타겟 코너 박스를 통과할 수 있다.
+
+- 2026-11-26 12:37 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 리드라인은 자기 아머 정보 패널 내부만 피하고 가장자리에 연결한다. 다른 아머 정보 패널은 통과할 수 있다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 12:41 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 패널은 전체 화면에서 위젯·타겟 인포·아머 마커·플레이어 박스가 겹치지 않는 위치를 찾는다. 리드라인 가시성은 배치와 별도로 판정한다. 위치가 확보되면 리드라인이 가려져도 표시 시간을 거친다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 12:43 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 배치 목표를 현재 위치와 별도로 저장하고 기존 Info Follow Speed로 보간한다. 장애물이 이동을 가로막으면 기존 경유점 검사를 사용한다. 처음 배치하거나 현재 위치가 이미 회피 영역에 겹치면 빈 위치에 즉시 배치한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 12:50 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 위젯 네 모서리 중 하나를 타겟·아머 마커를 감싸고 화면 안에 들어오는 원 위에 배치한다. 안쪽 원부터 검사해 공간이 부족하면 바깥 원으로 넓힌다. DA의 Armor Ring Padding과 Armor Ring Expansion으로 조정한다. 화면에 원을 맞출 수 없거나 원 위에 빈 위치가 없으면 타겟 측면에서 가까운 빈 위치를 찾는다. 기존 위치 보간을 적용한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 12:51 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 원 배치의 지역 변수 이름을 RingPadding으로 변경해 상속 멤버 Padding과의 C4458 충돌을 수정했다. 재빌드 미실행.
+
+- 2026-11-26 13:03 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 네 모서리를 모두 원 위의 배치 기준으로 평가한다. PIE 콘솔에서 ter.TargetInfo.DebugArmorRings 1로 안쪽 원(빨강)과 바깥 탐색 한계(파랑)를 표시하고 0으로 끈다. 원 배치가 실패하면 타겟 중심 기준으로 필요한 원을 주황색으로 표시한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 13:07 KST (develop / eb8fdb7b8, 미커밋 작업 포함) Scan Sequence의 Debug Armor Rings 속성으로도 디버그 표시를 켤 수 있다. 활성 중 Slate 페인트를 갱신하고 화면에 맞는 원을 찾지 못한 경우 필요한 크기를 주황색으로 표시한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 13:14 KST (develop / eb8fdb7b8, 미커밋 작업 포함) Armor Ring Aspect Ratio 기본값을 1.2로 추가했다. 1.0은 원이다. 타겟과 아머 마커를 합친 중심부터 화면 중앙까지 후보를 검사해 화면 안에서 더 작은 가로 반경을 고른다. 지정한 비율이 들어오지 않으면 원에 가까운 비율을 시도한다. 디버그에 실제 탐색 타원을 표시한다. 빌드와 PIE는 미실행이다.
+
+
+## TargetInfo DA 그룹과 기본 프로필
+
+기준 develop / eb8fdb7b8 (미커밋 작업 포함). 갱신 2026-11-26 14:18 KST.
+
+Project Settings > Game > Ter Target Info > Default Profile에 공통 DA를 지정한다. 기본 DA에서는 오버라이드 스위치와 무관하게 모든 그룹 값이 기준으로 사용된다. Details를 Anchors, Presentation (Health/Armor), Animation (Scan Sequence/Target Leader Line), Target Widget Style, Armor Widget Style로 정리했다.
+
+기존 DA_CrunchTargetInfo, DA_EliteTargetInfo, DA_NormalTargetInfo, DA_StalkerTargetInfo에 고유 값이 있으면 공통 DA를 연결할 때 해당 그룹의 Override를 켠다. 특히 소켓을 가진 DA는 Override Anchors, 고유 Health Mode나 Shield Mode는 Override Presentation, 고유 커브·타이밍은 Override Scan Sequence 또는 Override Target Leader Settings를 확인한다. 각 체크는 해당 그룹 전체에 적용한다. DA 에셋의 기존 필드명과 저장값은 유지했다. 기본 DA가 미지정이면 기존 개별 DA 흐름을 사용한다.
+
+- 2026-11-26 14:27 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 패널 연결점은 본의 투영 높이를 기준으로 삼으며 꺾임을 위해 작은 높이 차를 남긴다. 타원 탐색에서 높이와 외부에서 보이는 꺾임, 그릴 수 있는 리드라인을 우선한다. 자기 코너스캔 내부는 잘라내고 자기 패널 내부는 피한다. 본 투영에 실패하면 마커 중심으로 대체한다. 표시를 위해 플레이어·다른 리드라인과의 교차만으로 선을 숨기지 않는다. 위젯 배치의 박스 회피는 유지한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 14:35 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 타원 중심과 기준 반경은 전체 타겟 인포 박스만 사용한다. Armor Ring Scale 기본값은 1.1이며 과거 Armor Ring Padding 값을 대체한다. 타원이 화면 밖까지 나와도 화면 안에 들어오는 좌우 호를 사용한다. 이 경우 디버그는 주황색으로 표시한다. 타원 계산에 필요한 바운드가 없으면 위 중앙 부착 경로를 사용한다. 타겟 위 체력바도 타겟 박스 중앙 X를 사용한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 14:40 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 주황 타원도 배치에 사용한다. 위젯 전체가 화면 안에 들어오는 후보만 허용하고, 타원을 향하는 위젯 모서리와 본 높이에 가까운 위치를 우선한다. 정적 확인 완료. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 14:48 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 타원 배치는 좌우 3, 상하 2, 카메라 기준 앞뒤 1을 합산한다. 가까운 부위는 아래쪽, 먼 부위는 위쪽으로 보정한다. 가중치가 큰 부위부터 바깥 주황 타원의 자리를 먼저 찾고, 화면에 들어오는 자리가 없으면 안쪽 후보를 검사한다. 도킹 행 순서는 최초 투영 정렬을 유지한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 14:51 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 안내 타원은 하나다. 기본 반경에서 자리를 찾고, 빈자리가 없으면 Armor Ring Expansion 범위 안에서 자리를 찾을 때까지 공유 반경만 확장한다. 디버그에는 현재 반경 하나만 표시한다. 기존 아머 위젯은 재배치·부착·합류·선택 펼치기 및 합류 행 재정렬에서 위치를 보간한다. 첫 표시 위치는 바로 설정한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 14:52 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 타원과 일반 아머 탐색 모두 선호 높이 주변으로 제한했다. 허용 높이는 패널 높이 두 배와 타겟 박스 높이 35% 중 큰 값이다. 근처 표시 위치가 없으면 체력바 아래로 보간 합류한다. 정적 확인 완료. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 14:53 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 펼침 표시 목표를 공유 타원 위로 제한했다. 화면 안에 들어오고 회피 조건을 만족하는 점 중 선호 높이 가까운 쪽을 우선하며, 더는 자리가 없으면 체력바 아래로 보간 합류한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 15:02 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 선호 높이와 같은 측면에 자리가 있으면 타원 탐색을 기존 확장 폭 밖까지 이어간다. 진입 연출 중 실패는 즉시 합류로 처리하지 않는다. 중앙 전체를 가리고 좌우만 비운 재현 좌표로 배치를 확인했다. TerGameEditor C++ 컴파일은 통과했으나 실행 중인 Unreal Editor가 DLL을 잠가 링크가 LNK1104로 실패했다. Unreal 자동화 테스트와 PIE는 실행하지 못했다.
+
+- 2026-11-26 15:09 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 타원 확장 상한을 Armor Ring Expansion과 기본 반경의 15% 중 작은 값으로 변경했다. 가까운 자리는 탐색하고 멀리 있는 화면 가장자리까지 타원을 키우지 않는다. 회귀 테스트를 가까운 슬롯과 먼 슬롯으로 수정했다. 빌드·자동화·PIE 미실행.
+
+- 2026-11-26 15:11 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 아머 배치 목표는 최초 배치와 선택 펼치기, 이후 Armor Reorder Interval(기본 1.3초)에 재계산한다. 이전 목표가 여전히 유효하고 새 목표까지의 거리가 Armor Reposition Threshold(기본 12 HUD 좌표 단위) 미만이면 그대로 유지한다. 프레임별 보간은 유지한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 15:12 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 타겟 코너스캔 박스가 아머 패널의 현재 위치나 저장된 목표를 침범하면 주기 전에도 새 배치를 탐색한다. 위치 이동에는 기존 보간을 유지한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 15:18 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 타원에 닿는 모서리와 각도를 저장하고 매 프레임 현재 타원으로 다시 투영한다. 안착 위치의 큰 재선택은 Armor Reorder Interval(기본 1.3초)마다 진행하며 같은 시간을 이동 보간에 사용한다. 미세한 타원 추종은 기존 Info Follow Speed를 사용하고 타겟 박스 침범 시에는 주기 전에도 다시 찾는다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 15:24 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 타원 추종에서는 슬롯의 화면 높이를 유지하고, 그 높이에서 기존 측면 타원과 만나는 X만 다시 구한다. 해당 높이에 교점이 없으면 가까운 타원 꼭짓점을 사용한다. 1.3초는 가중치 기반 자리 재선택 주기에만 사용하고 추종과 재배치는 모두 기존 Info Follow Speed로 보간한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 15:29 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 스토커 DA를 에디터 브리지로 읽어 Armor Placement=Inherit, Armor Leader Hold=5초, 주기=1.3초를 확인했다. 타원 배치 실패 시 등장 연출 완료 후 한 배치 주기 동안 다시 시도한다. 배치 없이 합류한 아머도 등장 블링크와 이름 복호화를 실행한다. 에셋 미수정. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 15:44 KST (develop / eb8fdb7b8, 미커밋 작업 포함) HUDTest에서 Etasphera37을 락온해 원본 아머 투영 박스가 빈 공간을 막는 원인을 확인했다. 실제 코너스캔 경계로 회피하고, 보간·등장 중에는 목표 자리를 다음 위젯에 예약한다. 같은 측면의 타원 호를 탐색하며 선호 높이가 막힌 경우 타겟 주변의 다른 높이까지 허용한다. Live Coding 적용 후 정면 및 사선 PIE 캡처에서 아머 여섯 개가 겹치지 않고 좌우에 표시됐다. ArmorDocking 자동화는 기존 WBP_ArmorInfoLayout 경로의 에셋 로드에서 실패했다. 전체 빌드는 미실행이다.
+
+- 2026-11-26 18:57 KST (develop / eb8fdb7b8, 미커밋 작업 포함) TargetInfo DA의 Scan Sequence 속성을 영역, 코너·점 등장, 종료, 아머 패널 배치·리드라인 모양·등장 및 합류, 체력바로 묶었다. 카테고리 메타데이터만 변경했다. 빌드와 에디터 Details 확인은 미실행이다.
+
+- 2026-11-26 19:02 KST (develop / eb8fdb7b8, 미커밋 작업 포함) 닷의 종료 블링크 뒤 페이드 아웃을 추가했다. Target Entrance > Dots의 Dot Fade Out Duration 기본값은 0.15초이며 Dot Fade Out Curve를 비우면 선형으로 감소한다. 커브는 기존 비동기 에셋 로딩에 연결하고, 완료 시간에는 페이드까지 포함한다. 빌드와 PIE는 미실행이다.
+
+- 2026-11-26 19:02 KST (develop / eb8fdb7b8, 미커밋 작업 포함) DA의 Target Entrance > Corners에 Corner Length (px)를 추가했다. 타겟과 아머의 각 가로·세로 팔은 화면 기준 절대 길이이며 기본 40px이다. 기존 비율 필드는 저장 호환용으로 보존한다. 필요 시 기존 DA에서 새 값을 설정한다. 빌드와 PIE는 미실행이다.
+
+
+## DA 프로필 선택 단순화
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:00 KST.
+
+몬스터 BP의 TerTargetInfoProfileComponent에 연결한 DA 하나로 앵커, 표시 방식, 스캔, 리드라인 설정을 모두 편집한다. 몬스터 DA가 없으면 Project Settings > Game > Ter Target Info > Default Profile을 사용한다. 이전에 공통 DA에서 상속하던 값이 필요하면 몬스터 DA에 직접 복사한다. 몬스터 DA를 연결한 대상과 연결하지 않은 대상을 각각 락온해 확인한다.
+
+## DA 편집 카테고리
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:13 KST.
+
+DA Details의 Animation 아래에 Corner Scan, Dots, Armor, Health, Target Leader Line 연출 설정을 모은다. 영역과 배치 설정은 Anchors, Armor, Health에서 편집한다.
+
+## 아머 배치 설정 통합
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:20 KST.
+
+Armor > Panel Layout > Armor Placement에서 Auto, Leader Line, Below Health, Combined 중 선택한다. 기존 DA를 다시 열어 전환된 값을 확인하고 저장한다.
+
+## 타겟 리드라인 타이밍
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:21 KST.
+
+타겟 리드라인의 Use Custom Timing 및 하위 설정을 제거했다. 스캔 프로필의 타겟 리드라인은 코너 스캔이 끝나면 나타난다. 아머 리드라인은 전용 길이 연출 시간과 커브를 계속 사용한다.
+
+## 텍스트 복호화 시간 편집
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:38 KST.
+
+타겟인포 DA의 Animation > Text Reveal에서 Target, Armor, Scan Info 각각의 Lock On Duration과 Target Change Duration을 초 단위로 편집한다. 0이면 즉시 복원한다. 이전에 WBP에서 별도로 조정한 값은 DA에 입력해야 한다.
+
+## 통합 아머와 파괴 표시
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 20:47 KST.
+
+Combined 모드는 개별 아머의 복호화와 도킹을 끝낸 뒤 통합 바를 표시한다. Armor > Panel Layout > Signal Loss Offset (px)로 파괴 위치의 좌우 간격을 조절한다. 몬스터가 바라보는 방향 기준으로 좌우를 결정한다.
+
+## 통합 아머 도킹 후 남는 텍스트
+
+기준 develop / b39847fb7, 미커밋 변경 포함. 갱신 2026-11-26 21:05 KST.
+
+Combined 아머에서 부위 패널이 체력바로 도킹하면 위젯과 복호화 글리프의 표시를 함께 종료한다. L_HUDTest에서 Small Elite를 락온하고 통합 표시가 된 다음 해제하고 반복하여 화면 중간에 부위 텍스트가 남는지 확인한다.

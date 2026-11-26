@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
+#include "UI/TargetInfo/TerTargetInfoProfile.h"
 #include "Blueprint/WidgetTree.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Components/HorizontalBox.h"
@@ -74,6 +75,147 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     Armor->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
     const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(1000, 800),
         FSlateLayoutTransform(1.0f));
+
+    // 파츠 아머 패널: 본에서 3D 꺾임점 방향으로 뻗은 리드라인이 연결선 높이에서 꺾여 패널로 들어간다.
+    FTerTargetInfoScanSequence Sequence;
+    Sequence.ArmorLeaderGap = 16.0f;
+    const auto IsOnRay = [](const FVector2D& Origin, const FVector2D& Direction, const FVector2D& Point)
+    {
+        const FVector2D Offset = Point - Origin;
+        return FMath::Abs(Offset.X * Direction.Y - Offset.Y * Direction.X) < 0.05
+            && FVector2D::DotProduct(Offset, Direction) > 0.0;
+    };
+    Parent->ScreenBounds = FBox2D(FVector2D(400.0, 250.0), FVector2D(600.0, 450.0));
+    Parent->OrderedArmorScratch = { Armor };
+    Armor->ArmorLeaderAnchor = FVector2D(570.0, 300.0);
+    Armor->ArmorLeaderClipBounds = FBox2D(FVector2D(540.0, 280.0), FVector2D(590.0, 330.0));
+    Armor->ArmorLeaderDirection = FVector2D(1.0, -1.0).GetSafeNormal();
+    Armor->ArmorLeaderElbowDistance = 90.0;
+    const FVector2D ArmorPanelSize = Armor->InfoPanel->GetDesiredSize();
+    TestTrue(TEXT("Armor panel has a measurable size"), !ArmorPanelSize.IsNearlyZero());
+    Parent->UpdateArmorLeaderLayout(Geometry, Sequence);
+    TestTrue(TEXT("Part gets a slot"), Armor->ArmorLeaderGoal.IsSet());
+    TestEqual(TEXT("Part follows its 3D leader direction to the right"), int32(Armor->ArmorLeaderSide), 1);
+    if (Armor->ArmorLeaderGoal.IsSet())
+    {
+        const FVector2D Slot = Armor->ArmorLeaderGoal.GetValue();
+        TestTrue(TEXT("Panel stays on screen"), Slot.X + ArmorPanelSize.X <= 1000.0 && Slot.Y >= 0.0);
+        FVector2D RouteStart, RouteBend, RouteEnd, RouteConnection;
+        Armor->BuildArmorLeaderRoute(Slot, ArmorPanelSize, RouteStart, RouteBend, RouteEnd, RouteConnection);
+        TestTrue(TEXT("Leader bends along its 3D direction"),
+            IsOnRay(FVector2D(570.0, 300.0), Armor->ArmorLeaderDirection, RouteBend));
+        TestTrue(TEXT("Visible leader starts on its corner scan boundary"),
+            IsOnRay(FVector2D(570.0, 300.0), Armor->ArmorLeaderDirection, RouteStart)
+            && (FMath::IsNearlyEqual(RouteStart.X, 590.0, 0.01) || FMath::IsNearlyEqual(RouteStart.Y, 280.0, 0.01)));
+        TestTrue(TEXT("Bend lies outside the corner scan with a visible first segment"),
+            FVector2D::Distance(RouteStart, RouteBend) >= Sequence.ArmorLeaderMinLength - 0.6);
+        TestTrue(TEXT("Shelf enters the panel without folding back"),
+            FMath::IsNearlyEqual(RouteBend.Y, RouteConnection.Y, 0.01)
+            && RouteBend.X <= RouteConnection.X + 0.01 && RouteConnection.X < RouteEnd.X);
+    }
+
+    // 같은 쪽 여러 파츠: 겹침 없음, 각 선은 자기 3D 방향 유지, 교차 없음.
+    {
+        TArray<UTerArmorInfoWidget*> Parts = { Armor };
+        TArray<TSharedRef<SWidget>> ExtraSlate;
+        for (int32 Extra = 0; Extra < 2; ++Extra)
+        {
+            UTerArmorInfoWidget* Part = NewObject<UTerArmorInfoWidget>();
+            Part->ParentHUD = Parent;
+            USizeBox* PartPanel = NewObject<USizeBox>(Part);
+            PartPanel->SetWidthOverride(ArmorPanelSize.X);
+            PartPanel->SetHeightOverride(ArmorPanelSize.Y);
+            ExtraSlate.Add(PartPanel->TakeWidget());
+            PartPanel->ForceLayoutPrepass();
+            Part->InfoPanel = PartPanel;
+            Part->ArmorIndex = Extra + 1;
+            Parts.Add(Part);
+        }
+        // 세 꺾임점 높이가 몰려 있어 행이 밀려나야 하는 상황.
+        Parent->ScreenBounds = FBox2D(FVector2D(300.0, 250.0), FVector2D(600.0, 450.0));
+        const FVector2D Anchors[] = { FVector2D(560.0, 340.0), FVector2D(520.0, 350.0), FVector2D(580.0, 360.0) };
+        // 3D 꺾임점은 몸체 중심에서 방사형으로 나가므로, 화면에서도 한 점에서 퍼지는 방향을 쓴다.
+        const FVector2D RadialOrigin(450.0, 380.0);
+        const FVector2D Directions[] = { Anchors[0] - RadialOrigin, Anchors[1] - RadialOrigin, Anchors[2] - RadialOrigin };
+        Parent->OrderedArmorScratch.Reset();
+        for (int32 Index = 0; Index < Parts.Num(); ++Index)
+        {
+            Parts[Index]->ArmorLeaderAnchor = Anchors[Index];
+            Parts[Index]->ArmorLeaderClipBounds = FBox2D(Anchors[Index] - FVector2D(8.0), Anchors[Index] + FVector2D(8.0));
+            Parts[Index]->ArmorLeaderDirection = Directions[Index].GetSafeNormal();
+            Parts[Index]->ArmorLeaderElbowDistance = 60.0;
+            Parts[Index]->ArmorLeaderSide = 0;
+            Parts[Index]->ArmorLeaderRank = INDEX_NONE;
+            Parent->OrderedArmorScratch.Add(Parts[Index]);
+        }
+        Parent->bArmorOrderUpdated = true;
+        Parent->UpdateArmorLeaderLayout(Geometry, Sequence);
+        Parent->bArmorOrderUpdated = false;
+        bool bAllPlaced = true;
+        for (const UTerArmorInfoWidget* Part : Parts) bAllPlaced &= Part->ArmorLeaderGoal.IsSet();
+        TestTrue(TEXT("All crowded parts get a slot"), bAllPlaced);
+        if (bAllPlaced)
+        {
+            FVector2D Starts[3], Bends[3], Ends[3], Connections[3];
+            for (int32 Index = 0; Index < 3; ++Index)
+            {
+                Parts[Index]->BuildArmorLeaderRoute(Parts[Index]->ArmorLeaderGoal.GetValue(), ArmorPanelSize,
+                    Starts[Index], Bends[Index], Ends[Index], Connections[Index]);
+                TestTrue(TEXT("Each leader keeps its 3D direction"),
+                    IsOnRay(Anchors[Index], Parts[Index]->ArmorLeaderDirection, Bends[Index]));
+                TestTrue(TEXT("Each leader shelf goes outward into its panel"),
+                    Bends[Index].X <= Connections[Index].X + 0.01);
+                for (int32 Other = Index + 1; Other < 3; ++Other)
+                {
+                    const FBox2D A(Parts[Index]->ArmorLeaderGoal.GetValue(), Parts[Index]->ArmorLeaderGoal.GetValue() + ArmorPanelSize);
+                    const FBox2D B(Parts[Other]->ArmorLeaderGoal.GetValue(), Parts[Other]->ArmorLeaderGoal.GetValue() + ArmorPanelSize);
+                    TestFalse(TEXT("Panels never overlap"), A.Intersect(B));
+                }
+            }
+            bool bCrossing = false;
+            for (int32 A = 0; A < 3; ++A)
+            {
+                for (int32 B = A + 1; B < 3; ++B)
+                {
+                    bCrossing |= TerTargetArmorLayout::SegmentsIntersect(Starts[A], Bends[A], Starts[B], Bends[B])
+                        || TerTargetArmorLayout::SegmentsIntersect(Starts[A], Bends[A], Bends[B], Connections[B])
+                        || TerTargetArmorLayout::SegmentsIntersect(Bends[A], Connections[A], Starts[B], Bends[B]);
+                }
+            }
+            TestFalse(TEXT("Leaders never cross"), bCrossing);
+        }
+        for (UTerArmorInfoWidget* Part : Parts)
+        {
+            if (Part == Armor) continue;
+            Part->ArmorLeaderAnchor.Reset();
+        }
+        Parent->OrderedArmorScratch = { Armor };
+        Armor->ArmorLeaderAnchor = FVector2D(570.0, 300.0);
+        Armor->ArmorLeaderClipBounds = FBox2D(FVector2D(540.0, 280.0), FVector2D(590.0, 330.0));
+        Armor->ArmorLeaderDirection = FVector2D(1.0, -1.0).GetSafeNormal();
+        Armor->ArmorLeaderElbowDistance = 90.0;
+        Armor->ArmorLeaderRank = INDEX_NONE;
+    }
+
+    // 몸체가 화면을 덮어도 패널은 화면 안에 보이게 남는다.
+    Parent->ScreenBounds = FBox2D(FVector2D(-100.0, -100.0), FVector2D(1100.0, 900.0));
+    Parent->UpdateArmorLeaderLayout(Geometry, Sequence);
+    TestTrue(TEXT("Close-up keeps a visible slot"), Armor->ArmorLeaderGoal.IsSet()
+        && Armor->ArmorLeaderGoal->X + ArmorPanelSize.X <= 1000.0 - 16.0 + 0.01
+        && Armor->ArmorLeaderGoal->X >= 590.0);
+
+    // 화면 안에 자리가 없으면 체력 패널 아래로 합류한다.
+    Armor->ArmorLeaderAnchor = FVector2D(940.0, 300.0);
+    Armor->ArmorLeaderClipBounds = FBox2D(FVector2D(900.0, 280.0), FVector2D(990.0, 330.0));
+    Armor->ArmorLeaderDirection = FVector2D(1.0, -0.2).GetSafeNormal();
+    Parent->UpdateArmorLeaderLayout(Geometry, Sequence);
+    TestFalse(TEXT("No room on screen falls back to docking"), Armor->ArmorLeaderGoal.IsSet());
+    Armor->ArmorLeaderAnchor.Reset();
+    Armor->ArmorLeaderClipBounds.Init();
+    Armor->ArmorLeaderDirection = FVector2D::ZeroVector;
+    Armor->ArmorLeaderSide = 0;
+    Parent->OrderedArmorScratch.Reset();
+    Parent->ScreenBounds = FBox2D(FVector2D(400.0, 250.0), FVector2D(600.0, 450.0));
 
     // 기본 모드는 원래 배치를 유지하며, 선택한 모드만 대기 후 합류한다.
     Armor->UpdateArmorDocking(Geometry, 10.0f);
@@ -442,6 +584,41 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     ValueModel->SetArmorData(ValueState);
     Armor->SetArmorValueText(ValueModel->GetArmorText());
     TestEqual(TEXT("Unchanged values do not add text animations"), Armor->TextLines.Num(), ValueLineCount);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerCombinedArmorTextDockingTest,
+    "Ter.UI.TargetInfo.CombinedArmorTextDocking",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerCombinedArmorTextDockingTest::RunTest(const FString& Parameters)
+{
+    UTerTargetInfoWidget* Parent = NewObject<UTerArmorInfoWidget>();
+    Parent->InfoPanel = NewObject<UVerticalBox>(Parent);
+    UTerTargetInfoProfile* Profile = NewObject<UTerTargetInfoProfile>(Parent);
+    Profile->ScanSequence.ArmorPlacement = ETerTargetInfoArmorPlacement::Combined;
+    Parent->ActiveTargetProfile = Profile;
+
+    UTerTargetInfoWidget* Armor = NewObject<UTerArmorInfoWidget>();
+    Armor->ParentHUD = Parent;
+    Armor->InfoPanel = NewObject<UVerticalBox>(Armor);
+    UTextBlock* DetachedText = NewObject<UTextBlock>(Armor);
+    FTerTargetTextLine& Line = Armor->TextLines.AddDefaulted_GetRef();
+    Line.Widget = DetachedText;
+
+    const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(1000, 800), FSlateLayoutTransform());
+    for (int32 Repeat = 0; Repeat < 3; ++Repeat)
+    {
+        Armor->ArmorDockPhase = UTerTargetInfoWidget::EArmorDockPhase::Moving;
+        Armor->InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+        DetachedText->SetRenderOpacity(1.0f);
+        Line.PaintAlpha = 1.0f;
+
+        TestTrue(TEXT("Combined armor uses dock placement"), Armor->UpdateArmorDockPlacement(Geometry, 10.0f));
+        TestFalse(TEXT("Combined armor hides the part panel"), Armor->InfoPanel->IsVisible());
+        TestEqual(TEXT("Detached armor value no longer paints through Slate"), DetachedText->GetRenderOpacity(), 0.0f);
+        TestEqual(TEXT("Detached armor value no longer paints as glyphs"), Line.PaintAlpha, 0.0f);
+    }
     return true;
 }
 #endif

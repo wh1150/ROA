@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Misc/AutomationTest.h"
+#include "Suget/TerSugetIdlePlayComponent.h"
 #include "Suget/TerSuget.h"
 #include "Suget/TerCompanionTags.h"
 #include "Suget/TerCompanionMovementComponent.h"
@@ -21,7 +22,6 @@ struct FTerSugetStateTreeTestAccess
 	static void ConfigureAssets(ATerSuget& Suget, const ATerSuget& Defaults)
 	{
 		Suget.StatePresentations = Defaults.StatePresentations;
-		Suget.Decals = Defaults.Decals;
 		Suget.ExcitedNoteMaterial = Defaults.ExcitedNoteMaterial;
 		Suget.HitRightAnimation = Defaults.HitRightAnimation;
 		Suget.HitLeftAnimation = Defaults.HitLeftAnimation;
@@ -36,50 +36,50 @@ struct FTerSugetStateTreeTestAccess
 	{
 		Route.Reset();
 		FHitResult Hit;
-		if (Suget.IsPingSegmentClear(Suget.GetActorLocation(), Goal, Hit))
+		if (Suget.PingComponent->IsPingSegmentClear(Suget.GetActorLocation(), Goal, Hit))
 		{
 			Route.Add(Goal);
 			return true;
 		}
-		const ETerSugetPingRouteStatus PreviousStatus = Suget.PingRouteStatus;
-		Suget.BeginPingRouteSearch(Goal, &Hit);
+		const ETerSugetPingRouteStatus PreviousStatus = Suget.PingComponent->PingRouteStatus;
+		Suget.PingComponent->BeginPingRouteSearch(Goal, &Hit);
 		int32 Count = 0;
 		// Test-only drain: production advances this same state machine once per actor Tick.
-		while (Suget.PingRouteSearch.IsActive() && Count < 32768)
+		while (Suget.PingComponent->PingRouteSearch.IsActive() && Count < 32768)
 		{
-			ATerSuget::FPingRouteBudget Budget;
+			UTerSugetPingComponent::FPingRouteBudget Budget;
 			Budget.Queries = QueryLimit;
 			Budget.Operations = OperationLimit;
 			Budget.Deadline = TNumericLimits<double>::Max();
-			Suget.AdvancePingRouteSearch(Budget);
-			if (Budget.Queries < 0 || Budget.Operations < 0 || Suget.PingRouteSearch.Nodes.Num() > 128
-				|| Suget.PingRouteSearch.Edges.Num() > 8128 || Suget.PingRouteSearch.Pass > 8) return false;
+			Suget.PingComponent->AdvancePingRouteSearch(Budget);
+			if (Budget.Queries < 0 || Budget.Operations < 0 || Suget.PingComponent->PingRouteSearch.Nodes.Num() > 128
+				|| Suget.PingComponent->PingRouteSearch.Edges.Num() > 8128 || Suget.PingComponent->PingRouteSearch.Pass > 8) return false;
 			++Count;
 		}
 		if (Slices) *Slices = Count;
-		const bool bFound = Suget.PingRouteSearch.Phase == ATerSuget::EPingRoutePhase::Done;
-		if (bFound) Route = Suget.PingRouteSearch.BestRoute;
-		Suget.CancelPingRouteSearch();
-		Suget.PingRouteStatus = PreviousStatus;
+		const bool bFound = Suget.PingComponent->PingRouteSearch.Phase == UTerSugetPingComponent::EPingRoutePhase::Done;
+		if (bFound) Route = Suget.PingComponent->PingRouteSearch.BestRoute;
+		Suget.PingComponent->CancelPingRouteSearch();
+		Suget.PingComponent->PingRouteStatus = PreviousStatus;
 		return bFound;
 	}
 	static bool ExpiredPingBudgetYields(ATerSuget& Suget)
 	{
-		const auto Before = Suget.PingRouteSearch.Phase;
-		ATerSuget::FPingRouteBudget Budget;
+		const auto Before = Suget.PingComponent->PingRouteSearch.Phase;
+		UTerSugetPingComponent::FPingRouteBudget Budget;
 		Budget.Deadline = 0.0;
-		Suget.AdvancePingRouteSearch(Budget);
-		return Suget.PingRouteSearch.Phase == Before && Budget.Queries == 64 && Budget.Operations == 2048;
+		Suget.PingComponent->AdvancePingRouteSearch(Budget);
+		return Suget.PingComponent->PingRouteSearch.Phase == Before && Budget.Queries == 64 && Budget.Operations == 2048;
 	}
 	static bool ReachPingValidation(ATerSuget& Suget)
 	{
-		for (int32 Step = 0; Step < 65536 && Suget.PingRouteSearch.IsActive(); ++Step)
+		for (int32 Step = 0; Step < 65536 && Suget.PingComponent->PingRouteSearch.IsActive(); ++Step)
 		{
-			if (Suget.PingRouteSearch.Phase == ATerSuget::EPingRoutePhase::Validate) return true;
-			ATerSuget::FPingRouteBudget Budget;
+			if (Suget.PingComponent->PingRouteSearch.Phase == UTerSugetPingComponent::EPingRoutePhase::Validate) return true;
+			UTerSugetPingComponent::FPingRouteBudget Budget;
 			Budget.Queries = Budget.Operations = 1;
 			Budget.Deadline = TNumericLimits<double>::Max();
-			Suget.AdvancePingRouteSearch(Budget);
+			Suget.PingComponent->AdvancePingRouteSearch(Budget);
 		}
 		return false;
 	}
@@ -89,15 +89,15 @@ struct FTerSugetStateTreeTestAccess
 			Suget.UpdatePingMovement(1.0f / 60.0f);
 		return Suget.GetPingRouteStatus() == ETerSugetPingRouteStatus::Ready;
 	}
-	static void CheckPingRouteNow(ATerSuget& Suget) { Suget.NextPingRouteCheckAt = 0.0; Suget.UpdatePingMovement(1.0f / 60.0f); }
+	static void CheckPingRouteNow(ATerSuget& Suget) { Suget.PingComponent->NextPingRouteCheckAt = 0.0; Suget.UpdatePingMovement(1.0f / 60.0f); }
 	static bool PingUsesFinalWaypoint(const ATerSuget& Suget)
 	{
-		return !Suget.PingWaypoints.IsEmpty() && Suget.PingWaypointIndex == Suget.PingWaypoints.Num() - 1;
+		return !Suget.PingComponent->PingWaypoints.IsEmpty() && Suget.PingComponent->PingWaypointIndex == Suget.PingComponent->PingWaypoints.Num() - 1;
 	}
 	static bool PingSegment(const ATerSuget& Suget, FVector Start, FVector End)
 	{
 		FHitResult Hit;
-		return Suget.IsPingSegmentClear(Start, End, Hit);
+		return Suget.PingComponent->IsPingSegmentClear(Start, End, Hit);
 	}
 	static void Recover(ATerSuget& Suget) { Suget.UpdateFollowStuckRecovery(); }
 	static void RecoveryController(ATerSuget& Suget, ATerPlayerController* Controller) { Suget.RegisteredLeaderController = Controller; }
@@ -119,12 +119,12 @@ struct FTerSugetStateTreeTestAccess
 		for (auto& Policy : Suget.BehaviorPolicies)
 			if (Policy.BehaviorTag == Tag) { Policy.BasePriority = Score; Policy.SwitchThreshold = Threshold; Policy.bInterruptible = bInterruptible; }
 	}
-	static auto Stage(const ATerSuget& Suget) { return Suget.IdleBumpStage; }
+	static auto Stage(const ATerSuget& Suget) { return Suget.IdlePlayComponent->IdleBumpStage; }
 	static FVector Follow(const ATerSuget& Suget) { return Suget.GetFollowLocation(); }
 	static FVector Front(const ATerSuget& Suget, bool bRight = false)
 	{
 		return Suget.GetCompanionLeader()->GetActorLocation() +
-			(Suget.IdlePlayForward + Suget.IdleBumpSide * (bRight ? 1.0f : -1.0f)).GetSafeNormal() * Suget.IdlePlayRadius + FVector(0,0,25);
+			(Suget.IdlePlayComponent->IdlePlayForward + Suget.IdlePlayComponent->IdleBumpSide * (bRight ? 1.0f : -1.0f)).GetSafeNormal() * Suget.IdlePlayRadius + FVector(0,0,25);
 	}
 	static void PositionForStage(ATerSuget& Suget)
 	{
@@ -134,23 +134,21 @@ struct FTerSugetStateTreeTestAccess
 		case ETerSugetIdleStage::ReturnHome: Suget.SetActorLocation(Follow(Suget)); break;
 		case ETerSugetIdleStage::RightApproach: Suget.SetActorLocation(Front(Suget, true)); break;
 		case ETerSugetIdleStage::Charge: Suget.SetActorLocation(Suget.GetCompanionLeader()->GetActorLocation() + FVector(0,0,25)); break;
-		case ETerSugetIdleStage::GroundApproach: Suget.SetActorLocation(Suget.IdleGroundLocation); break;
-		case ETerSugetIdleStage::Leave: Suget.SetActorLocation(Front(Suget) + (Suget.IdlePlayForward - Suget.IdleBumpSide).GetSafeNormal() * 60.0f); break;
+		case ETerSugetIdleStage::GroundApproach: Suget.SetActorLocation(Suget.IdlePlayComponent->IdleGroundLocation); break;
+		case ETerSugetIdleStage::Leave: Suget.SetActorLocation(Front(Suget) + (Suget.IdlePlayComponent->IdlePlayForward - Suget.IdlePlayComponent->IdleBumpSide).GetSafeNormal() * 60.0f); break;
 		default: Suget.SetActorLocation(Front(Suget)); break;
 		}
 		Suget.SugetMesh->Stop();
 	}
-	static void RequestIdleReturn(ATerSuget& Suget) { Suget.bIdleReturnRequested = true; }
-	static int32 Bumps(const ATerSuget& Suget) { return Suget.IdleBumpCount; }
+	static void RequestIdleReturn(ATerSuget& Suget) { Suget.IdlePlayComponent->bIdleReturnRequested = true; }
+	static int32 Bumps(const ATerSuget& Suget) { return Suget.IdlePlayComponent->IdleBumpCount; }
 	static void CheckInterestSight(ATerSuget& Suget) { Suget.UpdateInterestSight(0.21f); }
 	static bool CanNotice(const ATerSuget& Suget) { return Suget.CanNoticeInterestSource(); }
 	static void BeginReturn(ATerSuget& Suget) { Suget.BeginLastSeenReturn(); }
 	static bool Returning(const ATerSuget& Suget) { return Suget.bReturningViaLastSeenLocation; }
 	static FVector RememberedGoal(ATerSuget& Suget) { return Suget.GetReturnLocation(); }
-	static void ServiceReady(ATerSuget& Suget) { Suget.ServiceReactionReadyAt = Suget.GetWorld()->GetTimeSeconds(); }
 	static void RecoveryReady(ATerSuget& Suget) { Suget.EncounterRecoveryReadyAt = Suget.GetWorld()->GetTimeSeconds(); }
 	static void ReactionReady(ATerSuget& Suget) { Suget.EncounterStartReactionUntil = Suget.GetWorld()->GetTimeSeconds(); }
-	static auto Pending(const ATerSuget& Suget) { return Suget.PendingService; }
 	static void Presentation(ATerSuget& Suget) { Suget.UpdateStatePresentation(); }
 	static FVector InterestGoal(const ATerSuget& Suget)
 	{
@@ -469,11 +467,11 @@ bool FTerSugetTreeArbitrationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Noninterruptible policy is respected"), F.HasState(TEXT("Investigate")));
 	FTerSugetStateTreeTestAccess::SetPolicy(*F.Suget, TerCompanionTags::Behavior_Investigate, 50.0f, 5.0f, true);
 	F.Select();
-	TestTrue(TEXT("Service return wins when interruptible"), F.HasState(TEXT("ReturnService")));
-	F.Request(TEXT("SecondService"), TerCompanionTags::Behavior_ReturnToOwner);
+	TestTrue(TEXT("Return to owner wins when interruptible"), F.HasState(TEXT("ReturnService")));
+	F.Request(TEXT("SecondReturn"), TerCompanionTags::Behavior_ReturnToOwner);
 	F.Suget->RemoveBehaviorRequest(TEXT("Suget.ReturnToOwner"));
 	F.Select();
-	TestEqual(TEXT("Reselection in the same behavior activates replacement request"), FTerSugetStateTreeTestAccess::ActiveRequest(*F.Suget), FName(TEXT("SecondService")));
+	TestEqual(TEXT("Reselection in the same behavior activates replacement request"), FTerSugetStateTreeTestAccess::ActiveRequest(*F.Suget), FName(TEXT("SecondReturn")));
 	F.Suget->GetBehaviorStateTree()->PauseLogic(TEXT("Customization"));
 	F.Request(TEXT("Suget.Frightened"), TerCompanionTags::Behavior_Frightened);
 	F.Step();
@@ -688,21 +686,16 @@ bool FTerSugetTreeDistanceRecoveryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeCombatServiceTest, "Ter.Suget.StateTree.CombatAndService", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FTerSugetTreeCombatServiceTest::RunTest(const FString& Parameters)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeEncounterRecoveryTest, "Ter.Suget.StateTree.EncounterRecovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeEncounterRecoveryTest::RunTest(const FString& Parameters)
 {
 	FSugetTreeFixture F;
 	F.Suget->SetActorLocation(FVector(800,0,160));
-	F.Suget->RequestService(ETerCompanionService::Settings);
-	FTerSugetStateTreeTestAccess::ServiceReady(*F.Suget);
-	F.Step();
-	TestTrue(TEXT("Service reaction deadline produces return request"), F.HasState(TEXT("ReturnService")));
 	AActor* Threat = F.World->SpawnActor<AActor>();
 	F.Suget->NotifyEncounterStarted(Threat, FVector(500,0,160), true);
 	FTerSugetStateTreeTestAccess::ReactionReady(*F.Suget);
 	F.Step();
-	TestTrue(TEXT("Combat interrupts service"), F.HasState(TEXT("Frightened")));
-	TestEqual(TEXT("Blocked service is cleared"), FTerSugetStateTreeTestAccess::Pending(*F.Suget), ETerCompanionService::None);
+	TestTrue(TEXT("Encounter selects frightened behavior"), F.HasState(TEXT("Frightened")));
 	F.Suget->NotifyEncounterEnded();
 	FTerSugetStateTreeTestAccess::RecoveryReady(*F.Suget);
 	F.Step();

@@ -20,7 +20,7 @@ void UStalkerMissileStabAbility::ActivateAbility(const FGameplayAbilitySpecHandl
 	StabsStarted = 0;
 	ClearArmedMissiles();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
-	if (!IsActive()) { return; }
+	if (!IsActive() || IsRepositioning()) { return; }
 	// 더블스탭 부모가 활성화 때 다리 추적을 시작하지만, 이 패턴은 미사일부터 쏘므로 Stab 섹션에 들어갈 때 새로 시작한다.
 	StopTracking();
 	EnterSection(MissileSection);
@@ -177,9 +177,16 @@ TArray<FVector2D> UStalkerMissileStabAbility::GetLayoutOffsets(const FStalkerMis
 	if (Cycle.Layout == EStalkerMissileLayout::Wall)
 	{
 		// 뒤 띠, 그다음 양옆 띠를 뒤에서 보스 앞까지 WallSpacing 간격으로(가까워도 타겟 조금 앞까지는 막는다).
-		for (int32 Index = 0; Index < WallBackCount; ++Index)
+		// 가운데선(카메라가 보는 곳)에는 폭발 중심을 두지 않는다: 양쪽에 반씩, 안쪽 발은 가운데에서 WallBackInnerOffset
+		// 떨어뜨려(폭발 반지름이면 가운데에서 서로 맞닿는다) 바깥 발(WallHalfWidth)과 겹쳐 놓는다.
+		const int32 PerSide = FMath::Max(1, WallBackCount / 2);
+		for (const float Sign : {-1.0f, 1.0f})
 		{
-			Offsets.Add(FVector2D(WallBehind, FMath::Lerp(-WallHalfWidth, WallHalfWidth, Spread(Index, WallBackCount))));
+			for (int32 Index = 0; Index < PerSide; ++Index)
+			{
+				const float Y = PerSide > 1 ? FMath::Lerp(WallBackInnerOffset, WallHalfWidth, Spread(Index, PerSide)) : WallBackInnerOffset;
+				Offsets.Add(FVector2D(WallBehind, Sign * Y));
+			}
 		}
 		// 접근 시간이 다 돼 멀리서 쏘더라도 길은 MissileMaxDistance만큼만 잇는다.
 		const float End = FMath::Min(WallBossGap - FMath::Min(Distance, MissileMaxDistance), -WallBehind * 0.5f);

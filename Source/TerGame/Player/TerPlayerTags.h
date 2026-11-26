@@ -42,6 +42,7 @@ namespace TerPlayerTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Input_UI_Option_ResetAll);
 
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_CombatState);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_CombatOpponents);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_InCombat);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_Player_ActionStateChanged);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_Player_AttackStarted);
@@ -73,6 +74,7 @@ namespace TerPlayerTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_LeaveGame_StateChanged);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_Rest);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_Ride);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Grabbed);
 	/** 연출 처형(UTerGameplayAbility_Execution) 중. 행동 입력과 피해를 받지 않는다. */
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_Execution);
 	/** 던지기 몽타주에서 드론을 놓는 순간 보내는 게임플레이 이벤트(없으면 타이머로 진행). */

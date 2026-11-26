@@ -22,90 +22,22 @@ UTerCompanionPeekCoverComponent::UTerCompanionPeekCoverComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-void UTerCompanionPeekCoverComponent::SetDebugEnabled(bool bEnabled)
+// --- 엄폐 탐색 및 검증 -----------------------------
+
+bool UTerCompanionPeekCoverComponent::FindBestPeekCover(AActor* LeaderActor,
+	const TArray<AActor*>& ThreatActors, FTerCompanionPeekCoverResult& OutResult) const
 {
-	bDebugEnabled = bEnabled;
-	if (!bEnabled) { DebugRows.Reset(); DebugCandidateNumber = 0; }
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (!bEnabled && GEngine)
+	// Preserve the existing Blueprint contract; only explicit Begin/Advance callers are budgeted per frame.
+	UTerCompanionPeekCoverComponent* Self = const_cast<UTerCompanionPeekCoverComponent*>(this);
+	Self->BeginSearch(LeaderActor, ThreatActors);
+	while (SearchStatus == ETerCompanionCoverSearchStatus::Pending)
 	{
-		GEngine->RemoveOnScreenDebugMessage(reinterpret_cast<uint64>(this));
+		FSearchBudget Budget;
+		Budget.Queries = Budget.Operations = MAX_int32;
+		Budget.Deadline = TNumericLimits<double>::Max();
+		Self->AdvanceSearch(Budget);
 	}
-#endif
-}
-
-float UTerCompanionPeekCoverComponent::GetCollisionRadius() const
-{
-	float Radius = 0.0f;
-	float HalfHeight = 0.0f;
-	GetOwner()->GetSimpleCollisionCylinder(Radius, HalfHeight);
-	return FMath::Max(Radius, 1.0f);
-}
-
-float UTerCompanionPeekCoverComponent::GetBodyRadius() const
-{
-	// Wings and animation bounds must not change the spherical body's cover samples.
-	TArray<USkeletalMeshComponent*> SkeletalMeshes;
-	GetOwner()->GetComponents<USkeletalMeshComponent>(SkeletalMeshes);
-	for (const USkeletalMeshComponent* Mesh : SkeletalMeshes)
-	{
-		if (Mesh->IsVisible() && Mesh->GetSkeletalMeshAsset())
-		{
-			return GetCollisionRadius();
-		}
-	}
-
-	// Use the visible body, excluding awareness and other collision volumes.
-	TArray<UStaticMeshComponent*> Meshes;
-	GetOwner()->GetComponents<UStaticMeshComponent>(Meshes);
-	for (const UStaticMeshComponent* Mesh : Meshes)
-	{
-		if (Mesh->IsVisible() && Mesh->GetStaticMesh())
-		{
-			FVector LocalMin;
-			FVector LocalMax;
-			Mesh->GetLocalBounds(LocalMin, LocalMax);
-			const FVector Extent = (LocalMax - LocalMin) * 0.5f * Mesh->GetComponentScale().GetAbs();
-			return FMath::Max(1.0f, static_cast<float>(FMath::Min3(Extent.X, Extent.Y, Extent.Z)));
-		}
-	}
-	return GetCollisionRadius();
-}
-
-FVector UTerCompanionPeekCoverComponent::GetObservationTarget(const AActor* Actor) const
-{
-	// Actor torso, never the player's camera.
-	float Radius = 0.0f;
-	float HalfHeight = 0.0f;
-	Actor->GetSimpleCollisionCylinder(Radius, HalfHeight);
-	return Actor->GetActorLocation() + FVector::UpVector * HalfHeight * 0.5f;
-}
-
-FVector UTerCompanionPeekCoverComponent::GetPeekOffset(const FTerCompanionPeekCoverResult& Cover,
-	AActor* LeaderActor, const FVector& Location, float Radius) const
-{
-	if (Cover.PeekDirection == ETerCompanionPeekDirection::Above)
-	{
-		return FVector::UpVector * Radius * 0.8f;
-	}
-	const FVector FacingPlayer = (GetObservationTarget(LeaderActor) - Location).GetSafeNormal2D();
-	const FVector PlayerRight(-FacingPlayer.Y, FacingPlayer.X, 0.0f);
-	const float Side = Cover.PeekDirection == ETerCompanionPeekDirection::Left ? -1.0f : 1.0f;
-	const float Angle = FMath::DegreesToRadians(PeekLeanAngle);
-	return PlayerRight * Side * Radius * FMath::Sin(Angle) + FVector::UpVector * Radius * FMath::Cos(Angle);
-}
-
-bool UTerCompanionPeekCoverComponent::IsPlayerVisible(const FVector& CenterLocation,
-	AActor* LeaderActor, const TArray<AActor*>& ThreatActors) const
-{
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerCoverPlayerSight), false, GetOwner());
-	Params.AddIgnoredActor(LeaderActor);
-	Params.AddIgnoredActors(ThreatActors);
-	FHitResult Hit;
-	const FVector Target = GetObservationTarget(LeaderActor);
-	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Target, CenterLocation, ECC_Visibility, Params);
-	DebugTrace(Target, CenterLocation, Hit, TEXT("PLAYER SIGHT CENTER"), FColor::Magenta);
-	return !bBlocked;
+	return GetSearchResult(OutResult);
 }
 
 bool UTerCompanionPeekCoverComponent::IsCoverValid(const FTerCompanionPeekCoverResult& Cover,
@@ -190,22 +122,6 @@ bool UTerCompanionPeekCoverComponent::IsCoverValid(const FTerCompanionPeekCoverR
 	return true;
 }
 
-bool UTerCompanionPeekCoverComponent::FindBestPeekCover(AActor* LeaderActor,
-	const TArray<AActor*>& ThreatActors, FTerCompanionPeekCoverResult& OutResult) const
-{
-	// Preserve the existing Blueprint contract; only explicit Begin/Advance callers are budgeted per frame.
-	UTerCompanionPeekCoverComponent* Self = const_cast<UTerCompanionPeekCoverComponent*>(this);
-	Self->BeginSearch(LeaderActor, ThreatActors);
-	while (SearchStatus == ETerCompanionCoverSearchStatus::Pending)
-	{
-		FSearchBudget Budget;
-		Budget.Queries = Budget.Operations = MAX_int32;
-		Budget.Deadline = TNumericLimits<double>::Max();
-		Self->AdvanceSearch(Budget);
-	}
-	return GetSearchResult(OutResult);
-}
-
 bool UTerCompanionPeekCoverComponent::IsMoveSegmentClear(const FVector& Start, const FVector& End) const
 {
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerCoverRoute), false, GetOwner());
@@ -224,6 +140,96 @@ bool UTerCompanionPeekCoverComponent::IsMoveSegmentClear(const FVector& Start, c
 	}
 #endif
 	return !bBlocked;
+}
+
+// --- 충돌, 시야 및 피킹 위치 계산 -----------------------------
+
+float UTerCompanionPeekCoverComponent::GetCollisionRadius() const
+{
+	float Radius = 0.0f;
+	float HalfHeight = 0.0f;
+	GetOwner()->GetSimpleCollisionCylinder(Radius, HalfHeight);
+	return FMath::Max(Radius, 1.0f);
+}
+
+float UTerCompanionPeekCoverComponent::GetBodyRadius() const
+{
+	// Wings and animation bounds must not change the spherical body's cover samples.
+	TArray<USkeletalMeshComponent*> SkeletalMeshes;
+	GetOwner()->GetComponents<USkeletalMeshComponent>(SkeletalMeshes);
+	for (const USkeletalMeshComponent* Mesh : SkeletalMeshes)
+	{
+		if (Mesh->IsVisible() && Mesh->GetSkeletalMeshAsset())
+		{
+			return GetCollisionRadius();
+		}
+	}
+
+	// Use the visible body, excluding awareness and other collision volumes.
+	TArray<UStaticMeshComponent*> Meshes;
+	GetOwner()->GetComponents<UStaticMeshComponent>(Meshes);
+	for (const UStaticMeshComponent* Mesh : Meshes)
+	{
+		if (Mesh->IsVisible() && Mesh->GetStaticMesh())
+		{
+			FVector LocalMin;
+			FVector LocalMax;
+			Mesh->GetLocalBounds(LocalMin, LocalMax);
+			const FVector Extent = (LocalMax - LocalMin) * 0.5f * Mesh->GetComponentScale().GetAbs();
+			return FMath::Max(1.0f, static_cast<float>(FMath::Min3(Extent.X, Extent.Y, Extent.Z)));
+		}
+	}
+	return GetCollisionRadius();
+}
+
+FVector UTerCompanionPeekCoverComponent::GetObservationTarget(const AActor* Actor) const
+{
+	// Actor torso, never the player's camera.
+	float Radius = 0.0f;
+	float HalfHeight = 0.0f;
+	Actor->GetSimpleCollisionCylinder(Radius, HalfHeight);
+	return Actor->GetActorLocation() + FVector::UpVector * HalfHeight * 0.5f;
+}
+
+FVector UTerCompanionPeekCoverComponent::GetPeekOffset(const FTerCompanionPeekCoverResult& Cover,
+	AActor* LeaderActor, const FVector& Location, float Radius) const
+{
+	if (Cover.PeekDirection == ETerCompanionPeekDirection::Above)
+	{
+		return FVector::UpVector * Radius * 0.8f;
+	}
+	const FVector FacingPlayer = (GetObservationTarget(LeaderActor) - Location).GetSafeNormal2D();
+	const FVector PlayerRight(-FacingPlayer.Y, FacingPlayer.X, 0.0f);
+	const float Side = Cover.PeekDirection == ETerCompanionPeekDirection::Left ? -1.0f : 1.0f;
+	const float Angle = FMath::DegreesToRadians(PeekLeanAngle);
+	return PlayerRight * Side * Radius * FMath::Sin(Angle) + FVector::UpVector * Radius * FMath::Cos(Angle);
+}
+
+bool UTerCompanionPeekCoverComponent::IsPlayerVisible(const FVector& CenterLocation,
+	AActor* LeaderActor, const TArray<AActor*>& ThreatActors) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerCoverPlayerSight), false, GetOwner());
+	Params.AddIgnoredActor(LeaderActor);
+	Params.AddIgnoredActors(ThreatActors);
+	FHitResult Hit;
+	const FVector Target = GetObservationTarget(LeaderActor);
+	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Target, CenterLocation, ECC_Visibility, Params);
+	DebugTrace(Target, CenterLocation, Hit, TEXT("PLAYER SIGHT CENTER"), FColor::Magenta);
+	return !bBlocked;
+}
+
+// --- 디버그 시각화 -----------------------------
+
+void UTerCompanionPeekCoverComponent::SetDebugEnabled(bool bEnabled)
+{
+	bDebugEnabled = bEnabled;
+	if (!bEnabled) { DebugRows.Reset(); DebugCandidateNumber = 0; }
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (!bEnabled && GEngine)
+	{
+		GEngine->RemoveOnScreenDebugMessage(reinterpret_cast<uint64>(this));
+	}
+#endif
 }
 
 void UTerCompanionPeekCoverComponent::DebugLabel(const FVector& Location, const TCHAR* Text, const FColor& Color) const

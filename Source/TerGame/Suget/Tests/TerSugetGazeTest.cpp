@@ -25,12 +25,12 @@ bool FTerSugetGazeTest::RunTest(const FString& Parameters)
     Actor->AddInstanceComponent(Face);
     Face->FaceMesh = Mesh;
     Face->MaterialSlot = Mesh->GetMaterialSlotNames()[0];
-    Face->FaceMaterial = LoadObject<UMaterialInterface>(
-        nullptr, TEXT("/Game/Ter/Suget/Face/Contour/M_SugetFaceContours"));
     Face->bAutoBlinkEnabled = false;
     Face->GazeDuration = 0.2f;
     Face->GazeBounceDuration = 0.2f;
     UTerSugetFaceLibrary* Library = NewObject<UTerSugetFaceLibrary>(Face);
+    Library->AtlasMaterial = LoadObject<UMaterialInterface>(
+        nullptr, TEXT("/Game/Ter/Suget/Face/Atlas/M_SugetFaceAtlas"));
     FTerSugetFacePreset Base;
     Base.LeftEye = Face->LeftEye;
     Base.RightEye = Face->RightEye;
@@ -45,7 +45,7 @@ bool FTerSugetGazeTest::RunTest(const FString& Parameters)
     Face->RegisterComponent();
     Face->RegisterAllComponentTickFunctions(true);
     Face->BeginPlay();
-    TestNotNull(TEXT("Actual contour MID initialized"), Face->GetFaceMaterial());
+    TestNotNull(TEXT("Actual atlas MID initialized"), Face->GetFaceMaterial());
 
     FTerSugetGazeRequest Request;
     Request.Mode = ETerSugetGazeMode::ClockDirection;
@@ -59,17 +59,17 @@ bool FTerSugetGazeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Repeated goal does not restart"), Face->Gaze[1].Elapsed, 0.1f);
     Face->TickComponent(0.1f, LEVELTICK_All, nullptr);
     Face->TickComponent(0.1f, LEVELTICK_All, nullptr);
-    TestTrue(TEXT("Arrival starts one squash"), Face->Gaze[1].bBouncing);
-    const FTerSugetFacePreset Squashed = Face->GetCurrentPose();
-    TestTrue(TEXT("Horizontal arrival widens perpendicular contour"),
-        Squashed.RightEye.ContourPoints[0].Position.Y < Base.RightEye.ContourPoints[0].Position.Y);
-    TestTrue(TEXT("Contour source is never modified"),
-        Face->RightEye.ContourPoints[0].Position.Equals(Base.RightEye.ContourPoints[0].Position));
+    TestTrue(TEXT("Arrival starts one bounce"), Face->Gaze[1].bBouncing);
+    // 도착 바운스는 형태를 변형하지 않고 시선 오프셋만 중심에 더한다.
+    const FTerSugetFacePreset Bouncing = Face->GetCurrentPose();
+    TestTrue(TEXT("Arrival bounce keeps eye size"),
+        Bouncing.RightEye.HalfSize.Equals(Base.RightEye.HalfSize));
+    TestTrue(TEXT("Source pose is never modified"),
+        Face->RightEye.Center.Equals(Base.RightEye.Center));
     Face->TickComponent(0.2f, LEVELTICK_All, nullptr);
     TestFalse(TEXT("Arrival finishes and idle Tick stops"), Face->IsComponentTickEnabled());
-    TestTrue(TEXT("Original contour restored"),
-        Face->GetCurrentPose().RightEye.ContourPoints[0].Position.Equals(
-            Base.RightEye.ContourPoints[0].Position));
+    TestTrue(TEXT("Original size kept after arrival"),
+        Face->GetCurrentPose().RightEye.HalfSize.Equals(Base.RightEye.HalfSize));
     if (Face->GetFaceMaterial())
     {
         const FLinearColor Center
