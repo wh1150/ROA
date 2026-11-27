@@ -519,8 +519,12 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
         const int32 FallbackOrder = Armor->ArmorDockOrder;
         TestTrue(TEXT("Docked fallback can be selected"), Armor->BeginArmorFocus());
         Armor->UpdateInfoPlacement(TestGeometry, 0.1f);
-        Armor->UpdateArmorFocus(TestGeometry, 0.0f);
-        TestTrue(TEXT("Unplaceable selected armor returns without blink or hold"),
+        Armor->UpdateArmorFocus(TestGeometry, FMath::Max(0.05f, Armor->ArmorFocusMoveDuration));
+        Armor->UpdateArmorFocus(TestGeometry, Armor->ArmorFocusBlinkDuration);
+        TestTrue(TEXT("Unplaceable selected armor stays in focus for the configured hold"),
+            Armor->ArmorFocusPhase == UTerTargetInfoWidget::EArmorFocusPhase::Visible);
+        Armor->UpdateArmorFocus(TestGeometry, Armor->GetArmorFocusHoldDuration());
+        TestTrue(TEXT("Unplaceable selected armor returns after the hold"),
             Armor->ArmorFocusPhase == UTerTargetInfoWidget::EArmorFocusPhase::None
             && Armor->InfoPanel == Horizontal);
         TestEqual(TEXT("Fallback focus return preserves row order"), Armor->ArmorDockOrder, FallbackOrder);

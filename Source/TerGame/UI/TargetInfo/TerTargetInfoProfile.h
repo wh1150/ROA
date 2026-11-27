@@ -191,6 +191,10 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Animation|Armor|Reveal and Docking", meta=(ClampMin="0.0", Units="s"))
     float ArmorLeaderHold = 5.0f;
 
+    // 아머 재선택 시 코너스캔과 포스트 프로세스를 유지하는 시간.
+    UPROPERTY(EditAnywhere, Category="Animation|Armor", meta=(ClampMin="0.0", Units="s"))
+    float ArmorFocusHoldDuration = 2.0f;
+
     // --- 체력바 위치 및 등장 -----------------------------
     UPROPERTY(EditAnywhere, Category="Health|Placement")
     ETerTargetInfoFinalHealthPlacement FinalHealthPlacement = ETerTargetInfoFinalHealthPlacement::AboveTarget;
