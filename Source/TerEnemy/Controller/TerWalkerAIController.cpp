@@ -42,7 +42,7 @@ ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectI
 	SightConfig->PeripheralVisionAngleDegrees = 180.f;
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;
 	SightConfig->DetectionByAffiliation.bDetectFriendlies = false;
-	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;
+	SightConfig->DetectionByAffiliation.bDetectNeutrals = false;
 	SightConfig->AutoSuccessRangeFromLastSeenLocation = -1.f;
 	
 	AIPerception->ConfigureSense(*SightConfig);
@@ -96,6 +96,11 @@ bool ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 	
 	return true;
 };
+
+ETeamAttitude::Type ATerWalkerAIController::GetTeamAttitudeTowards(const AActor& Other) const
+{
+	return Other.IsA<ATerCharacter>() ? ETeamAttitude::Hostile : ETeamAttitude::Neutral;
+}
 
 void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
