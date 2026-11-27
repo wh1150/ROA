@@ -153,6 +153,13 @@ void UTerAcquisitionBannerWidget::ShowMajor(const FTerAcquisitionBannerEntry& En
 	}
 
 	ShownMajorSerial = Entry.Serial;
+
+	if (BackgroundImage)
+	{
+		BackgroundImage->SetBrushTintColor(FLinearColor(
+			Entry.GradeColor.R, Entry.GradeColor.G, Entry.GradeColor.B, 1.0f));
+	}
+
 	MajorLabel->SetText(Entry.Quantity > 1
 		? FText::Format(LOCTEXT("MajorNameQuantity", "{0} {1}"), Entry.DisplayName,
 			TerAcquisitionBannerWidgetPrivate::FormatQuantity(Entry.Quantity))

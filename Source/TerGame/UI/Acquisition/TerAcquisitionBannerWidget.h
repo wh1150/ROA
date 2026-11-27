@@ -28,6 +28,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Acquisition Banner")
 	TObjectPtr<UTerAcquisitionBannerSettings> BannerSettings;
 
+	/** Existing Major background brush, tinted by the item grade. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UImage> BackgroundImage;
+
 	/** Major item name. */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UCommonTextBlock> MajorLabel;

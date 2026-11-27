@@ -5,12 +5,14 @@
 #include "TerAcquisitionBannerEntryWidget.generated.h"
 
 class UCommonTextBlock;
+class UImage;
+class USizeBox;
 class UWidgetAnimation;
 class UTerAcquisitionBannerEntryWidget;
 
 DECLARE_DELEGATE_OneParam(FTerAcquisitionBannerEntryLeft, UTerAcquisitionBannerEntryWidget*);
 
-/** One Minor banner line. Layout, styles and the appear/disappear animations live in the entry WBP; code only fills values and starts them. */
+/** One Minor banner line. The entry WBP owns its layout, styles and animations. */
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
 class TERGAME_API UTerAcquisitionBannerEntryWidget : public UTerUIUserWidget
 {
@@ -25,6 +27,8 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	/** For extra presentation in the WBP (icon, rarity). Called after the bound texts are filled. */
 	UFUNCTION(BlueprintImplementableEvent, Category="Acquisition Banner")
@@ -36,6 +40,14 @@ protected:
 	/** "×N"; collapsed when the quantity is not positive. */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UCommonTextBlock> QuantityText;
+
+	/** Thin line below the text, tinted with the item grade. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UImage> GradeUnderline;
+
+	/** Outer box that reserves the row height and spacing while the entry leaves. */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<USizeBox> EntryHeightBox;
 
 	/** Optional WBP animation played once when the line arrives (e.g. fade in while rising from below). */
 	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
@@ -50,4 +62,5 @@ private:
 	void HandleDisappearFinished();
 
 	FTerAcquisitionBannerEntryLeft PendingLeft;
+	float LeavingHeight = 0.0f;
 };
