@@ -12,4 +12,9 @@ class UTerEnemySpawnPreviewComponent : public UChildActorComponent
 public:
 	UTerEnemySpawnPreviewComponent();
 	virtual void CreateChildActor(TFunction<void(AActor*)> CustomizerFunc = nullptr) override;
+
+#if WITH_EDITOR
+protected:
+	virtual void OnRegister() override;
+#endif
 };
