@@ -10,11 +10,13 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
+#include "World/Progress/TerWorldProgressComponent.h"
 
 ATerFenceGate::ATerFenceGate()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	WorldProgress = CreateDefaultSubobject<UTerWorldProgressComponent>(TEXT("WorldProgress"));
 	Spline = CreateDefaultSubobject<USplineComponent>(TEXT("Spline"));
 	SetRootComponent(Spline);
 	Spline->SetMobility(EComponentMobility::Movable);
@@ -264,9 +266,35 @@ void ATerFenceGate::PostEditMove(const bool bFinished)
 }
 #endif
 
+void ATerFenceGate::BeginPlay()
+{
+	Super::BeginPlay();
+	WorldProgress->OnProgressResolved.AddUniqueDynamic(this, &ThisClass::HandleProgressResolved);
+	if (WorldProgress->IsProgressReady())
+	{
+		HandleProgressResolved(WorldProgress->IsCompleted());
+	}
+}
+
+void ATerFenceGate::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	WorldProgress->OnProgressResolved.RemoveDynamic(this, &ThisClass::HandleProgressResolved);
+	Super::EndPlay(EndPlayReason);
+}
+
+void ATerFenceGate::HandleProgressResolved(const bool bCompleted)
+{
+	bOpened = bCompleted;
+	OpenAlpha = bCompleted ? 1.0f : 0.0f;
+	OpenTimeAlpha = OpenAlpha;
+	ApplyGateRotation();
+	SetActorTickEnabled(false);
+}
+
 void ATerFenceGate::Open()
 {
-	if (bOpened || !bHasGateSpan) return;
+	if (!WorldProgress->IsProgressReady() || bOpened || !bHasGateSpan) return;
+	WorldProgress->RecordCompleted();
 	SetActorTickEnabled(true);
 }
 
