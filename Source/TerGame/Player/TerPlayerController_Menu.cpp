@@ -7,6 +7,7 @@
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "Player/Combat/TerCombatMessages.h"
 #include "Player/Combat/TerPlayerCombatStateComponent.h"
+#include "Player/Component/TerPlayerDebugComponent.h"
 #include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/Tutorial/TerTutorialComponent.h"
@@ -120,11 +121,6 @@ bool ATerPlayerController::CanOpenMenuScreen(
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("UnknownScreen", "지원하지 않는 메뉴입니다."));
 	}
 
-	if (Source == ETerMenuOpenSource::PauseMenu && Screen == TerMenuAccessTags::Screen_SkillTree)
-	{
-		return BlockMenuScreen(OutBlockedReason, LOCTEXT("RestOnly", "휴식처에서만"));
-	}
-
 	const ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
 	const UTerFeatureAccessComponent* FeatureAccess =
 		TerPlayerState ? TerPlayerState->FindComponentByClass<UTerFeatureAccessComponent>() : nullptr;
@@ -138,7 +134,9 @@ bool ATerPlayerController::CanOpenMenuScreen(
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("LeavingGame", "게임을 종료하는 중입니다."));
 	}
 
-	if (FeatureAccess->IsFeatureLocked(Feature))
+	// --- 디버그 스위치는 잠금·전투만 건너뛴다. 진행 중인 가이드는 화면을 쥐고 있으므로 그대로 막는다.
+	const bool bBypassAccess = UTerPlayerDebugComponent::IsMenuAccessBypassed(GetPawn());
+	if (!bBypassAccess && FeatureAccess->IsFeatureLocked(Feature))
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("FeatureLocked", "아직 잠겨 있습니다."));
 	}
@@ -148,12 +146,17 @@ bool ATerPlayerController::CanOpenMenuScreen(
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("GuideActive", "안내가 진행 중입니다."));
 	}
 
-	if (Source != ETerMenuOpenSource::Event && IsPlayerInCombat(GetPawn()))
+	if (!bBypassAccess && Source != ETerMenuOpenSource::Event && IsPlayerInCombat(GetPawn()))
 	{
 		return BlockMenuScreen(OutBlockedReason, LOCTEXT("InCombat", "전투 중에는 열 수 없습니다."));
 	}
 
 	return true;
+}
+
+bool ATerPlayerController::CanLearnSkills() const
+{
+	return IsRestMenuOpen() || UTerPlayerDebugComponent::IsMenuAccessBypassed(GetPawn());
 }
 
 bool ATerPlayerController::TryOpenMenuScreen(
@@ -289,7 +292,7 @@ bool ATerPlayerController::TryOpenMenuScreenInternal(
 	{
 		CombatRestrictedMenuScreens.Remove(Extension);
 	}
-	else
+	else if (!UTerPlayerDebugComponent::IsMenuAccessBypassed(GetPawn()))
 	{
 		// Push can run activation callbacks before the new widget is tracked.
 		if (IsPlayerInCombat(GetPawn()))

@@ -743,6 +743,12 @@ void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
     {
         return;
     }
+    // --- 휴식처 밖에서 연 화면은 확인 전용이다. 상세 패널이 먼저 막지만 요청 경로에서도 다시 확인한다.
+    const ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>();
+    if (!Controller || !Controller->CanLearnSkills())
+    {
+        return;
+    }
     UTerSkillComponent* Skills = PlayerState ? PlayerState->FindComponentByClass<UTerSkillComponent>() : nullptr;
     FString Error = TEXT("Skill component unavailable.");
     bool bSaveRequested = false;

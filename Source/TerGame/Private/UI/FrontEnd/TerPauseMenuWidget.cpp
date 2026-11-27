@@ -169,14 +169,12 @@ void UTerPauseMenuWidget::RefreshMenuTabs()
 
 	UButton* InventoryTab = InventoryButton ? InventoryButton->GetButton() : nullptr;
 	UButton* SkillTab = SkillButton ? SkillButton->GetButton() : nullptr;
-	FText InventoryReason;
-	FText SkillReason;
 	bool bMoveFocus = false;
 
 	if (InventoryTab)
 	{
 		const bool bCanOpen = PlayerController->CanOpenMenuScreen(
-			TerMenuAccessTags::Screen_Inventory, ETerMenuOpenSource::PauseMenu, &InventoryReason);
+			TerMenuAccessTags::Screen_Inventory, ETerMenuOpenSource::PauseMenu);
 		bMoveFocus |= !bCanOpen && InventoryTab->HasUserFocus(PlayerController);
 		InventoryTab->SetIsEnabled(bCanOpen);
 	}
@@ -184,27 +182,15 @@ void UTerPauseMenuWidget::RefreshMenuTabs()
 	if (SkillTab)
 	{
 		const bool bCanOpen = PlayerController->CanOpenMenuScreen(
-			TerMenuAccessTags::Screen_SkillTree, ETerMenuOpenSource::PauseMenu, &SkillReason);
+			TerMenuAccessTags::Screen_SkillTree, ETerMenuOpenSource::PauseMenu);
 		bMoveFocus |= !bCanOpen && SkillTab->HasUserFocus(PlayerController);
 		SkillTab->SetIsEnabled(bCanOpen);
 	}
 
+	// --- 비활성 사유는 표시하지 않는다(D9). 이전에 남은 문구만 비운다.
 	if (StatusText)
 	{
-		FText Status = FText::GetEmpty();
-		if (!InventoryReason.IsEmpty() && !SkillReason.IsEmpty())
-		{
-			Status = FText::Format(LOCTEXT("BothBlocked", "인벤토리: {0}\n스킬: {1}"), InventoryReason, SkillReason);
-		}
-		else if (!InventoryReason.IsEmpty())
-		{
-			Status = FText::Format(LOCTEXT("InventoryBlocked", "인벤토리: {0}"), InventoryReason);
-		}
-		else if (!SkillReason.IsEmpty())
-		{
-			Status = FText::Format(LOCTEXT("SkillBlocked", "스킬: {0}"), SkillReason);
-		}
-		StatusText->SetText(Status);
+		StatusText->SetText(FText::GetEmpty());
 	}
 
 	if (bMoveFocus)
@@ -297,11 +283,7 @@ void UTerPauseMenuWidget::OpenMenuScreen(FGameplayTag Screen)
 		return;
 	}
 
-	FText BlockedReason;
-	if (!PlayerController->TryOpenMenuScreen(Screen, ETerMenuOpenSource::PauseMenu, &BlockedReason) && StatusText)
-	{
-		StatusText->SetText(BlockedReason);
-	}
+	PlayerController->TryOpenMenuScreen(Screen, ETerMenuOpenSource::PauseMenu);
 }
 
 void UTerPauseMenuWidget::OpenSystemMenu()

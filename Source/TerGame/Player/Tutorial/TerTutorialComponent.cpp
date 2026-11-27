@@ -9,6 +9,7 @@
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemMessages.h"
 #include "Items/TerItemTags.h"
+#include "Player/Component/TerPlayerDebugComponent.h"
 #include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerController.h"
@@ -157,6 +158,12 @@ void UTerTutorialComponent::QueueTutorial(ETerTutorialTrigger Trigger)
 {
 	UWorld* World = GetWorld();
 	if (bGuideEndingPlay || !ActiveTutorialId.IsNone() || !TutorialTable || !World || !GetLocalAuthorityPlayer())
+	{
+		return;
+	}
+	// --- 디버그 Disable Tutorials: 시작하지 않고 완료로도 기록하지 않는다.
+	const APlayerState* OwnerState = GetOwner<APlayerState>();
+	if (UTerPlayerDebugComponent::AreTutorialsDisabled(OwnerState ? OwnerState->GetPawn() : nullptr))
 	{
 		return;
 	}

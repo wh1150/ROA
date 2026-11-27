@@ -144,6 +144,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const;
 	bool IsRestMenuOpen() const;
+	// --- 스킬 습득은 휴식 메뉴가 열려 있을 때만 된다(디버그 Bypass Menu Access 예외). 그 밖에서 연 스킬 화면은 확인 전용이다.
+	bool CanLearnSkills() const;
 	FSimpleMulticastDelegate& OnRestMenuActivated();
 
 	bool TryOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr);

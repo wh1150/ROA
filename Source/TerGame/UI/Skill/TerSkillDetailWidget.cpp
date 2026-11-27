@@ -14,6 +14,7 @@
 #include "GameFramework/PlayerState.h"
 #include "Player/Tutorial/TerTutorialComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
+#include "Player/TerPlayerController.h"
 #include "Skill/TerSkillDefinition.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
@@ -100,6 +101,7 @@ void UTerSkillDetailWidget::Refresh()
         ButtonLabel = State == ETerSkillNodeState::Learned ? LearnedText
             : State == ETerSkillNodeState::Locked ? LockedText
             : !Definition->EffectClass ? NotReadyText
+            : !CanLearnHere() ? RestOnlyText
             : LearnText;
     }
     const FText PriceLabel = Definition ? FText::Format(CostFormat, FText::AsNumber(Definition->Price)) : FText::GetEmpty();
@@ -193,13 +195,19 @@ void UTerSkillDetailWidget::ApplyHoldProgress()
 
 bool UTerSkillDetailWidget::CanLearn() const
 {
-    if (!ViewModel || !ViewModel->bCanLearn || !SkillNode)
+    if (!ViewModel || !ViewModel->bCanLearn || !SkillNode || !CanLearnHere())
     {
         return false;
     }
     const APlayerState* PlayerState = GetOwningPlayerState();
     const UTerTutorialComponent* Tutorial = PlayerState ? PlayerState->FindComponentByClass<UTerTutorialComponent>() : nullptr;
     return !Tutorial || Tutorial->IsUIActionAllowed(TerMenuAccessTags::Action_SkillLearn, SkillNode->SkillTag.GetTagName());
+}
+
+bool UTerSkillDetailWidget::CanLearnHere() const
+{
+    const ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>();
+    return Controller && Controller->CanLearnSkills();
 }
 
 bool UTerSkillDetailWidget::CanAffordSkill() const
