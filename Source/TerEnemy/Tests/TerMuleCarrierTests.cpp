@@ -20,6 +20,7 @@
 #include "Common/TerSilkTrapAttackGroup.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "ControlRig.h"
@@ -34,6 +35,8 @@
 #include "Items/TerItemTags.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEmitterHandle.h"
@@ -102,7 +105,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("The push does not leave the MULE ignored by the character"), Walker->GetCapsuleComponent()->GetMoveIgnoreActors().Contains(Mule));
 		Walker->Destroy();
 	}
-	TestEqual(TEXT("Default scatter count"), Mule->MineCount, 10);
+	TestEqual(TEXT("Default scatter count (3 error + 11 normal Bettys)"), Mule->MineCount, 14);
 	TestEqual(TEXT("Default outer scatter radius"), Mule->MineScatterOuterRadius, 3000.0f);
 	TestEqual(TEXT("The central hole leaves room for MULE and its legs"), Mule->MineScatterInnerRadius, 650.0f);
 	TestEqual(TEXT("Frontal spider summoning is disabled by default"), Mule->SpiderCount, 0);
@@ -120,15 +123,80 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Source->SetAttackGroup(Mule->SpiderGroup);
 	Other->SetAttackGroup(Mule->SpiderGroup);
 	UTerSilkTrapAttackGroup* Group = Mule->SpiderGroup;
-	TestTrue(TEXT("First robot gets the attack token"), Group->TryBeginAttack(Source));
-	TestFalse(TEXT("A second robot cannot attack simultaneously"), Group->TryBeginAttack(Other));
-	Group->FinishAttack(Other);
-	TestFalse(TEXT("Non-owner cannot release the token"), Group->TryBeginAttack(Other));
-	Group->FinishAttack(Source);
-	TestFalse(TEXT("Shared cooldown starts when attack finishes"), Group->TryBeginAttack(Other));
-	for (int32 Step = 0; Step < 15; ++Step) World->Tick(LEVELTICK_All, 0.1f);
-	TestTrue(TEXT("Another robot can attack after the shared cooldown"), Group->TryBeginAttack(Other));
-	Group->FinishAttack(Other);
+	TestTrue(TEXT("Spider volleys open every second with up to three spiders 0.2-0.4s apart"),
+		Group->MaxAttackers == 3 && FMath::IsNearlyEqual(Group->VolleyInterval, 1.0f)
+		&& FMath::IsNearlyEqual(Group->JoinDelayMin, 0.2f) && FMath::IsNearlyEqual(Group->JoinDelayMax, 0.4f));
+	{
+		// Volley: one spider opens it, then every 0.2-0.4s the spider farthest from those already in the volley (with the
+		// target in range) joins, up to three. The next volley opens one second after this one started, even mid-attack.
+		const FVector TargetAt(0, -40000, 200);
+		FActorSpawnParameters Always;
+		Always.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		APawn* Target = World->SpawnActor<ACharacter>(ACharacter::StaticClass(), TargetAt, FRotator::ZeroRotator, Always);
+		TestTrue(TEXT("The volley target stands where it was placed"), Target && Target->GetActorLocation().Equals(TargetAt, 1.0));
+		ATerSilkTrapSpider* Near = World->SpawnActor<ATerSilkTrapSpider>(SpiderBP, TargetAt + FVector(60, 120, 0), FRotator::ZeroRotator, Always);
+		ATerSilkTrapSpider* Fourth = World->SpawnActor<ATerSilkTrapSpider>(SpiderBP, TargetAt + FVector(0, -150, 0), FRotator::ZeroRotator, Always);
+		Source->SetActorLocation(TargetAt + FVector(150, 0, 0));
+		Other->SetActorLocation(TargetAt + FVector(-150, 0, 0));
+		Near->SetAttackGroup(Group);
+		Fourth->SetAttackGroup(Group);
+		// Only the clock advances here; the spiders must not take turns on their own while the world ticks.
+		for (ATerSilkTrapSpider* Spider : {Source, Other, Near, Fourth}) Spider->SetActorTickEnabled(false);
+		Group->SetTarget(Target);
+		auto Advance = [&](const int32 Steps) { for (int32 Step = 0; Step < Steps; ++Step) World->Tick(LEVELTICK_All, 0.15f); };
+		auto GapInRange = [&]()
+		{
+			const double Gap = Group->NextJoinTime - World->GetTimeSeconds();
+			return Gap >= 0.2 - 1e-3 && Gap <= 0.4 + 1e-3;
+		};
+		TestTrue(TEXT("All four spiders can attack the target"), Source->CanJoinGroupAttack(Target) && Other->CanJoinGroupAttack(Target)
+			&& Near->CanJoinGroupAttack(Target) && Fourth->CanJoinGroupAttack(Target));
+		TestTrue(TEXT("The first robot opens a volley"), Group->TryBeginAttack(Source) && GapInRange());
+		TestFalse(TEXT("The next robot waits for the short gap"), Group->TryBeginAttack(Other));
+		Advance(3);
+		TestFalse(TEXT("A closer robot does not take the second turn"), Group->TryBeginAttack(Near) || Group->TryBeginAttack(Fourth));
+		TestTrue(TEXT("The robot on the far side takes the second turn"), Group->TryBeginAttack(Other) && GapInRange());
+		Advance(3);
+		TestFalse(TEXT("The third turn does not go to a robot close to the others"), Group->TryBeginAttack(Near));
+		TestTrue(TEXT("The robot farthest from both takes the third turn"), Group->TryBeginAttack(Fourth));
+		TestFalse(TEXT("At most three robots attack in one volley"), Group->TryBeginAttack(Near));
+		Advance(1);
+		TestTrue(TEXT("One second after the volley opened the next one opens, even while the last volley still attacks"),
+			Group->TryBeginAttack(Near));
+		Group->FinishAttack(Near);
+		{
+			// Surround: the group spreads its spiders evenly around the target, keeping the order they stand in
+			// (Fourth at -90, Source at 0, Near at ~63, Other at 180 degrees -> -90, 0, 90, 180).
+			const float FourthAngle = FMath::RadiansToDegrees(Group->GetSurroundAngle(Fourth));
+			const float SourceAngle = FMath::RadiansToDegrees(Group->GetSurroundAngle(Source));
+			const float NearAngle = FMath::RadiansToDegrees(Group->GetSurroundAngle(Near));
+			const float OtherAngle = FMath::RadiansToDegrees(Group->GetSurroundAngle(Other));
+			TestTrue(FString::Printf(TEXT("Spiders split the circle around the target in order (%.0f, %.0f, %.0f, %.0f)"), FourthAngle, SourceAngle, NearAngle, OtherAngle),
+				FMath::Abs(FMath::FindDeltaAngleDegrees(FourthAngle, -90.0f)) < 1.0f && FMath::Abs(FMath::FindDeltaAngleDegrees(SourceAngle, 0.0f)) < 1.0f
+				&& FMath::Abs(FMath::FindDeltaAngleDegrees(NearAngle, 90.0f)) < 1.0f && FMath::Abs(FMath::FindDeltaAngleDegrees(OtherAngle, 180.0f)) < 1.0f);
+			// A far-side slot is reached by circling round, not by cutting through the target.
+			const FVector Far = ATerSilkTrapSpider::ComputeSurroundGoal(FVector(500, 0, 0), FVector::ZeroVector, UE_PI, 170.0f, 60.0f);
+			const FVector Close = ATerSilkTrapSpider::ComputeSurroundGoal(FVector(100, 0, 0), FVector::ZeroVector, UE_PI, 170.0f, 60.0f);
+			TestTrue(FString::Printf(TEXT("A far spider swings at most 60 degrees toward its slot and closes in (%s)"), *Far.ToString()),
+				FMath::IsNearlyEqual(FMath::RadiansToDegrees(FMath::Atan2(Far.Y, Far.X)), 60.0, 0.5) && FMath::IsNearlyEqual(Far.Size2D(), 425.0, 0.5));
+			TestTrue(FString::Printf(TEXT("A spider inside the ring moves out to the surround radius (%s)"), *Close.ToString()),
+				FMath::IsNearlyEqual(FMath::RadiansToDegrees(FMath::Atan2(Close.Y, Close.X)), 60.0, 0.5) && FMath::IsNearlyEqual(Close.Size2D(), 170.0, 0.5));
+			// Without a navmesh (this test world) a spider out of range still comes straight at the target.
+			Near->SetActorLocation(TargetAt + FVector(800, 0, 0));
+			Near->ConsumeMovementInputVector();
+			Near->TickTrap(0.1f, nullptr);
+			const FVector Input = Near->GetPendingMovementInputVector().GetSafeNormal2D();
+			TestTrue(FString::Printf(TEXT("Without a navmesh the spider falls back to approaching directly (%s)"), *Input.ToString()),
+				(Input | FVector(-1, 0, 0)) > 0.7);
+			Near->ConsumeMovementInputVector();
+		}
+		Near->Destroy();
+		Fourth->Destroy();
+		Target->Destroy();
+		Group->SetTarget(nullptr);
+		Source->SetActorTickEnabled(true);
+		Other->SetActorTickEnabled(true);
+	}
 
 	// Jump slam: holds still while crouching, arcs above the start-end line, lands in front of the target, then recovers.
 	const FVector SlamFrom = Mule->GetActorLocation();
@@ -217,7 +285,9 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The center is hit where the two closed foot impacts overlap"), Mule->IsInStompReach(Ahead(ToeAhead)));
 		TestFalse(TEXT("Standing at the old wide front foot misses the closed impact"), Mule->IsInStompReach(Feet[0]));
 		TestFalse(TEXT("A target past the front feet's reach is missed"), Mule->IsInStompReach(Ahead(ToeAhead + Mule->StompRadius + 30.0)));
+		// Inside the MULE's 100cm collision capsule: unreachable in play, so the body extension stops short of it.
 		TestFalse(TEXT("A target right under the chest is out of the front feet's reach"), Mule->IsInStompReach(Ahead(50.0)));
+		TestTrue(TEXT("A target hugging the chest is hit"), Mule->IsInStompReach(Ahead(Mule->GetCapsuleComponent()->GetScaledCapsuleRadius() + 50.0)));
 		ACameraActor* StompDummy = World->SpawnActor<ACameraActor>(Ahead(Mule->FollowStopDistance), FRotator::ZeroRotator);
 		const FTerCombatHitDispatchParams StompHit = Mule->MakeStompHit(StompDummy, Ahead(ToeAhead));
 		TestTrue(TEXT("The stomp allows regular guard with the same knockback reaction as the jump landing"),
@@ -299,6 +369,8 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Interrupting an attack still enforces group cooldown"), Other->bAttacking);
 	World->GetTimerManager().ClearAllTimersForObject(Source);
 	Source->bDying = false;
+	Source->bStaggered = false;
+	Source->HitsTaken = 0;
 
 	Source->SetActorLocation(FVector(0, 0, 600));
 	const FVector Landing(1000, 0, 100);
@@ -317,10 +389,50 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Counter.FixedDamage = 1;
 	Counter.HitId = TerCombatGameplayTags::Attack_PerfectGuardCounter.GetTag().GetTagName();
 	Counter.AttackDirection = FVector::ForwardVector;
-	TestTrue(TEXT("A standalone robot accepts a perfect guard counter"), FTerCombatHitDispatcher::Dispatch(Counter));
-	TestTrue(TEXT("A parried robot falls backward before its harmless-to-player explosion"),
-		World->GetTimerManager().IsTimerActive(Other->KnockTimer) && !World->GetTimerManager().IsTimerActive(Other->KnockFuseTimer));
-	World->GetTimerManager().ClearAllTimersForObject(Other);
+	{
+		// A melee spider survives its first hit (a perfect guard counter counts like a normal attack): it slides back
+		// a quarter of the error Betty's slide, regains balance in place, then approaches again. The second hit kills.
+		TestEqual(TEXT("The spider Blueprint slides 262.5cm on a surviving hit"), Other->GetClass()->GetDefaultObject<ATerSilkTrapSpider>()->HitSlideDistance, 262.5f);
+		TestTrue(TEXT("The spider Blueprint's melee attack deals 10, with or without the player's shield"),
+			Other->GetClass()->GetDefaultObject<ATerSilkTrapSpider>()->MeleeDamage == 10.0f
+			&& Other->GetClass()->GetDefaultObject<ATerSilkTrapSpider>()->MeleeNoShieldDamage == 10.0f);
+		{
+			// Crowded spiders block each other, so the back row (about 145-180cm from the target) still starts attacking,
+			// and the hit sphere covers both that distance and a target hugging the spider.
+			const ATerSilkTrapSpider* SpiderDefaults = Other->GetClass()->GetDefaultObject<ATerSilkTrapSpider>();
+			const float Near = SpiderDefaults->AttackReach - SpiderDefaults->AttackRadius;
+			const float Far = SpiderDefaults->AttackReach + SpiderDefaults->AttackRadius;
+			TestTrue(FString::Printf(TEXT("Spider attack range %.0f, hit sphere %.0f-%.0f cm"), SpiderDefaults->AttackRange, Near, Far),
+				SpiderDefaults->AttackRange == 220.0f && Near <= 75.0f && Far >= SpiderDefaults->AttackRange);
+		}
+		const FVector BeforeHit = Other->GetActorLocation();
+		TestTrue(TEXT("A standalone robot accepts a perfect guard counter"), FTerCombatHitDispatcher::Dispatch(Counter));
+		TestTrue(TEXT("The first hit only pushes the spider back"), Other->bStaggered && !Other->bDying
+			&& !World->GetTimerManager().IsTimerActive(Other->KnockTimer));
+		Other->TickTrap(Other->HitSlideDuration, nullptr);
+		const FVector Slid = Other->GetActorLocation() - BeforeHit;
+		TestTrue(FString::Printf(TEXT("The hit slides the spider back along the attack (%.0f cm)"), Slid.Size2D()),
+			FMath::IsNearlyEqual(Slid.Size2D(), static_cast<double>(Other->HitSlideDistance), 5.0) && Slid.X > 0.0);
+		const FVector AfterSlide = Other->GetActorLocation();
+		Other->TickTrap(Other->HitRecoverTime * 0.5f, nullptr);
+		TestTrue(TEXT("It regains balance in place before approaching again"),
+			Other->bStaggered && Other->GetActorLocation().Equals(AfterSlide, 0.1));
+		Other->TickTrap(Other->HitRecoverTime, nullptr);
+		TestFalse(TEXT("After regaining balance it can approach again"), Other->bStaggered);
+		TestTrue(TEXT("A second hit kills it"), FTerCombatHitDispatcher::Dispatch(Counter));
+		TestTrue(TEXT("A parried robot falls backward before its harmless-to-player explosion"),
+			World->GetTimerManager().IsTimerActive(Other->KnockTimer) && !World->GetTimerManager().IsTimerActive(Other->KnockFuseTimer));
+		World->GetTimerManager().ClearAllTimersForObject(Other);
+		// A silk-trap explosion (e.g. a knocked Betty) kills a fresh spider at once.
+		Other->bDying = false;
+		Other->HitsTaken = 0;
+		FTerCombatHitDispatchParams Blast = Counter;
+		Blast.HitId = TEXT("SilkTrapBouncingBetty");
+		Blast.SourceObject = Source;
+		TestTrue(TEXT("A silk-trap blast is accepted"), FTerCombatHitDispatcher::Dispatch(Blast));
+		TestTrue(TEXT("A silk-trap blast kills a melee spider in one hit"), Other->bDying && !Other->bStaggered && Other->HitsTaken == 0);
+		World->GetTimerManager().ClearAllTimersForObject(Other);
+	}
 	// Spread the test boxes apart so blast geometry cannot accidentally touch an adjacent leg.
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
@@ -340,6 +452,9 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Mule->Armor->GetArmorEntryState(TEXT("MuleArmor"), LegState);
 	TestEqual(TEXT("A reflected mine leaves the leg armor untouched"), LegState.CurrentArmor, LegState.MaxArmor);
 	TestTrue(TEXT("Reflected blast still deals health damage"), Mule->Attributes->GetHealth() < HealthBeforeReflected);
+	// While MuleArmor is left the health damage is reduced by the MULE's flat armored rate.
+	TestEqual(TEXT("A reflected blast is reduced by the flat armored rate"),
+		HealthBeforeReflected - Mule->Attributes->GetHealth(), Source->EnemyExplosionDamage * Mule->ArmoredHealthDamageMultiplier, 0.5f);
 	// First contact warns; the second contact sheds both armor meshes.
 	Mule->ApplyMineLandingDamage();
 	TestEqual(TEXT("The first mine landing breaks no leg"), Mule->GetBrokenLegCount(), 0);
@@ -434,25 +549,122 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Death clears health"), Mule->Attributes->GetHealth(), 0.0f);
 	TestFalse(TEXT("Dead MULE cannot be locked on"), Mule->TryGetLockOnLocation(Location));
 	if (CarrierMine) TestTrue(TEXT("The carrier's mines detonate harmlessly when it dies"), CarrierMine->GetTrapState() == ETerSilkTrapState::Dead);
-	if (CarrierSpider) TestTrue(TEXT("Its spiders are not detonated with the mines"), CarrierSpider->GetTrapState() != ETerSilkTrapState::Dead);
+	for (int32 Guard = 0; Guard < 50 && !Mule->CorpseMinesToDetonate.IsEmpty(); ++Guard) Mule->DetonateNextCorpseMine();
+	if (CarrierSpider) TestTrue(TEXT("Its melee spiders blow up in the same chain as the mines"), CarrierSpider->GetTrapState() == ETerSilkTrapState::Dead);
 	if (ForeignMine) TestTrue(TEXT("Mines the carrier did not lay are left alone, even nearby"), ForeignMine->GetTrapState() != ETerSilkTrapState::Dead);
 	TestTrue(TEXT("The dead carrier stays as a visible corpse"), Mule->GetMesh()->IsVisible() && Mule->GetLifeSpan() == 0.0f);
 	Mule->UpdateCorpse(Mule->PowerDownDuration + 0.01f);
 	TestFalse(TEXT("The corpse freezes its slumped pose"), Mule->ProceduralRig->IsComponentTickEnabled() || Mule->GetMesh()->IsComponentTickEnabled());
 	TestTrue(TEXT("A carrier killed standing topples onto its left side"), Mule->BodyPresentation.GetRotation().GetUpVector().X > 0.1);
-	Mule->UpdateCorpse(Mule->CorpseSpiderDelay + Mule->CorpseSpiderInterval * Mule->CorpseSpiderCount);
-	TArray<ATerSilkTrapSpider*> CorpseSpiders;
-	for (TActorIterator<ATerSilkTrapSpider> It(World); It; ++It)
-		if (It->IsCrawlingDownCarrier()) CorpseSpiders.Add(*It);
-	TestEqual(TEXT("Spider robots crawl out of the corpse's head"), CorpseSpiders.Num(), Mule->SpiderClass ? Mule->CorpseSpiderCount : 0);
-	for (ATerSilkTrapSpider* Spider : CorpseSpiders) Spider->TickTrap(30.0f, nullptr);
-	bool bStillCrawling = false;
-	for (const ATerSilkTrapSpider* Spider : CorpseSpiders) bStillCrawling |= Spider->IsCrawlingDownCarrier();
-	TestFalse(TEXT("Corpse spiders reach the ground and start fighting"), bStillCrawling);
+	Mule->UpdateCorpse(Mule->CorpseSpiderDelay + Mule->CorpseSpiderInterval * 8);
+	int32 CorpseSpiders = 0;
+	for (TActorIterator<ATerSilkTrapSpider> It(World); It; ++It) CorpseSpiders += It->IsCrawlingDownCarrier();
+	TestEqual(TEXT("The dead MULE releases no corpse spiders by default"), Mule->CorpseSpiderCount, 0);
+	TestEqual(TEXT("No spiders crawl out of the corpse"), CorpseSpiders, 0);
 	TestFalse(TEXT("A finished corpse stops frame work"), Mule->IsActorTickEnabled());
 	Source->SetActorLocation(FVector(5000, 0, 500));
 	Other->SetActorLocation(FVector(6000, 0, 500));
 
+	{
+		// Melee auto-aim picks the closer front leg, with hysteresis, and falls back to the body when no front leg is left.
+		ATerMuleCarrier* AimProbe = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(0, -8000, 180), FRotator::ZeroRotator);
+		AimProbe->AbilitySystem->AddAttributeSetSubobject(AimProbe->Attributes.Get());
+		AimProbe->AbilitySystem->InitAbilityActorInfo(AimProbe, AimProbe);
+		AimProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxHealthAttribute(), 10000);
+		AimProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+		AimProbe->Combat->InitializeWithAbilitySystem(AimProbe->AbilitySystem);
+		AimProbe->DamageReceiver->InitializeWithAbilitySystem(AimProbe->AbilitySystem);
+		AimProbe->Armor->RestoreArmor();
+		ATerCharacter* Aimer = World->SpawnActor<ATerCharacter>();
+		const FVector LeftLeg = AimProbe->GetMesh()->GetSocketLocation(AimProbe->AttackAimLeftLegSocket);
+		const FVector RightLeg = AimProbe->GetMesh()->GetSocketLocation(AimProbe->AttackAimRightLegSocket);
+		const FVector Across = (RightLeg - LeftLeg).GetSafeNormal2D();
+		const FVector Out = ((LeftLeg + RightLeg) * 0.5 - AimProbe->GetActorLocation()).GetSafeNormal2D(); // toward the front
+		TestTrue(TEXT("The authored left front leg is on the carrier's left"),
+			FVector::DotProduct(Across, AimProbe->GetActorRightVector()) > 0.5);
+		FVector Aim;
+		auto AimFrom = [&](const FVector& At) -> int32
+		{
+			Aimer->SetActorLocation(At);
+			if (!AimProbe->TryGetAttackAimLocation(Aimer, Aim)) return INDEX_NONE;
+			return Aim.Equals(LeftLeg, 1.0) ? 0 : Aim.Equals(RightLeg, 1.0) ? 1 : 2;
+		};
+		const FVector Mid = (LeftLeg + RightLeg) * 0.5 + Out * 500.0;
+		AimProbe->AttackAimLeg = INDEX_NONE;
+		TestEqual(TEXT("Ellie on the left aims at the left front leg"), AimFrom(LeftLeg - Across * 400.0 + Out * 300.0), 0);
+		AimProbe->AttackAimLeg = INDEX_NONE;
+		TestEqual(TEXT("Ellie on the right aims at the right front leg"), AimFrom(RightLeg + Across * 400.0 + Out * 300.0), 1);
+		TestFalse(TEXT("Evaluating the aim point does not change the committed leg"), AimProbe->AttackAimLeg != INDEX_NONE);
+		AimProbe->CommitAttackAim(Aimer);
+		TestEqual(TEXT("An attack commits the leg it aims at"), AimProbe->AttackAimLeg, 1);
+		{
+			const int32 Committed = AimProbe->AttackAimLeg;
+			TestEqual(TEXT("From behind, where the body is nearer than the front legs, the body pivot is kept"),
+				AimFrom(AimProbe->GetActorLocation() - Out * 260.0), INDEX_NONE);
+			TestEqual(TEXT("Evaluating from behind keeps the committed leg"), AimProbe->AttackAimLeg, Committed);
+		}
+		AimProbe->AttackAimLeg = INDEX_NONE;
+		TestTrue(TEXT("Ellie hugging the chest still aims at a front leg"),
+			AimFrom(AimProbe->GetActorLocation() + Out * (AimProbe->GetCapsuleComponent()->GetScaledCapsuleRadius() + 40.0)) != INDEX_NONE);
+		{
+			// A front leg within Ellie's attack reach is aimed even where the body is far nearer (isolated from the body margin).
+			const float SavedMargin = AimProbe->AttackAimLegBodyMargin;
+			AimProbe->AttackAimLegBodyMargin = 0.0f;
+			const double Reach = Aimer->GetTerCharacterMovement()->GetLocomotionData()->AttackAimAssistSearchDistance
+				+ Aimer->GetCapsuleComponent()->GetScaledCapsuleRadius();
+			const FVector ToBody = (AimProbe->GetActorLocation() - LeftLeg).GetSafeNormal2D();
+			const FVector InReach = LeftLeg + ToBody * (Reach - 30.0);
+			const double LegDistance = FVector::Dist2D(InReach, LeftLeg);
+			const double BodyRule = FVector::Dist2D(InReach, AimProbe->GetActorLocation()) - AimProbe->GetCapsuleComponent()->GetScaledCapsuleRadius();
+			TestTrue(TEXT("Precondition: the body-vs-leg rule alone would aim at the body here"), LegDistance > BodyRule);
+			AimProbe->AttackAimLeg = INDEX_NONE;
+			TestTrue(TEXT("A front leg within Ellie's attack reach is aimed even when the body is nearer"), AimFrom(InReach) != INDEX_NONE);
+			AimProbe->AttackAimLegBodyMargin = SavedMargin;
+		}
+		AimProbe->AttackAimLeg = 0;
+		TestEqual(TEXT("A barely closer right leg keeps the committed left leg"), AimFrom(Mid + Across * 10.0), 0);
+		TestEqual(TEXT("A clearly closer right leg switches"), AimFrom(RightLeg + Across * 200.0 + Out * 300.0), 1);
+		// Gameplay breaks both front legs together (shared armor); the single-leg mask only exercises the fallback.
+		AimProbe->BrokenLegMask = 1;
+		AimProbe->AttackAimLeg = INDEX_NONE;
+		TestEqual(TEXT("With the left leg broken, the remaining right leg is aimed even from the left"),
+			AimFrom(LeftLeg - Across * 100.0 + Out * 400.0), 1);
+		AimProbe->BrokenLegMask = 0;
+		AimProbe->ApplyMineLandingDamage();
+		AimProbe->ApplyMineLandingDamage();
+		AimProbe->AttackAimLeg = INDEX_NONE;
+		TestEqual(TEXT("After the armor plates shed, the near front leg is still aimed"),
+			AimFrom(LeftLeg - Across * 400.0 + Out * 300.0), 0);
+		AimProbe->BreakFrontLegForCheat(1);
+		TestTrue(TEXT("Breaking the front legs downs the carrier"), (AimProbe->BrokenLegMask & 3) == 3 && AimProbe->IsDowned());
+		TestEqual(TEXT("With both front legs broken the body pivot is kept"), AimFrom(LeftLeg - Across * 400.0), INDEX_NONE);
+		AimProbe->CommitAttackAim(Aimer);
+		TestEqual(TEXT("Committing with no usable leg clears the committed leg"), AimProbe->AttackAimLeg, (int32)INDEX_NONE);
+		Aimer->Destroy();
+		AimProbe->Destroy();
+	}
+	{
+		// A respawn reset replaces a living MULE through its spawner; the mines it laid go with it.
+		ATerMuleCarrier* ResetProbe = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(0, -14000, 180), FRotator::ZeroRotator);
+		ATerSilkTrap* Owned = ResetProbe->SpawnTrap(ResetProbe->BouncingBettyClass, FVector(0, -13500, 0), false);
+		ATerSilkTrapBouncingBetty* Unowned = World->SpawnActor<ATerSilkTrapBouncingBetty>(ResetProbe->BouncingBettyClass, FVector(500, -13500, 35), FRotator::ZeroRotator);
+		TestTrue(TEXT("The reset probe laid a mine it owns"), IsValid(Owned) && Owned->GetInstigator() == ResetProbe && IsValid(Unowned));
+		// Persistent armor remains are spawned with the broken actor as owner.
+		FActorSpawnParameters DebrisParams;
+		DebrisParams.Owner = ResetProbe;
+		AStaticMeshActor* OwnedDebris = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(FVector(0, -13600, 0)), DebrisParams);
+		AStaticMeshActor* OtherDebris = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(FVector(0, -13700, 0)));
+		// The automation world does not route BeginPlay/EndPlay to these probes, so run the Destroyed end-play the spawner would trigger.
+		AddInfo(FString::Printf(TEXT("Reset probe has begun play: %d"), ResetProbe->HasActorBegunPlay()));
+		ResetProbe->EndPlay(EEndPlayReason::Destroyed);
+		ResetProbe->Destroy();
+		TestFalse(TEXT("Removing a living MULE removes the mines it laid"), IsValid(Owned));
+		TestTrue(TEXT("Mines the MULE did not lay stay"), IsValid(Unowned));
+		TestFalse(TEXT("Removing a living MULE removes its broken armor remains"), IsValid(OwnedDebris));
+		TestTrue(TEXT("Other remains stay"), IsValid(OtherDebris));
+		if (IsValid(Unowned)) Unowned->Destroy();
+		if (IsValid(OtherDebris)) OtherDebris->Destroy();
+	}
 	ATerMuleCarrier* WeakPointProbe = World->SpawnActor<ATerMuleCarrier>(MuleBP);
 	WeakPointProbe->AbilitySystem->AddAttributeSetSubobject(WeakPointProbe->Attributes.Get());
 	WeakPointProbe->AbilitySystem->InitAbilityActorInfo(WeakPointProbe, WeakPointProbe);
@@ -461,7 +673,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	WeakPointProbe->Combat->InitializeWithAbilitySystem(WeakPointProbe->AbilitySystem);
 	WeakPointProbe->DamageReceiver->InitializeWithAbilitySystem(WeakPointProbe->AbilitySystem);
 	WeakPointProbe->Armor->RestoreArmor();
-	TestEqual(TEXT("Authored body health"), WeakPointProbe->InitialHealth, 10000.0f);
+	TestEqual(TEXT("Authored body health"), WeakPointProbe->InitialHealth, 21667.0f);
 	TestEqual(TEXT("Both front legs share a single armor entry"), WeakPointProbe->Armor->ArmorEntries.Num(), 1);
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
@@ -482,6 +694,9 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			Betty->SetActorLocation(Feet[0] - (Betty->GetPrimedLocation() - Betty->GetActorLocation()));
 			return Betty;
 		};
+		// Crushing a Betty now costs HP as well; use the authored health so three crushes leave the carrier alive (about half).
+		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxHealthAttribute(), WeakPointProbe->InitialHealth);
+		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), WeakPointProbe->InitialHealth);
 		auto* Buried = SpawnAtToe();
 		WeakPointProbe->TriggerMinesUnderFeet(true);
 		TestTrue(TEXT("A normally buried Betty survives a landing even directly below the toe"), Buried->GetTrapState() != ETerSilkTrapState::Dead);
@@ -554,6 +769,9 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			Betty->Destroy();
 		}
 		TestTrue(TEXT("The third Betty breaks both shared front legs and causes groggy"), WeakPointProbe->GetBrokenLegCount() == 2 && WeakPointProbe->IsDowned());
+		const float CrushedLeft = WeakPointProbe->Attributes->GetHealth() / WeakPointProbe->InitialHealth;
+		TestTrue(FString::Printf(TEXT("Three crushed Bettys leave about half of the HP (%.3f)"), CrushedLeft),
+			!WeakPointProbe->IsDestroyed() && CrushedLeft >= 0.47f && CrushedLeft <= 0.53f);
 		// Later independent hit tests use a fresh carrier.
 		WeakPointProbe->Destroy();
 		WeakPointProbe = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(0, 5000, 180), FRotator::ZeroRotator);
@@ -640,6 +858,39 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 					&& UnderFrontFeet->GetTrapState() != ETerSilkTrapState::Dead && UnderRearFeet->GetTrapState() != ETerSilkTrapState::Dead);
 				TestTrue(TEXT("The flinch does not move the MULE"), Stomper->GetActorLocation().Equals(FlinchFrom, 0.1));
 			}
+			{
+				// An attack started just before the armor blows is dropped for the flinch (wind-up or mid-strike, stomp or slam),
+				// and the cooldowns restart so it does not attack again right after the break motion.
+				for (int32 Case = 0; Case < 3; ++Case)
+				{
+					if (Case < 2)
+					{
+						Stomper->BeginStomp(nullptr);
+						if (Case == 1) Stomper->UpdateSlam(Stomper->StompRaiseTime);
+					}
+					else Stomper->BeginSlam(Stomper);
+					const ETerMuleSlamPhase Started = Stomper->SlamPhase;
+					Stomper->NextStompTime = 0.0;
+					Stomper->NextSlamTime = 0.0;
+					Stomper->LegDamageFlinchElapsed = 0.0f;
+					const double Now = World->GetTimeSeconds();
+					Stomper->Tick(0.01f);
+					TestTrue(FString::Printf(TEXT("The armor-break flinch cancels the attack (phase %d) and restarts its cooldowns"), static_cast<int32>(Started)),
+						Started != ETerMuleSlamPhase::None && Stomper->SlamPhase == ETerMuleSlamPhase::None && Stomper->IsFlinching()
+						&& Stomper->NextStompTime >= Now + Stomper->StompCooldown - 0.01
+						&& Stomper->NextSlamTime >= Now + Stomper->SlamCooldown * 0.5 - 0.01);
+					Stomper->LegDamageFlinchElapsed = -1.0f;
+					Stomper->RigFrontLift = 0.0;
+					Stomper->RigLeapTuck = -1.0;
+				}
+				// Below 66% armor the sparks are bigger and also fly from the other front-leg joints.
+				bool bJointsExist = true;
+				for (const TCHAR* Joint : {TEXT("Leg_FL_Upper"), TEXT("Leg_FL_Mid"), TEXT("Leg_FL_Lower00"), TEXT("Leg_FL_Lower08"),
+					TEXT("Leg_FR_Upper"), TEXT("Leg_FR_Mid"), TEXT("Leg_FR_Lower00"), TEXT("Leg_FR_Lower08")})
+					bJointsExist &= Stomper->GetMesh()->DoesSocketExist(Joint);
+				TestTrue(TEXT("Leg damage sparks are bigger and every extra spark joint exists on the MULE skeleton"),
+					Stomper->LegDamageFXScale > 0.5f && bJointsExist);
+			}
 			Stomper->BeginStomp(nullptr);
 			Stomper->UpdateSlam(Stomper->StompRaiseTime);
 			Stomper->UpdateSlam(Stomper->StompStrikeTime);
@@ -722,10 +973,15 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			&& Sliding->GetTrapState() == ETerSilkTrapState::Airborne && Sliding->bKnocked
 			&& Sliding->GetCharacterMovement()->IsFalling());
 		TestFalse(TEXT("The fuse starts on landing, not at the buried hit"), World->GetTimerManager().TimerExists(Sliding->KnockFuseTimer));
+		const double StandingHurtboxCenter = Sliding->Hurtbox->GetComponentLocation().Z - Sliding->GetActorLocation().Z;
 		Sliding->Landed(FHitResult());
 		TestTrue(TEXT("The inverted Betty starts the full fuse on landing"), FMath::IsNearlyEqual(World->GetTimerManager().GetTimerRemaining(Sliding->KnockFuseTimer), 10.0f, 0.01f));
 		TestTrue(TEXT("An inverted Betty retains a targetable body hurtbox"), Sliding->Hurtbox->GetCollisionEnabled() == ECollisionEnabled::QueryOnly
 			&& Sliding->Hurtbox->GetAttachParent() == Sliding->GetMesh() && Sliding->Hurtbox->GetAttachSocketName() == TEXT("body"));
+		// A slash from above must still reach it: the inverted Betty's hurtbox stands upright at the standing box's height.
+		TestTrue(TEXT("The inverted Betty's hurtbox stands upright"), Sliding->Hurtbox->GetUpVector().Z > 0.99);
+		TestTrue(TEXT("The inverted Betty's hurtbox keeps the standing box's height"), FMath::IsNearlyEqual(
+			Sliding->Hurtbox->GetComponentLocation().Z - Sliding->GetActorLocation().Z, StandingHurtboxCenter, 1.0));
 		const float FuseRemaining = World->GetTimerManager().GetTimerRemaining(Sliding->KnockFuseTimer);
 		TestTrue(TEXT("A second hit starts sliding instead of rejecting an inverted Betty"), Sliding->HandleCombatHit(FVector::ForwardVector, nullptr) && Sliding->IsSliding());
 		const FVector SlideStart = Sliding->GetActorLocation();
@@ -741,6 +997,29 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Sliding->TickPrimedSlide(Sliding->PrimedSlideDuration);
 		TestTrue(TEXT("A completed redirected slide travels the configured distance and stops"), !Sliding->IsSliding()
 			&& FMath::IsNearlyEqual(Sliding->GetActorLocation().Y - RedirectStart.Y, static_cast<double>(Sliding->PrimedSlideDistance), 0.1));
+		{
+			// The push follows the hitter's facing (not the hit direction), with a +-22.5 degree assist toward the MULE's front feet.
+			const FVector SlideRestore = Sliding->GetActorLocation();
+			FVector AimLeft, AimRight;
+			TestTrue(TEXT("The aim probe has front feet to aim at"), LandingProbe->GetBettySlideTarget(AimLeft, AimRight));
+			const FVector AimFeet = (AimLeft + AimRight) * 0.5;
+			const FVector BodyOffset = Sliding->GetPrimedLocation() - Sliding->GetActorLocation();
+			const FVector BettyAt = AimFeet + LandingProbe->GetActorForwardVector().GetSafeNormal2D() * 500.0 - BodyOffset;
+			Sliding->SetActorLocation(FVector(BettyAt.X, BettyAt.Y, SlideRestore.Z));
+			const FVector ToFeet = (AimFeet - Sliding->GetPrimedLocation()).GetSafeNormal2D();
+			ATerCharacter* Pusher = World->SpawnActor<ATerCharacter>();
+			auto PushAt = [&](const double YawOffset)
+			{
+				Pusher->SetActorRotation(FRotator(0.0, ToFeet.Rotation().Yaw + YawOffset, 0.0));
+				return !Sliding->bSlideContactPending && Sliding->HandleCombatHit(-Pusher->GetActorForwardVector(), Pusher);
+			};
+			TestTrue(TEXT("Facing 15 degrees off the MULE's feet is assisted onto them, ignoring the hit direction"),
+				PushAt(15.0) && Sliding->SlideDirection.Equals(ToFeet, 0.01));
+			TestTrue(TEXT("Facing 30 degrees off the MULE's feet pushes straight along the facing"),
+				PushAt(30.0) && Sliding->SlideDirection.Equals(Pusher->GetActorForwardVector().GetSafeNormal2D(), 0.01));
+			Pusher->Destroy();
+			Sliding->SetActorLocation(SlideRestore);
+		}
 		const double SlideGround = LandingProbe->GetActorLocation().Z - LandingProbe->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		FVector Rear = LandingProbe->GetMesh()->GetSocketLocation(TEXT("Leg_BR_Lower02")); Rear.Z = SlideGround + 10;
 		TestFalse(TEXT("Sliding near only a rear foot does not trigger the front-leg proximity counter"),
@@ -752,8 +1031,18 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Sliding->BeginSlideHeat();
 		TestNotNull(TEXT("The approaching Betty uses the existing red warning overlay"), Sliding->GetMesh()->GetOverlayMaterial());
 		Sliding->SlideHeatStartTime -= 0.2;
+		// Let this probe take HP damage (as AimProbe does), and clear the ground hit's self-sourced attacker (in play it is the player).
+		LandingProbe->Combat->InitializeWithAbilitySystem(LandingProbe->AbilitySystem);
+		LandingProbe->DamageReceiver->InitializeWithAbilitySystem(LandingProbe->AbilitySystem);
+		LandingProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxHealthAttribute(), 10000);
+		LandingProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+		Sliding->LastAttacker.Reset();
+		const float ArmorRatioBeforeSlide = Shared.CurrentArmor / Shared.MaxArmor;
 		TestTrue(TEXT("A warmed slide through the gap detonates even when both endpoints miss"),
 			LandingProbe->TryHitSlidingBetty(Sliding, Front - FVector(200, 0, 0), Front + FVector(200, 0, 0)));
+		// While any armor is left the MULE takes a flat ArmoredHealthDamageMultiplier of the HP damage, however little armor remains.
+		TestEqual(FString::Printf(TEXT("A sliding Betty deals its impact damage once, reduced by the flat armored rate (armor %.2f before)"), ArmorRatioBeforeSlide),
+			10000.0f - LandingProbe->Attributes->GetHealth(), LandingProbe->BettyImpactDamage * LandingProbe->ArmoredHealthDamageMultiplier, 1.0f);
 		LandingProbe->Armor->GetArmorEntryState(TEXT("MuleArmor"), Shared);
 		TestTrue(TEXT("Sliding gives exactly the same 33.4 percent damage as landing on a Betty"), FMath::IsNearlyEqual(Shared.CurrentArmor, Shared.MaxArmor * 0.332f, 0.01f));
 		TestFalse(TEXT("A detonated sliding Betty cannot damage the carrier twice"), LandingProbe->TryHitSlidingBetty(Sliding, Front, Front));
@@ -818,7 +1107,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			LandingProbe->ErrorBettyCount = 3;
 			LandingProbe->ErrorBettyIndices.Reset();
 			LandingProbe->TumblingErrorBetty = 0;
-			LandingProbe->SelectErrorBetties();
+			LandingProbe->SelectErrorBetties(true);
 			TestEqual(TEXT("Exactly three error Bettys"), LandingProbe->PendingErrorBetties.Num(), 3);
 			double MinGap = UE_PI;
 			for (int32 A = 0; A < LandingProbe->PendingErrorBetties.Num(); ++A)
@@ -835,7 +1124,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 					LandingProbe->PendingMineLandings[LandingProbe->PendingTumbleBetty].Equals(Original[LandingProbe->PendingTumbleBetty], 10.0));
 			LandingProbe->ErrorBettyIndices = {7, 7, 42};
 			LandingProbe->ErrorBettyCount = 20;
-			LandingProbe->SelectErrorBetties();
+			LandingProbe->SelectErrorBetties(true);
 			TestTrue(TEXT("Manual picks skip duplicates and out-of-range entries, and the count is clamped"),
 				LandingProbe->PendingErrorBetties.Num() == 10 && LandingProbe->PendingErrorBetties[0] == 7);
 		}
@@ -885,9 +1174,23 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			Carrier->Armor->RestoreArmor();
 			Carrier->BreakFrontLegForCheat(0);
 			Carrier->BreakFrontLegForCheat(1);
+			// Execution is switched off by default; these probes exercise the execution flow itself.
+			Carrier->bExecutionEnabled = true;
 			return Carrier;
 		};
 		ATerCharacter* Executor = World->SpawnActor<ATerCharacter>();
+		{
+			// Off by default: neither F, a jump attack, nor the execution ability can start an execution.
+			TestFalse(TEXT("Execution is off by default"), MuleBP->GetDefaultObject<ATerMuleCarrier>()->bExecutionEnabled);
+			ATerMuleCarrier* Disabled = SpawnGroggy(FVector(0, 18000, 180));
+			Disabled->bExecutionEnabled = false;
+			Disabled->UpdateBodyPresentation(Disabled->RearDuration + 1.2f);
+			Executor->SetActorLocation(Disabled->GetActorLocation() + Disabled->GetActorForwardVector() * 250.0);
+			TestFalse(TEXT("With execution off, F does not offer an execution"), Disabled->CanInteract_Implementation(Executor));
+			TestFalse(TEXT("With execution off, a jump attack does not enter an execution"), Disabled->IsInExecutionWindow(true));
+			TestFalse(TEXT("With execution off, the execution ability is refused"), Disabled->CanBeExecuted(Executor));
+			Disabled->Destroy();
+		}
 		ATerMuleCarrier* Rising = SpawnGroggy(FVector(0, 16000, 180));
 		TestTrue(TEXT("Both broken legs down the carrier"), Rising->IsDowned());
 		Rising->UpdateBodyPresentation(Rising->RearDuration + 0.2f);
@@ -1020,6 +1323,148 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The shared gauge is deliberately durable"), FrontState.MaxArmor, 5000.0f);
 	FTerCombatHitDispatchParams SwordHit;
 	SwordHit.SourceAbilitySystem = Other->GetAbilitySystemComponent(); SwordHit.Target = WeakPointProbe; SwordHit.FixedDamage = 250;
+	{
+		// Normal hits break only a fraction of the armor; that multiplier leaves their health damage unchanged.
+		const float ArmorScale = WeakPointProbe->DamageReceiver->HitArmorDamageMultiplier;
+		TestTrue(TEXT("Normal hits only chip the MULE armor"), ArmorScale > 0.0f && ArmorScale < 1.0f);
+		SwordHit.HitResult.Component = WeakPointProbe->BodyHurtbox.Get();
+		auto HitOnce = [&](float& OutArmorLoss, float& OutHealthLoss)
+		{
+			WeakPointProbe->Armor->RestoreArmorEntry(TEXT("MuleArmor"));
+			WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+			FTerCombatHitDispatcher::Dispatch(SwordHit);
+			WeakPointProbe->Armor->GetArmorEntryState(TEXT("MuleArmor"), FrontState);
+			OutArmorLoss = FrontState.MaxArmor - FrontState.CurrentArmor;
+			OutHealthLoss = 10000.0f - WeakPointProbe->Attributes->GetHealth();
+		};
+		float ScaledArmorLoss = 0, ScaledHealthLoss = 0, FullArmorLoss = 0, FullHealthLoss = 0;
+		HitOnce(ScaledArmorLoss, ScaledHealthLoss);
+		WeakPointProbe->DamageReceiver->HitArmorDamageMultiplier = 1.0f;
+		HitOnce(FullArmorLoss, FullHealthLoss);
+		WeakPointProbe->DamageReceiver->HitArmorDamageMultiplier = ArmorScale;
+		AddInfo(FString::Printf(TEXT("One 250 hit: armor -%.2f (unscaled -%.2f), health -%.2f (unscaled -%.2f)"),
+			ScaledArmorLoss, FullArmorLoss, ScaledHealthLoss, FullHealthLoss));
+		TestTrue(TEXT("A normal hit breaks armor by its damage times the multiplier"), FullArmorLoss > 0.0f
+			&& FMath::IsNearlyEqual(ScaledArmorLoss, FullArmorLoss * ArmorScale, 0.01f));
+		TestTrue(TEXT("The armor multiplier leaves the health damage unchanged"), ScaledHealthLoss > 0.0f
+			&& FMath::IsNearlyEqual(ScaledHealthLoss, FullHealthLoss, 0.01f));
+		TestTrue(TEXT("Armor reduces the health damage by a flat 35 percent"), WeakPointProbe->ArmoredHealthDamageMultiplier == 0.65f
+			&& FMath::IsNearlyEqual(ScaledHealthLoss, 250.0f * 0.65f, 0.01f) && FMath::IsNearlyEqual(ScaledArmorLoss, 250.0f * 0.3f, 0.01f));
+		{
+			// An armor-only follow-up of the same swing carries the damage the swing stored. Follow-ups skip whole-body armor in the
+			// shared system, so as before they neither break the MULE armor nor deal HP damage.
+			WeakPointProbe->Armor->RestoreArmorEntry(TEXT("MuleArmor"));
+			WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+			FTerCombatHitDispatchParams Swung = SwordHit;
+			Swung.SwingTargetState = MakeShared<FTerCombatSwingTargetState>();
+			FTerCombatHitDispatcher::Dispatch(Swung);
+			const float StoredArmorDamage = Swung.SwingTargetState->ArmorDamage;
+			FTerCombatHitDispatchParams FollowUp = SwordHit;
+			FollowUp.bArmorOnly = true;
+			FollowUp.SwingTargetState = MakeShared<FTerCombatSwingTargetState>();
+			FollowUp.SwingTargetState->ArmorDamage = StoredArmorDamage;
+			FollowUp.SwingTargetState->bHasArmorDamage = true;
+			WeakPointProbe->Armor->RestoreArmorEntry(TEXT("MuleArmor"));
+			WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+			FTerCombatHitDispatcher::Dispatch(FollowUp);
+			WeakPointProbe->Armor->GetArmorEntryState(TEXT("MuleArmor"), FrontState);
+			TestTrue(FString::Printf(TEXT("An armor-only follow-up still leaves the whole-body armor and HP alone (stored %.2f, armor -%.2f)"),
+				StoredArmorDamage, FrontState.MaxArmor - FrontState.CurrentArmor),
+				FMath::IsNearlyEqual(StoredArmorDamage, 250.0f * 0.65f, 0.01f) && FrontState.CurrentArmor == FrontState.MaxArmor
+				&& WeakPointProbe->Attributes->GetHealth() == 10000.0f);
+			// A sliver of armor left still gets the full flat reduction; the hit that breaks it too. With no armor the hit is full.
+			WeakPointProbe->Armor->RestoreArmorEntry(TEXT("MuleArmor"));
+			WeakPointProbe->Armor->ResolveArmorHit(WeakPointProbe->LegHurtboxes[0], FrontState.MaxArmor * 0.99f);
+			WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+			FTerCombatHitDispatcher::Dispatch(SwordHit);
+			WeakPointProbe->Armor->GetArmorEntryState(TEXT("MuleArmor"), FrontState);
+			TestTrue(FString::Printf(TEXT("With 1 percent armor left a hit takes the same 0.65 x D and breaks the armor (HP -%.2f)"),
+				10000.0f - WeakPointProbe->Attributes->GetHealth()),
+				FMath::IsNearlyEqual(10000.0f - WeakPointProbe->Attributes->GetHealth(), 250.0f * 0.65f, 0.01f) && FrontState.CurrentArmor <= 0.0f);
+			WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+			FTerCombatHitDispatcher::Dispatch(SwordHit);
+			TestEqual(TEXT("With the armor gone a hit takes its full damage"), 10000.0f - WeakPointProbe->Attributes->GetHealth(), 250.0f, 0.01f);
+			TestTrue(TEXT("The MULE keeps its own armor definition outside the hit"),
+				WeakPointProbe->Armor->ArmorEntries[0].MaxDamageReduction == 0.7f);
+		}
+		WeakPointProbe->Armor->RestoreArmorEntry(TEXT("MuleArmor"));
+		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+		// A Betty impact: HP damage reduced by the flat armored rate (armor left before the hit), then one 33.4 percent gauge hit.
+		const FVector ImpactAt = WeakPointProbe->LegHurtboxes[0]->GetComponentLocation();
+		WeakPointProbe->ApplyTrapImpact(ImpactAt, ImpactAt, 2000.0f, 0, Other->GetAbilitySystemComponent(), Other, true);
+		WeakPointProbe->Armor->GetArmorEntryState(TEXT("MuleArmor"), FrontState);
+		TestEqual(TEXT("A Betty impact uses the MULE's own Betty damage, reduced by the flat armored rate"),
+			10000.0f - WeakPointProbe->Attributes->GetHealth(), WeakPointProbe->BettyImpactDamage * WeakPointProbe->ArmoredHealthDamageMultiplier, 0.5f);
+		TestTrue(TEXT("A Betty impact also takes a third of the armor gauge"), FMath::IsNearlyEqual(FrontState.CurrentArmor, FrontState.MaxArmor * 0.666f, 0.01f));
+		WeakPointProbe->Armor->RestoreArmorEntry(TEXT("MuleArmor"));
+		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
+	}
+	{
+		// Balance: breaking the whole armor with normal hits alone, or with three Betty impacts alone, leaves about half of the HP.
+		auto SpawnBalanceProbe = [&](const FVector& At)
+		{
+			ATerMuleCarrier* Probe = World->SpawnActor<ATerMuleCarrier>(MuleBP, At, FRotator::ZeroRotator);
+			Probe->AbilitySystem->AddAttributeSetSubobject(Probe->Attributes.Get());
+			Probe->AbilitySystem->InitAbilityActorInfo(Probe, Probe);
+			Probe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxHealthAttribute(), Probe->InitialHealth);
+			Probe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), Probe->InitialHealth);
+			Probe->Combat->InitializeWithAbilitySystem(Probe->AbilitySystem);
+			Probe->DamageReceiver->InitializeWithAbilitySystem(Probe->AbilitySystem);
+			Probe->Armor->RestoreArmor();
+			return Probe;
+		};
+		ATerMuleCarrier* BettyOnly = SpawnBalanceProbe(FVector(0, -20000, 180));
+		for (int32 Impact = 0; Impact < 3; ++Impact)
+		{
+			const FVector At = BettyOnly->LegHurtboxes[0]->GetComponentLocation();
+			BettyOnly->ApplyTrapImpact(At, At, 2000.0f, 0, Other->GetAbilitySystemComponent(), Other, true);
+		}
+		FBossArmorEntryState BalanceArmor;
+		BettyOnly->Armor->GetArmorEntryState(TEXT("MuleArmor"), BalanceArmor);
+		const float BettyLeft = BettyOnly->Attributes->GetHealth() / BettyOnly->InitialHealth;
+		TestTrue(FString::Printf(TEXT("Three Betty impacts alone break the armor and leave about half of the HP (%.3f)"), BettyLeft),
+			BalanceArmor.CurrentArmor <= 0.0f && BettyLeft >= 0.47f && BettyLeft <= 0.53f);
+		ATerMuleCarrier* SwordOnly = SpawnBalanceProbe(FVector(0, -22000, 180));
+		FTerCombatHitDispatchParams Swing = SwordHit;
+		Swing.Target = SwordOnly;
+		Swing.HitResult.Component = SwordOnly->BodyHurtbox.Get();
+		int32 Swings = 0;
+		for (; Swings < 500; ++Swings)
+		{
+			SwordOnly->Armor->GetArmorEntryState(TEXT("MuleArmor"), BalanceArmor);
+			if (BalanceArmor.CurrentArmor <= 0.0f) break;
+			FTerCombatHitDispatcher::Dispatch(Swing);
+		}
+		const float SwordLeft = SwordOnly->Attributes->GetHealth() / SwordOnly->InitialHealth;
+		TestTrue(FString::Printf(TEXT("Normal hits alone leave about half of the HP when the armor breaks (%.3f after %d hits)"), SwordLeft, Swings),
+			BalanceArmor.CurrentArmor <= 0.0f && SwordLeft >= 0.47f && SwordLeft <= 0.53f);
+		{
+			// The MULE stepping on an overturned Betty itself takes the same impact: HP (reduced by the armor before the hit) and a third of the gauge.
+			ATerMuleCarrier* Crusher = SpawnBalanceProbe(FVector(0, -24000, 180));
+			const FVector Toe = Crusher->GetMesh()->GetSocketLocation(TEXT("Leg_FL_Lower02"));
+			FActorSpawnParameters BettyParams;
+			BettyParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			ATerSilkTrapBouncingBetty* Crushed = World->SpawnActor<ATerSilkTrapBouncingBetty>(Crusher->BouncingBettyClass, Toe, FRotator::ZeroRotator, BettyParams);
+			if (TestNotNull(TEXT("A Betty to crush"), Crushed))
+			{
+				Crushed->SetErrorBetty(true);
+				Crushed->EnterOverturned(false);
+				Crushed->SetActorLocation(Crushed->GetActorLocation() + (Toe - Crushed->GetPrimedLocation()));
+				const float HealthBefore = Crusher->Attributes->GetHealth();
+				TestTrue(TEXT("The MULE crushes the overturned Betty under its toe"), Crusher->TryCrushPrimedBetty(Crushed));
+				Crusher->Armor->GetArmorEntryState(TEXT("MuleArmor"), BalanceArmor);
+				TestEqual(TEXT("Stepping on a Betty deals the MULE's Betty impact damage reduced by the flat armored rate"),
+					HealthBefore - Crusher->Attributes->GetHealth(), Crusher->BettyImpactDamage * Crusher->ArmoredHealthDamageMultiplier, 1.0f);
+				TestTrue(TEXT("Stepping on a Betty also takes a third of the armor gauge"),
+					FMath::IsNearlyEqual(BalanceArmor.CurrentArmor, BalanceArmor.MaxArmor * 0.666f, 0.01f));
+				TestTrue(TEXT("The crushed Betty is spent"), Crushed->GetTrapState() == ETerSilkTrapState::Dead);
+			}
+			Crusher->Destroy();
+		}
+		BettyOnly->Destroy();
+		SwordOnly->Destroy();
+	}
+	const float SwordArmorLoss = 1000.0f * WeakPointProbe->DamageReceiver->HitArmorDamageMultiplier;
 	const float HealthBeforeSword = WeakPointProbe->Attributes->GetHealth();
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
@@ -1027,7 +1472,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		FTerCombatHitDispatcher::Dispatch(SwordHit);
 	}
 	WeakPointProbe->Armor->GetArmorEntryState(TEXT("MuleArmor"), FrontState);
-	TestTrue(TEXT("Body and leg attacks consume the same whole-body armor gauge"), FMath::IsNearlyEqual(FrontState.CurrentArmor, 4000.0f, 0.01f));
+	TestTrue(TEXT("Body and leg attacks consume the same whole-body armor gauge"), FMath::IsNearlyEqual(FrontState.CurrentArmor, 5000.0f - SwordArmorLoss, 0.01f));
 	TestTrue(TEXT("Normal attacks still damage health"), WeakPointProbe->Attributes->GetHealth() < HealthBeforeSword);
 	{
 		FTerCombatHitDispatchParams FollowUp = SwordHit;
@@ -1037,10 +1482,11 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		FollowUp.HitResult.Component = WeakPointProbe->LegHurtboxes[0];
 		FTerCombatHitDispatcher::Dispatch(FollowUp);
 		WeakPointProbe->Armor->GetArmorEntryState(TEXT("MuleArmor"), FrontState);
-		TestTrue(TEXT("One swing spanning both legs consumes shared armor only once"), FMath::IsNearlyEqual(FrontState.CurrentArmor, 4000.0f, 0.01f));
+		TestTrue(TEXT("One swing spanning both legs consumes shared armor only once"), FMath::IsNearlyEqual(FrontState.CurrentArmor, 5000.0f - SwordArmorLoss, 0.01f));
 	}
 	WeakPointProbe->BreakFrontLegForCheat(1);
 	TestTrue(TEXT("Both broken front legs cause collapse"), WeakPointProbe->IsDowned() && !WeakPointProbe->IsDestroyed());
+	WeakPointProbe->bExecutionEnabled = true;  // exercises the (switched-off) execution flow
 	ATerCharacter* Executor = World->SpawnActor<ATerCharacter>();
 	Executor->SetActorLocation(WeakPointProbe->GetActorLocation() + FVector(250, 0, 0));
 	TestFalse(TEXT("Execution waits for the fall to finish"), WeakPointProbe->CanInteract_Implementation(Executor));
@@ -1287,19 +1733,28 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Player->SetActorLocation(FVector(0, -10000, 100));
 	bool bReachedBehind = false;
 	bool bReachedAhead = false;
-	for (int32 Index = 0; Index < 64; ++Index)
 	{
-		const FVector Local = Launcher->GetActorTransform().InverseTransformPosition(Launcher->GetMineLandingCandidate());
-		TestTrue(TEXT("The annulus remains centered on MULE regardless of heading and player position"),
-			Local.Size2D() >= Launcher->MineScatterInnerRadius - 0.01 && Local.Size2D() <= Launcher->MineScatterOuterRadius + 0.01);
-		bReachedBehind |= Local.X < -100;
-		bReachedAhead |= Local.X > 100;
+		// First-wave sampling: with mines already laid, candidates would prefer the remaining gaps instead.
+		const TArray<TWeakObjectPtr<ATerSilkTrap>> SavedTraps = Launcher->LiveTraps;
+		Launcher->LiveTraps.Reset();
+		for (int32 Index = 0; Index < 64; ++Index)
+		{
+			const FVector Local = Launcher->GetActorTransform().InverseTransformPosition(Launcher->GetMineLandingCandidate());
+			TestTrue(TEXT("The annulus remains centered on MULE regardless of heading and player position"),
+				Local.Size2D() >= Launcher->MineScatterInnerRadius - 0.01 && Local.Size2D() <= Launcher->MineScatterOuterRadius + 0.01);
+			bReachedBehind |= Local.X < -100;
+			bReachedAhead |= Local.X > 100;
+		}
+		Launcher->LiveTraps = SavedTraps;
 	}
 	TestTrue(TEXT("Mines scatter both ahead of and behind MULE"), bReachedBehind && bReachedAhead);
 	{
 		// Distance-uniform radius: as many mines fall inside the middle radius as outside it (area-uniform puts about a third inside).
 		const TArray<FVector> SavedLandings = Launcher->PendingMineLandings;
 		Launcher->PendingMineLandings.Reset();
+		// Sample the first-wave distribution: with mines already laid, candidates prefer the empty gaps instead.
+		const TArray<TWeakObjectPtr<ATerSilkTrap>> SavedTraps = Launcher->LiveTraps;
+		Launcher->LiveTraps.Reset();
 		const double MidRadius = (Launcher->MineScatterInnerRadius + Launcher->MineScatterOuterRadius) * 0.5;
 		double RadiusSum = 0.0;
 		int32 Inside = 0;
@@ -1315,12 +1770,15 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Mine distances spread evenly by distance (mean %.0f vs %.0f, %.2f inside the middle radius)"), MeanRadius, MidRadius, InsideShare),
 			FMath::Abs(MeanRadius - MidRadius) <= MidRadius * 0.08 && InsideShare >= 0.4 && InsideShare <= 0.6);
 		Launcher->PendingMineLandings = SavedLandings;
+		Launcher->LiveTraps = SavedTraps;
 	}
 	Launcher->SetActorRotation(FRotator::ZeroRotator);
 	Player->SetActorLocation(FVector(1500, 0, 100));
 	Launcher->UpdateDeployment(Launcher->MineRecoveryTime + 0.01f);
 	TestTrue(TEXT("A default mine wave ends without a melee spider windup"), Launcher->GetDeploymentPhase() == ETerMuleDeploymentPhase::Idle);
 	const int32 DefaultMines = Launcher->MineCount;
+	TestTrue(TEXT("The MULE Blueprint launches 14 mines: 3 error Bettys and 11 normal ones"),
+		MuleBP->GetDefaultObject<ATerMuleCarrier>()->MineCount == 14 && MuleBP->GetDefaultObject<ATerMuleCarrier>()->ErrorBettyCount == 3);
 	TestEqual(TEXT("Only the default MineCount mines exist after the default deployment"), Launcher->LiveTraps.Num(), DefaultMines);
 	{
 		// The carrier lays Bouncing Betties only, each with a doubled blast, effect and detection range but the same knock distance.
@@ -1370,12 +1828,18 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("Exactly three frontal robots"), SpiderCount, 3);
-	ATerSilkTrap* FlyingMine = Launcher->LiveTraps[0].Get();
-	const FQuat BeforeSpin = FlyingMine->GetMesh()->GetRelativeRotation().Quaternion();
-	FlyingMine->Tick(0.1f);
-	TestFalse(TEXT("A folded mine spins like a thrown disc"), FlyingMine->GetMesh()->GetRelativeRotation().Quaternion().Equals(BeforeSpin));
-	FlyingMine->Landed(Ground);
-	TestTrue(TEXT("Landing restores the mine's mesh orientation"), FlyingMine->GetMesh()->GetRelativeRotation().Quaternion().Equals(BeforeSpin));
+	// The tumbling error Betty is picked at random and lands inverted by design; check a plain folded mine.
+	ATerSilkTrap* FlyingMine = nullptr;
+	for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Launcher->LiveTraps)
+		if (Trap.IsValid() && Trap->bDeploymentFolded && !Trap->bDeploymentTumble) { FlyingMine = Trap.Get(); break; }
+	if (TestNotNull(TEXT("A folded, non-tumbling mine is in flight"), FlyingMine))
+	{
+		const FQuat BeforeSpin = FlyingMine->GetMesh()->GetRelativeRotation().Quaternion();
+		FlyingMine->Tick(0.1f);
+		TestFalse(TEXT("A folded mine spins like a thrown disc"), FlyingMine->GetMesh()->GetRelativeRotation().Quaternion().Equals(BeforeSpin));
+		FlyingMine->Landed(Ground);
+		TestTrue(TEXT("Landing restores the mine's mesh orientation"), FlyingMine->GetMesh()->GetRelativeRotation().Quaternion().Equals(BeforeSpin));
+	}
 	Launcher->UpdateDeployment(Launcher->SpiderRecoveryTime + 0.01f);
 	Launcher->MineCount = 5;
 	Launcher->SpiderCount = 2;
@@ -1401,6 +1865,215 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Launcher->UpdateDeployment(Launcher->MineRecoveryTime + 0.01f);
 	Launcher->UpdateDeployment(Launcher->SpiderWindupTime + 0.01f);
 	TestEqual(TEXT("The following wave launches when its animations reach their release points"), Launcher->LiveTraps.Num(), 7);
+	{
+		// Refill: once every error Betty is spent while armor remains, mines are topped up toward empty ground,
+		// again with three error Bettys but no tumbler after the first scatter.
+		Launcher->UpdateDeployment(Launcher->SpiderRecoveryTime + 0.01f);
+		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Launcher->LiveTraps) if (Trap.IsValid()) Trap->Destroy();
+		Launcher->HasLiveTraps();
+		Launcher->Armor->RestoreArmor();
+		FBossArmorEntryState RefillArmor;
+		TestTrue(TEXT("Refill probe has armor left"), Launcher->Armor->GetArmorEntryState(TEXT("MuleArmor"), RefillArmor)
+			&& RefillArmor.bValid && RefillArmor.CurrentArmor > 0);
+		Launcher->MineCount = 6;
+		Launcher->SpiderCount = 0;
+		auto RunMineWave = [&]()
+		{
+			// The first tick schedules the wave (and its cooldown); skip the cooldown, then the next tick winds up.
+			Launcher->Tick(0.1f);
+			Launcher->NextDeploymentTime = World->GetTimeSeconds();
+			Launcher->Tick(0.1f);
+			const bool bStarted = Launcher->GetDeploymentPhase() == ETerMuleDeploymentPhase::MineWindup;
+			Launcher->UpdateDeployment(Launcher->MineWindupTime + 0.01f);
+			TestFalse(TEXT("No second refill is pending while a refill wave is being launched"), Launcher->bMineRefillPending);
+			Launcher->UpdateDeployment(Launcher->MineRecoveryTime + 0.01f);
+			return bStarted;
+		};
+		auto CountMines = [&](int32& OutError, int32& OutTumbling)
+		{
+			OutError = OutTumbling = 0;
+			for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Launcher->LiveTraps)
+			{
+				const ATerSilkTrapBouncingBetty* Betty = Cast<ATerSilkTrapBouncingBetty>(Trap.Get());
+				OutError += Betty && Betty->IsErrorBetty();
+				OutTumbling += Trap.IsValid() && Trap->IsTumbling();
+			}
+		};
+		TestTrue(TEXT("A wave starts once the field is empty"), RunMineWave());
+		int32 Errors = 0, Tumbling = 0;
+		CountMines(Errors, Tumbling);
+		TestTrue(TEXT("A later full wave has six mines, three of them error Bettys, and no tumbler"),
+			Launcher->LiveTraps.Num() == 6 && Errors == 3 && Tumbling == 0);
+		TArray<FVector> NormalLandings;
+		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Launcher->LiveTraps)
+		{
+			const ATerSilkTrapBouncingBetty* Betty = Cast<ATerSilkTrapBouncingBetty>(Trap.Get());
+			if (Betty && Betty->IsErrorBetty()) Trap->Destroy();
+			else if (Trap.IsValid()) NormalLandings.Add(Trap->GetDeploymentEnd());
+		}
+		TestEqual(TEXT("Three normal mines remain after the error Bettys are spent"), NormalLandings.Num(), 3);
+		Launcher->HasLiveTraps();
+		Launcher->Tick(0.1f);
+		TestTrue(TEXT("Spending every error Betty with armor left schedules a refill after the cooldown"),
+			Launcher->bMineRefillPending && Launcher->GetDeploymentPhase() == ETerMuleDeploymentPhase::Idle
+			&& FMath::IsNearlyEqual(Launcher->NextDeploymentTime - World->GetTimeSeconds(), static_cast<double>(Launcher->DeploymentCooldown), 0.01));
+		TestTrue(TEXT("The refill launches although normal mines remain"), RunMineWave());
+		CountMines(Errors, Tumbling);
+		TestTrue(TEXT("The refill tops the field back up to six with three new error Bettys and no tumbler"),
+			Launcher->LiveTraps.Num() == 6 && Errors == 3 && Tumbling == 0);
+		double ClosestToLaid = UE_BIG_NUMBER;
+		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Launcher->LiveTraps)
+		{
+			const ATerSilkTrapBouncingBetty* Betty = Cast<ATerSilkTrapBouncingBetty>(Trap.Get());
+			if (!Betty || !Betty->IsErrorBetty()) continue;
+			for (const FVector& Laid : NormalLandings)
+				ClosestToLaid = FMath::Min(ClosestToLaid, FVector::Dist2D(Trap->GetDeploymentEnd(), Laid));
+		}
+		TestTrue(FString::Printf(TEXT("Refilled mines land away from the remaining mines (closest %.0f cm)"), ClosestToLaid), ClosestToLaid >= 200.0);
+		Launcher->Tick(0.1f);
+		TestFalse(TEXT("No further refill while the new error Bettys are alive"), Launcher->bMineRefillPending);
+		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Launcher->LiveTraps)
+		{
+			const ATerSilkTrapBouncingBetty* Betty = Cast<ATerSilkTrapBouncingBetty>(Trap.Get());
+			if (Betty && Betty->IsErrorBetty()) Trap->Destroy();
+		}
+		Launcher->Armor->ResolveArmorHit(Launcher->LegHurtboxes[0], RefillArmor.MaxArmor);
+		Launcher->Tick(0.1f);
+		TestFalse(TEXT("With the armor gone, spent error Bettys are not refilled"), Launcher->bMineRefillPending);
+		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Launcher->LiveTraps) if (Trap.IsValid()) Trap->Destroy();
+		Launcher->Armor->RestoreArmor();
+	}
+	{
+		// Emergency state: after the groggy, standing on the stumps, the MULE limps, blinks a red siren light and launches
+		// melee spiders right around itself every interval (at most EmergencySpiderMaxAlive alive), with no regular mine waves.
+		Launcher->HasLiveTraps();
+		Launcher->BreakFrontLegForCheat(0);
+		Launcher->BreakFrontLegForCheat(1);
+		TestTrue(TEXT("Losing both front legs downs the launcher"), Launcher->IsDowned() && (Launcher->BrokenLegMask & 3) == 3);
+		auto CountSpiders = [&]()
+		{
+			int32 Count = 0;
+			for (const TWeakObjectPtr<ATerSilkTrapSpider>& Spider : Launcher->EmergencySpiders)
+				Count += Spider.IsValid() && Spider->GetTrapState() != ETerSilkTrapState::Dead;
+			return Count;
+		};
+		const int32 SpidersBefore = CountSpiders();
+		Launcher->Tick(0.1f);
+		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
+		Launcher->Tick(0.1f);
+		TestTrue(TEXT("Nothing happens while still groggy"), !Launcher->IsInEmergency() && CountSpiders() == SpidersBefore
+			&& !Launcher->EmergencyLight->IsVisible());
+		Launcher->UpdateBodyPresentation(Launcher->GroggyDuration + Launcher->RearDuration - Launcher->DownedElapsed + 0.01f);
+		Launcher->UpdateBodyPresentation(Launcher->RecoverDuration);
+		TestTrue(TEXT("Standing back up on the stumps enters the emergency state"), Launcher->IsInEmergency());
+		Launcher->Tick(0.1f);
+		TestTrue(TEXT("The first emergency tick lights the siren and starts the spider interval"), Launcher->EmergencyLight->IsVisible()
+			&& CountSpiders() == SpidersBefore
+			&& FMath::IsNearlyEqual(Launcher->NextEmergencySpiderTime - World->GetTimeSeconds(), static_cast<double>(Launcher->EmergencySpiderInterval), 0.01));
+		TestTrue(TEXT("Emergency spiders launch two at a time every second, at most six alive"),
+			Launcher->EmergencySpiderCount == 2 && FMath::IsNearlyEqual(Launcher->EmergencySpiderInterval, 1.0f) && Launcher->EmergencySpiderMaxAlive == 6);
+		// Landing spots in the MULE's frame: in front of the front legs (behind an Elly hugging the MULE), or out to one side.
+		auto Classify = [&](const int32 From, int32& Front, int32& Left, int32& Right, bool& bAllLaunched)
+		{
+			Front = Left = Right = 0;
+			bAllLaunched = true;
+			const FTransform Frame(FRotator(0.0, Launcher->GetActorRotation().Yaw, 0.0), Launcher->GetActorLocation());
+			for (int32 Index = From; Index < Launcher->EmergencySpiders.Num(); ++Index)
+			{
+				const ATerSilkTrapSpider* Spider = Launcher->EmergencySpiders[Index].Get();
+				if (!Spider) continue;
+				bAllLaunched &= Spider->IsDeployingFromCarrier();
+				const FVector Local = Frame.InverseTransformPositionNoScale(Spider->GetDeploymentEnd());
+				if (Local.X > 400.0 && FMath::Abs(Local.Y) < 250.0) ++Front;
+				else if (Local.Y < -350.0) ++Left;
+				else if (Local.Y > 350.0) ++Right;
+			}
+		};
+		int32 Front = 0, Left = 0, Right = 0;
+		bool bAllLaunched = false;
+		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
+		Launcher->Tick(0.1f);
+		Classify(0, Front, Left, Right, bAllLaunched);
+		TestTrue(FString::Printf(TEXT("A wave launches one spider in front of the MULE's legs and one to a side (front %d, left %d, right %d)"), Front, Left, Right),
+			CountSpiders() - SpidersBefore == 2 && Front == 1 && Left + Right == 1 && bAllLaunched);
+		const bool bFirstSideLeft = Left == 1;
+		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
+		Launcher->Tick(0.1f);
+		Classify(2, Front, Left, Right, bAllLaunched);
+		TestTrue(FString::Printf(TEXT("The next wave puts its side spider on the other side (front %d, left %d, right %d)"), Front, Left, Right),
+			CountSpiders() - SpidersBefore == 4 && Front == 1 && Left + Right == 1 && (Left == 1) != bFirstSideLeft);
+		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
+		Launcher->Tick(0.1f);
+		TestEqual(TEXT("Three waves fill up to six"), CountSpiders() - SpidersBefore, 6);
+		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
+		Launcher->Tick(0.1f);
+		TestEqual(TEXT("With six alive no more emergency spiders launch"), CountSpiders() - SpidersBefore, 6);
+		Launcher->EmergencySpiders[0]->Destroy();
+		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
+		Launcher->Tick(0.1f);
+		Classify(5, Front, Left, Right, bAllLaunched);
+		TestTrue(FString::Printf(TEXT("A short wave fills the front first (front %d, sides %d)"), Front, Left + Right),
+			CountSpiders() - SpidersBefore == 6 && Launcher->EmergencySpiders.Num() == 6 && Front == 1 && Left + Right == 0);
+		const float LightBefore = Launcher->EmergencyLight->Intensity;
+		Launcher->Tick(Launcher->EmergencyLightPeriod * 0.3f);
+		TestTrue(TEXT("The siren light pulses"), !FMath::IsNearlyEqual(Launcher->EmergencyLight->Intensity, LightBefore, 1.0f));
+		Launcher->NextDeploymentTime = World->GetTimeSeconds();
+		Launcher->Tick(0.1f);
+		TestTrue(TEXT("No regular mine waves during the emergency"), Launcher->GetDeploymentPhase() == ETerMuleDeploymentPhase::Idle);
+		{
+			UCharacterMovementComponent* Movement = Launcher->GetCharacterMovement();
+			Movement->Velocity = FVector::ZeroVector;
+			Launcher->UpdateBodyPresentation(0.2f);
+			const double PhaseStill = Launcher->LimpPhase;
+			Launcher->UpdateBodyPresentation(0.2f);
+			TestTrue(TEXT("Standing still does not advance the limp"), FMath::IsNearlyEqual(Launcher->LimpPhase, PhaseStill, 1e-6));
+			Movement->Velocity = Launcher->GetActorForwardVector() * Launcher->FollowSpeed;
+			Launcher->UpdateBodyPresentation(0.2f);
+			TestTrue(TEXT("Walking on the stumps advances the limp"),
+				FMath::IsNearlyEqual(Launcher->LimpPhase, FMath::Fmod(PhaseStill + 0.2 * Launcher->LimpCycleRate, 1.0), 1e-4));
+			// Same instant (no time passes): walking rocks the body, standing does not.
+			const FQuat Walking = Launcher->BodyPresentation.GetRotation();
+			Movement->Velocity = FVector::ZeroVector;
+			Launcher->UpdateBodyPresentation(0.0f);
+			TestFalse(TEXT("It limps while walking on the stumps and stands steady otherwise"),
+				Walking.Equals(Launcher->BodyPresentation.GetRotation(), 1e-4));
+		}
+		const int32 AfterSecond = Launcher->LiveTraps.Num();
+		// Death: the mines go off one by one, alternating across the MULE, instead of vanishing together.
+		TArray<TWeakObjectPtr<ATerSilkTrap>> Laid = Launcher->LiveTraps;
+		Launcher->KillForCheat();
+		int32 StillAlive = 0;
+		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Laid) StillAlive += Trap.IsValid() && Trap->GetTrapState() != ETerSilkTrapState::Dead;
+		TestTrue(FString::Printf(TEXT("Death starts a staggered chain instead of clearing every mine and spider at once (%d still armed)"), StillAlive),
+			StillAlive == AfterSecond - 1 && Launcher->CorpseMinesToDetonate.Num() == StillAlive
+			&& World->GetTimerManager().IsTimerActive(Launcher->CorpseMineTimer));
+		{
+			const FVector Center = Launcher->GetActorLocation();
+			auto Bearing = [&Center](const ATerSilkTrap* Mine)
+			{
+				const FVector At = Mine->IsDeployingFromCarrier() ? Mine->GetDeploymentEnd() : Mine->GetActorLocation();
+				return FMath::Atan2(At.Y - Center.Y, At.X - Center.X);
+			};
+			TArray<double> Order;
+			for (const TWeakObjectPtr<ATerSilkTrap>& Mine : Launcher->CorpseMinesToDetonate) if (Mine.IsValid()) Order.Add(Bearing(Mine.Get()));
+			TArray<double> Sorted = Order;
+			Sorted.Sort();
+			TArray<double> Adjacent;
+			for (int32 Index = 0; Index < Sorted.Num(); ++Index)
+				Adjacent.Add(FMath::Abs(FMath::FindDeltaAngleRadians(Sorted[Index], Sorted[(Index + 1) % Sorted.Num()])));
+			Adjacent.Sort();
+			double MinConsecutive = UE_BIG_NUMBER;
+			for (int32 Index = 1; Index < Order.Num(); ++Index)
+				MinConsecutive = FMath::Min(MinConsecutive, FMath::Abs(FMath::FindDeltaAngleRadians(Order[Index - 1], Order[Index])));
+			const double MedianAdjacent = Adjacent.IsEmpty() ? 0.0 : Adjacent[Adjacent.Num() / 2];
+			TestTrue(FString::Printf(TEXT("Consecutive blasts alternate across the MULE (closest %.0f deg vs %.0f deg between neighbours)"),
+				FMath::RadiansToDegrees(MinConsecutive), FMath::RadiansToDegrees(MedianAdjacent)), Order.Num() > 2 && MinConsecutive > MedianAdjacent);
+		}
+		for (int32 Guard = 0; Guard < 200 && !Launcher->CorpseMinesToDetonate.IsEmpty(); ++Guard) Launcher->DetonateNextCorpseMine();
+		int32 Remaining = 0;
+		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Laid) Remaining += Trap.IsValid() && Trap->GetTrapState() != ETerSilkTrapState::Dead;
+		TestEqual(TEXT("The chain finishes every mine and spider the MULE launched"), Remaining, 0);
+	}
 	ATerMuleCarrier* Waking = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(0, 500, 180), FRotator(0, 180, 0));
 	Waking->FirstLaunchDelay = 0.0f;
 	Waking->Tick(0.1f);

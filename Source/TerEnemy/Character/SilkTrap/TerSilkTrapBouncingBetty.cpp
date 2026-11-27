@@ -1,5 +1,6 @@
 #include "Character/SilkTrap/TerSilkTrapBouncingBetty.h"
 #include "Character/TerMuleCarrier.h"
+#include "AbilitySystemGlobals.h"
 
 #include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
@@ -19,6 +20,8 @@ ATerSilkTrapBouncingBetty::ATerSilkTrapBouncingBetty(const FObjectInitializer& O
 	: Super(ObjectInitializer)
 {
 	ExplosionHitId = TEXT("SilkTrapBouncingBetty");
+	// 쳐낸 베티가 적(워커·뮬)에게 주는 폭발 피해. 장갑이 있으면 장갑 피해 감소를 받는다.
+	EnemyExplosionDamage = 2000.0f;
 	KnockFuseTime = 10.0f;
 	BellyWarningLED = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BellyWarningLED"));
 	BellyWarningLED->SetupAttachment(GetMesh(), TEXT("body"));
@@ -170,7 +173,10 @@ bool ATerSilkTrapBouncingBetty::HandleCombatHit(const FVector& HitDirection, AAc
 	if (IsPrimedForCarrier())
 	{
 		if (bSlideContactPending) return false;
-		SlideDirection = HitDirection.GetSafeNormal2D();
+		// 때린 캐릭터가 바라보는 방향으로 민다. 근접 공격 판정의 방향은 캐릭터→베티 위치라 옆에서 치면 엉뚱해진다.
+		// 캐릭터가 아닌 공격(검기 등)은 판정 방향을 그대로 쓴다.
+		const APawn* Pusher = Cast<APawn>(Attacker);
+		SlideDirection = (Pusher ? Pusher->GetActorForwardVector() : HitDirection).GetSafeNormal2D();
 		if (SlideDirection.IsNearlyZero()) return false;
 		SlideElapsed = SlideProgress = 0.0f;
 		bSliding = true;
@@ -243,7 +249,7 @@ void ATerSilkTrapBouncingBetty::AimPrimedSlide()
 {
 	const FVector Body = GetPrimedLocation();
 	const FVector OriginalDirection = SlideDirection;
-	constexpr double AimConeDot = 0.7071067811865476; // cos(45 degrees)
+	const double AimConeDot = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(static_cast<double>(PrimedSlideAimHalfAngle), 0.0, 90.0)));
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BettySlideAim), false, this);
 	CarrierCandidates.Reset();
 	GetWorld()->OverlapMultiByObjectType(CarrierCandidates, Body, FQuat::Identity,
@@ -254,14 +260,12 @@ void ATerSilkTrapBouncingBetty::AimPrimedSlide()
 		const ATerMuleCarrier* Mule = Cast<ATerMuleCarrier>(Candidate.GetActor());
 		FVector Left, Right;
 		if (!Mule || !Mule->GetBettySlideTarget(Left, Right)) continue;
-		const FVector ToMule = Mule->GetActorLocation() - Body;
-		if (FVector::DotProduct(OriginalDirection, ToMule.GetSafeNormal2D()) < AimConeDot) continue;
+		// 실제로 부딪힐 두 앞발 사이가 바라보는 방향의 원뿔 안에 있을 때만 그쪽으로 곧장 보정한다.
 		const FVector ToFeet = (Left + Right) * 0.5 - Body;
-		if (ToFeet.SizeSquared2D() >= BestDistanceSquared || ToFeet.IsNearlyZero()) continue;
-		const FVector Assisted = FMath::Lerp(OriginalDirection, ToFeet.GetSafeNormal2D(), 0.35).GetSafeNormal2D();
-		if (!Mule->IsBettySlideInReach(*this, Body, Body + Assisted * PrimedSlideDistance)) continue;
+		if (ToFeet.IsNearlyZero() || ToFeet.SizeSquared2D() >= BestDistanceSquared
+			|| FVector::DotProduct(OriginalDirection, ToFeet.GetSafeNormal2D()) < AimConeDot) continue;
 		BestDistanceSquared = ToFeet.SizeSquared2D();
-		SlideDirection = Assisted;
+		SlideDirection = ToFeet.GetSafeNormal2D();
 	}
 	bool bPredictsContact = false;
 	for (const FOverlapResult& Candidate : CarrierCandidates)
@@ -300,8 +304,7 @@ void ATerSilkTrapBouncingBetty::DetonateSlidingContact(ATerMuleCarrier* Mule)
 	const float Delay = SlideHeatOverlay.IsValid() ? FMath::Max(0.15 - (GetWorld()->GetTimeSeconds() - SlideHeatStartTime), 0.0) : 0.0f;
 	if (Delay <= UE_KINDA_SMALL_NUMBER)
 	{
-		DetonatePrimed();
-		Mule->ApplyMineLandingDamage();
+		DetonateIntoCarrier(Mule);
 		return;
 	}
 	bSlideContactPending = true;
@@ -312,9 +315,19 @@ void ATerSilkTrapBouncingBetty::DetonateSlidingContact(ATerMuleCarrier* Mule)
 	GetWorldTimerManager().SetTimer(ContactTimer, FTimerDelegate::CreateWeakLambda(this, [this, Target = TWeakObjectPtr<ATerMuleCarrier>(Mule)]()
 	{
 		if (!IsPrimedForCarrier()) return;
-		DetonatePrimed();
-		if (ATerMuleCarrier* Carrier = Target.Get()) Carrier->ApplyMineLandingDamage();
+		if (ATerMuleCarrier* Carrier = Target.Get()) DetonateIntoCarrier(Carrier);
+		else DetonatePrimed();
 	}), Delay, false);
+}
+
+void ATerSilkTrapBouncingBetty::DetonateIntoCarrier(ATerMuleCarrier* Mule, const int32 ContactLeg)
+{
+	// 부딪힌 모체에 먼저 피해를 준 뒤 터진다: 장갑 감소를 받은 HP 피해 + 장갑 33.4%.
+	const FVector At = GetPrimedLocation();
+	AActor* Attacker = LastAttacker.Get();
+	UAbilitySystemComponent* AttackerASC = Attacker ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Attacker) : nullptr;
+	Mule->ApplyTrapImpact(At, At, ErrorImpactDamage, ContactLeg, AttackerASC ? AttackerASC : AbilitySystem.Get(), this, true);
+	DetonatePrimed();
 }
 
 void ATerSilkTrapBouncingBetty::TickPrimedSlide(const float DeltaSeconds)
@@ -383,7 +396,11 @@ void ATerSilkTrapBouncingBetty::EnterOverturned(const bool bStartFuse)
 	const FVector Body = GetPrimedLocation();
 	SetActorLocation(FVector(Body.X, Body.Y, GetActorLocation().Z));
 	GetMesh()->SetWorldTransform(MeshWorld);
+	// The hurtbox follows the body, but stays upright with the standing box's floor-relative height so it is just as tall.
+	const double HurtboxCenterAboveActor = Hurtbox->GetComponentLocation().Z - GetActorLocation().Z;
 	Hurtbox->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("body"));
+	Hurtbox->SetWorldLocationAndRotation(FVector(Body.X, Body.Y, GetActorLocation().Z + HurtboxCenterAboveActor),
+		FRotator(0.0, GetActorRotation().Yaw, 0.0));
 	SetHurtboxEnabled(true);
 	PrimaryActorTick.UpdateTickIntervalAndCoolDown(0.05f);
 	if (bStartFuse) StartOverturnedFuse();

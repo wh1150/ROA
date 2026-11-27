@@ -31,6 +31,8 @@ public:
 	bool IsPrimedForCarrier() const { return bPrimedForCarrier && GetTrapState() != ETerSilkTrapState::Dead; }
 	FVector GetPrimedLocation() const;
 	void DetonatePrimed();
+	/** 뒤집힌 베티가 모체와 부딪히거나 모체에게 밟혔다: 모체에 베티 충돌 피해(HP + 장갑 1/3)를 준 뒤 터진다. */
+	void DetonateIntoCarrier(ATerMuleCarrier* Mule, int32 ContactLeg = 0);
 	void DetonateSlidingContact(ATerMuleCarrier* Mule);
 	float GetPrimedContactRadius() const { return PrimedContactRadius; }
 	bool IsSliding() const { return bSliding && IsPrimedForCarrier(); }
@@ -64,9 +66,9 @@ protected:
 	/** 오류 발광의 밝기(오버레이 GlowStrength). 정상 가열은 머티리얼 기본값(0.07)을 쓴다. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|ErrorBetty", meta=(ClampMin="0"))
 	float ErrorGlowStrength = 1.2f;
-	/** 밀려가던 오류 베티가 다른 몬스터에 닿아 터질 때 몬스터가 받는 피해(플레이어 2타 버스트 추가타: AttackPower 300 × 2.5). */
+	/** 밀려가던 오류 베티가 다른 몬스터에 닿아 터질 때 몬스터가 받는 피해. 장갑이 있으면 장갑 피해 감소를 받는다. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|ErrorBetty", meta=(ClampMin="0"))
-	float ErrorImpactDamage = 750.0f;
+	float ErrorImpactDamage = 2000.0f;
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
 	TObjectPtr<UAnimSequence> OverturnedStruggleAnim;
 
@@ -79,6 +81,9 @@ protected:
 	/** 뒤집힌 베티를 다시 쳤을 때의 이동 거리. */
 	UPROPERTY(EditAnywhere, Category="SilkTrap|PrimedSlide", meta=(ClampMin="0", Units="cm"))
 	float PrimedSlideDistance = 700.0f;
+	/** 캐릭터가 바라보는 방향에서 좌우 이 각도 안에 모체 앞발이 있으면 그쪽으로 보정한다. 밖이면 보정 없이 바라보는 방향으로 민다. */
+	UPROPERTY(EditAnywhere, Category="SilkTrap|PrimedSlide", meta=(ClampMin="0", ClampMax="90", Units="deg"))
+	float PrimedSlideAimHalfAngle = 22.5f;
 	UPROPERTY(EditAnywhere, Category="SilkTrap|PrimedSlide", meta=(ClampMin="0.05", Units="s"))
 	float PrimedSlideDuration = 1.0f;
 	/** X=시간 비율(0~1), Y=이동 거리 비율(0~1). 빠르게 출발해 감속하는 Float Curve. */

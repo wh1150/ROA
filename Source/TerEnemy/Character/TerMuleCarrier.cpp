@@ -21,6 +21,7 @@
 #include "Common/TerSilkTrapAttackGroup.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Character/TerCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ControlRig.h"
@@ -43,6 +44,8 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerMuleBodyBlockComponent.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "VFX/TerArmorPresentationSubsystem.h"
 #include "AnimationRuntime.h"
@@ -55,6 +58,10 @@ namespace TerMulePrivate
 	const FName BodyArmorId(TEXT("MuleArmor"));
 	const FName LegBones[] = {TEXT("Leg_FL_Lower05"), TEXT("Leg_FR_Lower05"), TEXT("Leg_BL_Lower05"), TEXT("Leg_BR_Lower05")};
 	const FName FrontToeBones[] = {TEXT("Leg_FL_Lower02"), TEXT("Leg_FR_Lower02")};
+	/** 장갑이 66% 아래일 때 정강이(LegBones) 말고도 스파크가 튀는 앞다리 관절. */
+	const FName LegDamageJoints[2][4] = {
+		{TEXT("Leg_FL_Upper"), TEXT("Leg_FL_Mid"), TEXT("Leg_FL_Lower00"), TEXT("Leg_FL_Lower08")},
+		{TEXT("Leg_FR_Upper"), TEXT("Leg_FR_Mid"), TEXT("Leg_FR_Lower00"), TEXT("Leg_FR_Lower08")}};
 	struct FArmorSpiderMount
 	{
 		int32 Leg;
@@ -147,8 +154,10 @@ ATerMuleCarrier::ATerMuleCarrier()
 	AbilitySystem = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystem"));
 	Attributes = CreateDefaultSubobject<UTerEnemyAttributeSet>(TEXT("Attributes"));
 	DamageReceiver = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiver"));
-	// 앞다리 장갑은 지뢰를 밟고 착지할 때만 깎인다(검 등 일반 피격은 HP만).
+	// 몸통 장갑은 일반 피격으로도 깎이지만 장갑 차감량에만 배율이 걸린다(체력 피해·장갑 감소율은 그대로).
+	// 지뢰 착지 피해(최대 장갑의 33.4%)는 장갑 컴포넌트를 직접 호출하므로 이 배율을 받지 않는다. BP의 DamageReceiver에서 조절한다.
 	DamageReceiver->bHitsConsumeArmor = true;
+	DamageReceiver->HitArmorDamageMultiplier = 0.3f;
 	Combat = CreateDefaultSubobject<UTerCombatComponent>(TEXT("Combat"));
 	Poise = CreateDefaultSubobject<UTerAdaptivePoiseComponent>(TEXT("Poise"));
 	Armor = CreateDefaultSubobject<UBossArmorComponent>(TEXT("Armor"));
@@ -164,6 +173,14 @@ ATerMuleCarrier::ATerMuleCarrier()
 	ExecutionBounds->SetCollisionObjectType(TerObjectType::Interactable);
 	ExecutionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
 	ExecutionBounds->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	EmergencyLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("EmergencyLight"));
+	EmergencyLight->SetupAttachment(GetMesh(), BodyLockOnBone);
+	EmergencyLight->SetRelativeLocation(FVector(0, 0, 120));
+	EmergencyLight->SetLightColor(EmergencyLightColor);
+	EmergencyLight->SetIntensity(0.0f);
+	EmergencyLight->SetAttenuationRadius(EmergencyLightRadius);
+	EmergencyLight->SetCastShadows(false);
+	EmergencyLight->SetVisibility(false);
 	ProceduralRig = CreateDefaultSubobject<UControlRigComponent>(TEXT("ProceduralRig"));
 	ProceduralRig->SetupAttachment(GetCapsuleComponent());
 	ProceduralRig->SetRelativeTransform(GetMesh()->GetRelativeTransform());
@@ -260,7 +277,23 @@ void ATerMuleCarrier::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
 	GetWorldTimerManager().ClearTimer(FirstMineImpactTimer);
+	// 사후 연쇄 폭발이 끝나기 전에 사라지면 남은 지뢰를 바로 터뜨린다(남겨 두지 않는다).
+	GetWorldTimerManager().ClearTimer(CorpseMineTimer);
+	if (EndPlayReason == EEndPlayReason::Destroyed)
+		for (const TWeakObjectPtr<ATerSilkTrap>& Mine : CorpseMinesToDetonate)
+			if (Mine.IsValid() && Mine->GetTrapState() != ETerSilkTrapState::Dead) Mine->DetonateForCheat();
+	CorpseMinesToDetonate.Reset();
 	StopArmorSpiderDeployment();
+	// 살아 있는 모체가 지워지면(리스폰 때 스포너가 새로 만든다) 자기가 깐 베티·지뢰·거미도 함께 지운다.
+	// 죽은 모체는 사망 때 지뢰를 이미 터뜨렸고, 남은 거미는 모체 사후에도 살아 있는 것이 의도다.
+	// AI 빙의가 Owner를 컨트롤러로 바꾸므로 스폰 때 지정한 Instigator로 고른다.
+	if (EndPlayReason == EEndPlayReason::Destroyed && HasAuthority() && !bDestroyed)
+		for (TActorIterator<ATerSilkTrap> It(GetWorld()); It; ++It)
+			if (It->GetInstigator() == this) It->Destroy();
+	// 싸우다 부서진 장갑 파편(레벨에 남는 연출 액터)도 지운다. 파편은 연출이라 권한과 무관하게 생긴 쪽에서 지운다.
+	if (EndPlayReason == EEndPlayReason::Destroyed && !bDestroyed)
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+			if (It->GetOwner() == this) It->Destroy();
 	StopNavigationFollow();
 	StopAttackWarning();
 	DamageReceiver->UninitializeFromAbilitySystem();
@@ -296,6 +329,52 @@ bool ATerMuleCarrier::TryGetLockOnPointLocation(const FName PointId, FVector& Ou
 	return false;
 }
 
+int32 ATerMuleCarrier::ResolveAttackAimLeg(const AActor* Attacker, FVector* OutLocation) const
+{
+	if (!Attacker || bDestroyed || bDowned) return INDEX_NONE;
+	const FName Sockets[] = {AttackAimLeftLegSocket, AttackAimRightLegSocket};
+	FVector Points[2];
+	double Distances[2];
+	bool bUsable[2] = {false, false};
+	for (int32 Leg = 0; Leg < 2; ++Leg)
+	{
+		if ((BrokenLegMask & (1 << Leg)) || Sockets[Leg].IsNone() || !GetMesh()->DoesSocketExist(Sockets[Leg])) continue;
+		Points[Leg] = GetMesh()->GetSocketTransform(Sockets[Leg]).TransformPosition(AttackAimLegOffset);
+		Distances[Leg] = FVector::Dist2D(Attacker->GetActorLocation(), Points[Leg]);
+		bUsable[Leg] = true;
+	}
+	int32 Leg = INDEX_NONE;
+	if (bUsable[0] && bUsable[1])
+	{
+		Leg = Distances[0] <= Distances[1] ? 0 : 1;
+		// Keep the committed leg until the other one is clearly closer.
+		if (AttackAimLeg != INDEX_NONE && Leg != AttackAimLeg
+			&& Distances[AttackAimLeg] - Distances[Leg] < AttackAimLegSwitchMargin) Leg = AttackAimLeg;
+	}
+	else if (bUsable[0] || bUsable[1]) Leg = bUsable[0] ? 0 : 1;
+	// A front leg within the attacker's attack reach (the player's aim-assist search distance, measured the same way) is
+	// aimed even when the body is nearer, e.g. hugging the chest or flank.
+	double Reach = -1.0;
+	if (const ACharacter* Character = Cast<ACharacter>(Attacker))
+		if (const UTerCharacterMovementComponent* Movement = Cast<UTerCharacterMovementComponent>(Character->GetCharacterMovement()))
+			Reach = Movement->GetLocomotionData()->AttackAimAssistSearchDistance + Character->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	// Otherwise, from behind or the far side the body is much nearer than any front leg: keep aiming at the body.
+	if (Leg != INDEX_NONE && Distances[Leg] > Reach && Distances[Leg] > FVector::Dist2D(Attacker->GetActorLocation(), GetActorLocation())
+		- GetCapsuleComponent()->GetScaledCapsuleRadius() + AttackAimLegBodyMargin) Leg = INDEX_NONE;
+	if (Leg != INDEX_NONE && OutLocation) *OutLocation = Points[Leg];
+	return Leg;
+}
+
+bool ATerMuleCarrier::TryGetAttackAimLocation(const AActor* Attacker, FVector& OutLocation) const
+{
+	return ResolveAttackAimLeg(Attacker, &OutLocation) != INDEX_NONE;
+}
+
+void ATerMuleCarrier::CommitAttackAim(const AActor* Attacker)
+{
+	AttackAimLeg = ResolveAttackAimLeg(Attacker);
+}
+
 UTerTargetInfoViewModel* ATerMuleCarrier::CreateTargetInfoViewModel(UObject* Outer)
 {
 	UTerTargetInfoViewModel* VM = NewObject<UTerTargetInfoViewModel>(Outer);
@@ -324,7 +403,25 @@ bool ATerMuleCarrier::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 			return true;
 		}
 	}
-	const bool bHandled = DamageReceiver->ReceiveCombatHit(Request);
+	// 장갑이 남아 있으면 장갑 양과 상관없이 HP 피해를 같은 비율로 줄인다. 공용 장갑의 비례 감소는 이 피격 동안만 끄고,
+	// 허트박스 배율로 HP 피해를 줄인다. 허트박스 배율은 장갑 차감량에도 곱해지므로 장갑 피해 배수를 그만큼 나눠 차감량은 그대로 둔다.
+	const float HealthScale = HasArmorLeft() ? FMath::Clamp(ArmoredHealthDamageMultiplier, 0.01f, 1.0f) : 1.0f;
+	float NoBodyArmorEntry = 0.0f;
+	FBossArmorEntryDefinition* BodyArmorEntry = Armor->ArmorEntries.FindByPredicate([](const FBossArmorEntryDefinition& Entry)
+	{
+		return Entry.EntryId == TerMulePrivate::BodyArmorId;
+	});
+	bool bHandled;
+	{
+		TGuardValue<float> NoProportionalReduction(BodyArmorEntry ? BodyArmorEntry->MaxDamageReduction : NoBodyArmorEntry, 0.0f);
+		TGuardValue<float> SameArmorLoss(DamageReceiver->HitArmorDamageMultiplier, DamageReceiver->HitArmorDamageMultiplier / HealthScale);
+		DamageReceiver->SetHurtBoxDamageMultiplier(BodyHurtbox, HealthScale);
+		for (const UAIHurtboxComponent* Leg : LegHurtboxes) DamageReceiver->SetHurtBoxDamageMultiplier(Leg, HealthScale);
+		bHandled = DamageReceiver->ReceiveCombatHit(Request);
+		// 이 배율은 뮬 피격 처리에만 쓴다(다른 곳에서는 뮬 허트박스에 배율을 두지 않는다).
+		DamageReceiver->SetHurtBoxDamageMultiplier(BodyHurtbox, 1.0f);
+		for (const UAIHurtboxComponent* Leg : LegHurtboxes) DamageReceiver->SetHurtBoxDamageMultiplier(Leg, 1.0f);
+	}
 	if (bHandled)
 	{
 		const FHitResult* Hit = Request.DamageSpec.IsValid() ? Request.DamageSpec.Data->GetContext().GetHitResult()
@@ -358,23 +455,37 @@ void ATerMuleCarrier::ReceiveTrapExplosion(const FVector& Location, const float 
 		NearestDistance = Distance;
 	}
 	if (NearestLeg == INDEX_NONE) return;
-	// 접촉하지 않은 반사 폭발은 기존처럼 HP만 깎는다. 장갑 기믹은 실제로 베티를 밟아야 진행한다.
-	FTerCombatHitDispatchParams Hit;
-	Hit.SourceAbilitySystem = SourceASC;
-	Hit.SourceObject = SourceTrap;
-	Hit.Target = this;
-	Hit.FixedDamage = FMath::Max(Damage, 0.0f);
-	Hit.HitId = TEXT("SilkTrapReflectedExplosion");
-	Hit.AttackSource = TerCombatGameplayTags::AttackSource_Player;
-	Hit.AttackDirection = (NearestPoint - Location).GetSafeNormal();
-	Hit.HitResult.HitObjectHandle = FActorInstanceHandle(this);
-	Hit.HitResult.Component = BodyHurtbox;
-	Hit.HitResult.Location = Hit.HitResult.ImpactPoint = NearestPoint;
-	Hit.HitResult.TraceStart = Location;
-	Hit.HitResult.TraceEnd = NearestPoint;
-	// Non-contact reflected blasts retain their previous HP-only behavior; the ten-second Betty requires a real step.
-	TGuardValue<bool> HealthOnly(DamageReceiver->bHitsConsumeArmor, false);
-	FTerCombatHitDispatcher::Dispatch(Hit);
+	// 베티가 부딪혀 터지면 장갑도 깎는다. 다른 트랩의 반사 폭발은 HP만 깎는다.
+	const bool bBetty = SourceTrap && SourceTrap->IsA<ATerSilkTrapBouncingBetty>();
+	ApplyTrapImpact(Location, NearestPoint, Damage, NearestLeg, SourceASC, SourceTrap, bBetty);
+}
+
+void ATerMuleCarrier::ApplyTrapImpact(const FVector& Origin, const FVector& HitPoint, const float Damage, const int32 ContactLeg,
+	UAbilitySystemComponent* SourceASC, ATerSilkTrap* SourceTrap, const bool bBreakArmor)
+{
+	if (bDestroyed || bExecutionActive || !HasAuthority()) return;
+	if (SourceASC && SourceTrap)
+	{
+		FTerCombatHitDispatchParams Hit;
+		Hit.SourceAbilitySystem = SourceASC;
+		Hit.SourceObject = SourceTrap;
+		Hit.Target = this;
+		// 베티 충돌은 뮬 전용 피해를 쓴다(워커 등은 베티 쪽 값을 그대로 받는다).
+		Hit.FixedDamage = FMath::Max(bBreakArmor ? BettyImpactDamage : Damage, 0.0f);
+		Hit.HitId = TEXT("SilkTrapReflectedExplosion");
+		Hit.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+		const FVector Direction = (HitPoint - Origin).GetSafeNormal();
+		Hit.AttackDirection = Direction.IsNearlyZero() ? (GetActorLocation() - Origin).GetSafeNormal2D() : Direction;
+		Hit.HitResult.HitObjectHandle = FActorInstanceHandle(this);
+		Hit.HitResult.Component = BodyHurtbox;
+		Hit.HitResult.Location = Hit.HitResult.ImpactPoint = HitPoint;
+		Hit.HitResult.TraceStart = Origin;
+		Hit.HitResult.TraceEnd = HitPoint;
+		// HP damage is reduced by the armor left before this impact; the hit itself never breaks armor.
+		TGuardValue<float> NoArmorBreak(DamageReceiver->HitArmorDamageMultiplier, 0.0f);
+		FTerCombatHitDispatcher::Dispatch(Hit);
+	}
+	if (bBreakArmor) ApplyMineLandingDamage(ContactLeg);
 }
 
 void ATerMuleCarrier::ApplyMineLandingDamage(const int32 ContactLeg)
@@ -518,7 +629,8 @@ void ATerMuleCarrier::EnterDownedState()
 
 bool ATerMuleCarrier::IsInExecutionWindow(const bool bJumpEntry) const
 {
-	if (bDestroyed || bExecutionActive) return false;
+	// 상호작용 키·점프 공격·처형 어빌리티 시작 확인이 모두 이 창을 거친다.
+	if (!bExecutionEnabled || bDestroyed || bExecutionActive) return false;
 	// 그로기에서 다시 일어난 뒤(두 앞다리 없이 선 상태)에도 처형할 수 있다.
 	if (!bDowned) return bCollapsedOnce && (BrokenLegMask & 3) == 3;
 	// 점프 공격은 엎드리기 시작하자마자, F는 다 엎드린 뒤(1.1초)부터. 다시 일어나는 중에도 된다.
@@ -813,11 +925,18 @@ void ATerMuleCarrier::UpdateLegDamageFX(const float DeltaSeconds)
 		LegWarningCountdown[Index] -= DeltaSeconds;
 		if (LegWarningCountdown[Index] > 0.0f) continue;
 		LegWarningCountdown[Index] = FMath::FRandRange(0.8f, 1.8f);
-		const FVector At = GetMesh()->GetSocketLocation(TerMulePrivate::LegBones[Index]);
-		const FRotator Direction = (At - GetActorLocation()).Rotation();
-		for (UNiagaraSystem* FX : {LegDamageSparkFX.Get(), LegDamageSmokeFX.Get()})
-			if (FX) UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), FX, At, Direction,
-				FVector(0.5f), true, true, ENCPoolMethod::AutoRelease);
+		// 정강이 관절과 함께 같은 다리의 다른 관절 하나(골반·허벅지·무릎·종아리 중 무작위)에서도 튄다.
+		const FName* OtherJoints = TerMulePrivate::LegDamageJoints[Index];
+		const FName Joints[] = {TerMulePrivate::LegBones[Index], OtherJoints[FMath::RandHelper(UE_ARRAY_COUNT(TerMulePrivate::LegDamageJoints[0]))]};
+		for (const FName Joint : Joints)
+		{
+			if (!GetMesh()->DoesSocketExist(Joint)) continue;
+			const FVector At = GetMesh()->GetSocketLocation(Joint);
+			const FRotator Direction = (At - GetActorLocation()).Rotation();
+			for (UNiagaraSystem* FX : {LegDamageSparkFX.Get(), LegDamageSmokeFX.Get()})
+				if (FX) UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), FX, At, Direction,
+					FVector(FMath::Max(LegDamageFXScale, 0.0f)), true, true, ENCPoolMethod::AutoRelease);
+		}
 	}
 }
 
@@ -987,9 +1106,34 @@ void ATerMuleCarrier::BeginPowerDown()
 	ExecutionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetCapsuleComponent()->SetCollisionResponseToAllChannels(ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	// 자기가 깐 지뢰는(멀리 걸어간 뒤라도) 그 자리에서 아무도 다치지 않게 터진다. 거미와 남이 깐 지뢰는 그대로 둔다.
-	for (const TWeakObjectPtr<ATerSilkTrap>& Trap : LiveTraps)
-		if (Trap.IsValid() && !Trap->IsA<ATerSilkTrapSpider>() && Trap->GetTrapState() != ETerSilkTrapState::Dead) Trap->DetonateForCheat();
+	// 죽으면 사이렌 불도 꺼진다.
+	bEmergencyLightOn = false;
+	EmergencyLight->SetIntensity(0.0f);
+	EmergencyLight->SetVisibility(false);
+	// 자기가 깐 지뢰와 거미는(멀리 걸어간 뒤라도) 그 자리에서 아무도 다치지 않게 터진다. 남이 깐 지뢰는 그대로 둔다.
+	// 한꺼번에 사라지지 않고, 서로 반대편을 번갈아 가며 짧은 간격으로 하나씩 폭발 이펙트와 함께 터진다.
+	{
+		// 남아 있던 뮬의 근접 거미(웨이브·장갑·비상)도 지뢰와 함께 터진다. 시체에서 기어 나오는 거미는 아직 없다.
+		struct FBearingMine { double Bearing; TWeakObjectPtr<ATerSilkTrap> Mine; };
+		TArray<FBearingMine> Mines;
+		const FVector Center = GetActorLocation();
+		for (TActorIterator<ATerSilkTrap> It(GetWorld()); It; ++It)
+		{
+			ATerSilkTrap* Trap = *It;
+			if (Trap->GetInstigator() != this || Trap->GetTrapState() == ETerSilkTrapState::Dead) continue;
+			const FVector At = Trap->IsDeployingFromCarrier() ? Trap->GetDeploymentEnd() : Trap->GetActorLocation();
+			Mines.Add({FMath::Atan2(At.Y - Center.Y, At.X - Center.X), Trap});
+		}
+		Mines.Sort([](const FBearingMine& A, const FBearingMine& B) { return A.Bearing < B.Bearing; });
+		const int32 Half = (Mines.Num() + 1) / 2;
+		CorpseMinesToDetonate.Reset(Mines.Num());
+		for (int32 Index = 0; Index < Half; ++Index)
+		{
+			CorpseMinesToDetonate.Add(Mines[Index].Mine);
+			if (Mines.IsValidIndex(Index + Half)) CorpseMinesToDetonate.Add(Mines[Index + Half].Mine);
+		}
+		DetonateNextCorpseMine();
+	}
 	PendingMineLandings.Reset();
 	DeploymentPhase = ETerMuleDeploymentPhase::Idle;
 	bQueueSpiders = false;
@@ -1208,6 +1352,8 @@ void ATerMuleCarrier::SpawnCorpseSpider(const int32 Index)
 		Path.Add(Pivot + Right * (Side * 160.0f) + Forward * (Side == 0.0f ? 200.0f : 40.0f));
 		Desired = GetActorLocation() + Right * (Side * 300.0f) + Forward * (Side == 0.0f ? 380.0f : 140.0f);
 	}
+	// 세 마리를 넘는 다음 묶음은 같은 다리를 타되, 앞 묶음이 내려선 자리보다 90cm씩 바깥에 내려선다.
+	Desired += (Desired - GetActorLocation()).GetSafeNormal2D() * (90.0 * (Index / 3));
 	FVector Landing;
 	if (!FindLandingLocation(Desired, Landing))
 		Landing = FVector(Desired.X, Desired.Y, GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
@@ -1424,6 +1570,8 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 		return;
 	}
 	UpdateLegDamageFX(DeltaSeconds);
+	// 두 앞다리를 잃고 그로기에서 다시 서면 비상 상태: 사이렌 불과 비상 거미.
+	UpdateEmergency(DeltaSeconds);
 	if (bDowned)
 	{
 		UpdateBodyPresentation(DeltaSeconds);
@@ -1431,7 +1579,7 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 	}
 	if (IsDeployingArmorSpiders() && SlamPhase != ETerMuleSlamPhase::Air)
 	{
-		CancelSlam();
+		CancelAttackForArmorBreak();
 		StopNavigationFollow();
 		bTurningWithLegs = false;
 		UpdateArmorSpiderDeployment(DeltaSeconds);
@@ -1441,8 +1589,9 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 	UpdateDeployment(DeltaSeconds);
 	if (SlamPhase != ETerMuleSlamPhase::None)
 	{
-		// 웅크리거나 앞발을 드는 중에 다리가 부서지면 공격하지 않는다. 공중·착지 회복은 끝까지 간다.
-		if ((SlamPhase == ETerMuleSlamPhase::Crouch || SlamPhase == ETerMuleSlamPhase::StompRaise) && LegBreakReactionElapsed < 1.2f) CancelSlam();
+		// 장갑이 터져(다리 파괴 반응이나 앞발을 드는 움찔) 휘청이면 하던 공격을 버리고, 반응이 끝나도 바로 다시 공격하지 않는다.
+		// 공중에 뜬 내려찍기만 착지까지 간다(착지 회복은 이어서 끊긴다).
+		if (SlamPhase != ETerMuleSlamPhase::Air && (LegBreakReactionElapsed < 1.2f || IsFlinching())) CancelAttackForArmorBreak();
 		else
 		{
 			UpdateSlam(DeltaSeconds);
@@ -1484,8 +1633,21 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 		bWaitingForWaveEnd = false;
 		NextDeploymentTime = Now + FMath::Max(DeploymentCooldown, 0.0f);
 	}
-	if (Now >= NextDeploymentTime && LiveTraps.IsEmpty()
-		&& (WakeProgress < 1.0f || FVector::DotProduct(GetActorForwardVector(), Direction) > 0.9)) DeployTraps();
+	// 오류 베티가 모두 소모·소멸됐는데 장갑이 남아 있으면, 남은 정상 지뢰와 상관없이 쿨다운 뒤 지뢰를 리필한다.
+	if (!bMineRefillPending && ShouldRefillMines())
+	{
+		bMineRefillPending = true;
+		bWaitingForWaveEnd = false;
+		NextDeploymentTime = Now + FMath::Max(DeploymentCooldown, 0.0f);
+	}
+	// 비상 상태에서는 일반 지뢰 살포를 쉬고 비상 거미만 뿌린다.
+	if (Now >= NextDeploymentTime && (LiveTraps.IsEmpty() || bMineRefillPending) && !IsInEmergency()
+		&& (WakeProgress < 1.0f || FVector::DotProduct(GetActorForwardVector(), Direction) > 0.9))
+	{
+		// 남은 트랩이 있는 채로 하는 리필은 지뢰만 다시 뿌린다. 다 사라진 뒤의 웨이브는 예전처럼 거미도 부른다.
+		if (bMineRefillPending && !LiveTraps.IsEmpty()) DeployMines();
+		else DeployTraps();
+	}
 	else if (WakeProgress >= 1.0f && (BrokenLegMask & 3) == 0
 		&& FVector::DotProduct(GetActorForwardVector(), Direction) > 0.9)
 	{
@@ -1493,6 +1655,101 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 		if (Now >= NextStompTime && bInStompReach) BeginStomp(Player);
 		else if (Now >= NextSlamTime && !bInStompReach && Distance >= SlamMinDistance && Distance <= SlamMaxDistance) BeginSlam(Player);
 	}
+}
+
+bool ATerMuleCarrier::IsInEmergency() const
+{
+	// 두 앞다리를 잃고 그로기에서 다시 선 뒤.
+	return !bDestroyed && !bExecutionActive && (BrokenLegMask & 3) == 3 && bCollapsedOnce && !bDowned && !bRecovering;
+}
+
+void ATerMuleCarrier::UpdateEmergency(const float DeltaSeconds)
+{
+	if (!IsInEmergency())
+	{
+		NextEmergencySpiderTime = 0.0;
+		if (bEmergencyLightOn)
+		{
+			bEmergencyLightOn = false;
+			EmergencyLight->SetIntensity(0.0f);
+			EmergencyLight->SetVisibility(false);
+		}
+		return;
+	}
+	// 사이렌처럼 천천히 밝아졌다 꺼진다.
+	EmergencyElapsed += DeltaSeconds;
+	if (!bEmergencyLightOn)
+	{
+		bEmergencyLightOn = true;
+		EmergencyElapsed = 0.0f;
+		EmergencyWaveCount = 0;
+		EmergencyLight->SetLightColor(EmergencyLightColor);
+		EmergencyLight->SetAttenuationRadius(EmergencyLightRadius);
+		EmergencyLight->SetVisibility(true);
+	}
+	const float Pulse = 0.5f * (1.0f - FMath::Cos(2.0f * UE_PI * EmergencyElapsed / FMath::Max(EmergencyLightPeriod, 0.1f)));
+	EmergencyLight->SetIntensity(EmergencyLightIntensity * Pulse);
+	// 다시 선 순간부터 간격을 재고, 비상 거미를 뮬의 앞쪽과 양옆으로 쏜다.
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (NextEmergencySpiderTime <= 0.0)
+	{
+		NextEmergencySpiderTime = Now + FMath::Max(EmergencySpiderInterval, 0.1f);
+		return;
+	}
+	if (Now < NextEmergencySpiderTime) return;
+	NextEmergencySpiderTime = Now + FMath::Max(EmergencySpiderInterval, 0.1f);
+	LaunchEmergencySpiders();
+}
+
+void ATerMuleCarrier::LaunchEmergencySpiders()
+{
+	if (!SpiderClass) return;
+	EmergencySpiders.RemoveAll([](const TWeakObjectPtr<ATerSilkTrapSpider>& Spider)
+	{
+		return !Spider.IsValid() || Spider->GetTrapState() == ETerSilkTrapState::Dead;
+	});
+	const int32 Count = FMath::Min(FMath::Max(EmergencySpiderCount, 0), FMath::Max(EmergencySpiderMaxAlive, 0) - EmergencySpiders.Num());
+	if (Count <= 0) return;
+	SpiderGroup->SetTarget(UGameplayStatics::GetPlayerPawn(this, 0));
+	const FVector Center = GetActorLocation();
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = GetActorRightVector().GetSafeNormal2D();
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		// 앞다리 앞쪽(붙어 있는 엘리의 등 뒤) 하나를 먼저, 그다음 옆쪽 하나를 쏜다. 한 번에 하나만 쏠 수 있으면 앞쪽이다.
+		// 앞쪽 거미와 옆쪽 거미는 서로 반대편에 떨어지고, 다음 웨이브는 좌우를 바꾼다(Index/2는 한 번에 넷 이상 쏠 때 짝마다 바꾼다).
+		const bool bFront = Index % 2 == 0;
+		const double Side = (EmergencyWaveCount + Index / 2) % 2 == 0 ? -1.0 : 1.0;
+		const FVector Desired = bFront
+			? Center + Forward * (EmergencyFrontDistance + FMath::FRandRange(-40.0f, 40.0f))
+				+ Right * (Side * EmergencyFrontSpread + FMath::FRandRange(-40.0f, 40.0f))
+			: Center + Right * (-Side * (EmergencySideDistance + FMath::FRandRange(-50.0f, 50.0f)))
+				+ Forward * FMath::FRandRange(-50.0f, 100.0f);
+		FVector Landing;
+		if (!FindLandingLocation(Desired, Landing))
+			Landing = FVector(Desired.X, Desired.Y, Center.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		if (ATerSilkTrapSpider* Spider = Cast<ATerSilkTrapSpider>(SpawnTrap(SpiderClass, Landing)))
+		{
+			Spider->SetAttackGroup(SpiderGroup);
+			EmergencySpiders.Add(Spider);
+		}
+	}
+	++EmergencyWaveCount;
+}
+
+void ATerMuleCarrier::DetonateNextCorpseMine()
+{
+	while (!CorpseMinesToDetonate.IsEmpty())
+	{
+		ATerSilkTrap* Mine = CorpseMinesToDetonate[0].Get();
+		CorpseMinesToDetonate.RemoveAt(0);
+		if (!IsValid(Mine) || Mine->GetTrapState() == ETerSilkTrapState::Dead) continue;
+		Mine->DetonateForCheat();
+		break;
+	}
+	if (CorpseMinesToDetonate.IsEmpty()) return;
+	GetWorldTimerManager().SetTimer(CorpseMineTimer, this, &ThisClass::DetonateNextCorpseMine,
+		FMath::Max(CorpseMineDetonationInterval, 0.01f) * FMath::FRandRange(0.5f, 1.5f), false);
 }
 
 bool ATerMuleCarrier::HasLiveTraps()
@@ -1812,6 +2069,16 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 		BodyPresentation.SetRotation((FQuat(FVector::ForwardVector, FMath::DegreesToRadians(BrokenStancePitch))
 			* BodyPresentation.GetRotation()).GetNormalized());
 		BodyPresentation.AddToTranslation(FVector(0, 0, -BrokenStanceDrop));
+		if (!bDowned && !bRecovering)
+		{
+			// 그루터기로 걸으면 절뚝인다: 걸음마다 한쪽으로 기우뚱하고, 아픈 쪽을 디딜 때 몸이 내려앉는다.
+			const double Walk = FMath::Clamp(GetVelocity().Size2D() / FMath::Max(static_cast<double>(FollowSpeed), 1.0), 0.0, 1.0);
+			LimpPhase = FMath::Fmod(LimpPhase + DeltaSeconds * LimpCycleRate * Walk, 1.0);
+			const double Step = FMath::Sin(2.0 * UE_PI * LimpPhase);
+			BodyPresentation.SetRotation((FQuat(FVector::RightVector, FMath::DegreesToRadians(LimpRollDegrees * Step * Walk))
+				* BodyPresentation.GetRotation()).GetNormalized());
+			BodyPresentation.AddToTranslation(FVector(0, 0, -LimpDip * FMath::Max(Step, 0.0) * Walk));
+		}
 	}
 	if (LegBreakReactionElapsed < 1.2f)
 	{
@@ -1925,6 +2192,7 @@ void ATerMuleCarrier::UpdateDeployment(const float DeltaSeconds)
 	if (DeploymentPhase == ETerMuleDeploymentPhase::Idle)
 	{
 		bQueueSpiders = false;
+		bMineRefillPending = false;
 		bWaitingForWaveEnd = HasLiveTraps();
 		NextDeploymentTime = GetWorld()->GetTimeSeconds() + FMath::Max(DeploymentCooldown, 0.1f);
 	}
@@ -2159,8 +2427,8 @@ bool ATerMuleCarrier::TryCrushPrimedBetty(ATerSilkTrapBouncingBetty* Betty, cons
 		int32 Closest = 0;
 		for (int32 Index = 1; Index < (bFrontFeetOnly ? 2 : 4); ++Index)
 			if (FVector::DistSquared2D(Feet[Index], Mine) < FVector::DistSquared2D(Feet[Closest], Mine)) Closest = Index;
-		Betty->DetonatePrimed();
-		ApplyMineLandingDamage(Closest < 2 ? Closest : 5 - Closest);
+		// 스스로 밟아도 쳐낸 베티와 같은 충돌 피해(HP + 장갑 1/3)를 받는다.
+		Betty->DetonateIntoCarrier(this, Closest < 2 ? Closest : 5 - Closest);
 		return true;
 	}
 	else
@@ -2173,8 +2441,7 @@ bool ATerMuleCarrier::TryCrushPrimedBetty(ATerSilkTrapBouncingBetty* Betty, cons
 	{
 		if ((Index < 2 && (BrokenLegMask & (1 << Index))) || FVector::DistSquared(Feet[Index], Mine) > FMath::Square(Betty->GetPrimedContactRadius())) continue;
 		// 여러 발에 동시에 걸쳐도 베티 하나는 몸체 장갑을 단 한 번만 깎는다.
-		Betty->DetonatePrimed();
-		ApplyMineLandingDamage(Index < 2 ? Index : 5 - Index);
+		Betty->DetonateIntoCarrier(this, Index < 2 ? Index : 5 - Index);
 		return true;
 	}
 	return false;
@@ -2235,6 +2502,17 @@ bool ATerMuleCarrier::GetLandingFootprint(FVector (&OutFeet)[4]) const
 			FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, BoneIndex).GetLocation());
 	}
 	return true;
+}
+
+void ATerMuleCarrier::CancelAttackForArmorBreak()
+{
+	// 장갑이 터지며 하던 공격을 버린다. 반응(움찔·장갑 거미 배치)이 끝나도 바로 다시 공격하지 않게 대기시간을 새로 건다.
+	const bool bWasAttacking = SlamPhase != ETerMuleSlamPhase::None;
+	CancelSlam();
+	if (!bWasAttacking) return;
+	const double Now = GetWorld()->GetTimeSeconds();
+	NextStompTime = FMath::Max(NextStompTime, Now + FMath::Max(StompCooldown, 0.0f));
+	NextSlamTime = FMath::Max(NextSlamTime, Now + FMath::Max(SlamCooldown, 0.0f) * 0.5);
 }
 
 void ATerMuleCarrier::CancelSlam()
@@ -2351,9 +2629,15 @@ void ATerMuleCarrier::GetStompFootprint(FVector (&Feet)[2]) const
 
 bool ATerMuleCarrier::IsInStompFootprint(const FVector& Location, const FVector (&Feet)[2]) const
 {
+	// Each foot's impact is a capsule from the toe back toward the body, so a target hugging the chest is hit too.
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
 	for (const FVector& Foot : Feet)
-		if (FVector::DistSquared2D(Location, Foot) <= FMath::Square(StompRadius)
+	{
+		const FVector ToTarget(Location.X - Foot.X, Location.Y - Foot.Y, 0.0);
+		const double Back = FMath::Clamp(-FVector::DotProduct(ToTarget, Forward), 0.0, static_cast<double>(StompBodyReach));
+		if ((ToTarget + Forward * Back).SizeSquared() <= FMath::Square(StompRadius)
 			&& FMath::Abs(Location.Z - Foot.Z) < 250.0) return true;
+	}
 	return false;
 }
 
@@ -2505,8 +2789,8 @@ void ATerMuleCarrier::DeployTraps()
 
 void ATerMuleCarrier::DeployMines()
 {
-	if (bDestroyed || bDowned || IsDeployingArmorSpiders() || !HasAuthority() || DeploymentPhase != ETerMuleDeploymentPhase::Idle || HasLiveTraps()
-		|| !UGameplayStatics::GetPlayerPawn(this, 0)) return;
+	if (bDestroyed || bDowned || IsDeployingArmorSpiders() || !HasAuthority() || DeploymentPhase != ETerMuleDeploymentPhase::Idle
+		|| (HasLiveTraps() && !bMineRefillPending) || !UGameplayStatics::GetPlayerPawn(this, 0)) return;
 	BeginEngagement();
 	DeploymentPhase = ETerMuleDeploymentPhase::MineWindup;
 	PhaseElapsed = 0;
@@ -2535,6 +2819,11 @@ FVector ATerMuleCarrier::GetMineLandingCandidate() const
 	const double InnerRadius = FMath::Clamp(static_cast<double>(MineScatterInnerRadius), 0.0, OuterRadius);
 	FVector Best = GetActorLocation();
 	double BestSeparation = -1.0;
+	// 리필 때는 이미 깔린 지뢰에서 가장 먼, 비어 있는 자리를 우선한다.
+	TArray<FVector, TInlineAllocator<32>> Laid;
+	for (const TWeakObjectPtr<ATerSilkTrap>& Trap : LiveTraps)
+		if (Trap.IsValid() && !Trap->IsA<ATerSilkTrapSpider>() && Trap->GetTrapState() != ETerSilkTrapState::Dead)
+			Laid.Add(Trap->IsDeployingFromCarrier() ? Trap->GetDeploymentEnd() : Trap->GetActorLocation());
 	// 반경을 거리 기준으로 균등 추출한다: 바깥 띠에만 몰리지 않고 몸 가까운 쪽에도 고르게 떨어진다.
 	for (int32 Attempt = 0; Attempt < 32; ++Attempt)
 	{
@@ -2544,7 +2833,9 @@ FVector ATerMuleCarrier::GetMineLandingCandidate() const
 		double Separation = UE_BIG_NUMBER;
 		for (const FVector& Existing : PendingMineLandings)
 			Separation = FMath::Min(Separation, FVector::DistSquared2D(Candidate, Existing));
-		if (Separation >= FMath::Square(200.0)) return Candidate;
+		for (const FVector& Existing : Laid)
+			Separation = FMath::Min(Separation, FVector::DistSquared2D(Candidate, Existing));
+		if (Laid.IsEmpty() && Separation >= FMath::Square(200.0)) return Candidate;
 		if (Separation > BestSeparation)
 		{
 			Best = Candidate;
@@ -2558,7 +2849,13 @@ void ATerMuleCarrier::LaunchMines()
 {
 	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
 	if (!IsValid(Player)) return;
-	const int32 Count = FMath::Clamp(MineCount, 0, 128);
+	// 리필은 남은 지뢰와 합쳐 MineCount가 되도록 채우되, 오류 베티 몫만큼은 반드시 쏜다.
+	const bool bRefill = bMineRefillPending;
+	bMineRefillPending = false;
+	int32 LiveMines = 0;
+	for (const TWeakObjectPtr<ATerSilkTrap>& Trap : LiveTraps)
+		LiveMines += Trap.IsValid() && !Trap->IsA<ATerSilkTrapSpider>() && Trap->GetTrapState() != ETerSilkTrapState::Dead;
+	const int32 Count = FMath::Clamp(bRefill ? FMath::Max(MineCount - LiveMines, ErrorBettyCount) : MineCount, 0, 128);
 	PendingMineLandings.Reset(Count);
 	NextMineIndex = 0;
 	// 맵 가장자리의 허공 후보는 다시 뽑되, 검사는 한 사출당 Count*8회로 제한한다.
@@ -2570,15 +2867,33 @@ void ATerMuleCarrier::LaunchMines()
 	}
 	PendingErrorBetties.Reset();
 	PendingTumbleBetty = INDEX_NONE;
-	if (!bErrorBettiesScattered)
+	// 첫 살포와, 장갑이 남은 동안의 이후 살포마다 오류 베티를 섞는다. 회전하며 날아가는 오류 베티는 첫 살포에만 있다.
+	if (!bErrorBettiesScattered || HasArmorLeft())
 	{
+		const bool bFirstScatter = !bErrorBettiesScattered;
 		bErrorBettiesScattered = true;
-		SelectErrorBetties();
+		SelectErrorBetties(bFirstScatter);
 	}
 	ReleasePendingMines(0.0f);
 }
 
-void ATerMuleCarrier::SelectErrorBetties()
+bool ATerMuleCarrier::HasArmorLeft() const
+{
+	FBossArmorEntryState State;
+	return Armor->GetArmorEntryState(TerMulePrivate::BodyArmorId, State) && State.bValid && State.CurrentArmor > 0;
+}
+
+bool ATerMuleCarrier::ShouldRefillMines() const
+{
+	if (!bErrorBettiesScattered || ErrorBettyCount <= 0 || !BouncingBettyClass || !HasArmorLeft()) return false;
+	return !LiveTraps.ContainsByPredicate([](const TWeakObjectPtr<ATerSilkTrap>& Trap)
+	{
+		const ATerSilkTrapBouncingBetty* Betty = Cast<ATerSilkTrapBouncingBetty>(Trap.Get());
+		return Betty && Betty->IsErrorBetty() && Betty->GetTrapState() != ETerSilkTrapState::Dead;
+	});
+}
+
+void ATerMuleCarrier::SelectErrorBetties(const bool bAllowTumble)
 {
 	const int32 Count = FMath::Min(ErrorBettyCount, PendingMineLandings.Num());
 	PendingErrorBetties.Reset();
@@ -2610,7 +2925,7 @@ void ATerMuleCarrier::SelectErrorBetties()
 		if (Best == INDEX_NONE) break;
 		PendingErrorBetties.Add(Best);
 	}
-	if (!PendingErrorBetties.IsValidIndex(TumblingErrorBetty)) return;
+	if (!bAllowTumble || !PendingErrorBetties.IsValidIndex(TumblingErrorBetty)) return;
 	PendingTumbleBetty = PendingErrorBetties[TumblingErrorBetty];
 	// 사출구에 걸려 튕긴 궤적: 다른 오류 베티와 멀어지는 쪽으로 틀고 조금 덜 날아간다. 바닥이 없으면 원래 자리에 떨어진다.
 	const FVector Original = PendingMineLandings[PendingTumbleBetty];

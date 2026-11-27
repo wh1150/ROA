@@ -1322,9 +1322,11 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	const FName HitId = CombatHitData.GetHitId();
 	const bool bChargeHit = HitId == TEXT("ChargeLoop") || HitId == TEXT("ChargeRepeat");
 	const bool bDroneHit = HitId == TEXT("DroneMinigun") || HitId == TEXT("DroneAimedBurst");
+	// 실크트랩 근접 거미: 휘청거리며 뒤로 밀린다.
+	const bool bSpiderHit = HitId == TEXT("SilkTrapSpiderMelee");
 	const bool bDamageApplied = Resolution.HealthDamage > 0.f || Resolution.RegenerativeArmorDamage > 0.f;
 	const bool bUnguardedHit = Resolution.DefenseResult == ETerDamageDefenseResult::None && bDamageApplied;
-	if ((!bChargeHit && !bDroneHit) || !bUnguardedHit || Resolution.bKilled || IsDead()) return;
+	if ((!bChargeHit && !bDroneHit && !bSpiderHit) || !bUnguardedHit || Resolution.bKilled || IsDead()) return;
 	
 	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
 	const ACharacter* Attacker = SourceASC ? Cast<ACharacter>(SourceASC->GetAvatarActor()) : nullptr;
@@ -1332,11 +1334,13 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	if (bChargeHit && !AttackerMovement) return;
 	
 	const FVector AttackDirection = CombatHitData.GetAttackDirection();
-	const float PushSpeed = bDroneHit ? 900.0f : AttackerMovement->MaxWalkSpeed / 2.f;
-	const float PushDuration = bDroneHit ? 0.25f : 0.1f;
+	const float PushSpeed = bDroneHit ? 900.0f : bSpiderHit ? 700.0f : AttackerMovement->MaxWalkSpeed / 2.f;
+	const float PushDuration = bDroneHit || bSpiderHit ? 0.25f : 0.1f;
 
 	const FGameplayTag ReactionStage = CombatHitData.GetReactionStage();
 	if (bChargeHit) BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
+	// 거미에게 맞으면 경직 게이지와 상관없이 휘청이며 하던 공격이 끊긴다. 휘청이는 중에 또 맞아도 처음부터 다시 하지는 않는다.
+	if (bSpiderHit) BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, false);
 
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const FVector Direction = AttackDirection.GetSafeNormal2D();

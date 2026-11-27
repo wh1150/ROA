@@ -55,6 +55,8 @@ public:
 	/** 모체에서 사출되는 동안 AI/기폭을 멈추고 포물선을 따라 착지한 뒤 원래 행동을 시작한다. */
 	void LaunchFromCarrier(const FVector& LandingLocation, float Duration, float ArcHeight, bool bFoldAndSpin = false);
 	bool IsDeployingFromCarrier() const { return bDeployingFromCarrier; }
+	/** 모체가 쏜 지뢰가 떨어질 지점(비행 중일 때 유효). */
+	FVector GetDeploymentEnd() const { return DeploymentEnd; }
 	/**
 	 * LaunchFromCarrier 직후: 사출구에 걸려 튕긴 것처럼 첫 프레임부터 진행 방향으로 앞이 들리며 세로로 구르고,
 	 * 예정 착지 시각에 정확히 뒤집힌 자세(PrepareTumblePose)로 끝난다. SteadySpeed는 튕김(Kick, KickTime) 뒤 정속(deg/s).

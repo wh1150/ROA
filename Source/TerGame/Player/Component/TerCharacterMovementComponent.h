@@ -294,6 +294,8 @@ private:
 	void UpdateAnimSpeedMatch(float DeltaTime);
 	void UpdateSmoothedMovementReferenceYaw(float DeltaTime);
 	bool GetLockOnFacingYaw(float& OutYaw) const;
+	/** Attack-only lock-on facing; the target may supply its own attack aim point. */
+	bool GetLockOnAttackFacingYaw(float& OutYaw) const;
 	AActor* FindAttackAimAssistTarget(float SearchDistance, float SearchHalfAngle, float& OutYaw, FString* OutDebugResult) const;
 	bool GetAttackAimGuideYaw(float& OutYaw);
 	float GetAttackRotationYaw(float DeltaTime, float& OutRotationDelta);

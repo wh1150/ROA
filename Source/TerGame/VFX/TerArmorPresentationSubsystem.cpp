@@ -250,6 +250,8 @@ void UTerArmorPresentationSubsystem::ProcessDebrisQueue()
 			if (Request.bKeepUntilLevelUnload)
 			{
 				Params.OverrideLevel = Source->GetOwner()->GetLevel();
+				// The broken actor owns its remains so it can clear them (e.g. a respawn reset replacing the MULE).
+				Params.Owner = Source->GetOwner();
 			}
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			Actor = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform::Identity, Params);

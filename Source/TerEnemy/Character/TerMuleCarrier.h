@@ -25,6 +25,7 @@ class UControlRigComponent;
 class UControlRig;
 class UNiagaraSystem;
 class UNiagaraComponent;
+class UPointLightComponent;
 class AStaticMeshActor;
 class UTerAbilitySystemComponent;
 class UTerEnemyAttributeSet;
@@ -105,6 +106,9 @@ public:
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual TConstArrayView<FTerLockOnPointDefinition> GetLockOnPoints() const override { return LockOnPoints; }
 	virtual bool TryGetLockOnPointLocation(FName PointId, FVector& OutLocation) const override;
+	/** 근접 자동 조준은 몸 중심 대신 공격자와 더 가까운 앞다리를 겨눈다(부서진 다리 제외, 몸이 더 가깝거나 다운·파괴 시 몸 중심). */
+	virtual bool TryGetAttackAimLocation(const AActor* Attacker, FVector& OutLocation) const override;
+	virtual void CommitAttackAim(const AActor* Attacker) override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
@@ -129,9 +133,12 @@ public:
 	/** Starts the compress-then-push distortion ring at Location; Scale 1 is the execution finale blast. */
 	UTerMuleShockwaveComponent* SpawnBlastShockwave(const FVector& Location, float Scale);
 
-	/** Non-contact reflected blasts retain HP-only damage; primed Betty contacts use the whole-body armor gauge. */
+	/** Reflected blasts near an intact front leg go through ApplyTrapImpact; only Betty blasts also break the armor gauge. */
 	void ReceiveTrapExplosion(const FVector& Location, float Radius, float Damage,
 		UAbilitySystemComponent* SourceASC, ATerSilkTrap* SourceTrap);
+	/** 트랩 충돌 HP 피해(현재 장갑의 피해 감소를 받고, 이 피해로는 장갑이 깎이지 않음). bBreakArmor면 이어서 장갑 최대치의 33.4%를 깎는다. */
+	void ApplyTrapImpact(const FVector& Origin, const FVector& HitPoint, float Damage, int32 ContactLeg,
+		UAbilitySystemComponent* SourceASC, ATerSilkTrap* SourceTrap, bool bBreakArmor);
 	/** 뮬 전체의 단일 장갑에 최대치의 33.4%를 한 번 적용한다. */
 	void ApplyMineLandingDamage(int32 ContactLeg = 0);
 	bool TryCrushPrimedBetty(ATerSilkTrapBouncingBetty* Betty, bool bLandingPose = false, bool bFrontFeetOnly = false);
@@ -180,6 +187,8 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UBossArmorComponent> Armor;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UAIHurtboxComponent> BodyHurtbox;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UBoxComponent> ExecutionBounds;
+	/** 비상 상태(두 앞다리 없이 다시 선 뒤)에 사이렌처럼 천천히 점멸하는 빨간 불. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UPointLightComponent> EmergencyLight;
 	/** 몸 전체(피직스 에셋 바디)가 플레이어를 막고, 겹치면 수평으로 밀어낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<class UTerMuleBodyBlockComponent> BodyBlock;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TArray<TObjectPtr<UAIHurtboxComponent>> LegHurtboxes;
@@ -187,12 +196,35 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="MULE") TSubclassOf<UControlRig> ProceduralRigClass;
 	UPROPERTY(EditDefaultsOnly, Instanced, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerSilkTrapAttackGroup> SpiderGroup;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="MULE|LockOn") TArray<FTerLockOnPointDefinition> LockOnPoints;
-	UPROPERTY(EditAnywhere, Category="MULE|Combat", meta=(ClampMin="1")) float InitialHealth = 10000.0f;
+	/**
+	 * 평타만으로 장갑(5000, 장갑 피해 배수 0.3, 장갑이 남아 있는 동안 HP 피해 0.65배)을 다 깨는 동안 HP는 약 0.65×5000/0.3 = 10833 줄어든다.
+	 * 그 시점에 절반이 남도록 그 양(10833)의 두 배로 잡는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="MULE|Combat", meta=(ClampMin="1")) float InitialHealth = 21667.0f;
+	/**
+	 * 장갑이 조금이라도 남아 있으면 HP 피해에 늘 이 배수를 곱한다(장갑 양에 비례해 줄지 않는다). 장갑이 다 깨지면 그대로 받는다.
+	 * 공용 장갑의 비례 감소(MaxDamageReduction)는 뮬이 피격을 처리하는 동안만 끈다.
+	 */
+	UPROPERTY(EditAnywhere, Category="MULE|Combat", meta=(ClampMin="0.01", ClampMax="1")) float ArmoredHealthDamageMultiplier = 0.65f;
+	/**
+	 * 베티가 뮬에 부딪혀(쳐낸 폭발·미끄러진 오류 베티·밟은 베티) 주는 HP 피해. 워커 등은 베티 쪽 값(2000)을 그대로 받는다.
+	 * 세 번 모두 장갑이 남은 채 맞으므로 0.65배씩(합 1.95배) HP의 절반을 깎도록 정한 값이다.
+	 */
+	UPROPERTY(EditAnywhere, Category="MULE|Combat", meta=(ClampMin="0")) float BettyImpactDamage = 5556.0f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Combat") FName BodyLockOnBone = TEXT("Body_001");
+	/** 근접 자동 조준이 겨누는 왼쪽·오른쪽 앞다리 소켓(또는 본). 애니메이션을 따라간다. */
+	UPROPERTY(EditDefaultsOnly, Category="MULE|AttackAim") FName AttackAimLeftLegSocket = TEXT("Leg_FL_Lower05");
+	UPROPERTY(EditDefaultsOnly, Category="MULE|AttackAim") FName AttackAimRightLegSocket = TEXT("Leg_FR_Lower05");
+	/** 소켓 공간 오프셋. */
+	UPROPERTY(EditDefaultsOnly, Category="MULE|AttackAim") FVector AttackAimLegOffset = FVector::ZeroVector;
+	/** 직전에 겨눈 다리를 유지하는 여유(cm). 반대 다리가 이만큼 더 가까워야 바꾼다. */
+	UPROPERTY(EditDefaultsOnly, Category="MULE|AttackAim", meta=(ClampMin="0")) float AttackAimLegSwitchMargin = 40.0f;
+	/** 앞다리가 몸보다 이만큼(cm) 더 멀어도 앞다리를 겨눈다. 몸에 붙었을 때도 앞다리를 조준하게 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="MULE|AttackAim", meta=(ClampMin="0")) float AttackAimLegBodyMargin = 250.0f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Deployment") FName LaunchBone = TEXT("Head");
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment") FVector LaunchOffset = FVector(0, 0, 60);
 	/** SpiderMine와 Betty를 합한 한 번의 살포 수. 각 슬롯의 종류는 무작위다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="MULE|Deployment", meta=(ClampMin="0", ClampMax="128")) int32 MineCount = 10;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="MULE|Deployment", meta=(ClampMin="0", ClampMax="128")) int32 MineCount = 14;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="MULE|Deployment", meta=(ClampMin="0", ClampMax="32")) int32 SpiderCount = 0;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Deployment") TSubclassOf<ATerSilkTrap> SpiderMineClass;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Deployment") TSubclassOf<ATerSilkTrap> BouncingBettyClass;
@@ -205,6 +237,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment", meta=(ClampMin="0", Units="cm")) float MineScatterInnerRadius = 650.0f;
 	/** 첫 조우 살포에서 오류 베티(처음부터 붉게 달아 있고, 쳐내면 오래 버티며 밀 수 있는 기믹 지뢰)로 만들 수. 나머지는 정상 베티. */
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0")) int32 ErrorBettyCount = 3;
+	/** 비상 상태(두 앞다리 없이 그로기에서 다시 선 뒤): 이 간격마다 근접 거미를 앞다리 앞쪽 하나, 옆쪽 하나씩 쏜다(웨이브마다 좌우를 바꾼다). 일반 지뢰 살포는 쉰다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0.1", Units="s")) float EmergencySpiderInterval = 1.0f;
+	/** 한 번에 쏘는 최대 수(짝수 번째는 앞쪽, 홀수 번째는 옆쪽). 살아 있는 비상 거미가 EmergencySpiderMaxAlive를 넘지 않게 모자란 만큼만 쏘고, 앞쪽 자리가 우선이다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", ClampMax="32")) int32 EmergencySpiderCount = 2;
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", ClampMax="32")) int32 EmergencySpiderMaxAlive = 6;
+	/** 앞쪽 거미가 떨어지는 거리(몸 중심에서 앞으로). 앞발끝(약 325cm)보다 멀어 뮬에 붙은 엘리의 등 뒤에 떨어진다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float EmergencyFrontDistance = 550.0f;
+	/** 앞쪽 거미가 중심선에서 좌우로 벗어나는 거리(웨이브마다 좌우를 바꾼다). */
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float EmergencyFrontSpread = 130.0f;
+	/** 옆쪽 거미가 떨어지는 거리(몸 중심에서 옆으로). */
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float EmergencySideDistance = 450.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency") FLinearColor EmergencyLightColor = FLinearColor(1.0f, 0.04f, 0.02f);
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0")) float EmergencyLightIntensity = 60000.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float EmergencyLightRadius = 1500.0f;
+	/** 한 번 밝아졌다 꺼지는 주기. */
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0.1", Units="s")) float EmergencyLightPeriod = 1.6f;
+	/** 절뚝임: 다 걸을 때 1초당 걸음 주기, 기우뚱 각도, 아픈 쪽을 디딜 때 내려앉는 깊이. */
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0")) float LimpCycleRate = 1.1f;
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(Units="deg")) float LimpRollDegrees = 4.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float LimpDip = 8.0f;
 	/** 오류 베티로 만들 첫 살포의 사출 순서(0부터). 비우면 MULE에서 본 방향이 서로 가장 다른 착지점을 고른다. 범위 밖·중복은 무시. */
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty") TArray<int32> ErrorBettyIndices;
 	/** 오류 베티 중 사출구에 걸려 구르며 날아가는 것(오류 베티 안의 순번, -1이면 없음). */
@@ -246,6 +298,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Effects") TObjectPtr<UNiagaraSystem> LegBreakFX;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Effects") TObjectPtr<UNiagaraSystem> LegDamageSparkFX;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Effects") TObjectPtr<UNiagaraSystem> LegDamageSmokeFX;
+	/** 장갑이 66% 아래일 때 앞다리 관절에서 튀는 스파크·연기의 크기. */
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Effects", meta=(ClampMin="0")) float LegDamageFXScale = 0.9f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Effects") TObjectPtr<UNiagaraSystem> RiseSteamFX;
 	UPROPERTY(EditAnywhere, Category="MULE|Effects", meta=(ClampMin="0.1")) float DeathLifeSpan = 3.0f;
 	/** Distortion ring around the MULE's own blasts: the air pulls in, then is shoved outward. Null material disables it. */
@@ -253,6 +307,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Effects|Shockwave") FTerMuleShockwaveSettings BlastShockwave;
 	/** Shockwave size for a power-down death blast relative to the execution finale blast. */
 	UPROPERTY(EditAnywhere, Category="MULE|Effects|Shockwave", meta=(ClampMin="0")) float DeathShockwaveScale = 0.45f;
+	/** 끄면 상호작용 키(F)와 점프 공격 어느 쪽으로도 처형에 들어가지 않는다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Execution") bool bExecutionEnabled = false;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TSubclassOf<UTerGameplayAbility_Execution> ExecutionAbilityClass;
 	/** 정면 우측에서 몸체로 뛰어올라 붙는 동작. Land 섹션 시작이 몸체에 올라서는 순간이다. */
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Execution") TObjectPtr<UAnimMontage> ExecutionClimbMontage;
@@ -334,10 +390,12 @@ protected:
 	/** 무거운 몸체가 바닥에 닿을 때 터지는 흙폭발. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="MULE|Death") TObjectPtr<UNiagaraSystem> GroundImpactFX;
 	/** 시체의 머리에서 기어 나오는 거미 수와 시점(서서 사망 기준; 그로기 사망은 GroggySpiderDelay), 간격, 기어 내려오는 속도. */
-	UPROPERTY(EditAnywhere, Category="MULE|Death", meta=(ClampMin="0", ClampMax="8")) int32 CorpseSpiderCount = 3;
+	UPROPERTY(EditAnywhere, Category="MULE|Death", meta=(ClampMin="0", ClampMax="8")) int32 CorpseSpiderCount = 0;
 	UPROPERTY(EditAnywhere, Category="MULE|Death", meta=(ClampMin="0", Units="s")) float CorpseSpiderDelay = 3.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Death", meta=(ClampMin="0", Units="s")) float CorpseSpiderInterval = 0.5f;
 	UPROPERTY(EditAnywhere, Category="MULE|Death", meta=(ClampMin="10", Units="cm/s")) float CorpseSpiderCrawlSpeed = 260.0f;
+	/** 죽은 뒤 남은 지뢰가 하나씩 터지는 평균 간격(±50%). 서로 반대편을 번갈아 터진다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Death", meta=(ClampMin="0.01", Units="s")) float CorpseMineDetonationInterval = 0.12f;
 	/** 점프 내려찍기를 시작하는 플레이어 거리(수평)와 재사용 대기시간. 앞다리가 하나라도 부서지면 쓰지 않는다. */
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamMinDistance = 450.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamMaxDistance = 2600.0f;
@@ -375,6 +433,8 @@ protected:
 	/** 두 앞발끝을 잇는 선에서 이 거리(수평) 안의 대상이 맞는다. */
 	/** Impact radius around each front foot in the closed stance. */
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp", meta=(ClampMin="0", Units="cm")) float StompRadius = 125.0f;
+	/** 각 앞발 타격 영역을 몸통 쪽(뒤)으로 이만큼 늘려, 몸에 붙은 대상도 맞게 한다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Stomp", meta=(ClampMin="0", Units="cm")) float StompBodyReach = 180.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp", meta=(ClampMin="0")) float StompDamage = 30.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp", meta=(ClampMin="0")) float StompPoiseDamage = 30.0f;
 	/** 앞발을 들 때 가슴을 드는 각도. */
@@ -408,6 +468,10 @@ private:
 	void BeginPowerDown();
 	void UpdateCorpse(float DeltaSeconds);
 	void SpawnCorpseSpider(int32 Index);
+	bool IsInEmergency() const;
+	void UpdateEmergency(float DeltaSeconds);
+	void LaunchEmergencySpiders();
+	void DetonateNextCorpseMine();
 
 	void SpawnPartDebris(const FTerMuleLegDebris& Part, const FVector& Origin, const FVector& Away, const FVector& Velocity) const;
 	void SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, float Scale) const;
@@ -447,7 +511,10 @@ private:
 	void LaunchMines();
 	void ReleasePendingMines(float Elapsed);
 	/** 첫 살포의 착지점에서 오류 베티와 구르는 베티를 고르고, 구르는 베티의 착지점을 튕긴 궤적으로 바꾼다. */
-	void SelectErrorBetties();
+	void SelectErrorBetties(bool bAllowTumble);
+	bool HasArmorLeft() const;
+	/** 첫 살포 뒤 오류 베티가 모두 소모·소멸됐고 장갑이 남아 있으면 지뢰를 리필한다. */
+	bool ShouldRefillMines() const;
 	void LaunchSpiders();
 	void UpdateDeployment(float DeltaSeconds);
 	/** Target에게 점프 내려찍기를 시작한다(웅크림부터). 조건은 부르는 쪽이 확인한다. */
@@ -456,6 +523,8 @@ private:
 	void LandSlam();
 	/** 진행 중인 내려찍기를 그만두고 지면 상태로 돌린다. 공중이면 바로 아래 바닥에 내려놓는다. */
 	void CancelSlam();
+	/** 장갑이 터지는 반응에 맞춰 공격을 캔슬하고 공격 대기시간을 새로 건다. */
+	void CancelAttackForArmorBreak();
 	/** 처형할 수 있는 때인지. 점프 공격은 엎드리기 시작하자마자, F는 다 엎드린 뒤부터이고, 둘 다 일어나는 중·다시 선 뒤에도 된다. */
 	bool IsInExecutionWindow(bool bJumpEntry) const;
 	static bool IsJumpAttackHitId(FName HitId);
@@ -476,6 +545,9 @@ private:
 	FVector GetMineLandingCandidate() const;
 	TSet<FName> BrokenLegs;
 	int32 BrokenLegMask = 0;
+	/** 마지막 공격이 확정한 앞다리(0 왼쪽, 1 오른쪽). */
+	int32 AttackAimLeg = INDEX_NONE;
+	int32 ResolveAttackAimLeg(const AActor* Attacker, FVector* OutLocation = nullptr) const;
 	/** 첫 손상(장갑 절반 이하)을 이미 보여 준 앞다리. */
 	int32 DamagedLegMask = 0;
 	int32 WarningLegMask = 0;
@@ -487,6 +559,7 @@ private:
 	TArray<int32> PendingErrorBetties;
 	int32 PendingTumbleBetty = INDEX_NONE;
 	bool bErrorBettiesScattered = false;
+	bool bMineRefillPending = false;
 	bool bTurningWithLegs = false;
 	FVector NavigationFollowGoal = FVector::ZeroVector;
 	double NextNavigationFollowTime = 0.0;
@@ -539,6 +612,15 @@ private:
 	TArray<TWeakObjectPtr<ATerSilkTrapSpider>, TInlineAllocator<3>> ArmorSpidersDescending;
 	bool bFirstMineImpactRecorded = false;
 	FTimerHandle FirstMineImpactTimer;
+	double NextEmergencySpiderTime = 0.0;
+	float EmergencyElapsed = 0.0f;
+	bool bEmergencyLightOn = false;
+	double LimpPhase = 0.0;
+	TArray<TWeakObjectPtr<ATerSilkTrapSpider>> EmergencySpiders;
+	/** 이번 비상 상태에서 쏜 웨이브 수. 앞·옆 거미의 좌우를 웨이브마다 바꾸는 데 쓴다. */
+	int32 EmergencyWaveCount = 0;
+	TArray<TWeakObjectPtr<ATerSilkTrap>> CorpseMinesToDetonate;
+	FTimerHandle CorpseMineTimer;
 	ETerMuleDeploymentPhase DeploymentPhase = ETerMuleDeploymentPhase::Idle;
 	UPROPERTY(VisibleInstanceOnly, Category="MULE|Slam") ETerMuleSlamPhase SlamPhase = ETerMuleSlamPhase::None;
 	float SlamElapsed = 0.0f;
