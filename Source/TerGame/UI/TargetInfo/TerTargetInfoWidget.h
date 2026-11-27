@@ -679,7 +679,7 @@ public:
         meta = (ClampMin = "0", Units = "s", EditCondition = "InfoKind == ETerTargetInfoKind::Armor", EditConditionHides))
     float ArmorFocusBlinkDuration = 0.3f;
 
-    // --- 3회 점멸이 끝난 뒤 표시할 시간(초). 완료 후 Hor로 바뀌며 기존 HP 목록에 복귀한다.
+    // --- 타겟인포 프로필이 없는 경우의 아머 포커스 유지 시간(초).
     UPROPERTY(BlueprintReadWrite, Category = "Target Info|Armor|Selection Focus",
         meta = (ClampMin = "0", Units = "s", EditCondition = "InfoKind == ETerTargetInfoKind::Armor", EditConditionHides))
     float ArmorFocusHoldDuration = 2.0f;
@@ -1338,6 +1338,7 @@ private:
     void ReturnArmorFocus();
     void UpdateArmorFocus(const FGeometry& Geometry, float DeltaTime);
     float GetArmorFocusOpacity() const;
+    float GetArmorFocusHoldDuration() const;
     TWeakObjectPtr<UTerTargetInfoWidget> SelectedArmorRow;
     FVector2D ArmorSelectionStart = FVector2D::ZeroVector;
     FVector2D ArmorSelectionPosition = FVector2D::ZeroVector;
@@ -1374,6 +1375,7 @@ private:
     bool bLeaderAngleInitialized = false; // 방향 기반 기울기 보간의 초기화 여부
     double LeaderDiagonalRun = 0.0; // 보간 중인 대각선의 수평 길이
     // 마커 및 리드라인 연출 상태
+    bool bReusingCompletedLockOnEntry = false;
     bool bTargetChangeAnimation = false; // 타겟 교체 시 박스를 생략하고 텍스트만 재생하는 상태
     bool bInfoDetached = false; // 이번 시작 연출의 패널 분리 완료 여부
     bool bWasInfoBorderAttached = false; // 직전 갱신에서 실제 상자에 부착되어 있던 테두리

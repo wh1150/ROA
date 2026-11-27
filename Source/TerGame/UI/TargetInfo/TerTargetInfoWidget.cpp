@@ -1,4 +1,5 @@
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
+#include "Player/Component/TerLockOnComponent.h"
 
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -140,9 +141,31 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry, flo
     FLinearColor Color = MarkerColor;
     if (MarkerMID) MarkerMID->GetVectorParameterValue(FMaterialParameterInfo(TEXT("MarkerColor")), Color);
     const bool bFocus = ArmorFocusPhase != EArmorFocusPhase::None;
-    if (bFocus) Color.A *= GetArmorFocusOpacity();
     const UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(this);
-    const float Elapsed = bFocus ? GetScanInnerEndTime() : ScanElapsed;
+    const bool bReturningFromFocus = ArmorDockPhase == EArmorDockPhase::Moving && bArmorDockedOnce;
+    const UTerTargetInfoViewModel* Target = (bFocus || bReturningFromFocus) && Armor && Armor->ViewModel
+        ? GetLockOnTarget() : nullptr;
+    const APawn* Pawn = Target ? GetOwningPlayerPawn() : nullptr;
+    const UTerLockOnComponent* LockOn = Pawn ? Pawn->FindComponentByClass<UTerLockOnComponent>() : nullptr;
+    const bool bShowCompletedCorner = LockOn && LockOn->GetLockOnTarget() == Target->GetTargetActor()
+        && LockOn->IsArmorFocusHighlightActive(Armor->ViewModel->EntryId);
+    if (bShowCompletedCorner)
+    {
+        const float Remaining = LockOn->GetHighlightRemainingTime();
+        const float Age = LockOn->GetHighlightElapsedTime();
+        const float ExitDuration = GetScanSequence()
+            ? FMath::Max(0.05f, ArmorDockMoveDuration) : ArmorDockMoveDuration;
+        if (ExitDuration > 0.0f && Remaining < ExitDuration)
+        {
+            Color.A *= UTerUIEffectLibrary::GetToggleBlink(1.0f - Remaining / ExitDuration, 2);
+        }
+        else if (ArmorFocusBlinkDuration > 0.0f && Age < ArmorFocusBlinkDuration)
+        {
+            Color.A *= UTerUIEffectLibrary::GetToggleBlink(Age / ArmorFocusBlinkDuration, 3);
+        }
+    }
+    const bool bUseCompletedCorner = bShowCompletedCorner || bFocus;
+    const float Elapsed = bUseCompletedCorner ? GetScanInnerEndTime() : ScanElapsed;
     float CornerReveal = 1.0f;
     float DotReveal = -1.0f;
     FTerTargetCornerScanSettings Settings = CornerScan;
@@ -151,9 +174,9 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry, flo
     if (const FTerTargetInfoScanSequence* Sequence = GetScanSequence())
     {
         CornerPixels = FMath::Max(0.0f, Sequence->CornerLengthPixels);
-        CornerReveal = bFocus ? 1.0f : EvaluateScanProgress(Sequence->CornerCurve.Get(),
+        CornerReveal = bUseCompletedCorner ? 1.0f : EvaluateScanProgress(Sequence->CornerCurve.Get(),
             Sequence->CornerDuration > 0.0f ? Elapsed / Sequence->CornerDuration : 1.0f, true);
-        if (!bFocus && ScanExitAt >= 0.0f)
+        if (!bUseCompletedCorner && ScanExitAt >= 0.0f)
         {
             CornerReveal *= 1.0f - EvaluateScanProgress(Sequence->ExitCurve.Get(),
                 Sequence->ExitDuration > 0.0f ? (Elapsed - ScanExitAt) / Sequence->ExitDuration : 1.0f);
@@ -165,7 +188,7 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry, flo
         const float ExitAge = MoveAge - Sequence->DotMoveDuration;
         DotReveal = MoveAge < 0.0f ? 0.0f : EvaluateScanProgress(Sequence->DotMoveCurve.Get(),
             Sequence->DotMoveDuration > 0.0f ? MoveAge / Sequence->DotMoveDuration : 1.0f, true);
-        if (!bFocus && DotAge >= 0.0f)
+        if (!bUseCompletedCorner && DotAge >= 0.0f)
         {
             // 등장 3번 깜빡임 → 이동 중 표시 → 이동이 끝나면 3번 깜빡이며 사라진다(마지막은 꺼진 상태).
             if (MoveAge < 0.0f)
@@ -187,13 +210,14 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry, flo
             }
         }
     }
+    if (bUseCompletedCorner) DotReveal = 0.0f;
+    const bool bShowScan = !bFocus && ArmorDockPhase == EArmorDockPhase::Leader
+        && MarkerPhase != ETerTargetMarkerPhase::None && MarkerPhase != ETerTargetMarkerPhase::Settled;
     CornerScanMarker->SetScanSequenceFrame(CornerPixels, DotOpacity);
     CornerScanMarker->SetMarkerState(Geometry, ScreenBounds, Settings, Elapsed,
-        bFocus ? Elapsed + 1.0f : GetScanEraseStartTime(), MarkerExpansion,
-        GetLineThickness(), Color, bTargetInfoEnabled && ScreenBounds.bIsValid
-        && ArmorDockPhase == EArmorDockPhase::Leader
-        && MarkerPhase != ETerTargetMarkerPhase::None
-        && (bFocus || MarkerPhase != ETerTargetMarkerPhase::Settled), BackgroundPadding,
+        bUseCompletedCorner ? Elapsed + 1.0f : GetScanEraseStartTime(),
+        bUseCompletedCorner ? 1.0f : MarkerExpansion, GetLineThickness(), Color,
+        bTargetInfoEnabled && ScreenBounds.bIsValid && (bShowCompletedCorner || bShowScan), BackgroundPadding,
         Armor ? Armor->CornerLinePadding : FMargin(0.0f),
         Armor ? Armor->CornerLineInsetRatio : FMargin(0.0f), DeltaTime, CornerReveal, DotReveal);
 }
@@ -314,7 +338,11 @@ void UTerTargetInfoWidget::ApplyDefaultProfile()
     DefaultProfile = Profile;
     ActiveTargetProfile.Reset();
     RefreshTargetProfile();
-    if (GetLockOnTarget() && GetScanSequence()) ResetMarkerAnimation();
+    if (GetLockOnTarget() && GetScanSequence())
+    {
+        if (bReusingCompletedLockOnEntry) PlayTargetChangeAnimation();
+        else ResetMarkerAnimation();
+    }
     ClearArmorWidgets();
     RefreshBossHealthPanel();
     HandleInfoChanged();
@@ -770,6 +798,7 @@ void UTerTargetInfoWidget::SetLockOnTarget(UTerTargetInfoViewModel* NewTarget)
     UTerTargetInfoViewModel* PreviousTarget = GetLockOnTarget();
     bClearTargetAfterHide = false;
     if (NewTarget && NewTarget == PreviousTarget) return;
+    bReusingCompletedLockOnEntry = false;
     const UTerTargetInfoWidget* Parent = ParentHUD.Get();
     const bool bTargetChanged = NewTarget
         && ((PreviousTarget && PreviousTarget != NewTarget)
@@ -838,12 +867,9 @@ void UTerTargetInfoWidget::HandleLockOnTargetChangedMessage(FGameplayTag,
     if (Message.bHasCompletedEntry)
     {
         PlayTargetChangeAnimation();
-        // 스캔 시퀀스의 대상 변경에서는 타겟 텍스트를 즉시 표시한다.
-        if (GetScanSequence())
-        {
-            bTextRevealStarted = true;
-            TextRevealElapsed = TNumericLimits<float>::Max() * 0.5f;
-        }
+        bReusingCompletedLockOnEntry = true;
+        bToggleAnimating = false;
+        SetRenderOpacity(1.0f);
     }
     else
     {
@@ -1037,7 +1063,8 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
     if (PreviousProfile != ActiveTargetProfile.Get())
     {
         ClearArmorWidgets();
-        if (GetScanSequence()) ResetMarkerAnimation();
+        if (bReusingCompletedLockOnEntry) PlayTargetChangeAnimation();
+        else if (GetScanSequence()) ResetMarkerAnimation();
         HandleInfoChanged();
     }
     UpdateScreenBounds(Geometry);
@@ -1133,6 +1160,10 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
     if (!bArmorWidgetsCreated)
     {
         CreateArmorWidgets(Target);
+        if (bReusingCompletedLockOnEntry)
+        {
+            LastArmorFocusSelection = Target->SelectedArmorEntryId;
+        }
     }
     for (int32 Index = ArmorWidgets.Num() - 1; Index >= 0; --Index)
     {
@@ -1250,13 +1281,15 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
     }
     for (UTerTargetInfoWidget* Widget : OrderedArmorScratch)
     {
-        if (bInstantArmor && Widget->ArmorDockPhase == EArmorDockPhase::Leader
+        if ((bInstantArmor || bReusingCompletedLockOnEntry) && Widget->ArmorDockPhase == EArmorDockPhase::Leader
             && !Widget->bArmorDockedOnce && Widget->ArmorFocusPhase == EArmorFocusPhase::None)
         {
             const int32 InitialDockOrder = Widget->ArmorDockOrder;
             Widget->SetTargetInfoEnabled(true);
             Widget->ArmorDockOrder = InitialDockOrder;
             Widget->SkipArmorEntryToDock(Geometry);
+            Widget->bToggleAnimating = false;
+            Widget->SetRenderOpacity(1.0f);
         }
         else if (!Widget->bTargetInfoEnabled
             && (!bCanStartArmor || ArmorRevealElapsed < Widget->ArmorStartDelay))
@@ -1268,6 +1301,8 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         if (Sequence) Widget->ArmorDockOrder = InitialDockOrder;
         if (bInstantArmor)
         {
+            Widget->bToggleAnimating = false;
+            Widget->SetRenderOpacity(1.0f);
             Widget->UpdateArmorDockPlacement(Geometry, 0.0f);
             Widget->UpdateTextReveal(0.0f);
             continue;
@@ -1303,6 +1338,35 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         }
     }
 
+    if (bLockOnEntryPending && !bInstantArmor && !ArmorWidgets.IsEmpty())
+    {
+        float RemainingDockTime = 0.0f;
+        bool bAllDocking = true;
+        for (const UTerTargetInfoWidget* Widget : ArmorWidgets)
+        {
+            if (!IsValid(Widget) || Widget->bArmorDockedOnce) continue;
+            if (const UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(Widget);
+                Armor && Armor->IsSignalLossCollapsed()) continue;
+            if (Widget->ArmorDockPhase != EArmorDockPhase::Moving)
+            {
+                bAllDocking = false;
+                break;
+            }
+            const float DockDuration = Sequence
+                ? FMath::Max(0.05f, Widget->ArmorDockMoveDuration) : Widget->ArmorDockMoveDuration;
+            RemainingDockTime = FMath::Max(RemainingDockTime, DockDuration - Widget->ArmorDockElapsed);
+        }
+        if (bAllDocking)
+        {
+            if (APawn* Pawn = GetOwningPlayerPawn())
+            {
+                if (UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>())
+                {
+                    LockOn->SetLockOnHighlightRemaining(Target->GetTargetActor(), RemainingDockTime);
+                }
+            }
+        }
+    }
 }
 
 void UTerTargetInfoWidget::ClearArmorWidgets()
@@ -1373,6 +1437,23 @@ bool UTerTargetInfoWidget::BeginArmorFocus()
     MarkerExpansion = 1.0f;
     bInfoDetached = true;
     InfoRevealPhase = EInfoRevealPhase::Complete;
+    if (APawn* Pawn = GetOwningPlayerPawn())
+    {
+        if (UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>())
+        {
+            const UTerTargetInfoViewModel* Target = GetLockOnTarget();
+            if (Target && Target->ArmorViewModels.IsValidIndex(ArmorIndex))
+            {
+                if (const UTerArmorInfoViewModel* Model = Target->ArmorViewModels[ArmorIndex].Get())
+                {
+                    const float MinMove = GetScanSequence() ? 0.05f : 0.0f;
+                    LockOn->StartArmorFocusHighlight(Model->EntryId, FMath::Max(MinMove, ArmorFocusMoveDuration)
+                        + FMath::Max(0.0f, ArmorFocusBlinkDuration) + GetArmorFocusHoldDuration()
+                        + FMath::Max(MinMove, ArmorDockMoveDuration));
+                }
+            }
+        }
+    }
     ResetLeaderAnimation();
     return true;
 }
@@ -1395,19 +1476,13 @@ void UTerTargetInfoWidget::ReturnArmorFocus()
 void UTerTargetInfoWidget::UpdateArmorFocus(const FGeometry& Geometry, float DeltaTime)
 {
     if (ArmorFocusPhase == EArmorFocusPhase::None) return;
-    if (bInfoFallback)
-    {
-        // 선택 표시 중에도 리드라인 공간이 없으면 점멸·유지 대기 없이 원래 행으로 복귀한다.
-        ReturnArmorFocus();
-        UpdateArmorDockPlacement(Geometry, 0.0f);
-        return;
-    }
+    // 패널을 배치할 수 없어도 선택한 부위의 코너스캔과 화면 효과는 유지한다.
     ArmorFocusElapsed += FMath::Max(0.0f, DeltaTime);
     if (ArmorFocusPhase == EArmorFocusPhase::MovingOut)
     {
         const float MoveDuration = GetScanSequence() ? FMath::Max(0.05f, ArmorFocusMoveDuration) : ArmorFocusMoveDuration;
         const FVector2D Size = Geometry.GetLocalSize();
-        if (Size.X > 0.0 && Size.Y > 0.0)
+        if (!bInfoFallback && Size.X > 0.0 && Size.Y > 0.0)
         {
             const float Time = MoveDuration > 0.0f ? ArmorFocusElapsed / MoveDuration : 1.0f;
             const FVector2D GoalRatio = ArmorPanelGoalRatio.Get(InfoPositionRatio);
@@ -1421,10 +1496,16 @@ void UTerTargetInfoWidget::UpdateArmorFocus(const FGeometry& Geometry, float Del
         ArmorFocusElapsed = 0.0f;
     }
     else if (ArmorFocusElapsed >= FMath::Max(0.0f, ArmorFocusBlinkDuration)
-        + FMath::Max(0.0f, ArmorFocusHoldDuration))
+        + GetArmorFocusHoldDuration())
     {
         ReturnArmorFocus();
     }
+}
+
+float UTerTargetInfoWidget::GetArmorFocusHoldDuration() const
+{
+    const FTerTargetInfoScanSequence* Sequence = GetScanSequence();
+    return FMath::Max(0.0f, Sequence ? Sequence->ArmorFocusHoldDuration : ArmorFocusHoldDuration);
 }
 
 float UTerTargetInfoWidget::GetArmorFocusOpacity() const
@@ -1666,6 +1747,21 @@ bool UTerTargetInfoWidget::UpdateArmorDockPlacement(const FGeometry& Geometry, f
         : FMath::Lerp(ArmorDockStartRatio * HUDSize, Goal, GetArmorDockProgress());
     if (ArmorDockElapsed >= FMath::Max(0.0f, MoveDuration))
     {
+        if (ArmorDockPhase == EArmorDockPhase::Moving && bArmorDockedOnce)
+        {
+            if (APawn* Pawn = GetOwningPlayerPawn())
+            {
+                UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>();
+                const UTerTargetInfoViewModel* Target = GetLockOnTarget();
+                if (LockOn && Target && Target->ArmorViewModels.IsValidIndex(ArmorIndex))
+                {
+                    if (const UTerArmorInfoViewModel* Model = Target->ArmorViewModels[ArmorIndex].Get())
+                    {
+                        LockOn->FinishArmorFocusHighlight(Model->EntryId);
+                    }
+                }
+            }
+        }
         ArmorDockPhase = EArmorDockPhase::Docked;
         bArmorDockedOnce = true;
     }
@@ -2826,7 +2922,7 @@ FVector2D UTerTargetInfoWidget::FindInfoMovementWaypoint(const FVector2D& Previo
 void UTerTargetInfoWidget::UpdateFallbackInfoPlacement(const FGeometry& Geometry, float DeltaTime)
 {
     if (!GetLockOnTarget() || !InfoPanel || !bTargetInfoEnabled) return;
-    // 아머의 배치 실패는 일반 숨김과 구분해 최초 표시·선택 표시 모두 즉시 합류로 연결한다.
+    // 아머 배치 실패를 구분한다. 최초 표시는 합류하고, 포커스 중에는 설정된 시간을 유지한다.
     bInfoFallback = true;
     if (ParentHUD.IsValid()) return;
     const FVector2D Size = Geometry.GetLocalSize();
@@ -3063,6 +3159,14 @@ void UTerTargetInfoWidget::UpdateMarker(float DeltaTime)
         }))
     {
         ScanExitAt = ScanElapsed + Sequence->ExitDelay;
+        if (APawn* Pawn = GetOwningPlayerPawn())
+        {
+            if (UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>())
+            {
+                LockOn->SetLockOnHighlightRemaining(GetLockOnTarget()->GetTargetActor(),
+                    Sequence->ExitDelay + Sequence->ExitDuration);
+            }
+        }
     }
     const float DotEnd = Sequence ? 0.0f : FMath::Max(0.0f, CornerScan.CornerBlinkDuration);
     const float GrowEnd = Sequence ? Sequence->CornerDuration : CornerScan.GetCornerArrivalTime();
@@ -3082,7 +3186,7 @@ void UTerTargetInfoWidget::UpdateMarker(float DeltaTime)
         : ScanElapsed < EraseStart ? ETerTargetMarkerPhase::Hold
         : ScanElapsed < EraseEnd ? ETerTargetMarkerPhase::Shrink
         : ETerTargetMarkerPhase::Settled;
-    if (Sequence && bTargetChangeAnimation) MarkerPhase = ETerTargetMarkerPhase::Settled;
+    if (bReusingCompletedLockOnEntry || (Sequence && bTargetChangeAnimation)) MarkerPhase = ETerTargetMarkerPhase::Settled;
     const float EraseElapsed = FMath::Max(0.0f, ScanElapsed - EraseStart);
     // 선 조각은 원래 바운드에서 소멸하고, 리드라인 연결점만 렌더 바운드 중앙으로 수렴한다.
     const float EraseDuration = EraseEnd - EraseStart;
@@ -3114,7 +3218,7 @@ void UTerTargetInfoWidget::UpdateInfoReveal(float DeltaTime)
     if (const FTerTargetInfoScanSequence* Sequence = GetScanSequence(); Sequence && !ParentHUD.IsValid())
     {
         const float Age = ScanElapsed - Sequence->CornerDuration;
-        const float Alpha = Age < 0.0f ? 0.0f : Age < Sequence->HealthBlinkDuration
+        const float Alpha = bReusingCompletedLockOnEntry ? 1.0f : Age < 0.0f ? 0.0f : Age < Sequence->HealthBlinkDuration
             ? UTerUIEffectLibrary::GetToggleBlink(Age / Sequence->HealthBlinkDuration, 3) : 1.0f;
         UTerUIEffectLibrary::ApplyOpacity(InfoPanel, Alpha);
         if (UsesBossHealthPanel()) UTerUIEffectLibrary::ApplyOpacity(BossHealthPanel, Alpha);
@@ -3341,6 +3445,11 @@ void UTerTargetInfoWidget::UpdateScanInfoVisuals()
 void UTerTargetInfoWidget::UpdateMarkerInfo(float DeltaTime)
 {
     if (!MarkerInfoPanel) return;
+    if (bReusingCompletedLockOnEntry)
+    {
+        MarkerInfoPanel->SetVisibility(ESlateVisibility::Hidden);
+        return;
+    }
     // 마커가 먼저 종료되어도 줄별 점멸 시계는 압축하거나 중단하지 않는다.
     if (ScanInfoDisappearElapsed >= 0.0f)
         ScanInfoDisappearElapsed += FMath::Max(0.0f, DeltaTime);
@@ -3803,7 +3912,22 @@ void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
     // 네모와 리드라인의 시작 시점이 다르므로 문자 복원 시계도 독립적으로 진행한다.
     if (bInfoReady)
     {
-        if (bTextRevealStarted) TextRevealElapsed += FMath::Max(0.0f, DeltaTime);
+        if (bReusingCompletedLockOnEntry && !bTextRevealStarted)
+        {
+            const float GlyphEnd = GetGlyphAnimationEndTime(false);
+            TextRevealElapsed = FMath::Max(GlyphEnd, HealthAppearBlinkDuration);
+            for (const FTerTargetTextLine& Line : TextLines)
+            {
+                if (Line.Widget && !Line.bMarkerText)
+                {
+                    TextRevealElapsed = FMath::Max(TextRevealElapsed, GetTextRowDelay(Line) + GlyphEnd);
+                }
+            }
+        }
+        else if (bTextRevealStarted)
+        {
+            TextRevealElapsed += FMath::Max(0.0f, DeltaTime);
+        }
         bTextRevealStarted = true;
     }
     if (bMarkerReady)
@@ -4079,7 +4203,7 @@ void UTerTargetInfoWidget::UpdateLeader(const FGeometry& Geometry, float DeltaTi
         ? FMath::Clamp(LeaderElapsed / LeaderBlinkDuration, 0.0f, 1.0f) : 1.0f;
     const float GoalAlpha = bLeaderVisible ? 1.0f : 0.0f;
     const float Pulse = GetBlinkPulse(Progress);
-    LeaderAlpha = FMath::Lerp(LeaderStartAlpha, GoalAlpha, Progress) * Pulse;
+    LeaderAlpha = bReusingCompletedLockOnEntry ? GoalAlpha : FMath::Lerp(LeaderStartAlpha, GoalAlpha, Progress) * Pulse;
     if (bArmorSequence && ArmorFocusPhase == EArmorFocusPhase::None)
     {
         // 파츠 아머의 리드라인은 깜빡이지 않고 본 쪽에서 패널까지 길이로만 뻗어 나간다.
