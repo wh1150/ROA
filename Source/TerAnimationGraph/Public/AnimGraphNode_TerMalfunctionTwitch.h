@@ -5,7 +5,7 @@
 #include "AnimGraphNode_TerMalfunctionTwitch.generated.h"
 
 UCLASS()
-class UAnimGraphNode_TerMalfunctionTwitch : public UAnimGraphNode_Base
+class TERANIMATIONGRAPH_API UAnimGraphNode_TerMalfunctionTwitch : public UAnimGraphNode_Base
 {
 	GENERATED_BODY()
 
