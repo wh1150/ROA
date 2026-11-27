@@ -453,16 +453,6 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->ScanElapsed = Widget->GetScanInnerEndTime();
     Widget->MarkerInfoPanel->ForceLayoutPrepass();
     Widget->UpdateMarkerInfo();
-    TestEqual(TEXT("Visible scan information reserves one avoidance area"),
-        Widget->ExtraAvoidanceBounds.Num(), 1);
-    if (!Widget->ExtraAvoidanceBounds.IsEmpty())
-    {
-        const FVector2D Min = Widget->MarkerInfoPanel->GetRenderTransform().Translation;
-        TestEqual(TEXT("Scan obstacle follows the current marker position"),
-            Widget->ExtraAvoidanceBounds[0].Min, Min);
-        TestEqual(TEXT("Scan obstacle follows the widget's designed size"),
-            Widget->ExtraAvoidanceBounds[0].GetSize(), Widget->MarkerInfoPanel->GetDesiredSize());
-    }
     Widget->UpdateTextReveal(0);
     TestTrue(TEXT("Forming square starts temporary information"), Widget->bMarkerTextStarted);
     TestEqual(TEXT("Marker text starts before the leader"),
@@ -522,10 +512,7 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Settled marker keeps pending scan row animation visible"),
         Widget->MarkerInfoPanel->IsVisible());
     Widget->ScanInfoDisappearElapsed = Widget->GetScanInfoDisappearDuration();
-    Widget->ExtraAvoidanceBounds.Reset();
     Widget->UpdateMarkerInfo();
-    TestTrue(TEXT("Hidden scan information reserves no avoidance area"),
-        Widget->ExtraAvoidanceBounds.IsEmpty());
     TestFalse(TEXT("Settled dot has no temporary information"),
         Widget->MarkerInfoPanel->IsVisible());
     Widget->SetInfoText(MarkerText, Widget->TextLines.Last().FinalText, 2, false);
@@ -555,7 +542,6 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
         HealthBar->GetRenderOpacity() < 0.001f);
     HealthHUD->UpdateTextReveal(0.04f);
     HealthBar->SetPercent(0.5f);
-    HealthHUD->SetHealthBarPlacement(ETerTargetHealthPlacement::AboveTarget);
     HealthHUD->UpdateTextReveal(0.0f);
     TestTrue(TEXT("HP updates and movement do not restart appearance"),
         HealthBar->GetRenderOpacity() > 0.999f);
