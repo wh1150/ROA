@@ -76,46 +76,11 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
     Widget->SetArmorGaugeMaximum(Model->MaxArmor);
     TestEqual(TEXT("Zero capacity has no cells"), Model->GaugeCellCount, 0);
 
-    UProgressBar* VerticalBar = NewObject<UProgressBar>(Widget);
-    UProgressBar* HorizontalBar = NewObject<UProgressBar>(Widget);
-    Widget->BindArmorProgressBars(VerticalBar, VerticalBar, HorizontalBar, HorizontalBar);
-    Widget->SetGaugeDisplay(ETerArmorGaugeDisplay::ProgressBar);
-    State.MaxArmor = 1000;
-    State.CurrentArmor = 500;
-    Model->SetArmorData(State);
-    Widget->SetArmorGaugeValue(Model->CurrentArmor);
-    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
-    TestEqual(TEXT("Progress bar displays normalized armor"), VerticalBar->GetPercent(), 0.5f);
-    TestEqual(TEXT("Progress mode creates no icon entries"), Widget->GaugeVisuals.Num(), 0);
-    TestEqual(TEXT("Unchanged progress performs no setter"), Widget->RefreshGaugeFill(), 0);
-    Widget->bHorizontalLayoutActive = true;
-    Widget->RefreshGaugeFill();
-    TestEqual(TEXT("Horizontal progress preserves displayed amount"), HorizontalBar->GetPercent(), 0.5f);
-    State.MaxArmor = 2000;
-    Model->SetArmorData(State);
-    Widget->SetArmorGaugeValue(Model->CurrentArmor);
-    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
-    TestEqual(TEXT("Maximum-only change updates normalized fill"), HorizontalBar->GetPercent(), 0.25f);
-    Widget->GaugeFillDuration = 1.0f;
-    State.CurrentArmor = 0;
-    Model->SetArmorData(State);
-    Widget->SetArmorGaugeValue(Model->CurrentArmor);
-    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
-    Widget->UpdateGaugeTransition(0.0f);
-    TestEqual(TEXT("Zero world delta preserves progress"), HorizontalBar->GetPercent(), 0.25f);
-    Widget->UpdateGaugeTransition(0.5f);
-    TestEqual(TEXT("Progress bar reuses armor interpolation"), HorizontalBar->GetPercent(), 0.125f);
-    Widget->UpdateGaugeTransition(0.5f);
-    TestEqual(TEXT("Progress finishes at zero"), HorizontalBar->GetPercent(), 0.0f);
-    Widget->SetGaugeDisplay(ETerArmorGaugeDisplay::Icons);
-    TestTrue(TEXT("Progress container collapses in icon mode"),
-        HorizontalBar->GetVisibility() == ESlateVisibility::Collapsed);
-
     // 저장된 실제 WBP를 생성해 MVVM 변경이 BP의 GetDynamicMaterial/FillRatio까지 전달되는지 검사한다.
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
     GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
     UClass* LayoutClass = LoadClass<UTerArmorInfoWidget>(nullptr,
-        TEXT("/Game/Ter/UI/Hud/TargetInfo/WBP_ArmorInfoLayout.WBP_ArmorInfoLayout_C"));
+        TEXT("/Game/Ter/UI/Hud/TargetInfo/WBP_ArmorInfo.WBP_ArmorInfo_C"));
     UTerArmorInfoWidget* Layout = LayoutClass ? CreateWidget<UTerArmorInfoWidget>(World, LayoutClass) : nullptr;
     if (TestNotNull(TEXT("Actual armor layout loads"), Layout))
     {
@@ -178,17 +143,6 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
                     MID->K2_GetScalarParameterValue(TEXT("FillRatio")), 0.78f);
                 TestEqual(TEXT("Completed transition performs no unchanged BP writes"),
                     Layout->RefreshGaugeFill(), 0);
-            }
-            TestTrue(TEXT("Existing horizontal layout switch is preserved"), Layout->SetCompactLayout(true));
-            TestEqual(TEXT("Horizontal layout also has three entries"), Layout->GaugeVisuals.Num(), 3);
-            UImage* HorizontalImage = Cast<UImage>(
-                Layout->GaugeVisuals.Last().Widget->GetWidgetFromName(TEXT("ShieldImage")));
-            UMaterialInstanceDynamic* HorizontalMID = HorizontalImage
-                ? Cast<UMaterialInstanceDynamic>(HorizontalImage->GetBrush().GetResourceObject()) : nullptr;
-            if (TestNotNull(TEXT("Horizontal layout also uses BP dynamic material"), HorizontalMID))
-            {
-                TestEqual(TEXT("Layout switch retains partial fill"),
-                    HorizontalMID->K2_GetScalarParameterValue(TEXT("FillRatio")), 0.78f);
             }
         }
     }

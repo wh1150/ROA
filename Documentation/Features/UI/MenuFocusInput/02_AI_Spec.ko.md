@@ -31,3 +31,9 @@ WBP_PauseMenu.ConfirmHint와 WBP_SkillDetail.LearnHint의 Hint는 이미 Interac
 기준 develop / 5d447a281575d094eb7de811151e8fe203940975 · 2026-11-19 20:22 +09:00 · 미커밋 변경 포함
 
 메인 메뉴는 시작 버튼 부모 패널의 슬롯을 순회하고 로드 목록 준비 후 Continue가 활성화되면 다시 연결한다. 옵션 Tabs 배열은 기존 탭 ID 연결에 사용하고, 실제 위아래 탐색은 패널 슬롯 순서로 정렬한 목록을 쓴다. FocusPages는 옵션 행 후보를 지정하며 탐색 순서는 실제 트리를 따른다. 동적 키 설정 행은 KeyBindingsList 위치에 삽입한다. 확인 팝업은 두 힌트가 배치된 부모 패널을 기준으로 좌우를 연결한다. Tick, 로딩 및 에셋 변경 없음.
+
+## 옵션 화면 확인 바인딩
+
+기준 develop / 86f9bf48a · 2026-11-28 00:28 KST · 미커밋 변경 포함
+
+UTerSettingsWidget의 ConfirmButton·RevertButton은 선택 바인딩이다. 없는 버튼은 기존 ConfirmHint·BackHint가 확인·복원을 대신하고, 표시 중 라벨을 변경한다. 화면 확인 타이머와 복원 경로는 기존 것을 사용한다.

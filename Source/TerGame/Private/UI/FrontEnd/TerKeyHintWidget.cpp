@@ -5,6 +5,7 @@
 #include "Components/Image.h"
 #include "Components/Button.h"
 #include "Components/ProgressBar.h"
+#include "Styling/WidgetStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Curves/CurveFloat.h"
 #include "CommonTextBlock.h"
@@ -195,7 +196,6 @@ UTerKeyHintWidget::UTerKeyHintWidget(const FObjectInitializer& ObjectInitializer
 void UTerKeyHintWidget::NativePreConstruct()
 {
 	Super::NativePreConstruct();
-	ApplyAppearance();
 	ApplyProgress();
 	if (KeyLabel)
 	{
@@ -211,44 +211,132 @@ void UTerKeyHintWidget::NativePreConstruct()
 		KeyLabel->SetText(Label);
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+	ApplyAppearance();
 	ApplyIcon(ECommonInputType::MouseAndKeyboard, FString());
+}
+
+static TOptional<FLinearColor> ResolveKeyHintTint(FLinearColor Current, TOptional<FLinearColor>& Original,
+	FLinearColor Tint, TOptional<FLinearColor> Override = {})
+{
+	if (!Original.IsSet() && Tint == FLinearColor::White && !Override.IsSet())
+	{
+		return {};
+	}
+	if (!Original.IsSet())
+	{
+		Original = Current;
+	}
+	const FLinearColor Result = Override.Get(Original.GetValue()) * Tint;
+	if (Tint == FLinearColor::White && !Override.IsSet())
+	{
+		Original.Reset();
+	}
+	return Result;
+}
+
+static void ApplyKeyHintTextTint(UCommonTextBlock* Text, TOptional<FSlateColor>& Original, FLinearColor Tint)
+{
+	if (!Text)
+	{
+		return;
+	}
+	if (Tint == FLinearColor::White)
+	{
+		if (Original.IsSet())
+		{
+			Text->SetColorAndOpacity(Original.GetValue());
+			Original.Reset();
+		}
+		return;
+	}
+	if (!Original.IsSet())
+	{
+		Original = Text->GetColorAndOpacity();
+	}
+	Text->SetColorAndOpacity(FSlateColor(Original.GetValue().GetColor(FWidgetStyle()) * Tint));
 }
 
 void UTerKeyHintWidget::ApplyAppearance()
 {
+	FLinearColor FTerKeyHintElementTint::* State = &FTerKeyHintElementTint::Normal;
+	FLinearColor BackgroundTint = NormalTint;
+	FLinearColor FillTint = ProgressFillTint;
+	if (!GetIsEnabled() || (KeyHintButton && !KeyHintButton->GetIsEnabled()))
+	{
+		State = &FTerKeyHintElementTint::Disabled;
+		BackgroundTint = DisabledTint;
+		FillTint = ProgressDisabledTint;
+	}
+	else if (KeyHintButton && KeyHintButton->IsPressed())
+	{
+		State = &FTerKeyHintElementTint::Pressed;
+		BackgroundTint = PressedTint;
+		FillTint = ProgressPressedTint;
+	}
+	else if (KeyHintButton && KeyHintButton->IsHovered())
+	{
+		State = &FTerKeyHintElementTint::Hovered;
+		BackgroundTint = HoveredTint;
+		FillTint = ProgressHoveredTint;
+	}
+
 	if (KeyIcon)
 	{
-		if (bOverrideIconColor)
+		const TOptional<FLinearColor> Override = bOverrideIconColor ? TOptional<FLinearColor>(IconColorOverride) : TOptional<FLinearColor>();
+		if (const auto Tint = ResolveKeyHintTint(KeyIcon->GetColorAndOpacity(), OriginalIconColor, IconStateTint.*State, Override))
 		{
-			if (!OriginalIconColor.IsSet())
-			{
-				OriginalIconColor = KeyIcon->GetColorAndOpacity();
-			}
-			KeyIcon->SetColorAndOpacity(IconColorOverride);
-		}
-		else if (OriginalIconColor.IsSet())
-		{
-			KeyIcon->SetColorAndOpacity(OriginalIconColor.GetValue());
-			OriginalIconColor.Reset();
+			KeyIcon->SetColorAndOpacity(Tint.GetValue());
 		}
 	}
 
-	if (Border_102)
+	const TOptional<FLinearColor> BackgroundOverride = bOverrideBackgroundColor
+		? TOptional<FLinearColor>(BackgroundColorOverride) : TOptional<FLinearColor>();
+	UBorder* FrameBorder = Border_102 ? Border_102.Get() : Cast<UBorder>(KeyFrame);
+	if (FrameBorder)
 	{
-		if (bOverrideBackgroundColor)
+		if (const auto Tint = ResolveKeyHintTint(FrameBorder->GetBrushColor(), OriginalBackgroundColor, BackgroundTint, BackgroundOverride))
 		{
-			if (!OriginalBackgroundColor.IsSet())
-			{
-				OriginalBackgroundColor = Border_102->GetBrushColor();
-			}
-			Border_102->SetBrushColor(BackgroundColorOverride);
-		}
-		else if (OriginalBackgroundColor.IsSet())
-		{
-			Border_102->SetBrushColor(OriginalBackgroundColor.GetValue());
-			OriginalBackgroundColor.Reset();
+			FrameBorder->SetBrushColor(Tint.GetValue());
 		}
 	}
+	else if (UImage* FrameImage = Cast<UImage>(KeyFrame))
+	{
+		if (const auto Tint = ResolveKeyHintTint(FrameImage->GetColorAndOpacity(), OriginalBackgroundColor, BackgroundTint, BackgroundOverride))
+		{
+			FrameImage->SetColorAndOpacity(Tint.GetValue());
+		}
+	}
+	else if (KeyHintButton)
+	{
+		if (const auto Tint = ResolveKeyHintTint(KeyHintButton->GetBackgroundColor(), OriginalBackgroundColor, BackgroundTint, BackgroundOverride))
+		{
+			KeyHintButton->SetBackgroundColor(Tint.GetValue());
+		}
+	}
+
+	ApplyKeyHintTextTint(KeyLabel, OriginalLabelColor, TextStateTint.*State);
+	if (KeyText != KeyLabel)
+	{
+		ApplyKeyHintTextTint(KeyText, OriginalKeyTextColor, TextStateTint.*State);
+	}
+
+	if (UProgressBar* Bar = FindProgressBar())
+	{
+		if (const auto Tint = ResolveKeyHintTint(Bar->GetFillColorAndOpacity(), OriginalProgressFillColor, FillTint))
+		{
+			Bar->SetFillColorAndOpacity(Tint.GetValue());
+		}
+	}
+}
+
+void UTerKeyHintWidget::RefreshButtonTint()
+{
+	ApplyAppearance();
+}
+
+void UTerKeyHintWidget::HandleEnabledChanged(UObject*, UE::FieldNotification::FFieldId)
+{
+	RefreshButtonTint();
 }
 
 void UTerKeyHintWidget::NativeConstruct()
@@ -257,6 +345,14 @@ void UTerKeyHintWidget::NativeConstruct()
 	if (KeyHintButton)
 	{
 		KeyHintButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClicked);
+		KeyHintButton->OnHovered.AddUniqueDynamic(this, &ThisClass::RefreshButtonTint);
+		KeyHintButton->OnUnhovered.AddUniqueDynamic(this, &ThisClass::RefreshButtonTint);
+		KeyHintButton->OnPressed.AddUniqueDynamic(this, &ThisClass::RefreshButtonTint);
+		KeyHintButton->OnReleased.AddUniqueDynamic(this, &ThisClass::RefreshButtonTint);
+		const auto EnabledChanged = FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleEnabledChanged);
+		HintEnabledChangedHandle = AddFieldValueChangedDelegate(UWidget::FFieldNotificationClassDescriptor::bIsEnabled, EnabledChanged);
+		ButtonEnabledChangedHandle = KeyHintButton->AddFieldValueChangedDelegate(UWidget::FFieldNotificationClassDescriptor::bIsEnabled, EnabledChanged);
+		RefreshButtonTint();
 	}
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
@@ -277,6 +373,12 @@ void UTerKeyHintWidget::NativeDestruct()
 	if (KeyHintButton)
 	{
 		KeyHintButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleClicked);
+		KeyHintButton->OnHovered.RemoveDynamic(this, &ThisClass::RefreshButtonTint);
+		KeyHintButton->OnUnhovered.RemoveDynamic(this, &ThisClass::RefreshButtonTint);
+		KeyHintButton->OnPressed.RemoveDynamic(this, &ThisClass::RefreshButtonTint);
+		KeyHintButton->OnReleased.RemoveDynamic(this, &ThisClass::RefreshButtonTint);
+		KeyHintButton->RemoveFieldValueChangedDelegate(UWidget::FFieldNotificationClassDescriptor::bIsEnabled, ButtonEnabledChangedHandle);
+		RemoveFieldValueChangedDelegate(UWidget::FFieldNotificationClassDescriptor::bIsEnabled, HintEnabledChangedHandle);
 	}
 	ClickTarget.Reset();
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
@@ -579,6 +681,11 @@ void UTerKeyHintWidget::RequestIcon(const FSoftObjectPath& Path)
 
 UProgressBar* UTerKeyHintWidget::FindProgressBar()
 {
+	if (!KeyProgress && WidgetTree)
+	{
+		static const FName ProgressBarName(TEXT("KeyProgressBar"));
+		KeyProgress = Cast<UProgressBar>(WidgetTree->FindWidget(ProgressBarName));
+	}
 	if (!KeyProgress && WidgetTree)
 	{
 		WidgetTree->ForEachWidget([this](UWidget* Widget)
