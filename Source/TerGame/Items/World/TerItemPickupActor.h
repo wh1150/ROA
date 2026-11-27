@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Interaction/TerInteractableActor.h"
 #include "Items/TerItemGrant.h"
 #include "Templates/SubclassOf.h"
@@ -9,6 +10,7 @@ class UNiagaraComponent;
 class UStaticMeshComponent;
 class UTerItemDefinition;
 struct FStreamableHandle;
+struct FTerWorldResetMessage;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerPickupCollected, class ATerItemPickupActor*);
 
@@ -76,6 +78,9 @@ private:
 	void ApplyInventoryDropPresentation();
 	void ApplyWorldMesh();
 	void SyncDefinitionText();
+	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
+
+	FGameplayMessageListenerHandle ResetListener;
 
 	/** Pending game-world load of a WorldMesh that was not preloaded. */
 	TSharedPtr<FStreamableHandle> WorldMeshLoadHandle;
