@@ -28,7 +28,7 @@ public:
 	UTerGameplayAbility_Rest();
 	static bool Start(ATerCharacter* Character, AActor* RestPoint, UTerInteractionAction_Rest* Action,
 		ETerRestStartMode Mode, const FTerRestPlacement* Placement = nullptr);
-	static bool ConsumeExitInput(ATerCharacter* Character);
+	static bool ConsumeExitInput(ATerCharacter* Character, bool bFromRestMenuBack = false);
 	static void AbortForCharacter(ATerCharacter* Character);
 	static bool IsSeatedReady(ATerCharacter* Character);
 	static bool EnableExitInput(ATerCharacter* Character);
@@ -78,6 +78,7 @@ private:
 	void PlayMontage(UAnimMontage* Montage);
 	void StopRestMontage(bool bStopAnimation = true);
 	void BroadcastPresentation(ETerRestPresentationEvent Event, float Duration = 0.0f);
+	void NotifyRestMenuReady();
 	void HandleCoverTimeout();
 	void HandleRevealTimeout();
 	void TryFinishRise();

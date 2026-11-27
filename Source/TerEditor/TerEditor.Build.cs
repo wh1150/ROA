@@ -20,6 +20,9 @@ public class TerEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"DeveloperSettings",
+			"HTTP",
+			"Json",
 			"EditorFramework",
 			"DataValidation",
 			"MessageLog",
@@ -44,6 +47,7 @@ public class TerEditor : ModuleRules
 			"UnrealEd",
 			"GameplayAbilities",
 			"MotionWarping",
+			"NavigationSystem",
 			"Projects",
 			"Slate",
 			"SlateCore",

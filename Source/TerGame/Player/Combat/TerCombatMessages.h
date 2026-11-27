@@ -20,3 +20,16 @@ struct FTerCombatStateMessage
 	UPROPERTY(BlueprintReadWrite, Category="Combat")
 	bool bInCombat = false;
 };
+
+/** Current combat opponents of a player. Broadcast when the list changes. */
+USTRUCT()
+struct FTerCombatOpponentsMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<AActor> Instigator = nullptr;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AActor>> Opponents;
+};

@@ -41,7 +41,8 @@ enum class ETerUIKeyHint : uint8
 	DirectionLeft UMETA(DisplayName="좌"),
 	DirectionRight UMETA(DisplayName="우"),
 	// --- 상호작용·길게 눌러 실행(키보드 F, 패드 확인 버튼).
-	Interact UMETA(DisplayName="상호작용(F)")
+	Interact UMETA(DisplayName="상호작용(F)"),
+	AuxiliaryInteract UMETA(DisplayName="보조상호작용 (E)")
 };
 
 USTRUCT()
@@ -81,6 +82,27 @@ struct FTerKeyHintKeyIcons
     TSoftObjectPtr<UTexture2D> Nintendo;
 };
 
+USTRUCT()
+struct FTerKeyHintActionIcons
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Icons")
+	TSoftObjectPtr<UInputAction> Action;
+
+	UPROPERTY(EditAnywhere, Category="Icons")
+	TSoftObjectPtr<UTexture2D> Keyboard;
+
+	UPROPERTY(EditAnywhere, Category="Icons")
+	TSoftObjectPtr<UTexture2D> Xbox;
+
+	UPROPERTY(EditAnywhere, Category="Icons")
+	TSoftObjectPtr<UTexture2D> PlayStation;
+
+	UPROPERTY(EditAnywhere, Category="Icons")
+	TSoftObjectPtr<UTexture2D> Nintendo;
+};
+
 UCLASS(Config=Game, defaultconfig, meta=(DisplayName="Ter Key Icons"))
 class TERGAME_API UTerKeyIconSettings : public UDeveloperSettings
 {
@@ -89,6 +111,9 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category="Ter|KeyHint|Icons", meta=(ToolTip="실제 키 이름과 장치별 아이콘의 연결입니다. 공용 UI 번들에서 비동기로 미리 로드합니다."))
 	TArray<FTerKeyHintKeyIcons> KeyIcons;
+
+	UPROPERTY(Config, EditAnywhere, Category="Ter|KeyHint|Icons", meta=(ToolTip="지정한 장치에서는 이 액션의 키를 나눠 보여 주지 않고 이 그림 하나를 보여 준다. 비운 장치는 기존 키 표시"))
+	TArray<FTerKeyHintActionIcons> ActionIcons;
 
 	UPROPERTY(Config, EditAnywhere, Category="Ter|KeyHint|Icons")
 	TMap<ETerUIKeyHint, FName> KeyboardHintKeys;

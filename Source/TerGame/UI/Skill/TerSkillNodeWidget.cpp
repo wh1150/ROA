@@ -261,6 +261,17 @@ void UTerSkillNodeWidget::ApplyIcon(UImage* Image, UTexture2D* Icon)
     Image->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 }
 
+void UTerSkillNodeWidget::SetGuideHighlighted(bool bHighlighted)
+{
+    if (bGuideHighlighted == bHighlighted)
+    {
+        return;
+    }
+
+    bGuideHighlighted = bHighlighted;
+    OnGuideHighlightChanged(bHighlighted);
+}
+
 void UTerSkillNodeWidget::ApplyState(ETerSkillNodeState InState, const FTerSkillNodeStyle& Style, const bool bBlend)
 {
     if (CoverImage)

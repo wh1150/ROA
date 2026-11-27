@@ -13,6 +13,7 @@
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "GameModes/TerGameState.h"
 #include "HAL/PlatformTime.h"
+#include "Interaction/Action/TerInteractionAction_ActivateRestPoint.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Kismet/GameplayStatics.h"
 #include "LoadingScreenManager.h"
@@ -273,6 +274,7 @@ bool ATerGameMode::ResolveTransitionRestPlacement(FTransform& OutTransform, AAct
 	ATerCharacter* Character = Controller ? Cast<ATerCharacter>(Controller->GetPawn()) : nullptr;
 	UTerInteractionAction_Rest* Action = UTerInteractionAction_Rest::FindRestAction(Character, RestPoint, false);
 	if (!IsValid(RestPoint) || !RestPoint->HasActorBegunPlay() || !IsValid(Action) || !IsValid(Character)
+		|| !UTerInteractionAction_ActivateRestPoint::IsRestPointActive(RestPoint)
 		|| !Action->ResolvePlacement(Character, RestPoint, true, OutRestPlacement))
 	{
 		UE_LOG(LogTer, Warning,

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "Camera/TerCameraComponent.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "TimerManager.h"
 #include "TerLockOnComponent.generated.h"
 
 class AController;
@@ -63,6 +65,17 @@ public:
 
 	// --- HUD의 Shrink 진입 알림. 현재 대상만 기록하며 중복/이전 대상 알림은 무시한다.
 	void CompleteLockOnEntry(AActor* Target);
+
+	// --- HUD 아머 연출과 화면 효과 동기화 -----------------------------
+	void SetLockOnHighlightRemaining(AActor* Target, float Remaining);
+	void StartArmorFocusHighlight(FName ArmorEntryId, float Duration);
+	void FinishArmorFocusHighlight(FName ArmorEntryId);
+	// --- 카메라 채널 재생 상태 조회 -----------------------------
+	FName GetHighlightArmorEntry() const { return HighlightArmorEntry; }
+	bool IsHighlightingEntry() const { return bHighlightingEntry; }
+	float GetHighlightRemainingTime() const;
+	float GetHighlightElapsedTime() const;
+	bool IsArmorFocusHighlightActive(FName ArmorEntryId) const;
 
 	UPROPERTY(BlueprintAssignable, Category="Combat|LockOn")
 	FTerLockOnTargetChangedSignature OnLockOnCompleted;
@@ -180,6 +193,9 @@ private:
 
 	APlayerController* GetOwningPlayerController() const;
 	void SetPresentationOwner(APlayerController* NewPlayerController);
+	// --- 로컬 락온 화면 효과 -----------------------------
+	void StartLockOnHighlight(FName ArmorEntryId, bool bEntry);
+	void StopLockOnHighlight();
 	void BroadcastTargetChanged(APlayerController* PlayerController, AActor* Target);
 	void HandleEntryCompletedMessage(FGameplayTag Channel,
 		const FTerLockOnEntryCompletedMessage& Message);
@@ -194,6 +210,15 @@ private:
 	void SetLockOnTarget(AActor* NewTarget);
 	void SetLockOnSelection(AActor* NewTarget, FName PointId);
 	void NormalizeLockOnPoint();
+
+	// --- 로컬 락온 화면 효과 재생 상태 -----------------------------
+	FTerScreenEffectHandle LockOnHighlightHandle;
+	FTimerHandle ArmorFocusHighlightFallbackTimer;
+	TWeakObjectPtr<AActor> HighlightTarget;
+	FName HighlightArmorEntry = NAME_None;
+	double HighlightStartTime = 0.0;
+	double HighlightEndTime = -1.0;
+	bool bHighlightingEntry = false;
 
 	TWeakObjectPtr<AActor> LockOnTarget;
 	FName LockOnPointId;

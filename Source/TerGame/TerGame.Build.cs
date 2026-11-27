@@ -69,6 +69,7 @@ public class TerGame : ModuleRules
                 "CommonUI",
 				"CommonInput",
 				"AudioMixer",
+				"PhysicsCore",
 				"ApplicationCore",
 				"NetCore",
 				"ModularGameplay",

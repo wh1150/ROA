@@ -84,6 +84,7 @@ void UTerCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	StateSources.Reset();
 	ActiveStates.Reset();
 	CameraRequests.Reset();
+	ProfilePresentationCallbacks.Reset();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -135,6 +136,7 @@ void UTerCameraComponent::RemoveCameraRequest(FTerCameraRequestHandle& Handle)
 {
 	if (Handle.IsValid())
 	{
+		ProfilePresentationCallbacks.Remove(Handle.Id);
 		CameraRequests.RemoveAll([Id = Handle.Id](const FTerCameraRequest& Request)
 		{
 			return Request.Id == Id;
@@ -145,6 +147,12 @@ void UTerCameraComponent::RemoveCameraRequest(FTerCameraRequestHandle& Handle)
 }
 
 bool UTerCameraComponent::SetCameraRequestProfile(FTerCameraRequestHandle Handle, FGameplayTag ProfileTag)
+{
+	return SetCameraRequestProfile(Handle, ProfileTag, FSimpleDelegate());
+}
+
+bool UTerCameraComponent::SetCameraRequestProfile(
+	FTerCameraRequestHandle Handle, FGameplayTag ProfileTag, FSimpleDelegate OnPresentationComplete)
 {
 	if (!Handle.IsValid())
 	{
@@ -161,7 +169,22 @@ bool UTerCameraComponent::SetCameraRequestProfile(FTerCameraRequestHandle Handle
 		return false;
 	}
 
+	if (OnPresentationComplete.IsBound())
+	{
+		const UTerCameraMode* Mode = FindModeForProfileQuery(Request->ModeClass);
+		if (!ProfileTag.IsValid() || !Mode || !Mode->HasProfile(ProfileTag))
+		{
+			return false;
+		}
+
+		ProfilePresentationCallbacks.Add(Handle.Id, MoveTemp(OnPresentationComplete));
+	}
+	else if (!ProfilePresentationCallbacks.IsEmpty())
+	{
+		ProfilePresentationCallbacks.Remove(Handle.Id);
+	}
 	Request->ProfileTag = ProfileTag;
+
 	return true;
 }
 
@@ -184,9 +207,14 @@ FTerCameraRequest* UTerCameraComponent::FindExternalRequest(UObject* Requester, 
 
 void UTerCameraComponent::PruneInvalidRequesterRequests()
 {
-	CameraRequests.RemoveAll([](const FTerCameraRequest& Request)
+	CameraRequests.RemoveAll([this](const FTerCameraRequest& Request)
 	{
-		return Request.bRequesterBound && !Request.Requester.IsValid();
+		const bool bExpired = Request.bRequesterBound && !Request.Requester.IsValid();
+		if (bExpired && !ProfilePresentationCallbacks.IsEmpty())
+		{
+			ProfilePresentationCallbacks.Remove(Request.Id);
+		}
+		return bExpired;
 	});
 }
 
@@ -539,6 +567,31 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	{
 		DesiredView.PostProcessSettings = PostProcessSettings;
 	}
+	if (!ProfilePresentationCallbacks.IsEmpty())
+	{
+		NotifyProfilePresentationComplete();
+	}
+}
+
+void UTerCameraComponent::NotifyProfilePresentationComplete()
+{
+	const FTerCameraRequest* Request = FindTopRequest();
+	if (!Request || !ProfilePresentationCallbacks.Contains(Request->Id))
+	{
+		return;
+	}
+
+	const UTerCameraMode* Mode = CameraModeStack->FindCameraModeInstance(Request->ModeClass);
+	if (!Mode || !CameraModeStack->IsTopCameraMode(Mode) || Mode->GetBlendWeight() < 1.0f
+		|| !Request->ProfileTag.IsValid() || GetSelectedProfileTag(Request->ModeClass) != Request->ProfileTag
+		|| !Mode->IsProfilePresentationComplete(Request->ProfileTag))
+	{
+		return;
+	}
+
+	FSimpleDelegate OnComplete;
+	ProfilePresentationCallbacks.RemoveAndCopyValue(Request->Id, OnComplete);
+	OnComplete.ExecuteIfBound();
 }
 
 void UTerCameraComponent::OnPushRequestMessage(FGameplayTag Channel, const FTerCameraPushRequestMessage& Message)
@@ -556,6 +609,7 @@ void UTerCameraComponent::OnPushRequestMessage(FGameplayTag Channel, const FTerC
 
 	if (FTerCameraRequest* Request = FindExternalRequest(Message.Requester, Message.ModeClass))
 	{
+		ProfilePresentationCallbacks.Remove(Request->Id);
 		Request->ProfileTag = Message.ProfileTag;
 		Request->RequestKind = Message.RequestKind;
 		Request->TargetActor = Message.TargetActor;
@@ -583,7 +637,12 @@ void UTerCameraComponent::OnRemoveRequestMessage(FGameplayTag Channel, const FTe
 	const TSubclassOf<UTerCameraMode> NormalizedModeClass = NormalizeModeClass(Message.ModeClass);
 	CameraRequests.RemoveAll([this, &Message, NormalizedModeClass](const FTerCameraRequest& Request)
 	{
-		return IsExternalRequestKey(Request, Message.Requester, NormalizedModeClass);
+		const bool bMatches = IsExternalRequestKey(Request, Message.Requester, NormalizedModeClass);
+		if (bMatches)
+		{
+			ProfilePresentationCallbacks.Remove(Request.Id);
+		}
+		return bMatches;
 	});
 }
 
@@ -597,6 +656,7 @@ void UTerCameraComponent::OnSetRequestProfileMessage(FGameplayTag Channel, const
 
 	if (FTerCameraRequest* Request = FindExternalRequest(Message.Requester, Message.ModeClass))
 	{
+		ProfilePresentationCallbacks.Remove(Request->Id);
 		Request->ProfileTag = Message.ProfileTag;
 	}
 }

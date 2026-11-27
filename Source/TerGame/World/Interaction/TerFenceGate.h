@@ -11,6 +11,7 @@ class USceneComponent;
 class USplineComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTerWorldProgressComponent;
 
 /** Spline points are ground joints one panel apart; each span bends one panel mesh between them, and one span is a swinging gate. */
 UCLASS(Blueprintable)
@@ -40,6 +41,12 @@ public:
 	virtual bool IsEventActive_Implementation() const override;
 
 protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fence")
+	TObjectPtr<UTerWorldProgressComponent> WorldProgress;
+
 	/** Points are the ground joints between panels. Closed loops are allowed. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fence")
 	TObjectPtr<USplineComponent> Spline;
@@ -105,6 +112,9 @@ protected:
 #endif
 
 private:
+	UFUNCTION()
+	void HandleProgressResolved(bool bCompleted);
+
 	void ApplyGateRotation();
 	FVector SnapToGround(const FVector& LocalPoint) const;
 	void RespacePoints();

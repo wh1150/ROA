@@ -203,6 +203,11 @@ bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
         SignalLossOriginalColor = ArmorName->GetColorAndOpacity();
     }
     ArmorName->SetColorAndOpacity(FSlateColor(SignalLossColor));
+    if (ArmorInfo && ArmorInfo != ArmorName && !SignalLossValueVisibility.IsSet())
+    {
+        SignalLossValueVisibility = ArmorInfo->GetVisibility();
+        ArmorInfo->SetVisibility(ESlateVisibility::Hidden);
+    }
     bTargetInfoEnabled = true;
     bToggleAnimating = false;
     MarkerPhase = ETerTargetMarkerPhase::Settled;
@@ -244,6 +249,11 @@ void UTerArmorInfoWidget::RestoreSignalLossColor()
         Text->SetColorAndOpacity(SignalLossOriginalColor);
     }
     SignalLossColorTarget.Reset();
+    if (ArmorInfo && SignalLossValueVisibility.IsSet())
+    {
+        ArmorInfo->SetVisibility(SignalLossValueVisibility.GetValue());
+    }
+    SignalLossValueVisibility.Reset();
 }
 
 // ViewModel의 FieldNotify 구독과 표시 갱신

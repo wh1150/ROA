@@ -2,8 +2,10 @@
 
 #include "Components/Image.h"
 #include "Curves/CurveFloat.h"
+#include "Engine/GameInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Skill/TerSkillTreeWidget.h"
+#include "UI/Subsystem/TerUIManagerSubsystem.h"
 
 // --- 화면 열기·닫기 시간축 -----------------------------
 float UTerSkillScreenWidget::GetTransitionLength() const
@@ -54,6 +56,12 @@ void UTerSkillScreenWidget::TickTransition(const float DeltaTime)
     {
         bTransitionPlaying = false;
         bClosing = false;
+
+        UGameInstance* GameInstance = GetGameInstance();
+        if (UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr)
+        {
+            Manager->ForgetExtensionWidget(this);
+        }
         DeactivateWidget();
     }
     else if (!bClosing && TransitionTime >= Length)

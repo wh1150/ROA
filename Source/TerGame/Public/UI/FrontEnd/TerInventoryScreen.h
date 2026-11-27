@@ -10,6 +10,7 @@ class UTerCameraModifier_InventoryEntry;
 class UMaterialInterface;
 class ULocalPlayer;
 class IInputProcessor;
+class UTerTutorialComponent;
 
 namespace TerInventoryScreenPrivate
 {
@@ -92,11 +93,15 @@ protected:
     virtual void NativeOnActivated() override;
     virtual void NativeOnDeactivated() override;
     virtual void NativeDestruct() override;
+
     virtual UWidget* NativeGetDesiredFocusTarget() const override;
     virtual bool NativeOnHandleBackAction() override;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry,
         const FKeyEvent& Event) override;
 private:
+    friend class ATerPlayerController;
+    friend class UTerInventoryPlayerWidget;
+    friend class UTerTutorialComponent;
     friend class TerInventoryScreenPrivate::FMenuInputProcessor;
 
     // --- 입력과 진입 연출 수명 -----------------------------
@@ -107,6 +112,12 @@ private:
     void FinishInventoryEntry();
     void ReleaseInventoryEntry();
     void StartPlayerPresentation();
+    void BindTutorialInventoryEntry();
+    void ApplyPendingInventoryEntrySlot();
+    bool IsTutorialInventoryEntryPending() const;
+    void WaitForTutorialInventoryCamera(FGameplayTag ProfileTag);
+    void ReportTutorialInventoryEntry(bool bEntered);
+    void ClearTutorialInventoryEntry();
     void ReleaseInventoryCamera();
     // --- 화면이 소유한 입력·카메라 상태 -----------------------------
     TSharedPtr<IInputProcessor> MenuInputProcessor;
@@ -115,4 +126,7 @@ private:
     FTerCameraRequestHandle InventoryCameraRequest;
     TWeakObjectPtr<UTerCameraModifier_InventoryEntry> EntryModifier;
     FTimerHandle EntryTimer;
+    TWeakObjectPtr<UTerTutorialComponent> InventoryEntryTutorial;
+    FGuid TutorialInventoryEntryRunId;
+    FGameplayTag TutorialInventoryCameraProfile;
 };

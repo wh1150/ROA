@@ -30,9 +30,8 @@ UTerSugetFaceComponent::UTerSugetFaceComponent()
 
 bool UTerSugetFaceComponent::InitializeFace()
 {
-    // BP 재생성 후 FaceMaterial은 늦게 복원될 수 있으므로 MID 부모도 확인한다.
-    UMaterialInterface* Material = PoseLibrary && PoseLibrary->bUseTextureAtlas
-        ? PoseLibrary->AtlasMaterial.Get() : FaceMaterial.Get();
+    // BP 재생성 후 라이브러리는 늦게 복원될 수 있으므로 MID 부모도 확인한다.
+    UMaterialInterface* Material = PoseLibrary ? PoseLibrary->AtlasMaterial.Get() : nullptr;
     UTerSugetPaintComponent* Paint = GetOwner() ? GetOwner()->FindComponentByClass<UTerSugetPaintComponent>() : nullptr;
     if (Paint) Material = Paint->GetVisorMaterial(Material);
     if (DynamicMaterial && DynamicMaterial->Parent == Material) return true;
@@ -40,7 +39,7 @@ bool UTerSugetFaceComponent::InitializeFace()
 
     if (!Material || !GetOwner())
     {
-        UE_LOG(LogTemp, Warning, TEXT("Suget SDF Face: assign a Face Material on %s"),
+        UE_LOG(LogTemp, Warning, TEXT("Suget Face: assign a Pose Library with an Atlas Material on %s"),
             *GetNameSafe(GetOwner()));
         return false;
     }
@@ -491,11 +490,6 @@ void UTerSugetFaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 UTerSugetFaceComponent::FEyeParameterNames::FEyeParameterNames(const TCHAR* Prefix)
 {
-    for (int32 Index = 0; Index < UTerSugetEyeContour::PointCount; ++Index)
-    {
-        Points[Index] = FName(*FString::Printf(TEXT("%sPoint%d"), Prefix, Index));
-        Handles[Index] = FName(*FString::Printf(TEXT("%sHandle%d"), Prefix, Index));
-    }
     const FString EyePrefix(Prefix);
     Center = FName(EyePrefix + TEXT("Center"));
     HalfSize = FName(EyePrefix + TEXT("HalfSize"));
@@ -528,23 +522,24 @@ int32 UTerSugetFaceComponent::WriteEyeParameters()
 {
     if (!DynamicMaterial) return 0;
     static const FName AspectName(TEXT("UVAspectRatio"));
+    static const FName VisorUVName(TEXT("UseVisorUV"));
     static const FEyeParameterNames Names[2] = {
         FEyeParameterNames(TEXT("LeftEye")), FEyeParameterNames(TEXT("RightEye"))};
-    const bool bAtlas = UsesTextureAtlas();
-    if (OutputMaterial != DynamicMaterial || OutputLibrary != PoseLibrary || bOutputUsesAtlas != bAtlas)
+    if (OutputMaterial != DynamicMaterial || OutputLibrary != PoseLibrary)
     {
         OutputMaterial = DynamicMaterial;
         OutputLibrary = PoseLibrary;
-        bOutputUsesAtlas = bAtlas;
         OutputUVAspect = FScalarOutput();
+        OutputVisorUV = FScalarOutput();
         EyeMaterialOutputs[0] = EyeMaterialOutputs[1] = FEyeMaterialOutput();
         AtlasMaterialOutput = FAtlasMaterialOutput();
     }
     int32 Writes = WriteScalarOutput(AspectName, FMath::Max(0.0001f, UVAspectRatio), OutputUVAspect);
+    Writes += WriteScalarOutput(VisorUVName, bUseVisorUV ? 1.0f : 0.0f, OutputVisorUV);
 
     const FTerSugetFacePreset Displayed = GetGazePose();
-    FIntPoint AtlasGrid = FIntPoint::ZeroValue;
-    if (bAtlas)
+    FIntPoint AtlasGrid(1, 1);
+    if (PoseLibrary)
     {
         AtlasGrid = FIntPoint(FMath::Clamp(PoseLibrary->AtlasColumns, 1, 1024),
             FMath::Clamp(PoseLibrary->AtlasRows, 1, 1024));
@@ -571,34 +566,8 @@ int32 UTerSugetFaceComponent::WriteEyeParameters()
         const FEyeParameterNames& EyeNames = Names[Index];
         FEyeMaterialOutput& Output = EyeMaterialOutputs[Index];
         const FTerSugetEyeSettings& Eye = Index == 0 ? Displayed.LeftEye : Displayed.RightEye;
-        bool bContour = false;
-        if (bAtlas)
-        {
-            Writes += WriteScalarOutput(EyeNames.AtlasFrame,
-                FMath::Clamp(Eye.AtlasFrame, 0, AtlasGrid.X * AtlasGrid.Y - 1), Output.AtlasFrame);
-        }
-        else
-        {
-            // 잘못된 윤곽은 숨기고, 복구되면 새 유효 점과 발광을 함께 적용한다.
-            bContour = Eye.ContourPoints.Num() == UTerSugetEyeContour::PointCount;
-            for (const FTerSugetContourPoint& Point : Eye.ContourPoints)
-            {
-                bContour &= !Point.Position.ContainsNaN() && !Point.Incoming.ContainsNaN()
-                    && !Point.Outgoing.ContainsNaN();
-            }
-            if (bContour)
-            {
-                for (int32 PointIndex = 0; PointIndex < UTerSugetEyeContour::PointCount; ++PointIndex)
-                {
-                    const FTerSugetContourPoint& Point = Eye.ContourPoints[PointIndex];
-                    Writes += WriteVectorOutput(EyeNames.Points[PointIndex], FLinearColor(
-                        Point.Position.X, Point.Position.Y, Point.Incoming.X, Point.Incoming.Y),
-                        Output.Points[PointIndex]);
-                    Writes += WriteVectorOutput(EyeNames.Handles[PointIndex],
-                        FLinearColor(Point.Outgoing.X, Point.Outgoing.Y, 0, 0), Output.Handles[PointIndex]);
-                }
-            }
-        }
+        Writes += WriteScalarOutput(EyeNames.AtlasFrame,
+            FMath::Clamp(Eye.AtlasFrame, 0, AtlasGrid.X * AtlasGrid.Y - 1), Output.AtlasFrame);
         Writes += WriteVectorOutput(EyeNames.Center,
             FLinearColor(Eye.Center.X, Eye.Center.Y, 0, 0), Output.Center);
         Writes += WriteVectorOutput(EyeNames.HalfSize, FLinearColor(
@@ -606,7 +575,7 @@ int32 UTerSugetFaceComponent::WriteEyeParameters()
         Writes += WriteScalarOutput(EyeNames.Rotation, Eye.Rotation, Output.Rotation);
         Writes += WriteVectorOutput(EyeNames.Color, Eye.Color, Output.Color);
         Writes += WriteScalarOutput(EyeNames.Emission,
-            bContour || bAtlas ? FMath::Max(0.0f, Eye.Emission) : 0.0f, Output.Emission);
+            PoseLibrary ? FMath::Max(0.0f, Eye.Emission) : 0.0f, Output.Emission);
     }
     return Writes;
 }
@@ -658,6 +627,7 @@ void UTerSugetFaceComponent::PreEditChange(FProperty* PropertyAboutToChange)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, BlinkPoses)
             || PropertyAboutToChange->GetOwnerStruct() == FTerSugetBlinkPoses::StaticStruct()
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, UVAspectRatio)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, bUseVisorUV)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, InterpolationDuration))
         {
             return;
@@ -708,6 +678,7 @@ void UTerSugetFaceComponent::PostEditChangeProperty(FPropertyChangedEvent& Prope
             return;
         }
         if (Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, UVAspectRatio)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, bUseVisorUV)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, InterpolationDuration))
         {
             WriteEyeParameters();
@@ -871,20 +842,6 @@ static FTerSugetEyeSettings PlaceBlinkPose(const FTerSugetEyeSettings& Base,
 
 static bool AreEyesEqual(const FTerSugetEyeSettings& A, const FTerSugetEyeSettings& B)
 {
-    if (A.ContourPoints.Num() != B.ContourPoints.Num()) return false;
-    for (int32 Index = 0; Index < A.ContourPoints.Num(); ++Index)
-    {
-        const FTerSugetContourPoint& From = A.ContourPoints[Index];
-        const FTerSugetContourPoint& To = B.ContourPoints[Index];
-        if (From.Position != To.Position || From.Incoming != To.Incoming
-            || From.Outgoing != To.Outgoing)
-            return false;
-    }
     return A.AtlasFrame == B.AtlasFrame && A.Center == B.Center && A.HalfSize == B.HalfSize
         && A.Rotation == B.Rotation && A.Color == B.Color && A.Emission == B.Emission;
-}
-
-bool UTerSugetFaceComponent::UsesTextureAtlas() const
-{
-    return PoseLibrary && PoseLibrary->bUseTextureAtlas;
 }

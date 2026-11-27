@@ -13,6 +13,7 @@ class USceneComponent;
 class USoundBase;
 class UStaticMeshComponent;
 class UTerCharacterAttributeSet;
+class UTerWorldProgressComponent;
 
 UENUM(BlueprintType)
 enum class ETerImpactSwitchDamageType : uint8
@@ -43,6 +44,9 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Impact Switch|Components")
+	TObjectPtr<UTerWorldProgressComponent> WorldProgress;
 
 	UPROPERTY(BlueprintReadOnly, Category="Impact Switch|Components")
 	TObjectPtr<UStaticMeshComponent> BaseMesh;
@@ -108,6 +112,9 @@ protected:
 	TObjectPtr<USoundBase> ActivateSound;
 
 private:
+	UFUNCTION()
+	void HandleProgressResolved(bool bCompleted);
+
 	void HandleIncomingDamage(const FGameplayEffectSpec& Spec, float Damage);
 	void UpdateLights() const;
 

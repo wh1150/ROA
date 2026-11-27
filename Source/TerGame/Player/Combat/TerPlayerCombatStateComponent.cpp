@@ -26,6 +26,23 @@ bool UTerPlayerCombatStateComponent::IsInCombat() const
 	return bInCombat;
 }
 
+void UTerPlayerCombatStateComponent::GetCombatOpponents(TArray<TObjectPtr<AActor>>& OutOpponents) const
+{
+	OutOpponents.Reset();
+	if (!bInCombat)
+	{
+		return;
+	}
+
+	for (const FEnemyEvidence& Entry : Enemies)
+	{
+		if (AActor* Enemy = Entry.Enemy.Get(); IsValid(Enemy))
+		{
+			OutOpponents.Add(Enemy);
+		}
+	}
+}
+
 void UTerPlayerCombatStateComponent::BeginPlay()
 {
 	Super::BeginPlay();
@@ -357,6 +374,7 @@ void UTerPlayerCombatStateComponent::SetCombatState(bool bNewInCombat)
 		{
 			UpdateMusic();
 		}
+		PublishCombatOpponents();
 		return;
 	}
 
@@ -407,6 +425,10 @@ void UTerPlayerCombatStateComponent::SetCombatState(bool bNewInCombat)
 		Message.bInCombat = bInCombat;
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_CombatState, Message);
 	}
+	if (StateRevision == Revision)
+	{
+		PublishCombatOpponents();
+	}
 	if (StateRevision != Revision || !HasCurrentAvatar())
 	{
 		return;
@@ -421,6 +443,49 @@ void UTerPlayerCombatStateComponent::SetCombatState(bool bNewInCombat)
 		EventTag = TerPlayerEventTags::Combat_Started;
 	}
 	UTerPlayerEventLibrary::SendPlayerGameplayEvent(PlayerASC->GetOwnerActor(), EventTag, Payload);
+}
+
+void UTerPlayerCombatStateComponent::PublishCombatOpponents()
+{
+	if (!UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+
+	int32 MatchingOpponents = 0;
+	bool bListChanged = false;
+	if (bInCombat)
+	{
+		for (const FEnemyEvidence& Entry : Enemies)
+		{
+			if (!Entry.Enemy.IsValid())
+			{
+				continue;
+			}
+
+			if (!PublishedOpponents.IsValidIndex(MatchingOpponents) ||
+				!PublishedOpponents[MatchingOpponents].HasSameIndexAndSerialNumber(Entry.Enemy))
+			{
+				bListChanged = true;
+				break;
+			}
+			++MatchingOpponents;
+		}
+	}
+	if (!bListChanged && MatchingOpponents == PublishedOpponents.Num())
+	{
+		return;
+	}
+
+	FTerCombatOpponentsMessage Message;
+	GetCombatOpponents(Message.Opponents);
+	PublishedOpponents.Reset(Message.Opponents.Num());
+	for (AActor* Opponent : Message.Opponents)
+	{
+		PublishedOpponents.Add(Opponent);
+	}
+	Message.Instigator = GetOwner();
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_CombatOpponents, Message);
 }
 
 void UTerPlayerCombatStateComponent::UpdateMusic()

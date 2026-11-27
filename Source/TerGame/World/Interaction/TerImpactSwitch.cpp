@@ -15,6 +15,7 @@
 #include "TerLogChannels.h"
 #include "UObject/ConstructorHelpers.h"
 #include "World/Event/TerEventActivatable.h"
+#include "World/Progress/TerWorldProgressComponent.h"
 
 namespace
 {
@@ -32,6 +33,7 @@ ATerImpactSwitch::ATerImpactSwitch()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	WorldProgress = CreateDefaultSubobject<UTerWorldProgressComponent>(TEXT("WorldProgress"));
 
 	USceneComponent* SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -99,12 +101,32 @@ void ATerImpactSwitch::BeginPlay()
 		ButtonMaterial = BodyMesh->CreateDynamicMaterialInstance(ButtonIndex);
 	}
 	UpdateLights();
+	WorldProgress->OnProgressResolved.AddUniqueDynamic(this, &ThisClass::HandleProgressResolved);
+	if (WorldProgress->IsProgressReady())
+	{
+		HandleProgressResolved(WorldProgress->IsCompleted());
+	}
 }
 
 void ATerImpactSwitch::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Attributes->GetIncomingDamageDelegate().RemoveAll(this);
+	WorldProgress->OnProgressResolved.RemoveDynamic(this, &ThisClass::HandleProgressResolved);
 	Super::EndPlay(EndPlayReason);
+}
+
+void ATerImpactSwitch::HandleProgressResolved(const bool bCompleted)
+{
+	bActivated = bCompleted;
+	AccumulatedDamage = bCompleted ? FMath::Max(1.0f, RequiredDamage) : 0.0f;
+	SetActorTickEnabled(false);
+	float StartTime = 0.0f;
+	ActivateCurve.GetRichCurveConst()->GetTimeRange(StartTime, ReactionEndTime);
+	ReactionTime = bCompleted ? ReactionEndTime : 0.0f;
+	const float Angle = bCompleted ? ActivateCurve.GetRichCurveConst()->Eval(ReactionEndTime) : 0.0f;
+	PlatePivot->SetRelativeRotation(FRotator(Angle, 0.0, 0.0));
+	HitBounds->SetCollisionEnabled(bCompleted ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
+	UpdateLights();
 }
 
 UAbilitySystemComponent* ATerImpactSwitch::GetAbilitySystemComponent() const
@@ -114,7 +136,7 @@ UAbilitySystemComponent* ATerImpactSwitch::GetAbilitySystemComponent() const
 
 bool ATerImpactSwitch::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	if (!HasAuthority() || bActivated || Request.bArmorOnly)
+	if (!HasAuthority() || !WorldProgress->IsProgressReady() || bActivated || Request.bArmorOnly)
 	{
 		return false;
 	}
@@ -157,6 +179,7 @@ bool ATerImpactSwitch::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 	UGameplayStatics::PlaySoundAtLocation(this, bActivated ? ActivateSound : HitSound, PlateMesh->GetComponentLocation());
 	if (bActivated)
 	{
+		WorldProgress->RecordCompleted();
 		UpdateLights();
 		HitBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		for (AActor* Target : ActivateTargets)

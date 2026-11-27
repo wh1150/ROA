@@ -421,6 +421,7 @@ public:
 
     UFUNCTION(BlueprintPure, Category="Skill Tree")
     UTerSkillNodeWidget* FindNodeBySkillTag(FGameplayTag SkillTag) const;
+    void ForEachSkillNode(TFunctionRef<void(UTerSkillNodeWidget&)> Visitor) const;
 
     // --- 호스트 화면(UTerUIActivatableWidget)의 Get Desired Focus Target에서 반환한다.
     // --- 이미 포커스된 노드를 우선 유지하고, 없으면 첫 '배울 수 있음' 노드, 그다음 첫 노드다.

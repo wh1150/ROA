@@ -132,7 +132,8 @@ public:
 	float WallCenterMinDistance = 900.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile", meta=(ClampMin="0", Units="cm"))
-	float HerdRadius = 480.0f;
+	// 650: 480이면 폭발 VFX가 타겟 바로 옆이라 이어지는 다리 찍기가 가려졌다.
+	float HerdRadius = 650.0f;
 
 	// Horseshoe에서 보스 쪽으로 비워 두는 각도.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile", meta=(ClampMin="0", ClampMax="360", Units="deg"))
@@ -140,14 +141,19 @@ public:
 
 	// Wall: 타겟 뒤 띠까지의 거리와 양옆 띠까지의 거리.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile", meta=(ClampMin="0", Units="cm"))
-	float WallBehind = 300.0f;
+	// 500: 300이면 뒤 띠 폭발 VFX가 마지막 찍기를 가렸다.
+	float WallBehind = 500.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile", meta=(ClampMin="0", Units="cm"))
 	float WallHalfWidth = 380.0f;
 
-	// Wall: 뒤 띠 미사일 수.
+	// Wall: 뒤 띠 미사일 수(양쪽에 반씩). 4: 6발이 촘촘히 덮어 마지막 찍기가 안 보였다(user 2026-11-25).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile", meta=(ClampMin="1"))
-	int32 WallBackCount = 6;
+	int32 WallBackCount = 4;
+
+	// Wall: 뒤 띠 안쪽 발의 가운데선에서의 거리. 폭발 반지름과 같으면 두 폭발이 가운데에서 맞닿는다(가운데에 중심이 오지 않는다).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile", meta=(ClampMin="0", Units="cm"))
+	float WallBackInnerOffset = 200.0f;
 
 	// Wall: 옆 띠 미사일 간격(길이 길수록 많이 쏜다).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile", meta=(ClampMin="50", Units="cm"))

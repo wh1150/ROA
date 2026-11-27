@@ -33,6 +33,7 @@ public:
 
 protected:
 	virtual void UpdateView(float DeltaTime) override;
+	virtual bool IsProfilePresentationComplete(FGameplayTag ProfileTag) const override;
 
 	/** Hard-referenced catalog selected by the mode Blueprint. */
 	UPROPERTY(EditDefaultsOnly, Category="Sequence Camera")
