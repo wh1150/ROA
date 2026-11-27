@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Items/TerItemGrade.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TerAcquisitionBannerTypes.generated.h"
 
@@ -32,6 +33,15 @@ struct TERGAME_API FTerAcquisitionBannerEntry
 
 	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
 	FText Description;
+
+	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
+	ETerItemGrade Grade = ETerItemGrade::Common;
+
+	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
+	FText GradeName;
+
+	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")
+	FLinearColor GradeColor = FLinearColor::White;
 
 	/** Loaded asynchronously by the widget; null hides the icon. */
 	UPROPERTY(BlueprintReadOnly, Category="Acquisition Banner")

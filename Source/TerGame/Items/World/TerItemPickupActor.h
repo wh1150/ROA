@@ -2,6 +2,7 @@
 
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Interaction/TerInteractableActor.h"
+#include "Items/TerItemGrade.h"
 #include "Items/TerItemGrant.h"
 #include "Templates/SubclassOf.h"
 #include "TerItemPickupActor.generated.h"
@@ -35,6 +36,9 @@ public:
 	}
 
 	FTerPickupCollected OnPickupCollected;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
+	ETerItemGrade GetPickupGrade() const;
 
 	/** Reversible placed-pickup state. Blueprint connects this to its progress-resolved event. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Items|Pickup")

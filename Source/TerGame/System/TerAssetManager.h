@@ -6,6 +6,8 @@
 #include "Templates/SubclassOf.h"
 #include "TerAssetManager.generated.h"
 
+struct FStreamableHandle;
+
 struct FTerBundles
 {
 	static const FName Equipped;
@@ -39,6 +41,11 @@ protected:
 	void AddLoadedAsset(const UObject* Asset);
 
 private:
+	void PreloadItemGradeStyleSet();
+	void HandleItemGradeStyleSetLoaded(FSoftObjectPath StyleSetPath);
+
+	TSharedPtr<FStreamableHandle> ItemGradeStyleSetLoadHandle;
+
 	UPROPERTY()
 	TSet<TObjectPtr<const UObject>> LoadedAssets;
 

@@ -145,6 +145,20 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 	}
 }
 
+ETerItemGrade ATerItemPickupActor::GetPickupGrade() const
+{
+	ETerItemGrade HighestGrade = ETerItemGrade::Common;
+	for (const FTerItemGrant& Item : Items)
+	{
+		if (IsValid(Item.Definition))
+		{
+			HighestGrade = FMath::Max(HighestGrade, Item.Definition->GetGrade());
+		}
+	}
+
+	return HighestGrade;
+}
+
 void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
 {
 	if (!HasAuthority()) return;
