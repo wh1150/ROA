@@ -154,6 +154,18 @@ bool ATerPlayerController::CanOpenMenuScreen(
 	return true;
 }
 
+UTerUIActivatableWidget* ATerPlayerController::FindMenuScreenWidget(FGameplayTag Screen) const
+{
+	FGameplayTag Feature;
+	const FGameplayTag Extension = TerPlayerController_MenuPrivate::GetMenuScreenExtension(Screen, Feature);
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UTerUIManagerSubsystem* Manager = GameInstance ? GameInstance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	return Extension.IsValid() && Manager && LocalPlayer
+		? Manager->FindActiveExtensionWidgetForPlayer(LocalPlayer, Extension, true)
+		: nullptr;
+}
+
 bool ATerPlayerController::CanLearnSkills() const
 {
 	return IsRestMenuOpen() || UTerPlayerDebugComponent::IsMenuAccessBypassed(GetPawn());

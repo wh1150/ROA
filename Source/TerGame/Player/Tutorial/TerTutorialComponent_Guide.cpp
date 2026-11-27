@@ -172,6 +172,11 @@ bool UTerTutorialComponent::StartGuide(
 			UE_LOG(LogTer, Warning, TEXT("UI guide '%s' step %d enables background dimming on an action step. Dimming is ignored."),
 				*GuideId.ToString(), StepIndex + 1);
 		}
+		if (Step.Highlights.Num() > FTerUIGuideStep::MaxHighlights)
+		{
+			UE_LOG(LogTer, Warning, TEXT("UI guide '%s' step %d has %d highlights. Only the first %d are shown."),
+				*GuideId.ToString(), StepIndex + 1, Step.Highlights.Num(), FTerUIGuideStep::MaxHighlights);
+		}
 	}
 
 	const FGameplayTag Screen = Row->Screen;

@@ -85,6 +85,8 @@ public:
 	FGuid GetPendingInventoryEntryRunId() const;
 	void NotifyInventoryEntryResult(FGuid RunId, bool bEntered);
 	const FTerUIGuideStep* GetCurrentGuideStep() const;
+	// --- 진행 중인 가이드의 화면(Ter.UI.Screen.*). 텍스트 박스가 붙을 위젯을 이 화면에서 찾는다.
+	FGameplayTag GetActiveGuideScreen() const { return ActiveGuideScreen; }
 
 protected:
 	virtual void BeginPlay() override;
