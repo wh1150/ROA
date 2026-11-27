@@ -142,6 +142,9 @@ public:
 	UTerUIActivatableWidget* FindActiveExtensionWidgetForPlayer(
 		ULocalPlayer* LocalPlayer, FGameplayTag ExtensionTag, bool bIncludeInactive = false) const;
 
+	bool IsWidgetInLayerForPlayer(ULocalPlayer* LocalPlayer, FGameplayTag LayerTag,
+		const UTerUIActivatableWidget* Widget) const;
+
 	// --- 명시적으로 닫힌 Extension 화면의 약한 참조를 제거한다. 하위 화면에 의한 일시 비활성화와 구분한다.
 	void ForgetExtensionWidget(UUserWidget* Widget);
 

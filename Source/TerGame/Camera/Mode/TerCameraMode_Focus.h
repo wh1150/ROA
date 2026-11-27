@@ -100,6 +100,7 @@ public:
 
 protected:
 	virtual void UpdateView(float DeltaTime) override;
+	virtual bool IsProfilePresentationComplete(FGameplayTag ProfileTag) const override;
 
 	/** Profile used when the request carries no tag or an unknown tag. */
 	UPROPERTY(EditDefaultsOnly, Category="Focus")

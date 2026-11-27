@@ -1,15 +1,22 @@
 #include "Sound/TerSoundSubsystem.h"
 
+#include "AudioDevice.h"
+#include "AudioParameter.h"
+#include "CollisionQueryParams.h"
 #include "Components/AudioComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
 #include "Kismet/GameplayStatics.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Sound/SoundBase.h"
 #include "Sound/TerSoundCatalog.h"
 #include "Sound/TerSoundCatalogComponent.h"
+#include "Sound/TerSoundTags.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerSound, Log, All);
@@ -43,6 +50,21 @@ namespace TerSoundSubsystemPrivate
 	float SanitizePitch(float Value)
 	{
 		return FMath::IsFinite(Value) ? FMath::Max(0.01f, Value) : 1.0f;
+	}
+
+	/** Traces below the actor on its own collision channel, matching what movement stands on. */
+	EPhysicalSurface FindFootstepSurface(const UWorld& World, const AActor& Actor)
+	{
+		const FVector TraceStart = Actor.GetActorLocation();
+		const FVector TraceEnd = TraceStart - FVector::UpVector * (Actor.GetSimpleCollisionHalfHeight() + 50.0f);
+		const UPrimitiveComponent* RootPrimitive = Cast<UPrimitiveComponent>(Actor.GetRootComponent());
+		const ECollisionChannel Channel = RootPrimitive ? RootPrimitive->GetCollisionObjectType() : ECC_Pawn;
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerFootstepSurface), true, &Actor);
+		QueryParams.bReturnPhysicalMaterial = true;
+		FHitResult Hit;
+		return World.LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, Channel, QueryParams)
+			? UPhysicalMaterial::DetermineSurfaceType(Hit.PhysMaterial.Get())
+			: SurfaceType_Default;
 	}
 
 	float SanitizeDuration(float Value)
@@ -260,10 +282,33 @@ UAudioComponent* UTerSoundSubsystem::SpawnAttached(FGameplayTag SoundTag, UScene
 	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld()) || !IsValid(Component) || Component->GetWorld() != GetWorld()) return nullptr;
 	USoundBase* Sound = FindSound(SoundTag);
 	const float Pitch = TerSoundSubsystemPrivate::IsBossSound(SoundTag) ? TerSoundSubsystemPrivate::BossSoundPitch(GetWorld()) : 1.0f;
-	UAudioComponent* Audio = Sound ? UGameplayStatics::SpawnSoundAttached(Sound, Component, SocketName,
-		FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true,
-		1.0f, Pitch, 0.0f, nullptr, nullptr, true) : nullptr;
+	UAudioComponent* Audio = SpawnAttachedWithParameters(Sound, Component, SocketName, 1.0f, Pitch, {});
 	TrackBossSound(SoundTag, Audio);
+	return Audio;
+}
+
+UAudioComponent* UTerSoundSubsystem::SpawnAttachedWithParameters(USoundBase* Sound, USceneComponent* Component,
+	FName SocketName, float VolumeMultiplier, float PitchMultiplier, TArray<FAudioParameter>&& Parameters)
+{
+	// Mirrors UGameplayStatics::SpawnSoundAttached (SnapToTarget, stop with owner, auto destroy), which cannot set parameters before Play.
+	UWorld* World = GetWorld();
+	if (!Sound || !TerSoundSubsystemPrivate::CanPlayAudio(World) || !IsValid(Component) || Component->GetWorld() != World) return nullptr;
+
+	FAudioDevice::FCreateComponentParams Params(World, Component->GetOwner());
+	Params.SetLocation(Component->GetSocketLocation(SocketName));
+	Params.bStopWhenOwnerDestroyed = true;
+	UAudioComponent* Audio = FAudioDevice::CreateComponent(Sound, Params);
+	if (!Audio) return nullptr;
+
+	Audio->AttachToComponent(Component, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
+	Audio->SetVolumeMultiplier(VolumeMultiplier);
+	Audio->SetPitchMultiplier(PitchMultiplier);
+	Audio->bAllowSpatialization = Params.ShouldUseAttenuation();
+	Audio->bIsUISound = !World->IsGameWorld();
+	Audio->bAutoDestroy = true;
+	Audio->SubtitlePriority = Sound->GetSubtitlePriority();
+	if (!Parameters.IsEmpty()) Audio->SetParameters(MoveTemp(Parameters));
+	Audio->Play();
 	return Audio;
 }
 
@@ -278,12 +323,21 @@ bool UTerSoundSubsystem::TryPlayFoleyEvent(AActor* SourceActor, FGameplayTag Fol
 	const FGameplayTag* SoundTag = Scope->Catalog->FoleyEventTags.Find(FoleyEvent);
 	if (!SoundTag || !SoundTag->IsValid()) return false;
 
-	AudioComponent = SpawnAttached(*SoundTag, SourceActor->GetRootComponent());
-	if (AudioComponent)
+	UWorld* World = GetWorld();
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(World)) return true;
+
+	TArray<FAudioParameter> Parameters;
+	if (SoundTag->MatchesTag(TerSoundTags::Player_Footstep) || SoundTag->MatchesTag(TerSoundTags::Player_Land))
 	{
-		AudioComponent->SetVolumeMultiplier(TerSoundSubsystemPrivate::SanitizeVolume(VolumeMultiplier));
-		AudioComponent->SetPitchMultiplier(TerSoundSubsystemPrivate::SanitizePitch(PitchMultiplier));
+		static const FName SurfaceTypeParameter(TEXT("SurfaceType"));
+		const EPhysicalSurface SurfaceType = TerSoundSubsystemPrivate::FindFootstepSurface(*World, *SourceActor);
+		Parameters.Emplace(SurfaceTypeParameter, static_cast<int32>(SurfaceType));
 	}
+
+	AudioComponent = SpawnAttachedWithParameters(FindSound(*SoundTag), SourceActor->GetRootComponent(), NAME_None,
+		TerSoundSubsystemPrivate::SanitizeVolume(VolumeMultiplier),
+		TerSoundSubsystemPrivate::SanitizePitch(PitchMultiplier), MoveTemp(Parameters));
+	TrackBossSound(*SoundTag, AudioComponent);
 	return true;
 }
 

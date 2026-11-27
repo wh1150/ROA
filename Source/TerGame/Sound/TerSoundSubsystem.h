@@ -12,6 +12,7 @@ class USoundAttenuation;
 class USoundBase;
 class USoundConcurrency;
 class UTerSoundCatalog;
+struct FAudioParameter;
 
 /** Snapshot the tags a scope owns so later catalog edits cannot affect release. */
 USTRUCT()
@@ -129,6 +130,9 @@ public:
 
 private:
 	USoundBase* FindSound(FGameplayTag SoundTag);
+	/** SpawnAttached body; parameters are applied before Play so the first trigger sees them. */
+	UAudioComponent* SpawnAttachedWithParameters(USoundBase* Sound, USceneComponent* Component, FName SocketName,
+		float VolumeMultiplier, float PitchMultiplier, TArray<FAudioParameter>&& Parameters);
 	void TrackBossSound(FGameplayTag SoundTag, UAudioComponent* Component);
 	TArray<TWeakObjectPtr<UAudioComponent>> BossSoundComponents;
 

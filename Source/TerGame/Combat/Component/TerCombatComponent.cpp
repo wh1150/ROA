@@ -675,9 +675,10 @@ void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, 
 
 	// Guard stun rule: during a heavy guard, only another GuardKnockback restarts the reaction. Weaker guarded
 	// hits are absorbed: listeners still get the request (effects, sound) but the montage, pushback and state stay.
+	const bool bForcedKnockback = ReactionStage == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback_Forced;
 	const bool bHeavyGuard = (Reaction == ETerCombatReaction::GuardHit
-			|| (Reaction == ETerCombatReaction::PerfectGuard && bHeavyPerfectGuard)) && HeavyGuardHitMontage
-		&& ReactionStage == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
+			|| (Reaction == ETerCombatReaction::PerfectGuard && (bHeavyPerfectGuard || bForcedKnockback))) && HeavyGuardHitMontage
+		&& ReactionStage.MatchesTag(TerCombatGameplayTags::Reaction_Falldown_GuardKnockback);
 	if (!bHeavyGuard && ActiveGuardReaction != ETerCombatReaction::None
 		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_HeavyGuard))
 	{

@@ -3,6 +3,7 @@
 namespace TerCameraTags
 {
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect, "Ter.ScreenEffect");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_LockOn, "Ter.ScreenEffect.Player.LockOn");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Dash_Start, "Ter.ScreenEffect.Player.Dash.Start");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Dodge_Just, "Ter.ScreenEffect.Player.Dodge.Just");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_Light, "Ter.ScreenEffect.Player.Hit.Light");

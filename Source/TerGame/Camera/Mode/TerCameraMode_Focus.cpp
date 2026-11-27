@@ -48,6 +48,11 @@ void UTerCameraMode_Focus::ResetAfterTeleport()
 	bSocketLagInitialized = false;
 }
 
+bool UTerCameraMode_Focus::IsProfilePresentationComplete(FGameplayTag ProfileTag) const
+{
+	return bProfileInitialized && ActiveProfileTag == ProfileTag && ProfileBlendAlpha >= 1.0f;
+}
+
 void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 {
 	const float PreviousCapturedTargetYaw = CapturedTargetYaw;

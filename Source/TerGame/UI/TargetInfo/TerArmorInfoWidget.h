@@ -289,8 +289,11 @@ private:
     TObjectPtr<UProgressBar> HorizontalProgressBar;
 
     bool bHorizontalLayoutActive = false;
+
+    // --- 아머 파괴 표시 상태 -----------------------------
     float SignalLossElapsed = -1.0f;
     bool bSignalLossCollapsed = false;
     TWeakObjectPtr<UTextBlock> SignalLossColorTarget;
     FSlateColor SignalLossOriginalColor;
+    TOptional<ESlateVisibility> SignalLossValueVisibility;
 };

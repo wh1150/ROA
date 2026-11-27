@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Interaction/Action/TerInteractionAction_ActivateRestPoint.h"
 #include "Interaction/TerInteractable.h"
 #include "Interaction/TerInteractionPlacement.h"
 #include "Interaction/TerInteractableActor.h"
@@ -36,6 +37,7 @@ bool UTerInteractionAction_Rest::CanExecute_Implementation(const ATerCharacter* 
 	return ASC && Interactor->HasAuthority() && ASC->GetAvatarActor() == Interactor
 		&& !ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
 		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
+		&& UTerInteractionAction_ActivateRestPoint::IsRestPointActive(Target)
 		&& Progress && Progress->IsProgressReady() && Progress->IsPersistentParticipant();
 }
 
