@@ -4,9 +4,6 @@
 #include "UI/TerUIUserWidget.h"
 #include "TerAcquisitionBannerEntryWidget.generated.h"
 
-class UCommonTextBlock;
-class UImage;
-class USizeBox;
 class UWidgetAnimation;
 class UTerAcquisitionBannerEntryWidget;
 
@@ -27,27 +24,19 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
-	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
-	/** For extra presentation in the WBP (icon, rarity). Called after the bound texts are filled. */
+	/** Applies the acquired entry and resets the presentation of the pooled widget. */
 	UFUNCTION(BlueprintImplementableEvent, Category="Acquisition Banner")
 	void OnEntryUpdated(const FTerAcquisitionBannerEntry& Entry);
 
-	UPROPERTY(meta=(BindWidget))
-	TObjectPtr<UCommonTextBlock> NameText;
+	/** Prepares the presentation for the upcoming disappear animation. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Acquisition Banner")
+	void OnEntryLeaving();
 
-	/** "×N"; collapsed when the quantity is not positive. */
-	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UCommonTextBlock> QuantityText;
-
-	/** Thin line below the text, tinted with the item grade. */
-	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UImage> GradeUnderline;
-
-	/** Outer box that reserves the row height and spacing while the entry leaves. */
-	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<USizeBox> EntryHeightBox;
+	/** Gives the Blueprint the active disappear animation's normalized progress. Native code handles completion. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Acquisition Banner")
+	void OnEntryDisappearProgress(float Progress);
 
 	/** Optional WBP animation played once when the line arrives (e.g. fade in while rising from below). */
 	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
@@ -62,5 +51,4 @@ private:
 	void HandleDisappearFinished();
 
 	FTerAcquisitionBannerEntryLeft PendingLeft;
-	float LeavingHeight = 0.0f;
 };

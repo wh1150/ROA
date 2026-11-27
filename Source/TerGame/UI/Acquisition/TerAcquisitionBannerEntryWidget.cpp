@@ -1,17 +1,8 @@
 #include "UI/Acquisition/TerAcquisitionBannerEntryWidget.h"
 
 #include "Animation/WidgetAnimation.h"
-#include "CommonTextBlock.h"
-#include "Components/HorizontalBoxSlot.h"
-#include "Components/Image.h"
-#include "Components/SizeBox.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Rendering/SlateRenderer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerAcquisitionBannerEntryWidget)
-
-#define LOCTEXT_NAMESPACE "TerAcquisitionBanner"
 
 void UTerAcquisitionBannerEntryWidget::NativeOnInitialized()
 {
@@ -25,67 +16,27 @@ void UTerAcquisitionBannerEntryWidget::NativeOnInitialized()
 	}
 }
 
-void UTerAcquisitionBannerEntryWidget::NativeConstruct()
-{
-	Super::NativeConstruct();
-
-	if (!NameText || !QuantityText || !FSlateApplication::IsInitialized())
-	{
-		return;
-	}
-
-	if (UHorizontalBoxSlot* QuantitySlot = Cast<UHorizontalBoxSlot>(QuantityText->Slot))
-	{
-		const TSharedRef<FSlateFontMeasure> FontMeasure =
-			FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		FMargin QuantityPadding = QuantitySlot->GetPadding();
-		QuantityPadding.Bottom = FontMeasure->GetBaseline(QuantityText->GetFont())
-			- FontMeasure->GetBaseline(NameText->GetFont());
-		QuantitySlot->SetPadding(QuantityPadding);
-	}
-}
-
 void UTerAcquisitionBannerEntryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
 	// DisableNativeTick keeps idle rows from ticking. UMG ticks the row while its animation plays.
-	if (EntryHeightBox && PendingLeft.IsBound())
+	if (!PendingLeft.IsBound() || !EntryDisappear)
 	{
-		const float Duration = EntryDisappear->GetEndTime() - EntryDisappear->GetStartTime();
-		if (Duration > 0.0f)
-		{
-			const float Alpha = FMath::Clamp(GetAnimationCurrentTime(EntryDisappear) / Duration, 0.0f, 1.0f);
-			EntryHeightBox->SetHeightOverride(FMath::InterpEaseInOut(LeavingHeight, 0.0f, Alpha, 2.0f));
-		}
+		return;
+	}
+
+	const float Duration = EntryDisappear->GetEndTime() - EntryDisappear->GetStartTime();
+	if (Duration > 0.0f)
+	{
+		const float Progress = FMath::Clamp(GetAnimationCurrentTime(EntryDisappear) / Duration, 0.0f, 1.0f);
+		OnEntryDisappearProgress(Progress);
 	}
 }
 
 void UTerAcquisitionBannerEntryWidget::SetEntry(const FTerAcquisitionBannerEntry& Entry, bool bAppear)
 {
 	PendingLeft.Unbind();
-	if (EntryHeightBox)
-	{
-		EntryHeightBox->ClearHeightOverride();
-		EntryHeightBox->SetClipping(EWidgetClipping::Inherit);
-	}
-
-	if (NameText)
-	{
-		NameText->SetText(Entry.DisplayName);
-	}
-
-	if (QuantityText)
-	{
-		QuantityText->SetText(FText::Format(LOCTEXT("EntryQuantity", "×{0}"), FText::AsNumber(Entry.Quantity)));
-		QuantityText->SetVisibility(Entry.Quantity > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
-
-	if (GradeUnderline)
-	{
-		GradeUnderline->SetColorAndOpacity(Entry.GradeColor);
-	}
-
 	OnEntryUpdated(Entry);
 
 	if (bAppear && EntryAppear)
@@ -101,19 +52,8 @@ bool UTerAcquisitionBannerEntryWidget::PlayDisappear(FTerAcquisitionBannerEntryL
 		return false;
 	}
 
-	if (EntryHeightBox)
-	{
-		const FVector2D LocalSize = EntryHeightBox->GetCachedGeometry().GetLocalSize();
-		LeavingHeight = LocalSize.Y;
-		if (LeavingHeight <= 0.0f)
-		{
-			ForceLayoutPrepass();
-			LeavingHeight = EntryHeightBox->GetDesiredSize().Y;
-		}
-		EntryHeightBox->SetClipping(EWidgetClipping::ClipToBounds);
-	}
-
 	PendingLeft = MoveTemp(OnLeft);
+	OnEntryLeaving();
 	PlayAnimation(EntryDisappear);
 	return true;
 }
@@ -125,5 +65,3 @@ void UTerAcquisitionBannerEntryWidget::HandleDisappearFinished()
 	PendingLeft.Unbind();
 	Left.ExecuteIfBound(this);
 }
-
-#undef LOCTEXT_NAMESPACE

@@ -5,9 +5,7 @@
 #include "UI/TerUIUserWidget.h"
 #include "TerAcquisitionBannerWidget.generated.h"
 
-class UCommonTextBlock;
 class UDynamicEntryBox;
-class UImage;
 class UTerAcquisitionBannerSettings;
 class UTerAcquisitionBannerEntryWidget;
 class UTerAcquisitionBannerViewModel;
@@ -28,21 +26,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Acquisition Banner")
 	TObjectPtr<UTerAcquisitionBannerSettings> BannerSettings;
 
-	/** Existing Major background brush, tinted by the item grade. */
-	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UImage> BackgroundImage;
-
-	/** Major item name. */
-	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UCommonTextBlock> MajorLabel;
-
-	/** Major item description; collapsed when the item has none. */
-	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UCommonTextBlock> MajorDescription;
-
-	/** Major item icon (UI fragment Icon, loaded asynchronously); collapsed when the item has none. */
-	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UImage> MajorIcon;
+	/** Gives the Blueprint the next Major entry before native code plays its appear animation. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Acquisition Banner")
+	void OnMajorEntryUpdated(const FTerAcquisitionBannerEntry& Entry);
 
 	/** Minor lines. Its EntryWidgetClass (a UTerAcquisitionBannerEntryWidget WBP) owns the line layout. */
 	UPROPERTY(meta=(BindWidgetOptional))
