@@ -173,6 +173,12 @@ void UTerGrabMashWidget::SetGauge(float InGauge, float TimeLeft)
 
 void UTerGrabMashWidget::Pulse()
 {
+	if (WA_Clicked)
+	{
+		PlayAnimation(WA_Clicked, 0.0f, 1, EUMGSequencePlayMode::Forward, 1.0f, true);
+		return;
+	}
+
 	PulseAlpha = 1.0f;
 }
 
@@ -235,6 +241,10 @@ void UTerGrabMashWidget::HandleGaugeMessage(FGameplayTag Channel, const FTerGrab
 
 void UTerGrabMashWidget::ResetGauge()
 {
+	if (WA_Clicked && IsAnimationPlaying(WA_Clicked))
+	{
+		StopAnimation(WA_Clicked);
+	}
 	ActiveSessionId.Invalidate();
 	ActiveAnchorFadeInCurve.Reset();
 	ActiveLineDrawCurve.Reset();

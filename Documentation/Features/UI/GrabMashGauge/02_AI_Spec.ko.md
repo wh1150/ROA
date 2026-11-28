@@ -121,3 +121,9 @@ TerGrabMashWidget이 각 게이지의 등장 경과 시간과 전체 퇴장을 �
 기준 develop / bd4c35fd4 (미커밋 작업 포함). 갱신 2026-11-26 08:41 KST.
 
 TerGrabMashWidget.h/.cpp의 선언 순서, 구역 주석, include를 정리했다. 공개 이름, 함수 구현, 블루프린트 속성 및 기본값을 유지했다.
+
+## 탈출 입력 피드백
+
+기준 develop / 86f9bf48a · 2026-11-28 00:40 KST · 미커밋 변경 포함
+
+유효한 GrabMash 세션의 bPulse 메시지를 받으면 Pulse가 선택 바인딩 WA_Clicked를 0초부터 재생한다. 바인딩이 비어 있으면 기존 스케일 펄스를 사용하며 ResetGauge에서 활성 애니메이션을 정리한다.

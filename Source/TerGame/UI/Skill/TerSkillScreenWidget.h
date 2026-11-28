@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/TerUIActivatableWidget.h"
+#include "UI/Guide/TerUIGuideTargetProvider.h"
 #include "UI/Skill/TerSkillTreeTypes.h"
 #include "TerSkillScreenWidget.generated.h"
 
@@ -44,12 +45,15 @@ struct FTerSkillRingReveal
 // --- 키보드·패드: 노드 포커스 = 선택, UI Confirm 길게 누르기 = 습득, 해제 = 취소.
 // --- 마우스: 노드 클릭 = 선택, 비용 버튼 길게 누르기 = 습득.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API UTerSkillScreenWidget : public UTerUIActivatableWidget
+class TERGAME_API UTerSkillScreenWidget : public UTerUIActivatableWidget, public ITerUIGuideTargetProvider
 {
     GENERATED_BODY()
 
 public:
     UTerSkillScreenWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- 가이드 텍스트 박스 대상: 스킬 태그 이름이 같은 노드.
+    virtual UWidget* FindGuideTarget(FName TargetId) const override;
 
     // --- 뒤로가기: Focus면 전체 보기로, 전체 보기면 닫는다.
     void RequestSkillBack();

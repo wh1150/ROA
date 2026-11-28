@@ -1,11 +1,8 @@
 #include "UI/Acquisition/TerAcquisitionBannerEntryWidget.h"
 
 #include "Animation/WidgetAnimation.h"
-#include "CommonTextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerAcquisitionBannerEntryWidget)
-
-#define LOCTEXT_NAMESPACE "TerAcquisitionBanner"
 
 void UTerAcquisitionBannerEntryWidget::NativeOnInitialized()
 {
@@ -19,21 +16,27 @@ void UTerAcquisitionBannerEntryWidget::NativeOnInitialized()
 	}
 }
 
+void UTerAcquisitionBannerEntryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	// DisableNativeTick keeps idle rows from ticking. UMG ticks the row while its animation plays.
+	if (!PendingLeft.IsBound() || !EntryDisappear)
+	{
+		return;
+	}
+
+	const float Duration = EntryDisappear->GetEndTime() - EntryDisappear->GetStartTime();
+	if (Duration > 0.0f)
+	{
+		const float Progress = FMath::Clamp(GetAnimationCurrentTime(EntryDisappear) / Duration, 0.0f, 1.0f);
+		OnEntryDisappearProgress(Progress);
+	}
+}
+
 void UTerAcquisitionBannerEntryWidget::SetEntry(const FTerAcquisitionBannerEntry& Entry, bool bAppear)
 {
 	PendingLeft.Unbind();
-
-	if (NameText)
-	{
-		NameText->SetText(Entry.DisplayName);
-	}
-
-	if (QuantityText)
-	{
-		QuantityText->SetText(FText::Format(LOCTEXT("EntryQuantity", "×{0}"), FText::AsNumber(Entry.Quantity)));
-		QuantityText->SetVisibility(Entry.Quantity > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
-
 	OnEntryUpdated(Entry);
 
 	if (bAppear && EntryAppear)
@@ -50,6 +53,7 @@ bool UTerAcquisitionBannerEntryWidget::PlayDisappear(FTerAcquisitionBannerEntryL
 	}
 
 	PendingLeft = MoveTemp(OnLeft);
+	OnEntryLeaving();
 	PlayAnimation(EntryDisappear);
 	return true;
 }
@@ -61,5 +65,3 @@ void UTerAcquisitionBannerEntryWidget::HandleDisappearFinished()
 	PendingLeft.Unbind();
 	Left.ExecuteIfBound(this);
 }
-
-#undef LOCTEXT_NAMESPACE

@@ -143,6 +143,21 @@ namespace TerUIKeyIcons
 /**
  * 하단 안내와 탐색에 사용하는 키 그림과 문구. 내부 구조와 배치는 WBP에서 구성한다.
  */
+USTRUCT(BlueprintType)
+struct FTerKeyHintElementTint
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tint")
+	FLinearColor Normal = FLinearColor::White;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tint")
+	FLinearColor Hovered = FLinearColor::White;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tint")
+	FLinearColor Pressed = FLinearColor::White;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tint")
+	FLinearColor Disabled = FLinearColor::White;
+};
+
 UCLASS(Blueprintable, Config=Game)
 class TERGAME_API UTerKeyHintWidget : public UCommonUserWidget
 {
@@ -241,6 +256,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance", meta=(EditCondition="bOverrideBackgroundColor", ToolTip="배경 브러시에 적용할 색과 투명도입니다. 기본 색은 흰색입니다."))
 	FLinearColor BackgroundColorOverride = FLinearColor::White;
 
+	// --- 버튼 상태와 진행 바의 곱셈 색상 -----------------------------
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Background", meta=(ToolTip="기본 상태에서 버튼의 기존 색에 곱할 색입니다."))
+	FLinearColor NormalTint = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Background", meta=(ToolTip="커서가 버튼 위에 있을 때 기존 색에 곱할 색입니다."))
+	FLinearColor HoveredTint = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Background", meta=(ToolTip="버튼을 누르고 있는 동안 기존 색에 곱할 색입니다."))
+	FLinearColor PressedTint = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Background", meta=(ToolTip="키 힌트나 버튼이 비활성화됐을 때 기존 색에 곱할 색입니다."))
+	FLinearColor DisabledTint = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Progress", meta=(DisplayName="Normal Tint", ToolTip="진행 바 채움 색에 곱할 색입니다."))
+	FLinearColor ProgressFillTint = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Icon")
+	FTerKeyHintElementTint IconStateTint;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Text")
+	FTerKeyHintElementTint TextStateTint;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Progress")
+	FLinearColor ProgressHoveredTint = FLinearColor::White;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Progress")
+	FLinearColor ProgressPressedTint = FLinearColor::White;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint|Appearance|State Tint|Progress")
+	FLinearColor ProgressDisabledTint = FLinearColor::White;
+
 protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
@@ -249,6 +293,7 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> KeyIcon;
 	// --- WBP_KeyHint에 배치된 배경 테두리를 연결한다.
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UBorder> Border_102;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> KeyFrame;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyLabel;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> KeyHintButton;
@@ -261,8 +306,16 @@ private:
 	UProgressBar* FindProgressBar();
 	void ApplyProgress();
 	void ApplyAppearance();
+	UFUNCTION()
+	void RefreshButtonTint();
+	void HandleEnabledChanged(UObject* Object, UE::FieldNotification::FFieldId FieldId);
 	TOptional<FLinearColor> OriginalIconColor;
 	TOptional<FLinearColor> OriginalBackgroundColor;
+	TOptional<FSlateColor> OriginalLabelColor;
+	TOptional<FSlateColor> OriginalKeyTextColor;
+	TOptional<FLinearColor> OriginalProgressFillColor;
+	FDelegateHandle HintEnabledChangedHandle;
+	FDelegateHandle ButtonEnabledChangedHandle;
 	UFUNCTION()
 	void HandleClicked();
 	EUINavigation ResolveClickDirection() const;

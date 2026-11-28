@@ -123,3 +123,9 @@ WBP_GrabMashGauge Class Defaults의 Appearance > Curves에서 Curve Float 에셋
 기준 develop / bd4c35fd4 (미커밋 작업 포함). 갱신 2026-11-26 08:41 KST.
 
 잡기 게이지 코드를 수명 주기, 세션, 연출, 진행도, 복호화, 본 투영 순으로 정리했다. 기존 WBP 설정과 진입 절차를 사용한다.
+
+## 탈출 입력 피드백
+
+기준 develop / 86f9bf48a · 2026-11-28 00:40 KST · 미커밋 변경 포함
+
+WBP_GrabMashGauge의 Animations에 WA_Clicked를 저장한다. 빌드 후 잡기에서 E를 연타하면 게이지에 반영된 입력마다 애니메이션이 처음부터 재생되는지 확인한다.

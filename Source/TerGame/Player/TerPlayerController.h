@@ -148,6 +148,8 @@ public:
 	bool CanLearnSkills() const;
 	FSimpleMulticastDelegate& OnRestMenuActivated();
 
+	// --- 메뉴 화면 태그(Ter.UI.Screen.*)로 지금 Menu 레이어에 있는 화면 위젯. 가려져 비활성인 것도 포함한다.
+	UTerUIActivatableWidget* FindMenuScreenWidget(FGameplayTag Screen) const;
 	bool TryOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr);
 	bool CanOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr) const;
 

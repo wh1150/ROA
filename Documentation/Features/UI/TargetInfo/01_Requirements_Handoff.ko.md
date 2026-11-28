@@ -1207,3 +1207,25 @@ DA_Player_ScreenEffect의 Ter.ScreenEffect.Player.LockOn 항목으로 화면 효
 기준 develop / 1e8cfb117, 미커밋 변경 포함. 갱신 2026-11-27 11:02 KST.
 
 아머 락온 중 회피, 공격, 피격 효과를 겹쳐 홀로그램이 유지되는지 확인한다. 락온 머티리얼의 Blendable Priority는 30이다.
+
+## 락온 중 체력바 위치
+
+기준 develop / 9fb48257f, 미커밋 변경 포함. 갱신 2026-11-27 22:25 KST.
+
+Health > Placement > Lock On Health Placement에서 락온 중 Above Target 또는 Screen Top Center를 고른다. Final Health Placement는 스캔 종료 전환에 적용한다. 보스 조우 패널은 기존 중앙 상단 규칙을 유지한다.
+
+## 상시 체력바 표시
+
+기준 develop / 9fb48257f, 미커밋 변경 포함. 갱신 2026-11-27 22:27 KST.
+
+타겟인포 DA의 Health > Placement > Always Show Health를 켜면 전투 상대 등록 또는 최초 락온 이후 중앙 상단 체력바가 유지된다. 락온 해제 후에도 표시하며 대상 사망·제거 시 정리한다. 상단 슬롯은 한 대상용이며 조우 보스가 우선이다.
+
+## 상태별 체력·아머 게이지 폭
+
+기준 develop / 9fb48257f, 미커밋 변경 포함. 갱신 2026-11-27 23:04 KST.
+
+대상의 타겟인포 DA에서 Health > Gauge Width와 Armor > Gauge Width의 X/Y를 최소/최대 폭으로 편집한다. 기본 체력은 락온 100~800, 최종 100~1200이며, 아머는 락온 100~300, 합류 및 통합 100~800이다. 게이지 WBP의 Capacity Range로 최대 체력·아머 수치와 폭을 대응시킨다.
+
+기준 develop / 9fb48257f, 미커밋 변경 포함. 갱신 2026-11-27 23:20 KST.
+
+체력바는 Above Target이면 연출 폭을 유지하고 Screen Top Center에 배치될 때 배치 폭을 사용한다. 상시 상단 체력바는 배치 폭을 유지한다. 쉴드바는 리드라인에서 연출 폭을 쓰고 합류 시작 시 배치 폭으로 전환한다.

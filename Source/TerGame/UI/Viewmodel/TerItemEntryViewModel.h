@@ -2,6 +2,7 @@
 
 #include "MVVMViewModelBase.h"
 #include "Items/TerItemActionTypes.h"
+#include "Items/TerItemGrade.h"
 #include "TerItemEntryViewModel.generated.h"
 
 class APlayerController;
@@ -157,6 +158,15 @@ public:
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
     FGameplayTag Category;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    ETerItemGrade Grade = ETerItemGrade::Common;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    FText GradeName;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    FLinearColor GradeColor = FLinearColor::White;
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
     bool bEquipped = false;

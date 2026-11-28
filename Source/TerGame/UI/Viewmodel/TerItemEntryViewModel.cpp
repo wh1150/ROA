@@ -7,6 +7,7 @@
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Items/TerItemActionDisplayData.h"
 #include "Items/TerItemDefinition.h"
+#include "Items/TerItemGradeStyleLibrary.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemTags.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
@@ -93,6 +94,30 @@ void UTerItemEntryViewModel::RefreshPresentation(ATerPlayerState* PlayerState, c
     {
         return;
     }
+
+    const ETerItemGrade NewGrade = Definition ? Definition->GetGrade() : ETerItemGrade::Common;
+    UE_MVVM_SET_PROPERTY_VALUE(Grade, NewGrade);
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
+
+    const FText NewGradeName = Definition
+        ? UTerItemGradeStyleLibrary::GetGradeName(OwnerController.Get(), NewGrade) : FText::GetEmpty();
+    UE_MVVM_SET_PROPERTY_VALUE(GradeName, NewGradeName);
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
+
+    const FLinearColor NewGradeColor = Definition
+        ? UTerItemGradeStyleLibrary::GetGradeColor(OwnerController.Get(), NewGrade) : FLinearColor::White;
+    UE_MVVM_SET_PROPERTY_VALUE(GradeColor, NewGradeColor);
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
+
     UE_MVVM_SET_PROPERTY_VALUE(bEquipped, Definition && ItemInstance->IsEquipped());
     if (Revision != PresentationRevision)
     {

@@ -12,6 +12,7 @@ class UImage;
 class UTexture2D;
 class UCurveFloat;
 class UProgressBar;
+class UTerTargetInfoGaugeWidget;
 
 UENUM(BlueprintType)
 enum class ETerArmorGaugeDisplay : uint8
@@ -90,10 +91,6 @@ public:
     // --- 새 칸 생성 또는 비율 변경 시 호출한다. BP에서 아이콘 MID의 FillRatio를 설정한다.
     UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Gauge")
     void ApplyArmorGaugeCell(UUserWidget* CellWidget, float FillRatio);
-
-    // --- 최대 아머 변경 시 BP가 게이지 폭을 계산한다. 높이와 레이아웃은 BP 설정을 유지한다.
-    UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Gauge")
-    void ApplyArmorGaugeMaximum(float MaximumArmor);
 
     // --- 속성 --------------------------------------------------------------------------------------
     // --- BP: 깨지지 않은 쉴드의 흰색/알파 마스크 이미지입니다.
@@ -179,27 +176,11 @@ public:
     UFUNCTION(BlueprintCallable, Category="Target Info|Armor|Bindings")
     void SetArmorGaugeUnit(float Value);
 
-    // --- Designer에 배치된 가로/세로 패널을 전환한다. 위젯 부모나 슬롯은 변경하지 않는다.
-    bool SetCompactLayout(bool bCompact);
-
-    // --- Designer에 미리 배치한 가로·세로 WBP를 연결한다. 크기·슬롯·부모는 변경하지 않는다.
-    UFUNCTION(BlueprintCallable, Category = "Target Info|Armor|Bindings")
-    void BindArmorLayouts(UUserWidget* Vertical, UUserWidget* Horizontal);
-
-    // --- Designer에 배치한 게이지 컨테이너와 ProgressBar를 연결한다. 크기·스타일은 변경하지 않는다.
-    UFUNCTION(BlueprintCallable, Category = "Target Info|Armor|Bindings")
-    void BindArmorProgressBars(UWidget* VerticalContainer, UProgressBar* VerticalBar,
-        UWidget* HorizontalContainer, UProgressBar* HorizontalBar);
-
     // --- 아이콘 Image에 쉴드 데이터·머티리얼 갱신을 연결한다.
     UFUNCTION(BlueprintCallable, Category = "Target Info|Armor|Bindings")
     void BindShieldImage(UTerArmorShieldViewModel* Model, UImage* Image);
 
 protected:
-    // --- BP에서 Designer의 가로·세로 WBP를 BindArmorLayouts에 전달한다.
-    UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Bindings")
-    void InitializeArmorLayouts();
-
     // --- 함수 --------------------------------------------------------------------------------------
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
@@ -208,21 +189,21 @@ protected:
     virtual float GetTextRevealDuration(bool bScanInfo = false) const override;
 
     // --- 속성 --------------------------------------------------------------------------------------
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional),
-        Category = "Target Info|Armor|Bindings")
+    // --- Designer의 아머 행 WBP. 내부 이름 ArmorName·ArmorGauge·ShieldEntries·ArmorInfo(선택)를 찾는다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Target Info|Armor|Bindings")
+    TObjectPtr<UUserWidget> ArmorEntry;
+
+    UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|Bindings")
     TObjectPtr<UTextBlock> ArmorName;
 
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional),
-        Category = "Target Info|Armor|Bindings")
+    UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|Bindings")
     TObjectPtr<UDynamicEntryBox> ShieldEntries;
 
-    // --- BindArmorLayouts가 연결한 가로 WBP. 내부 이름은 ArmorName/ShieldEntries다.
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|Bindings")
-    TObjectPtr<UUserWidget> HorizontalLayout;
+    TObjectPtr<UTerTargetInfoGaugeWidget> ArmorGauge;
 
 private:
     friend class UTerTargetInfoWidget;
-    friend class FTerTargetArmorDockingTest;
     friend class FTerArmorSignalLossTest;
     friend class FTerTargetTextRevealTest;
     friend class FTerArmorGaugeTest;
@@ -238,11 +219,15 @@ private:
     void HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field);
     void RefreshShieldImage(FTerArmorShieldVisual& Visual);
     void ClearShieldBindings();
-    // --- 칸 수/활성 레이아웃 변경 시에만 엔트리를 만들고, 피해 시에는 비율만 갱신한다.
+    // --- ArmorEntry 안의 이름·게이지·쉴드 목록을 한 번만 찾는다.
+    void BindArmorEntry();
+    class UTerGlitchBreakBox* GetGaugeBreakBox() const;
+    // --- 칸 수 변경 시에만 엔트리를 만들고, 피해 시에는 비율만 갱신한다.
     void RebuildGaugeWidgets();
     int32 RefreshGaugeFill();
     void UpdateGaugeTransition(float DeltaTime);
     void UpdateGaugeVisibility();
+    void RefreshGaugeWidth();
 
     float DisplayedArmor = -1.0f;
     float GaugeStartArmor = 0.0f;
@@ -256,39 +241,9 @@ private:
     UPROPERTY(Transient)
     TArray<FTerArmorGaugeVisual> GaugeVisuals;
 
-    UPROPERTY(Transient)
-    TObjectPtr<UWidget> VerticalInfoPanel;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> VerticalArmorName;
-
-    // --- Ver BP의 ArmorInfo Common Text. 기존 ArmorVM 수치를 복호화 텍스트로 표시한다.
+    // --- 아머 행의 선택적 "현재 / 최대" 텍스트. 없으면 수치 텍스트를 생략한다.
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> ArmorInfo;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UDynamicEntryBox> VerticalShieldEntries;
-
-    // --- 최초 BP 연결 시 찾은 가로 자식. 전환할 때 위젯 트리를 다시 검색하지 않는다.
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> HorizontalArmorName;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UDynamicEntryBox> HorizontalShieldEntries;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UWidget> VerticalGaugeContainer;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UWidget> HorizontalGaugeContainer;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UProgressBar> VerticalProgressBar;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UProgressBar> HorizontalProgressBar;
-
-    bool bHorizontalLayoutActive = false;
 
     // --- 아머 파괴 표시 상태 -----------------------------
     float SignalLossElapsed = -1.0f;

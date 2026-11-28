@@ -731,6 +731,12 @@ void UTerSkillScreenWidget::HandleHoldProgressChanged(UTerSkillNodeWidget* Node,
     }
 }
 
+UWidget* UTerSkillScreenWidget::FindGuideTarget(FName TargetId) const
+{
+    const FGameplayTag SkillTag = FGameplayTag::RequestGameplayTag(TargetId, false);
+    return SkillTree && SkillTag.IsValid() ? SkillTree->FindNodeBySkillTag(SkillTag) : nullptr;
+}
+
 void UTerSkillScreenWidget::HandleLearnRequested(UTerSkillNodeWidget* Node)
 {
     if (!Node)
