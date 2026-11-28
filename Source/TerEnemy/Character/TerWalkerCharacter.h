@@ -60,6 +60,8 @@ public:
 	virtual void CancelCombatAbilities() {};
 	
 	bool StartTurn(const float TargetYaw);
+	// StartTurn 이 쓸 Turn 몽타주 묶음. 자세에 따라 다른 Turn 을 쓰는 Walker 가 재정의한다.
+	virtual const UTerCommonEnemyMontageData* GetTurnMontageData() const { return CommonMontageData; }
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	bool RequestDodge();

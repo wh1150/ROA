@@ -23,6 +23,7 @@ void ATerRifleWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 스태틱 메시 총을 먼저 찾고, 없으면 스켈레탈 메시 총(미니건)을 쓴다.
 	static const FName RifleTag(TEXT("Rifle"));
 	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
 	for (UStaticMeshComponent* Component : StaticMeshes)
@@ -31,6 +32,17 @@ void ATerRifleWalkerCharacter::BeginPlay()
 
 		RifleMesh = Component;
 		break;
+	}
+	if (!IsValid(RifleMesh))
+	{
+		TInlineComponentArray<USkeletalMeshComponent*> SkeletalMeshes(this);
+		for (USkeletalMeshComponent* Component : SkeletalMeshes)
+		{
+			if (!Component->ComponentHasTag(RifleTag)) continue;
+
+			RifleMesh = Component;
+			break;
+		}
 	}
 
 	static const FName WarningEyeSocket(TEXT("EyeWarning"));

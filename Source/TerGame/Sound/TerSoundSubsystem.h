@@ -51,6 +51,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Sound|Catalog")
 	bool IsSoundRegistered(FGameplayTag SoundTag) const;
 
+	/** Length in seconds of the sound registered for the tag; 0 when unregistered (looping sounds report a very large value). */
+	float GetSoundDuration(FGameplayTag SoundTag) const;
+
 	/** Non-spatial gameplay audio; pauses with gameplay. */
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
 	void Play2D(FGameplayTag SoundTag);
@@ -70,6 +73,8 @@ public:
 	/** Auto-destroying instance; retain a weak reference for stop/parameter control. */
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
 	UAudioComponent* SpawnAttached(FGameplayTag SoundTag, USceneComponent* Component, FName SocketName = NAME_None);
+	/** SpawnAttached that starts silent and fades up to full volume over FadeInTime seconds. */
+	UAudioComponent* SpawnAttachedFadeIn(FGameplayTag SoundTag, USceneComponent* Component, float FadeInTime, FName SocketName = NAME_None);
 
 	/** True consumes an event mapped by the source actor's catalog; false leaves it to the original Foley bank. */
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback")
@@ -132,7 +137,7 @@ private:
 	USoundBase* FindSound(FGameplayTag SoundTag);
 	/** SpawnAttached body; parameters are applied before Play so the first trigger sees them. */
 	UAudioComponent* SpawnAttachedWithParameters(USoundBase* Sound, USceneComponent* Component, FName SocketName,
-		float VolumeMultiplier, float PitchMultiplier, TArray<FAudioParameter>&& Parameters);
+		float VolumeMultiplier, float PitchMultiplier, TArray<FAudioParameter>&& Parameters, float FadeInTime = 0.f);
 	void TrackBossSound(FGameplayTag SoundTag, UAudioComponent* Component);
 	TArray<TWeakObjectPtr<UAudioComponent>> BossSoundComponents;
 

@@ -204,6 +204,12 @@ bool UTerSoundSubsystem::IsSoundRegistered(FGameplayTag SoundTag) const
 	return Sound && IsValid(Sound->Get());
 }
 
+float UTerSoundSubsystem::GetSoundDuration(FGameplayTag SoundTag) const
+{
+	const TObjectPtr<USoundBase>* Sound = SoundsByTag.Find(SoundTag);
+	return Sound && IsValid(Sound->Get()) ? Sound->Get()->GetDuration() : 0.f;
+}
+
 USoundBase* UTerSoundSubsystem::FindSound(FGameplayTag SoundTag)
 {
 	if (const TObjectPtr<USoundBase>* Sound = SoundsByTag.Find(SoundTag); Sound && IsValid(Sound->Get()))
@@ -287,8 +293,18 @@ UAudioComponent* UTerSoundSubsystem::SpawnAttached(FGameplayTag SoundTag, UScene
 	return Audio;
 }
 
+UAudioComponent* UTerSoundSubsystem::SpawnAttachedFadeIn(FGameplayTag SoundTag, USceneComponent* Component, float FadeInTime, FName SocketName)
+{
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld()) || !IsValid(Component) || Component->GetWorld() != GetWorld()) return nullptr;
+	USoundBase* Sound = FindSound(SoundTag);
+	const float Pitch = TerSoundSubsystemPrivate::IsBossSound(SoundTag) ? TerSoundSubsystemPrivate::BossSoundPitch(GetWorld()) : 1.0f;
+	UAudioComponent* Audio = SpawnAttachedWithParameters(Sound, Component, SocketName, 1.0f, Pitch, {}, FadeInTime);
+	TrackBossSound(SoundTag, Audio);
+	return Audio;
+}
+
 UAudioComponent* UTerSoundSubsystem::SpawnAttachedWithParameters(USoundBase* Sound, USceneComponent* Component,
-	FName SocketName, float VolumeMultiplier, float PitchMultiplier, TArray<FAudioParameter>&& Parameters)
+	FName SocketName, float VolumeMultiplier, float PitchMultiplier, TArray<FAudioParameter>&& Parameters, float FadeInTime)
 {
 	// Mirrors UGameplayStatics::SpawnSoundAttached (SnapToTarget, stop with owner, auto destroy), which cannot set parameters before Play.
 	UWorld* World = GetWorld();
@@ -308,7 +324,8 @@ UAudioComponent* UTerSoundSubsystem::SpawnAttachedWithParameters(USoundBase* Sou
 	Audio->bAutoDestroy = true;
 	Audio->SubtitlePriority = Sound->GetSubtitlePriority();
 	if (!Parameters.IsEmpty()) Audio->SetParameters(MoveTemp(Parameters));
-	Audio->Play();
+	if (FadeInTime > 0.f) Audio->FadeIn(FadeInTime);
+	else Audio->Play();
 	return Audio;
 }
 
