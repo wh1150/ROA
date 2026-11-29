@@ -176,7 +176,8 @@ void ATerRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, const FVect
 	UNiagaraComponent* Trail = nullptr;
 	if (IsValid(BulletVFX) && !ShotPath.IsNearlyZero())
 	{
-		Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletVFX, TrailStart, ShotPath.Rotation(), FVector::OneVector, true, false, ENCPoolMethod::None);
+		// 미니건은 초당 12발이라 탄마다 컴포넌트를 만들고 지우지 않게 풀에서 꺼내 쓴다(User 파라미터는 아래에서 매번 다시 넣는다).
+		Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletVFX, TrailStart, ShotPath.Rotation(), FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
 		if (IsValid(Trail))
 		{
 			static const FName ShotStartParameter(TEXT("User.ShotStart"));

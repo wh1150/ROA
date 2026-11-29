@@ -23,6 +23,7 @@ namespace TerMinigunAttackPrivate
 	constexpr double AimPoseBlendInTime = 0.2;
 	constexpr double LowerTime = 0.6;       // AimToLow 길이
 	constexpr float TurnBlendOutTime = 0.25f;  // Turn 몽타주 블렌드 아웃
+	constexpr double VisibilityCheckInterval = 0.1;  // 시야 트레이스 간격(LoseTargetDelay 판단용)
 }
 
 UTerGA_MinigunWalkerAttack::UTerGA_MinigunWalkerAttack()
@@ -63,6 +64,8 @@ void UTerGA_MinigunWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandl
 	FacingTurnCount = 0;
 	EndEvent = FGameplayTag();
 	HiddenStartTime = -1.0;
+	bTargetVisible = true;
+	NextVisibilityCheckTime = 0.0;
 
 	ATerMinigunWalkerCharacter* Enemy = Cast<ATerMinigunWalkerCharacter>(GetAvatarActorFromActorInfo());
 	if (!IsValid(Enemy) || !IsValid(Enemy->TargetPlayer) || !IsValid(Enemy->AIController) || Enemy->IsOverheatLocked())
@@ -152,14 +155,17 @@ void UTerGA_MinigunWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Han
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	TimerManager.ClearTimer(TickTimerHandle);
 	TimerManager.ClearTimer(ResumeAfterReactionTimerHandle);
+	TimerManager.ClearTimer(LowerTimerHandle);
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
 // 렌더 프레임마다 갱신한다.
+// 기다리기만 하는 단계(내리는 중·과열 몽타주·약한 경직 일시정지)는 갱신하지 않는다.
+// 끝은 각각 LowerTimerHandle·과열 몽타주 끝 델리게이트·ResumeAfterHitReaction 이 맡는다.
 void UTerGA_MinigunWalkerAttack::ScheduleTick()
 {
-	if (!IsActive()) return;
+	if (!IsActive() || bPausedByHitReaction || Phase == ETerMinigunAttackPhase::Lowering || Phase == ETerMinigunAttackPhase::Overheat) return;
 	TickTimerHandle = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::TickAttack);
 }
 
@@ -178,14 +184,8 @@ void UTerGA_MinigunWalkerAttack::TickAttack()
 	const float DeltaTime = static_cast<float>(Now - LastTickTime);
 	LastTickTime = Now;
 
-	if (Phase == ETerMinigunAttackPhase::Overheat)
-	{
-		// 과열 몽타주 동안 조준 AO 는 상체가 보던 방향(월드)을 그대로 두고 피치만 0 으로 되돌린다.
-		// GA 가 끝나면 낮춤 AO 가 같은 yaw 를 이어받는다.
-		Enemy->AimTargetRotation.Pitch = 0.f;
-		ScheduleTick();
-		return;
-	}
+	// 과열·내리는 중은 타이머·델리게이트로 끝난다(ScheduleTick 이 갱신을 멈춘다).
+	if (Phase == ETerMinigunAttackPhase::Overheat || Phase == ETerMinigunAttackPhase::Lowering) return;
 	if (Phase == ETerMinigunAttackPhase::BackStep)
 	{
 		// 총을 드는 동안은 AO 없이 몸 정면(낮춤 AO 는 조준 자세가 되며 빠진다).
@@ -199,23 +199,8 @@ void UTerGA_MinigunWalkerAttack::TickAttack()
 		ScheduleTick();
 		return;
 	}
-	if (Phase == ETerMinigunAttackPhase::Lowering)
-	{
-		if (Now - PhaseStartTime >= TerMinigunAttackPrivate::LowerTime)
-		{
-			FinishWithEvent(EndEvent);
-			return;
-		}
-		ScheduleTick();
-		return;
-	}
-
-	// 약한 경직 중에는 쏘지 않고 조준만 유지한다.
-	if (bPausedByHitReaction)
-	{
-		ScheduleTick();
-		return;
-	}
+	// 약한 경직 중에는 쏘지 않고 조준만 유지한다. 갱신은 ResumeAfterHitReaction 이 다시 시작한다.
+	if (bPausedByHitReaction) return;
 
 	if (!Enemy->GetPlayerAimLocation(PlayerAimLocation) || Enemy->bPlayerDead)
 	{
@@ -225,7 +210,13 @@ void UTerGA_MinigunWalkerAttack::TickAttack()
 	}
 
 	// 가려진 채 LoseTargetDelay 가 지나면 멈춘다. 그동안은 마지막 조준점 근처로 계속 쏜다.
-	if (!Enemy->CanSeeTarget())
+	// 시야 트레이스는 VisibilityCheckInterval 마다 한 번만 하고, 그 사이에는 마지막 결과를 쓴다.
+	if (Now >= NextVisibilityCheckTime)
+	{
+		bTargetVisible = Enemy->CanSeeTarget();
+		NextVisibilityCheckTime = Now + TerMinigunAttackPrivate::VisibilityCheckInterval;
+	}
+	if (!bTargetVisible)
 	{
 		if (HiddenStartTime < 0.0) HiddenStartTime = Now;
 		if (Now - HiddenStartTime >= Enemy->LoseTargetDelay)
@@ -649,6 +640,20 @@ void UTerGA_MinigunWalkerAttack::BeginLowering(FGameplayTag InEndEvent)
 	Enemy->SetFiring(false);
 	Enemy->SetAimStance(false);
 	Enemy->SetBarrelSpinTarget(0.f);
+	GetWorld()->GetTimerManager().SetTimer(LowerTimerHandle, this, &ThisClass::HandleLowerFinished, static_cast<float>(TerMinigunAttackPrivate::LowerTime), false);
+}
+
+void UTerGA_MinigunWalkerAttack::HandleLowerFinished()
+{
+	if (!IsActive() || Phase != ETerMinigunAttackPhase::Lowering) return;
+	FinishWithEvent(ResolveEndEvent(EndEvent));
+}
+
+FGameplayTag UTerGA_MinigunWalkerAttack::ResolveEndEvent(FGameplayTag InEndEvent) const
+{
+	const ATerMinigunWalkerCharacter* Enemy = ActiveEnemy.Get();
+	const bool bTargetLost = !IsValid(Enemy) || !TargetPlayer.IsValid() || Enemy->TargetPlayer != TargetPlayer.Get();
+	return bTargetLost ? FGameplayTag(TerEnemyNativeGameplayTags::Enemy_TargetLost) : InEndEvent;
 }
 
 // 100%: 총열 급정지·증기·과열 몽타주(털림 → 무겁게 내림). 몽타주가 끝나면 끝난다.
@@ -660,9 +665,11 @@ void UTerGA_MinigunWalkerAttack::BeginOverheat(ATerMinigunWalkerCharacter& Enemy
 
 	Enemy.BeginOverheat();
 	Enemy.SetAimStance(false);
-	// 조준 AO 는 과열 몽타주 동안 유지해 상체가 정면으로 한 번에 돌아가지 않게 한다(TickAttack 이 피치를 0 으로).
+	// 조준 AO 는 과열 몽타주 동안 유지해 상체가 정면으로 한 번에 돌아가지 않게 한다. 보던 방향(월드)은 그대로 두고 피치만 0 으로.
+	// AO 를 켜 둔 동안은 낮춤 추적이 조준 목표를 건드리지 않으므로 한 번만 넣으면 된다.
 	// GA 가 끝나면 꺼지고 낮춤 AO 가 같은 yaw 를 이어받는다.
 	Enemy.bAimOffsetEnabled = bAimReferenceCaptured;
+	Enemy.AimTargetRotation.Pitch = 0.f;
 
 	UAnimInstance* AnimInstance = Enemy.GetMesh() ? Enemy.GetMesh()->GetAnimInstance() : nullptr;
 	UAnimMontage* Montage = Enemy.GetOverheatMontage();
@@ -679,7 +686,7 @@ void UTerGA_MinigunWalkerAttack::BeginOverheat(ATerMinigunWalkerCharacter& Enemy
 void UTerGA_MinigunWalkerAttack::HandleOverheatMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
 	if (!IsActive() || Phase != ETerMinigunAttackPhase::Overheat) return;
-	FinishWithEvent(EndEvent);
+	FinishWithEvent(ResolveEndEvent(EndEvent));
 }
 
 void UTerGA_MinigunWalkerAttack::FinishWithEvent(FGameplayTag InEndEvent)
@@ -731,4 +738,7 @@ void UTerGA_MinigunWalkerAttack::ResumeAfterHitReaction()
 	Enemy->CombatComponent->NotifyAttackEnd();
 	// 피격 중 꺼졌던 AO 가 다시 블렌드되는 동안 총열 오차를 보정값에 쌓지 않는다.
 	AimPoseReadyTime = FMath::Max(AimPoseReadyTime, LastTickTime + TerMinigunAttackPrivate::AimPoseBlendInTime);
+	// 일시정지 동안 멈췄던 갱신을 다시 시작한다(남아 있을지 모를 예약은 지워 한 프레임에 두 번 돌지 않게).
+	GetWorld()->GetTimerManager().ClearTimer(TickTimerHandle);
+	ScheduleTick();
 }

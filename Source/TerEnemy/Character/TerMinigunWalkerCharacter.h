@@ -88,7 +88,7 @@ public:
 
 	// 회전 루프 소리(SpinUp)가 0 에서 최대 음량까지 커지는 시간. 0 이면 바로 최대 음량.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
-	float SpinUpSoundFadeInTime = 0.3f;
+	float SpinUpSoundFadeInTime = 0.5f;
 
 	// --------- 열 ---------
 	void AddHeat(float Amount);

@@ -67,6 +67,9 @@ private:
 	void BeginLowering(FGameplayTag InEndEvent);
 	void BeginOverheat(ATerMinigunWalkerCharacter& Enemy);
 	void FinishWithEvent(FGameplayTag InEndEvent);
+	// 대상이 바뀌거나 사라졌으면 TargetLost, 아니면 InEndEvent
+	FGameplayTag ResolveEndEvent(FGameplayTag InEndEvent) const;
+	void HandleLowerFinished();
 	void ResumeAfterHitReaction();
 
 	UFUNCTION()
@@ -100,6 +103,10 @@ private:
 	bool bPlannedBackStep = false;
 	double AimPoseReadyTime = 0.0;
 	double HiddenStartTime = -1.0;
+	// 총구→플레이어 시야(CanSeeTarget) 결과. 트레이스는 VisibilityCheckInterval 마다 한 번만 한다.
+	bool bTargetVisible = true;
+	double NextVisibilityCheckTime = 0.0;
+	FTimerHandle LowerTimerHandle;
 	FVector WalkInStart = FVector::ZeroVector;     // 첫 조준점(사격 시작 순간 총구가 가리키는 곳, 플레이어 거리)
 	FVector AimPoint = FVector::ZeroVector;        // 현재 논리 조준점
 	FVector PlayerAimLocation = FVector::ZeroVector;
