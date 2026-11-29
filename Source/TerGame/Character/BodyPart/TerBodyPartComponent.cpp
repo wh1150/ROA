@@ -6,9 +6,11 @@
 #include "Character/BodyPart/TerTailAnimInstance.h"
 #include "Character/TerPresentationMesh.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "GameFramework/Actor.h"
 #include "Net/UnrealNetwork.h"
@@ -19,6 +21,17 @@ UTerBodyPartComponent::UTerBodyPartComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(true);
+	// 외형 스태틱 포인트(사용자 2026-11-25 이미지). 좌우 포인트는 왼쪽 뼈(양쪽 아이템은 이후 확장).
+	const auto AddPoint = [this](const TCHAR* Slot, const TCHAR* Bone) { Points.Add({FName(Slot), FName(Bone)}); };
+	AddPoint(TEXT("HeadDeco"), TEXT("head"));
+	AddPoint(TEXT("Shoulder"), TEXT("clavicle_l"));
+	AddPoint(TEXT("Back"), TEXT("spine_03"));
+	AddPoint(TEXT("Spine"), TEXT("spine_01"));
+	AddPoint(TEXT("Tailbone"), TEXT("pelvis"));
+	AddPoint(TEXT("Elbow"), TEXT("lowerarm_l"));
+	AddPoint(TEXT("Hand"), TEXT("hand_l"));
+	AddPoint(TEXT("Knee"), TEXT("calf_l"));
+	AddPoint(TEXT("Foot"), TEXT("foot_l"));
 }
 
 void UTerBodyPartComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -42,6 +55,9 @@ void UTerBodyPartComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	TArray<FName> Slots;
 	Spawned.GetKeys(Slots);
+	TArray<FName> StaticSlots;
+	SpawnedStatic.GetKeys(StaticSlots);
+	Slots.Append(StaticSlots);
 	for (const FName Slot : Slots)
 	{
 		Unequip(Slot);
@@ -99,6 +115,23 @@ USkeletalMeshComponent* UTerBodyPartComponent::GetPartComponent(const FName Slot
 	return Found ? Found->Get() : nullptr;
 }
 
+UStaticMeshComponent* UTerBodyPartComponent::GetStaticPartComponent(const FName Slot) const
+{
+	const TObjectPtr<UStaticMeshComponent>* Found = SpawnedStatic.Find(Slot);
+	return Found ? Found->Get() : nullptr;
+}
+
+bool UTerBodyPartComponent::IsSpawned(const FName Slot) const
+{
+	return Spawned.Contains(Slot) || SpawnedStatic.Contains(Slot);
+}
+
+FName UTerBodyPartComponent::FindPointBone(const FName Slot) const
+{
+	const FTerBodyPartPoint* Point = Points.FindByPredicate([Slot](const FTerBodyPartPoint& P) { return P.Slot == Slot; });
+	return Point ? Point->Bone : NAME_None;
+}
+
 void UTerBodyPartComponent::OnRep_Parts()
 {
 	ApplyParts();
@@ -118,6 +151,9 @@ void UTerBodyPartComponent::ApplyParts()
 	// 1) slots that are gone or changed
 	TArray<FName> Slots;
 	Spawned.GetKeys(Slots);
+	TArray<FName> StaticSlots;
+	SpawnedStatic.GetKeys(StaticSlots);
+	Slots.Append(StaticSlots);
 	for (const FName Slot : Slots)
 	{
 		const TSoftObjectPtr<UTerBodyPartDefinition>* Def = SpawnedDefinitions.Find(Slot);
@@ -149,7 +185,7 @@ void UTerBodyPartComponent::ApplyParts()
 	{
 		const TSoftObjectPtr<UTerBodyPartDefinition>* Loading = PendingDefinitions.Find(Part.Slot);
 		const bool bAlreadyLoading = Loading && *Loading == Part.Definition && Pending.Contains(Part.Slot);
-		if (!Spawned.Contains(Part.Slot) && !Part.Definition.IsNull() && !bAlreadyLoading)
+		if (!IsSpawned(Part.Slot) && !Part.Definition.IsNull() && !bAlreadyLoading)
 		{
 			RequestEquip(Part);
 		}
@@ -182,15 +218,21 @@ void UTerBodyPartComponent::RequestEquip(const FTerBodyPartSlot& Part)
 			// keep the definition in this handle too: the first handle is released below, and a GC before the
 			// second stage completes would otherwise unload it (Equip would then see a null definition)
 			Assets.Add(Part.Definition.ToSoftObjectPath());
-			Assets.Add(Def->Mesh.ToSoftObjectPath());
-			Assets.Add(Def->AnimClass.ToSoftObjectPath());
+			// a skeletal part has Mesh (+AnimClass), a static part has StaticMesh; leave empty paths out
+			for (const FSoftObjectPath& Path : {Def->Mesh.ToSoftObjectPath(), Def->AnimClass.ToSoftObjectPath(), Def->StaticMesh.ToSoftObjectPath()})
+			{
+				if (!Path.IsNull())
+				{
+					Assets.Add(Path);
+				}
+			}
 			This->Pending.Add(Part.Slot, UAssetManager::GetStreamableManager().RequestAsyncLoad(Assets,
 				FStreamableDelegate::CreateLambda([WeakThis, Part]()
 				{
 					if (UTerBodyPartComponent* Inner = WeakThis.Get())
 					{
 						Inner->Pending.Remove(Part.Slot);
-						if (Inner->IsDesired(Part) && !Inner->Spawned.Contains(Part.Slot))
+						if (Inner->IsDesired(Part) && !Inner->IsSpawned(Part.Slot))
 						{
 							Inner->Equip(Part);
 						}
@@ -226,6 +268,11 @@ void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
 	const UTerBodyPartDefinition* Def = Part.Definition.Get();
 	AActor* Owner = GetOwner();
 	USkeletalMeshComponent* Body = FindBodyMesh(Def);
+	if (Def && Def->Mesh.IsNull() && !Def->StaticMesh.IsNull())
+	{
+		EquipStatic(Part, Def, Body);
+		return;
+	}
 	USkeletalMesh* Mesh = Def ? Def->Mesh.Get() : nullptr;
 	UClass* AnimClass = Def ? Def->AnimClass.Get() : nullptr;
 	if (!Owner || !Body || !Mesh)
@@ -267,6 +314,10 @@ void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
 	Comp->SetGenerateOverlapEvents(false);
 	Comp->SetSimulatePhysics(false);
 	Comp->SetCanEverAffectNavigation(false);
+	if (Def->bCopyBodyLightingChannels)
+	{
+		Comp->LightingChannels = Body->LightingChannels;
+	}
 	Comp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
 	Comp->bSyncAttachParentLOD = true;
 	Comp->AddTickPrerequisiteComponent(Body);  // same-frame body pose: no one-frame lag
@@ -283,17 +334,76 @@ void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
 	UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: equipped %s on %s"), *Part.Slot.ToString(), *Mesh->GetName(), *Body->GetName());
 }
 
+void UTerBodyPartComponent::EquipStatic(const FTerBodyPartSlot& Part, const UTerBodyPartDefinition* Def, USkeletalMeshComponent* Body)
+{
+	AActor* Owner = GetOwner();
+	UStaticMesh* Mesh = Def->StaticMesh.Get();
+	if (!Owner || !Body || !Mesh)
+	{
+		UE_LOG(LogTerBodyPart, Warning, TEXT("BodyPart %s: cannot equip static %s (body %s, mesh %s)"), *Part.Slot.ToString(),
+			*Part.Definition.ToString(), Body ? *Body->GetName() : TEXT("none"), Mesh ? *Mesh->GetName() : TEXT("none"));
+		return;
+	}
+	// 포인트 뼈 -> 정의의 뼈 -> 몸 메시 원점
+	FName AttachBone = FindPointBone(Part.Slot);
+	if (AttachBone.IsNone())
+	{
+		AttachBone = Def->AttachBoneName;
+	}
+	const USkinnedAsset* BodyAsset = Body->GetSkinnedAsset();
+	if (!AttachBone.IsNone() && (!BodyAsset || BodyAsset->GetRefSkeleton().FindBoneIndex(AttachBone) == INDEX_NONE))
+	{
+		UE_LOG(LogTerBodyPart, Warning, TEXT("BodyPart %s: attach bone %s not on %s, attached at the mesh origin"),
+			*Part.Slot.ToString(), *AttachBone.ToString(), *Body->GetName());
+		AttachBone = NAME_None;
+	}
+	const FName Name = MakeUniqueObjectName(Owner, UStaticMeshComponent::StaticClass(),
+		*FString::Printf(TEXT("BodyPart_%s"), *Part.Slot.ToString()));
+	UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(Owner, Name, RF_Transient);
+	Comp->SetupAttachment(Body, AttachBone);
+	Comp->SetRelativeTransform(Def->AttachTransform);
+	Comp->SetStaticMesh(Mesh);
+	Comp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Comp->SetGenerateOverlapEvents(false);
+	Comp->SetSimulatePhysics(false);
+	Comp->SetCanEverAffectNavigation(false);
+	if (Def->bCopyBodyLightingChannels)
+	{
+		Comp->LightingChannels = Body->LightingChannels;
+	}
+	Comp->RegisterComponent();
+	Owner->AddInstanceComponent(Comp);
+	SpawnedStatic.Add(Part.Slot, Comp);
+	SpawnedDefinitions.Add(Part.Slot, Part.Definition);
+	Pending.Remove(Part.Slot);
+	PendingDefinitions.Remove(Part.Slot);
+	UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: equipped static %s on %s (%s)"), *Part.Slot.ToString(), *Mesh->GetName(),
+		*Body->GetName(), *AttachBone.ToString());
+}
+
 void UTerBodyPartComponent::Unequip(const FName Slot)
 {
+	AActor* Owner = GetOwner();
 	TObjectPtr<USkeletalMeshComponent> Comp;
 	if (Spawned.RemoveAndCopyValue(Slot, Comp) && Comp)
 	{
-		if (AActor* Owner = GetOwner())
+		if (Owner)
 		{
 			Owner->RemoveInstanceComponent(Comp);
 		}
 		Comp->DestroyComponent();
 		UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: unequipped"), *Slot.ToString());
+	}
+	TObjectPtr<UStaticMeshComponent> StaticComp;
+	if (SpawnedStatic.RemoveAndCopyValue(Slot, StaticComp) && StaticComp)
+	{
+		if (Owner)
+		{
+			Owner->RemoveInstanceComponent(StaticComp);
+		}
+		StaticComp->DestroyComponent();
+		UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: unequipped static"), *Slot.ToString());
 	}
 	SpawnedDefinitions.Remove(Slot);
 }

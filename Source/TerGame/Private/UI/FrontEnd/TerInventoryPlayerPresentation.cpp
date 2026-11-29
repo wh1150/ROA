@@ -286,8 +286,16 @@ void UTerInventoryPlayerWidget::BindModuleInputs()
     {
         SugetPhaseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectSugetModules);
     }
+    if (SkeletalPhaseButton)
+    {
+        SkeletalPhaseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectAppearanceSkeletal);
+    }
+    if (StaticPhaseButton)
+    {
+        StaticPhaseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectAppearanceStatic);
+    }
     for (UButton* Button : {CharacterPhaseButton.Get(), WeaponPhaseButton.Get(),
-        BurstPhaseButton.Get(), SugetPhaseButton.Get()})
+        BurstPhaseButton.Get(), SugetPhaseButton.Get(), SkeletalPhaseButton.Get(), StaticPhaseButton.Get()})
     {
         if (Button)
         {
@@ -356,8 +364,16 @@ void UTerInventoryPlayerWidget::UnbindModuleInputs()
     {
         SugetPhaseButton->OnClicked.RemoveDynamic(this, &ThisClass::SelectSugetModules);
     }
+    if (SkeletalPhaseButton)
+    {
+        SkeletalPhaseButton->OnClicked.RemoveDynamic(this, &ThisClass::SelectAppearanceSkeletal);
+    }
+    if (StaticPhaseButton)
+    {
+        StaticPhaseButton->OnClicked.RemoveDynamic(this, &ThisClass::SelectAppearanceStatic);
+    }
     for (UButton* Button : {CharacterPhaseButton.Get(), WeaponPhaseButton.Get(),
-        BurstPhaseButton.Get(), SugetPhaseButton.Get()})
+        BurstPhaseButton.Get(), SugetPhaseButton.Get(), SkeletalPhaseButton.Get(), StaticPhaseButton.Get()})
     {
         if (Button)
         {
@@ -435,6 +451,16 @@ void UTerInventoryPlayerWidget::SelectSugetModules()
     NavigateModulePhase(ETerInventoryModulePhase::Suget);
 }
 
+void UTerInventoryPlayerWidget::SelectAppearanceSkeletal()
+{
+    NavigateModulePhase(ETerInventoryModulePhase::AppearanceSkeletal);
+}
+
+void UTerInventoryPlayerWidget::SelectAppearanceStatic()
+{
+    NavigateModulePhase(ETerInventoryModulePhase::AppearanceStatic);
+}
+
 void UTerInventoryPlayerWidget::SelectPreviousModules()
 {
     CycleModulePhase(-1);
@@ -474,7 +500,9 @@ void UTerInventoryPlayerWidget::RefreshModulePhaseIcons()
         {ETerInventoryModulePhase::Character, CharacterPhaseButton, CharacterPhaseIcon},
         {ETerInventoryModulePhase::Weapon, WeaponPhaseButton, WeaponPhaseIcon},
         {ETerInventoryModulePhase::Burst, BurstPhaseButton, BurstPhaseIcon},
-        {ETerInventoryModulePhase::Suget, SugetPhaseButton, SugetPhaseIcon}
+        {ETerInventoryModulePhase::Suget, SugetPhaseButton, SugetPhaseIcon},
+        {ETerInventoryModulePhase::AppearanceSkeletal, SkeletalPhaseButton, SkeletalPhaseIcon},
+        {ETerInventoryModulePhase::AppearanceStatic, StaticPhaseButton, StaticPhaseIcon}
     };
     static const FName SelectedParameter(TEXT("Selected"));
     for (const FPhaseIcon& Entry : Icons)
@@ -510,6 +538,8 @@ void UTerInventoryPlayerWidget::OnModulePhaseChanged_Implementation(ETerInventor
         switch (Phase)
         {
         case ETerInventoryModulePhase::Character:
+        case ETerInventoryModulePhase::AppearanceSkeletal:
+        case ETerInventoryModulePhase::AppearanceStatic:
             Profile = PreviewSocketCameraProfile.IsValid() ? PreviewSocketCameraProfile : EllyCameraProfile;
             break;
         case ETerInventoryModulePhase::Weapon:
@@ -548,6 +578,10 @@ void UTerInventoryPlayerWidget::UpdateInventoryKeyHints(ETerInventoryModulePhase
     {
         InventoryConfirmHint->SetLabel(bOverview ? NSLOCTEXT("TerInventory", "HintSelect", "선택")
             : NSLOCTEXT("TerInventory", "HintEquip", "장착"));
+    }
+    if (!bOverview)
+    {
+        RefreshConfirmHintLabel();
     }
     if (InventoryBackHint)
     {

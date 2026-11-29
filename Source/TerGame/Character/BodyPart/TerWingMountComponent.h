@@ -77,7 +77,8 @@ public:
 	USceneComponent* GetAnchor(FName AnchorName) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="WingMount")
-	FName PartSlot = TEXT("Wing");
+	// 날개 바디 파츠 슬롯 = 외형 스태틱 포인트 "Back"(2026-11-25, 이전 "Wing").
+	FName PartSlot = TEXT("Back");
 
 	// 칼마다 크기와 위치(BP에서 조정). PIE 중에 바꿔도 다음 틱에 반영된다.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WingMount")

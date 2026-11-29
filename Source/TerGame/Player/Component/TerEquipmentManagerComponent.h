@@ -108,6 +108,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	bool IsValidSlot(FTerEquipmentSlot EquipmentSlot) const;
 
+	/** True when the layout marks this slot type swap only (an equipped item can be replaced, never just removed). */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	bool IsSwapOnlySlot(FGameplayTag SlotType) const;
+
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	FGameplayTag GetEquippedTagForSlot(FTerEquipmentSlot EquipmentSlot) const;
 

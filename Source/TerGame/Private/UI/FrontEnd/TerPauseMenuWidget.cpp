@@ -22,6 +22,7 @@ UTerPauseMenuWidget::UTerPauseMenuWidget(const FObjectInitializer& ObjectInitial
 {
 	InputConfig = ETerUIWidgetInputMode::Menu;
 	SkillExtensionTag = UITags::UI_Extension_Menu_Skill;
+	AppearanceExtensionTag = UITags::UI_Extension_Menu_Appearance;
 	SetIsFocusable(true);
 }
 
@@ -41,6 +42,10 @@ void UTerPauseMenuWidget::NativeConstruct()
 	if (SkillButton && SkillButton->GetButton())
 	{
 		SkillButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSkillScreen);
+	}
+	if (AppearanceButton && AppearanceButton->GetButton())
+	{
+		AppearanceButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenAppearanceScreen);
 	}
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
 	if (ConfirmHint) { ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
@@ -92,7 +97,8 @@ UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
 	// button being pressed, which cancelled mouse clicks and made gamepad A press Inventory.
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
-		for (UButton* Button : {InventoryButton->GetButton(), SystemButton->GetButton(), SkillButton ? SkillButton->GetButton() : nullptr})
+		for (UButton* Button : {InventoryButton->GetButton(), SystemButton->GetButton(), SkillButton ? SkillButton->GetButton() : nullptr,
+			AppearanceButton ? AppearanceButton->GetButton() : nullptr})
 		{
 			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
 		}
@@ -191,6 +197,26 @@ void UTerPauseMenuWidget::OpenSkillScreen()
 	// --- 인벤토리와 같은 순서: 메뉴를 닫아 Menu 레이어를 정리한 뒤 Extension 데이터의 스킬 화면을 연다.
 	CloseMenu();
 	Manager->PushExtensionWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, SkillExtensionTag);
+}
+
+void UTerPauseMenuWidget::OpenAppearanceScreen()
+{
+	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
+	{
+		return;
+	}
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
+		: nullptr;
+	if (!AppearanceExtensionTag.IsValid() || !Manager || !Manager->IsPolicyInitialized())
+	{
+		StatusText->SetText(LOCTEXT("NoAppearanceScreen", "외형 화면을 열 수 없습니다."));
+		return;
+	}
+
+	// --- 인벤토리·스킬과 같은 순서: 메뉴를 닫아 Menu 레이어를 정리한 뒤 Extension 데이터의 외형 화면을 연다.
+	CloseMenu();
+	Manager->PushExtensionWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, AppearanceExtensionTag);
 }
 
 void UTerPauseMenuWidget::OpenSystemMenu()
