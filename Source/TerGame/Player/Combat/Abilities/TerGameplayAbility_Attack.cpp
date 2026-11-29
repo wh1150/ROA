@@ -65,6 +65,7 @@
 #include "Perception/AISense_Hearing.h"
 #include "TransformMotion/TerPresentationActor.h"
 #include "TransformMotion/TerChargedSheathComponent.h"
+#include "World/Breakable/TerBreakableActor.h"
 
 namespace TerGameplayAbilityAttackPrivate
 {
@@ -1236,7 +1237,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	{
 		Receiver->OnCombatResolved.Remove(ResolutionHandle);
 	}
-	if (bResolved && bContactHit)
+	if (bResolved && bContactHit && !Params.Target->IsA<ATerBreakableActor>())
 	{
 		if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 		{
