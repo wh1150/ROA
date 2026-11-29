@@ -13,6 +13,7 @@ class UTerTargetInfoProfileComponent;
 struct FTerTargetInfoScanSequence;
 class USkeletalMeshComponent;
 class UTerArmorInfoWidget;
+class UTerArmorInfoViewModel;
 class UProgressBar;
 class UTerTargetInfoGaugeWidget;
 class UTerTargetInfoBossPanelWidget;
@@ -902,6 +903,9 @@ private:
     void CreateArmorWidgets(UTerTargetInfoViewModel* Target);
     // --- 장갑 우선순위를 정렬하고 높이 구간을 예약하며 갱신한다.
     void UpdateArmorWidgets(const FGeometry& Geometry, float DeltaTime);
+    bool KeepArmorBreakVisible(UTerArmorInfoWidget& Armor, const FGeometry& Geometry);
+    bool UpdateDepletedArmorPresentation(UTerArmorInfoWidget& Armor, UTerArmorInfoViewModel& Model,
+        const FGeometry& Geometry);
     // --- 자식 위젯의 구독을 해제하고 화면에서 제거한다.
     void ClearArmorWidgets();
 

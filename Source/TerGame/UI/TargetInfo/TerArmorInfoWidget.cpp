@@ -11,6 +11,7 @@
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "UI/Foundation/TerHUDAnimationLibrary.h"
 #include "UI/Foundation/TerGlitchBreakBox.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "UI/TargetInfo/TerTargetInfoGaugeWidget.h"
 #include "UI/TargetInfo/TerTargetInfoProfile.h"
 
@@ -162,7 +163,19 @@ bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
     const float RevealEnd = FMath::Max(GetTextRevealDuration() + FMath::Max(0.0f,
         TextCompleteBlinkDuration), FMath::Max(0.0f, TextAppearBlinkDuration)
         + (TextAppearBlinkDuration > 0.0f ? FMath::Max(0.0f, TextAppearGlyphDelay) : 0.0f));
-    const float FadeElapsed = SignalLossElapsed - RevealEnd - FMath::Max(0.0f, SignalLossHoldDuration);
+    const FTerTargetInfoScanSequence& Sequence = *GetScanSequence();
+    const bool bCombinedBesideBone = Sequence.ArmorPlacement == ETerTargetInfoArmorPlacement::Combined
+        && Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::BesideBone;
+    const float BlinkDuration = bCombinedBesideBone ? FMath::Max(0.0f, SignalLossExitBlinkDuration) : 0.0f;
+    const float ExitElapsed = SignalLossElapsed - RevealEnd - FMath::Max(0.0f, SignalLossHoldDuration);
+    if (ExitElapsed >= 0.0f && ExitElapsed < BlinkDuration)
+    {
+        UTerUIEffectLibrary::ApplyOpacity(this,
+            UTerUIEffectLibrary::GetToggleBlink(ExitElapsed / BlinkDuration, SignalLossExitBlinkCount, false));
+        return true;
+    }
+
+    const float FadeElapsed = ExitElapsed - BlinkDuration;
     const float Progress = FadeElapsed < 0.0f ? 0.0f : SignalLossFadeDuration > 0.0f
         ? FMath::Clamp(FadeElapsed / SignalLossFadeDuration, 0.0f, 1.0f) : 1.0f;
     const float Opacity = 1.0f - Progress;
@@ -300,6 +313,11 @@ int32 UTerArmorInfoWidget::RefreshGaugeFill()
     if (GaugeDisplay == ETerArmorGaugeDisplay::ProgressBar)
     {
         UProgressBar* Bar = ArmorGauge ? ArmorGauge->GetBar() : nullptr;
+        // --- CurrentArmor 알림은 bDepleted 갱신보다 먼저 올 수 있다.
+        if (ViewModel->CurrentArmor <= 0.0f)
+        {
+            if (const UTerGlitchBreakBox* Box = GetGaugeBreakBox(); Box && Box->IsBreakPlaying()) return 0;
+        }
         const float Ratio = ViewModel->MaxArmor > 0.0f
             ? FMath::Clamp(DisplayedArmor / ViewModel->MaxArmor, 0.0f, 1.0f) : 0.0f;
         if (!Bar || Bar->GetPercent() == Ratio) return 0;

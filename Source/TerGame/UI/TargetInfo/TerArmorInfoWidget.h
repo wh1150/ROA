@@ -128,6 +128,15 @@ public:
         meta = (ClampMin = "0", Units = "s"))
     float SignalLossHoldDuration = 1.0f;
 
+    // --- 통합 아머의 본 옆 파괴 안내가 사라지기 직전에 재생하는 블링크.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Signal Loss",
+        meta = (ClampMin = "0", Units = "s"))
+    float SignalLossExitBlinkDuration = 0.24f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Signal Loss",
+        meta = (ClampMin = "1"))
+    int32 SignalLossExitBlinkCount = 2;
+
     // --- 유지 시간이 끝난 뒤 페이드아웃하는 시간(초). 0이면 즉시 Collapse한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Signal Loss",
         meta = (ClampMin = "0", Units = "s"))
