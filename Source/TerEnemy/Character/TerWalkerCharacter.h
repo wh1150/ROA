@@ -49,6 +49,7 @@ public:
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
+	virtual void GetActorEyesViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	virtual bool OnSquadJoined(ATerCharacter* Player);
@@ -165,6 +166,9 @@ private:
 	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	float DodgeDistance = 200.f;
+	
+	UPROPERTY(EditDefaultsOnly, Category="AI|Perception")
+	FName SightSocketName = TEXT("head");
 	
 	UPROPERTY(EditDefaultsOnly)
 	float MaxPlayerDetectZOffset = 200.f;

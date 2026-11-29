@@ -62,6 +62,7 @@
 #include "Items/TerItemTags.h"
 #include "Skill/TerSkillTags.h"
 #include "TerLogChannels.h"
+#include "Perception/AISense_Hearing.h"
 #include "TransformMotion/TerPresentationActor.h"
 #include "TransformMotion/TerChargedSheathComponent.h"
 
@@ -478,6 +479,14 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 		return;
 	}
 	NotifyAttackStarted();
+	
+	// 적 청각 처리에 사용: 맞든 안 맞든 공격 시작 순간 주변 Walker 가 알아차린다.
+	if (Avatar)
+	{
+		static const FName AttackNoiseTag(TEXT("PlayerAttack"));
+		UAISense_Hearing::ReportNoiseEvent(Avatar, Avatar->GetActorLocation(), 1.f, Avatar, 0.f, AttackNoiseTag);
+	}
+	
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerPlayerAttackStartedMessage Message;

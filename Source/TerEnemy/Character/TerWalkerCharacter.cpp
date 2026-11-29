@@ -177,6 +177,16 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 	return FMath::Abs(GetCharacterMovement()->GetActorFeetLocation().Z - Target->GetCharacterMovement()->GetActorFeetLocation().Z) < MaxPlayerDetectZOffset;
 }
 
+// Walker 컨트롤러가 전투 중이 아닐 때 Tick을 꺼둬서 몸과 컨트롤러 회전 방향 안맞아서 시야 처리 정확히 안되는 문제에 대한 처리
+void ATerWalkerCharacter::GetActorEyesViewPoint(FVector& OutLocation, FRotator& OutRotation) const
+{
+	const USkeletalMeshComponent* MeshComponent = GetMesh();
+	OutLocation = MeshComponent && MeshComponent->DoesSocketExist(SightSocketName)
+		? MeshComponent->GetSocketLocation(SightSocketName) : GetPawnViewLocation();
+	// 부채꼴은 항상 몸 정면·수평(포커스로 위아래가 기울면 부채꼴도 기운다)
+	OutRotation = FRotator(0.f, GetActorRotation().Yaw, 0.f);
+}
+
 bool ATerWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
 	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))

@@ -18,6 +18,8 @@
 #include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "TimerManager.h"
+#include "Perception/AISenseConfig_Hearing.h"
+#include "Perception/AISense_Hearing.h"
 
 ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
@@ -39,13 +41,23 @@ ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectI
 	
 	SightConfig->SightRadius = 1500.f;
 	SightConfig->LoseSightRadius = 1800.f;
-	SightConfig->PeripheralVisionAngleDegrees = 180.f;
+	SightConfig->PeripheralVisionAngleDegrees = 60.f;
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;
 	SightConfig->DetectionByAffiliation.bDetectFriendlies = false;
 	SightConfig->DetectionByAffiliation.bDetectNeutrals = false;
 	SightConfig->AutoSuccessRangeFromLastSeenLocation = -1.f;
 	
+	HearingConfig = CreateDefaultSubobject<UAISenseConfig_Hearing>(TEXT("HearingConfig"));
+	HearingConfig->HearingRange = NoiseAwarenessRadius;
+	// 청각은 GetTeamAttitudeTowards 가 아니라 팀 ID 로 거른다. 팀 ID 를 쓰지 않으므로 모두 받고 콜백에서 플레이어만 고른다.
+	HearingConfig->DetectionByAffiliation.bDetectEnemies = true;
+	HearingConfig->DetectionByAffiliation.bDetectNeutrals = true;
+	HearingConfig->DetectionByAffiliation.bDetectFriendlies = true;
+	// 0 이면 자극이 만료되지 않는다. 대시·점프 순간만 쓰므로 짧게.
+	HearingConfig->SetMaxAge(1.f);
+	
 	AIPerception->ConfigureSense(*SightConfig);
+	AIPerception->ConfigureSense(*HearingConfig);
 	AIPerception->SetDominantSense(SightConfig->GetSenseImplementation());
 	AIPerception->OnTargetPerceptionUpdated.AddDynamic(this, &ATerWalkerAIController::OnTargetPerceptionUpdated);
 	
@@ -150,6 +162,15 @@ bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
 
 void ATerWalkerAIController::OnPossess(APawn* InPawn)
 {
+	if (IsValid(AIPerception) && IsValid(SightConfig) && IsValid(HearingConfig))
+	{
+		SightConfig->PeripheralVisionAngleDegrees = SightConeAngle * 0.5f;
+		HearingConfig->HearingRange = NoiseAwarenessRadius;
+		AIPerception->ConfigureSense(*SightConfig);
+		AIPerception->ConfigureSense(*HearingConfig);
+		AIPerception->RequestStimuliListenerUpdate();
+	}
+	
 	Super::OnPossess(InPawn);
 	
 	if (!IsValid(InPawn)) return;
@@ -163,6 +184,7 @@ void ATerWalkerAIController::OnPossess(APawn* InPawn)
 	if (!ControlledEnemy) return;
 	AIPerception->OnTargetPerceptionUpdated.AddUniqueDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
 	AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
+	AIPerception->SetSenseEnabled(UAISense_Hearing::StaticClass(), true);
 
 	if (UAbilitySystemComponent* ASC = ControlledEnemy->GetAbilitySystemComponent())
 	{
@@ -230,6 +252,31 @@ void ATerWalkerAIController::ClearSpawnAppearanceSubscription()
 	SpawnAppearanceAbilitySystem.Reset();
 }
 
+// 시야 밖에서 대시·점프한 플레이어. 기존 감지와 같은 경로(JoinSquad)로 교전을 시작한다.
+void ATerWalkerAIController::HandleHeardPlayer(ATerCharacter* Player, const FAIStimulus& Stimulus)
+{
+	if (IsValid(TargetPlayer) || !ControlledEnemy->IsTargetWithinSightHeight(Player)) return;
+	const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
+	if (!PlayerASC || PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
+	if (bNoiseRequiresLineOfSight && IsNoiseBlockedByWorld(Stimulus.StimulusLocation, *Player)) return;
+
+	UTerWalkerSquadSubsystem::JoinSquad(ControlledEnemy, Player);
+}
+
+// ATerCharacter::CanBeSeenFrom 과 같은 채널·판정으로 눈 → 소리 위치를 가리는지 본다.
+bool ATerWalkerAIController::IsNoiseBlockedByWorld(const FVector& NoiseLocation, const ATerCharacter& Player) const
+{
+	FVector EyeLocation;
+	FRotator EyeRotation;
+	ControlledEnemy->GetActorEyesViewPoint(EyeLocation, EyeRotation);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerWalkerNoiseLoS), true, ControlledEnemy);
+	FHitResult Hit;
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, EyeLocation, NoiseLocation, GET_AI_CONFIG_VAR(DefaultSightCollisionChannel), QueryParams)) return false;
+	const AActor* HitActor = Hit.GetActor();
+	return !HitActor || !HitActor->IsOwnedBy(&Player);
+}
+
 void ATerWalkerAIController::OnUnPossess()
 {
 	CleanupPossession();
@@ -266,6 +313,7 @@ void ATerWalkerAIController::CleanupPossession()
 	{
 		AIPerception->OnTargetPerceptionUpdated.RemoveDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
 		AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
+		AIPerception->SetSenseEnabled(UAISense_Hearing::StaticClass(), false);
 		AIPerception->ForgetAll();
 	}
 	ClearFocus(EAIFocusPriority::Gameplay);
@@ -310,10 +358,17 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 	}
 
 	if (!IsValid(Actor) || !IsValid(ControlledEnemy) || !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead()) return;
-	if (Stimulus.Type != UAISense::GetSenseID<UAISense_Sight>()) return;
-	
+
 	ATerCharacter* Player = Cast<ATerCharacter>(Actor);
 	if (!Player) return;
+	
+	if (Stimulus.Type == UAISense::GetSenseID<UAISense_Hearing>())
+	{
+		// 대시·점프 순간에만 반응한다. 자극 만료(감지 상실)는 무시한다.
+		if (Stimulus.WasSuccessfullySensed()) HandleHeardPlayer(Player, Stimulus);
+		return;
+	}
+	if (Stimulus.Type != UAISense::GetSenseID<UAISense_Sight>()) return;
 	
 	// 플레이어와 높이 차로 감지 상실 시 복귀 요청
 	if (!Stimulus.WasSuccessfullySensed())
@@ -445,6 +500,7 @@ void ATerWalkerAIController::HandleWalkerDeath()
 	{
 		AIPerception->OnTargetPerceptionUpdated.RemoveDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
 		AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
+		AIPerception->SetSenseEnabled(UAISense_Hearing::StaticClass(), false);
 		AIPerception->ForgetAll();
 	}
 

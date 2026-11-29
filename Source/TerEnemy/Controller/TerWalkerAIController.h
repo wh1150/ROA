@@ -16,6 +16,7 @@ class UStateTree;
 class UStateTreeAIComponent;
 class UAISenseConfig_Sight;
 class UAbilitySystemComponent;
+class UAISenseConfig_Hearing;
 struct FPathFollowingResult;
 
 UCLASS()
@@ -62,6 +63,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="AI")
 	TObjectPtr<UStateTree> StateTreeAsset;
 	
+	UPROPERTY()
+	TObjectPtr<UAISenseConfig_Hearing> HearingConfig;
+
+	/** 부채꼴 시야 전체 각도(좌우 합). 엔진 값(PeripheralVisionAngleDegrees)은 이 절반이다. */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Perception", meta=(Units="deg", ClampMin="0.0", ClampMax="360.0"))
+	float SightConeAngle = 120.f;
+
+	/** 시야 밖이라도 플레이어 대시·점프를 알아차리는 원형 반경 */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Perception", meta=(Units="cm", ClampMin="0.0"))
+	float NoiseAwarenessRadius = 1000.f;
+
+	/** 켜면 벽 너머의 대시·점프는 알아차리지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Perception")
+	bool bNoiseRequiresLineOfSight = false;
+	
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -75,7 +91,9 @@ private:
 	void HandleSpawnAppearanceChanged(const FGameplayTag Tag, int32 Count);
 	void StartStateTreeAfterAppearance();
 	void ClearSpawnAppearanceSubscription();
-
+	void HandleHeardPlayer(ATerCharacter* Player, const FAIStimulus& Stimulus);
+	bool IsNoiseBlockedByWorld(const FVector& NoiseLocation, const ATerCharacter& Player) const;
+	
 	TWeakObjectPtr<UAbilitySystemComponent> SpawnAppearanceAbilitySystem;
 	FDelegateHandle SpawnAppearanceHandle;
 	FTimerHandle DeferredStateTreeStart;
