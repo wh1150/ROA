@@ -60,6 +60,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "Glitch Break")
     bool IsBroken() const { return bBroken; }
 
+    bool IsBreakPlaying() const { return TickerHandle.IsValid(); }
+
     UFUNCTION(BlueprintPure, Category = "Glitch Break")
     float GetBreakTotalDuration() const;
 

@@ -903,7 +903,7 @@ void UTerTargetInfoWidget::HandleInfoChanged()
     }
     GaugeTarget = Target ? Target->GetTargetActor() : nullptr;
     RefreshTargetDistanceText();
-    if (InfoPanel)
+    if (InfoPanel && !ParentHUD.IsValid())
     {
         InfoPanel->SetVisibility(ESlateVisibility::Hidden);
     }
@@ -1125,62 +1125,15 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
     if (bCanStartArmor && !bInstantArmor) ArmorRevealElapsed += FMath::Max(0.0f, DeltaTime);
     OrderedArmorScratch.Reset();
     OrderedArmorScratch.Reserve(ArmorWidgets.Num());
-    const ETerArmorSignalLossPlacement SignalLossPlacement = Sequence->SignalLossPlacement;
-    const FVector2D HUDSize = Geometry.GetLocalSize();
     for (UTerTargetInfoWidget* Widget : ArmorWidgets)
     {
         UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(Widget);
         if (Armor && !Armor->IsSignalLossCollapsed())
         {
             UTerArmorInfoViewModel* Model = Target->ArmorViewModels[Widget->ArmorIndex].Get();
-            if (Model && Model->bDepleted)
+            if (Model && Model->bDepleted && UpdateDepletedArmorPresentation(*Armor, *Model, Geometry))
             {
-                const bool bUseDockedRow = SignalLossPlacement == ETerArmorSignalLossPlacement::ScreenTopCenter;
-                const bool bHasBelowHealthRow = Sequence
-                    && Sequence->ArmorPlacement == ETerTargetInfoArmorPlacement::BelowHealth
-                    && Widget->ArmorDockPhase == EArmorDockPhase::Docked
-                    && Widget->InfoPanel && Widget->bHasInfoPosition;
-                if (SignalLossPlacement == ETerArmorSignalLossPlacement::Disabled || (bUseDockedRow && !bHasBelowHealthRow))
-                {
-                    Armor->CollapseSignalLoss();
-                    Widget->ArmorFocusPhase = EArmorFocusPhase::None;
-                    continue;
-                }
-                if (!bUseDockedRow && Widget->InfoPanel && HUDSize.GetMin() > 0.0)
-                {
-                    TOptional<FVector2D> Position;
-                    if (const AActor* TargetActor = Target->GetTargetActor())
-                    {
-                        APlayerController* Player = GetOwningPlayer();
-                        const FVector2D Viewport = UWidgetLayoutLibrary::GetViewportSize(this);
-                        FVector Anchor;
-                        FVector BoundsMin, BoundsMax;
-                        bool bHasAnchor = Model->TryGetLeaderWorldLocation(Anchor);
-                        if (!bHasAnchor && Model->GetWorldBounds(BoundsMin, BoundsMax))
-                        {
-                            Anchor = (BoundsMin + BoundsMax) * 0.5;
-                            bHasAnchor = true;
-                        }
-                        FVector2D Pixels;
-                        if (bHasAnchor && Player && Viewport.GetMin() > 0.0
-                            && Player->ProjectWorldLocationToScreen(Anchor, Pixels, false))
-                        {
-                            const FVector2D PanelSize = Widget->InfoPanel->GetDesiredSize();
-                            const bool bRight = FVector::DotProduct(Anchor - TargetActor->GetActorLocation(),
-                                TargetActor->GetActorRightVector()) >= 0.0;
-                            const double Offset = FMath::Max(0.0f, Sequence->ArmorSignalLossOffsetPixels);
-                            Pixels.X += bRight ? Offset : -Offset;
-                            Position = Pixels * (HUDSize / Viewport)
-                                - FVector2D(bRight ? 0.0 : PanelSize.X, PanelSize.Y * 0.5);
-                        }
-                    }
-                    if (Position.IsSet())
-                    {
-                        Widget->InfoPositionRatio = Position.GetValue() / HUDSize;
-                        Widget->bHasInfoPosition = true;
-                        Widget->SetInfoPanelPosition(Position.GetValue());
-                    }
-                }
+                continue;
             }
         }
         if (Armor && Armor->UpdateSignalLoss(DeltaTime))
@@ -1277,6 +1230,101 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
     }
 }
 
+bool UTerTargetInfoWidget::KeepArmorBreakVisible(UTerArmorInfoWidget& Armor, const FGeometry& Geometry)
+{
+    // --- 배치된 게이지는 파괴 연출이 끝날 때까지 위치와 폭을 유지한다.
+    const bool bInCombinedSummary = Armor.ArmorDockPhase == EArmorDockPhase::Docked && UsesCombinedArmor();
+    if (bInCombinedSummary || !Armor.bHasInfoPosition || !Armor.InfoPanel
+        || Armor.GaugeDisplay != ETerArmorGaugeDisplay::ProgressBar)
+    {
+        return false;
+    }
+
+    UTerGlitchBreakBox* Box = Armor.GetGaugeBreakBox();
+    if (!Box) return false;
+    if (!Box->IsBroken()) Box->PlayBreak();
+    if (!Box->IsBreakPlaying()) return false;
+
+    if (!Armor.InfoPanel->IsVisible())
+    {
+        Armor.InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+    }
+    UTerUIEffectLibrary::ApplyOpacity(Armor.InfoPanel, 1.0f);
+
+    if (Armor.ArmorDockPhase == EArmorDockPhase::Leader && !Armor.bInfoFallback
+        && Armor.ArmorFocusPhase == EArmorFocusPhase::None && !Armor.bArmorLeaderDrawn)
+    {
+        Armor.ArmorLeaderDrawElapsed = GetScanSequence()->ArmorLeaderDuration;
+        Armor.UpdateLeader(Geometry, 0.0f);
+        if (Armor.bLeaderVisible) Armor.LeaderAlpha = 1.0f;
+    }
+    if (Armor.ArmorFocusPhase == EArmorFocusPhase::Visible)
+    {
+        Armor.ArmorFocusElapsed = FMath::Max(Armor.ArmorFocusElapsed, Armor.ArmorFocusBlinkDuration);
+        if (Armor.bLeaderVisible) Armor.LeaderAlpha = 1.0f;
+    }
+    return true;
+}
+
+bool UTerTargetInfoWidget::UpdateDepletedArmorPresentation(UTerArmorInfoWidget& Armor,
+    UTerArmorInfoViewModel& Model, const FGeometry& Geometry)
+{
+    const FTerTargetInfoScanSequence& Sequence = *GetScanSequence();
+    // --- 본 옆에 띄운 파괴 안내는 시작 프레임에 잡은 화면 위치를 유지한다.
+    if (Sequence.ArmorPlacement == ETerTargetInfoArmorPlacement::Combined
+        && Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::BesideBone
+        && Armor.SignalLossElapsed >= 0.0f)
+    {
+        return false;
+    }
+
+    if (KeepArmorBreakVisible(Armor, Geometry)) return true;
+
+    const bool bUseDockedRow = Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::ScreenTopCenter;
+    const bool bHasBelowHealthRow = Sequence.ArmorPlacement == ETerTargetInfoArmorPlacement::BelowHealth
+        && Armor.ArmorDockPhase == EArmorDockPhase::Docked && Armor.InfoPanel && Armor.bHasInfoPosition;
+    if (Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::Disabled || (bUseDockedRow && !bHasBelowHealthRow))
+    {
+        Armor.CollapseSignalLoss();
+        Armor.ArmorFocusPhase = EArmorFocusPhase::None;
+        return true;
+    }
+
+    if (bUseDockedRow || !Armor.InfoPanel) return false;
+
+    const FVector2D HUDSize = Geometry.GetLocalSize();
+    const UTerTargetInfoViewModel* Target = GetLockOnTarget();
+    const AActor* TargetActor = Target ? Target->GetTargetActor() : nullptr;
+    APlayerController* Player = GetOwningPlayer();
+    if (HUDSize.GetMin() <= 0.0 || !TargetActor || !Player) return false;
+
+    const FVector2D Viewport = UWidgetLayoutLibrary::GetViewportSize(this);
+    if (Viewport.GetMin() <= 0.0) return false;
+
+    FVector Anchor;
+    if (!Model.TryGetLeaderWorldLocation(Anchor))
+    {
+        FVector BoundsMin, BoundsMax;
+        if (!Model.GetWorldBounds(BoundsMin, BoundsMax)) return false;
+        Anchor = (BoundsMin + BoundsMax) * 0.5;
+    }
+
+    FVector2D Pixels;
+    if (!Player->ProjectWorldLocationToScreen(Anchor, Pixels, false)) return false;
+
+    const FVector2D PanelSize = Armor.InfoPanel->GetDesiredSize();
+    const bool bRight = FVector::DotProduct(Anchor - TargetActor->GetActorLocation(),
+        TargetActor->GetActorRightVector()) >= 0.0;
+    const double Offset = FMath::Max(0.0f, Sequence.ArmorSignalLossOffsetPixels);
+    Pixels.X += bRight ? Offset : -Offset;
+    const FVector2D Position = Pixels * (HUDSize / Viewport)
+        - FVector2D(bRight ? 0.0 : PanelSize.X, PanelSize.Y * 0.5);
+    Armor.InfoPositionRatio = Position / HUDSize;
+    Armor.bHasInfoPosition = true;
+    Armor.SetInfoPanelPosition(Position);
+    return false;
+}
+
 void UTerTargetInfoWidget::ClearArmorWidgets()
 {
     ResetArmorSelectionIndicator();
@@ -1309,7 +1357,11 @@ void UTerTargetInfoWidget::UpdateArmorFocusSelection()
         LastArmorFocusSelection = PendingArmorFocusSelection = Selection;
         for (UTerTargetInfoWidget* Widget : ArmorWidgets)
         {
-            if (IsValid(Widget) && Widget->ArmorFocusPhase != EArmorFocusPhase::None)
+            if (!IsValid(Widget) || Widget->ArmorFocusPhase == EArmorFocusPhase::None) continue;
+            // --- 파괴된 부위의 리드라인은 파괴 연출과 Signal Loss 처리가 정리한다.
+            const UTerArmorInfoViewModel* Model = Target->ArmorViewModels.IsValidIndex(Widget->ArmorIndex)
+                ? Target->ArmorViewModels[Widget->ArmorIndex].Get() : nullptr;
+            if (!Model || !Model->bDepleted)
             {
                 Widget->ReturnArmorFocus();
             }

@@ -1,10 +1,19 @@
 #include "Misc/AutomationTest.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
+#include "UI/TargetInfo/TerTargetInfoGaugeWidget.h"
+#include "UI/TargetInfo/TerTargetInfoProfile.h"
+#include "UI/Foundation/TerGlitchBreakBox.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
+#include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Engine/Engine.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerArmorShieldTest, "Ter.UI.TargetInfo.ArmorShields",
@@ -101,6 +110,19 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
     State.CurrentArmor = 0.0f;
     Model->SetArmorData(State);
     TestTrue(TEXT("Empty gauge is depleted"), Model->bDepleted);
+    UTerTargetInfoWidget* OwnerHUD = NewObject<UTerArmorInfoWidget>();
+    UTerTargetInfoViewModel* Target = NewObject<UTerTargetInfoViewModel>(OwnerHUD);
+    Target->ArmorViewModels.Add(Model);
+    OwnerHUD->TargetViewModel = Target;
+    OwnerHUD->ArmorWidgets.Add(Armor);
+    OwnerHUD->LastArmorFocusSelection = State.EntryId;
+    Armor->ArmorIndex = 0;
+    Armor->ArmorFocusPhase = UTerTargetInfoWidget::EArmorFocusPhase::Visible;
+    Armor->LeaderAlpha = 1.0f;
+    OwnerHUD->UpdateArmorFocusSelection();
+    TestTrue(TEXT("Losing selection after depletion keeps the armor on the leader"),
+        Armor->ArmorDockPhase == UTerTargetInfoWidget::EArmorDockPhase::Leader);
+    TestEqual(TEXT("Losing selection after depletion preserves the leader opacity"), Armor->LeaderAlpha, 1.0f);
     TestTrue(TEXT("Signal loss replaces normal armor updates"), Armor->UpdateSignalLoss(0.0f));
     TestTrue(TEXT("Signal loss starts red during decryption"),
         Name->GetColorAndOpacity() == FSlateColor(FLinearColor::Red));
@@ -154,6 +176,82 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
     Armor->UpdateSignalLoss(0.0f);
     TestTrue(TEXT("Already destroyed armor is immediately collapsed on acquisition"),
         Armor->IsSignalLossCollapsed());
+
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    APlayerController* Controller = World->SpawnActor<APlayerController>();
+    ULocalPlayer* LocalPlayer = NewObject<ULocalPlayer>(GEngine);
+    LocalPlayer->PlayerController = Controller;
+    Controller->Player = LocalPlayer;
+    World->AddController(Controller);
+    OwnerHUD->SetPlayerContext(FLocalPlayerContext(LocalPlayer, World));
+    OwnerHUD->InfoKind = ETerTargetInfoKind::WholeTarget;
+    TestEqual(TEXT("The HUD can update its armor widgets"), OwnerHUD->GetOwningPlayer(), Controller);
+    UClass* ArmorClass = LoadClass<UTerArmorInfoWidget>(nullptr,
+        TEXT("/Game/Ter/UI/Hud/TargetInfo/WBP_ArmorInfo.WBP_ArmorInfo_C"));
+    UTerArmorInfoWidget* ActualArmor = ArmorClass ? CreateWidget<UTerArmorInfoWidget>(World, ArmorClass) : nullptr;
+    if (TestNotNull(TEXT("Authored armor WBP"), ActualArmor))
+    {
+        const TSharedRef<SWidget> ActualSlate = ActualArmor->TakeWidget();
+        UTerTargetInfoProfile* Profile = NewObject<UTerTargetInfoProfile>(OwnerHUD);
+        Profile->ScanSequence.ArmorPlacement = ETerTargetInfoArmorPlacement::BelowHealth;
+        Profile->ScanSequence.SignalLossPlacement = ETerArmorSignalLossPlacement::Disabled;
+        OwnerHUD->ActiveTargetProfile = Profile;
+        OwnerHUD->bArmorWidgetsCreated = true;
+        ActualArmor->ParentHUD = OwnerHUD;
+        ActualArmor->ArmorIndex = 0;
+        ActualArmor->SetLockOnTarget(Target);
+        ActualArmor->SetGaugeDisplay(ETerArmorGaugeDisplay::ProgressBar);
+        ActualArmor->GaugeFillDuration = 0.0f;
+        ActualArmor->SetArmorGaugeValue(10.0f);
+        ActualArmor->bHasInfoPosition = true;
+        ActualArmor->ArmorFocusPhase = UTerTargetInfoWidget::EArmorFocusPhase::Visible;
+        OwnerHUD->ArmorWidgets = {ActualArmor};
+        if (UTerGlitchBreakBox* BreakBox = ActualArmor->GetGaugeBreakBox();
+            TestNotNull(TEXT("Authored progress bar has a Glitch Break Box ancestor"), BreakBox))
+        {
+            TestEqual(TEXT("Authored bar shows the remaining armor before damage"), ActualArmor->ArmorGauge->GetBar()->GetPercent(), 0.5f);
+            ActualArmor->InfoPanel->SetRenderOpacity(0.0f);
+            State.CurrentArmor = 0.0f;
+            Model->SetArmorData(State);
+            const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(1000, 800), FSlateLayoutTransform());
+            OwnerHUD->UpdateArmorWidgets(Geometry, 0.016f);
+            TestTrue(TEXT("Actual break starts even during the focus blink"), BreakBox->IsBreakPlaying());
+            TestFalse(TEXT("Disabled Signal Loss waits for the actual break"), ActualArmor->IsSignalLossCollapsed());
+            TestEqual(TEXT("Break restores panel opacity before drawing"), ActualArmor->InfoPanel->GetRenderOpacity(), 1.0f);
+            TestEqual(TEXT("Break snapshots the remaining fill"), ActualArmor->ArmorGauge->GetBar()->GetPercent(), 0.5f);
+            BreakBox->ResetBreak();
+
+            State.CurrentArmor = 10.0f;
+            Model->SetArmorData(State);
+            ActualArmor->SetArmorGaugeValue(10.0f);
+            ActualArmor->bTargetInfoEnabled = true;
+            ActualArmor->ArmorFocusPhase = UTerTargetInfoWidget::EArmorFocusPhase::None;
+            ActualArmor->LeaderAlpha = 0.0f;
+            ActualArmor->InfoLineProgress = 0.0f;
+            ActualArmor->InfoPanel->SetVisibility(ESlateVisibility::Hidden);
+            ActualArmor->InfoPanel->SetRenderOpacity(0.0f);
+            State.CurrentArmor = 0.0f;
+            Model->SetArmorData(State);
+            OwnerHUD->UpdateArmorWidgets(Geometry, 0.016f);
+            TestTrue(TEXT("Initial lock-on break reveals its placed panel before the leader draws"),
+                ActualArmor->InfoPanel->IsVisible() && ActualArmor->InfoPanel->GetRenderOpacity() == 1.0f);
+            TestFalse(TEXT("Initial lock-on break does not collapse the panel"), ActualArmor->IsSignalLossCollapsed());
+            BreakBox->ResetBreak();
+
+            State.CurrentArmor = 10.0f;
+            Model->SetArmorData(State);
+            ActualArmor->SetArmorGaugeValue(10.0f);
+            ActualArmor->ArmorDockPhase = UTerTargetInfoWidget::EArmorDockPhase::Docked;
+            ActualArmor->RefreshGaugeWidth();
+            State.CurrentArmor = 0.0f;
+            Model->SetArmorData(State);
+            OwnerHUD->UpdateArmorWidgets(Geometry, 0.016f);
+            TestTrue(TEXT("Docked armor uses the same break animation"), BreakBox->IsBreakPlaying());
+            TestFalse(TEXT("Docked armor remains in place until the break ends"), ActualArmor->IsSignalLossCollapsed());
+            BreakBox->ResetBreak();
+        }
+    }
+    World->DestroyWorld(false);
     return true;
 }
 #endif
