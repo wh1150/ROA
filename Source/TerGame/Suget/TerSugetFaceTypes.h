@@ -1,7 +1,6 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
-#include "TerSugetEyeContour.h"
 #include "TerSugetFaceTypes.generated.h"
 
 // --- 화면 좌우 기준으로 변경할 눈을 선택한다.
@@ -56,21 +55,15 @@ struct TERGAME_API FTerSugetGazeRequest
     TObjectPtr<AActor> Target;
 };
 
-// --- 포즈에 저장할 눈 윤곽·배치·색상. 시선 오프셋과 도착 바운스는 이 구조체에 저장하지 않는다.
+// --- 포즈에 저장할 눈 아틀라스 칸·배치·색상. 시선 오프셋과 도착 바운스는 이 구조체에 저장하지 않는다.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerSugetEyeSettings
 {
     GENERATED_BODY()
 
-    FTerSugetEyeSettings() : ContourPoints(UTerSugetEyeContour::MakeDefaultPoints()) {}
-
     // --- BP: 아틀라스 칸 번호. 왼쪽 위가 0이며 오른쪽, 다음 행 순서로 센다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eye|Atlas", meta = (ClampMin = "0"))
     int32 AtlasFrame = 0;
-
-    // --- BP: 눈 모양은 항상 고정 8점 윤곽이다. 윤곽 포즈는 번호 0~7의 위치와 핸들을 저장한다.
-    UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadWrite, Category = "Eye|Contour")
-    TArray<FTerSugetContourPoint> ContourPoints;
 
     // --- BP: U는 오른쪽, V는 아래쪽으로 증가한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eye")
@@ -91,46 +84,6 @@ struct TERGAME_API FTerSugetEyeSettings
     // --- BP: 발광 배수. 색상과 별도로 조절한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eye", meta = (ClampMin = "0"))
     float Emission = 1.0f;
-
-    // --- 이전 에셋 역직렬화용 보관값. 컨투어 렌더/보간/Details에서는 사용하지 않는다.
-    UPROPERTY(meta = (DeprecatedProperty))
-    float CornerRadius = 0.046875f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float OvalBlend = 0.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float TopTaper = 0.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float BottomTaper = 0.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float CurveBlend = 0.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float CurveBend = 0.6f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float CurveThickness = 0.25f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float UpperLidHeight = -1.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float UpperLidTilt = 0.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float UpperLidCurve = 0.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float LowerLidHeight = 1.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float LowerLidTilt = 0.0f;
-
-    UPROPERTY(meta = (DeprecatedProperty))
-    float LowerLidCurve = 0.0f;
 };
 
 // --- 이름 하나로 함께 저장하고 적용하는 좌우 눈 설정.

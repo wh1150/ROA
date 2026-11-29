@@ -28,7 +28,9 @@ bool FTerSugetFaceParameterTest::RunTest(const FString& Parameters)
     Face->FaceMesh = Mesh;
     Face->MaterialSlot = Mesh->GetMaterialSlotNames()[0];
     // Parameter storage can be checked without compiling or depending on a project shader.
-    Face->FaceMaterial = NewObject<UMaterial>(Face);
+    UTerSugetFaceLibrary* Library = NewObject<UTerSugetFaceLibrary>(Face);
+    Library->AtlasMaterial = NewObject<UMaterial>(Face);
+    Face->PoseLibrary = Library;
     Face->bAutoBlinkEnabled = false;
     Face->RegisterComponent();
     if (!TestTrue(TEXT("Initial MID created"), Face->InitializeFace()))
@@ -50,28 +52,16 @@ bool FTerSugetFaceParameterTest::RunTest(const FString& Parameters)
     Face->SetEyeSettings(ETerSugetFaceEye::Left, Eye, false);
     TestEqual(TEXT("Half size is clamped before caching"),
         Material->K2_GetVectorParameterValue(TEXT("LeftEyeHalfSize")), FLinearColor(0.0001f, 0.0001f, 0, 0));
-    const TArray<FTerSugetContourPoint> ValidContour = Eye.ContourPoints;
-    Eye.ContourPoints.Reset();
-    Face->SetEyeSettings(ETerSugetFaceEye::Left, Eye, false);
-    TestEqual(TEXT("Invalid contour suppresses emission"),
-        Material->K2_GetScalarParameterValue(TEXT("LeftEyeEmission")), 0.0f);
-    Eye.ContourPoints = ValidContour;
-    Face->SetEyeSettings(ETerSugetFaceEye::Left, Eye, false);
-    TestEqual(TEXT("Valid contour restores unchanged authored emission"),
+    TestEqual(TEXT("Authored emission reaches MID"),
         Material->K2_GetScalarParameterValue(TEXT("LeftEyeEmission")), Eye.Emission);
 
-    UTerSugetFaceLibrary* Library = NewObject<UTerSugetFaceLibrary>(Face);
-    Library->bUseTextureAtlas = true;
-    Library->AtlasMaterial = Face->FaceMaterial;
+    // 같은 MID에서 라이브러리 격자 편집이 반영되는지 확인한다.
     Library->AtlasColumns = Library->AtlasRows = 2;
-    Face->PoseLibrary = Library;
-    // Reuse the same MID to exercise mode invalidation independently of material replacement.
-    Eye.ContourPoints.Reset();
     Eye.AtlasFrame = 99;
     Face->SetEyeSettings(ETerSugetFaceEye::Left, Eye, false);
     TestEqual(TEXT("Atlas frame respects current grid"),
         Material->K2_GetScalarParameterValue(TEXT("LeftEyeAtlasFrame")), 3.0f);
-    TestEqual(TEXT("Atlas eye does not depend on contour validity"),
+    TestEqual(TEXT("Atlas eye keeps authored emission"),
         Material->K2_GetScalarParameterValue(TEXT("LeftEyeEmission")), Eye.Emission);
     TestEqual(TEXT("Missing atlas is hidden"),
         Material->K2_GetScalarParameterValue(TEXT("AtlasVisible")), 0.0f);
@@ -91,14 +81,9 @@ bool FTerSugetFaceParameterTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Same library edits update reference size"),
         Material->K2_GetVectorParameterValue(TEXT("AtlasReferenceHalfSize")), FLinearColor(0.2f, 0.3f, 0, 0));
 
-    Library->bUseTextureAtlas = false;
-    Face->SetEyeSettings(ETerSugetFaceEye::Left, Eye, false);
-    TestEqual(TEXT("Contour mode reapplies invalid-eye suppression"),
-        Material->K2_GetScalarParameterValue(TEXT("LeftEyeEmission")), 0.0f);
-    Eye.ContourPoints = ValidContour;
     Eye.Emission = 0;
     Face->SetEyeSettings(ETerSugetFaceEye::Left, Eye, false);
-    Face->FaceMaterial = NewObject<UMaterial>(Face);
+    Library->AtlasMaterial = NewObject<UMaterial>(Face);
     TestTrue(TEXT("Replacement MID initialized"), Face->InitializeFace());
     UMaterialInstanceDynamic* Replacement = Face->GetFaceMaterial();
     TestNotEqual(TEXT("Replacement has distinct identity"), Replacement, Material);

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagContainer.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "TerPauseMenuWidget.generated.h"
@@ -12,6 +13,8 @@ class UTextBlock;
 class UTerKeyHintWidget;
 class UTerMenuTabWidget;
 class UTerSystemMenuWidget;
+struct FTerCombatStateMessage;
+struct FTerFeatureAccessChangedMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerPauseMenuClosed);
 
@@ -37,16 +40,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Pause")
 	TSubclassOf<UTerSystemMenuWidget> SystemMenuClass;
 
-	// --- Experience의 Extension 데이터에 등록된 인벤토리 화면 태그. 위젯 클래스는 데이터에서 지정한다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Inventory",
-		meta=(Categories="Ter.UI.Extension"))
-	FGameplayTag InventoryExtensionTag;
-
-	// --- Experience의 Extension 데이터에 등록된 스킬 화면 태그. 위젯 클래스(WBP_SkillScreen)는 데이터에서 지정한다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Skill",
-		meta=(Categories="Ter.UI.Extension"))
-	FGameplayTag SkillExtensionTag;
-
 	// --- Experience의 Extension 데이터에 등록된 외형 화면 태그(2026-11-25). 위젯 클래스(WBP_AppearanceScreen)는 데이터에서 지정한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Appearance",
 		meta=(Categories="Ter.UI.Extension"))
@@ -55,6 +48,7 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual FReply NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event) override;
@@ -71,6 +65,9 @@ protected:
 
 private:
 	UFUNCTION()
+	void HandleBackHintClicked();
+
+	UFUNCTION()
 	void HandleKeyHintConfirm();
 	UFUNCTION() void OpenInventory();
 	UFUNCTION() void OpenSkillScreen();
@@ -78,6 +75,13 @@ private:
 	UFUNCTION() void OpenSystemMenu();
 	UFUNCTION() void HandleSystemMenuClosed();
 
+	void OpenMenuScreen(FGameplayTag Screen);
+	void RefreshMenuTabs();
+	void HandleFeatureAccessChanged(FGameplayTag Channel, const FTerFeatureAccessChangedMessage& Message);
+	void HandleCombatStateChanged(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+
 	UPROPERTY(Transient) TObjectPtr<UTerSystemMenuWidget> SystemMenu;
+	FGameplayMessageListenerHandle FeatureAccessListener;
+	FGameplayMessageListenerHandle CombatStateListener;
 	bool bClosing = false;
 };

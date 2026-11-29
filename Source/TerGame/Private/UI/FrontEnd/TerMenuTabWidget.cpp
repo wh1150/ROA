@@ -119,7 +119,19 @@ void UTerMenuTabWidget::NativeConstruct()
     }
     TabButton->OnHovered.AddUniqueDynamic(this, &ThisClass::HandleHovered);
     TabButton->OnUnhovered.AddUniqueDynamic(this, &ThisClass::UpdateHover);
+    TabButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleTabButtonClicked);
     UpdateHover();
+}
+
+void UTerMenuTabWidget::SetTabEnabled(const bool bEnabled)
+{
+    TabButton->SetIsEnabled(bEnabled);
+    UpdateHover();
+}
+
+void UTerMenuTabWidget::HandleTabButtonClicked()
+{
+    TabClicked.Broadcast(this);
 }
 
 void UTerMenuTabWidget::HandleHovered()
@@ -139,6 +151,7 @@ void UTerMenuTabWidget::NativeDestruct()
 {
     TabButton->OnHovered.RemoveDynamic(this, &ThisClass::HandleHovered);
     TabButton->OnUnhovered.RemoveDynamic(this, &ThisClass::UpdateHover);
+    TabButton->OnClicked.RemoveDynamic(this, &ThisClass::HandleTabButtonClicked);
     StopSelectEffect();
     if (Anim_Hover)
     {

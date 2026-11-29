@@ -19,7 +19,7 @@ UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 
 | Crunch/CrunchBossCharacter.h | Crunch 전용 파생 클래스. BP에서 에셋 지정 |
 | Stalker/TerStalkerBossCharacter.h/.cpp | Stalker 전용 파생 클래스. 몸통·포탑·다리 6개 Hurtbox. BP_BossEtasphera37에서 에셋 지정 |
 | BossAttributeSet.h/.cpp | `UTerMonsterAttributeSet`의 보스 에셋 호환용 하위 타입과 보스 기본값 |
-| BossAIController.h/.cpp | 명시적 타겟 지정, StateTree 시작/종료, 거리·각도, 공격 준비 중 회전, 전투 중 타겟 포커스(`bFocusTargetDuringCombat`), 서 있을 때 회전 시작 각도(`IdleTurnStartAngle`) |
+| BossAIController.h/.cpp | 명시적 타겟 지정, StateTree 시작/종료, 거리·각도, 공격 준비 중 회전, 전투 중 타겟 포커스(`bFocusTargetDuringCombat`) |
 | BossPatternData.h | Ability 클래스, 이상적/물리적 거리, 점수, 태그 조건 |
 | BossPatternSelectorComponent.h/.cpp | GAS 활성화 가능 여부 필터, 거리 점수, 최근 패턴 감점, 가중치 추첨 |
 | BossAttackAbility.h/.cpp | Montage 실행, GAS Commit, 이벤트 수신, 방향 확정, 취소 시 회전 복구 |
@@ -255,6 +255,9 @@ Ideal Range는 선택 선호도다. 공격 고유 준비 이동을 만들 때에
 - 검증: `Ter.Boss.JumpAttack.Distances`가 임시 월드에서 BP_BossCrunch와 타겟을 5/7.5/10/12.5/15m에 두고 GA를 실행해 착지 오차(허용 50cm), 이륙 높이, 최고점까지의 이동 비율(35~70%), Ability 종료, Walking 복귀를 확인한다.
 - `UBossJumpWarpModifier`(Boss Jump Warp): 남은 수평 Root Motion을 타겟까지 남은 수평 거리에 맞춰 균일하게 늘리고, 수직 이동은 애니메이션 그대로 둔다. 거리와 관계없이 높이·상승/하강 이동 비율·착지 프레임이 애니메이션과 같다. Skew Warp는 체공 중 남은 이동 방향(아래쪽 포함) 기준으로 기울여 늘리므로, Ignore Z를 켜면 남은 궤적이 현재 높이로 눌려 하강이 사라지고 끄면 거리마다 이동 분배가 달라진다. 평평한 바닥 기준이며 높이가 다른 지형에 착지하면 Flight.End 이후 Falling으로 바닥을 찾는다.
 - Flight 구간: Walking은 Root Motion 수직 이동을 버리므로 Flying으로 전환한다. 공중에서 취소돼도 EndAbility에서 Falling으로 되돌린다.
+- 착지 연출은 `AM_Crunch_JumpAttack`의 개별 Niagara·Ter Sound·`AN_TerCrunchSlamDecal` Notify에서 재생한다. GC 전환 이전의 직접 재생 Notify를 복원했으며, 시간·소켓·오프셋은 몽타주에서 조절한다. 이륙 먼지·공중 강화·후딜 파편·Fluid Notify도 유지한다.
+- 점프 GA는 GC를 실행하거나 착지 연출용 LandedDelegate를 구독하지 않는다. 공격 취소로 몽타주가 멈추면 이후 Notify도 재생되지 않는다. 높은 지형 등 실제 접지와 모션 시점이 다른 경우에는 원래의 모션 기반 타이밍을 따른다.
+- `Ter.Boss.JumpLandingNotifies`는 착지 Niagara·사운드·바닥 파괴 Notify와 GC 미사용을 검증한다.
 
 ## 에디터 연결 순서
 
@@ -315,12 +318,26 @@ Combat
 ## 1인치 펀치
 
 - 보스 Ability 소스는 `Boss/Ability`에 둔다. 클래스 이름은 그대로 유지한다.
-- `GA_Crunch_ExplodePunch`(부모 `UBossAttackAbility`) → `DA_Crunch_ExplodePunch`. 전용 C++ 클래스 없이 몽타주 Notify로만 구성한다.
-- 펀치: `AM_Crunch_ExplodePunch`의 `Trace_InchPunch`(1.9초, `DA_Crunch_FistRight`)는 패턴 DA의 피해를 쓴다.
-- `AM_Crunch_Heavy05_Stagger`의 오른손 Trace(0.6~0.767초)는 기존 공통 피해 처리를 사용한다.
-- 폭발: 3.0초 AI Attack Trace(`DA_Crunch_Explosion`: `Muzzle_01` 반경 600cm 구, 가드 가능, HitId `InchPunchExplosion`). Notify의 `DamageOverride` 70 / `PoiseDamageOverride` 300, 리액션 `Ter.Combat.Reaction.Falldown`.
-- 폭발 이펙트는 몽타주의 `AN_TerPunchExplosionChain` Notify가 담당한다.
-- AI Attack Trace Notify의 `DamageOverride`/`PoiseDamageOverride`를 켜면 해당 구간만 패턴 DA 피해를 덮어쓴다. 끄면 패턴 DA 값을 쓴다.
+- `UBossInchPunchAbility` → `GA_Crunch_ExplodePunch` → `DA_Crunch_ExplodePunch`로 연결한다.
+- `AM_Crunch_ExplodePunch`의 약 3초 `Boss.Event.Explosion`에서 전방 박스 피해를 한 번 발생시킨다. 연속으로 보이는 작은 폭발들은 추가 피해를 주지 않는다.
+- GA Class Defaults → Boss|Explosion의 `ExplosionBoxSize`가 전체 길이(X)/너비(Y)/높이(Z), 단위 cm다. 기본값은 (1000, 400, 400). 박스는 `Muzzle_01`부터 보스 Actor의 수평 정면으로 뻗으며, 폭발 순간의 위치와 방향으로 고정된다. 피해 70, Poise 피해 300, 가드 가능. 펀치 피해는 패턴 DA에 둔다.
+- `bDrawExplosionBox`를 켜면 판정에 사용한 것과 동일한 박스를 2초간 표시한다. VFXTest 미리보기도 같은 GA 기본값을 읽는다.
+- GA의 `ExplosionChainClass`가 `BP_TerBossPunchExplosionChain`을 직접 생성하고 폭발 순간의 위치·수평 방향·박스 크기를 전달한다. GameplayCue와 Cue Context를 거치지 않는다. 박스 피해 판정과 연쇄 폭발의 크기·흩어짐 설정은 유지한다.
+- 폭발음 `Ter.Sound.Boss.Crunch.Explode`는 몽타주 약 3.0373초의 `TerSound_Explosion`에서 `Muzzle_01`에 부착 재생한다. 발소리·스윙음·차지음은 유지한다. 연쇄 폭발 Niagara는 체인의 수명 관리로 종료한다.
+- 첫 폭발 중심은 손 소켓에 고정한다. 이후 폭발 크기는 박스 최소 변의 60~80%로 변주해 좌우/상하 랜덤 배치 여백을 확보한다. `PositionSpreadFraction`(기본 0.2)은 각 축 전체 크기에 대한 흩어짐 비율이며, 주 폭발 반경을 고려한 여백으로 제한된다. `TimeJitter`(기본 0.08초)는 예정 시각을 흔들어 인접 폭발의 순서도 섞는다. 시작 시 계획을 한 번 정렬하고 다음 예정 시각에만 타이머를 깨운다. 손에서 시작하는 첫 연출은 박스 뒤로 일부 퍼질 수 있지만 피해 판정은 전방 박스로 유지한다.
+- 몽타주의 `Ter Punch Explosion Preview` Notify는 ASC가 없는 미리보기 액터에만 연출을 재생한다. 실제 보스는 GA만 재생하므로 중복되지 않는다. 기존 `BP_TerPunchExplosionChain`과 `AN_TerPunchExplosionChain`은 수작업 프로토타입으로 보존하지만 실제 공격 몽타주에서는 사용하지 않는다.
+- 폭발은 EnemyAttack 프로필로 판정하고 같은 대상의 여러 Hurtbox를 한 번만 처리한다. HitId는 `InchPunchExplosion`이다.
+- 폭발 시작 전에 경직/사망/취소로 GA가 종료되면 폭발은 발생하지 않는다. 이미 시작된 장식 연출은 끝까지 재생한다.
+- 검증: `Ter.Boss.InchPunch`는 실제 GA/몽타주를 재생하여 폭발 전 대기, 범위 안/밖, 중복 이벤트/다중 Hurtbox, 취소 및 후딜 종료를 확인한다.
+
+### Crunch 그로기 고장 연출
+
+- `ACrunchBossCharacter.GroggyEffects`의 Niagara 컴포넌트 6개를 직접 제어한다. BP_BossCrunch의 각 컴포넌트에서 Niagara·Socket·Offset·Scale을 조절한다. 양팔 오일 누출은 제외한 상태를 유지하며, 가슴 Offset.X는 32.5다. 양팔 불씨의 `NE_TerGroggy_ElectricArc`는 활성화 시 비활성화한다.
+- `bGroggyGlowSuppressed` RepNotify가 기존 컴포넌트를 활성화·비활성화한다. 중복 상태 알림은 활성 컴포넌트를 재시작하지 않으며, 회복·사망·EndPlay에서 방출을 멈춘다. 게임 판정·발광·엔진음 제어는 유지한다.
+- `Automation RunTests Ter.Boss.GroggyEffects`로 초기 상태·활성화·중복 알림·회복·재진입·사망을 확인한다.
+- 이전 GC 3개와 의존 공통 클래스는 복구용 미사용 에셋으로 보관한다. 실제 Crunch BP·GA·몽타주에서는 참조하지 않는다. 에셋 삭제는 별도 정리 대상으로 남긴다.
+- 2026-11-04 GC 제거 검증: 정식 빌드, BP_BossCrunch 및 두 GA 컴파일, 실제 몽타주 `Ter.Boss.InchPunch`, `Ter.Boss.GroggyEffects`, `Ter.Boss.JumpLandingNotifies` 통과. GC 세 에셋의 참조자는 0개다. 착지 검사 중 엔진 CascadeToNiagaraConverter 에셋 두 개의 empty engine version 경고가 수집됐으며 프로젝트 에셋 오류는 없었다. 복원 전 파일은 `Saved/CrunchCueRollback/20261104_164513`에 보관했다.
+- 애니메이션 검증은 Automation 창 또는 `Automation RunTests Ter.Boss.InchPunch`로 실제 에디터 프레임에서 실행한다. 동기 MCP 테스트 루프에서는 몽타주 진행을 신뢰할 수 없다.
 
 ## 시트와 DT/DA
 

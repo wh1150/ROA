@@ -95,6 +95,8 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void InitializeModulePhases();
 
+    void ApplyInventoryEntrySlot(FGameplayTag EntrySlot);
+
     // --- 최초 진입은 생성 연출, bBlinkOnly가 true인 전신샷 복귀는 완성된 링크를 함께 블링크한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void ReplayModuleLinks(bool bBlinkOnly = false);
@@ -429,6 +431,7 @@ protected:
     TObjectPtr<UWidgetAnimation> WGA_SelectionBar_Disappear;
 
 private:
+    friend class UTerInventoryScreen;
     // --- 입력 연결과 모듈 표시 -----------------------------
     void BindModuleInputs();
     void UnbindModuleInputs();
@@ -553,6 +556,7 @@ private:
     ETerInventoryModulePhase HoveredModulePhase = ETerInventoryModulePhase::None;
     TWeakObjectPtr<UTerInventoryModuleLinkWidget> HoveredModuleLink;
     int32 PendingHoverSocketIndex = INDEX_NONE;
+    FGameplayTag PendingInventoryEntrySlot;
     // --- Overview 대상 지오메트리가 준비되지 않았거나 화면 크기가 바뀌면 다음 Tick에 배치를 다시 계산한다.
     bool bModulePlacementPending = true;
     FVector2D ModulePlacementSize = FVector2D::ZeroVector;

@@ -62,7 +62,10 @@
 #include "Items/TerItemTags.h"
 #include "Skill/TerSkillTags.h"
 #include "TerLogChannels.h"
+#include "Perception/AISense_Hearing.h"
 #include "TransformMotion/TerPresentationActor.h"
+#include "TransformMotion/TerChargedSheathComponent.h"
+#include "World/Breakable/TerBreakableActor.h"
 
 namespace TerGameplayAbilityAttackPrivate
 {
@@ -477,6 +480,14 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 		return;
 	}
 	NotifyAttackStarted();
+	
+	// 적 청각 처리에 사용: 맞든 안 맞든 공격 시작 순간 주변 Walker 가 알아차린다.
+	if (Avatar)
+	{
+		static const FName AttackNoiseTag(TEXT("PlayerAttack"));
+		UAISense_Hearing::ReportNoiseEvent(Avatar, Avatar->GetActorLocation(), 1.f, Avatar, 0.f, AttackNoiseTag);
+	}
+	
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerPlayerAttackStartedMessage Message;
@@ -726,6 +737,7 @@ void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 	Message.Progress = Combo->IsChargeComplete() ? 1.0f : FMath::Clamp(
 		static_cast<float>(GetWorld()->GetAudioTimeSeconds() - ChargeState.StartTime) / FMath::Max(0.01f, ChargeData->ChargeDuration),
 		0.0f, 1.0f);
+	if (ChargeState.Sheath.IsValid()) ChargeState.Sheath->UpdateCharge(Message.Progress);
 	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Burst_ProgressChanged, Message);
@@ -734,6 +746,12 @@ void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 
 void UTerGameplayAbility_Attack::EndBurstCharge(bool bBurstExecuted)
 {
+	if (ChargeState.Sheath.IsValid())
+	{
+		if (bBurstExecuted) ChargeState.Sheath->ArmRelease();
+		else ChargeState.Sheath->CancelCharge();
+		ChargeState.Sheath.Reset();
+	}
 	FTSTicker::GetCoreTicker().RemoveTicker(ChargeState.ProgressTicker);
 	ChargeState.ProgressTicker.Reset();
 	StopChargeSound();
@@ -1219,7 +1237,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	{
 		Receiver->OnCombatResolved.Remove(ResolutionHandle);
 	}
-	if (bResolved && bContactHit)
+	if (bResolved && bContactHit && !Params.Target->IsA<ATerBreakableActor>())
 	{
 		if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 		{
@@ -1282,9 +1300,12 @@ void UTerGameplayAbility_Attack::OnTransitionReady()
 {
 	if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack)
 	{
-		return;
+		if (!bJumpAttackLanded)
+		{
+			return;
+		}
 	}
-	if (TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
+	else if (TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
 	{
 		const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 		if (bJumpAttackLanded || !Character || !Character->GetTerCharacterMovement()->CanStartJumpAttack())

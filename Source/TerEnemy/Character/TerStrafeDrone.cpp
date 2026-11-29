@@ -5,6 +5,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
+#include "CollisionQueryParams.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -49,6 +50,13 @@ namespace TerStrafeDronePrivate
 	constexpr int32 PathExitSamples = 6;
 	/** 탄과 조준 레이저가 닿는 최대 거리. */
 	constexpr double ShotRange = 6000.0;
+
+	const FCollisionResponseParams EnemyShotTraceResponses = []()
+	{
+		FCollisionResponseParams Responses;
+		Responses.CollisionResponse.SetResponse(TerObjectType::Breakable, ECR_Ignore);
+		return Responses;
+	}();
 
 	/**
 	 * 피격 상자에 내접하는 타원체와 선분(Start→End)의 첫 교점. 구체처럼 정육면체 상자는 정확히 그 구가 되고,
@@ -733,8 +741,12 @@ void ATerStrafeDrone::UpdateAimVisual(const float Alpha)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneAim), false, this);
 	Params.AddIgnoredActor(GetOwner());
 	FHitResult Hit;
-	bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Params);
-	if (bHit) End = Hit.ImpactPoint;
+	bool bHit = GetWorld()->LineTraceSingleByChannel(
+		Hit, Origin, End, ECC_Visibility, Params, TerStrafeDronePrivate::EnemyShotTraceResponses);
+	if (bHit)
+	{
+		End = Hit.ImpactPoint;
+	}
 	// 캐릭터는 Visibility를 막지 않으므로, 고정된 선이 아직 캐릭터 캡슐을 지나면 그 몸에서 끝낸다.
 	const AActor* Target = AimedTarget.Get();
 	if (State == ETerStrafeDroneState::AimBurst && Target)
@@ -796,7 +808,11 @@ void ATerStrafeDrone::UpdateAimScan(const FVector& Origin, const FVector& Direct
 			Ray.Direction = FMath::VRandCone(Direction, HalfAngleRadians);
 			FVector End = Origin + Ray.Direction * ShotRange;
 			FHitResult Hit;
-			if (GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Params)) End = Hit.ImpactPoint;
+			if (GetWorld()->LineTraceSingleByChannel(
+				Hit, Origin, End, ECC_Visibility, Params, EnemyShotTraceResponses))
+			{
+				End = Hit.ImpactPoint;
+			}
 			// Direct mesh queries follow the animated physics bodies, independent of Visibility responses.
 			if (TargetMesh && TargetMesh->LineTraceComponent(Hit, Origin, End, Params)) End = Hit.ImpactPoint;
 			const double Width = FMath::FRandRange(0.084f, 0.264f);
@@ -1164,7 +1180,11 @@ void ATerStrafeDrone::FireShot()
 	GroundParams.AddIgnoredActor(StrafeTarget.Get());
 	if (bAimedBurst) GroundParams.AddIgnoredActor(AimedTarget.Get());
 	FHitResult GroundHit;
-	if (World->LineTraceSingleByChannel(GroundHit, Start, End, ECC_Visibility, GroundParams)) End = GroundHit.ImpactPoint;
+	if (World->LineTraceSingleByChannel(
+		GroundHit, Start, End, ECC_Visibility, GroundParams, EnemyShotTraceResponses))
+	{
+		End = GroundHit.ImpactPoint;
+	}
 
 	// 플레이어 판정: 적 공격 프로필은 Player 오브젝트만 겹친다.
 	TArray<FHitResult> PlayerHits;

@@ -6,10 +6,12 @@ namespace UITags
 	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_HUD, "Ter.UI.Layer.HUD");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_Menu, "Ter.UI.Layer.Menu");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_Modal, "Ter.UI.Layer.Modal");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_GuideOverlay, "Ter.UI.Layer.GuideOverlay");
 
 	// UI Extension point
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Inventory, "Ter.UI.Extension.Menu.Inventory");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Pause, "Ter.UI.Extension.Menu.Pause");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Rest, "Ter.UI.Extension.Menu.Rest");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Skill, "Ter.UI.Extension.Menu.Skill");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Appearance, "Ter.UI.Extension.Menu.Appearance");
 	// Modal
@@ -47,4 +49,7 @@ namespace UITags
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_TopLeft, "Ter.UI.Extension.MainMenu.TopLeft");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_TopRight, "Ter.UI.Extension.MainMenu.TopRight");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_TopCenter, "Ter.UI.Extension.MainMenu.TopCenter");
+
+	// Guide
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Guide_Text, "Ter.UI.Extension.Guide.Text");
 }

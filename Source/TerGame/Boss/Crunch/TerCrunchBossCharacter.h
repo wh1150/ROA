@@ -55,7 +55,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Boss|Sound", meta=(ClampMin="0.0", Units="s"))
 	float EngineLoopCrossfadeDuration = 0.3f;
 
-	// Individual attachments can be adjusted on Crunch without changing the reusable systems.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX|Groggy")
 	TArray<TObjectPtr<UNiagaraComponent>> GroggyEffects;
 
@@ -96,6 +95,7 @@ private:
 	UFUNCTION()
 	void HandleGlowMontageSection(UAnimMontage* Montage, FName SectionName, bool bLooped);
 	void SetGroggyGlowSuppressed(bool bSuppressed);
+	void SetGroggyEffectsActive(bool bActive);
 	void UpdateArmGlow();
 	void UpdateEngineLoopSound();
 	void StartEngineLoopSounds(float FadeDuration = 0.0f);

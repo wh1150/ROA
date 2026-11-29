@@ -23,6 +23,7 @@ void ATerRifleWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 스태틱 메시 총을 먼저 찾고, 없으면 스켈레탈 메시 총(미니건)을 쓴다.
 	static const FName RifleTag(TEXT("Rifle"));
 	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
 	for (UStaticMeshComponent* Component : StaticMeshes)
@@ -31,6 +32,17 @@ void ATerRifleWalkerCharacter::BeginPlay()
 
 		RifleMesh = Component;
 		break;
+	}
+	if (!IsValid(RifleMesh))
+	{
+		TInlineComponentArray<USkeletalMeshComponent*> SkeletalMeshes(this);
+		for (USkeletalMeshComponent* Component : SkeletalMeshes)
+		{
+			if (!Component->ComponentHasTag(RifleTag)) continue;
+
+			RifleMesh = Component;
+			break;
+		}
 	}
 
 	static const FName WarningEyeSocket(TEXT("EyeWarning"));
@@ -164,7 +176,8 @@ void ATerRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, const FVect
 	UNiagaraComponent* Trail = nullptr;
 	if (IsValid(BulletVFX) && !ShotPath.IsNearlyZero())
 	{
-		Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletVFX, TrailStart, ShotPath.Rotation(), FVector::OneVector, true, false, ENCPoolMethod::None);
+		// 미니건은 초당 12발이라 탄마다 컴포넌트를 만들고 지우지 않게 풀에서 꺼내 쓴다(User 파라미터는 아래에서 매번 다시 넣는다).
+		Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletVFX, TrailStart, ShotPath.Rotation(), FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
 		if (IsValid(Trail))
 		{
 			static const FName ShotStartParameter(TEXT("User.ShotStart"));

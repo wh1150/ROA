@@ -25,6 +25,7 @@ class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UTerCombatComponent;
 class UTerPlayerCombatComponent;
+class UTerPlayerShieldVFXComponent;
 class UTerPlayerCombatStateComponent;
 class UTerInteractionComponent;
 class UTerEquipmentActorComponent;
@@ -125,6 +126,7 @@ public:
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void UnPossessed() override;
 	virtual void OnRep_PlayerState() override;
+	virtual void Landed(const FHitResult& Hit) override;
 	//~End of APawn interface
 	
 	// AI와 높이 차 있을 때 시야 처리를 위함.
@@ -150,7 +152,17 @@ private:
 	void OnCameraCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
 	void OnCameraActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 	void OnCameraSprintStateChanged(bool bActive);
-
+	
+	// 달리기 시 Walker 시야처리
+	void HandleSprintNoiseStateChanged(bool bActive);
+	void ReportSprintNoise();
+	FDelegateHandle SprintNoiseListener;
+	FTimerHandle SprintNoiseTimerHandle;
+	
+	/** 질주 중 적이 들을 수 있는 소리를 내는 간격 */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Noise", meta=(Units="s", ClampMin="0.05"))
+	float SprintNoiseInterval = 0.25f;
+	
 	FTerCameraRequestHandle CombatCameraRequest;
 	FGameplayMessageListenerHandle CameraCombatStateListener;
 	FGameplayMessageListenerHandle CameraActionStateListener;
@@ -180,6 +192,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Shield VFX", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPlayerShieldVFXComponent> ShieldVFXComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerPlayerCombatStateComponent> PlayerCombatStateComponent;

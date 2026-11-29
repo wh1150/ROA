@@ -18,6 +18,7 @@ class UTerQuickBarComponent;
 class UTerObjectiveTrackerComponent;
 class UTerSkillComponent;
 class UTerCurrencyComponent;
+class UTerFeatureAccessComponent;
 class UTerItemDefinition;
 class ATerPlayerState;
 struct FOnAttributeChangeData;
@@ -132,6 +133,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Currency")
 	TObjectPtr<UTerCurrencyComponent> CurrencyComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|Player")
+	TObjectPtr<UTerFeatureAccessComponent> FeatureAccessComponent;
 
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")

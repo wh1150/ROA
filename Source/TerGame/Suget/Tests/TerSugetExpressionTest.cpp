@@ -29,11 +29,11 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestNull(TEXT("Creation API removed"), FaceClass->FindFunctionByName(TEXT("SaveExpressionPreset")));
     TestNull(TEXT("Save button removed"),
         FaceClass->FindFunctionByName(TEXT("SaveCurrentExpressionPreset")));
-    TestFalse(TEXT("Old shape controls are not editable"),
-        FTerSugetEyeSettings::StaticStruct()->FindPropertyByName(TEXT("TopTaper"))
-            ->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible));
-    TestEqual(TEXT("Default eyes have eight contour points"),
-        FTerSugetEyeSettings().ContourPoints.Num(), 8);
+    // 눈 설정은 아틀라스 전용이며 이전 형태/컨투어 필드는 제거되었다.
+    TestNull(TEXT("Old shape controls removed"),
+        FTerSugetEyeSettings::StaticStruct()->FindPropertyByName(TEXT("TopTaper")));
+    TestNull(TEXT("Contour points removed"),
+        FTerSugetEyeSettings::StaticStruct()->FindPropertyByName(TEXT("ContourPoints")));
     TestNotNull(TEXT("Runtime eye setter preserved"),
         FaceClass->FindFunctionByName(TEXT("SetEyeSettings")));
 
@@ -48,14 +48,14 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     Actor->AddInstanceComponent(Face);
     Face->FaceMesh = Mesh;
     Face->MaterialSlot = Mesh->GetMaterialSlotNames()[0];
-    Face->FaceMaterial = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Ter/Suget/Face/Contour/M_SugetFaceContours"));
-    if (!TestNotNull(TEXT("Numeric and contour surface material"),
-        Face->FaceMaterial.Get())) return false;
     Face->InterpolationDuration = 0.2f;
     Face->ExpressionBlinkInterval = 10;
     Face->bAutoBlinkEnabled = false;
     UTerSugetFaceLibrary* Library = NewObject<UTerSugetFaceLibrary>(Face);
+    Library->AtlasMaterial = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Ter/Suget/Face/Atlas/M_SugetFaceAtlas"));
+    if (!TestNotNull(TEXT("Atlas surface material"),
+        Library->AtlasMaterial.Get())) return false;
     FTerSugetFacePreset Open;
     Open.LeftEye = Face->LeftEye;
     Open.RightEye = Face->RightEye;
@@ -182,13 +182,13 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     Face->PresetName = TEXT("Happy");
     // 캐시는 표정뿐 아니라 BeginPlay에서 사용한 기본 머티리얼도 나중에 교체한다.
     UMaterialInstanceDynamic* TemplateMID = Face->GetFaceMaterial();
-    Face->FaceMaterial = NewObject<UMaterial>(GetTransientPackage());
+    Library->AtlasMaterial = NewObject<UMaterial>(GetTransientPackage());
     Observer->PresetName = NAME_None;
     Face->PostApplyToComponent();
     TestNotEqual(TEXT("Late restored material replaces template MID"),
         Face->GetFaceMaterial(), TemplateMID);
     TestEqual(TEXT("Restored MID uses selected shader parent"),
-        Face->GetFaceMaterial()->Parent.Get(), Face->FaceMaterial.Get());
+        Face->GetFaceMaterial()->Parent.Get(), Library->AtlasMaterial.Get());
     TestEqual(TEXT("Restored preset synchronizes active name"),
         Face->ActivePresetName, FName(TEXT("Happy")));
     TestEqual(TEXT("Restored preset replaces template eye goal"),
@@ -243,33 +243,27 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Disabling auto blink preserves active blink"), Face->IsBlinking());
     Face->TickComponent(1, LEVELTICK_All, nullptr);
     TestFalse(TEXT("Disabled auto blink has no timer"), Timers.TimerExists(Face->AutoBlinkTimer));
-    // 컨투어 포즈도 기존 이름 Setter/MID/깜빡임 경로를 사용하며 같은 이름의 점 변경을 읽는다.
-    UTerSugetEyeContour* Contour = NewObject<UTerSugetEyeContour>();
-    FTerSugetFacePreset ContourPose = Open;
-    ContourPose.LeftEye.ContourPoints = Contour->Points;
-    ContourPose.RightEye.ContourPoints = Contour->Points;
-    Library->Poses.Add(TEXT("Contour"), ContourPose);
-    Face->SetExpressionByName(TEXT("Contour"), false);
-    const FTerSugetContourPoint& Point = Contour->Points[2];
-    TestTrue(TEXT("Contour point and incoming handle reach MID"),
-        Face->DynamicMaterial->K2_GetVectorParameterValue(TEXT("LeftEyePoint2"))
-            .Equals(FLinearColor(Point.Position.X, Point.Position.Y,
-                Point.Incoming.X, Point.Incoming.Y)));
-    Library->Poses[TEXT("Contour")].LeftEye.ContourPoints[2].Position.X += 0.08;
-    Face->SetExpressionByName(TEXT("Contour"), true, false);
+    // 아틀라스 포즈도 기존 이름 Setter/MID/깜빡임 경로를 사용하며 같은 이름의 배치 변경을 읽는다.
+    FTerSugetFacePreset AtlasPose = Open;
+    AtlasPose.LeftEye.AtlasFrame = AtlasPose.RightEye.AtlasFrame = 3;
+    Library->Poses.Add(TEXT("Atlas"), AtlasPose);
+    Face->SetExpressionByName(TEXT("Atlas"), false);
+    TestEqual(TEXT("Atlas frame reaches MID"),
+        Face->DynamicMaterial->K2_GetScalarParameterValue(TEXT("LeftEyeAtlasFrame")), 3.0f);
+    Library->Poses[TEXT("Atlas")].LeftEye.Center.X += 0.08;
+    Face->SetExpressionByName(TEXT("Atlas"), true, false);
     Face->TickComponent(0.1f, LEVELTICK_All, nullptr);
-    TestTrue(TEXT("Same-name contour edit interpolates matching anchors"),
-        FMath::IsNearlyEqual(Face->AppliedEyes[0].ContourPoints[2].Position.X,
-            Point.Position.X + 0.04, 0.0001));
+    TestTrue(TEXT("Same-name atlas edit interpolates center"),
+        FMath::IsNearlyEqual(Face->AppliedEyes[0].Center.X,
+            AtlasPose.LeftEye.Center.X + 0.04, 0.0001));
     Face->TickComponent(1, LEVELTICK_All, nullptr);
-    for (const TCHAR* Name : BlinkNames) Library->Poses[Name] = ContourPose;
-    TestTrue(TEXT("Contour library supports blink"), Face->Blink());
-    Face->TickComponent(0.1f, LEVELTICK_All, nullptr);
-    TestEqual(TEXT("Blink retains eight contour anchors"),
-        Face->GetDisplayedPose().LeftEye.ContourPoints.Num(), 8);
+    for (const TCHAR* Name : BlinkNames) Library->Poses[Name] = AtlasPose;
+    TestTrue(TEXT("Atlas library supports blink"), Face->Blink());
     Face->TickComponent(1, LEVELTICK_All, nullptr);
-    TestEqual(TEXT("Contour blink restores requested shape"),
-        Face->AppliedEyes[0].ContourPoints[2].Position.X, Point.Position.X + 0.08);
+    TestTrue(TEXT("Atlas blink restores requested placement"),
+        FMath::IsNearlyEqual(Face->AppliedEyes[0].Center.X,
+            AtlasPose.LeftEye.Center.X + 0.08, 0.0001));
+    TestEqual(TEXT("Atlas blink restores requested frame"), Face->AppliedEyes[0].AtlasFrame, 3);
     Face->SetExpressionByName(TEXT("Happy"), false);
     // 표정별 진입 연출, 재요청 생략, 현재 표시에서의 연속 보간을 실제 컴포넌트로 확인한다.
     UTerSugetFaceAnimation* HappyEntry = NewObject<UTerSugetFaceAnimation>(Library);
@@ -329,8 +323,7 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     Face->TryAutoBlink();
     TestFalse(TEXT("Expression disables automatic blink"), Face->bBlinking);
     TestTrue(TEXT("Blocked auto blink preserves the visible expression"),
-        Face->GetCurrentPose().LeftEye.ContourPoints[0].Position.Equals(
-            BeforeBlockedBlink.LeftEye.ContourPoints[0].Position));
+        Face->GetCurrentPose().LeftEye.HalfSize.Equals(BeforeBlockedBlink.LeftEye.HalfSize));
     TestTrue(TEXT("Blocked auto blink still observes later library edits"),
         Timers.TimerExists(Face->AutoBlinkTimer));
     TestTrue(TEXT("Manual blink ignores expression auto permission"), Face->Blink());
@@ -382,7 +375,6 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Manual animation replaces loop"), Face->bPlayingExpressionLoop);
     Face->SetExpressionByName(TEXT("SadExpression"), false);
     // 아틀라스 프레임 번호는 다음 키에서만 교체하며 값 사이를 순회하지 않는다.
-    Library->bUseTextureAtlas = true;
     FTerSugetEyeSettings AtlasStart = Open.LeftEye;
     FTerSugetEyeSettings AtlasEnd = Open.LeftEye;
     AtlasStart.AtlasFrame = 1;
@@ -391,7 +383,6 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
         UTerSugetFaceAnimation::BlendEyes(AtlasStart, AtlasEnd, 0.5f).AtlasFrame, 1);
     TestEqual(TEXT("Atlas target frame is exact at key"),
         UTerSugetFaceAnimation::BlendEyes(AtlasStart, AtlasEnd, 1).AtlasFrame, 7);
-    Library->bUseTextureAtlas = false;
     Face->EndPlay(EEndPlayReason::Destroyed);
     TestFalse(TEXT("EndPlay clears auto timer"), Timers.TimerExists(Face->AutoBlinkTimer));
     World->GetOutermost()->SetDirtyFlag(false);

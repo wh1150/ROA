@@ -15,6 +15,8 @@
 #include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "TerLogChannels.h"
+#include "World/Reset/TerWorldResetTags.h"
+#include "World/Reset/TerWorldResetTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemPickupActor)
 
@@ -46,6 +48,12 @@ void ATerItemPickupActor::OnConstruction(const FTransform& Transform)
 
 void ATerItemPickupActor::BeginPlay()
 {
+	if (HasAuthority() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		ResetListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerWorldResetMessage>(
+			TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
+	}
+
 	Super::BeginPlay();
 	SyncDefinitionText();
 
@@ -57,6 +65,8 @@ void ATerItemPickupActor::BeginPlay()
 
 void ATerItemPickupActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ResetListener.Unregister();
+
 	OnPickupCollected.Clear();
 	if (WorldMeshLoadHandle)
 	{
@@ -65,6 +75,16 @@ void ATerItemPickupActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 
 	Super::EndPlay(EndPlayReason);
+}
+
+void ATerItemPickupActor::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
+{
+	if (!IsValid(this) || IsActorBeingDestroyed() || Message.World != GetWorld())
+	{
+		return;
+	}
+
+	Destroy();
 }
 
 void ATerItemPickupActor::GetInteractionOptions_Implementation(
@@ -125,12 +145,31 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 	}
 }
 
+ETerItemGrade ATerItemPickupActor::GetPickupGrade() const
+{
+	ETerItemGrade HighestGrade = ETerItemGrade::Common;
+	for (const FTerItemGrant& Item : Items)
+	{
+		if (IsValid(Item.Definition))
+		{
+			HighestGrade = FMath::Max(HighestGrade, Item.Definition->GetGrade());
+		}
+	}
+
+	return HighestGrade;
+}
+
 void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
 {
 	if (!HasAuthority()) return;
 	bPickupAvailable = bAvailable;
 	SetActorHiddenInGame(!bAvailable);
 	SetActorEnableCollision(bAvailable);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
 	if (NiagaraComponent && NiagaraComponent->GetAsset())
 	{
 		if (bAvailable) NiagaraComponent->Activate();
@@ -140,11 +179,17 @@ void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
 
 void ATerItemPickupActor::NotifyCollected(ATerCharacter* Interactor)
 {
-	if (!HasAuthority() || !bPickupAvailable)
+	if (!IsValid(this) || IsActorBeingDestroyed() || !HasAuthority() || !bPickupAvailable)
 	{
 		return;
 	}
+
 	SetPickupAvailable(false);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
 	OnPickupCollected.Broadcast(this);
 	if (!IsValid(this) || IsActorBeingDestroyed())
 	{
@@ -155,6 +200,11 @@ void ATerItemPickupActor::NotifyCollected(ATerCharacter* Interactor)
 	Event.Target = this;
 	Event.Instigator = Interactor;
 	UTerPlayerEventLibrary::SendPlayerGameplayEvent(Interactor, TerPlayerEventTags::Item_PickedUp, Event);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
 	OnCollected(Interactor);
 }
 

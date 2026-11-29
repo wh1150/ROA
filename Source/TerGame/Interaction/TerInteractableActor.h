@@ -33,6 +33,11 @@ public:
 		return PointAcceptanceRadius;
 	}
 
+	const FTerInteractionApproachSpeeds& GetApproachSpeeds() const
+	{
+		return ApproachSpeeds;
+	}
+
 #if WITH_EDITOR
 	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
@@ -54,6 +59,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(ClampMin="1.0", EditCondition="ApproachMode == ETerInteractionApproachMode::Points", EditConditionHides))
 	float PointAcceptanceRadius = 25.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach",
+		meta=(EditCondition="ApproachMode != ETerInteractionApproachMode::Instant", EditConditionHides))
+	FTerInteractionApproachSpeeds ApproachSpeeds;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
 	TObjectPtr<UBoxComponent> InteractionBounds;

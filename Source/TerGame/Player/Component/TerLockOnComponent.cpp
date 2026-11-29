@@ -520,6 +520,7 @@ void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 void UTerLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	EndLockOn();
+	StopLockOnHighlight();
 	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
 	{
 		OwnerPawn->ReceiveControllerChangedDelegate.RemoveDynamic(
@@ -619,8 +620,91 @@ void UTerLockOnComponent::BroadcastTargetChanged(APlayerController* PlayerContro
 			}
 		}
 	}
+	if (!IsValid(Target) || Message.bHasCompletedEntry)
+	{
+		StopLockOnHighlight();
+	}
+	else if (!bHighlightingEntry || HighlightTarget.Get() != Target)
+	{
+		StartLockOnHighlight(Message.SelectedArmorEntryId, true);
+	}
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(
 		TerTargetInfoTags::Message_LockOn_TargetChanged, Message);
+}
+
+// --- 로컬 락온 화면 효과 -----------------------------
+
+void UTerLockOnComponent::StartLockOnHighlight(FName ArmorEntryId, bool bEntry)
+{
+	StopLockOnHighlight();
+	HighlightArmorEntry = ArmorEntryId;
+	bHighlightingEntry = bEntry;
+	HighlightTarget = LockOnTarget;
+	HighlightStartTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+
+	FTerScreenEffectRequest Request;
+	Request.EntryTag = TerCameraTags::ScreenEffect_Player_LockOn;
+	Request.Instigator = LockOnTarget.Get();
+	Request.Target = Cast<APawn>(GetOwner());
+	LockOnHighlightHandle = UTerScreenEffectFunctions::PlayScreenEffect(Request);
+}
+
+void UTerLockOnComponent::StopLockOnHighlight()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ArmorFocusHighlightFallbackTimer);
+	}
+	UTerScreenEffectFunctions::StopScreenEffect(LockOnHighlightHandle);
+	LockOnHighlightHandle = {};
+	HighlightTarget.Reset();
+	HighlightArmorEntry = NAME_None;
+	HighlightEndTime = -1.0;
+	bHighlightingEntry = false;
+}
+
+void UTerLockOnComponent::SetLockOnHighlightRemaining(AActor* Target, float Remaining)
+{
+	if (Target && Target == LockOnTarget.Get() && bHighlightingEntry && GetWorld())
+	{
+		const double EndTime = GetWorld()->GetTimeSeconds() + FMath::Max(0.0f, Remaining);
+		HighlightEndTime = HighlightEndTime < 0.0 ? EndTime : FMath::Min(HighlightEndTime, EndTime);
+	}
+}
+
+void UTerLockOnComponent::StartArmorFocusHighlight(FName ArmorEntryId, float Duration)
+{
+	if (ArmorEntryId.IsNone() || !IsLockOnComplete() || !GetWorld() || Duration <= 0.0f) return;
+	StartLockOnHighlight(ArmorEntryId, false);
+	HighlightEndTime = HighlightStartTime + Duration;
+	// UI의 합류 이벤트가 오면 즉시 취소되는 단발 안전 타이머.
+	GetWorld()->GetTimerManager().SetTimer(ArmorFocusHighlightFallbackTimer,
+		this, &ThisClass::StopLockOnHighlight, Duration, false);
+}
+
+void UTerLockOnComponent::FinishArmorFocusHighlight(FName ArmorEntryId)
+{
+	if (!bHighlightingEntry && HighlightArmorEntry == ArmorEntryId)
+	{
+		StopLockOnHighlight();
+	}
+}
+
+float UTerLockOnComponent::GetHighlightRemainingTime() const
+{
+	return HighlightEndTime >= 0.0 && GetWorld()
+		? static_cast<float>(HighlightEndTime - GetWorld()->GetTimeSeconds()) : MAX_flt;
+}
+
+float UTerLockOnComponent::GetHighlightElapsedTime() const
+{
+	return GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - HighlightStartTime) : 0.0f;
+}
+
+bool UTerLockOnComponent::IsArmorFocusHighlightActive(FName ArmorEntryId) const
+{
+	return !bHighlightingEntry && !ArmorEntryId.IsNone() && HighlightArmorEntry == ArmorEntryId
+		&& HighlightTarget.IsValid() && HighlightTarget == LockOnTarget && GetHighlightRemainingTime() > 0.0f;
 }
 
 void UTerLockOnComponent::HandleEntryCompletedMessage(FGameplayTag,
@@ -900,5 +984,6 @@ void UTerLockOnComponent::CompleteLockOnEntry(AActor* Target)
 	if (!IsValid(Target) || LockOnTarget.Get() != Target || HasCompletedLockOnEntry(Target)) return;
 	// 해제나 교체로 끊긴 연출은 등록하지 않는다. HUD의 완료 시점에서만 기록한다.
 	CompletedLockOnTargets.Add(Target);
+	if (bHighlightingEntry) StopLockOnHighlight();
 	OnLockOnCompleted.Broadcast(Target);
 }

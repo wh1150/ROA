@@ -100,6 +100,12 @@ FText UTerItemDefinition::GetDescription() const
 	return Row ? Row->Description : FText::GetEmpty();
 }
 
+ETerItemGrade UTerItemDefinition::GetGrade() const
+{
+	const FTerItemCommonRow* Row = GetCommonData();
+	return Row ? Row->Grade : ETerItemGrade::Common;
+}
+
 int32 UTerItemDefinition::GetMaxStackCount() const
 {
 	const FTerItemCommonRow* CommonData = GetCommonData();

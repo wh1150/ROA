@@ -42,6 +42,7 @@ private:
 	bool bHasPlanOverride = false;
 	bool bBraking = false;
 	bool bCorrecting = false;
+	bool bTurningInPlace = false;
 	bool bOwnsMovement = false;
 	bool bPreviousControllerYaw = false;
 	bool bFinishing = false;

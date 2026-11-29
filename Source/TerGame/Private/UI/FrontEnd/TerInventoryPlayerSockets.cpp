@@ -13,6 +13,72 @@ TArray<UObject*> UTerInventoryPlayerWidget::GetModuleSocketItems()
     return BuildModuleSocketItems(CurrentModulePhase);
 }
 
+namespace TerInventoryPlayerSocketsPrivate
+{
+    TConstArrayView<FGameplayTag> GetEquipmentSlotTypes(ETerInventoryModulePhase Phase)
+    {
+        static const FGameplayTag CharacterSlots[] =
+        {
+            TerEquipmentSlotTags::CharacterModule_Head,
+            TerEquipmentSlotTags::CharacterModule_Torso,
+            TerEquipmentSlotTags::CharacterModule_Arm,
+            TerEquipmentSlotTags::CharacterModule_Leg
+        };
+        static const FGameplayTag BurstSlots[] =
+        {
+            TerEquipmentSlotTags::BurstModule,
+            TerEquipmentSlotTags::BurstModule,
+            TerEquipmentSlotTags::BurstModule,
+            TerEquipmentSlotTags::BurstModule
+        };
+
+        switch (Phase)
+        {
+        case ETerInventoryModulePhase::Character:
+            return MakeArrayView(CharacterSlots);
+        case ETerInventoryModulePhase::Burst:
+            return MakeArrayView(BurstSlots);
+        case ETerInventoryModulePhase::AppearanceSkeletal:
+            return TerEquipmentSlotTags::AppearanceSkeletalSlots();
+        case ETerInventoryModulePhase::AppearanceStatic:
+            return TerEquipmentSlotTags::AppearanceStaticSlots();
+        default:
+            return {};
+        }
+    }
+}
+
+void UTerInventoryPlayerWidget::ApplyInventoryEntrySlot(FGameplayTag EntrySlot)
+{
+    using TerInventoryPlayerSocketsPrivate::GetEquipmentSlotTypes;
+
+    ETerInventoryModulePhase EntryPhase = ETerInventoryModulePhase::None;
+    if (GetEquipmentSlotTypes(ETerInventoryModulePhase::Character).Contains(EntrySlot))
+    {
+        EntryPhase = ETerInventoryModulePhase::Character;
+    }
+    else if (GetEquipmentSlotTypes(ETerInventoryModulePhase::Burst).Contains(EntrySlot))
+    {
+        EntryPhase = ETerInventoryModulePhase::Burst;
+    }
+    else
+    {
+        if (UTerInventoryScreen* Screen = MenuOwner.Get())
+        {
+            Screen->ReportTutorialInventoryEntry(false);
+        }
+        return;
+    }
+
+    SelectModulePhase(EntryPhase);
+    PendingInventoryEntrySlot = EntrySlot;
+    if (CurrentModulePhase == EntryPhase && bSocketListOpenRequested && ShouldShowModuleSockets())
+    {
+        bSocketFocusPending = true;
+        SelectInitialModuleSocket();
+    }
+}
+
 TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventoryModulePhase Phase)
 {
     ModuleSocketItems.Reset();
@@ -20,27 +86,17 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
     const int32 ModuleIndex = FindModuleListIndex(Phase);
     const int32 EntryLimit = ModuleIndex != INDEX_NONE && ModuleLinks[ModuleIndex]->ListEntryCount >= 0
         ? ModuleLinks[ModuleIndex]->ListEntryCount : MAX_int32;
-    const FGameplayTag CharacterSlots[] = { TerEquipmentSlotTags::CharacterModule_Head,
-        TerEquipmentSlotTags::CharacterModule_Torso, TerEquipmentSlotTags::CharacterModule_Arm,
-        TerEquipmentSlotTags::CharacterModule_Leg };
-    const FGameplayTag BurstSlots[] =
-    {
-        TerEquipmentSlotTags::BurstModule, TerEquipmentSlotTags::BurstModule,
-        TerEquipmentSlotTags::BurstModule, TerEquipmentSlotTags::BurstModule
-    };
     static const FText NumberedSlotLabels[] = { INVTEXT("I"), INVTEXT("II"), INVTEXT("III"), INVTEXT("IV") };
-    TConstArrayView<FGameplayTag> SlotTypes;
+    const TConstArrayView<FGameplayTag> SlotTypes = TerInventoryPlayerSocketsPrivate::GetEquipmentSlotTypes(Phase);
     const TArray<FTerInventoryModuleSocketDefinition>* Definitions = nullptr;
     switch (Phase)
     {
     case ETerInventoryModulePhase::Character:
-        SlotTypes = MakeArrayView(CharacterSlots);
         Definitions = &CharacterModuleSockets;
         break;
     case ETerInventoryModulePhase::Weapon:
         return {};
     case ETerInventoryModulePhase::Burst:
-        SlotTypes = MakeArrayView(BurstSlots);
         // 기존 WBP에 저장된 버스트 외형 값을 그대로 사용한다.
         Definitions = &WeaponModuleSockets;
         break;
@@ -48,11 +104,9 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
         Definitions = &SugetModuleSockets;
         break;
     case ETerInventoryModulePhase::AppearanceSkeletal:
-        SlotTypes = TerEquipmentSlotTags::AppearanceSkeletalSlots();
         Definitions = &AppearanceSkeletalSockets;
         break;
     case ETerInventoryModulePhase::AppearanceStatic:
-        SlotTypes = TerEquipmentSlotTags::AppearanceStaticSlots();
         Definitions = &AppearanceStaticSockets;
         break;
     default:
@@ -307,8 +361,30 @@ void UTerInventoryPlayerWidget::SelectInitialModuleSocket()
     {
         return;
     }
-    // --- 미리보기에서 누른 소켓을 우선하고, 아이콘으로만 진입했다면 첫 칸을 선택한다.
+    // --- 딥링크 슬롯, 미리보기에서 누른 소켓, 첫 칸 순으로 선택한다.
     int32 Index = PendingHoverSocketIndex;
+    const FGameplayTag EntrySlot = PendingInventoryEntrySlot;
+    if (EntrySlot.IsValid())
+    {
+        if (ModuleSocketItems.IsEmpty())
+        {
+            return;
+        }
+
+        Index = ModuleSocketItems.IndexOfByPredicate([EntrySlot](const UTerInventoryModuleSocketItem* Item)
+        {
+            return Item && Item->EquipmentSlot.SlotType == EntrySlot;
+        });
+        if (Index == INDEX_NONE)
+        {
+            PendingInventoryEntrySlot = FGameplayTag();
+            if (UTerInventoryScreen* Screen = MenuOwner.Get())
+            {
+                Screen->ReportTutorialInventoryEntry(false);
+            }
+            Index = PendingHoverSocketIndex;
+        }
+    }
     if (Index == INDEX_NONE && SelectedModuleSocketIndex == INDEX_NONE)
     {
         Index = 0;
@@ -324,11 +400,28 @@ void UTerInventoryPlayerWidget::SelectInitialModuleSocket()
         ModuleSocketList->NavigateToIndex(Index);
         return;
     }
+    PendingInventoryEntrySlot = FGameplayTag();
     PendingHoverSocketIndex = INDEX_NONE;
+    const bool bRequestedEntry = EntrySlot.IsValid() && Item->EquipmentSlot.SlotType == EntrySlot;
     SelectModuleSocket(Item);
     if (SelectedModuleSocketIndex == Index)
     {
         ModuleSocketList->SetSelectedItem(Item);
+    }
+    if (UTerInventoryScreen* Screen = bRequestedEntry ? MenuOwner.Get() : nullptr)
+    {
+        if (SelectedModuleSocketIndex != Index)
+        {
+            Screen->ReportTutorialInventoryEntry(false);
+            return;
+        }
+
+        FGameplayTag ProfileTag = WeaponCameraProfile;
+        if (CurrentModulePhase == ETerInventoryModulePhase::Character)
+        {
+            ProfileTag = ResolveCharacterSocketCameraProfile(EntrySlot);
+        }
+        Screen->WaitForTutorialInventoryCamera(ProfileTag);
     }
 }
 

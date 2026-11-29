@@ -875,6 +875,17 @@ UTerSkillNodeWidget* UTerSkillTreeWidget::FindNodeBySkillTag(FGameplayTag SkillT
     return nullptr;
 }
 
+void UTerSkillTreeWidget::ForEachSkillNode(TFunctionRef<void(UTerSkillNodeWidget&)> Visitor) const
+{
+    for (const FTerSkillTreeLayoutEntry& Entry : Entries)
+    {
+        if (UTerSkillNodeWidget* Node = Entry.Widget.Get())
+        {
+            Visitor(*Node);
+        }
+    }
+}
+
 UWidget* UTerSkillTreeWidget::GetNavigationFocusTarget() const
 {
     // --- 다시 열거나 Idle로 돌아올 때 마지막 선택 노드에 포커스가 남도록 선택 노드를 우선한다.

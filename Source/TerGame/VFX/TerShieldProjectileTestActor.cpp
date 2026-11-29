@@ -1,6 +1,8 @@
 #include "VFX/TerShieldProjectileTestActor.h"
 
 #include "AbilitySystemComponent.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Components/ArrowComponent.h"
 #include "Components/SceneComponent.h"
@@ -159,26 +161,29 @@ void ATerShieldProjectileTestActor::Tick(const float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const bool bHasTarget = ResolveTarget();
 	const FVector Center = GetTargetCenter();
+	static const FName EnemyAttackProfile(TEXT("EnemyAttack"));
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ShieldTestProjectile), false, this);
+	TArray<FHitResult> SweepHits;
 	for (int32 Index = 0; Index < SphereComponents.Num(); ++Index)
 	{
 		FShot& Shot = Shots[Index];
 		if (!Shot.bActive) { continue; }
 		const FVector Next = Shot.Position + Shot.Velocity * DeltaSeconds;
-		// Relative swept sphere intersection handles high speed and a moving target without substep traces.
-		const FVector Start = Shot.Position - PreviousTargetCenter;
-		const FVector Travel = (Next - Center) - Start;
-		const double Radius = FMath::Max(1.0f, TargetShieldRadius) + Shot.Radius;
-		const double C = Start.SizeSquared() - Radius * Radius;
-		const double A = Travel.SizeSquared();
-		const double B = FVector::DotProduct(Start, Travel);
-		const double Discriminant = B * B - A * C;
-		double Time = -1.0;
-		if (C <= 0.0) { Time = 0.0; }
-		else if (A > UE_SMALL_NUMBER && Discriminant >= 0.0) { Time = (-B - FMath::Sqrt(Discriminant)) / A; }
-		if (bHasTarget && Time >= 0.0 && Time <= 1.0)
+		SweepHits.Reset();
+		if (bHasTarget)
 		{
-			const FVector ImpactCenter = FMath::Lerp(PreviousTargetCenter, Center, Time);
-			const FVector Normal = (FMath::Lerp(Shot.Position, Next, Time) - ImpactCenter).GetSafeNormal();
+			// Express the previous projectile position relative to the target's current collision pose.
+			const FVector Start = Shot.Position + (Center - PreviousTargetCenter);
+			GetWorld()->SweepMultiByProfile(SweepHits, Start, Next, FQuat::Identity,
+				EnemyAttackProfile, FCollisionShape::MakeSphere(Shot.Radius), QueryParams);
+		}
+		// EnemyAttack can report player contact as an overlap, even without a blocking hit.
+		const FHitResult* PlayerHit = SweepHits.FindByPredicate([this](const FHitResult& Hit)
+		{
+			return Hit.GetActor() == ResolvedTarget.Get();
+		});
+		if (PlayerHit)
+		{
 			FTerCombatHitDispatchParams Hit;
 			Hit.SourceAbilitySystem = SourceAbilitySystem;
 			Hit.Target = ResolvedTarget.Get();
@@ -188,9 +193,7 @@ void ATerShieldProjectileTestActor::Tick(const float DeltaSeconds)
 			Hit.bCanBeGuarded = true;
 			Hit.AttackTag = AttackTag;
 			Hit.AttackType = AttackType;
-			Hit.HitResult = FHitResult(ResolvedTarget.Get(), nullptr,
-				ImpactCenter + Normal * FMath::Max(1.0f, TargetShieldRadius), Normal);
-			Hit.HitResult.bBlockingHit = true;
+			Hit.HitResult = *PlayerHit;
 			if (FTerCombatHitDispatcher::Dispatch(Hit)) { ++ResolvedHitCount; }
 			ReturnToPool(Index);
 			continue;

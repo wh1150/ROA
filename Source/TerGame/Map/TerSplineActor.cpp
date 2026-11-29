@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ITransaction.h"
 #include "Map/TerPoleActor.h"
 #include "Map/TerShantyHouse.h"
 #include "Map/TerSlumUtilities.h"
@@ -341,9 +342,12 @@ void ATerSplineActor::RebuildDependents()
 			}
 		}
 	}
+	// User edits (moving a line, changing a property, undo) rerun construction inside a transaction. Load, deferred
+	// construction and Blueprint reinstancing do not: lines rebuild one by one then, so their cables are not edits.
+	const bool bUserEdit = GUndo != nullptr || GIsTransacting;
 	for (TActorIterator<ATerShantyHouse> It(World); It; ++It)
 	{
-		TerSlumUtilities::RefreshHousePowerDrop(*It);
+		TerSlumUtilities::RefreshHousePowerDrop(*It, bUserEdit);
 	}
 #endif
 }

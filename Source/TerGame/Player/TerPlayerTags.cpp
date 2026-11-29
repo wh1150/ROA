@@ -43,6 +43,7 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_UI_Option_ResetAll, "Ter.Player.Input.UI.Option.ResetAll", "Reset every option.");
 
 	UE_DEFINE_GAMEPLAY_TAG(Message_CombatState, "Ter.Player.Message.CombatState");
+	UE_DEFINE_GAMEPLAY_TAG(Message_CombatOpponents, "Ter.Player.Message.CombatOpponents");
 	UE_DEFINE_GAMEPLAY_TAG(State_InCombat, "Ter.Player.State.InCombat");
 	
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Attack, "Ter.Player.State.Action.Attack");
@@ -90,6 +91,7 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptRequest, "Ter.Interaction.Message.PromptRequest");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Rest_Presentation, "Ter.Player.Message.Rest.Presentation");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Rest_PointActivated, "Ter.Player.Message.Rest.PointActivated");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Portal_Presentation, "Ter.Player.Message.Portal.Presentation");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Portal, "Ter.Player.State.Action.Portal");
 	UE_DEFINE_GAMEPLAY_TAG(Message_LeaveGame_StateChanged, "Ter.Player.Message.LeaveGame.StateChanged");

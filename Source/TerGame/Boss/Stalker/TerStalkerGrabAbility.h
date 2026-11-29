@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Boss/Stalker/TerStalkerAttackAbility.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Camera/TerCameraComponent.h"
 #include "TerStalkerGrabAbility.generated.h"
 
+class UTerCameraMode;
 class UTerGrabHoldComponent;
 class ACharacter;
 class UTerQTEGate;
@@ -61,9 +64,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|Grab|Mash")
 	FName PlayerPrySection = TEXT("Pry");
 
-	UPROPERTY(EditDefaultsOnly, Category="Stalker|Grab|Mash")
-	TSubclassOf<class UTerGrabMashWidget> MashWidgetClass;
-
 	UFUNCTION(BlueprintPure, Category="Stalker|Grab|Mash")
 	float GetEscapeGauge() const { return Gauge; }
 
@@ -112,6 +112,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|Grab", meta=(ClampMin="0.1", Units="s"))
 	float MaxHoldDuration = 12.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Stalker|Grab")
+	TSubclassOf<UTerCameraMode> GrabCameraModeClass;
+
 	UFUNCTION(BlueprintImplementableEvent, Category="Stalker|Grab")
 	void OnPlayerCaptured(ACharacter* Player);
 
@@ -120,6 +123,23 @@ protected:
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
 
 private:
+	enum class EGrabPresentationPhase : uint8
+	{
+		None,
+		Capture,
+		Mash,
+		Escape,
+		Throw
+	};
+
+	void SetGrabPresentationPhase(EGrabPresentationPhase Phase);
+	void ClearGrabPresentation();
+
+	EGrabPresentationPhase GrabPresentationPhase = EGrabPresentationPhase::None;
+	TWeakObjectPtr<UTerCameraComponent> GrabCamera;
+	FTerCameraRequestHandle GrabCameraRequest;
+	FTerScreenEffectHandle GrabScreenEffectHandle;
+
 	void HandlePlayerReleased();
 	void HandleEscape();
 	void HandleQTETimeout();
@@ -147,16 +167,17 @@ private:
 	void TickMash();
 	void StartGunFire();
 	void EndMash();
+	void PublishMashGauge(bool bVisible, float TimeLeft, bool bStarted = false, bool bPulse = false) const;
 	void ScrubSection(UAnimInstance* Anim, UAnimMontage* Montage, FName Section, float Alpha) const;
 	bool bMashActive = false;
 	float Gauge = 0.0f;
 	float ShownGauge = 0.0f;
 	double MashStartTime = 0.0;
+	float GunFireWindowSeconds = 0.0f;
 	FTimerHandle MashTick;
 	FTimerHandle GunSpinUp;
 	UPROPERTY(Transient)
 	TObjectPtr<class UInputComponent> MashInput;
 	TWeakObjectPtr<class APlayerController> MashController;
-	UPROPERTY(Transient)
-	TObjectPtr<class UTerGrabMashWidget> MashWidget;
+	FGuid MashSessionId;
 };

@@ -50,42 +50,31 @@ class TERGAME_API UTerSugetFaceLibrary : public UDataAsset
         meta = (ClampMin = "0", Units = "s"))
     float EntryAnimationInterval = 0.5f;
 
-    // --- BP: 윤곽 편집기의 UI 미리보기 머티리얼. 기존 봇 머티리얼은 변경하지 않는다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Contour",
-        meta = (EditCondition = "!bUseTextureAtlas", EditConditionHides))
-    TObjectPtr<UMaterialInterface> ContourPreviewMaterial;
-
     // --- BP: 이름별 좌우 눈 설정. 기존 컴포넌트 목록을 편집기에서 복사하여 가져올 수 있다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Poses")
     TMap<FName, FTerSugetFacePreset> Poses;
 
-    // --- BP: 컨투어 대신 텍스처 아틀라스를 사용한다. 한 칸에 양쪽 눈이 들어간다.
+    // --- BP: 검은 배경에 그린 눈 아틀라스. 열·행 개수로 균등 분할하며 한 칸에 눈 하나가 들어간다.
+    // RGB에 눈 색상을 곱해 발광한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas")
-    bool bUseTextureAtlas = false;
-
-    // --- BP: 검은 배경에 그린 얼굴 아틀라스. RGB에 눈 색상을 곱해 발광한다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
-        meta = (EditCondition = "bUseTextureAtlas", EditConditionHides))
     TObjectPtr<UTexture2D> AtlasTexture;
 
     // --- BP: 가로 칸 개수. 프레임 번호는 왼쪽 위부터 행 단위로 증가한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
-        meta = (ClampMin = "1", EditCondition = "bUseTextureAtlas", EditConditionHides))
+        meta = (ClampMin = "1"))
     int32 AtlasColumns = 4;
 
     // --- BP: 세로 칸 개수. 칸 경계는 반 텍셀 안쪽에서 샘플링한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
-        meta = (ClampMin = "1", EditCondition = "bUseTextureAtlas", EditConditionHides))
+        meta = (ClampMin = "1"))
     int32 AtlasRows = 2;
 
     // --- BP: 원본 칸에 그린 눈의 기준 반 크기. 포즈 HalfSize는 이 크기와 비교하여 확대한다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
-        meta = (EditCondition = "bUseTextureAtlas", EditConditionHides))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas")
     FVector2D AtlasReferenceHalfSize = FVector2D(0.09375, 0.125);
 
-    // --- BP: 바이저용 아틀라스 Surface 머티리얼. 컨투어용 FaceMaterial과 별도로 지정한다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
-        meta = (EditCondition = "bUseTextureAtlas", EditConditionHides))
+    // --- BP: 바이저용 아틀라스 Surface 머티리얼. 얼굴 컴포넌트가 이 머티리얼로 MID를 만든다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas")
     TObjectPtr<UMaterialInterface> AtlasMaterial;
 
     // --- 런타임과 얼굴 편집기에 같은 아틀라스 설정과 좌우 프레임을 전달한다.

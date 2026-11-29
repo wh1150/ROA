@@ -21,6 +21,11 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Dash_End, "Boss.Event.Dash.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Recovery, "Boss.Event.Recovery");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Explosion, "Boss.Event.Explosion");
+	UE_DEFINE_GAMEPLAY_TAG(Cue_Crunch_PunchExplosion, "GameplayCue.Ter.Boss.Crunch.PunchExplosion");
+	UE_DEFINE_GAMEPLAY_TAG(Cue_Crunch_JumpLanding, "GameplayCue.Ter.Boss.Crunch.JumpLanding");
+	UE_DEFINE_GAMEPLAY_TAG(Cue_Crunch_Groggy, "GameplayCue.Ter.Boss.Crunch.Groggy");
+	// Existing catalog/animation key; register it for the landing cue and network tag map.
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Crunch_JumpAttack_Impact, "Ter.Sound.Boss.Crunch.JumpAttack.Impact");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Missile_Left, "Boss.Event.Missile.Left");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Missile_Right, "Boss.Event.Missile.Right");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Basic, "Boss.Pattern.Category.Basic");
@@ -66,5 +71,9 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Swing, "Ter.ScreenEffect.Boss.Swing");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Missile, "Ter.ScreenEffect.Boss.Missile");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Dash, "Ter.ScreenEffect.Boss.Dash");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Capture, "Ter.ScreenEffect.Boss.Stalker.Grab.Capture");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Mash, "Ter.ScreenEffect.Boss.Stalker.Grab.Mash");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Escape, "Ter.ScreenEffect.Boss.Stalker.Grab.Escape");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Throw, "Ter.ScreenEffect.Boss.Stalker.Grab.Throw");
 	
 }

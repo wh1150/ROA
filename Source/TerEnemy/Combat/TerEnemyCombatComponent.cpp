@@ -14,7 +14,9 @@
 #include "Ability/TerGA_AssaultRifleWalkerAttack.h"
 #include "Character/TerAssaultRifleWalkerCharacter.h"
 #include "Ability/TerGA_SniperWalkerAttack.h"
+#include "Ability/TerGA_MinigunWalkerAttack.h"
 #include "Character/TerMeleeWalkerCharacter.h"
+#include "Character/TerMinigunWalkerCharacter.h"
 #include "Character/TerSniperRifleWalkerCharacter.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 
@@ -36,6 +38,12 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 {
 	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!Enemy || IsDead()) return;
+
+	// Minigun Walker 는 연속 피격 시 약피격 반응 대신 밀치기를 시작할 수 있다(시작하면 아래 반응이 None 이 된다).
+	if (ATerMinigunWalkerCharacter* Minigun = Cast<ATerMinigunWalkerCharacter>(Enemy); Minigun && !Resolution.bKilled)
+	{
+		Minigun->TryStartShoveForHit(ResolveHitReaction(CombatHitData, Resolution));
+	}
 
 	const bool bShouldApplyKnockback = ResolveHitReaction(CombatHitData, Resolution).Reaction != ETerCombatReaction::None;
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
@@ -188,7 +196,17 @@ UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatR
 {
 	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!IsValid(Enemy)) return nullptr;
-	
+
+	// Minigun Walker 는 총을 내린 자세면 DrawnFalse 단계 몽타주(낮춤 피격)를 먼저 쓴다. 비어 있으면 조준 피격으로 대체.
+	if (const ATerMinigunWalkerCharacter* Minigun = Cast<ATerMinigunWalkerCharacter>(Enemy);
+		Minigun && !Minigun->bAimStance && Result.Reaction == ETerCombatReaction::PoiseBroken)
+	{
+		if (UAnimMontage* LowMontage = ResolveStageReactionMontage(DrawnFalseReactionStageMontages, Result.ReactionStage, AttackDirection))
+		{
+			return LowMontage;
+		}
+	}
+
 	// Melee walker가 아니면 부모 함수가 BP의 ReactionMontages를 읽도록 한다.
 	const ATerMeleeWalkerCharacter* MeleeEnemy = Cast<ATerMeleeWalkerCharacter>(Enemy);
 	if (!MeleeEnemy) return Super::ResolveReactionMontage(Result, AttackDirection);
@@ -220,6 +238,12 @@ void UTerEnemyCombatComponent::AppendReactionPreservedAbilityTags(const FTerComb
 	{
 		PreservedAbilities.AddTag(TerEnemyNativeGameplayTags::Ability_SniperWalkerAttack);
 	}
+
+	const ATerMinigunWalkerCharacter* Minigun = Cast<ATerMinigunWalkerCharacter>(GetOwner());
+	if (IsValid(Minigun) && Minigun->ShouldPreserveAttackForReaction(Result))
+	{
+		PreservedAbilities.AddTag(TerEnemyNativeGameplayTags::Ability_MinigunWalkerAttack);
+	}
 }
 
 bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionResult& Result, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
@@ -234,6 +258,12 @@ bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionRes
 	if (IsValid(Sniper) && Sniper->ShouldPreserveAttackForReaction(Result))
 	{
 		Sniper->GetActiveSniperAttackGA()->PauseForHitReaction();
+	}
+
+	ATerMinigunWalkerCharacter* Minigun = Cast<ATerMinigunWalkerCharacter>(GetOwner());
+	if (IsValid(Minigun) && Minigun->ShouldPreserveAttackForReaction(Result))
+	{
+		Minigun->GetActiveMinigunAttackGA()->PauseForHitReaction();
 	}
 
 	// 장갑 파괴 반응처럼 피격 데이터가 지정한 1회용 몽타주는 칼을 뽑은 자세용이므로,
@@ -262,6 +292,9 @@ FTerCombatReactionResult UTerEnemyCombatComponent::ResolveHitReaction(const FTer
 {
 	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (IsValid(Enemy) && Enemy->bIsDodging) return {};
+	// 밀치기 중에도 회피처럼 피격 반응 없이 동작을 이어 간다.
+	const ATerMinigunWalkerCharacter* Minigun = Cast<ATerMinigunWalkerCharacter>(Enemy);
+	if (IsValid(Minigun) && Minigun->IsShoving()) return {};
 
 	return Super::ResolveHitReaction(CombatHitData, Resolution);
 }

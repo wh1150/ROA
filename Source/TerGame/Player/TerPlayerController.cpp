@@ -32,9 +32,11 @@
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
+#include "Player/Combat/TerCombatMessages.h"
 #include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/Input/TerUIInput.h"
+#include "Player/Tutorial/TerTutorialComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
@@ -89,6 +91,13 @@ void ATerPlayerController::BeginPlay()
 	{
 		return;
 	}
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		MenuCombatStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_CombatState, this, &ThisClass::HandleMenuCombatState);
+		RestPresentationListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_Rest_Presentation, this, &ThisClass::HandleRestPresentation);
+	}
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
 	{
 		LoadingVisibilityHandle = Loading->OnLoadingScreenVisibilityChangedDelegate().AddUObject(this, &ThisClass::HandleLoadingVisibilityChanged);
@@ -111,6 +120,10 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	MenuCombatStateListener.Unregister();
+	RestPresentationListener.Unregister();
+	CloseRestMenu();
+	CombatRestrictedMenuScreens.Reset();
 	ShutdownCinematicInput();
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
 	bLoadingInputBlocked = false;
@@ -169,6 +182,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 	ConsumedPingKeys.Reset();
 	if (APawn* PreviousPawn = GetPawn(); PreviousPawn && PreviousPawn != InPawn)
 	{
+		CloseRestMenu();
 		UTerGameplayAbility_Rest::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
 		UTerGameplayAbility_Portal::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
 		if (UTerLockOnComponent* LockOn = PreviousPawn->FindComponentByClass<UTerLockOnComponent>())
@@ -206,7 +220,20 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey)
 		&& UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
+		if (IsRestMenuOpen())
+		{
+			HandleRestMenuBack();
+		}
 		return true;
+	}
+	if (IsLocalController() && Params.Event == IE_Pressed && (bBackKey || bMenuKey) && !LoadFailurePopup)
+	{
+		const ATerPlayerState* State = GetPlayerState<ATerPlayerState>();
+		const UTerTutorialComponent* Tutorial = State ? State->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+		if (Tutorial && !Tutorial->CanCloseScreen())
+		{
+			return true;
+		}
 	}
 	// Use captured mouse deltas so selection stays centered without changing input mode.
 	if (bSugetPingClickHeld && (Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY))
@@ -333,12 +360,21 @@ bool ATerPlayerController::TogglePauseMenu()
 	{
 		return false;
 	}
+	if (!LoadFailurePopup)
+	{
+		const ATerPlayerState* State = GetPlayerState<ATerPlayerState>();
+		const UTerTutorialComponent* Tutorial = State ? State->FindComponentByClass<UTerTutorialComponent>() : nullptr;
+		if (Tutorial && !Tutorial->CanCloseScreen())
+		{
+			return false;
+		}
+	}
 	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
 		ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
 	{
 		return false;
 	}
-	// Rest uses cancel to rise, and never opens a pause/system menu during the session.
+	// Rest consumes pause requests. The active rest menu handles Back itself.
 	if (UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
 		return false;
@@ -528,7 +564,7 @@ void ATerPlayerController::HandleLoadFailurePopupClosed()
 
 void ATerPlayerController::HandlePauseMenuClosed()
 {
-	if (!bRuntimeLoadHoldsPause && PopupPauseRequests.IsEmpty())
+	if (!bRuntimeLoadHoldsPause && !LoadFailurePopup && PopupPauseRequests.IsEmpty())
 	{
 		SetPause(false);
 	}
@@ -683,9 +719,38 @@ void ATerPlayerController::RegisterInventoryScreen(UTerInventoryScreen* Screen)
 
 void ATerPlayerController::UnregisterInventoryScreen(UTerInventoryScreen* Screen)
 {
-	if (ActiveInventoryScreen != Screen) return;
+	const bool bIsActiveScreen = ActiveInventoryScreen == Screen;
+	if (PendingInventoryEntryScreen == Screen
+		|| (bIsActiveScreen && PendingInventoryEntryScreen.IsExplicitlyNull()))
+	{
+		SetPendingInventoryEntrySlot(FGameplayTag());
+	}
+	if (!bIsActiveScreen)
+	{
+		return;
+	}
+
 	ActiveInventoryScreen.Reset();
 	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+}
+
+void ATerPlayerController::SetPendingInventoryEntrySlot(FGameplayTag Slot)
+{
+	PendingInventoryEntrySlot = Slot;
+	PendingInventoryEntryScreen.Reset();
+}
+
+FGameplayTag ATerPlayerController::ConsumePendingInventoryEntrySlot(const UTerInventoryScreen* Screen)
+{
+	if (ActiveInventoryScreen.Get() != Screen
+		|| (!PendingInventoryEntryScreen.IsExplicitlyNull() && PendingInventoryEntryScreen.Get() != Screen))
+	{
+		return FGameplayTag();
+	}
+
+	const FGameplayTag Slot = PendingInventoryEntrySlot;
+	SetPendingInventoryEntrySlot(FGameplayTag());
+	return Slot;
 }
 
 float ATerPlayerController::GetPlayerInactivitySeconds() const

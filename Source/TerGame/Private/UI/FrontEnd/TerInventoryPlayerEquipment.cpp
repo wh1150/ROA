@@ -385,7 +385,7 @@ void UTerInventoryPlayerWidget::UpdatePendingSocketFocus()
     {
         SelectInitialModuleSocket();
         if (bSocketFocusPending && SelectedModuleSocketIndex != INDEX_NONE
-            && PendingHoverSocketIndex == INDEX_NONE)
+            && PendingHoverSocketIndex == INDEX_NONE && !PendingInventoryEntrySlot.IsValid())
         {
             bSocketFocusPending = false;
             FocusSocketList();

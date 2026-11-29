@@ -107,9 +107,6 @@ bool FTerTargetHUDUpdateCacheTest::RunTest(const FString& Parameters)
     Second->Bounds = FBoxSphereBounds(FBox(FVector(30), FVector(40)));
     TestEqual(TEXT("Same-count component replacement invalidates mesh cache"),
         HUD->GetVisibleActorBounds(Actor), Second->Bounds.GetBox());
-    HUD->RegisterAvoidanceActor(Actor);
-    HUD->UnregisterAvoidanceActor(Actor);
-    TestTrue(TEXT("Unregister releases cached component lists"), HUD->AvoidanceMeshCaches.IsEmpty());
     GEngine->DestroyWorldContext(World);
     World->DestroyWorld(false);
     return true;

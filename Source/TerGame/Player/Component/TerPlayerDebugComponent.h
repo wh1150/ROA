@@ -9,6 +9,7 @@
 #include "TerPlayerDebugComponent.generated.h"
 
 struct FTerPlayerActionStateMessage;
+class APawn;
 class UAnimMontage;
 class UTerAfterimagePreset;
 
@@ -39,6 +40,10 @@ public:
 	void RecordInput(FGameplayTag InputTag, const FString& Result);
 	void RecordAttackAimAssistTarget(AActor* Target, const FString& SearchResult);
 
+	// --- Pawn에 붙은 디버그 컴포넌트의 메뉴·튜토리얼 스위치를 읽는다. 컴포넌트가 없거나 Shipping이면 false.
+	static bool IsMenuAccessBypassed(const APawn* Pawn);
+	static bool AreTutorialsDisabled(const APawn* Pawn);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(ToolTip="플레이어 상태 표시 모드입니다. JumpAttack은 점프 공격 상태를, Targeting은 현재 및 마지막 락온·공격 보정 대상과 보정 방향을 표시합니다."))
 	ETerPlayerDebugMode DebugMode = ETerPlayerDebugMode::Simple;
 
@@ -54,6 +59,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Skill", meta=(DisplayName="Learn All Skill", ToolTip="게임 시작 시 TerSkillLearnAll과 같이 스킬 세트의 모든 스킬을 무료로 습득합니다. 세이브 런타임과 어트리뷰트가 준비될 때까지 최대 10초간 재시도합니다. Shipping 제외."))
 	bool bLearnAllSkillsOnStart = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Menu", meta=(DisplayName="Bypass Menu Access", ToolTip="인벤토리·스킬 화면을 기능 잠금·전투·일시정지 메뉴 출처와 관계없이 열고, 전투에 들어가도 닫지 않습니다. 휴식처 밖에서도 스킬을 습득할 수 있습니다. 가이드 진행 중 차단은 유지합니다. Shipping 제외."))
+	bool bBypassMenuAccess = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Menu", meta=(DisplayName="Disable Tutorials", ToolTip="튜토리얼(팝업·화면 자동 열기·UI 가이드)을 시작하지 않습니다. 완료로 기록하지 않으므로 끄면 다시 나옵니다. 튜토리얼이 풀어 주는 기능 잠금은 그대로 남으므로 필요하면 Bypass Menu Access를 함께 켭니다. Shipping 제외."))
+	bool bDisableTutorials = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode != ETerPlayerDebugMode::Off", EditConditionHides))
 	FVector TextOffset = FVector(0.0, 0.0, 120.0);

@@ -106,6 +106,12 @@ public:
 		FTerCameraRequestHandle Handle,
 		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag);
 
+	/** Invokes the delegate once after a completed view. Replacing or removing the request cancels it. */
+	bool SetCameraRequestProfile(
+		FTerCameraRequestHandle Handle,
+		FGameplayTag ProfileTag,
+		FSimpleDelegate OnPresentationComplete);
+
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	bool IsCameraRequestWinning(FTerCameraRequestHandle Handle) const;
 
@@ -212,6 +218,7 @@ private:
 	void PruneInvalidStateSources();
 	void RebuildActiveStates();
 	void UpdateCameraModes();
+	void NotifyProfilePresentationComplete();
 	float UpdateSpeedFieldOfViewOffset(float DeltaTime);
 	float GetTargetZoomArmLengthMultiplier() const;
 	void UpdateZoom(float DeltaTime);
@@ -227,6 +234,7 @@ private:
 	TArray<FTerCameraRequest> CameraRequests;
 
 	int32 NextRequestId = 0;
+	TMap<int32, FSimpleDelegate> ProfilePresentationCallbacks;
 
 	struct FCameraStateSource
 	{

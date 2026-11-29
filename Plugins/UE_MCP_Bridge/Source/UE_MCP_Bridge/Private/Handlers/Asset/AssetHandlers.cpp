@@ -4,11 +4,13 @@
 #include "HandlerRegistry.h"
 #include "HandlerUtils.h"
 #include "HandlerAssetDelete.h"
+#include "HandlerMapExternalPackages.h"
 #include "EdGraph/EdGraphNode.h"
 #include "HandlerPagination.h"
 #include "HandlerJsonProperty.h"
 #include "HandlerPropertyText.h"
 #include "HandlerAssetCreate.h"
+#include "HandlerTextureSamplers.h"
 #include "Handlers/Dialog/DialogHandlers.h"
 #include "JsonSerializer.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -80,6 +82,7 @@
 // Collision / BodySetup
 #include "PhysicsEngine/BodySetup.h"
 #include "AI/Navigation/NavCollisionBase.h"
+#include "Materials/MaterialParameterCollection.h"
 
 // ─── Protected mount guardrail ──────────────────────────────────────────
 // The rule itself is MCPIsProtectedAssetPath in HandlerUtils.h, and the
@@ -681,6 +684,8 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("automated"), EType::Boolean, TEXT("Suppress interactive dialogs (default true)")),
 		MCPSharedParam::DryRun().Describe(TEXT("Validate and report without importing, writing or saving (default false)")),
 	});
+	// Inverse of import_texture_batch, reached only through the rollback record a replace emits (#1860).
+	Registry.RegisterHandlerWithTimeout(TEXT("restore_texture_import"), &RestoreTextureImport, 120.0f);
 	Registry.RegisterHandler(TEXT("create_render_target_2d"), &CreateRenderTarget2D, {
 		MCPParam::Required(TEXT("name"), EType::String, TEXT("Asset name, without '/' or '.'")),
 		MCPParam::Optional(TEXT("packagePath"), EType::String, TEXT("Destination folder (default /Game)")),
@@ -716,8 +721,9 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("neverStream"), EType::Boolean, TEXT("Keep every mip resident")),
 		MCPParam::Optional(TEXT("flipGreenChannel"), EType::Boolean, TEXT("Flip the normal green channel; normal preset defaults to false")),
 		MCPParam::Optional(TEXT("maxTextureSize"), EType::Integer, TEXT("Maximum texture size; 0 uses the source size")).Range(0, 32768),
-		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save changed textures (default false; otherwise leave the packages dirty)")).Default(false),
-		MCPSharedParam::DryRun().Describe(TEXT("Validate and report without importing, writing or saving (default false)")),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save changed textures, and materials whose sampler type was fixed (default false; otherwise leave the packages dirty)")).Default(false),
+		MCPParam::Optional(TEXT("fixSamplers"), EType::Boolean, TEXT("Set each material node sampling a changed texture to the sampler type it now needs (default true); the affected materials recompile once either way")).Default(true),
+		MCPSharedParam::DryRun().Describe(TEXT("Validate and report without importing, writing or saving; samplerFixes lists what fixSamplers would change (default false)")),
 	}, MCPSpec::ExactlyOne({ { TEXT("assetPath") }, { TEXT("assetPaths") } }));
 
 	// Mesh handlers
@@ -807,6 +813,7 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 	});
 	Registry.RegisterHandler(TEXT("set_texture_settings_by_type"), &SetTextureSettingsByType, {
 		MCPParam::Required(TEXT("groups"), EType::Object, TEXT("Texture paths per profile: {normal?, grayscale?, baseColor?, hdr?}")),
+		MCPParam::Optional(TEXT("fixSamplers"), EType::Boolean, TEXT("Set each material node sampling a changed texture to the sampler type it now needs (default true); the affected materials recompile once either way")).Default(true),
 	});
 	Registry.RegisterHandler(TEXT("create_interchange_pipeline"), &CreateInterchangePipeline, {
 		MCPParam::Optional(TEXT("assetPath"), EType::String, TEXT("Object path of the new pipeline")),
@@ -891,6 +898,14 @@ void FAssetHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("rowNames"), EType::Array, TEXT("Rows to remove in one transaction, including clone rollback")).Items(EType::String),
 		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save after removing rows (default true)")).Default(true),
 	}, MCPSpec::ExactlyOne({ { TEXT("rowName") }, { TEXT("rowNames") } }));
+	// #1999: bulk removal that checks every other row survived unchanged and
+	// restores the whole table when one did not.
+	Registry.RegisterHandler(TEXT("remove_datatable_rows"), &RemoveDataTableRows, {
+		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("DataTable asset path")).Alias(TEXT("path")),
+		MCPParam::Required(TEXT("rowNames"), EType::Array, TEXT("1-500 rows to remove; names the table lacks are listed in missingRowNames")).Items(EType::String),
+		MCPParam::Optional(TEXT("save"), EType::Boolean, TEXT("Save after removing rows (default true)")).Default(true),
+		MCPSharedParam::DryRun().Describe(TEXT("Return wouldRemove, missingRowNames and rowCountAfter without changing the table (default false)")),
+	});
 	// #535: single-row read, single-cell write, row rename, and bulk JSON fill.
 	Registry.RegisterHandler(TEXT("get_datatable_row"), &GetDataTableRow, {
 		MCPParam::Required(TEXT("assetPath"), EType::String, TEXT("DataTable asset path")).Alias(TEXT("path")),
@@ -2799,20 +2814,11 @@ TSharedPtr<FJsonValue> FAssetHandlers::MoveAsset(const TSharedPtr<FJsonObject>& 
 // UEditorAssetLibrary::DeleteAsset returns a bare bool with no reason on
 // failure, leaving callers to guess. Wrap it: detect open editors first
 // (and close them when force=true), and on failure report referencers
-// from the asset registry so the agent has something to act on.
+// from the asset registry so the agent has something to act on. The
+// failure diagnostics live in HandlerAssetDelete.h, shared with the
+// other handlers that delete assets.
 namespace
 {
-	struct FDeleteDiagnostics
-	{
-		bool bOpenInEditor = false;
-		TArray<FString> Referencers;       // on-disk (AssetRegistry) referencers
-		TArray<FString> InMemoryReferencers; // live UObject referencers (#601)
-		bool bInMemoryReferenced = false;  // #601
-		bool bPackageReadOnly = false;     // #601 - file read-only on disk
-		bool bPackageDirty = false;        // #601 - unsaved changes block delete
-		FString Reason;     // open_in_editor | has_referencers | in_memory_referenced | package_read_only | package_dirty | unknown
-	};
-
 	bool TryCloseAssetEditors(const FString& AssetPath, bool& bOutHadOpenEditor)
 	{
 		bOutHadOpenEditor = false;
@@ -2915,116 +2921,6 @@ namespace
 		return true;
 	}
 
-	FDeleteDiagnostics DiagnoseDeleteFailure(const FString& AssetPath)
-	{
-		FDeleteDiagnostics Diag;
-
-		if (GEditor)
-		{
-			if (UAssetEditorSubsystem* AES = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-			{
-				if (UObject* Asset = MCPLoadAssetObject(AssetPath))
-				{
-					Diag.bOpenInEditor = AES->FindEditorsForAsset(Asset).Num() > 0;
-				}
-			}
-		}
-
-		// AssetRegistry referencers - filtered to non-self.
-		FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		const FName PackageFName = *FPackageName::ObjectPathToPackageName(AssetPath);
-		TArray<FName> Refs;
-		ARM.Get().GetReferencers(PackageFName, Refs);
-		for (const FName& R : Refs)
-		{
-			if (R != PackageFName)
-			{
-				Diag.Referencers.Add(R.ToString());
-			}
-		}
-
-		// #601: when there are no editors/on-disk referencers the delete still
-		// fails for non-obvious reasons. Gather the common culprits so callers
-		// get something actionable instead of a bare "unknown".
-		if (UObject* Asset = MCPLoadAssetObject(AssetPath))
-		{
-			// Live (in-memory) references beyond the asset's own package.
-			FReferencerInformationList RefInfo;
-			if (IsReferenced(Asset, RF_Public | RF_Standalone, EInternalObjectFlags::Garbage, /*bCheckSubObjects=*/true, &RefInfo))
-			{
-				for (const FReferencerInformation& Ext : RefInfo.ExternalReferences)
-				{
-					if (Ext.Referencer && Ext.Referencer->GetOutermost() != Asset->GetOutermost())
-					{
-						Diag.bInMemoryReferenced = true;
-						if (Diag.InMemoryReferencers.Num() < 20)
-						{
-							Diag.InMemoryReferencers.Add(Ext.Referencer->GetPathName());
-						}
-					}
-				}
-			}
-
-			if (UPackage* Pkg = Asset->GetOutermost())
-			{
-				Diag.bPackageDirty = Pkg->IsDirty();
-				FString PkgFilename;
-				if (FPackageName::DoesPackageExist(Pkg->GetName(), &PkgFilename))
-				{
-					Diag.bPackageReadOnly = IFileManager::Get().IsReadOnly(*PkgFilename);
-				}
-			}
-		}
-
-		if (Diag.bOpenInEditor)               Diag.Reason = TEXT("open_in_editor");
-		else if (Diag.Referencers.Num())      Diag.Reason = TEXT("has_referencers");
-		else if (Diag.bInMemoryReferenced)    Diag.Reason = TEXT("in_memory_referenced");
-		else if (Diag.bPackageReadOnly)       Diag.Reason = TEXT("package_read_only");
-		else if (Diag.bPackageDirty)          Diag.Reason = TEXT("package_dirty");
-		else                                  Diag.Reason = TEXT("unknown");
-		return Diag;
-	}
-
-	void ApplyDiagnosticsToJson(const TSharedPtr<FJsonObject>& Out, const FDeleteDiagnostics& Diag)
-	{
-		Out->SetStringField(TEXT("reason"), Diag.Reason);
-		Out->SetBoolField(TEXT("openInEditor"), Diag.bOpenInEditor);
-		TArray<TSharedPtr<FJsonValue>> RefsJson;
-		for (const FString& R : Diag.Referencers)
-		{
-			RefsJson.Add(MakeShared<FJsonValueString>(R));
-		}
-		Out->SetArrayField(TEXT("referencers"), RefsJson);
-
-		// #601 richer diagnostics for the formerly-"unknown" cases.
-		Out->SetBoolField(TEXT("inMemoryReferenced"), Diag.bInMemoryReferenced);
-		if (Diag.InMemoryReferencers.Num() > 0)
-		{
-			TArray<TSharedPtr<FJsonValue>> InMemJson;
-			for (const FString& R : Diag.InMemoryReferencers)
-			{
-				InMemJson.Add(MakeShared<FJsonValueString>(R));
-			}
-			Out->SetArrayField(TEXT("inMemoryReferencers"), InMemJson);
-		}
-		Out->SetBoolField(TEXT("packageReadOnly"), Diag.bPackageReadOnly);
-		Out->SetBoolField(TEXT("packageDirty"), Diag.bPackageDirty);
-	}
-}
-
-namespace
-{
-	/** The editor asset library answers "does not exist" and refuses every delete while PIE runs, so a delete
-	 *  then would report alreadyDeleted for an asset that is still there. Refused up front instead. */
-	TSharedPtr<FJsonValue> DeleteDuringPlayError()
-	{
-		TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
-		Out->SetBoolField(TEXT("success"), false);
-		Out->SetStringField(TEXT("reason"), TEXT("play_in_editor"));
-		Out->SetStringField(TEXT("error"), TEXT("Assets cannot be deleted while a play-in-editor session is running; nothing was deleted. ")
-			TEXT("Stop it with editor(play_in_editor, pieAction=stop) and delete again."));
-		return MCPResult(Out);
-	}
 }
 
 TSharedPtr<FJsonValue> FAssetHandlers::DeleteAsset(const TSharedPtr<FJsonObject>& Params)
@@ -3034,7 +2930,9 @@ TSharedPtr<FJsonValue> FAssetHandlers::DeleteAsset(const TSharedPtr<FJsonObject>
 	const bool bForce = OptionalBool(Params, TEXT("force"), false);
 
 	if (MCPIsProtectedAssetPath(AssetPath)) return MCPProtectedPathError(AssetPath);
-	if (MCPIsPlayInEditorActive()) return DeleteDuringPlayError();
+	if (MCPIsPlayInEditorActive()) return MCPDeleteDuringPlayError();
+
+	const FString PackageName = FPackageName::ObjectPathToPackageName(FPackageName::ExportTextPathToObjectPath(AssetPath).TrimStartAndEnd());
 
 	// Idempotent: if the asset doesn't exist, treat as already-deleted.
 	if (!UEditorAssetLibrary::DoesAssetExist(AssetPath))
@@ -3042,8 +2940,37 @@ TSharedPtr<FJsonValue> FAssetHandlers::DeleteAsset(const TSharedPtr<FJsonObject>
 		auto Result = MCPSuccess();
 		Result->SetStringField(TEXT("path"), AssetPath);
 		Result->SetBoolField(TEXT("alreadyDeleted"), true);
+		// A map deleted before #1851, or one whose external packages could not
+		// all go on the first call, leaves them behind with no map to own them.
+		// Repeating the delete is the documented retry, so it finishes the job.
+		// Not for a folder path, whose external folder also holds the packages of every map inside it.
+		if (!PackageName.IsEmpty() && !FPackageName::DoesPackageExist(PackageName) && !MCPMapExternalPackages::MapFileExists(PackageName) && !UEditorAssetLibrary::DoesDirectoryExist(PackageName))
+		{
+			const TArray<FString> Orphans = MCPMapExternalPackages::Find(PackageName);
+			if (Orphans.Num() > 0)
+			{
+				const MCPMapExternalPackages::FResult External = MCPMapExternalPackages::Delete(PackageName, Orphans);
+				MCPMapExternalPackages::Describe(Result, External);
+				Result->SetBoolField(TEXT("alreadyDeleted"), false);
+				Result->SetBoolField(TEXT("mapAlreadyDeleted"), true);
+				if (!External.IsComplete())
+				{
+					Result->SetBoolField(TEXT("success"), false);
+					Result->SetStringField(TEXT("error"), FString::Printf(
+						TEXT("The map '%s' was already gone, and some of its external packages are still on disk; externalPackagesRemaining lists them."), *AssetPath));
+				}
+				MCPSetNoRollback(Result, TEXT("The external packages are gone from disk and the bridge holds no copy of them."));
+				return MCPResult(Result);
+			}
+		}
 		return MCPResult(Result);
 	}
+
+	// A World Partition map's actors live outside the map package (#1851).
+	// Listed before the delete, while the map still says what it is.
+	const bool bIsMap = IsWorldAsset(AssetPath);
+	if (bIsMap && MCPMapExternalPackages::IsOpen(PackageName)) return MCPMapExternalPackages::OpenMapError(AssetPath);
+	const TArray<FString> ExternalPackages = bIsMap ? MCPMapExternalPackages::Find(PackageName) : TArray<FString>();
 
 	// #976: the delete below is a force delete, so the reference check has to
 	// happen here rather than being left to an API that does not do one.
@@ -3065,11 +2992,22 @@ TSharedPtr<FJsonValue> FAssetHandlers::DeleteAsset(const TSharedPtr<FJsonObject>
 
 	bool bRemovedOrphanFile = false;
 	const bool bSuccess = MCPDeleteAssetFromDisk(AssetPath, bRemovedOrphanFile);
+	const MCPMapExternalPackages::FResult External = bSuccess
+		? MCPMapExternalPackages::Delete(PackageName, ExternalPackages)
+		: MCPMapExternalPackages::FResult();
 
 	auto Result = MCPSuccess();
 	Result->SetStringField(TEXT("path"), AssetPath);
 	Result->SetBoolField(TEXT("deleted"), bSuccess);
 	Result->SetBoolField(TEXT("forced"), bForce);
+	MCPMapExternalPackages::Describe(Result, External);
+	if (bSuccess && !External.IsComplete())
+	{
+		// The map is gone but part of it is still on disk, which is not the delete that was asked for.
+		Result->SetBoolField(TEXT("success"), false);
+		Result->SetStringField(TEXT("error"), FString::Printf(
+			TEXT("'%s' was deleted, but some of its external packages are still on disk; externalPackagesRemaining lists them and externalPackagesNote says how to finish."), *AssetPath));
+	}
 	if (bRemovedOrphanFile)
 	{
 		Result->SetBoolField(TEXT("removedOrphanFile"), true);
@@ -3085,7 +3023,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::DeleteAsset(const TSharedPtr<FJsonObject>
 		Result->SetBoolField(TEXT("success"), false);
 		Result->SetStringField(TEXT("error"), FString::Printf(
 			TEXT("'%s' was not deleted; the asset is still at this path. reason and the fields beside it say why."), *AssetPath));
-		ApplyDiagnosticsToJson(Result, DiagnoseDeleteFailure(AssetPath));
+		MCPApplyDeleteDiagnosticsToJson(Result, MCPDiagnoseDeleteFailure(AssetPath));
 	}
 
 	// Scoped to what actually happened, the way the batch delete scopes its
@@ -3125,7 +3063,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::DeleteAssetBatch(const TSharedPtr<FJsonOb
 	int32 Refused = 0;
 	int32 ClosedEditors = 0;
 
-	if (MCPIsPlayInEditorActive()) return DeleteDuringPlayError();
+	if (MCPIsPlayInEditorActive()) return MCPDeleteDuringPlayError();
 	int32 Protected = 0;
 	for (const TSharedPtr<FJsonValue>& V : *PathsArr)
 	{
@@ -3149,6 +3087,13 @@ TSharedPtr<FJsonValue> FAssetHandlers::DeleteAssetBatch(const TSharedPtr<FJsonOb
 			Entry->SetStringField(TEXT("status"), TEXT("absent"));
 			Absent++;
 		}
+		else if (IsWorldAsset(Path) && MCPMapExternalPackages::IsOpen(FPackageName::ObjectPathToPackageName(FPackageName::ExportTextPathToObjectPath(Path).TrimStartAndEnd())))
+		{
+			Entry->SetStringField(TEXT("status"), TEXT("refused"));
+			Entry->SetStringField(TEXT("reason"), TEXT("map_open"));
+			Entry->SetStringField(TEXT("error"), TEXT("This is the open map; nothing was deleted. Open another map with level(load, levelPath=<other map>, discardUnsaved=true) or demo(go_home), then delete again."));
+			Refused++;
+		}
 		else if (!bForce && CheckedDeleteRefusal(Path, Entry))
 		{
 			// #976: same rule as the single delete. Per-asset, because one
@@ -3167,9 +3112,13 @@ TSharedPtr<FJsonValue> FAssetHandlers::DeleteAssetBatch(const TSharedPtr<FJsonOb
 				if (bClosed) ClosedEditors++;
 			}
 			bool bRemovedOrphanFile = false;
+			const FString PackageName = FPackageName::ObjectPathToPackageName(FPackageName::ExportTextPathToObjectPath(Path).TrimStartAndEnd());
+			const TArray<FString> ExternalPackages = IsWorldAsset(Path) ? MCPMapExternalPackages::Find(PackageName) : TArray<FString>();
 			if (MCPDeleteAssetFromDisk(Path, bRemovedOrphanFile))
 			{
 				Entry->SetStringField(TEXT("status"), TEXT("deleted"));
+				// #1851: a World Partition map's external packages go with it.
+				MCPMapExternalPackages::Describe(Entry, MCPMapExternalPackages::Delete(PackageName, ExternalPackages));
 				if (bRemovedOrphanFile) Entry->SetBoolField(TEXT("removedOrphanFile"), true);
 				if (bClosed) Entry->SetBoolField(TEXT("closedOpenEditor"), true);
 				Deleted++;
@@ -3177,7 +3126,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::DeleteAssetBatch(const TSharedPtr<FJsonOb
 			else
 			{
 				Entry->SetStringField(TEXT("status"), TEXT("failed"));
-				ApplyDiagnosticsToJson(Entry, DiagnoseDeleteFailure(Path));
+				MCPApplyDeleteDiagnosticsToJson(Entry, MCPDiagnoseDeleteFailure(Path));
 				Failed++;
 			}
 		}
@@ -5457,6 +5406,23 @@ TSharedPtr<FJsonValue> FAssetHandlers::SetAssetProperty(const TSharedPtr<FJsonOb
 	FScopedTransaction Transaction(NSLOCTEXT("UEMCPBridge", "SetAssetProperty", "Set asset property"));
 	Asset->Modify();
 	if (LeafOwner && LeafOwner != Asset) LeafOwner->Modify();
+
+	// #1950: an array write lands element by element on the same index, so a
+	// collection parameter would keep the Id of whatever sat at its index. A
+	// CollectionParameter node binds by Id, so the Ids are carried by name
+	// instead, and a name new to the collection keeps the fresh Id it needs.
+	UMaterialParameterCollection* Collection = Cast<UMaterialParameterCollection>(Asset);
+	const bool bCollectionArray = Collection
+		&& (FinalProp->GetFName() == TEXT("ScalarParameters") || FinalProp->GetFName() == TEXT("VectorParameters"))
+		&& FinalProp->GetOwnerStruct() == UMaterialParameterCollection::StaticClass();
+	TMap<FName, FGuid> CollectionIdsByName;
+	if (bCollectionArray)
+	{
+		for (const FCollectionScalarParameter& P : Collection->ScalarParameters) CollectionIdsByName.Add(P.ParameterName, P.Id);
+		for (const FCollectionVectorParameter& P : Collection->VectorParameters) CollectionIdsByName.Add(P.ParameterName, P.Id);
+		Collection->PreEditChange(FinalProp);
+	}
+
 	FString SetErr;
 	if (!MCPJsonProperty::SetJsonOnPropertyWithOwner(FinalProp, ValuePtr, ValueField, LeafOwner ? LeafOwner : Asset, SetErr))
 	{
@@ -5464,8 +5430,23 @@ TSharedPtr<FJsonValue> FAssetHandlers::SetAssetProperty(const TSharedPtr<FJsonOb
 		return MCPError(FString::Printf(TEXT("Failed to set '%s': %s%s"), *PropertyName, *SetErr, *AssetSocketPropertyHint(Asset, PropertyName)));
 	}
 
+	if (bCollectionArray)
+	{
+		TSet<FGuid> OldIds;
+		for (const TPair<FName, FGuid>& Pair : CollectionIdsByName) OldIds.Add(Pair.Value);
+		auto Rekey = [&CollectionIdsByName, &OldIds](FCollectionParameterBase& P)
+		{
+			if (const FGuid* Kept = CollectionIdsByName.Find(P.ParameterName)) P.Id = *Kept;
+			else if (OldIds.Contains(P.Id) || !P.Id.IsValid()) P.Id = FGuid::NewGuid();
+		};
+		for (FCollectionScalarParameter& P : Collection->ScalarParameters) Rekey(P);
+		for (FCollectionVectorParameter& P : Collection->VectorParameters) Rekey(P);
+		FPropertyChangedEvent CollectionChanged(FinalProp, EPropertyChangeType::ValueSet);
+		Collection->PostEditChangeProperty(CollectionChanged);
+	}
+
 	if (LeafOwner) LeafOwner->PostEditChange();
-	Asset->PostEditChange();
+	if (!bCollectionArray) Asset->PostEditChange();
 	Asset->MarkPackageDirty();
 	MCPNoteBlueprintCDOWrite(OwningBlueprint, PropertyName);
 
@@ -5927,6 +5908,8 @@ TSharedPtr<FJsonValue> FAssetHandlers::SetTextureSettingsByType(const TSharedPtr
 	// bulk_set_asset_properties rejects a duplicate assetPath.
 	TArray<TSharedPtr<FJsonValue>> RollbackItems;
 	TSet<FString> RollbackSeen;
+	const bool bFixSamplers = OptionalBool(Params, TEXT("fixSamplers"), true);
+	TArray<UTexture*> ChangedTextures;
 
 	for (const auto& Pair : (*GroupsObj)->Values)
 	{
@@ -5981,6 +5964,7 @@ TSharedPtr<FJsonValue> FAssetHandlers::SetTextureSettingsByType(const TSharedPtr
 			Tex->LODGroup = Profile->LodGroup;
 			Tex->PostEditChange();
 			Tex->MarkPackageDirty();
+			ChangedTextures.AddUnique(Tex);
 			TSharedPtr<FJsonObject> U = MakeShared<FJsonObject>();
 			U->SetStringField(TEXT("path"), Tex->GetPathName());
 			U->SetStringField(TEXT("group"), Group);
@@ -6031,6 +6015,12 @@ TSharedPtr<FJsonValue> FAssetHandlers::SetTextureSettingsByType(const TSharedPtr
 	{
 		Result->SetBoolField(TEXT("rollbackPossible"), false);
 		Result->SetStringField(TEXT("rollbackNote"), TEXT("No texture was written, so there is nothing to undo."));
+	}
+	// The materials sampling these textures, once for the whole batch (#1994).
+	// Like the textures, a material whose sampler type changed is left dirty.
+	if (ChangedTextures.Num() > 0)
+	{
+		MCPTextureSamplers::UpdateMaterialsForTextures(Result, ChangedTextures, bFixSamplers, /*bDryRun*/ false, /*bSave*/ false);
 	}
 	return MCPResult(Result);
 }

@@ -17,6 +17,7 @@
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
+#include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "GameFramework/PlayerController.h"
@@ -40,6 +41,7 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	ObjectiveTrackerComponent = CreateDefaultSubobject<UTerObjectiveTrackerComponent>(TEXT("ObjectiveTrackerComponent"));
 	SkillComponent = CreateDefaultSubobject<UTerSkillComponent>(TEXT("SkillComponent"));
 	CurrencyComponent = CreateDefaultSubobject<UTerCurrencyComponent>(TEXT("CurrencyComponent"));
+	FeatureAccessComponent = CreateDefaultSubobject<UTerFeatureAccessComponent>(TEXT("FeatureAccessComponent"));
 }
 
 UAbilitySystemComponent* ATerPlayerState::GetAbilitySystemComponent() const
@@ -179,7 +181,7 @@ void ATerPlayerState::BeginPlay()
 	UpdateSaveSectionBundleReady();
 	if (HasAuthority() && !bSaveSectionBundleReady)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: PlayerState '%s' began play before its Inventory, Equipment, QuickBar, and Skills save sections were ready."), *GetNameSafe(this));
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: PlayerState '%s' began play before its required save sections were ready."), *GetNameSafe(this));
 	}
 }
 
@@ -221,7 +223,8 @@ void ATerPlayerState::HandleSaveSectionsApplied()
 void ATerPlayerState::UpdateSaveSectionBundleReady()
 {
 	if (bSaveSectionBundleReady || !HasAuthority() || !InventoryManagerComponent
-		|| !EquipmentManagerComponent || !QuickBarComponent || !SkillComponent || !CurrencyComponent)
+		|| !EquipmentManagerComponent || !QuickBarComponent || !SkillComponent || !CurrencyComponent
+		|| !FeatureAccessComponent)
 	{
 		return;
 	}
@@ -232,7 +235,8 @@ void ATerPlayerState::UpdateSaveSectionBundleReady()
 		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(EquipmentManagerComponent)
 		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(QuickBarComponent)
 		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(SkillComponent)
-		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(CurrencyComponent))
+		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(CurrencyComponent)
+		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(FeatureAccessComponent))
 	{
 		return;
 	}

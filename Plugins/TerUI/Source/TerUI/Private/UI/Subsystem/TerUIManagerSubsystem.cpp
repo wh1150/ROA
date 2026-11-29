@@ -4,12 +4,15 @@
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "UI/TerUIExtensionData.h"
 #include "UI/TerUIPolicy.h"
 #include "UI/TerUIRootLayout.h"
 #include "UI/TerUIManagerSettings.h"
+#include "UI/TerUITagList.h"
 #include "UObject/UObjectHash.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
 
 namespace TerUIMessageTags
 {
@@ -520,7 +523,8 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::PushExtensionWidgetForPlayer(
 		return nullptr;
 	}
 
-	if (UTerUIActivatableWidget* Existing = FindActiveExtensionWidgetForPlayer(LocalPlayer, ExtensionTag))
+	const bool bPassiveGuide = LayerTag == UITags::UI_Layer_GuideOverlay;
+	if (UTerUIActivatableWidget* Existing = FindActiveExtensionWidgetForPlayer(LocalPlayer, ExtensionTag, bPassiveGuide))
 	{
 		return Existing;
 	}
@@ -550,7 +554,21 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::PushExtensionWidgetForPlayer(
 			*ExtensionTag.ToString());
 		return nullptr;
 	}
-	UTerUIActivatableWidget* Widget = PushWidgetForPlayer(LocalPlayer, LayerTag, WidgetClass);
+	UTerUIActivatableWidget* Widget = nullptr;
+	if (bPassiveGuide)
+	{
+		APlayerController* Controller = LocalPlayer->GetPlayerController(GetGameInstance()->GetWorld());
+		Widget = Controller ? CreateWidget<UTerUIActivatableWidget>(Controller, WidgetClass) : nullptr;
+		if (!Widget || !RegisterLayerWidget(LocalPlayer, LayerTag, Widget) || !Widget->GetParent())
+		{
+			UnregisterLayerWidget(Widget);
+			return nullptr;
+		}
+	}
+	else
+	{
+		Widget = PushWidgetForPlayer(LocalPlayer, LayerTag, WidgetClass);
+	}
 	if (Widget)
 	{
 		for (auto It = PushedExtensionWidgets.CreateIterator(); It; ++It)
@@ -572,6 +590,14 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::FindActiveExtensionWidgetForPla
 	const auto* Entry = Widgets ? Widgets->Find(ExtensionTag) : nullptr;
 	UTerUIActivatableWidget* Widget = Entry ? Entry->Get() : nullptr;
 	return Widget && (bIncludeInactive || Widget->IsActivated()) ? Widget : nullptr;
+}
+
+bool UTerUIManagerSubsystem::IsWidgetInLayerForPlayer(ULocalPlayer* LocalPlayer, FGameplayTag LayerTag,
+	const UTerUIActivatableWidget* Widget) const
+{
+	const UTerUIRootLayout* Root = CurrentPolicy && LocalPlayer ? CurrentPolicy->GetRootLayout(LocalPlayer) : nullptr;
+	const UCommonActivatableWidgetContainerBase* Layer = Root ? Root->GetLayerWidget(LayerTag) : nullptr;
+	return Widget && Layer && Layer->GetWidgetList().Contains(Widget);
 }
 
 void UTerUIManagerSubsystem::ForgetExtensionWidget(UUserWidget* Widget)

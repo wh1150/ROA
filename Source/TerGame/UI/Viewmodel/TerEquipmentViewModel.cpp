@@ -567,14 +567,24 @@ bool UTerEquipmentViewModel::Equip(FTerEquipmentSlot Key, UTerItemInstance* Item
 {
     ATerPlayerState* PlayerState = GetSourcePlayerState();
     UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-    return PlayerState && PlayerState->HasAuthority() && Equipment && Equipment->EquipItem(ItemInstance, Key);
+    if (!Equipment || !PlayerState->HasAuthority())
+    {
+        return false;
+    }
+
+    return Equipment->EquipItem(ItemInstance, Key);
 }
 
 bool UTerEquipmentViewModel::Unequip(FTerEquipmentSlot Key)
 {
     ATerPlayerState* PlayerState = GetSourcePlayerState();
     UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-    return PlayerState && PlayerState->HasAuthority() && Equipment && Equipment->ClearEquipment(Key);
+    if (!Equipment || !PlayerState->HasAuthority())
+    {
+        return false;
+    }
+
+    return Equipment->ClearEquipment(Key);
 }
 
 bool UTerEquipmentViewModel::CanUnequip(FTerEquipmentSlot Key) const
