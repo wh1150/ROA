@@ -22,8 +22,7 @@ namespace TerInventoryPlayerSocketsPrivate
             TerEquipmentSlotTags::CharacterModule_Head,
             TerEquipmentSlotTags::CharacterModule_Torso,
             TerEquipmentSlotTags::CharacterModule_Arm,
-            TerEquipmentSlotTags::CharacterModule_Leg,
-            TerEquipmentSlotTags::Frame
+            TerEquipmentSlotTags::CharacterModule_Leg
         };
         static const FGameplayTag BurstSlots[] =
         {
@@ -39,6 +38,10 @@ namespace TerInventoryPlayerSocketsPrivate
             return MakeArrayView(CharacterSlots);
         case ETerInventoryModulePhase::Burst:
             return MakeArrayView(BurstSlots);
+        case ETerInventoryModulePhase::AppearanceSkeletal:
+            return TerEquipmentSlotTags::AppearanceSkeletalSlots();
+        case ETerInventoryModulePhase::AppearanceStatic:
+            return TerEquipmentSlotTags::AppearanceStaticSlots();
         default:
             return {};
         }
@@ -99,6 +102,12 @@ TArray<UObject*> UTerInventoryPlayerWidget::BuildModuleSocketItems(ETerInventory
         break;
     case ETerInventoryModulePhase::Suget:
         Definitions = &SugetModuleSockets;
+        break;
+    case ETerInventoryModulePhase::AppearanceSkeletal:
+        Definitions = &AppearanceSkeletalSockets;
+        break;
+    case ETerInventoryModulePhase::AppearanceStatic:
+        Definitions = &AppearanceStaticSockets;
         break;
     default:
         break;
@@ -189,7 +198,7 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
         const int32 Index = Socket->SocketIndex;
         if (ModuleDockStage == EModuleDockStage::Overview)
         {
-            const FGameplayTag CameraProfile = Phase == ETerInventoryModulePhase::Character
+            const FGameplayTag CameraProfile = IsTerInventoryCharacterLikePhase(Phase)
                 ? ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType) : FGameplayTag();
             const TGuardValue<FGameplayTag> ScopedCameraProfile(PreviewSocketCameraProfile, CameraProfile);
             SelectModulePhase(Phase);
@@ -206,7 +215,7 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
             return;
         }
         SelectedModuleSocketIndex = Socket->SocketIndex;
-        if (CurrentModulePhase == ETerInventoryModulePhase::Character && MenuOwner.IsValid())
+        if (IsTerInventoryCharacterLikePhase(CurrentModulePhase) && MenuOwner.IsValid())
         {
             MenuOwner->SetInventoryCameraProfile(ResolveCharacterSocketCameraProfile(Socket->EquipmentSlot.SlotType));
         }

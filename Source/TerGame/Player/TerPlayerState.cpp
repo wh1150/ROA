@@ -96,7 +96,7 @@ void ATerPlayerState::PostInitializeComponents()
 	// Temporary default loadout scaffold. Definitions are granted to Inventory before the normal ItemInstance equip path.
 	if (HasAuthority() && EquipmentManagerComponent && InventoryManagerComponent)
 	{
-		const auto GrantAndEquipDefault = [this](const UTerItemDefinition* ItemDefinition)
+		const auto GrantAndEquipDefault = [this](const UTerItemDefinition* ItemDefinition, bool bEquip)
 		{
 			if (!ItemDefinition)
 			{
@@ -124,13 +124,23 @@ void ATerPlayerState::PostInitializeComponents()
 				return;
 			}
 			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(ItemDefinition);
-			if (bAutoEquipDefaultWeapons && !Items.IsEmpty())
+			if (bEquip && !Items.IsEmpty())
 			{
 				EquipmentManagerComponent->EquipItem(Items.Last(), FTerEquipmentSlot(SlotType, 0));
 			}
 		};
-		GrantAndEquipDefault(DefaultWeaponItemDefinition);
-		GrantAndEquipDefault(AdditionalDefaultWeaponItemDefinition);
+		GrantAndEquipDefault(DefaultWeaponItemDefinition, bAutoEquipDefaultWeapons);
+		GrantAndEquipDefault(AdditionalDefaultWeaponItemDefinition, bAutoEquipDefaultWeapons);
+		// 기본 외형(머리/헤어/몸통/팔/다리/의상, 머리띠, 무릎, 날개1)은 항상 장착한다. 새 게임만: 세이브를 불러오면 세이브 내용으로 바뀐다.
+		for (const UTerItemDefinition* Appearance : DefaultAppearanceItemDefinitions)
+		{
+			GrantAndEquipDefault(Appearance, true);
+		}
+		// 갖고만 시작하는 외형(날개2, 꼬리1): 외형 화면에서 골라 끼운다.
+		for (const UTerItemDefinition* Appearance : DefaultAppearanceOwnedItemDefinitions)
+		{
+			GrantAndEquipDefault(Appearance, false);
+		}
 	}
 }
 
@@ -191,6 +201,21 @@ void ATerPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ATerPlayerState::HandleSaveSectionsApplied()
 {
+	// 세이브 불러오기는 인벤토리를 세이브 내용으로 바꾼다. 외형 아이템(기본·보유)이 없는 예전 세이브에서도 외형 화면에서
+	// 고를 수 있게, 없는 것만 장착하지 않고 1개씩 지급한다(이미 있으면 아무것도 안 함, 장비 복원 결과는 건드리지 않음).
+	if (HasAuthority() && InventoryManagerComponent)
+	{
+		for (const TArray<TObjectPtr<UTerItemDefinition>>* List : { &DefaultAppearanceItemDefinitions, &DefaultAppearanceOwnedItemDefinitions })
+		{
+			for (const UTerItemDefinition* Appearance : *List)
+			{
+				if (Appearance && InventoryManagerComponent->GetItemsByDefinition(Appearance).IsEmpty())
+				{
+					InventoryManagerComponent->AddItemDefinition(Appearance, 1);
+				}
+			}
+		}
+	}
 	// 스킬·장비를 포함한 모든 저장 섹션의 최종 값이 적용된 뒤 알린다.
 	OnPlayerStateRestored.Broadcast();
 }

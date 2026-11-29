@@ -40,6 +40,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Pause")
 	TSubclassOf<UTerSystemMenuWidget> SystemMenuClass;
 
+	// --- Experience의 Extension 데이터에 등록된 외형 화면 태그(2026-11-25). 위젯 클래스(WBP_AppearanceScreen)는 데이터에서 지정한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Appearance",
+		meta=(Categories="Ter.UI.Extension"))
+	FGameplayTag AppearanceExtensionTag;
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -53,6 +58,7 @@ protected:
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> InventoryButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerMenuTabWidget> SystemButton;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> SkillButton;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerMenuTabWidget> AppearanceButton;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> BackHint;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
@@ -65,6 +71,7 @@ private:
 	void HandleKeyHintConfirm();
 	UFUNCTION() void OpenInventory();
 	UFUNCTION() void OpenSkillScreen();
+	UFUNCTION() void OpenAppearanceScreen();
 	UFUNCTION() void OpenSystemMenu();
 	UFUNCTION() void HandleSystemMenuClosed();
 

@@ -191,7 +191,8 @@ public:
 	void SetLandingBlocked(bool bBlocked) { bLandingBlocked = bBlocked; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="TailSheath")
-	FName PartSlot = TEXT("Tail");
+	// 꼬리 바디 파츠 슬롯 = 외형 스태틱 포인트 "Tailbone"(2026-11-25, 이전 "Tail").
+	FName PartSlot = TEXT("Tailbone");
 
 	// 이 뼈가 있는 꼬리에서만 동작한다(예: tailD_09).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="TailSheath")
