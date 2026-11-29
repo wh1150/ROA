@@ -34,6 +34,8 @@ public:
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool CanDodge() const override { return false; }
+	// 순찰·배회는 미니건 전용 순찰을 쓴다.
+	virtual bool SupportsIdleMovement() const override { return false; }
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 
 	// --------- 자세 ---------

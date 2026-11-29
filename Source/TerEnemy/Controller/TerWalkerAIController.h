@@ -18,6 +18,7 @@ class UAISenseConfig_Sight;
 class UAbilitySystemComponent;
 class UAISenseConfig_Hearing;
 struct FPathFollowingResult;
+enum class ECrowdSimulationState : uint8;
 
 UCLASS()
 class TERENEMY_API ATerWalkerAIController : public AAIController {
@@ -41,6 +42,17 @@ public:
 	virtual void CancelCombatMovement();
 	bool ReturnHome();
 	void HandleWalkerDeath();
+
+	// --------- 평시(플레이어 미발견) 이동: 순찰 스쿼드 지휘 또는 배회 ---------
+	// 배회하거나 순찰 스쿼드에 속해 평시에 움직이는가. 이때 복귀는 이동 없이 바로 끝나고 평시 이동이 자리를 잡는다.
+	bool UsesIdleMovement() const;
+	// Idle 상태 진입/이탈에서 부른다.
+	void StartIdleMovement();
+	void StopIdleMovement();
+	bool IsIdleMovementActive() const { return bIdleMovementActive; }
+	// 순찰 액터가 지휘하는 이동. 평시 이동 중일 때만 받는다.
+	bool RequestIdleMoveTo(const FVector& Goal, float Speed, bool bStopOnFinish);
+	bool HasIdleMoveRequest() const { return IdleMoveRequestID.IsValid(); }
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 
@@ -51,6 +63,10 @@ protected:
 	virtual void HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result);
 	virtual void ClearCombatDelegates();
 	void BroadcastPlayerLost();
+	/** 순찰 스쿼드의 다른 멤버가 아직 타깃을 인식 범위 안에 두고 있는가 */
+	bool IsPatrolSquadTrackingPlayer() const;
+	/** 놓침 거리를 넘었고 순찰 스쿼드도 전원 놓쳤으면 true. 스쿼드가 추적 중이면 혼자 놓치지 않고 전투를 이어간다. */
+	bool ShouldLosePlayer(float Distance, float LoseDistance) const;
 	/** 이동 없이 전투 타깃과 타깃 관련 구독만 해제한다. */
 	void ClearCombatTarget();
 
@@ -103,6 +119,19 @@ private:
 	FTimerHandle PlayerDeathReturnHomeTimerHandle;
 	
 	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
+
+	void ApplyIdleMoveSettings(float Speed);
+	void SwitchCrowdSimulation(ECrowdSimulationState NewState);
+	void ScheduleWanderMove();
+	void RequestWanderMove();
+	FTimerHandle WanderWaitTimerHandle;
+	FAIRequestID IdleMoveRequestID = FAIRequestID::InvalidRequest;
+	bool bIdleMovementActive = false;
+	// 순찰 액터의 지휘 없이 각자 배회 중인가
+	bool bWandering = false;
+	// 평시 이동 동안 바꾼 방향 전환 값을 되돌리기 위한 원래 값
+	float SavedGroundFriction = 0.f;
+	FRotator SavedRotationRate = FRotator::ZeroRotator;
 
 	FGameplayMessageListenerHandle PlayerAttackListener;
 	virtual void HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);

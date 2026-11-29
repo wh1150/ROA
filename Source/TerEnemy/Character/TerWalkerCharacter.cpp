@@ -29,6 +29,7 @@
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Sound/TerSoundSubsystem.h"
 #include "Squad/TerWalkerSquadSubsystem.h"
+#include "Squad/Patrol/TerWalkerPatrolZone.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -129,8 +130,17 @@ void ATerWalkerCharacter::BeginPlay()
 	InitAbilitySystemComponent();
 }
 
+ATerWalkerPatrolZone* ATerWalkerCharacter::GetPatrolZone() const
+{
+	return PatrolZone.Get();
+}
+
 void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ATerWalkerPatrolZone* Zone = PatrolZone.Get())
+	{
+		Zone->HandleMemberGone(this);
+	}
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);

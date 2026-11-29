@@ -20,6 +20,8 @@
 #include "TimerManager.h"
 #include "Perception/AISenseConfig_Hearing.h"
 #include "Perception/AISense_Hearing.h"
+#include "NavigationSystem.h"
+#include "Squad/Patrol/TerWalkerPatrolZone.h"
 
 ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
@@ -127,7 +129,16 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_ReturnHomeFinished : TerEnemyNativeGameplayTags::Enemy_ReturnHomeFailed);
 		return;
 	}
-	
+
+	if (IdleMoveRequestID.IsValid() && RequestID == IdleMoveRequestID)
+	{
+		// 순찰 액터가 새 목적지를 주며 이전 이동을 끊은 경우는 무시한다.
+		if (Result.HasFlag(FPathFollowingResultFlags::NewRequest)) return;
+		IdleMoveRequestID = FAIRequestID::InvalidRequest;
+		if (bIdleMovementActive && bWandering) ScheduleWanderMove();
+		return;
+	}
+
 	HandleCombatMoveCompleted(RequestID, Result);
 }
 
@@ -204,6 +215,147 @@ void ATerWalkerAIController::OnPossess(APawn* InPawn)
 	}
 
 	StateTreeAIComponent->StartLogic();
+}
+
+bool ATerWalkerAIController::UsesIdleMovement() const
+{
+	if (!IsValid(ControlledEnemy) || !ControlledEnemy->SupportsIdleMovement()) return false;
+	return ControlledEnemy->GetPatrolZone() || ControlledEnemy->WanderRadius > 0.f;
+}
+
+void ATerWalkerAIController::StartIdleMovement()
+{
+	if (bIdleMovementActive || !UsesIdleMovement()) return;
+	bIdleMovementActive = true;
+
+	// 군중 분리·회피는 뭉쳐 걷는 이웃 때문에 속도 방향을 계속 흔들어 몸이 떨린다. 평시 이동 동안은 군중 시뮬레이션에서 빠져
+	// 일반 경로 이동을 하고, 다른 walker 에게는 장애물로만 보이게 한다. 상태 전환은 이동이 멈춰 있을 때만 된다.
+	if (UCrowdFollowingComponent* CrowdFollowing = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent()))
+	{
+		CrowdFollowing->SetCrowdSeparation(false);
+		SwitchCrowdSimulation(ECrowdSimulationState::ObstacleOnly);
+	}
+
+	// 방향 전환을 부드럽게: 지면 마찰은 속력을 유지한 채 속도 방향이 새 방향으로 돌아가는 빠르기를 정한다.
+	// 마찰을 낮추면 모서리를 둥글게 돌고, 몸 회전도 그에 맞춰 늦춘다. 끝나면 원래 값으로 되돌린다.
+	UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement();
+	SavedGroundFriction = CM->GroundFriction;
+	SavedRotationRate = CM->RotationRate;
+	CM->GroundFriction = ControlledEnemy->IdleTurnFriction;
+	CM->RotationRate = FRotator(0.f, ControlledEnemy->IdleTurnRate, 0.f);
+
+	// 스플라인 순찰은 액터가 다음 갱신에서 목적지를 준다.
+	const ATerWalkerPatrolZone* Zone = ControlledEnemy->GetPatrolZone();
+	bWandering = !Zone || !Zone->DrivesMemberMovement();
+	if (!bWandering) return;
+
+	// 배회 영역 밖(전투 뒤, 박스 밖)이면 바로 들어가고, 안이면 잠시 쉬었다가 움직인다.
+	const FVector Location = ControlledEnemy->GetActorLocation();
+	const bool bInArea = Zone ? Zone->IsInWanderArea(Location)
+		: FVector::DistSquared2D(Location, ControlledEnemy->HomeLocation) <= FMath::Square(ControlledEnemy->WanderRadius);
+	if (bInArea) ScheduleWanderMove();
+	else RequestWanderMove();
+}
+
+void ATerWalkerAIController::StopIdleMovement()
+{
+	if (!bIdleMovementActive) return;
+	bIdleMovementActive = false;
+	bWandering = false;
+	GetWorldTimerManager().ClearTimer(WanderWaitTimerHandle);
+
+	if (IdleMoveRequestID.IsValid())
+	{
+		const bool bIdleMoveRunning = GetCurrentMoveRequestID() == IdleMoveRequestID;
+		IdleMoveRequestID = FAIRequestID::InvalidRequest;
+		if (bIdleMoveRunning) StopMovement();
+	}
+
+	// 이동을 멈춘 뒤라야 군중 시뮬레이션으로 되돌릴 수 있다.
+	if (UCrowdFollowingComponent* CrowdFollowing = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent()))
+	{
+		CrowdFollowing->SetCrowdSeparation(true);
+		SwitchCrowdSimulation(ECrowdSimulationState::Enabled);
+	}
+	if (IsValid(ControlledEnemy))
+	{
+		UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement();
+		CM->MaxWalkSpeed = ControlledEnemy->DefaultWalkSpeed;
+		CM->GroundFriction = SavedGroundFriction;
+		CM->RotationRate = SavedRotationRate;
+	}
+}
+
+// 군중 관리자는 등록할 때만 시뮬레이션 대상 여부를 정한다. 등록된 채로 Enabled ↔ ObstacleOnly 를 바꾸면 반영되지 않아,
+// ObstacleOnly 로 등록된 개체는 Enabled 로 돌아와도 Detour 가 움직이지 않는다(이동 명령을 받고도 제자리). Disabled 를 거쳐 다시 등록한다.
+void ATerWalkerAIController::SwitchCrowdSimulation(const ECrowdSimulationState NewState)
+{
+	UCrowdFollowingComponent* CrowdFollowing = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent());
+	if (!CrowdFollowing || CrowdFollowing->GetCrowdSimulationState() == NewState) return;
+
+	CrowdFollowing->SetCrowdSimulationState(ECrowdSimulationState::Disabled);
+	CrowdFollowing->SetCrowdSimulationState(NewState);
+}
+
+bool ATerWalkerAIController::RequestIdleMoveTo(const FVector& Goal, const float Speed, const bool bStopOnFinish)
+{
+	if (!bIdleMovementActive || !IsValid(ControlledEnemy)) return false;
+
+	ApplyIdleMoveSettings(Speed);
+	IdleMoveRequestID = FAIRequestID::InvalidRequest;
+	const EPathFollowingRequestResult::Type Result = MoveToLocation(Goal, 30.f, false, true, true, false, nullptr, false);
+	if (Result == EPathFollowingRequestResult::RequestSuccessful)
+	{
+		IdleMoveRequestID = GetCurrentMoveRequestID();
+		GetPathFollowingComponent()->SetStopMovementOnFinish(bStopOnFinish);
+	}
+	return Result != EPathFollowingRequestResult::Failed;
+}
+
+void ATerWalkerAIController::ApplyIdleMoveSettings(const float Speed)
+{
+	ClearFocus(EAIFocusPriority::Gameplay);
+	UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement();
+	CM->bUseControllerDesiredRotation = false;
+	CM->bOrientRotationToMovement = true;
+	CM->MaxWalkSpeed = Speed;
+}
+
+void ATerWalkerAIController::ScheduleWanderMove()
+{
+	const FVector2D Wait = ControlledEnemy->WanderWaitTime;
+	const float Delay = FMath::FRandRange(FMath::Max(0.1f, Wait.X), FMath::Max(0.1f, Wait.Y));
+	GetWorldTimerManager().SetTimer(WanderWaitTimerHandle, this, &ThisClass::RequestWanderMove, Delay, false);
+}
+
+void ATerWalkerAIController::RequestWanderMove()
+{
+	if (!bIdleMovementActive || !bWandering || !IsValid(ControlledEnemy)) return;
+
+	const ATerWalkerPatrolZone* Zone = ControlledEnemy->GetPatrolZone();
+	const UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	const FVector Location = ControlledEnemy->GetActorLocation();
+	constexpr float MinStep = 150.f;
+
+	for (int32 Try = 0; Try < 6; ++Try)
+	{
+		FVector Goal;
+		if (Zone)
+		{
+			if (!Zone->PickWanderPoint(Goal)) continue;
+		}
+		else
+		{
+			FNavLocation Point;
+			if (!Navigation || !Navigation->GetRandomReachablePointInRadius(ControlledEnemy->HomeLocation, ControlledEnemy->WanderRadius, Point)) break;
+			Goal = Point.Location;
+		}
+		if (FVector::DistSquared2D(Goal, Location) < FMath::Square(MinStep)) continue;
+		if (RequestIdleMoveTo(Goal, ControlledEnemy->IdleWalkSpeed, true) && IdleMoveRequestID.IsValid()) return;
+	}
+
+	// 갈 곳을 못 찾으면 쉬었다가 다시 고른다.
+	ScheduleWanderMove();
 }
 
 void ATerWalkerAIController::HandleSpawnAppearanceChanged(const FGameplayTag Tag, int32 Count)
@@ -303,6 +455,7 @@ void ATerWalkerAIController::CleanupPossession()
 {
 	ClearSpawnAppearanceSubscription();
 	if (IsValid(StateTreeAIComponent)) StateTreeAIComponent->StopLogic(TEXT("Unpossess"));
+	StopIdleMovement();
 	PlayerAttackListener.Unregister();
 	ClearPlayerDeathSubscription();
 	CancelCombatMovement();
@@ -346,7 +499,24 @@ void ATerWalkerAIController::ClearTargetPlayer()
 void ATerWalkerAIController::BroadcastPlayerLost()
 {
 	if (!IsValid(ControlledEnemy)) return;
+	// 순찰 스쿼드는 전원이 함께 놓친다.
+	if (ATerWalkerPatrolZone* Zone = ControlledEnemy->GetPatrolZone())
+	{
+		Zone->NotifyMemberLostPlayer(ControlledEnemy);
+		return;
+	}
 	SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
+}
+
+bool ATerWalkerAIController::IsPatrolSquadTrackingPlayer() const
+{
+	const ATerWalkerPatrolZone* Zone = IsValid(ControlledEnemy) ? ControlledEnemy->GetPatrolZone() : nullptr;
+	return Zone && IsValid(TargetPlayer) && Zone->IsSquadTrackingPlayer(ControlledEnemy, TargetPlayer);
+}
+
+bool ATerWalkerAIController::ShouldLosePlayer(const float Distance, const float LoseDistance) const
+{
+	return Distance > LoseDistance && !IsPatrolSquadTrackingPlayer();
 }
 
 void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
@@ -373,7 +543,8 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 	// 플레이어와 높이 차로 감지 상실 시 복귀 요청
 	if (!Stimulus.WasSuccessfullySensed())
 	{
-		if (Player == TargetPlayer && IsValid(ControlledEnemy) && !ControlledEnemy->IsTargetWithinSightHeight(Player))
+		if (Player == TargetPlayer && IsValid(ControlledEnemy) && !ControlledEnemy->IsTargetWithinSightHeight(Player)
+			&& !IsPatrolSquadTrackingPlayer())
 		{
 			BroadcastPlayerLost();
 		}
@@ -440,8 +611,10 @@ bool ATerWalkerAIController::ReturnHome()
 	CancelCombatMovement();
 	
 	ControlledEnemy->CancelCombatAbilities();
-	
-	const EPathFollowingRequestResult::Type Result = MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
+
+	// 평시 이동을 하는 개체는 제자리에서 복귀를 끝내고, Idle 의 배회·순찰이 첫 지점 반경이나 스플라인으로 데려간다.
+	const EPathFollowingRequestResult::Type Result = UsesIdleMovement() ? EPathFollowingRequestResult::AlreadyAtGoal
+		: MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
 	
 	if (Result == EPathFollowingRequestResult::RequestSuccessful)
 	{
@@ -481,8 +654,14 @@ void ATerWalkerAIController::HandleWalkerDeath()
 	TimerManager.ClearTimer(PlayerDeathReturnHomeTimerHandle);
 	
 	ClearCombatDelegates();
+	StopIdleMovement();
 	CancelCombatMovement();
 	PlayerAttackListener.Unregister();
+
+	if (ATerWalkerPatrolZone* Zone = IsValid(ControlledEnemy) ? ControlledEnemy->GetPatrolZone() : nullptr)
+	{
+		Zone->HandleMemberGone(ControlledEnemy);
+	}
 
 	// 시체가 군중 회피 대상으로 남아 살아 있는 Walker의 이동을 막지 않게 한다. 이동을 멈춘(Idle) 뒤에만 해제된다.
 	if (UCrowdFollowingComponent* CrowdFollowing = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent()))
