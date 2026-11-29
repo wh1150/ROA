@@ -34,6 +34,21 @@ struct TERGAME_API FTerInteractionApproachPoint
 	FTransform ArrivalTransform = FTransform::Identity;
 };
 
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerInteractionApproachSpeeds
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Approach", meta=(ClampMin="1.0", Units="cm/s"))
+	float MoveSpeed = 150.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Approach", meta=(ClampMin="1.0", Units="cm/s"))
+	float CorrectionSpeed = 20.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Approach", meta=(ClampMin="1.0", Units="deg/s"))
+	float FinalTurnSpeed = 90.0f;
+};
+
 /** A single selection for one interaction session; transforms are world-space floor positions. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerInteractionApproachPlan
@@ -60,6 +75,9 @@ struct TERGAME_API FTerInteractionApproachPlan
 
 	UPROPERTY(BlueprintReadWrite, Category="Approach")
 	float YawAcceptanceDegrees = 10.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	FTerInteractionApproachSpeeds Speeds;
 };
 
 USTRUCT(BlueprintType)

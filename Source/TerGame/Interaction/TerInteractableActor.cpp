@@ -95,6 +95,8 @@ bool ATerInteractableActor::TryGetInteractionApproachPlan_Implementation(const A
 	{
 		return false;
 	}
+
+	OutPlan.Speeds = ApproachSpeeds;
 	if (ApproachMode == ETerInteractionApproachMode::Radius)
 	{
 		OutPlan.Mode = ETerInteractionApproachMode::Radius;

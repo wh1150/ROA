@@ -17,6 +17,7 @@ class UTerCharacterMovementProfile;
 class UTerMovementModifierSet;
 struct FTerDirectionalSpeeds;
 struct FTerPlayerUIDashRequest;
+struct FTransformTrajectory;
 
 UENUM(BlueprintType)
 enum class ETerLocomotionGait : uint8
@@ -94,6 +95,10 @@ public:
 	void SetInteractionApproachSpeed(float Speed) { InteractionApproachSpeed = Speed; }
 	void SetInteractionApproachInput(const FVector& Direction) { InteractionApproachInput = Direction; }
 	bool IsInteractionApproaching() const { return bInteractionApproach; }
+	void SetGASPCharacterTurnInPlace(float CurrentYaw, float TargetYaw, float TurnSpeed);
+	void ClearGASPCharacterTurnInPlace();
+	bool ApplyGASPCharacterTurnTrajectory(FTransformTrajectory& Trajectory) const;
+
 	/** Replaces the input binding and clears the previous Sprint notification; null unbinds input. */
 	void InitializeLocomotion(UEnhancedInputComponent* InputComponent, const UInputAction* MoveAction,
 		const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction);
@@ -266,6 +271,9 @@ private:
 	bool bInteractionApproach = false;
 	float InteractionApproachSpeed = 150.0f;
 	FVector InteractionApproachInput = FVector::ZeroVector;
+	float GASPCharacterTurnRemainingYaw = 0.0f;
+	float GASPCharacterTurnSpeed = 0.0f;
+	FQuat GASPCharacterTurnMeshFacing = FQuat::Identity;
 	bool bJumpAttacking = false;
 	bool bJumpAttackDescending = false;
 	FVector JumpAttackForwardDirection = FVector::ZeroVector;
