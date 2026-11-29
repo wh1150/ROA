@@ -585,7 +585,7 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     UVerticalBox* StyledRoot = NewObject<UVerticalBox>(StyledHUD);
     UCommonTextBlock* StyledText = NewObject<UCommonTextBlock>(StyledHUD);
     StyledText->SetStyle(LoadClass<UCommonTextStyle>(nullptr,
-        TEXT("/Game/Ter/UI/Style/CTS_BodySmall.CTS_BodySmall_C")));
+        TEXT("/Game/Ter/UI/Style/Fonts/Common/CTS_Body_24.CTS_Body_24_C")));
     StyledRoot->AddChildToVerticalBox(StyledText);
     StyledHUD->InfoPanel = StyledRoot;
     StyledHUD->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
