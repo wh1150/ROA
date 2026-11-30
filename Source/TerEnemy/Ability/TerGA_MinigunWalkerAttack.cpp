@@ -1,6 +1,5 @@
 #include "TerGA_MinigunWalkerAttack.h"
 #include "Animation/AnimInstance.h"
-#include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
 #include "Character/TerMinigunWalkerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -19,10 +18,8 @@
 
 namespace TerMinigunAttackPrivate
 {
-	constexpr double RaisePoseTime = 0.8;   // LowToAim 이 끝나 AO 가 조준 자세에 들어가는 시간
-	constexpr double AimPoseBlendInTime = 0.2;
-	constexpr double LowerTime = 0.6;       // AimToLow 길이
 	constexpr float TurnBlendOutTime = 0.25f;  // Turn 몽타주 블렌드 아웃
+	constexpr double AimPoseBlendInTime = 0.2;
 	constexpr double VisibilityCheckInterval = 0.1;  // 시야 트레이스 간격(LoseTargetDelay 판단용)
 }
 
@@ -58,8 +55,6 @@ void UTerGA_MinigunWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandl
 
 	bPausedByHitReaction = false;
 	bSendCompletionEvent = true;
-	bPushToOverheat = false;
-	bAimReferenceCaptured = false;
 	bStepTurning = false;
 	FacingTurnCount = 0;
 	EndEvent = FGameplayTag();
@@ -67,8 +62,9 @@ void UTerGA_MinigunWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandl
 	bTargetVisible = true;
 	NextVisibilityCheckTime = 0.0;
 
+	// 총은 캐릭터가 인식하는 동안 들고 있다. 다 들지 않았으면 쏘지 않는다.
 	ATerMinigunWalkerCharacter* Enemy = Cast<ATerMinigunWalkerCharacter>(GetAvatarActorFromActorInfo());
-	if (!IsValid(Enemy) || !IsValid(Enemy->TargetPlayer) || !IsValid(Enemy->AIController) || Enemy->IsOverheatLocked())
+	if (!IsValid(Enemy) || !IsValid(Enemy->TargetPlayer) || !IsValid(Enemy->AIController) || !Enemy->IsWeaponReady())
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
@@ -78,30 +74,14 @@ void UTerGA_MinigunWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandl
 	TargetPlayer = Enemy->TargetPlayer;
 	Enemy->CombatComponent->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleReactionFinished);
 
-	// 낮춤 자세에서 총열부터 돌린다.
-	Enemy->SetAimStance(false);
+	// 든 자세에서 총열부터 돌린다. 회전 루프 소리는 바로 내고, 첫 탄은 예열(SpinUpSoundLength) 뒤에 나간다.
 	Enemy->SetBarrelSpinTarget(1.f);
 	Phase = ETerMinigunAttackPhase::SpinUp;
 	const double Now = GetWorld()->GetTimeSeconds();
-	LastTickTime = PhaseStartTime = Now;
-
-	// 회전 루프 소리는 총열이 돌기 시작할 때 바로 낸다. 첫 탄은 예열(SpinUpSoundLength) → 뒷걸음(또는 들기) 뒤에 나간다.
-	bPlannedBackStep = Enemy->ShouldBackStep();
-	const UAnimMontage* BackStep = Enemy->GetBackStepMontage();
-	const double PreFire = bPlannedBackStep && BackStep ? BackStep->GetPlayLength() : TerMinigunAttackPrivate::RaisePoseTime;
+	LastTickTime = Now;
 	const double SoundDuration = Enemy->GetSpinUpSoundDuration();
-	SpinSoundEndTime = 0.0;
 	Enemy->PlaySpinUpSound();
-	if (SoundDuration > 0.0)
-	{
-		// 예열이 뒷걸음·들기보다 길면 그만큼 낮춤 자세로 기다린다.
-		SpinUpWait = FMath::Max(0.0, SoundDuration - PreFire);
-		SpinSoundEndTime = Now + SpinUpWait + PreFire;
-	}
-	else
-	{
-		SpinUpWait = Enemy->SpinUpTime;
-	}
+	SpinSoundEndTime = Now + (SoundDuration > 0.0 ? SoundDuration : Enemy->SpinUpTime);
 
 	ScheduleTick();
 }
@@ -116,25 +96,20 @@ void UTerGA_MinigunWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Han
 	{
 		Enemy->CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleReactionFinished);
 
-		// 사격용 Turn 몽타주·뒷걸음 몽타주가 아직 재생 중이면(다른 몽타주로 끊기지 않았으면) 함께 멈춘다.
-		if (UAnimInstance* AnimInstance = Enemy->GetMesh() ? Enemy->GetMesh()->GetAnimInstance() : nullptr)
+		// 취소될 때 사격용 Turn 몽타주가 아직 재생 중이면(다른 몽타주로 끊기지 않았으면) 함께 멈춘다.
+		// 사격 시간이 끝나 멈출 때는 Turn 을 끝까지 돈다(총은 든 채 캐릭터의 추적이 이어받는다).
+		UAnimInstance* AnimInstance = Enemy->GetMesh() ? Enemy->GetMesh()->GetAnimInstance() : nullptr;
+		if (AnimInstance && bWasCancelled && bStepTurning && !Enemy->bTurnMontageEnded)
 		{
-			if (bStepTurning && !Enemy->bTurnMontageEnded)
-			{
-				AnimInstance->Montage_Stop(TerMinigunAttackPrivate::TurnBlendOutTime, AnimInstance->GetCurrentActiveMontage());
-			}
-			if (Phase == ETerMinigunAttackPhase::BackStep && IsValid(Enemy->GetBackStepMontage()))
-			{
-				AnimInstance->Montage_Stop(TerMinigunAttackPrivate::TurnBlendOutTime, Enemy->GetBackStepMontage());
-			}
+			AnimInstance->Montage_Stop(TerMinigunAttackPrivate::TurnBlendOutTime, AnimInstance->GetCurrentActiveMontage());
 		}
 		bStepTurning = false;
 
+		// 총은 내리지 않는다(인식 중 자세는 캐릭터가 맡는다).
 		Enemy->SetFiring(false);
-		Enemy->SetAimStance(false);
 		// 피격(경직·사망·밀치기)으로 끊기면 정지 소리(SpinDown) 없이 회전 소리만 끈다.
 		const bool bInterruptedByHit = Enemy->CombatComponent->IsReacting() || Enemy->CombatComponent->IsDead() || Enemy->IsCancellingAttackForShove();
-		if (Phase != ETerMinigunAttackPhase::Overheat) Enemy->SetBarrelSpinTarget(0.f, !bInterruptedByHit);
+		Enemy->SetBarrelSpinTarget(0.f, !bInterruptedByHit);
 		Enemy->CombatComponent->NotifyAttackEnd();
 		// 다음 사격까지 쉬는 시간의 기준(사격 위치 잡기에서 FireRestTime 을 기다린다)
 		Enemy->LastAttackEndTime = GetWorld()->GetTimeSeconds();
@@ -155,17 +130,14 @@ void UTerGA_MinigunWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Han
 	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
 	TimerManager.ClearTimer(TickTimerHandle);
 	TimerManager.ClearTimer(ResumeAfterReactionTimerHandle);
-	TimerManager.ClearTimer(LowerTimerHandle);
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
-// 렌더 프레임마다 갱신한다.
-// 기다리기만 하는 단계(내리는 중·과열 몽타주·약한 경직 일시정지)는 갱신하지 않는다.
-// 끝은 각각 LowerTimerHandle·과열 몽타주 끝 델리게이트·ResumeAfterHitReaction 이 맡는다.
+// 렌더 프레임마다 갱신한다. 약한 경직 일시정지 중에는 갱신하지 않는다(ResumeAfterHitReaction 이 다시 시작한다).
 void UTerGA_MinigunWalkerAttack::ScheduleTick()
 {
-	if (!IsActive() || bPausedByHitReaction || Phase == ETerMinigunAttackPhase::Lowering || Phase == ETerMinigunAttackPhase::Overheat) return;
+	if (!IsActive() || bPausedByHitReaction) return;
 	TickTimerHandle = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::TickAttack);
 }
 
@@ -184,28 +156,12 @@ void UTerGA_MinigunWalkerAttack::TickAttack()
 	const float DeltaTime = static_cast<float>(Now - LastTickTime);
 	LastTickTime = Now;
 
-	// 과열·내리는 중은 타이머·델리게이트로 끝난다(ScheduleTick 이 갱신을 멈춘다).
-	if (Phase == ETerMinigunAttackPhase::Overheat || Phase == ETerMinigunAttackPhase::Lowering) return;
-	if (Phase == ETerMinigunAttackPhase::BackStep)
-	{
-		// 총을 드는 동안은 AO 없이 몸 정면(낮춤 AO 는 조준 자세가 되며 빠진다).
-		Enemy->AimTargetRotation = FRotator(0.f, Enemy->GetActorRotation().Yaw, 0.f);
-		ScheduleTick();
-		return;
-	}
-	if (Phase == ETerMinigunAttackPhase::Aligning)
-	{
-		TickAligning(*Enemy);
-		ScheduleTick();
-		return;
-	}
 	// 약한 경직 중에는 쏘지 않고 조준만 유지한다. 갱신은 ResumeAfterHitReaction 이 다시 시작한다.
 	if (bPausedByHitReaction) return;
 
 	if (!Enemy->GetPlayerAimLocation(PlayerAimLocation) || Enemy->bPlayerDead)
 	{
-		BeginAligning(TerEnemyNativeGameplayTags::Enemy_TargetLost);
-		ScheduleTick();
+		FinishWithEvent(TerEnemyNativeGameplayTags::Enemy_TargetLost);
 		return;
 	}
 
@@ -221,8 +177,7 @@ void UTerGA_MinigunWalkerAttack::TickAttack()
 		if (HiddenStartTime < 0.0) HiddenStartTime = Now;
 		if (Now - HiddenStartTime >= Enemy->LoseTargetDelay)
 		{
-			BeginAligning(TerEnemyNativeGameplayTags::Enemy_TargetLost);
-			ScheduleTick();
+			FinishWithEvent(TerEnemyNativeGameplayTags::Enemy_TargetLost);
 			return;
 		}
 	}
@@ -233,34 +188,20 @@ void UTerGA_MinigunWalkerAttack::TickAttack()
 
 	if (Phase == ETerMinigunAttackPhase::SpinUp)
 	{
-		// 예열 중 상체는 낮춤 AO 가 플레이어를 따라간다. 총을 들기 전에 낮춤 자세 그대로 Turn 으로 몸을 플레이어에게 돌린다
-		// (낮춤 AO 는 도는 동안 줄어 0 이 된다). 정면을 본 뒤에 총을 든다.
-		if (!Enemy->IsTrackTurning() && !UpdateFacingTurn(*Enemy) && Now - PhaseStartTime >= SpinUpWait)
+		// 예열 중 조준 AO 는 플레이어를 따라간다. 플레이어가 정면 밖이면 하체 Turn 으로 몸을 먼저 돌리고(한 번),
+		// 예열이 끝나면 쏜다. 캐릭터의 추적 Turn 이 돌고 있으면 끝나길 기다린다.
+		Enemy->TrackAimToPlayer();
+		if (!Enemy->IsTrackTurning() && !UpdateFacingTurn(*Enemy) && Now >= SpinSoundEndTime)
 		{
-			// 총을 들기 직전 항상 뒷걸음한다(뒤에 공간이 없으면 제자리에서 든다).
-			if (bPlannedBackStep && Enemy->ShouldBackStep()) BeginBackStep(*Enemy);
-			else BeginRaise(*Enemy);
+			BeginShooting(*Enemy);
 		}
-		ScheduleTick();
-		return;
-	}
-	if (Phase == ETerMinigunAttackPhase::Raise)
-	{
-		Enemy->AimTargetRotation = FRotator(0.f, Enemy->GetActorRotation().Yaw, 0.f);
-		if (Now >= RaiseEndTime) BeginFacing(*Enemy);
-		ScheduleTick();
-		return;
-	}
-	if (Phase == ETerMinigunAttackPhase::Facing)
-	{
-		TickFacing(*Enemy, Now);
 		ScheduleTick();
 		return;
 	}
 
 	// ---- 사격
 	UpdateAimPoint(*Enemy, DeltaTime);
-	ApplyAim(*Enemy, DeltaTime, true);
+	ApplyAim(*Enemy, DeltaTime);
 	UpdateFiringTurn(*Enemy);
 
 	ShotAccumulator += DeltaTime * Enemy->ShotsPerSecond;
@@ -270,76 +211,14 @@ void UTerGA_MinigunWalkerAttack::TickAttack()
 		FireOnce(*Enemy);
 	}
 
-	// 열: 80% 까지 TimeToVentHeat, 그 뒤 100% 까지 TimeFromVentToOverheat
-	const float Threshold = Enemy->HeatVentThreshold;
-	const float HeatRate = Enemy->Heat < Threshold ? Threshold / Enemy->TimeToVentHeat : (1.f - Threshold) / Enemy->TimeFromVentToOverheat;
-	Enemy->AddHeat(HeatRate * DeltaTime);
-
-	if (Enemy->Heat >= 1.f)
+	// 사격 시간이 끝나면 멈추고 자리를 옮긴다(StateTree).
+	if (Now - FiringStartTime >= Enemy->FireDuration)
 	{
-		BeginOverheat(*Enemy);
-	}
-	else if (Enemy->Heat >= Threshold && !bPushToOverheat)
-	{
-		// 80%: 플레이어가 가까우면 과열을 감수하고 밀어붙이고, 멀면 멈추고 자리를 옮긴다.
-		const float DistanceToPlayer = FVector::Dist2D(Enemy->GetActorLocation(), TargetPlayer->GetActorLocation());
-		if (DistanceToPlayer <= Enemy->PushToOverheatRange) bPushToOverheat = true;
-		else BeginAligning(TerEnemyNativeGameplayTags::Enemy_MinigunHeatVent);
+		FinishWithEvent(TerEnemyNativeGameplayTags::Enemy_MinigunHeatVent);
+		return;
 	}
 
 	ScheduleTick();
-}
-
-// 낮춤 → 물러나며 조준 자세로 든다(루트모션). 끝나면 정면 맞추기로 넘어간다.
-void UTerGA_MinigunWalkerAttack::BeginBackStep(ATerMinigunWalkerCharacter& Enemy)
-{
-	UAnimInstance* AnimInstance = Enemy.GetMesh() ? Enemy.GetMesh()->GetAnimInstance() : nullptr;
-	UAnimMontage* Montage = Enemy.GetBackStepMontage();
-	if (!IsValid(AnimInstance) || !IsValid(Montage) || AnimInstance->Montage_Play(Montage) <= 0.f)
-	{
-		BeginRaise(Enemy);
-		return;
-	}
-
-	Phase = ETerMinigunAttackPhase::BackStep;
-	PhaseStartTime = GetWorld()->GetTimeSeconds();
-	// 몽타주 아래에서 AnimBP 가 미리 조준 자세로 넘어가 있게 한다.
-	Enemy.SetAimStance(true);
-
-	FOnMontageEnded EndDelegate;
-	EndDelegate.BindUObject(this, &ThisClass::HandleBackStepMontageEnded);
-	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
-}
-
-void UTerGA_MinigunWalkerAttack::HandleBackStepMontageEnded(UAnimMontage* Montage, bool bInterrupted)
-{
-	if (!IsActive() || Phase != ETerMinigunAttackPhase::BackStep) return;
-	ATerMinigunWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsValid(Enemy) || bInterrupted)
-	{
-		FinishWithEvent(TerEnemyNativeGameplayTags::Enemy_AttackFailed);
-		return;
-	}
-	BeginFacing(*Enemy);
-}
-
-// 뒤에 공간이 없을 때: 제자리에서 조준 자세로 든다(AnimBP LowToAim). AO 없음.
-void UTerGA_MinigunWalkerAttack::BeginRaise(ATerMinigunWalkerCharacter& Enemy)
-{
-	Phase = ETerMinigunAttackPhase::Raise;
-	const double Now = GetWorld()->GetTimeSeconds();
-	PhaseStartTime = Now;
-	RaiseEndTime = Now + TerMinigunAttackPrivate::RaisePoseTime;
-	Enemy.SetAimStance(true);
-}
-
-// 총을 다 든 상태. AO 를 켜지 않고 몸을 플레이어에게 돌린 뒤 쏜다.
-void UTerGA_MinigunWalkerAttack::BeginFacing(ATerMinigunWalkerCharacter& Enemy)
-{
-	Phase = ETerMinigunAttackPhase::Facing;
-	PhaseStartTime = GetWorld()->GetTimeSeconds();
-	Enemy.SetAimStance(true);
-	Enemy.bAimOffsetEnabled = false;
 }
 
 bool UTerGA_MinigunWalkerAttack::UpdateFacingTurn(ATerMinigunWalkerCharacter& Enemy)
@@ -351,13 +230,11 @@ bool UTerGA_MinigunWalkerAttack::UpdateFacingTurn(ATerMinigunWalkerCharacter& En
 		++FacingTurnCount;
 	}
 
-	// 사격 전 정면 맞추기 Turn 은 한 번만 한다. 플레이어가 계속 돌아도 그 뒤에는 바로 총을 들고 쏘며,
+	// 사격 전 정면 맞추기 Turn 은 한 번만 한다. 플레이어가 계속 돌아도 그 뒤에는 바로 쏘며,
 	// 사격 중 따라가기(조준 AO ±90 + FiringTurnStartYaw 를 넘으면 하체 Turn)가 이어서 쫓는다.
 	if (FacingTurnCount >= 1) return false;
 
-	// 플레이어가 몸 정면에서 FireStartFacingYaw 를 넘으면 돈다.
-	// 총을 내린 자세면 낮춤 Turn(전신), 든 자세면 사격 Turn(하체) 몽타주가 쓰인다(GetTurnMontageData).
-	if (!Enemy.GetPlayerAimLocation(PlayerAimLocation)) return false;
+	// 플레이어가 몸 정면에서 FireStartFacingYaw 를 넘으면 하체 Turn(조준 자세 Turn, GetTurnMontageData)으로 돈다.
 	const float PlayerYaw = (PlayerAimLocation - Enemy.GetActorLocation()).Rotation().Yaw;
 	const float DeltaYaw = FMath::FindDeltaAngleDegrees(Enemy.GetActorRotation().Yaw, PlayerYaw);
 	if (FMath::Abs(DeltaYaw) > Enemy.FireStartFacingYaw && Enemy.StartDrivenTurn(PlayerYaw))
@@ -368,111 +245,24 @@ bool UTerGA_MinigunWalkerAttack::UpdateFacingTurn(ATerMinigunWalkerCharacter& En
 	return false;
 }
 
-void UTerGA_MinigunWalkerAttack::TickFacing(ATerMinigunWalkerCharacter& Enemy, double Now)
-{
-	// AO 없이 상체는 몸 정면. 몸이 돌면 상체도 같이 돈다.
-	// 보통 예열 중 낮춤 Turn 으로 이미 정면이다. 예열 중 돌지 않았는데 드는 사이 플레이어가 벗어났으면 여기서 한 번 돈다.
-	Enemy.AimTargetRotation = FRotator(0.f, Enemy.GetActorRotation().Yaw, 0.f);
-	if (UpdateFacingTurn(Enemy)) return;
-
-	// 첫 탄은 예열(회전 소리 시작 부분)이 끝난 뒤
-	if (Now < SpinSoundEndTime) return;
-	BeginShooting(Enemy);
-}
-
-// 사격 시작. 조준 AO 는 지금 자세(몸 정면, AO 0)에서 켜고, 조준점이 총구가 가리키는 곳에서 플레이어로
-// WalkInDuration 동안 다가오며 AO 가 서서히 플레이어를 향한다.
+// 사격 시작. 조준 AO 는 이미 켜져 플레이어를 따라가고 있다. 조준점은 총구가 가리키는 곳(플레이어 거리)에서
+// WalkInDuration 동안 플레이어로 다가온다. 조준 기준점은 캐릭터가 총을 다 든 순간 잡아 두었다.
 void UTerGA_MinigunWalkerAttack::BeginShooting(ATerMinigunWalkerCharacter& Enemy)
 {
 	Phase = ETerMinigunAttackPhase::Firing;
 	const double Now = GetWorld()->GetTimeSeconds();
-	PhaseStartTime = FiringStartTime = Now;
-	// 조준 AO 가 다 들어온 뒤부터 총열 오차 보정을 쌓는다.
-	AimPoseReadyTime = Now + TerMinigunAttackPrivate::AimPoseBlendInTime;
+	FiringStartTime = Now;
+	AimPoseReadyTime = Now;
 
-	// 조준 기준점은 지금(조준 idle, AO 0) 총열로 한 번만 잡는다. 첫 조준점 = 총구가 가리키는 곳(플레이어 거리).
 	FVector MuzzleStart;
 	FVector MuzzleDirection;
-	if (Enemy.GetMuzzleRay(MuzzleStart, MuzzleDirection))
-	{
-		Enemy.InitializeAimReference(MuzzleStart, MuzzleDirection);
-		WalkInStart = MuzzleStart + MuzzleDirection * FVector::Dist(MuzzleStart, PlayerAimLocation);
-	}
-	else
-	{
-		WalkInStart = PlayerAimLocation;
-	}
+	WalkInStart = Enemy.GetMuzzleRay(MuzzleStart, MuzzleDirection)
+		? MuzzleStart + MuzzleDirection * FVector::Dist(MuzzleStart, PlayerAimLocation)
+		: PlayerAimLocation;
 	AimPoint = WalkInStart;
-	bAimReferenceCaptured = true;
 
 	Enemy.SetFiring(true);
-	Enemy.bAimOffsetEnabled = true;
-	Enemy.BeginAimSettle(true);
 	ShotAccumulator = 1.f; // 첫 탄은 바로
-}
-
-// 사격 끝(80%·대상 상실): 쏘기를 멈추고, 상체(AO)가 보던 방향에 하체 Turn 으로 몸을 맞춘다.
-// 몸이 상체 방향을 보면 AO 가 0 이 되고, 그 상태에서 AO 를 끄고 총을 내린다(Lowering).
-void UTerGA_MinigunWalkerAttack::BeginAligning(FGameplayTag InEndEvent)
-{
-	ATerMinigunWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsValid(Enemy)) return;
-
-	// 아직 총을 내린 자세(예열 중)면 바로 끝낸다. 총은 들었지만 AO 를 켜기 전이면 바로 내린다.
-	if (Phase == ETerMinigunAttackPhase::SpinUp)
-	{
-		FinishWithEvent(InEndEvent);
-		return;
-	}
-	EndEvent = InEndEvent;
-	if (!bAimReferenceCaptured)
-	{
-		BeginLowering(InEndEvent);
-		return;
-	}
-
-	Phase = ETerMinigunAttackPhase::Aligning;
-	PhaseStartTime = GetWorld()->GetTimeSeconds();
-	bAlignTurnStarted = false;
-	Enemy->SetFiring(false);
-	Enemy->SetBarrelSpinTarget(0.f);
-	// 조준 목표는 지금 방향(월드)에 고정하고 피치만 0 으로. 사격 중 Turn 이 돌고 있으면 TickAligning 이 끝나길 기다린다.
-	Enemy->AimTargetRotation.Pitch = 0.f;
-}
-
-void UTerGA_MinigunWalkerAttack::TickAligning(ATerMinigunWalkerCharacter& Enemy)
-{
-	Enemy.BeginAimSettle(false);
-	Enemy.AimTargetRotation.Pitch = 0.f;
-
-	if (bStepTurning)
-	{
-		if (!Enemy.bTurnMontageEnded) return;
-		bStepTurning = false;
-	}
-
-	// 몸이 플레이어 방향에서 EndAlignYaw 를 넘게 벗어나 있으면 하체 Turn 으로 몸을 플레이어 쪽으로 돌린다(한 번).
-	// 조준 AO 각도(총이 몸 옆에 달린 만큼의 차이·총열 보정값 포함)를 기준으로 맞추면 몸이 플레이어에서 10~20° 어긋난 채 남아,
-	// 걷기 시작할 때 이동 회전이 그 차이를 한 번에 돌렸다. 도는 동안 조준 방향(월드)은 그대로라 AO 가 같은 프레임 몸 방향으로 줄어든다.
-	const float ActorYaw = Enemy.GetActorRotation().Yaw;
-	if (!bAlignTurnStarted)
-	{
-		bAlignTurnStarted = true;
-		const float AlignYaw = Enemy.GetPlayerAimLocation(PlayerAimLocation)
-			? (PlayerAimLocation - Enemy.GetActorLocation()).Rotation().Yaw : Enemy.AimTargetRotation.Yaw;
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, AlignYaw)) > Enemy.EndAlignYaw && Enemy.StartDrivenTurn(AlignYaw))
-		{
-			bStepTurning = true;
-			return;
-		}
-	}
-
-	// 남은 각도는 AO 를 천천히 정면으로 되돌린다. AO 가 정면·피치 0 에 닿으면 AO 를 끄고 내린다(겉모습 변화 없음).
-	Enemy.AimTargetRotation.Yaw = ActorYaw;
-	if (FMath::Abs(Enemy.ContinuousAimYaw) < 1.f && FMath::Abs(Enemy.AimWorldRotation.Pitch) < 1.f)
-	{
-		BeginLowering(EndEvent);
-	}
 }
 
 void UTerGA_MinigunWalkerAttack::UpdateAimPoint(ATerMinigunWalkerCharacter& Enemy, float DeltaTime)
@@ -497,15 +287,14 @@ void UTerGA_MinigunWalkerAttack::UpdateAimPoint(ATerMinigunWalkerCharacter& Enem
 	AimPoint = Origin + Next.Vector() * FVector::Dist(PlayerAimLocation, Origin);
 }
 
-void UTerGA_MinigunWalkerAttack::ApplyAim(ATerMinigunWalkerCharacter& Enemy, float DeltaTime, bool bAccumulateFeedback)
+void UTerGA_MinigunWalkerAttack::ApplyAim(ATerMinigunWalkerCharacter& Enemy, float DeltaTime)
 {
 	FVector MuzzleStart;
 	FVector MuzzleForward;
-	// 조준 기준점은 TickAttack 에서 다 든 순간 잡는다. 여기서는 AO 가 다 들어온 뒤 총열 오차만 보정값에 쌓는다
-	// (Turn 몽타주 중·내리는 중에는 총 자세가 사격 자세와 달라 쌓지 않는다).
+	// 조준 기준점은 캐릭터가 총을 다 든 순간 잡는다. 여기서는 총열 오차만 보정값에 쌓는다
+	// (Turn 몽타주 중·피격 뒤 AO 가 다시 들어오는 중에는 총 자세가 사격 자세와 달라 쌓지 않는다).
 	// 총이 아직 목표 쪽으로 도는 중(IsAimSettling)이면 그 차이는 총열 오차가 아니므로 쌓지 않는다.
-	if (bAccumulateFeedback && bAimReferenceCaptured && !bStepTurning && !Enemy.IsAimSettling()
-		&& Enemy.GetMuzzleRay(MuzzleStart, MuzzleForward) && GetWorld()->GetTimeSeconds() >= AimPoseReadyTime)
+	if (!bStepTurning && !Enemy.IsAimSettling() && Enemy.GetMuzzleRay(MuzzleStart, MuzzleForward) && GetWorld()->GetTimeSeconds() >= AimPoseReadyTime)
 	{
 		Enemy.UpdateAimFeedback(MuzzleStart, MuzzleForward, DeltaTime);
 	}
@@ -537,7 +326,7 @@ void UTerGA_MinigunWalkerAttack::UpdateFiringTurn(ATerMinigunWalkerCharacter& En
 		return;
 	}
 
-	// 총을 들어 올리는 중에는 돌지 않는다.
+	// 피격 뒤 AO 가 다시 들어오는 중·Turn 이 빠지는 중에는 돌지 않는다.
 	if (Now < AimPoseReadyTime) return;
 
 	const float TargetYaw = Enemy.AimTargetRotation.Yaw;
@@ -626,66 +415,11 @@ void UTerGA_MinigunWalkerAttack::FireOnce(ATerMinigunWalkerCharacter& Enemy)
 	}
 }
 
-// 몸이 정면을 보고 AO 가 0 인 상태에서 AO 를 끄고 총을 내린 뒤(AimToLow) 끝난다. 총열은 서서히 멈춘다.
-// 내리기 시작하면 낮춤 AO 가 정면(0)에서 다시 플레이어를 따라간다.
-void UTerGA_MinigunWalkerAttack::BeginLowering(FGameplayTag InEndEvent)
-{
-	ATerMinigunWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsValid(Enemy)) return;
-
-	Phase = ETerMinigunAttackPhase::Lowering;
-	PhaseStartTime = GetWorld()->GetTimeSeconds();
-	EndEvent = InEndEvent;
-	Enemy->SetFiring(false);
-	Enemy->SetAimStance(false);
-	Enemy->SetBarrelSpinTarget(0.f);
-	GetWorld()->GetTimerManager().SetTimer(LowerTimerHandle, this, &ThisClass::HandleLowerFinished, static_cast<float>(TerMinigunAttackPrivate::LowerTime), false);
-}
-
-void UTerGA_MinigunWalkerAttack::HandleLowerFinished()
-{
-	if (!IsActive() || Phase != ETerMinigunAttackPhase::Lowering) return;
-	FinishWithEvent(ResolveEndEvent(EndEvent));
-}
-
 FGameplayTag UTerGA_MinigunWalkerAttack::ResolveEndEvent(FGameplayTag InEndEvent) const
 {
 	const ATerMinigunWalkerCharacter* Enemy = ActiveEnemy.Get();
 	const bool bTargetLost = !IsValid(Enemy) || !TargetPlayer.IsValid() || Enemy->TargetPlayer != TargetPlayer.Get();
 	return bTargetLost ? FGameplayTag(TerEnemyNativeGameplayTags::Enemy_TargetLost) : InEndEvent;
-}
-
-// 100%: 총열 급정지·증기·과열 몽타주(털림 → 무겁게 내림). 몽타주가 끝나면 끝난다.
-void UTerGA_MinigunWalkerAttack::BeginOverheat(ATerMinigunWalkerCharacter& Enemy)
-{
-	Phase = ETerMinigunAttackPhase::Overheat;
-	PhaseStartTime = GetWorld()->GetTimeSeconds();
-	EndEvent = TerEnemyNativeGameplayTags::Enemy_MinigunOverheated;
-
-	Enemy.BeginOverheat();
-	Enemy.SetAimStance(false);
-	// 조준 AO 는 과열 몽타주 동안 유지해 상체가 정면으로 한 번에 돌아가지 않게 한다. 보던 방향(월드)은 그대로 두고 피치만 0 으로.
-	// AO 를 켜 둔 동안은 낮춤 추적이 조준 목표를 건드리지 않으므로 한 번만 넣으면 된다.
-	// GA 가 끝나면 꺼지고 낮춤 AO 가 같은 yaw 를 이어받는다.
-	Enemy.bAimOffsetEnabled = bAimReferenceCaptured;
-	Enemy.AimTargetRotation.Pitch = 0.f;
-
-	UAnimInstance* AnimInstance = Enemy.GetMesh() ? Enemy.GetMesh()->GetAnimInstance() : nullptr;
-	UAnimMontage* Montage = Enemy.GetOverheatMontage();
-	if (IsValid(AnimInstance) && IsValid(Montage) && AnimInstance->Montage_Play(Montage) > 0.f)
-	{
-		FOnMontageEnded EndDelegate;
-		EndDelegate.BindUObject(this, &ThisClass::HandleOverheatMontageEnded);
-		AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
-		return;
-	}
-	FinishWithEvent(EndEvent);
-}
-
-void UTerGA_MinigunWalkerAttack::HandleOverheatMontageEnded(UAnimMontage* Montage, bool bInterrupted)
-{
-	if (!IsActive() || Phase != ETerMinigunAttackPhase::Overheat) return;
-	FinishWithEvent(ResolveEndEvent(EndEvent));
 }
 
 void UTerGA_MinigunWalkerAttack::FinishWithEvent(FGameplayTag InEndEvent)
@@ -695,11 +429,10 @@ void UTerGA_MinigunWalkerAttack::FinishWithEvent(FGameplayTag InEndEvent)
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
-// 예열·들기·정면 맞추기·사격 중의 약한 경직만 사격을 유지한다. 끝 정렬·내리는 중·과열 중에는 GA 를 끝낸다.
+// 예열·사격 중 약한 경직은 사격을 유지한다.
 bool UTerGA_MinigunWalkerAttack::CanPauseForHitReaction() const
 {
-	return IsActive() && (Phase == ETerMinigunAttackPhase::SpinUp || Phase == ETerMinigunAttackPhase::Raise
-		|| Phase == ETerMinigunAttackPhase::Facing || Phase == ETerMinigunAttackPhase::Firing);
+	return IsActive();
 }
 
 void UTerGA_MinigunWalkerAttack::PauseForHitReaction()

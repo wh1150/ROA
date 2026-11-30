@@ -7,17 +7,16 @@
 class UAnimMontage;
 class UAudioComponent;
 class UBoxComponent;
-class UNiagaraComponent;
 class UNiagaraSystem;
 class UTerGA_MinigunWalkerAttack;
 
 
 /**
  * 미니건 Walker. 엘리트 장갑형(장갑 부품은 BP 에서 추가), 느리고 화력이 강하다.
- * 평소에는 총을 하반신 앞에 내린 낮춤 자세, 사격할 때만 조준 자세로 든다.
+ * 미발견 중에는 총을 하반신 앞에 내린 낮춤 자세, 플레이어를 인식하면 총을 들고 인식하는 동안 내리지 않는다.
  * 총은 "Rifle" 태그를 붙인 스켈레탈 메시(SKM_Minigun)이며 "Muzzle" 소켓(+X = 총열 앞)을 쓴다.
  * 총열 회전은 총 메시의 반복 회전 애니메이션 재생 속도(BarrelSpinRate)로 표현한다.
- * 사격은 UTerGA_MinigunWalkerAttack 이 맡고, 캐릭터는 조준·열·총열 회전·과열 연출 상태를 가진다.
+ * 사격(FireDuration 동안)은 UTerGA_MinigunWalkerAttack 이 맡고, 캐릭터는 자세·조준·총열 회전 상태를 가진다.
  */
 UCLASS()
 class TERENEMY_API ATerMinigunWalkerCharacter : public ATerRifleWalkerCharacter {
@@ -91,35 +90,35 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
 	float SpinUpSoundFadeInTime = 0.5f;
 
-	// --------- 열 ---------
-	void AddHeat(float Amount);
-	bool IsOverheatLocked() const;
-	// 과열 잠금이 아니고, 열이 HeatResumeThreshold 이하이며, 지난 사격 뒤 FireRestTime 이 지났는지
+	// --------- 총 들기(인식하는 동안 내리지 않음) ---------
+	// 총을 다 들어 조준 AO 가 켜져 있는지. 이때만 사격 위치로 걷거나 사격을 시작한다.
+	bool IsWeaponReady() const { return bAimStance && bAimOffsetEnabled && !bRaisingWeapon; }
+	// 지난 사격이 끝나고 FireRestTime 이 지났는지
 	bool IsReadyToFire() const;
-	void BeginOverheat();
-	UAnimMontage* GetOverheatMontage() const { return OverheatMontage; }
+	// 조준 AO 목표를 플레이어로 정한다. AO 각도는 AimRaise 속도로 따라간다(사격 전·사격 사이·이동 중).
+	void TrackAimToPlayer();
 
 	UTerGA_MinigunWalkerAttack* GetActiveMinigunAttackGA() const;
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
 
-	// --------- 인식 중 상체 추적(총을 내린 자세) ---------
-	// 컨트롤러가 매 틱 부른다. 사격 GA 가 AO 를 쥐고 있지 않으면 낮춤 AO 로 상체를 플레이어 쪽으로 돌리고,
-	// bAllowTurn(정지 중)일 때 플레이어가 LowTurnStartYaw 를 넘으면 Turn 몽타주로 몸을 돌린다.
+	// --------- 인식 중 자세·상체 추적 ---------
+	// 컨트롤러가 매 틱 부른다. 인식하면 총을 들고(처음 한 번은 뒤에 공간이 있으면 뒷걸음), 사격 GA 가 없는 동안
+	// 조준 AO 로 상체를 플레이어 쪽으로 돌리며, bAllowTurn(정지 중)일 때 FiringTurnStartYaw 를 넘으면 하체 Turn 으로 몸을 돌린다.
+	// 인식을 잃으면 AO 를 정면으로 되돌린 뒤 총을 내린다.
 	void UpdateTargetTracking(float DeltaTime, bool bAllowTurn);
-	// 걷기 시작하면 컨트롤러가 부른다. 진행 중인 낮춤 추적 Turn 을 멈춘다(몸 회전은 이동에 맡김).
+	// 걷기 시작하면 컨트롤러가 부른다. 진행 중인 추적 Turn 을 멈춘다(몸 회전은 이동에 맡김).
 	void CancelTrackTurnForMove();
 	bool IsTrackTurning() const { return bTrackTurning; }
 
-	// AnimBP: 낮춤 AO(AO_Minigun_Idle_Low)를 쓸지. 인식 중이고 총을 내린 자세일 때 true.
+	// AnimBP: 낮춤 AO(AO_Minigun_Idle_Low)를 쓸지. 총을 내린 자세에서 상체가 아직 정면이 아닐 때(밀치기·인식 상실 직후) true.
 	UFUNCTION(BlueprintPure, Category = "Animation")
 	bool IsLowAimOffsetActive() const;
 
 	virtual const UTerCommonEnemyMontageData* GetTurnMontageData() const override;
 
 	// --------- 뒷걸음 ---------
-	// 사격 전 항상 뒷걸음한다. 뒤에 물러날 공간이 없으면 false.
+	// 인식 후 처음 총을 들 때 뒷걸음한다. 뒤에 물러날 공간이 없으면 false.
 	bool ShouldBackStep() const;
-	UAnimMontage* GetBackStepMontage() const { return BackStepMontage; }
 
 	// --------- 밀치기 ---------
 	// 피격 반응을 정하기 전에 전투 컴포넌트가 부른다. 연속 피격 조건이 맞으면 밀치기를 시작하고 true.
@@ -178,10 +177,6 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	float AimFeedbackPitch = 0.f;
 
-	// 0~1. 1 이 되면 과열
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Minigun")
-	float Heat = 0.f;
-
 	// 0~1 총열 회전 정도
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Minigun")
 	float BarrelSpin = 0.f;
@@ -191,7 +186,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Move", meta = (Units = "cm/s", ClampMin = "0.0"))
 	float MoveSpeed = 120.f;
 
-	// 플레이어를 보며 옆으로 걷는 속도(열 배출·과열 뒤 자리 옮기기)
+	// 플레이어를 보며 옆으로 걷는 속도(사격 뒤 자리 옮기기)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Move", meta = (Units = "cm/s", ClampMin = "0.0"))
 	float StrafeSpeed = 110.f;
 
@@ -204,25 +199,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Move", meta = (Units = "s", ClampMin = "0.0"))
 	float MoveTurnRampTime = 0.5f;
 
-	// 열 80% 뒤 옆으로 옮기는 거리
+	// 사격이 끝난 뒤(사격 시간 끝) 옆으로 옮기는 거리. 쉬는 시간(FireRestTime) 중 옆걸음에도 쓴다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Move", meta = (Units = "cm", ClampMin = "0.0"))
-	FVector2D HeatVentRepositionDistance = FVector2D(200.f, 300.f);
+	FVector2D FireRepositionDistance = FVector2D(200.f, 300.f);
 
-	// 100% 과열 뒤 옆으로 옮기는 거리
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Move", meta = (Units = "cm", ClampMin = "0.0"))
-	FVector2D OverheatRepositionDistance = FVector2D(300.f, 400.f);
-
-	// --------- 낮춤 자세 상체 추적 ---------
+	// --------- 낮춤 자세 상체 ---------
 	// (낮춤 AO 범위 Yaw -60~60 는 AO_Minigun_Idle_Low 블렌드스페이스가 자르므로 AO 각도는 조준 AO 와 같은 값을 쓴다.)
-	// 정지 중 플레이어가 몸 정면에서 이 각도를 넘으면 Turn 몽타주로 몸을 돌린다.
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|LowAim", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "180.0"))
-	float LowTurnStartYaw = 55.f;
-
-	// 상체가 플레이어를 따라가는 최대 각속도
+	// 총을 내린 자세에서 상체(낮춤 AO)가 도는 최대 각속도(밀치기 전 Turn 중 플레이어 쪽으로, 대상이 없을 때 정면으로)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|LowAim", meta = (Units = "deg", ClampMin = "0.0"))
 	float LowTrackYawSpeed = 180.f;
 
-	// --------- 뒷걸음(총을 들기 직전, 항상) ---------
+	// --------- 뒷걸음(인식 후 처음 총을 들 때) ---------
 	// 뒤 공간 확인 거리(AM_Minigun_BackStep 루트모션 100cm)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|BackStep", meta = (Units = "cm", ClampMin = "0.0"))
 	float BackStepDistance = 100.f;
@@ -282,6 +269,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (ClampMin = "0.1"))
 	float ShotsPerSecond = 35.f;
 
+	// 한 번 사격하는 시간(첫 탄부터). 끝나면 쏘기를 멈추고 총을 든 채 옆으로 자리를 옮긴다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.1"))
+	float FireDuration = 1.5f;
+
+	// 사격이 끝난 뒤 다음 사격까지 최소 쉬는 시간
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
+	float FireRestTime = 5.f;
+
 	// 탄 하나의 무작위 퍼짐(원뿔 반각)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0"))
 	float ShotSpreadAngle = 1.5f;
@@ -295,7 +290,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
 	float ShotKnockbackHoldTime = 0.15f;
 
-	// 사격 시작 전 총열 예열(회전만, 낮춤 자세)
+	// 사격 시작 전 총열 예열(회전만, 조준 자세)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
 	float SpinUpTime = 0.6f;
 
@@ -306,17 +301,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (ClampMin = "0.0"))
 	float MaxBarrelSpinPlayRate = 4.f;
 
-	// 사격 전 플레이어가 몸 정면에서 이 각도를 넘으면 Turn 으로 먼저 몸을 플레이어에게 돌린다(예열 중 낮춤 Turn, 한 번만).
+	// 사격 전(예열 중) 플레이어가 몸 정면에서 이 각도를 넘으면 하체 Turn 으로 먼저 몸을 플레이어에게 돌린다(한 번만).
 	// 그 뒤 플레이어가 다시 벗어나도 돌지 않고 쏘며, 사격 중 따라가기(AO + 하체 Turn)가 쫓는다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
 	float FireStartFacingYaw = 15.f;
 
-	// 사격이 끝날 때 상체(AO)가 몸 정면에서 이 각도를 넘게 틀어져 있으면 하체 Turn 으로 몸을 상체 방향에 맞춘 뒤 총을 내린다.
-	// 이보다 작은 각도는 AO 를 천천히 0 으로 되돌린다.
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
-	float EndAlignYaw = 10.f;
-
-	// 첫 조준점(총을 들어 정면을 본 순간 총구가 가리키는 곳)에서 플레이어까지 조준이 다가오는 시간
+	// 첫 조준점(사격 시작 순간 총구가 가리키는 곳)에서 플레이어까지 조준이 다가오는 시간
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|WalkIn", meta = (Units = "s", ClampMin = "0.01"))
 	float WalkInDuration = 0.8f;
 
@@ -327,57 +317,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0"))
 	float TrackPitchSpeed = 40.f;
 
-	// 사격 중에는 AO 로만 따라가다가 조준이 몸 정면에서 이 각도를 넘으면 Turn 몽타주로 몸을 조준 방향까지 돌린다.
+	// 총을 든 동안(사격 중·사격 사이 정지 중)은 AO 로만 따라가다가 조준이 몸 정면에서 이 각도를 넘으면 하체 Turn 으로 몸을 조준 방향까지 돌린다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
 	float FiringTurnStartYaw = 75.f;
 
 	// 플레이어가 가려진 채 이 시간이 지나면 사격을 멈춘다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
 	float LoseTargetDelay = 1.5f;
-
-	// --------- 열 ---------
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float HeatVentThreshold = 0.8f;
-
-	// 80% 까지 오르는 시간(사격 중)
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat", meta = (Units = "s", ClampMin = "0.1"))
-	float TimeToVentHeat = 5.f;
-
-	// 80% → 100% 까지 더 쏘는 시간(플레이어가 가까울 때만)
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat", meta = (Units = "s", ClampMin = "0.1"))
-	float TimeFromVentToOverheat = 2.5f;
-
-	// 80% 에서 플레이어가 이 거리 안이면 100% 까지 밀어붙인다.
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat", meta = (Units = "cm", ClampMin = "0.0"))
-	float PushToOverheatRange = 800.f;
-
-	// 사격하지 않을 때 초당 식는 양
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat", meta = (ClampMin = "0.0"))
-	float CoolPerSecond = 0.15f;
-
-	// 열이 이 값 이하로 식어야 다시 사격을 시작한다(80% 배출 뒤 바로 다시 들지 않게).
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float HeatResumeThreshold = 0.5f;
-
-	// 사격이 끝난 뒤 다음 사격까지 최소 쉬는 시간
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat", meta = (Units = "s", ClampMin = "0.0"))
-	float FireRestTime = 1.f;
-
-	// 100% 과열 후 사격할 수 없는 시간
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat", meta = (Units = "s", ClampMin = "0.0"))
-	float OverheatLockTime = 3.f;
-
-	// 총 메시 머티리얼의 열 스칼라 파라미터(총열 색). 비우면 쓰지 않는다.
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat")
-	FName HeatMaterialParameter = TEXT("Heat");
-
-	// 열이 HeatVentThreshold 이상인 동안 총구에 붙는 가는 연기
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat")
-	TObjectPtr<UNiagaraSystem> OverheatSmokeVFX;
-
-	// 100% 과열 순간 한 번 나오는 증기
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Heat")
-	TObjectPtr<UNiagaraSystem> OverheatSteamVFX;
 
 	// --------- 조준 보정 ---------
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "cm"))
@@ -418,14 +364,14 @@ public:
 	float MaxAimPitchDown = 30.f;
 
 	// AnimBP 로 넘기는 조준 방향(월드)의 최대 각속도. 목표 추적(TrackYawSpeed·LowTrackYawSpeed)보다 커서 평소엔 걸리지 않고,
-	// 단계가 바뀌며 목표가 한 번에 바뀔 때(사격 시작·내림·과열·보정값 변화)만 몇 프레임에 걸쳐 잇는다.
+	// 단계가 바뀌며 목표가 한 번에 바뀔 때(사격 시작·보정값 변화)만 몇 프레임에 걸쳐 잇는다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "deg", ClampMin = "1.0"))
 	float AnimAimMaxYawSpeed = 360.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "deg", ClampMin = "1.0"))
 	float AnimAimMaxPitchSpeed = 120.f;
 
-	// 총을 다 든 뒤 조준 AO 가 들기 끝 각도에서 플레이어 쪽으로 도는 각속도(초당).
+	// 총을 든 뒤 사격하지 않는 동안 조준 AO 가 플레이어 쪽으로 도는 각속도(초당).
 	// 사격 중 추적(TrackYawSpeed·TrackPitchSpeed)보다 빨라야 움직이는 목표를 따라잡는다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "deg", ClampMin = "1.0"))
 	float AimRaiseYawSpeed = 90.f;
@@ -438,10 +384,7 @@ protected:
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const override;
 
 private:
-	UPROPERTY(EditDefaultsOnly, Category = "Animation")
-	TObjectPtr<UAnimMontage> OverheatMontage;
-
-	// 낮춤 → 물러나며 조준(루트모션)
+	// 낮춤 → 물러나며 조준(루트모션). 인식 후 처음 총을 들 때 쓴다.
 	UPROPERTY(EditDefaultsOnly, Category = "Animation")
 	TObjectPtr<UAnimMontage> BackStepMontage;
 
@@ -460,6 +403,14 @@ private:
 
 	bool bLowAimOffsetEnabled = false;
 	bool bTrackTurning = false;
+
+	// 총 들기: 낮춤 → 조준(뒷걸음 몽타주 또는 AnimBP LowToAim). 끝나면 지금 총열로 조준 기준점을 잡고 조준 AO 를 켠다.
+	void BeginWeaponRaise(bool bAllowBackStep);
+	void FinishWeaponRaise();
+	bool bRaisingWeapon = false;
+	bool bBackStepRaising = false;
+	bool bRaisedForTarget = false;   // 이번 인식에서 이미 한 번 들었음(뒷걸음은 처음 한 번만)
+	double RaiseEndTime = 0.0;
 
 	// 몸 기준 목표 조준 각도(±MaxAimYaw). 목표가 등 뒤 반대쪽이면 지금 상체 쪽 한계.
 	float BodyRelativeAimYaw(float DesiredRelative, float CurrentRelative) const;
@@ -496,11 +447,7 @@ private:
 	UFUNCTION()
 	void HandleMinigunCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
 
-	void UpdateHeatPresentation();
 	void RefreshTickEnabled();
-
-	UPROPERTY(Transient)
-	TObjectPtr<UNiagaraComponent> SmokeComponent;
 
 	// 총열 회전 시작·정지 소리(총 메시에 붙음). 새 소리가 나면 이전 소리는 짧게 줄인다.
 	UPROPERTY(Transient)
@@ -513,6 +460,4 @@ private:
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity;
 	bool bHasAimFeedbackSample = false;
 	float BarrelSpinTarget = 0.f;
-	float LastHeatMaterialValue = -1.f;
-	double OverheatLockEndTime = -1.0;
 };

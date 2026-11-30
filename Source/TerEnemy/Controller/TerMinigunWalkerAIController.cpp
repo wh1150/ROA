@@ -106,7 +106,7 @@ void ATerMinigunWalkerAIController::UpdateControlRotation(float DeltaTime, bool 
 	// 컨트롤러 틱은 이동(CMC)·애님 갱신보다 먼저 돈다. 여기서 이번 프레임 몸 회전(Turn)을 먼저 적용하고
 	// 그 몸 방향으로 AO 값을 계산해, 애님이 같은 프레임 몸 방향 기준 AO 를 쓰게 한다.
 	Enemy->UpdateDrivenTurn(DeltaTime);
-	// 사격 GA 중(예열·뒷걸음·사격)에는 이 경로로 몸을 돌리지 않는다. 사격 중 회전은 GA 가 하체 Turn 으로 한다.
+	// 사격 GA 중(예열·사격)에는 이 경로로 몸을 돌리지 않는다. 사격 중 회전은 GA 가 하체 Turn 으로 한다.
 	Enemy->UpdateTargetTracking(DeltaTime, !bMoving && !Enemy->IsAttackActive());
 	Enemy->UpdateAnimAim(DeltaTime);
 }
@@ -189,7 +189,8 @@ void ATerMinigunWalkerAIController::CheckFirePosition()
 	if (!IsValid(Enemy) || !IsValid(TargetPlayer) || Enemy->CombatComponent->IsDead()) return;
 
 	// 플레이어 사망 뒤에는 제자리에서 복귀 요청(3초 뒤)을 기다린다.
-	if (Enemy->bPlayerDead || Enemy->CombatComponent->IsReacting() || Enemy->IsShoving()) return;
+	// 인식하면 먼저 제자리에서 총을 든다(UpdateTargetTracking). 다 든 뒤에 걷거나 쏜다.
+	if (Enemy->bPlayerDead || Enemy->CombatComponent->IsReacting() || Enemy->IsShoving() || !Enemy->IsWeaponReady()) return;
 
 	if (FVector::DistSquared2D(Enemy->GetActorLocation(), TargetPlayer->GetActorLocation()) > FMath::Square(LoseTargetDistance))
 	{
@@ -219,8 +220,8 @@ void ATerMinigunWalkerAIController::CheckFirePosition()
 			GetWorldTimerManager().ClearTimer(FirePositionTimerHandle);
 			return;
 		}
-		// 과열 잠금·열이 덜 식음·사격 직후 쉬는 시간: 서 있지 않고 플레이어를 보며 둘레를 옆으로 걷는다.
-		if (!IsRepositioning() && Now >= NextStrafeRequestTime && !RequestOrbitMove(Enemy->HeatVentRepositionDistance.X, Enemy->HeatVentRepositionDistance.Y))
+		// 사격 직후 쉬는 시간: 서 있지 않고 플레이어를 보며 둘레를 옆으로 걷는다.
+		if (!IsRepositioning() && Now >= NextStrafeRequestTime && !RequestOrbitMove(Enemy->FireRepositionDistance.X, Enemy->FireRepositionDistance.Y))
 		{
 			NextStrafeRequestTime = Now + TerMinigunAIPrivate::ApproachRetryDelay;
 		}
@@ -283,7 +284,7 @@ bool ATerMinigunWalkerAIController::RequestOrbitMove(float MinDistance, float Ma
 	const FVector OrbitCenter(PlayerFeet.X, PlayerFeet.Y, EnemyFeet.Z);
 	const FVector OrbitDirection = ToEnemy.GetSafeNormal2D();
 
-	// 새 자리에서 총구 높이로 플레이어가 보이는지 확인한다(낮춤 자세 총구 기준).
+	// 새 자리에서 총구 높이로 플레이어가 보이는지 확인한다(지금 자세 총구 기준).
 	FVector MuzzleStart;
 	FVector MuzzleDirection;
 	FVector AimLocation;
@@ -363,7 +364,7 @@ void ATerMinigunWalkerAIController::HandleCombatMoveCompleted(FAIRequestID Reque
 	{
 		RepositionRequestID = FAIRequestID::InvalidRequest;
 		GetWorldTimerManager().ClearTimer(RepositionTimeoutHandle);
-		// 도착한 뒤에도 과열이 풀릴 때까지 플레이어를 바라본다.
+		// 도착한 뒤에도 플레이어를 바라본다.
 		Enemy->GetCharacterMovement()->MaxWalkSpeed = Enemy->DefaultWalkSpeed;
 	}
 }

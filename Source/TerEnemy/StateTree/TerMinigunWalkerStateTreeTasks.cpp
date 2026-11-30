@@ -139,7 +139,7 @@ EStateTreeRunStatus FMinigunWalkerRepositionTask::EnterState(FStateTreeExecution
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	if (!TerMinigunStateTreePrivate::InitInstanceData(Context, Data)) return EStateTreeRunStatus::Failed;
 
-	const FVector2D Distance = Data.bAfterOverheat ? Data.Enemy->OverheatRepositionDistance : Data.Enemy->HeatVentRepositionDistance;
+	const FVector2D Distance = Data.Enemy->FireRepositionDistance;
 	Data.AIController->StartReposition(Distance.X, Distance.Y);
 	return EStateTreeRunStatus::Running;
 }
@@ -148,7 +148,7 @@ EStateTreeRunStatus FMinigunWalkerRepositionTask::Tick(FStateTreeExecutionContex
 {
 	const FInstanceDataType& Data = Context.GetInstanceData(*this);
 	if (!IsValid(Data.AIController) || !IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
-	if (Data.AIController->IsRepositioning() || Data.Enemy->IsOverheatLocked()) return EStateTreeRunStatus::Running;
+	if (Data.AIController->IsRepositioning()) return EStateTreeRunStatus::Running;
 	return EStateTreeRunStatus::Succeeded;
 }
 

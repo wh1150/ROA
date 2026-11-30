@@ -18,7 +18,6 @@
 #include "Data/TerEnemyStatusTableRow.h"
 #include "MontageData/TerCommonEnemyMontageData.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundSubsystem.h"
@@ -26,7 +25,7 @@
 ATerMinigunWalkerCharacter::ATerMinigunWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	// 총열 회전 보간·열 식힘이 있을 때만 켠다.
+	// 총열 회전 보간이 있을 때만 켠다.
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 
@@ -54,10 +53,8 @@ void ATerMinigunWalkerCharacter::BeginPlay()
 	bAimOffsetEnabled = false;
 	AimWorldRotation = AimTargetRotation = FRotator(0.f, GetActorRotation().Yaw, 0.f);
 	ContinuousAimYaw = 0.f;
-	Heat = 0.f;
 	BarrelSpin = BarrelSpinTarget = 0.f;
 	if (USkeletalMeshComponent* Gun = Cast<USkeletalMeshComponent>(RifleMesh)) Gun->SetPlayRate(0.f);
-	UpdateHeatPresentation();
 
 	// 총 충돌 상자를 총 메시에 붙이고 총 메시의 로컬 범위에 맞춘다.
 	if (IsValid(GunBlocker) && IsValid(RifleMesh))
@@ -93,8 +90,6 @@ void ATerMinigunWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleMinigunCombatReaction);
 	GetWorldTimerManager().ClearTimer(ShoveContactTimerHandle);
 	StopSpinSound(0.f);
-	if (IsValid(SmokeComponent)) SmokeComponent->DestroyComponent();
-	SmokeComponent = nullptr;
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -109,25 +104,17 @@ void ATerMinigunWalkerCharacter::Tick(float DeltaTime)
 		if (USkeletalMeshComponent* Gun = Cast<USkeletalMeshComponent>(RifleMesh)) Gun->SetPlayRate(BarrelSpin * MaxBarrelSpinPlayRate);
 	}
 
-	if (!bFiring && Heat > 0.f && !IsOverheatLocked())
-	{
-		Heat = FMath::Max(0.f, Heat - CoolPerSecond * DeltaTime);
-		UpdateHeatPresentation();
-	}
-
 	RefreshTickEnabled();
 }
 
 void ATerMinigunWalkerCharacter::RefreshTickEnabled()
 {
-	const bool bSpinning = !FMath::IsNearlyEqual(BarrelSpin, BarrelSpinTarget);
-	const bool bCooling = !bFiring && Heat > 0.f;
-	SetActorTickEnabled(bSpinning || bCooling);
+	SetActorTickEnabled(!FMath::IsNearlyEqual(BarrelSpin, BarrelSpinTarget));
 }
 
 bool ATerMinigunWalkerCharacter::StartAttack()
 {
-	if (!IsValid(TargetPlayer) || !IsValid(AIController) || IsOverheatLocked() || bShoving) return false;
+	if (!IsValid(TargetPlayer) || !IsValid(AIController) || !IsWeaponReady() || bShoving) return false;
 	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MinigunWalkerAttack::StaticClass(), false);
 }
 
@@ -152,6 +139,8 @@ void ATerMinigunWalkerCharacter::SetAimStance(bool bAim)
 	{
 		bAimOffsetEnabled = false;
 		bAimSettling = false;
+		bRaisingWeapon = false;
+		bBackStepRaising = false;
 	}
 }
 
@@ -254,6 +243,8 @@ void ATerMinigunWalkerCharacter::BeginAimSettle(bool bFromBodyForward)
 namespace TerMinigunWalkerPrivate
 {
 	constexpr float DrivenTurnSampleStep = 1.f / 60.f;
+	constexpr double RaisePoseTime = 0.8;     // LowToAim 이 끝나 조준 idle 이 되는 시간
+	constexpr double RaiseResumeTime = 0.3;   // 들다가 피격 반응이 끼면 반응이 끝나고 조준 idle 로 돌아오기까지 기다리는 시간
 }
 
 void ATerMinigunWalkerCharacter::BuildDrivenTurnYawCurve(const UAnimMontage& Montage)
@@ -434,7 +425,7 @@ bool ATerMinigunWalkerCharacter::IsAimBlockedByWorld(const FVector& Start, const
 	return false;
 }
 
-// ---------------------------------------------------------------- 총열 회전·열
+// ---------------------------------------------------------------- 총열 회전
 
 float ATerMinigunWalkerCharacter::GetBarrelLength() const
 {
@@ -492,7 +483,8 @@ void ATerMinigunWalkerCharacter::StopSpinSound(float FadeTime)
 	SpinAudio = nullptr;
 }
 
-// 과열 급정지: 총열이 바로 멈춘다(그 반동은 과열 애니의 총 털림). 돌던 소리는 과열 소리로 바뀐다.
+
+// 사망: 총열이 바로 멈추고 돌던 소리를 끈다.
 void ATerMinigunWalkerCharacter::StopBarrelSpinImmediately()
 {
 	StopSpinSound(0.05f);
@@ -501,66 +493,26 @@ void ATerMinigunWalkerCharacter::StopBarrelSpinImmediately()
 	RefreshTickEnabled();
 }
 
-void ATerMinigunWalkerCharacter::AddHeat(float Amount)
-{
-	Heat = FMath::Clamp(Heat + Amount, 0.f, 1.f);
-	UpdateHeatPresentation();
-}
-
-bool ATerMinigunWalkerCharacter::IsOverheatLocked() const
-{
-	return OverheatLockEndTime >= 0.0 && GetWorld()->GetTimeSeconds() < OverheatLockEndTime;
-}
-
 bool ATerMinigunWalkerCharacter::IsReadyToFire() const
 {
-	return !IsOverheatLocked() && Heat <= HeatResumeThreshold && GetWorld()->GetTimeSeconds() - LastAttackEndTime >= FireRestTime;
+	return GetWorld()->GetTimeSeconds() - LastAttackEndTime >= FireRestTime;
 }
 
-void ATerMinigunWalkerCharacter::BeginOverheat()
+// 조준 목표를 플레이어 조준점으로. 근접 시 조준점은 기준점에서 MinAimDistance 앞으로 민다(사격 GA 의 ApplyAim 과 같은 방식).
+// AO 각도는 AimRaise 속도로 따라간다(BeginAimSettle). 표시 값은 컨트롤러가 부르는 UpdateAnimAim 이 계산한다.
+void ATerMinigunWalkerCharacter::TrackAimToPlayer()
 {
-	Heat = 1.f;
-	OverheatLockEndTime = GetWorld()->GetTimeSeconds() + OverheatLockTime;
-	StopBarrelSpinImmediately();
-	// 과열로 멈출 때도 총열 정지 소리를 낸다(과열 소리와 함께).
-	PlaySpinSound(TerEnemyNativeGameplayTags::Sound_Enemy_MinigunWalker_SpinDown);
-	SetFiring(false);
+	FVector AimLocation;
+	if (!IsValid(TargetPlayer)) return;
+	if (!GetPlayerAimLocation(AimLocation)) AimLocation = TargetPlayer->GetActorLocation();
 
-	FVector MuzzleStart;
-	FVector MuzzleDirection;
-	if (IsValid(OverheatSteamVFX) && GetMuzzleRay(MuzzleStart, MuzzleDirection))
-	{
-		UNiagaraFunctionLibrary::SpawnSystemAttached(OverheatSteamVFX, RifleMesh, MuzzleSocket, FVector::ZeroVector, FRotator::ZeroRotator,
-			EAttachLocation::SnapToTarget, true, true, ENCPoolMethod::AutoRelease, true);
-	}
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
-	{
-		Sound->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_MinigunWalker_Overheat, IsValid(RifleMesh) ? RifleMesh->GetComponentLocation() : GetActorLocation(), this);
-	}
-	UpdateHeatPresentation();
-	RefreshTickEnabled();
-}
-
-// 총열 색(머티리얼 스칼라)과 80% 이상 연기. 값이 바뀔 때만 넣는다.
-void ATerMinigunWalkerCharacter::UpdateHeatPresentation()
-{
-	if (IsValid(RifleMesh) && !HeatMaterialParameter.IsNone() && FMath::Abs(Heat - LastHeatMaterialValue) >= 0.01f)
-	{
-		RifleMesh->SetScalarParameterValueOnMaterials(HeatMaterialParameter, Heat);
-		LastHeatMaterialValue = Heat;
-	}
-
-	const bool bSmoke = Heat >= HeatVentThreshold && !CombatComponent->IsDead();
-	if (bSmoke && !IsValid(SmokeComponent) && IsValid(OverheatSmokeVFX) && IsValid(RifleMesh) && RifleMesh->DoesSocketExist(MuzzleSocket))
-	{
-		SmokeComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(OverheatSmokeVFX, RifleMesh, MuzzleSocket, FVector::ZeroVector, FRotator::ZeroRotator,
-			EAttachLocation::SnapToTarget, false, true, ENCPoolMethod::None, true);
-	}
-	else if (!bSmoke && IsValid(SmokeComponent))
-	{
-		SmokeComponent->Deactivate();
-		SmokeComponent = nullptr;
-	}
+	const float ReferenceYaw = (AimLocation - GetActorLocation()).Rotation().Yaw;
+	const FVector AimOrigin = GetAimReferenceLocation(ReferenceYaw);
+	const FVector ToAim = AimLocation - AimOrigin;
+	const FVector PosePoint = ToAim.IsNearlyZero() ? AimLocation : AimOrigin + ToAim.GetSafeNormal() * FMath::Max(ToAim.Size(), MinAimDistance);
+	AimTargetWorldLocation = AimLocation;
+	AimTargetRotation = GetAimPoseRotation(PosePoint, ReferenceYaw);
+	BeginAimSettle(false);
 }
 
 // ---------------------------------------------------------------- GA·피격
@@ -572,7 +524,7 @@ UTerGA_MinigunWalkerAttack* ATerMinigunWalkerCharacter::GetActiveMinigunAttackGA
 	return AttackGA && AttackGA->IsActive() ? AttackGA : nullptr;
 }
 
-// 약한 경직·장갑 파괴는 사격을 유지한 채 반응 동안 잠깐 멈췄다가 재개한다. 강한 경직·과열 중에는 사격을 끝낸다.
+// 약한 경직·장갑 파괴는 사격을 유지한 채 반응 동안 잠깐 멈췄다가 재개한다. 강한 경직에는 사격을 끝낸다.
 bool ATerMinigunWalkerCharacter::ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const
 {
 	const bool bLightPoise = Result.Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_Light;
@@ -615,9 +567,9 @@ void ATerMinigunWalkerCharacter::HandleMinigunCombatReaction(FTerCombatReactionR
 	ShoveTurnMontage.Reset();
 	GetWorldTimerManager().ClearTimer(ShoveContactTimerHandle);
 	bAimOffsetEnabled = false;
+	bRaisingWeapon = false;
 	SetFiring(false);
 	StopBarrelSpinImmediately();
-	UpdateHeatPresentation();
 }
 
 // ---------------------------------------------------------------- 인식 중 상체 추적
@@ -641,9 +593,27 @@ void ATerMinigunWalkerCharacter::UpdateTargetTracking(float DeltaTime, bool bAll
 
 	if (!IsValid(TargetPlayer) || bPlayerDead || CombatComponent->IsDead())
 	{
-		// 대상이 없으면 상체를 몸 정면으로 천천히 되돌린 뒤 낮춤 AO 를 끈다.
+		bRaisedForTarget = false;
+		bRaisingWeapon = false;
+		bBackStepRaising = false;
+
+		// 인식을 잃으면 조준 AO 를 몸 정면·피치 0 으로 천천히 되돌린 뒤 총을 내린다(AnimBP AimToLow). 사격 GA 는 스스로 끝난다.
+		if (bAimStance)
+		{
+			bLowAimOffsetEnabled = false;
+			if (IsAttackActive()) return;
+			AimTargetRotation = FRotator(0.f, GetActorRotation().Yaw, 0.f);
+			BeginAimSettle(false);
+			if (!bAimOffsetEnabled || (FMath::Abs(ContinuousAimYaw) < 1.f && FMath::Abs(AimWorldRotation.Pitch) < 1.f))
+			{
+				SetAimStance(false);
+			}
+			return;
+		}
+
+		// 총을 내린 자세: 상체를 몸 정면으로 천천히 되돌린 뒤 낮춤 AO 를 끈다.
 		// (바로 끄면 AO 가중치가 0.2초에 빠지며 상체가 정면으로 한 번에 돌아간다.)
-		const bool bLowStance = !bAimOffsetEnabled && !bAimStance;
+		const bool bLowStance = !bAimOffsetEnabled;
 		if (bLowStance)
 		{
 			const float ActorYaw = GetActorRotation().Yaw;
@@ -654,36 +624,60 @@ void ATerMinigunWalkerCharacter::UpdateTargetTracking(float DeltaTime, bool bAll
 		bLowAimOffsetEnabled = bLowStance && FMath::Abs(ContinuousAimYaw) > 0.5f;
 		return;
 	}
-	// 낮춤 AO 는 총을 내린 자세에서만 쓴다. 총을 든 자세(뒷걸음·정면 맞추기 Turn)는 AO 없이 몸 정면,
-	// 사격 중에는 조준 AO 가 상체를 맡는다.
+	// 낮춤 AO 는 총을 내린 자세(밀치기)에서만 쓴다. 총을 든 동안은 조준 AO 가 상체를 맡는다.
 	bLowAimOffsetEnabled = !bAimOffsetEnabled && !bAimStance;
-	if (bAimOffsetEnabled || bAimStance) return;
 
-	// 밀치는 동안 상체는 시작할 때 각도에 고정한다(플레이어를 따라 비틀지 않음). 끝나면 다시 따라간다.
-	if (bShoving && !bShoveTurning)
+	// 사격 GA 가 조준·몸 회전을 맡는다.
+	if (IsAttackActive()) return;
+
+	const float ActorYaw = GetActorRotation().Yaw;
+	if (bShoving)
 	{
-		AimTargetRotation = FRotator(0.f, AimWorldRotation.Yaw, 0.f);
+		// 밀치는 동안 상체는 시작할 때 각도에 고정한다(플레이어를 따라 비틀지 않음).
+		// 밀치기 전 Turn 중에는 낮춤 AO 가 몸 기준 각도로 플레이어 쪽(몸 앞쪽 경로)으로 LowTrackYawSpeed 만큼 돈다.
+		float Yaw = AimWorldRotation.Yaw;
+		if (bShoveTurning)
+		{
+			FVector AimLocation;
+			if (!GetPlayerAimLocation(AimLocation)) AimLocation = TargetPlayer->GetActorLocation();
+			const float DesiredRelative = FMath::FindDeltaAngleDegrees(ActorYaw, (AimLocation - GetActorLocation()).Rotation().Yaw);
+			const float CurrentRelative = FMath::FindDeltaAngleDegrees(ActorYaw, AimWorldRotation.Yaw);
+			const float TargetRelative = BodyRelativeAimYaw(DesiredRelative, CurrentRelative);
+			const float Step = LowTrackYawSpeed * DeltaTime;
+			Yaw = ActorYaw + CurrentRelative + FMath::Clamp(TargetRelative - CurrentRelative, -Step, Step);
+		}
+		AimTargetRotation = FRotator(0.f, Yaw, 0.f);
 		return;
 	}
 
-	FVector AimLocation;
-	if (!GetPlayerAimLocation(AimLocation)) AimLocation = TargetPlayer->GetActorLocation();
-	const float ActorYaw = GetActorRotation().Yaw;
-	const float DesiredYaw = (AimLocation - GetActorLocation()).Rotation().Yaw;
-	const float DesiredRelative = FMath::FindDeltaAngleDegrees(ActorYaw, DesiredYaw);
-	// 낮춤 자세는 피치 0. 상체는 몸 기준 각도로 플레이어 쪽(몸 앞쪽 경로)으로 LowTrackYawSpeed 만큼 돈다.
-	// 표시 값(AimWorldRotation·ContinuousAimYaw)은 이 뒤 컨트롤러가 부르는 UpdateAnimAim 이 계산한다.
-	// 지금 상체 각도는 지난 프레임 표시 방향(월드)을 이번 몸 방향으로 다시 잰 값 — 몸이 Turn 으로 돌아도 상체는 월드 방향을 붙잡는다.
-	const float CurrentRelative = FMath::FindDeltaAngleDegrees(ActorYaw, AimWorldRotation.Yaw);
-	const float TargetRelative = BodyRelativeAimYaw(DesiredRelative, CurrentRelative);
-	const float Step = LowTrackYawSpeed * DeltaTime;
-	AimTargetRotation = FRotator(0.f, ActorYaw + CurrentRelative + FMath::Clamp(TargetRelative - CurrentRelative, -Step, Step), 0.f);
+	// 인식 중에는 총을 든다. 인식 후 처음 들 때는 멈춘 뒤에 들고, 뒤에 공간이 있으면 뒷걸음으로 든다
+	// (사격 위치로 걷기는 총을 다 든 뒤에 시작한다). 밀치기 뒤 다시 들 때는 제자리에서 든다. 피격 반응 중에는 기다린다.
+	if (!bAimStance)
+	{
+		if (CombatComponent->IsReacting() || (!bRaisedForTarget && !bAllowTurn)) return;
+		BeginWeaponRaise(!bRaisedForTarget);
+		return;
+	}
+	if (bRaisingWeapon)
+	{
+		// 드는 동안은 AO 없이 몸 정면. 피격 반응이 끼면 조준 idle 로 돌아올 때까지 조준 기준점을 잡지 않는다.
+		AimTargetRotation = FRotator(0.f, ActorYaw, 0.f);
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (CombatComponent->IsReacting()) RaiseEndTime = FMath::Max(RaiseEndTime, Now + TerMinigunWalkerPrivate::RaiseResumeTime);
+		if (Now >= RaiseEndTime) FinishWeaponRaise();
+		return;
+	}
+	if (!bAimOffsetEnabled) FinishWeaponRaise();
 
-	// 정지 중 상체가 한계를 넘으면 Turn 몽타주로 몸을 돌린다(StartDrivenTurn). 도는 동안 AO 각도가 줄어 상체는 플레이어에 머문다.
-	if (!bAllowTurn || bTrackTurning || bShoving || CombatComponent->IsReacting()) return;
+	// 총을 든 채 상체(조준 AO)가 플레이어를 따라간다.
+	TrackAimToPlayer();
+
+	// 정지 중 플레이어가 FiringTurnStartYaw 를 넘으면 하체 Turn 으로 몸을 돌린다(StartDrivenTurn). 도는 동안 AO 각도가 줄어 상체는 플레이어에 머문다.
+	if (!bAllowTurn || bTrackTurning || CombatComponent->IsReacting()) return;
 	const UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!AnimInstance || AnimInstance->IsAnyMontagePlaying()) return;
-	if (FMath::Abs(DesiredRelative) <= LowTurnStartYaw) return;
+	const float DesiredRelative = FMath::FindDeltaAngleDegrees(ActorYaw, (AimTargetWorldLocation - GetActorLocation()).Rotation().Yaw);
+	if (FMath::Abs(DesiredRelative) <= FiringTurnStartYaw) return;
 	// 플레이어가 거의 정반대인데 상체가 반대쪽에 가 있으면, 짧은 쪽이 아니라 상체가 있는 쪽으로 돈다
 	// (짧은 쪽으로 돌면 상체가 앞을 가로질러 반대쪽으로 크게 휘둘린다). 남는 각도는 AO 가 메운다.
 	float TurnRelative = DesiredRelative;
@@ -694,9 +688,48 @@ void ATerMinigunWalkerCharacter::UpdateTargetTracking(float DeltaTime, bool bAll
 	if (StartDrivenTurn(ActorYaw + TurnRelative)) bTrackTurning = true;
 }
 
+// 낮춤 → 조준. 뒷걸음이면 몽타주(루트모션)로, 아니면 AnimBP LowToAim 으로 든다. 드는 동안 AO 는 끈다.
+void ATerMinigunWalkerCharacter::BeginWeaponRaise(bool bAllowBackStep)
+{
+	bRaisedForTarget = true;
+	bBackStepRaising = false;
+	AimTargetRotation = FRotator(0.f, GetActorRotation().Yaw, 0.f);
+
+	double Duration = TerMinigunWalkerPrivate::RaisePoseTime;
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (bAllowBackStep && IsValid(AnimInstance) && ShouldBackStep())
+	{
+		const float PlayRate = AnimInstance->Montage_Play(BackStepMontage);
+		if (PlayRate > 0.f)
+		{
+			bBackStepRaising = true;
+			Duration = BackStepMontage->GetPlayLength();
+		}
+	}
+	// 몽타주 아래에서 AnimBP 가 미리 조준 자세로 넘어가 있게 한다.
+	SetAimStance(true);
+	bRaisingWeapon = true;
+	bAimOffsetEnabled = false;
+	bAimSettling = false;
+	RaiseEndTime = GetWorld()->GetTimeSeconds() + Duration;
+}
+
+// 다 든 순간(조준 idle, AO 0) 총열로 조준 기준점을 잡고 조준 AO 를 켠다.
+// 인식하는 동안 다시 잡지 않는다(AO 가 틀어진 자세에서 잡으면 기준점이 어긋난다).
+void ATerMinigunWalkerCharacter::FinishWeaponRaise()
+{
+	bRaisingWeapon = false;
+	bBackStepRaising = false;
+	FVector MuzzleStart;
+	FVector MuzzleDirection;
+	if (GetMuzzleRay(MuzzleStart, MuzzleDirection)) InitializeAimReference(MuzzleStart, MuzzleDirection);
+	bAimOffsetEnabled = true;
+	BeginAimSettle(true);
+}
+
 void ATerMinigunWalkerCharacter::CancelTrackTurnForMove()
 {
-	// 낮춤 추적 Turn(제자리 걸음 애니) 중에 걷기 시작하면 Turn 을 그만두고 몸 회전은 이동(CMC)에 맡긴다.
+	// 추적 Turn(제자리 걸음 애니) 중에 걷기 시작하면 Turn 을 그만두고 몸 회전은 이동(CMC)에 맡긴다.
 	// 두 개가 같이 돌리면 몸 방향이 서로 반대로 당겨지고, 제자리 Turn 애니가 미끄러지며 옆으로 간다.
 	if (!bTrackTurning || !DrivenTurnMontage.IsValid()) return;
 	if (UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
@@ -736,7 +769,7 @@ bool ATerMinigunWalkerCharacter::ShouldBackStep() const
 }
 
 // 연속 피격(ShoveComboWindow 안 두 번째 피격부터)에 약피격 반응 대신 총으로 밀친다.
-// 강피격·장갑 파괴 등 큰 반응, 과열 잠금, 뒷걸음 중, 쿨다운 중, 정면이 아닐 때는 하지 않는다.
+// 강피격·장갑 파괴 등 큰 반응, 뒷걸음 중, 쿨다운 중, 거리 밖일 때는 하지 않는다.
 bool ATerMinigunWalkerCharacter::TryStartShoveForHit(const FTerCombatReactionResult& PendingReaction)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -744,7 +777,7 @@ bool ATerMinigunWalkerCharacter::TryStartShoveForHit(const FTerCombatReactionRes
 	LastHitTime = Now;
 
 	if (bShoving || !bComboHit || !IsValid(ShoveMontage) || CombatComponent->IsDead()) return false;
-	if (Now - LastShoveTime < ShoveCooldown || IsOverheatLocked()) return false;
+	if (Now - LastShoveTime < ShoveCooldown || bBackStepRaising) return false;
 
 	// 이번 피격이 약피격이거나 반응 없음일 때만 대신한다.
 	const bool bWeakOrNone = PendingReaction.Reaction == ETerCombatReaction::None
@@ -758,11 +791,6 @@ bool ATerMinigunWalkerCharacter::TryStartShoveForHit(const FTerCombatReactionRes
 		if (Active.Reaction != ETerCombatReaction::PoiseBroken || Active.ReactionStage != TerCombatGameplayTags::Reaction_Light) return false;
 	}
 
-	if (const UTerGA_MinigunWalkerAttack* AttackGA = GetActiveMinigunAttackGA())
-	{
-		if (AttackGA->IsBackStepping()) return false;
-	}
-	
 	// 방향은 보지 않는다. 정면에서 벌어져 있으면 아래에서 1회 Turn 한 뒤 밀친다.
 	if (!IsTargetInFront(ShoveTriggerDistance, 180.f)) return false;
 	

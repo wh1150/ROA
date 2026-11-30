@@ -29,10 +29,6 @@ struct FMinigunWalkerRepositionInstanceData
 
 	UPROPERTY()
 	TObjectPtr<ATerMinigunWalkerCharacter> Enemy;
-
-	// 켜면 과열 뒤 거리(OverheatRepositionDistance), 끄면 열 80% 뒤 거리(HeatVentRepositionDistance)
-	UPROPERTY(EditAnywhere, Category="Parameter")
-	bool bAfterOverheat = false;
 };
 
 /** 미발견. 배치 위치 주변을 무작위로 걷고 서기를 반복한다. 타깃이 생기면 성공. */
@@ -50,7 +46,7 @@ struct TERENEMY_API FMinigunWalkerPatrolTask : public FStateTreeTaskCommonBase
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-/** 사격 거리 안이고 총구에서 플레이어가 보이며 과열 잠금이 아니면 성공. 아니면 플레이어 쪽으로 걷는다. */
+/** 총을 다 들었고 사격 거리 안이며 총구에서 플레이어가 보이고 쉬는 시간이 지났으면 성공. 아니면 플레이어 쪽(쉬는 중이면 옆)으로 걷는다. */
 USTRUCT(meta=(DisplayName="Minigun Walker Move To Fire Position"))
 struct TERENEMY_API FMinigunWalkerMoveToFirePositionTask : public FStateTreeTaskCommonBase
 {
@@ -67,7 +63,7 @@ struct TERENEMY_API FMinigunWalkerMoveToFirePositionTask : public FStateTreeTask
 
 /**
  * 사격 GA 실행. 이동하지 않는다. 끝은 GA 가 보내는 이벤트로 전이한다:
- * Minigun.HeatVent(80%) / Minigun.Overheated(100%) / TargetLost / AttackFinished / AttackFailed.
+ * Minigun.HeatVent(사격 시간 끝) / TargetLost / AttackFinished / AttackFailed.
  */
 USTRUCT(meta=(DisplayName="Minigun Walker Fire"))
 struct TERENEMY_API FMinigunWalkerFireTask : public FStateTreeTaskCommonBase
@@ -96,7 +92,7 @@ struct TERENEMY_API FMinigunWalkerShoveTask : public FStateTreeTaskCommonBase
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
 };
 
-/** 플레이어를 보며 옆으로 몇 m 옮긴다. 도착(또는 갈 곳 없음)하고 과열 잠금이 풀리면 성공. */
+/** 플레이어를 보며(총을 든 채) 옆으로 FireRepositionDistance 만큼 옮긴다. 도착(또는 갈 곳 없음)하면 성공. */
 USTRUCT(meta=(DisplayName="Minigun Walker Reposition"))
 struct TERENEMY_API FMinigunWalkerRepositionTask : public FStateTreeTaskCommonBase
 {
