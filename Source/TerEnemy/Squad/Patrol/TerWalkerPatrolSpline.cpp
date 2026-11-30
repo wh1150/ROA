@@ -139,6 +139,7 @@ void ATerWalkerPatrolSpline::UpdateSquad(const int32 SquadIndex)
 		State.Phase = EPhase::Gathering;
 		State.GatherStartTime = Now;
 		State.StragglerTime = 0.f;
+		State.EndPointWaitStartTime = -1.0;
 		for (int32& Issued : State.IssuedCursors) Issued = INDEX_NONE;
 	}
 
@@ -177,24 +178,36 @@ void ATerWalkerPatrolSpline::UpdateSquad(const int32 SquadIndex)
 			State.StragglerTime = 0.f;
 			State.Cursor = PosMod(State.Cursor + 1, CycleCount);
 		}
-		IssueMoves(State, Members, Speed, State.Phase == EPhase::Gathering);
+		IssueMoves(State, Members, Speed, State.Phase == EPhase::Gathering || ShouldWaitAtPoint(State.Cursor));
 		return;
 	}
 
 	// 순찰: 스쿼드가 점에 가까워지면 다음 점으로 방향을 튼다. 뒤처진 멤버나 앞 스쿼드가 있으면 이 점에서 기다린다.
-	const double TurnDistance = FMath::Max(static_cast<double>(ArriveRadius), Speed * TurnLeadTime);
+	// 끝점 대기를 하는 점은 미리 틀지 않고 도착해 멈춘 뒤 EndPointWaitTime 이 지나야 돌아간다.
+	const bool bWaitAtPoint = ShouldWaitAtPoint(State.Cursor);
+	const double TurnDistance = bWaitAtPoint ? ArriveRadius : FMath::Max(static_cast<double>(ArriveRadius), Speed * TurnLeadTime);
 	if (ReadyCount > 0 && DistanceSum / ReadyCount <= TurnDistance)
 	{
 		const bool bStraggler = bMemberNotReady || MaxDistance > MinDistance + StragglerDistance;
 		State.StragglerTime = bStraggler ? State.StragglerTime + UpdateInterval : 0.f;
 		const bool bWaitStraggler = bStraggler && State.StragglerTime < StragglerWaitTime;
-		if (!bWaitStraggler && !IsBlockedBySquadAhead(SquadIndex))
+		if (bWaitAtPoint && State.EndPointWaitStartTime < 0.0) State.EndPointWaitStartTime = Now;
+		const bool bWaitEndPoint = bWaitAtPoint && Now - State.EndPointWaitStartTime < EndPointWaitTime;
+		if (!bWaitStraggler && !bWaitEndPoint && !IsBlockedBySquadAhead(SquadIndex))
 		{
 			State.Cursor = PosMod(State.Cursor + 1, CycleCount);
 			State.StragglerTime = 0.f;
+			State.EndPointWaitStartTime = -1.0;
 		}
 	}
-	IssueMoves(State, Members, Speed, false);
+	IssueMoves(State, Members, Speed, ShouldWaitAtPoint(State.Cursor));
+}
+
+bool ATerWalkerPatrolSpline::ShouldWaitAtPoint(const int32 Cursor) const
+{
+	if (EndPointWaitTime <= 0.f || Spline->IsClosedLoop()) return false;
+	const int32 PointIndex = GetPointIndex(Cursor);
+	return PointIndex == 0 || PointIndex == Spline->GetNumberOfSplinePoints() - 1;
 }
 
 // 목표 점이 바뀐 멤버, 또는 이동이 끝났는데 아직 자리에 못 간 멤버에게만 이동 명령을 준다.

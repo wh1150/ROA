@@ -45,6 +45,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Patrol", meta=(Units="s", ClampMin="0.0"))
 	float TurnLeadTime = 0.5f;
 
+	// 열린 스플라인의 양 끝점(되돌아가는 점)에 도착하면 이 시간만큼 서 있다가 돌아간다. 0 이면 바로 돌아간다. 닫힌 스플라인에는 쓰이지 않는다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Patrol", meta=(Units="s", ClampMin="0.0"))
+	float EndPointWaitTime = 3.f;
+
 	// 모일 때 이 시간이 지나면 다 모이지 않아도 순찰을 시작한다(못 오는 멤버는 뒤따라온다).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Patrol", meta=(Units="s", ClampMin="0.0"))
 	float GatherTimeout = 20.f;
@@ -63,6 +67,8 @@ private:
 		int32 Cursor = 0;
 		double GatherStartTime = 0.0;
 		float StragglerTime = 0.f;
+		// 끝점에서 대기를 시작한 시각. 대기 중이 아니면 음수.
+		double EndPointWaitStartTime = -1.0;
 		// 멤버 순서별 원 안 자리(월드 방향 고정). 모두 같은 길을 평행 이동해 걸으므로 대형이 유지되고 서로 엇갈리지 않는다.
 		TArray<FVector> SlotOffsets;
 		// 멤버 순서별로 마지막에 이동 명령을 준 Cursor
@@ -76,6 +82,8 @@ private:
 
 	int32 GetCycleCount() const;
 	int32 GetPointIndex(int32 Cursor) const;
+	// 끝점 대기를 해야 하는 점인가(열린 스플라인의 첫 점·마지막 점, 대기 시간이 있을 때)
+	bool ShouldWaitAtPoint(int32 Cursor) const;
 	FVector GetWaypoint(int32 Cursor) const;
 	FVector GetSlotLocation(int32 Cursor, const FVector& Offset) const;
 	// 스쿼드가 순찰 한 바퀴 중 어디쯤인지(cm). 스쿼드 간격 판단용.
