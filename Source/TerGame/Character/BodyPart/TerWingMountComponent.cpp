@@ -2,6 +2,7 @@
 
 #include "AnimationRuntime.h"
 #include "Character/BodyPart/TerBodyPartComponent.h"
+#include "Character/BodyPart/TerBodyPartDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -10,6 +11,16 @@
 #include "Player/Component/TerWeaponPresentationComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerWingMount, Log, All);
+
+namespace TerWingMount
+{
+	// LastTargets before the first placement: never equal to a real outcome (a bone name or NAME_None)
+	const FName& UnsetKey()
+	{
+		static const FName Key(TEXT("__unset__"));
+		return Key;
+	}
+}
 
 UTerWingMountComponent::UTerWingMountComponent()
 {
@@ -138,29 +149,54 @@ bool UTerWingMountComponent::BuildAnchors(USkeletalMeshComponent* Wing)
 	{
 		return false;
 	}
-	for (const FTerWingSeat& Seat : Seats)
+	const UTerBodyPartDefinition* Definition = nullptr;
+	FSoftObjectPath DefinitionPath;
+	if (!ResolveSeatDefinition(Definition, DefinitionPath))
 	{
-		FTransform SeatCS, BoneCS;
+		// the wing's DA is set but not loaded: never fall back to the character defaults on a wing that has its own seats
+		if (!bWarnedUnresolvedDefinition)
+		{
+			UE_LOG(LogTerWingMount, Warning, TEXT("%s: definition of the %s part not resolved yet; wing seats wait"), *GetNameSafe(Owner),
+				*PartSlot.ToString());
+			bWarnedUnresolvedDefinition = true;
+		}
+		return false;
+	}
+	bWarnedUnresolvedDefinition = false;
+	SeatDefinition = Definition;
+	SeatDefinitionPath = DefinitionPath;
+	if (Definition)
+	{
+		for (const FTerWingSeat& Over : Definition->WingSeats)
+		{
+			if (!Seats.ContainsByPredicate([&Over](const FTerWingSeat& S) { return S.AnchorName == Over.AnchorName; }))
+			{
+				UE_LOG(LogTerWingMount, Warning, TEXT("%s: %s WingSeats entry %s matches no mount seat (ignored)"), *GetNameSafe(Owner),
+					*GetNameSafe(Definition), *Over.AnchorName.ToString());
+			}
+		}
+	}
+	LastTargets.Reset();
+	for (int32 Index = 0; Index < Seats.Num(); ++Index)
+	{
+		const FTerWingSeat& Seat = EffectiveSeat(Index);
 		USceneComponent* Anchor = NewObject<USceneComponent>(Owner,
 			MakeUniqueObjectName(Owner, USceneComponent::StaticClass(), *FString::Printf(TEXT("WingSeat_%s"), *Seat.AnchorName.ToString())),
 			RF_Transient);
-		if (SeatTransform(Wing, Seat, SeatCS, BoneCS))
-		{
-			Anchor->SetupAttachment(Wing, ResolveSeatBone(Wing, Seat));  // relative transform: ApplySeatTransforms below and every tick
-		}
-		else
-		{
-			UE_LOG(LogTerWingMount, Warning, TEXT("%s: wing bone %s (or its child) missing on %s; %s sits at the wing origin"),
-				*GetNameSafe(Owner), *Seat.BoneName.ToString(), *GetNameSafe(Wing->GetSkeletalMeshAsset()), *Seat.AnchorName.ToString());
-			Anchor->SetupAttachment(Wing);
-		}
+		FName Target;
+		FTransform Relative;
+		ComputeAnchorPlacement(Wing, Seat, Target, Relative);  // failure: wing root + Identity (logged once by ApplySeatTransforms)
+		Anchor->SetupAttachment(Wing, Target);
 		Anchor->RegisterComponent();
+		Anchor->SetRelativeTransform(Relative);
 		Anchors.Add(Anchor);
+		LastTargets.Add(TerWingMount::UnsetKey());
 	}
 	WingMesh = Wing;
 	ApplySeatTransforms();
 	AddTickPrerequisiteComponent(Wing);
-	UE_LOG(LogTerWingMount, Log, TEXT("%s: %d wing seats on %s"), *GetNameSafe(Owner), Anchors.Num(), *GetNameSafe(Wing->GetSkeletalMeshAsset()));
+	UE_LOG(LogTerWingMount, Log, TEXT("%s: %d wing seats on %s (seats from %s)"), *GetNameSafe(Owner), Anchors.Num(),
+		*GetNameSafe(Wing->GetSkeletalMeshAsset()), Definition && Definition->WingSeats.Num() > 0 ? *GetNameSafe(Definition) : TEXT("mount defaults"));
 	NotifyPresentation();
 	return true;
 }
@@ -172,18 +208,87 @@ void UTerWingMountComponent::ApplySeatTransforms()
 	{
 		return;
 	}
+	if (LastTargets.Num() != Anchors.Num())
+	{
+		LastTargets.Init(TerWingMount::UnsetKey(), Anchors.Num());
+	}
 	for (int32 Index = 0; Index < Anchors.Num() && Index < Seats.Num(); ++Index)
 	{
-		FTransform SeatCS, BoneCS;
-		if (Anchors[Index] && SeatTransform(Wing, Seats[Index], SeatCS, BoneCS))
+		USceneComponent* Anchor = Anchors[Index];
+		if (!Anchor)
 		{
-			const FTransform Relative = SeatCS * BoneCS.Inverse();
-			if (!Anchors[Index]->GetRelativeTransform().Equals(Relative, 1e-3))
+			continue;
+		}
+		const FTerWingSeat& Seat = EffectiveSeat(Index);
+		FName Target;
+		FTransform Relative;
+		ComputeAnchorPlacement(Wing, Seat, Target, Relative);
+		if (Target != LastTargets[Index])
+		{
+			if (Target.IsNone())
 			{
-				Anchors[Index]->SetRelativeTransform(Relative);
+				UE_LOG(LogTerWingMount, Warning, TEXT("%s: wing bone %s (or its child) missing on %s; %s sits at the wing origin"),
+					*GetNameSafe(GetOwner()), *Seat.BoneName.ToString(), *GetNameSafe(Wing->GetSkeletalMeshAsset()), *Seat.AnchorName.ToString());
 			}
+			LastTargets[Index] = Target;
+		}
+		// the seat bone can change with a DA/Details edit: re-attach, then the relative transform for that bone
+		if (Anchor->GetAttachParent() != Wing || Anchor->GetAttachSocketName() != Target)
+		{
+			Anchor->AttachToComponent(const_cast<USkeletalMeshComponent*>(Wing), FAttachmentTransformRules::KeepRelativeTransform, Target);
+		}
+		if (!Anchor->GetRelativeTransform().Equals(Relative, 1e-3))
+		{
+			Anchor->SetRelativeTransform(Relative);
 		}
 	}
+}
+
+bool UTerWingMountComponent::ComputeAnchorPlacement(const USkeletalMeshComponent* Wing, const FTerWingSeat& Seat, FName& OutTarget,
+	FTransform& OutRelative) const
+{
+	FTransform SeatCS, BoneCS;
+	if (Wing && Wing->GetSkeletalMeshAsset() && SeatTransform(Wing, Seat, SeatCS, BoneCS))
+	{
+		OutTarget = ResolveSeatBone(Wing, Seat);
+		OutRelative = SeatCS * BoneCS.Inverse();
+		return true;
+	}
+	OutTarget = NAME_None;
+	OutRelative = FTransform::Identity;
+	return false;
+}
+
+const FTerWingSeat* UTerWingMountComponent::DefinitionSeat(const FName AnchorName) const
+{
+	return SeatDefinition ? SeatDefinition->WingSeats.FindByPredicate([AnchorName](const FTerWingSeat& S) { return S.AnchorName == AnchorName; })
+		: nullptr;
+}
+
+const FTerWingSeat& UTerWingMountComponent::EffectiveSeat(const int32 Index) const
+{
+	const FTerWingSeat* Over = DefinitionSeat(Seats[Index].AnchorName);
+	return Over ? *Over : Seats[Index];
+}
+
+bool UTerWingMountComponent::ResolveSeatDefinition(const UTerBodyPartDefinition*& OutDefinition, FSoftObjectPath& OutPath) const
+{
+	OutDefinition = nullptr;
+	OutPath.Reset();
+	const AActor* Owner = GetOwner();
+	const UTerBodyPartComponent* Parts = Owner ? Owner->FindComponentByClass<UTerBodyPartComponent>() : nullptr;
+	const TSoftObjectPtr<UTerBodyPartDefinition> Soft = Parts ? Parts->GetSpawnedPartDefinition(PartSlot) : TSoftObjectPtr<UTerBodyPartDefinition>();
+	OutPath = Soft.ToSoftObjectPath();
+	if (Soft.IsNull())
+	{
+		return true;  // no DA: the mount defaults
+	}
+	OutDefinition = Soft.Get();
+	if (!OutDefinition)
+	{
+		OutDefinition = Soft.LoadSynchronous();  // the part was spawned from it, so normally already in memory
+	}
+	return OutDefinition != nullptr;
 }
 
 bool UTerWingMountComponent::SetSeat(const FTerWingSeat& Seat)
@@ -193,6 +298,12 @@ bool UTerWingMountComponent::SetSeat(const FTerWingSeat& Seat)
 	{
 		return false;
 	}
+	if (DefinitionSeat(Seat.AnchorName))
+	{
+		UE_LOG(LogTerWingMount, Warning, TEXT("%s: SetSeat %s is overridden by %s: edit its WingSeats"), *GetNameSafe(GetOwner()),
+			*Seat.AnchorName.ToString(), *GetNameSafe(SeatDefinition));
+		return false;
+	}
 	Seats[Index] = Seat;
 	ApplySeatTransforms();
 	return true;
@@ -200,6 +311,9 @@ bool UTerWingMountComponent::SetSeat(const FTerWingSeat& Seat)
 
 void UTerWingMountComponent::DestroyAnchors(const bool bNotify)
 {
+	LastTargets.Reset();
+	SeatDefinition = nullptr;
+	SeatDefinitionPath.Reset();
 	if (Anchors.IsEmpty())
 	{
 		WingMesh.Reset();
@@ -247,7 +361,9 @@ void UTerWingMountComponent::TickComponent(const float DeltaTime, const ELevelTi
 	}
 	// the wing part loads async and is destroyed on swap (no event): check every tick
 	USkeletalMeshComponent* Wing = FindWing();
-	if (!Anchors.IsEmpty() && (!Wing || WingMesh.Get() != Wing))
+	const UTerBodyPartComponent* Parts = GetOwner() ? GetOwner()->FindComponentByClass<UTerBodyPartComponent>() : nullptr;
+	const FSoftObjectPath SpawnedPath = Parts ? Parts->GetSpawnedPartDefinition(PartSlot).ToSoftObjectPath() : FSoftObjectPath();
+	if (!Anchors.IsEmpty() && (!Wing || WingMesh.Get() != Wing || SpawnedPath != SeatDefinitionPath))
 	{
 		DestroyAnchors();
 	}
@@ -264,7 +380,7 @@ void UTerWingMountComponent::TickComponent(const float DeltaTime, const ELevelTi
 			if (const USceneComponent* Anchor = Anchors[Index])
 			{
 				const FVector A = Anchor->GetComponentLocation();
-				DrawDebugLine(GetWorld(), A, A + Anchor->GetComponentQuat().GetAxisY() * 60.0 * Seats[Index].StowedScale, FColor::Cyan, false, -1.f, 0, 0.6f);
+				DrawDebugLine(GetWorld(), A, A + Anchor->GetComponentQuat().GetAxisY() * 60.0 * EffectiveSeat(Index).StowedScale, FColor::Cyan, false, -1.f, 0, 0.6f);
 				DrawDebugLine(GetWorld(), A, A + Anchor->GetComponentQuat().GetAxisX() * 10.0, FColor::Red, false, -1.f, 0, 0.6f);
 			}
 		}

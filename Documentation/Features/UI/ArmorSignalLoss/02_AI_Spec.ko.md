@@ -81,3 +81,15 @@ UpdateArmorWidgets는 고갈 항목을 UpdateDepletedArmorPresentation으로 넘
 기준 develop / 18dac38c5 · 2026-11-29 17:46 KST · 미커밋 변경 포함
 
 Combined와 BesideBone에서는 SignalLossElapsed가 시작됐으면 이후 위치 투영을 생략한다. 같은 조건에서 유지 시간이 끝난 후 공용 GetToggleBlink를 실행하고 기존 Fade에 진입한다.
+
+## 글리치와 Signal Loss 동시 시작
+
+기준 develop / 1af4023ff · 2026-11-30 16:01 KST · 미커밋 변경 포함
+
+UpdateDepletedArmorPresentation은 글리치가 진행 중이어도 프로필이 허용하면 같은 프레임에 UpdateSignalLoss로 이어진다. Signal Loss는 글리치가 재생되는 동안 이미 표시된 선을 유지하고, 유지 시간이 짧아도 글리치 완료 전 행을 접지 않는다.
+
+## 리드라인 패널의 Signal Loss
+
+기준 develop / 1af4023ff · 2026-11-30 17:05 KST · 미커밋 변경 포함
+
+위치가 잡힌 리드라인 패널은 합류 행 판정보다 우선한다. UpdateDepletedArmorPresentation에서 현재 위치를 사용하고, UpdateSignalLoss에서 리드라인 표시를 유지한다. Disabled는 명시적인 비표시 옵션이다.

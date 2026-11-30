@@ -63,6 +63,9 @@ public:
 	// 슬롯에 지금 지정된 정의(로딩 중이어도 지정돼 있으면 돌려줌, 비었으면 null).
 	TSoftObjectPtr<UTerBodyPartDefinition> GetPartDefinition(FName Slot) const;
 
+	// 슬롯의 지금 메시를 실제로 만든 정의(교체 로딩 중이면 이전 것, 비었으면 null).
+	TSoftObjectPtr<UTerBodyPartDefinition> GetSpawnedPartDefinition(FName Slot) const;
+
 	// 장착된 스태틱 파츠의 메시 컴포넌트(로딩 중이거나 없으면 null).
 	UFUNCTION(BlueprintPure, Category="Ter|BodyPart")
 	UStaticMeshComponent* GetStaticPartComponent(FName Slot) const;
