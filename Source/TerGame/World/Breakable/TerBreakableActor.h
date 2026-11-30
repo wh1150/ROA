@@ -55,8 +55,13 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0"))
 	float SpinSpeed = 4.0f;
 
+	/**
+	 * At 0, debris persists until a world reset or this actor's EndPlay.
+	 * If positive, debris starts dissolving after that many seconds and is removed
+	 * DebrisDissolveDuration seconds after the dissolve starts.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0", Units="s"))
-	float DebrisLifetime = 4.0f;
+	float DebrisLifetime = 0.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0", Units="s"))
 	float DebrisDissolveDuration = 1.0f;

@@ -165,13 +165,6 @@ void ATerBreakableActor::SpawnDebris(UWorld& World, const FTransform& MeshTransf
 		return;
 	}
 
-	const float Lifetime = FMath::Max(0.0f, DebrisLifetime);
-	const float DissolveDuration = FMath::Max(0.0f, DebrisDissolveDuration);
-	if (Lifetime + DissolveDuration <= 0.0f)
-	{
-		return;
-	}
-
 	UGeometryCollection* Variant = ValidVariants[FMath::RandHelper(ValidVariants.Num())];
 	AGeometryCollectionActor* Debris = World.SpawnActorDeferred<AGeometryCollectionActor>(
 		AGeometryCollectionActor::StaticClass(), MeshTransform, this, nullptr,
@@ -230,12 +223,18 @@ void ATerBreakableActor::SpawnDebris(UWorld& World, const FTransform& MeshTransf
 		Collection->ApplyLinearVelocity(PieceIndex, Velocity);
 	}
 
-	if (DissolveDuration > 0.0f)
-	{
-		const float DissolveStartTime = static_cast<float>(World.GetTimeSeconds()) + Lifetime;
-		TerBreakableActorPrivate::SetDissolveParameters(*Collection, DissolveStartTime, DissolveDuration);
-	}
-
 	SpawnedDebris = Debris;
-	Debris->SetLifeSpan(Lifetime + DissolveDuration);
+
+	const float Lifetime = DebrisLifetime;
+	if (Lifetime > 0.0f)
+	{
+		const float DissolveDuration = FMath::Max(0.0f, DebrisDissolveDuration);
+		if (DissolveDuration > 0.0f)
+		{
+			const float DissolveStartTime = static_cast<float>(World.GetTimeSeconds()) + Lifetime;
+			TerBreakableActorPrivate::SetDissolveParameters(*Collection, DissolveStartTime, DissolveDuration);
+		}
+
+		Debris->SetLifeSpan(Lifetime + DissolveDuration);
+	}
 }
