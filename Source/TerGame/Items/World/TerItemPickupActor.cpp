@@ -93,11 +93,6 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 {
 	Super::GetInteractionOptions_Implementation(Interactor, OutOptions);
 	const FTerItemGrant* SingleItem = Items.Num() == 1 ? &Items[0] : nullptr;
-	const UTerItemFragment_Pickup* PickupFragment = nullptr;
-	if (SingleItem && IsValid(SingleItem->Definition))
-	{
-		PickupFragment = SingleItem->Definition->FindFragment<UTerItemFragment_Pickup>();
-	}
 
 	for (FTerInteractionOption& Option : OutOptions)
 	{
@@ -119,30 +114,46 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 				FText::AsNumber(SingleItem->Quantity));
 			Option.Prompt = FText::Format(LOCTEXT("PromptFormat", "{0} {1}"), QuantityName, PickupAction->GetVerb());
 		}
+	}
+}
 
-		if (Option.Montage)
-		{
-			continue;
-		}
+bool ATerItemPickupActor::TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
+	const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const
+{
+	if (!Super::TryGetInteractionApproachPlan_Implementation(Interactor, Option, OutPlan))
+	{
+		return false;
+	}
 
+	// A Points selection carries the chosen montage, including an intentionally empty one.
+	if (OutPlan.Montage || OutPlan.Mode == ETerInteractionApproachMode::Points
+		|| !Cast<UTerInteractionAction_Pickup>(Option.Action))
+	{
+		return true;
+	}
+
+	const FTerItemGrant* SingleItem = Items.Num() == 1 ? &Items[0] : nullptr;
+	if (SingleItem && IsValid(SingleItem->Definition))
+	{
+		const UTerItemFragment_Pickup* PickupFragment = SingleItem->Definition->FindFragment<UTerItemFragment_Pickup>();
 		if (PickupFragment)
 		{
 			switch (PickupFragment->MontagePolicy)
 			{
 			case ETerPickupMontagePolicy::Override:
-				Option.Montage = PickupFragment->MontageOverride;
-				continue;
+				OutPlan.Montage = PickupFragment->MontageOverride;
+				return true;
 			case ETerPickupMontagePolicy::None:
-				Option.Montage = nullptr;
-				continue;
+				return true;
 			case ETerPickupMontagePolicy::UseCommon:
 			default:
 				break;
 			}
 		}
-
-		Option.Montage = Interactor ? Interactor->GetCommonPickupMontage() : nullptr;
 	}
+
+	OutPlan.Montage = Interactor->GetCommonPickupMontage();
+	return true;
 }
 
 ETerItemGrade ATerItemPickupActor::GetPickupGrade() const

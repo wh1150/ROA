@@ -28,6 +28,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
+	virtual bool TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
+		const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
 	bool IsPickupAvailable() const
