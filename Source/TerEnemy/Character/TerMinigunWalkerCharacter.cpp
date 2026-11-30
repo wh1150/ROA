@@ -611,6 +611,8 @@ void ATerMinigunWalkerCharacter::HandleMinigunCombatReaction(FTerCombatReactionR
 	if (Result.Reaction != ETerCombatReaction::Death) return;
 
 	bShoving = false;
+	bShoveTurning = false;
+	ShoveTurnMontage.Reset();
 	GetWorldTimerManager().ClearTimer(ShoveContactTimerHandle);
 	bAimOffsetEnabled = false;
 	SetFiring(false);
@@ -658,7 +660,7 @@ void ATerMinigunWalkerCharacter::UpdateTargetTracking(float DeltaTime, bool bAll
 	if (bAimOffsetEnabled || bAimStance) return;
 
 	// 밀치는 동안 상체는 시작할 때 각도에 고정한다(플레이어를 따라 비틀지 않음). 끝나면 다시 따라간다.
-	if (bShoving)
+	if (bShoving && !bShoveTurning)
 	{
 		AimTargetRotation = FRotator(0.f, AimWorldRotation.Yaw, 0.f);
 		return;
@@ -760,7 +762,10 @@ bool ATerMinigunWalkerCharacter::TryStartShoveForHit(const FTerCombatReactionRes
 	{
 		if (AttackGA->IsBackStepping()) return false;
 	}
-	if (!IsTargetInFront(ShoveTriggerDistance, ShoveFrontAngle)) return false;
+	
+	// 방향은 보지 않는다. 정면에서 벌어져 있으면 아래에서 1회 Turn 한 뒤 밀친다.
+	if (!IsTargetInFront(ShoveTriggerDistance, 180.f)) return false;
+	
 	if (FMath::FRand() >= ShoveChance) return false;
 
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
@@ -776,16 +781,35 @@ bool ATerMinigunWalkerCharacter::TryStartShoveForHit(const FTerCombatReactionRes
 	if (IsValid(AIController)) AIController->CancelCombatMovement();
 	if (CombatComponent->IsReacting()) CombatComponent->FinishReaction();
 	CombatComponent->EndKnockback();
-	SetAimStance(false);
+	SetAimStance(false);   // 낮춤 Turn(LowTurnMontageData)을 고르도록 Turn 전에 자세를 내린다
 
-	if (AnimInstance->Montage_Play(ShoveMontage) <= 0.f) return false;
-	FOnMontageEnded EndDelegate;
-	EndDelegate.BindUObject(this, &ThisClass::HandleShoveMontageEnded);
-	AnimInstance->Montage_SetEndDelegate(EndDelegate, ShoveMontage);
-
+	// Turn 단계부터 밀치기로 본다: 피격 반응 무시, 이동·추적 Turn 차단, StateTree Shove 태스크 대기
 	bShoving = true;
 	LastShoveTime = Now;
-	GetWorldTimerManager().SetTimer(ShoveContactTimerHandle, this, &ThisClass::ShoveImpact, FMath::Max(0.01f, ShoveContactTime), false);
+	bTrackTurning = false;
+
+	// 플레이어가 정면에서 크게 벌어져 있으면 지금 방향으로 한 번만 돈 뒤 밀친다.
+	const float ActorYaw = GetActorRotation().Yaw;
+	const float TargetYaw = (TargetPlayer->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+	UAnimMontage* TurnMontage = nullptr;
+	if (FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, TargetYaw)) > ShoveTurnStartAngle && StartDrivenTurn(TargetYaw))
+	{
+		TurnMontage = AnimInstance->GetCurrentActiveMontage();
+	}
+
+	if (IsValid(TurnMontage))
+	{
+		FOnMontageBlendingOutStarted BlendOutDelegate;
+		BlendOutDelegate.BindUObject(this, &ThisClass::HandleShoveTurnBlendingOut);
+		AnimInstance->Montage_SetBlendingOutDelegate(BlendOutDelegate, TurnMontage);
+		ShoveTurnMontage = TurnMontage;
+		bShoveTurning = true;
+	}
+	else if (!BeginShoveMontage())
+	{
+		return false;
+	}
+
 	if (IsValid(AIController)) AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_MinigunShoveStarted);
 	return true;
 }
@@ -832,6 +856,35 @@ void ATerMinigunWalkerCharacter::ShoveImpact()
 	Params.AttackType = ETerAttackType::Strong;
 	Params.ReactionStage = ShoveReactionStage;
 	FTerCombatHitDispatcher::Dispatch(Params);
+}
+
+bool ATerMinigunWalkerCharacter::BeginShoveMontage()
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!IsValid(AnimInstance) || AnimInstance->Montage_Play(ShoveMontage) <= 0.f)
+	{
+		bShoving = false;
+		return false;
+	}
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ThisClass::HandleShoveMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, ShoveMontage);
+	GetWorldTimerManager().SetTimer(ShoveContactTimerHandle, this, &ThisClass::ShoveImpact, FMath::Max(0.01f, ShoveContactTime), false);
+	return true;
+}
+
+// 밀치기 전 Turn 이 빠지기 시작하면 각도를 다시 재지 않고 바로 밀친다(Turn 은 1회).
+void ATerMinigunWalkerCharacter::HandleShoveTurnBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (!bShoveTurning || Montage != ShoveTurnMontage.Get()) return;
+	bShoveTurning = false;
+	ShoveTurnMontage.Reset();
+	if (!bShoving || bInterrupted || CombatComponent->IsDead())
+	{
+		bShoving = false;
+		return;
+	}
+	BeginShoveMontage();   // 실패하면 bShoving=false → StateTree Shove 태스크가 끝난다
 }
 
 void ATerMinigunWalkerCharacter::HandleShoveMontageEnded(UAnimMontage* Montage, bool bInterrupted)

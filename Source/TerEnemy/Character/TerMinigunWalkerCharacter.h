@@ -242,6 +242,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "180.0"))
 	float ShoveFrontAngle = 120.f;
 
+	// 플레이어가 몸 정면에서 이 각도보다 벌어져 있으면 밀치기 전에 그 방향으로 Turn 을 1회 한다(돌고 나서 다시 재지 않음).
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "180.0"))
+	float ShoveTurnStartAngle = 30.f;
+	
 	// 밀치기를 시작할 수 있는 플레이어 거리(몸 중심~플레이어 중심 수평)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (Units = "cm", ClampMin = "0.0"))
 	float ShoveTriggerDistance = 300.f;
@@ -276,7 +280,7 @@ public:
 	float FireTraceLength = 5000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (ClampMin = "0.1"))
-	float ShotsPerSecond = 12.f;
+	float ShotsPerSecond = 35.f;
 
 	// 탄 하나의 무작위 퍼짐(원뿔 반각)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0"))
@@ -318,7 +322,7 @@ public:
 
 	// 다가온 뒤 조준점이 플레이어를 따라가는 최대 각속도. 빠르게 옆으로 달리면 벗어날 수 있다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0"))
-	float TrackYawSpeed = 60.f;
+	float TrackYawSpeed = 30.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0"))
 	float TrackPitchSpeed = 40.f;
@@ -474,10 +478,14 @@ private:
 	float SampleDrivenTurnYaw(float Position) const;
 
 	void ShoveImpact();
+	bool BeginShoveMontage();
+	void HandleShoveTurnBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 	void HandleShoveMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	bool IsTargetInFront(float MaxDistance, float MaxAngle) const;
-
+	
+	TWeakObjectPtr<UAnimMontage> ShoveTurnMontage;
 	FTimerHandle ShoveContactTimerHandle;
+	bool bShoveTurning = false;
 	bool bShoving = false;
 	bool bCancellingAttackForShove = false;
 	double LastHitTime = -1000.0;
