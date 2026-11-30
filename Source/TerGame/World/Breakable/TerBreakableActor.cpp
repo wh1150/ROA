@@ -2,6 +2,7 @@
 
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameplayEffect.h"
 #include "GeometryCollection/GeometryCollectionActor.h"
@@ -21,16 +22,9 @@ namespace TerBreakableActorPrivate
 	const FName DissolveStartTimeParameter(TEXT("DissolveStartTime"));
 	const FName DissolveDurationParameter(TEXT("DissolveDuration"));
 
-	FVector GetAttackDirection(const FTerCombatHitRequest& Request)
+	FVector GetAttackDirection(const FGameplayEffectContextHandle& EffectContext)
 	{
-		const FGameplayEffectSpecHandle& Spec = Request.DamageSpec.IsValid()
-			? Request.DamageSpec : Request.PoiseDamageSpec;
-		if (!Spec.IsValid())
-		{
-			return FVector::ZeroVector;
-		}
-
-		const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Spec.Data->GetContext());
+		const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(EffectContext);
 		const FTerCombatHitData* HitData = Context ? Context->GetCombatHitData() : nullptr;
 		return HitData ? HitData->GetAttackDirection().GetSafeNormal2D() : FVector::ZeroVector;
 	}
@@ -104,19 +98,34 @@ bool ATerBreakableActor::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 	if (UWorld* World = GetWorld())
 	{
 		const FTransform MeshTransform = Mesh->GetComponentTransform();
-		const FVector AttackDirection = TerBreakableActorPrivate::GetAttackDirection(Request);
-		SpawnDebris(*World, MeshTransform, AttackDirection);
+		const FGameplayEffectSpecHandle& Spec = Request.DamageSpec.IsValid()
+			? Request.DamageSpec : Request.PoiseDamageSpec;
+		const FGameplayEffectContextHandle EffectContext = Spec.IsValid()
+			? Spec.Data->GetContext() : FGameplayEffectContextHandle();
+		const FHitResult* HitResult = EffectContext.GetHitResult();
+		const bool bSweptHit = HitResult && HitResult->TraceStart != HitResult->TraceEnd;
+
+		FVector BreakLocation = MeshTransform.GetLocation();
+		FVector PushDirection = TerBreakableActorPrivate::GetAttackDirection(EffectContext);
+		if (bSweptHit)
+		{
+			BreakLocation = HitResult->bStartPenetrating ? HitResult->TraceStart : HitResult->ImpactPoint;
+			const FVector SweepDirection = HitResult->TraceEnd - HitResult->TraceStart;
+			PushDirection = SweepDirection.GetSafeNormal2D(UE_SMALL_NUMBER, PushDirection);
+		}
+
+		SpawnDebris(*World, MeshTransform, PushDirection, bSweptHit ? &BreakLocation : nullptr);
 
 		if (World->GetNetMode() != NM_DedicatedServer)
 		{
 			if (BreakSound)
 			{
-				UGameplayStatics::PlaySoundAtLocation(World, BreakSound, MeshTransform.GetLocation());
+				UGameplayStatics::PlaySoundAtLocation(World, BreakSound, BreakLocation);
 			}
 			if (BreakVFX)
 			{
 				UNiagaraFunctionLibrary::SpawnSystemAtLocation(
-					World, BreakVFX, MeshTransform.GetLocation(), MeshTransform.Rotator());
+					World, BreakVFX, BreakLocation, MeshTransform.Rotator());
 			}
 		}
 	}
@@ -150,7 +159,8 @@ void ATerBreakableActor::DestroyDebris()
 	}
 }
 
-void ATerBreakableActor::SpawnDebris(UWorld& World, const FTransform& MeshTransform, const FVector& AttackDirection)
+void ATerBreakableActor::SpawnDebris(
+	UWorld& World, const FTransform& MeshTransform, const FVector& PushDirection, const FVector* SweepImpactPoint)
 {
 	TArray<UGeometryCollection*, TInlineAllocator<4>> ValidVariants;
 	for (UGeometryCollection* Variant : FracturedVariants)
@@ -194,29 +204,63 @@ void ATerBreakableActor::SpawnDebris(UWorld& World, const FTransform& MeshTransf
 		return;
 	}
 
-	const bool bDirectionalHit = !AttackDirection.IsNearlyZero();
+	const bool bDirectionalHit = !PushDirection.IsNearlyZero();
 	const FVector FallbackOutward = MeshTransform.GetUnitAxis(EAxis::X).GetSafeNormal2D(
 		UE_SMALL_NUMBER, FVector::ForwardVector);
 	const TArray<FTransform> PieceTransforms = Collection->GetCurrentTransforms();
+
 	FVector PieceCenter = FVector::ZeroVector;
-	for (const FTransform& PieceTransform : PieceTransforms)
+	double MinDistance = 0.0;
+	double DistanceRange = 0.0;
+	if (SweepImpactPoint && !PieceTransforms.IsEmpty())
 	{
-		PieceCenter += PieceTransform.GetLocation();
+		MinDistance = TNumericLimits<double>::Max();
+		double MaxDistance = 0.0;
+		for (const FTransform& PieceTransform : PieceTransforms)
+		{
+			const FVector PieceLocation = MeshTransform.TransformPosition(PieceTransform.GetLocation());
+			const double Distance = FVector::Dist2D(*SweepImpactPoint, PieceLocation);
+			MinDistance = FMath::Min(MinDistance, Distance);
+			MaxDistance = FMath::Max(MaxDistance, Distance);
+		}
+		DistanceRange = MaxDistance - MinDistance;
 	}
-	if (!PieceTransforms.IsEmpty())
+	else if (!PieceTransforms.IsEmpty())
 	{
+		for (const FTransform& PieceTransform : PieceTransforms)
+		{
+			PieceCenter += PieceTransform.GetLocation();
+		}
 		PieceCenter /= PieceTransforms.Num();
 	}
 
+	const bool bApplyFalloff = SweepImpactPoint && !FMath::IsNearlyZero(DistanceRange);
 	for (int32 PieceIndex = 0; PieceIndex < PieceTransforms.Num(); ++PieceIndex)
 	{
-		const FVector LocalOffset = PieceTransforms[PieceIndex].GetLocation() - PieceCenter;
-		const FVector Offset = MeshTransform.TransformVector(LocalOffset);
+		const FVector PieceLocalLocation = PieceTransforms[PieceIndex].GetLocation();
+		FVector Offset;
+		double OutwardSpeed = BurstSpeed;
+		if (SweepImpactPoint)
+		{
+			const FVector PieceLocation = MeshTransform.TransformPosition(PieceLocalLocation);
+			Offset = PieceLocation - *SweepImpactPoint;
+			if (bApplyFalloff)
+			{
+				const double Distance = FVector::Dist2D(*SweepImpactPoint, PieceLocation);
+				const double Alpha = (Distance - MinDistance) / DistanceRange;
+				OutwardSpeed *= FMath::Lerp(1.0, 1.0 - BurstFalloff, Alpha);
+			}
+		}
+		else
+		{
+			Offset = MeshTransform.TransformVector(PieceLocalLocation - PieceCenter);
+		}
+
 		const FVector Outward = Offset.GetSafeNormal2D(UE_SMALL_NUMBER, FallbackOutward);
-		FVector Velocity = Outward * BurstSpeed;
+		FVector Velocity = Outward * OutwardSpeed;
 		if (bDirectionalHit)
 		{
-			Velocity += AttackDirection * PushSpeed + FVector::UpVector * LiftSpeed;
+			Velocity += PushDirection * PushSpeed + FVector::UpVector * LiftSpeed;
 			const FVector SpinAxis = FVector::CrossProduct(FVector::UpVector, Outward);
 			Collection->ApplyAngularVelocity(PieceIndex, SpinAxis * SpinSpeed);
 		}
