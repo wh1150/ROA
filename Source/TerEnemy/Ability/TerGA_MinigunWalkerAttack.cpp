@@ -620,7 +620,6 @@ void UTerGA_MinigunWalkerAttack::FireOnce(ATerMinigunWalkerCharacter& Enemy)
 	{
 		Enemy.PlayShotVFX(MuzzleStart, TraceEnd, ShotDirection, bHit ? Hit : FHitResult{});
 	}
-	Enemy.FlashMuzzleLight();
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(&Enemy))
 	{
 		Sound->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_MinigunWalker_Fire, MuzzleStart, &Enemy);

@@ -7,7 +7,6 @@
 class UAnimMontage;
 class UAudioComponent;
 class UBoxComponent;
-class UPointLightComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UTerGA_MinigunWalkerAttack;
@@ -130,33 +129,6 @@ public:
 	// 사격 중에만 플레이어를 막는 총 충돌. BeginPlay 에서 총 메시에 붙이고 총 메시 범위에 맞춘다.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Minigun")
 	TObjectPtr<UBoxComponent> GunBlocker;
-
-	// 총구 화염 반사광. BeginPlay 에서 총구(Muzzle 소켓)에 붙는다. 발사마다 밝아졌다가 MuzzleLightFlashTime 동안 꺼진다.
-	// Walker 앞면·총열·바닥에 붉은 빛이 깜빡이며 비친다(그림자 없음).
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Minigun|MuzzleLight")
-	TObjectPtr<UPointLightComponent> MuzzleLight;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|MuzzleLight")
-	FLinearColor MuzzleLightColor = FLinearColor(1.f, 0.35f, 0.08f);
-
-	// 발사 순간 밝기(칸델라)
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|MuzzleLight", meta = (Units = "cd", ClampMin = "0.0"))
-	float MuzzleLightIntensity = 100.f;
-
-	// 빛이 닿는 거리
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|MuzzleLight", meta = (Units = "cm", ClampMin = "0.0"))
-	float MuzzleLightRadius = 250.f;
-
-	// 한 발의 빛이 꺼지는 시간(초당 10발이면 0.1초 간격이라 이보다 짧으면 깜빡인다)
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|MuzzleLight", meta = (Units = "s", ClampMin = "0.01"))
-	float MuzzleLightFlashTime = 0.07f;
-
-	// 발마다 밝기를 이 비율만큼 무작위로 낮춘다(0 = 매번 같음)
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|MuzzleLight", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float MuzzleLightRandomDim = 0.3f;
-
-	// 발사 GA 가 탄마다 부른다.
-	void FlashMuzzleLight();
 
 	// 끄면 사격 중에도 총이 플레이어를 막지 않는다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun")
@@ -533,9 +505,6 @@ private:
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity;
 	bool bHasAimFeedbackSample = false;
 	float BarrelSpinTarget = 0.f;
-	// 총구 빛 밝기(0~1). 발사마다 올라가고 Tick 에서 줄어든다.
-	float MuzzleLightLevel = 0.f;
-	float MuzzleLightPeak = 1.f;
 	float LastHeatMaterialValue = -1.f;
 	double OverheatLockEndTime = -1.0;
 };

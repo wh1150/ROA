@@ -41,14 +41,6 @@ ATerMinigunWalkerCharacter::ATerMinigunWalkerCharacter(const FObjectInitializer&
 	GunBlocker->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Block);
 	GunBlocker->SetGenerateOverlapEvents(false);
 	GunBlocker->SetCanEverAffectNavigation(false);
-
-	// 총구 화염 반사광(발사 때만 켬, 그림자 없음)
-	MuzzleLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MuzzleLight"));
-	MuzzleLight->SetupAttachment(GetMesh());
-	MuzzleLight->SetCastShadows(false);
-	MuzzleLight->SetIntensityUnits(ELightUnits::Candelas);
-	MuzzleLight->SetIntensity(0.f);
-	MuzzleLight->SetVisibility(false);
 }
 
 void ATerMinigunWalkerCharacter::BeginPlay()
@@ -90,20 +82,6 @@ void ATerMinigunWalkerCharacter::BeginPlay()
 	}
 	GunBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	// 총구 빛을 총구 소켓에 붙인다(총이 없으면 메시에 남겨 둔다).
-	if (IsValid(MuzzleLight))
-	{
-		if (IsValid(RifleMesh) && RifleMesh->DoesSocketExist(MuzzleSocket))
-		{
-			MuzzleLight->AttachToComponent(RifleMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, MuzzleSocket);
-		}
-		MuzzleLight->SetLightColor(MuzzleLightColor);
-		MuzzleLight->SetAttenuationRadius(MuzzleLightRadius);
-		MuzzleLight->SetIntensity(0.f);
-		MuzzleLight->SetVisibility(false);
-	}
-	MuzzleLightLevel = 0.f;
-
 	DefaultWalkSpeed = MoveSpeed;
 	StrafeWalkSpeed = StrafeSpeed;
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
@@ -137,24 +115,6 @@ void ATerMinigunWalkerCharacter::Tick(float DeltaTime)
 		UpdateHeatPresentation();
 	}
 
-	// 총구 빛: 발사 순간 최대에서 MuzzleLightFlashTime 동안 꺼진다(제곱으로 줄여 번쩍이는 느낌).
-	if (MuzzleLightLevel > 0.f && IsValid(MuzzleLight))
-	{
-		MuzzleLightLevel = FMath::Max(0.f, MuzzleLightLevel - DeltaTime / FMath::Max(MuzzleLightFlashTime, 0.01f));
-		MuzzleLight->SetIntensity(MuzzleLightIntensity * MuzzleLightPeak * FMath::Square(MuzzleLightLevel));
-		if (MuzzleLightLevel <= 0.f) MuzzleLight->SetVisibility(false);
-	}
-
-	RefreshTickEnabled();
-}
-
-void ATerMinigunWalkerCharacter::FlashMuzzleLight()
-{
-	if (!IsValid(MuzzleLight) || MuzzleLightIntensity <= 0.f) return;
-	MuzzleLightLevel = 1.f;
-	MuzzleLightPeak = 1.f - FMath::FRand() * MuzzleLightRandomDim;
-	MuzzleLight->SetIntensity(MuzzleLightIntensity * MuzzleLightPeak);
-	MuzzleLight->SetVisibility(true);
 	RefreshTickEnabled();
 }
 
@@ -162,8 +122,7 @@ void ATerMinigunWalkerCharacter::RefreshTickEnabled()
 {
 	const bool bSpinning = !FMath::IsNearlyEqual(BarrelSpin, BarrelSpinTarget);
 	const bool bCooling = !bFiring && Heat > 0.f;
-	const bool bMuzzleLight = MuzzleLightLevel > 0.f;
-	SetActorTickEnabled(bSpinning || bCooling || bMuzzleLight);
+	SetActorTickEnabled(bSpinning || bCooling);
 }
 
 bool ATerMinigunWalkerCharacter::StartAttack()
