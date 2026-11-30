@@ -90,6 +90,7 @@ void ATerMinigunWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleMinigunCombatReaction);
 	GetWorldTimerManager().ClearTimer(ShoveContactTimerHandle);
 	StopSpinSound(0.f);
+	StopFireSound();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -146,6 +147,21 @@ void ATerMinigunWalkerCharacter::SetAimStance(bool bAim)
 
 void ATerMinigunWalkerCharacter::SetFiring(bool bInFiring)
 {
+	// 사격 소리: 사격을 시작하면 시작음 → 루프, 멈추면 바로 끊는다.
+	if (bInFiring && !bFiring)
+	{
+		StopFireSound();
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+		{
+			USceneComponent* Attach = IsValid(RifleMesh) ? static_cast<USceneComponent*>(RifleMesh) : GetRootComponent();
+			FireAudio = Sound->SpawnAttached(TerEnemyNativeGameplayTags::Sound_Enemy_MinigunWalker_Fire, Attach);
+		}
+	}
+	else if (!bInFiring)
+	{
+		StopFireSound();
+	}
+
 	bFiring = bInFiring;
 	if (IsValid(GunBlocker))
 	{
@@ -483,6 +499,12 @@ void ATerMinigunWalkerCharacter::StopSpinSound(float FadeTime)
 	SpinAudio = nullptr;
 }
 
+void ATerMinigunWalkerCharacter::StopFireSound()
+{
+	// 끊김 잡음만 막을 만큼 아주 짧게 줄인다.
+	if (IsValid(FireAudio)) FireAudio->FadeOut(0.03f, 0.f);
+	FireAudio = nullptr;
+}
 
 // 사망: 총열이 바로 멈추고 돌던 소리를 끈다.
 void ATerMinigunWalkerCharacter::StopBarrelSpinImmediately()

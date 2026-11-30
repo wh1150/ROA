@@ -105,11 +105,22 @@ void UTerGA_MinigunWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Han
 		}
 		bStepTurning = false;
 
-		// 총은 내리지 않는다(인식 중 자세는 캐릭터가 맡는다).
+		// 총은 내리지 않는다(인식 중 자세는 캐릭터가 맡는다). 사격 루프 소리는 SetFiring(false) 가 끊는다.
 		Enemy->SetFiring(false);
-		// 피격(경직·사망·밀치기)으로 끊기면 정지 소리(SpinDown) 없이 회전 소리만 끈다.
+		// 피격(경직·사망·밀치기)으로 끊기면 정지 소리(SpinDown)·과열 소리 없이 회전 소리만 끈다.
 		const bool bInterruptedByHit = Enemy->CombatComponent->IsReacting() || Enemy->CombatComponent->IsDead() || Enemy->IsCancellingAttackForShove();
 		Enemy->SetBarrelSpinTarget(0.f, !bInterruptedByHit);
+		// 쏘다가 멈추면 총열 정지 소리와 함께 과열 소리를 낸다.
+		if (Phase == ETerMinigunAttackPhase::Firing && !bInterruptedByHit)
+		{
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(Enemy))
+			{
+				FVector MuzzleStart;
+				FVector MuzzleDirection;
+				const FVector Location = Enemy->GetMuzzleRay(MuzzleStart, MuzzleDirection) ? MuzzleStart : Enemy->GetActorLocation();
+				Sound->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_MinigunWalker_Overheat, Location, Enemy);
+			}
+		}
 		Enemy->CombatComponent->NotifyAttackEnd();
 		// 다음 사격까지 쉬는 시간의 기준(사격 위치 잡기에서 FireRestTime 을 기다린다)
 		Enemy->LastAttackEndTime = GetWorld()->GetTimeSeconds();
@@ -409,10 +420,7 @@ void UTerGA_MinigunWalkerAttack::FireOnce(ATerMinigunWalkerCharacter& Enemy)
 	{
 		Enemy.PlayShotVFX(MuzzleStart, TraceEnd, ShotDirection, bHit ? Hit : FHitResult{});
 	}
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(&Enemy))
-	{
-		Sound->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_MinigunWalker_Fire, MuzzleStart, &Enemy);
-	}
+	// 사격 소리는 탄마다 내지 않고 사격하는 동안 루프로 낸다(캐릭터 SetFiring).
 }
 
 FGameplayTag UTerGA_MinigunWalkerAttack::ResolveEndEvent(FGameplayTag InEndEvent) const

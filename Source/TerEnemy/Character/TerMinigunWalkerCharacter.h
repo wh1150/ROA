@@ -77,18 +77,22 @@ public:
 	bool IsBarrelSpunUp() const { return BarrelSpin >= 0.99f; }
 
 	// --------- 총 사운드 ---------
+	// 총열 소리: SpinUp(SC_MinigunSpinUp = MinigunWindup → MinigunSpinLoop 루프)를 예열 시작부터 총열이 멈추기 시작할 때까지,
+	//           멈추기 시작하면 SpinDown(SC_MinigunWindDown).
+	// 사격 소리: Fire(SC_MinigunFireLoop = MinigunStartup → MinigunLoop 루프)를 사격하는 동안(SetFiring), 사격이 끝나면 바로 끊는다.
+	//           사격이 끝날 때(피격으로 끊길 때 제외) Overheat 를 함께 낸다(사격 GA).
 	// 총열 예열 길이(초). 사격 GA 가 첫 탄을 예열 끝 이후로 맞춘다.
 	float GetSpinUpSoundDuration() const;
-	// SpinUp 태그 소리(회전 루프, SC_MinigunStartLoop)를 총열이 멈추기 시작할 때까지 재생
+	// SpinUp 태그 소리를 총열이 멈추기 시작할 때까지 재생
 	void PlaySpinUpSound();
 
-	// 총열 예열 길이. 회전 루프가 시작되고 최소 이만큼 지나야 첫 탄이 나간다. 0 이면 SpinUp 소리 전체 길이(루프 없는 소리일 때)를 쓴다.
+	// 총열 예열 길이. 회전 소리가 시작되고 최소 이만큼 지나야 첫 탄이 나간다(MinigunWindup 길이 0.74s). 0 이면 SpinUp 소리 전체 길이(루프 없는 소리일 때)를 쓴다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
-	float SpinUpSoundLength = 0.629f;
+	float SpinUpSoundLength = 0.74f;
 
-	// 회전 루프 소리(SpinUp)가 0 에서 최대 음량까지 커지는 시간. 0 이면 바로 최대 음량.
+	// 회전 소리(SpinUp)가 0 에서 최대 음량까지 커지는 시간. 0 이면 바로 최대 음량(Windup 시작음이 그대로 들린다).
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
-	float SpinUpSoundFadeInTime = 0.5f;
+	float SpinUpSoundFadeInTime = 0.f;
 
 	// --------- 총 들기(인식하는 동안 내리지 않음) ---------
 	// 총을 다 들어 조준 AO 가 켜져 있는지. 이때만 사격 위치로 걷거나 사격을 시작한다.
@@ -455,6 +459,11 @@ private:
 
 	void PlaySpinSound(FGameplayTag SoundTag, float FadeInTime = 0.f);
 	void StopSpinSound(float FadeTime);
+
+	// 사격 소리(Fire 태그, 시작음 → 루프). SetFiring 이 켜고 끈다.
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> FireAudio;
+	void StopFireSound();
 
 	FVector AimReferenceOffset = FVector::ZeroVector;
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity;
