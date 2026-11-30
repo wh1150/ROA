@@ -305,6 +305,10 @@ void ATerWalkerAIController::SwitchCrowdSimulation(const ECrowdSimulationState N
 	UCrowdFollowingComponent* CrowdFollowing = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent());
 	if (!CrowdFollowing || CrowdFollowing->GetCrowdSimulationState() == NewState) return;
 
+	if (CrowdFollowing->GetCrowdSimulationState() == ECrowdSimulationState::Disabled)
+	{
+		CrowdFollowing->SetCrowdSimulationState(ECrowdSimulationState::ObstacleOnly);
+	}
 	CrowdFollowing->SetCrowdSimulationState(ECrowdSimulationState::Disabled);
 	CrowdFollowing->SetCrowdSimulationState(NewState);
 }
