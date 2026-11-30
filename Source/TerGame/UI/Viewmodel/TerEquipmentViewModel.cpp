@@ -290,7 +290,7 @@ void UTerEquipmentViewModel::RefreshOnce()
         {
             return;
         }
-        if (Definition->FindFragment<UTerItemFragment_Equippable>())
+        if (Definition->FindFragment<UTerItemFragment_Equippable>() && PassesItemCategoryFilter(Item))
         {
             EquipmentEntries.Add(View);
         }
@@ -587,6 +587,13 @@ bool UTerEquipmentViewModel::Unequip(FTerEquipmentSlot Key)
     return Equipment->ClearEquipment(Key);
 }
 
+bool UTerEquipmentViewModel::CanUnequip(FTerEquipmentSlot Key) const
+{
+    const ATerPlayerState* PlayerState = GetSourcePlayerState();
+    const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
+    return Equipment && Equipment->GetEquippedItem(Key) && !Equipment->IsSwapOnlySlot(Key.SlotType);
+}
+
 void UTerEquipmentViewModel::SetActionDisplayData(const UTerItemActionDisplayData* DisplayData)
 {
     ActionDisplayData = DisplayData;
@@ -612,6 +619,32 @@ TArray<UObject*> UTerEquipmentViewModel::GetInventoryListItems() const
     return InventoryListItems;
 }
 
+void UTerEquipmentViewModel::SetItemCategoryFilter(const FGameplayTagContainer& Required, const FGameplayTagContainer& Excluded)
+{
+    if (RequiredItemCategories == Required && ExcludedItemCategories == Excluded)
+    {
+        return;
+    }
+    RequiredItemCategories = Required;
+    ExcludedItemCategories = Excluded;
+    Refresh();
+}
+
+bool UTerEquipmentViewModel::PassesItemCategoryFilter(const UTerItemInstance* Item) const
+{
+    const UTerItemDefinition* Definition = IsValid(Item) ? Item->GetDefinition() : nullptr;
+    if (!Definition)
+    {
+        return false;
+    }
+    const FGameplayTag Category = Definition->ItemCategory;
+    if (!RequiredItemCategories.IsEmpty() && !Category.MatchesAny(RequiredItemCategories))
+    {
+        return false;
+    }
+    return ExcludedItemCategories.IsEmpty() || !Category.MatchesAny(ExcludedItemCategories);
+}
+
 void UTerEquipmentViewModel::RefreshInventoryListItems()
 {
     TArray<UObject*> Result;
@@ -619,8 +652,9 @@ void UTerEquipmentViewModel::RefreshInventoryListItems()
     {
         for (UObject* Object : UTerInventoryBlueprintLibrary::GetInventoryListItems(OwnerController.Get()))
         {
-            const TObjectPtr<UTerItemEntryViewModel>* Entry = EntryCache.Find(Cast<UTerItemInstance>(Object));
-            if (Entry && *Entry) Result.Add(Entry->Get());
+            UTerItemInstance* Item = Cast<UTerItemInstance>(Object);
+            const TObjectPtr<UTerItemEntryViewModel>* Entry = EntryCache.Find(Item);
+            if (Entry && *Entry && PassesItemCategoryFilter(Item)) Result.Add(Entry->Get());
         }
     }
     else

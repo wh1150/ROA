@@ -144,25 +144,24 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 		return false;
 	}
 
-	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(Target);
-	if (!Actor || Actor->GetApproachPoints().IsEmpty())
+	if (!Target->IsA<ATerInteractableActor>() || Approach.Mode != ETerInteractionApproachMode::Points
+		|| Approach.Points.IsEmpty())
 	{
-		UE_LOG(LogTer, Warning, TEXT("Rest '%s': [NoApproachPoints] Rest requires an interactable actor with approach and arrival points."),
+		UE_LOG(LogTer, Warning, TEXT("Rest '%s': [NoApproachPoints] Rest requires an interactable actor and a Rest Action with approach and arrival points."),
 			*GetNameSafe(Target));
 		return false;
 	}
-	const TArray<FTerInteractionApproachPoint>& Points = Actor->GetApproachPoints();
-	const int32 CandidateCount = Points.Num();
+
 	const float HalfHeight = Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const FVector CapsuleOffset(0.0f, 0.0f, HalfHeight);
 	TArray<AActor*> IgnoredFurniture;
 	GetRestCollisionActors(Target, IgnoredFurniture);
 	float BestDistance = TNumericLimits<float>::Max();
 	bool bFound = false;
-	for (int32 Index = 0; Index < CandidateCount; ++Index)
+	for (int32 Index = 0; Index < Approach.Points.Num(); ++Index)
 	{
 		FTerRestPlacement Candidate;
-		const FTerInteractionApproachPoint& Point = Points[Index];
+		const FTerInteractionApproachPoint& Point = Approach.Points[Index];
 		FTransform FloorApproach;
 		if (!Point.bUseArrival
 			|| !TerInteractionPlacement::ProjectApproachFloor(Target, Point.ApproachTransform,
@@ -216,6 +215,7 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 		if (!bFound || Distance < BestDistance)
 		{
 			BestDistance = Distance;
+			Candidate.SitDownMontage = Point.Montage;
 			OutPlacement = Candidate;
 			bFound = true;
 		}
@@ -230,9 +230,8 @@ bool UTerInteractionAction_Rest::ResolvePlacement(const ATerCharacter* Interacto
 bool UTerInteractionAction_Rest::CanStartSeatTransition(const ATerCharacter* Interactor, AActor* Target,
 	const FTerRestPlacement& Placement) const
 {
-	const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(Target);
-	if (!IsValid(Interactor) || !IsValid(Actor) || Placement.Seat.ContainsNaN()
-		|| FVector::Dist2D(Interactor->GetActorLocation(), Placement.Approach.GetLocation()) > Actor->GetPointAcceptanceRadius() + 2.0f
+	if (!IsValid(Interactor) || !IsValid(Target) || !Target->IsA<ATerInteractableActor>() || Placement.Seat.ContainsNaN()
+		|| FVector::Dist2D(Interactor->GetActorLocation(), Placement.Approach.GetLocation()) > Approach.PointAcceptanceRadius + 2.0f
 		|| FMath::Abs(Interactor->GetActorLocation().Z - Placement.Approach.GetLocation().Z) > 30.0f
 		|| FVector::Dist(Interactor->GetActorLocation(), Placement.Seat.GetLocation()) > MaxSeatTransitionDistance)
 	{
@@ -310,7 +309,35 @@ bool UTerInteractionAction_Rest::IsTransitionPathClear(const ATerCharacter* Inte
 #if WITH_EDITOR
 EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationContext& Context) const
 {
-	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	EDataValidationResult Result = Super::IsDataValid(Context);
+	if (Approach.Mode != ETerInteractionApproachMode::Points)
+	{
+		Context.AddError(LOCTEXT("RestRequiresPoints", "Rest actions require Points approach mode."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	for (int32 Index = 0; Index < Approach.Points.Num(); ++Index)
+	{
+		const FTerInteractionApproachPoint& Point = Approach.Points[Index];
+		if (!Point.bUseArrival)
+		{
+			Context.AddError(FText::Format(
+				LOCTEXT("RestRequiresArrival", "Rest approach point {0} requires an arrival transform."), Index));
+			Result = EDataValidationResult::Invalid;
+		}
+
+		if (!Point.Montage)
+		{
+			Context.AddWarning(FText::Format(
+				LOCTEXT("MissingRestSitMontage", "Rest 접근 점 {0}의 앉기 몽타주가 비어 있어 앉기 연출을 생략합니다."), Index));
+		}
+		else if (!Point.Montage->HasRootMotion())
+		{
+			Context.AddWarning(FText::Format(
+				LOCTEXT("MissingRestSitRootMotion", "Rest 접근 점 {0}의 앉기 몽타주에 root motion과 Ter.Rest.Seat Motion Warping 구간을 설정하세요."), Index));
+		}
+	}
+
 	if (!FMath::IsFinite(MaxSeatTransitionDistance) || MaxSeatTransitionDistance <= 0.0f)
 	{
 		Context.AddError(LOCTEXT("InvalidTransitionDistance", "착석 전환 거리는 유효한 양수여야 합니다."));
@@ -322,14 +349,16 @@ EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationCon
 		Context.AddError(LOCTEXT("InvalidRestSettings", "안개 제한 시간은 유효한 양수이며 가림 유지 시간은 유효한 음이 아닌 값이어야 합니다."));
 		Result = EDataValidationResult::Invalid;
 	}
-	if (!GetMontage() || !SeatedLoopMontage || !StandMontage)
+	if (!SeatedLoopMontage || !StandMontage)
 	{
-		Context.AddWarning(LOCTEXT("MissingRestMontages", "휴식의 앉기·앉은 루프·일어나기 몽타주를 모두 설정하세요. 미설정 단계는 생략합니다."));
+		Context.AddWarning(LOCTEXT("MissingRestMontages", "휴식의 앉은 루프·일어나기 몽타주를 설정하세요. 미설정 단계는 생략합니다."));
 	}
-	if ((GetMontage() && !GetMontage()->HasRootMotion()) || (StandMontage && !StandMontage->HasRootMotion()))
+
+	if (StandMontage && !StandMontage->HasRootMotion())
 	{
-		Context.AddWarning(LOCTEXT("MissingRestRootMotion", "자연스러운 착석·기상 이동에는 root motion과 Ter.Rest.Seat / Ter.Rest.Exit Motion Warping 구간을 설정하세요. 미설정 시 종료 위치를 즉시 정렬합니다."));
+		Context.AddWarning(LOCTEXT("MissingRestRootMotion", "일어나기 몽타주에 root motion과 Ter.Rest.Exit Motion Warping 구간을 설정하세요. 미설정 시 종료 위치를 즉시 정렬합니다."));
 	}
+
 	return Result;
 }
 #endif

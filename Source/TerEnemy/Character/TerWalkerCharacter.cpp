@@ -29,6 +29,7 @@
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Sound/TerSoundSubsystem.h"
 #include "Squad/TerWalkerSquadSubsystem.h"
+#include "Squad/Patrol/TerWalkerPatrolZone.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -129,8 +130,17 @@ void ATerWalkerCharacter::BeginPlay()
 	InitAbilitySystemComponent();
 }
 
+ATerWalkerPatrolZone* ATerWalkerCharacter::GetPatrolZone() const
+{
+	return PatrolZone.Get();
+}
+
 void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ATerWalkerPatrolZone* Zone = PatrolZone.Get())
+	{
+		Zone->HandleMemberGone(this);
+	}
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
@@ -177,6 +187,16 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 	return FMath::Abs(GetCharacterMovement()->GetActorFeetLocation().Z - Target->GetCharacterMovement()->GetActorFeetLocation().Z) < MaxPlayerDetectZOffset;
 }
 
+// Walker 컨트롤러가 전투 중이 아닐 때 Tick을 꺼둬서 몸과 컨트롤러 회전 방향 안맞아서 시야 처리 정확히 안되는 문제에 대한 처리
+void ATerWalkerCharacter::GetActorEyesViewPoint(FVector& OutLocation, FRotator& OutRotation) const
+{
+	const USkeletalMeshComponent* MeshComponent = GetMesh();
+	OutLocation = MeshComponent && MeshComponent->DoesSocketExist(SightSocketName)
+		? MeshComponent->GetSocketLocation(SightSocketName) : GetPawnViewLocation();
+	// 부채꼴은 항상 몸 정면·수평(포커스로 위아래가 기울면 부채꼴도 기운다)
+	OutRotation = FRotator(0.f, GetActorRotation().Yaw, 0.f);
+}
+
 bool ATerWalkerCharacter::OnSquadJoined(ATerCharacter* Player)
 {
 	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
@@ -205,28 +225,29 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 {
 	if (!IsValid(MotionWarpingComponent)) return false;
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsValid(AnimInstance) || !IsValid(CommonMontageData) 
-		|| !IsValid(CommonMontageData->TurnLeft90Montage) || !IsValid(CommonMontageData->TurnRight90Montage)
-		|| !IsValid(CommonMontageData->TurnLeft180Montage) || !IsValid(CommonMontageData->TurnRight180Montage)) return false;
-	
+	const UTerCommonEnemyMontageData* TurnData = GetTurnMontageData();
+	if (!IsValid(AnimInstance) || !IsValid(TurnData)
+		|| !IsValid(TurnData->TurnLeft90Montage) || !IsValid(TurnData->TurnRight90Montage)
+		|| !IsValid(TurnData->TurnLeft180Montage) || !IsValid(TurnData->TurnRight180Montage)) return false;
+
 	const float DeltaYaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, TargetYaw);
-	
+
 	UAnimMontage* TurnMontage = nullptr;
 	if (DeltaYaw < -90.f)
 	{
-		TurnMontage = CommonMontageData->TurnLeft180Montage;
+		TurnMontage = TurnData->TurnLeft180Montage;
 	}
 	else if (DeltaYaw < 0.f)
 	{
-		TurnMontage = CommonMontageData->TurnLeft90Montage;
+		TurnMontage = TurnData->TurnLeft90Montage;
 	}
 	else if (DeltaYaw > 90.f)
 	{
-		TurnMontage = CommonMontageData->TurnRight180Montage;
+		TurnMontage = TurnData->TurnRight180Montage;
 	}
 	else if (DeltaYaw >= 0.f)
 	{
-		TurnMontage = CommonMontageData->TurnRight90Montage;
+		TurnMontage = TurnData->TurnRight90Montage;
 	}
 	
 	const FRotator TargetRotation(0.0, TargetYaw, 0.0);
@@ -326,6 +347,27 @@ void ATerWalkerCharacter::DropWeapon()
 		WeaponMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 		WeaponMesh->SetCollisionResponseToChannel(TerObjectType::Obstacle, ECR_Block);
 		WeaponMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		WeaponMesh->SetSimulatePhysics(true);
+		WeaponMesh->WakeAllRigidBodies();
+	}
+
+	// 스켈레탈 무기(미니건 등)는 ArmorDeathWeapon 태그와 물리 에셋이 있는 것만 떨어뜨린다. 장갑·머리 메시는 태그가 없어 제외된다.
+	static const FName DeathWeaponTag(TEXT("ArmorDeathWeapon"));
+	TInlineComponentArray<USkeletalMeshComponent*> SkeletalMeshes(this);
+	for (USkeletalMeshComponent* WeaponMesh : SkeletalMeshes)
+	{
+		if (WeaponMesh == GetMesh() || WeaponMesh->GetAttachParent() != GetMesh()
+			|| !WeaponMesh->ComponentHasTag(DeathWeaponTag) || !WeaponMesh->GetPhysicsAsset()) continue;
+
+		WeaponMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		WeaponMesh->SetCollisionObjectType(ECC_PhysicsBody);
+		WeaponMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		WeaponMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		WeaponMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		WeaponMesh->SetCollisionResponseToChannel(TerObjectType::Obstacle, ECR_Block);
+		WeaponMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		// 평소 충돌 없음으로 바디가 없을 수 있으니 물리 상태를 다시 만든 뒤 시뮬레이션한다.
+		WeaponMesh->RecreatePhysicsState();
 		WeaponMesh->SetSimulatePhysics(true);
 		WeaponMesh->WakeAllRigidBodies();
 	}

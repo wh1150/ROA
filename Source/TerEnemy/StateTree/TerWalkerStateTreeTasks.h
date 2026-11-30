@@ -29,6 +29,7 @@ struct TERENEMY_API FWalkerIdleTask : public FStateTreeTaskCommonBase
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
 USTRUCT(meta=(DisplayName="Walker Dodge"))

@@ -211,9 +211,12 @@ void ATerSwordWaveActor::MoveAndHit(float Step)
 	const FVector End = Start + TravelDirection * Step;
 	if (GetOwner()->HasAuthority())
 	{
+		FCollisionObjectQueryParams DamageTypes(TerObjectType::Enemy);
+		DamageTypes.AddObjectTypesToQuery(TerObjectType::Breakable);
+
 		QueryHits.Reset();
 		GetWorld()->SweepMultiByObjectType(QueryHits, Start, End, Rotation,
-			FCollisionObjectQueryParams(TerObjectType::Enemy), Shape, Query);
+			DamageTypes, Shape, Query);
 		UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
 		for (const FHitResult& Hit : QueryHits)
 		{

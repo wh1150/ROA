@@ -545,11 +545,12 @@ void UTerSettingsWidget::NativeConstruct()
 	TabCamera->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnCameraTab); TabScreen->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnScreenTab);
 	TabAudio->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnAudioTab); TabMisc->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnMiscTab);
 	TabControls->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OnControlsTab);
-	ConfirmButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ConfirmDisplay);
-	RevertButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RevertDisplay);
+	if (ConfirmButton) { ConfirmButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ConfirmDisplay); }
+	if (RevertButton) { RevertButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RevertDisplay); }
 	UTerUISkinStyle* ActionStyle = UTerUIStyleSettings::Get().ActionStyle.Get();
 	for (UButton* ActionButton : {ConfirmButton.Get(), RevertButton.Get()})
 	{
+		if (!ActionButton) { continue; }
 		// Footer and display-confirmation actions use the shared action skin (placed in the WBP; wrapped here if missing).
 		UTerUIButtonSkin::Wrap(ActionButton, ActionStyle);
 	}
@@ -1215,7 +1216,7 @@ void UTerSettingsWidget::TrackFocus()
 	const TArray<UWidget*> Items = GetFocusWidgetsForTab(CurrentTab);
 	if (!Current) { for (UWidget* Item : Items) { if (Item && Item->HasUserFocus(PlayerController)) { Current = Item; break; } } }
 	if (!Current) { for (UTerSettingsPopupOption* Option : PopupOptions) { if (Option->HasUserFocus(PlayerController)) { Current = Option; break; } } }
-	if (!Current) { for (UButton* Button : {ConfirmButton.Get(), RevertButton.Get()}) { if (Button->HasUserFocus(PlayerController)) { Current = Button; break; } } }
+	if (!Current) { for (UButton* Button : {ConfirmButton.Get(), RevertButton.Get()}) { if (Button && Button->HasUserFocus(PlayerController)) { Current = Button; break; } } }
 	UWidget* Previous = FocusedWidget.Get();
 	if (Current == Previous) { return; }
 	FocusedWidget = Current;
@@ -1578,7 +1579,10 @@ void UTerSettingsWidget::ApplyChanges()
 		SecondsRemaining = 15; ShowConfirmation(true);
 		StatusText->SetText(LOCTEXT("ConfirmDisplay", "화면 변경을 유지할까요? 15초 후 자동으로 되돌립니다."));
 		GetWorld()->GetTimerManager().SetTimer(ConfirmationTimer, this, &ThisClass::TickConfirmation, 1.f, true);
-		if (GetOwningPlayer()) { ConfirmButton->SetUserFocus(GetOwningPlayer()); }
+		if (APlayerController* Player = GetOwningPlayer())
+		{
+			if (UWidget* Target = NativeGetDesiredFocusTarget()) { Target->SetUserFocus(Player); }
+		}
 		return;
 	}
 	if (!bPIE) { Settings->ConfirmVideoMode(); }
@@ -1589,10 +1593,23 @@ void UTerSettingsWidget::ApplyChanges()
 void UTerSettingsWidget::ShowConfirmation(bool bVisible)
 {
 	bAwaitingConfirmation = bVisible;
-	ConfirmButton->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	RevertButton->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	if (auto* Bounds = ConfirmButton->GetParent()) { Bounds->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed); }
-	if (auto* Bounds = RevertButton->GetParent()) { Bounds->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed); }
+	for (UButton* Button : {ConfirmButton.Get(), RevertButton.Get()})
+	{
+		if (!Button) { continue; }
+		Button->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		if (UPanelWidget* Bounds = Button->GetParent())
+		{
+			Bounds->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	}
+	if (!ConfirmButton)
+	{
+		ConfirmHint->SetLabel(bVisible ? LOCTEXT("KeepDisplayHint", "화면 설정 유지") : LOCTEXT("ConfirmHint", "결정"));
+	}
+	if (!RevertButton)
+	{
+		BackHint->SetLabel(bVisible ? LOCTEXT("RevertDisplayHint", "되돌리기") : LOCTEXT("BackHint", "뒤로"));
+	}
 	SettingsPages->SetIsEnabled(!bVisible);
 	for (UTerKeyHintWidget* Hint : {ResetAllHint.Get(), ResetHint.Get()}) { Hint->SetIsEnabled(!bVisible); }
 	for (UButton* Tab : Tabs) { Tab->SetIsEnabled(!bVisible); }
@@ -1681,6 +1698,8 @@ void UTerSettingsWidget::NativeDestruct()
 	ResetHint->OnClicked.RemoveDynamic(this, &ThisClass::OnResetCategoryClicked);
 	BackHint->OnClicked.RemoveDynamic(this, &ThisClass::OnBackClicked);
 	ConfirmHint->OnClicked.RemoveDynamic(this, &ThisClass::HandleKeyHintConfirm);
+	if (ConfirmButton) { ConfirmButton->OnClicked.RemoveDynamic(this, &ThisClass::ConfirmDisplay); }
+	if (RevertButton) { RevertButton->OnClicked.RemoveDynamic(this, &ThisClass::RevertDisplay); }
 	if (RebindCancelHint)
 	{
 		RebindCancelHint->OnClicked.RemoveDynamic(this, &ThisClass::CancelRebind);
@@ -1751,7 +1770,7 @@ UWidget* UTerSettingsWidget::NativeGetDesiredFocusTarget() const
 		}
 		return PopupOptions[0];
 	}
-	if (bAwaitingConfirmation) { return ConfirmButton; }
+	if (bAwaitingConfirmation) { return ConfirmButton ? ConfirmButton.Get() : ConfirmHint->GetKeyHintButton(); }
 	if (FocusColumn == EFocusColumn::Items)
 	{
 		const TArray<TArray<UWidget*>> Rows = GetNavigationRows(CurrentTab);

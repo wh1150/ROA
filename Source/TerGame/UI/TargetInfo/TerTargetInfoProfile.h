@@ -9,45 +9,6 @@
 class UCurveFloat;
 
 UENUM(BlueprintType)
-enum class ETerTargetInfoHealthMode : uint8
-{
-	Inherit,
-	ScreenTopCenter,
-	AboveTarget,
-	LeaderLine
-};
-
-UENUM(BlueprintType)
-enum class ETerTargetInfoShieldMode : uint8
-{
-	Inherit,
-	Summary,
-	PerArmorRow
-};
-
-USTRUCT(BlueprintType)
-struct FTerTargetInfoEffectProfile
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category="Effect", meta=(DisplayName="Use Custom Timing"))
-	bool bOverride = false;
-
-	UPROPERTY(EditAnywhere, Category="Effect", meta=(EditCondition="bOverride"))
-	bool bEnabled = true;
-
-	UPROPERTY(EditAnywhere, Category="Effect", meta=(EditCondition="bOverride && bEnabled", ClampMin="0.0", Units="s"))
-	float Delay = 0.0f;
-
-	UPROPERTY(EditAnywhere, Category="Effect", meta=(EditCondition="bOverride && bEnabled", ClampMin="0.0", Units="s"))
-	float Duration = 0.2f;
-
-	/** 정규화된 시간에 따른 연출 진행률. */
-	UPROPERTY(EditAnywhere, Category="Effect", meta=(EditCondition="bOverride && bEnabled"))
-	TSoftObjectPtr<UCurveFloat> Curve;
-};
-
-UENUM(BlueprintType)
 enum class ETerTargetInfoFinalHealthPlacement : uint8
 {
     AboveTarget,
@@ -57,8 +18,6 @@ enum class ETerTargetInfoFinalHealthPlacement : uint8
 UENUM(BlueprintType)
 enum class ETerTargetInfoArmorPlacement : uint8
 {
-    Inherit UMETA(Hidden),
-    LeaderLine UMETA(Hidden),
     BelowHealth,
     Combined UMETA(DisplayName = "Combine"),
     None
@@ -195,7 +154,29 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Animation|Armor", meta=(ClampMin="0.0", Units="s"))
     float ArmorFocusHoldDuration = 2.0f;
 
+    // --- 최대 체력과 아머에 비례하는 게이지 폭 (픽셀) -----------------------------
+    UPROPERTY(EditAnywhere, Category="Health|Gauge Width", meta=(ClampMin="1.0"))
+    FVector2D LockOnHealthWidthRange = FVector2D(100.0, 800.0);
+
+    UPROPERTY(EditAnywhere, Category="Health|Gauge Width", meta=(ClampMin="1.0"))
+    FVector2D FinalHealthWidthRange = FVector2D(100.0, 1200.0);
+
+    UPROPERTY(EditAnywhere, Category="Armor|Gauge Width", meta=(ClampMin="1.0"))
+    FVector2D LockOnArmorWidthRange = FVector2D(100.0, 300.0);
+
+    UPROPERTY(EditAnywhere, Category="Armor|Gauge Width", meta=(ClampMin="1.0"))
+    FVector2D DockedArmorWidthRange = FVector2D(100.0, 800.0);
+
     // --- 체력바 위치 및 등장 -----------------------------
+    // 처음 조우하거나 락온한 뒤에도 체력바를 화면 중앙 상단에 유지한다.
+    UPROPERTY(EditAnywhere, Category="Health|Placement")
+    bool bAlwaysShowHealth = false;
+
+
+    // 락온 스캔 시작부터 최종 위치 전환 전까지 사용하는 체력바 위치.
+    UPROPERTY(EditAnywhere, Category="Health|Placement")
+    ETerTargetInfoFinalHealthPlacement LockOnHealthPlacement = ETerTargetInfoFinalHealthPlacement::AboveTarget;
+
     UPROPERTY(EditAnywhere, Category="Health|Placement")
     ETerTargetInfoFinalHealthPlacement FinalHealthPlacement = ETerTargetInfoFinalHealthPlacement::AboveTarget;
 
@@ -221,10 +202,6 @@ struct FTerTargetInfoScanSequence
     UPROPERTY(EditAnywhere, Category="Animation|Text Reveal|Scan Info", meta=(ClampMin="0.0", Units="s", DisplayName="Target Change Duration"))
     float ScanInfoTargetChangeTextRevealDuration = 0.6f;
 
-    // --- 이전 DA 직렬화 -----------------------------
-    UPROPERTY()
-    float CornerLengthRatio = 0.2f;
-
     float GetEntranceEndTime() const
     {
         return FMath::Max(CornerDuration, DotDelay + DotBlinkDuration + DotMoveDuration + DotExitBlinkDuration + DotFadeOutDuration);
@@ -237,7 +214,6 @@ class TERGAME_API UTerTargetInfoProfile : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
-	virtual void PostLoad() override;
 	void CollectAssetPaths(TArray<FSoftObjectPath>& OutPaths) const;
 
 	/** 비우면 ViewModel이 추적 중인 메시를 사용한다. */
@@ -254,27 +230,12 @@ public:
 	UPROPERTY(EditAnywhere, Category="Anchors")
 	FName HealthBoneOrSocket;
 
-	UPROPERTY(EditAnywhere, Category="Health|Placement")
-	ETerTargetInfoHealthMode HealthMode = ETerTargetInfoHealthMode::Inherit;
-
 	/** 끄면 아머 마커를 몬스터 몸체 영역에서 자르지 않고 각 장갑 위치에 표시한다. */
 	UPROPERTY(EditAnywhere, Category="Armor|Panel Layout")
 	bool bConstrainArmorMarkersToBody = true;
 
-    // 기존 프로필의 직렬화 데이터를 유지한다. 새 연출은 ScanSequence에서 편집한다.
-    UPROPERTY()
-    FTerTargetInfoEffectProfile CornerScan;
-
-    UPROPERTY()
-    FTerTargetInfoEffectProfile Dots;
-
     UPROPERTY(EditAnywhere, Category="Scan Sequence", meta=(ShowOnlyInnerProperties))
     FTerTargetInfoScanSequence ScanSequence;
-
-private:
-    // 기존 DA의 쉴드 표시 설정을 로드할 때 이관한다.
-    UPROPERTY()
-    ETerTargetInfoShieldMode ShieldMode = ETerTargetInfoShieldMode::Inherit;
 };
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Ter Target Info"))

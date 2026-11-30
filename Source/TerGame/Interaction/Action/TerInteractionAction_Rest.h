@@ -47,7 +47,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(ClampMin="1.0"))
 	float MaxSeatTransitionDistance = 150.0f;
 
-	/** Existing Action.Montage is the sit-down montage. All rest montages are resident hard references. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Animation")
 	TObjectPtr<UAnimMontage> SeatedLoopMontage;
 

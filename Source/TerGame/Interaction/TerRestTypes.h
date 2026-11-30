@@ -6,6 +6,7 @@
 class AActor;
 class ATerCharacter;
 class ATerPlayerState;
+class UAnimMontage;
 class UTerGameplayAbility_Rest;
 
 /** Resolved world-space capsule transforms, fixed for the duration of a rest session. */
@@ -13,6 +14,7 @@ struct TERGAME_API FTerRestPlacement
 {
 	FTransform Approach = FTransform::Identity;
 	FTransform Seat = FTransform::Identity;
+	TObjectPtr<UAnimMontage> SitDownMontage = nullptr;
 };
 
 UENUM(BlueprintType)

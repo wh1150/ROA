@@ -26,6 +26,7 @@ UTerPauseMenuWidget::UTerPauseMenuWidget(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer)
 {
 	InputConfig = ETerUIWidgetInputMode::Menu;
+	AppearanceExtensionTag = UITags::UI_Extension_Menu_Appearance;
 	SetIsFocusable(true);
 }
 
@@ -45,6 +46,10 @@ void UTerPauseMenuWidget::NativeConstruct()
 	if (SkillButton && SkillButton->GetButton())
 	{
 		SkillButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSkillScreen);
+	}
+	if (AppearanceButton && AppearanceButton->GetButton())
+	{
+		AppearanceButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenAppearanceScreen);
 	}
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
 	if (ConfirmHint) { ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
@@ -115,13 +120,14 @@ UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
 	UButton* InventoryTab = InventoryButton ? InventoryButton->GetButton() : nullptr;
 	UButton* SystemTab = SystemButton ? SystemButton->GetButton() : nullptr;
 	UButton* SkillTab = SkillButton ? SkillButton->GetButton() : nullptr;
+	UButton* AppearanceTab = AppearanceButton ? AppearanceButton->GetButton() : nullptr;
 	UWidget* FirstEnabled = nullptr;
 	APlayerController* PlayerController = GetOwningPlayer();
 
 	// CommonUI refocuses the desired target whenever the input method changes (mouse/keyboard/gamepad), a tick
 	// after the click or press that changed it. Keeping the focused button stops that from moving focus off the
 	// button being pressed, which cancelled mouse clicks and made gamepad A press Inventory.
-	for (UButton* Button : {InventoryTab, SystemTab, SkillTab})
+	for (UButton* Button : {InventoryTab, SystemTab, SkillTab, AppearanceTab})
 	{
 		if (!Button || !Button->GetIsEnabled())
 		{
@@ -273,6 +279,32 @@ void UTerPauseMenuWidget::OpenInventory()
 void UTerPauseMenuWidget::OpenSkillScreen()
 {
 	OpenMenuScreen(TerMenuAccessTags::Screen_SkillTree);
+}
+
+void UTerPauseMenuWidget::OpenAppearanceScreen()
+{
+	if (!IsActivated() || bClosing || SystemMenu)
+	{
+		return;
+	}
+	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
+	{
+		return;
+	}
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
+		: nullptr;
+	if (!AppearanceExtensionTag.IsValid() || !Manager || !Manager->IsPolicyInitialized())
+	{
+		if (StatusText)
+		{
+			StatusText->SetText(LOCTEXT("NoAppearanceScreen", "외형 화면을 열 수 없습니다."));
+		}
+		return;
+	}
+
+	CloseMenu();
+	Manager->PushExtensionWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, AppearanceExtensionTag);
 }
 
 void UTerPauseMenuWidget::OpenMenuScreen(FGameplayTag Screen)

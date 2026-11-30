@@ -1,12 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Interaction/TerInteractionTypes.h"
 #include "UObject/Object.h"
 #include "TerInteractionAction.generated.h"
 
 class AActor;
 class ATerCharacter;
-class UAnimMontage;
 
 enum class ETerInteractionExecutionMode : uint8
 {
@@ -33,7 +33,15 @@ public:
 	FText GetVerb() const { return Verb; }
 	int32 GetPriority() const { return Priority; }
 	float GetHoldDuration() const { return HoldDuration; }
-	UAnimMontage* GetMontage() const { return Montage; }
+
+	const FTerInteractionApproachSettings& GetApproach() const
+	{
+		return Approach;
+	}
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
 
 protected:
 	friend class ATerInteractableActor;
@@ -50,6 +58,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Action", meta=(ClampMin="0.0"))
 	float HoldDuration = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Action")
-	TObjectPtr<UAnimMontage> Montage;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach")
+	FTerInteractionApproachSettings Approach;
 };

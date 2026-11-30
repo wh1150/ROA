@@ -362,16 +362,18 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 
-	float ApproachAcceptanceRadius = 0.0f;
+	FTerInteractionApproachPlan Plan;
 	if (!bSeatedStart)
 	{
-		const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(RestPoint.Get());
-		if (!Actor)
+		if (!RestPoint->IsA<ATerInteractableActor>())
 		{
 			Abort();
 			return;
 		}
-		ApproachAcceptanceRadius = Actor->GetPointAcceptanceRadius();
+
+		const FTerInteractionApproachSettings& Approach = RestAction->GetApproach();
+		Plan.AcceptanceRadius = Approach.PointAcceptanceRadius;
+		Plan.Speeds = Approach.Speeds;
 	}
 
 	// Capture the actual pre-rest position before ignoring furniture or beginning approach movement.
@@ -385,6 +387,7 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		const FGameplayAbilityTargetData_LocationInfo* Locations = static_cast<const FGameplayAbilityTargetData_LocationInfo*>(PlacementData);
 		RestPlacement.Approach = Locations->SourceLocation.GetTargetingTransform();
 		RestPlacement.Seat = Locations->TargetLocation.GetTargetingTransform();
+		RestPlacement.SitDownMontage = nullptr;
 		if (RestPlacement.Approach.ContainsNaN() || RestPlacement.Seat.ContainsNaN())
 		{
 			Abort();
@@ -429,10 +432,8 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	Option.Action = RestAction;
 	FTransform FloorGoal = RestPlacement.Approach;
 	FloorGoal.AddToTranslation(FVector(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
-	FTerInteractionApproachPlan Plan;
 	Plan.Mode = ETerInteractionApproachMode::Points;
 	Plan.ApproachFloor = FloorGoal;
-	Plan.AcceptanceRadius = ApproachAcceptanceRadius;
 	// Keep the complete resolved pair in the shared plan; Rest still owns its arrival warp targets.
 	Plan.bHasArrival = true;
 	Plan.ArrivalFloor = RestPlacement.Seat;
@@ -521,7 +522,10 @@ void UTerGameplayAbility_Rest::HandleApproachFinished(bool bSucceeded)
 		Phase = EPhase::Sitting;
 		Movement->SetMovementMode(MOVE_Flying);
 		BeginCover();
-		if (IsSessionCurrent()) PlayMontage(RestAction->GetMontage());
+		if (IsSessionCurrent())
+		{
+			PlayMontage(RestPlacement.SitDownMontage);
+		}
 	}
 }
 

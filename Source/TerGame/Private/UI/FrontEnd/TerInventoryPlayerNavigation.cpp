@@ -6,8 +6,10 @@
 
 namespace TerInventoryModulePages
 {
+    // 외형 탭은 외형 화면에만 링크가 있다. 순환은 링크가 없는 페이즈를 건너뛴다(CycleModulePhase).
     constexpr ETerInventoryModulePhase Order[] = { ETerInventoryModulePhase::Character,
-        ETerInventoryModulePhase::Weapon, ETerInventoryModulePhase::Burst, ETerInventoryModulePhase::Suget };
+        ETerInventoryModulePhase::Weapon, ETerInventoryModulePhase::Burst, ETerInventoryModulePhase::Suget,
+        ETerInventoryModulePhase::AppearanceSkeletal, ETerInventoryModulePhase::AppearanceStatic };
 
     int32 Find(ETerInventoryModulePhase Phase)
     {
@@ -157,8 +159,13 @@ void UTerInventoryPlayerWidget::CycleModulePhase(int32 Direction)
             ? PendingDockPhase : CurrentModulePhase;
         const int32 Index = TerInventoryModulePages::Find(Phase);
         constexpr int32 Count = UE_ARRAY_COUNT(TerInventoryModulePages::Order);
-        const int32 Next = Index == INDEX_NONE
+        int32 Next = Index == INDEX_NONE
             ? (Direction > 0 ? 0 : Count - 1) : (Index + (Direction > 0 ? 1 : Count - 1)) % Count;
+        // --- 이 화면에 링크가 없는 페이즈는 건너뛴다(인벤토리의 외형 탭, 외형 화면의 무기·버스트·스겟).
+        for (int32 Step = 0; Step < Count && GetModuleLinks(TerInventoryModulePages::Order[Next]).IsEmpty(); ++Step)
+        {
+            Next = (Next + (Direction > 0 ? 1 : Count - 1)) % Count;
+        }
         NavigateModulePhase(TerInventoryModulePages::Order[Next]);
     }
 }

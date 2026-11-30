@@ -1,24 +1,12 @@
 #include "UI/Acquisition/TerAcquisitionBannerWidget.h"
 
 #include "Animation/WidgetAnimation.h"
-#include "CommonTextBlock.h"
 #include "Components/DynamicEntryBox.h"
-#include "Components/Image.h"
 #include "UI/Acquisition/TerAcquisitionBannerEntryWidget.h"
 #include "UI/Acquisition/TerAcquisitionBannerSettings.h"
 #include "UI/Acquisition/TerAcquisitionBannerViewModel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerAcquisitionBannerWidget)
-
-#define LOCTEXT_NAMESPACE "TerAcquisitionBanner"
-
-namespace TerAcquisitionBannerWidgetPrivate
-{
-	FText FormatQuantity(int32 Quantity)
-	{
-		return FText::Format(LOCTEXT("Quantity", "×{0}"), FText::AsNumber(Quantity));
-	}
-}
 
 void UTerAcquisitionBannerWidget::NativeConstruct()
 {
@@ -26,9 +14,8 @@ void UTerAcquisitionBannerWidget::NativeConstruct()
 	SetVisibility(ESlateVisibility::Collapsed);
 
 	const bool bIsMajor = BannerKind == ETerAcquisitionBannerKind::Major;
-	const bool bHasRequiredWidget = bIsMajor ? IsValid(MajorLabel.Get()) : IsValid(MinorEntryBox.Get());
-	if (!ensureMsgf(BannerSettings && bHasRequiredWidget,
-		TEXT("%s requires BannerSettings and the binding for its banner kind."), *GetName()))
+	if (!ensureMsgf(BannerSettings && (bIsMajor || MinorEntryBox),
+		TEXT("%s requires BannerSettings and a Minor entry box for the Minor banner."), *GetName()))
 	{
 		return;
 	}
@@ -88,7 +75,6 @@ void UTerAcquisitionBannerWidget::RefreshBanner()
 
 	UpdateBannerVisibility();
 }
-
 void UTerAcquisitionBannerWidget::UpdateBannerVisibility()
 {
 	// Stays visible while a disappear animation is still playing.
@@ -153,31 +139,7 @@ void UTerAcquisitionBannerWidget::ShowMajor(const FTerAcquisitionBannerEntry& En
 	}
 
 	ShownMajorSerial = Entry.Serial;
-	MajorLabel->SetText(Entry.Quantity > 1
-		? FText::Format(LOCTEXT("MajorNameQuantity", "{0} {1}"), Entry.DisplayName,
-			TerAcquisitionBannerWidgetPrivate::FormatQuantity(Entry.Quantity))
-		: Entry.DisplayName);
-
-	if (MajorDescription)
-	{
-		MajorDescription->SetText(Entry.Description);
-		MajorDescription->SetVisibility(Entry.Description.IsEmpty()
-			? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	}
-
-	if (MajorIcon)
-	{
-		if (Entry.Icon.IsNull())
-		{
-			MajorIcon->SetVisibility(ESlateVisibility::Collapsed);
-		}
-		else
-		{
-			// Streams the texture in asynchronously; the WBP owns the image size.
-			MajorIcon->SetBrushFromSoftTexture(Entry.Icon, false);
-			MajorIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
-	}
+	OnMajorEntryUpdated(Entry);
 
 	if (MajorAppear)
 	{
@@ -244,5 +206,3 @@ void UTerAcquisitionBannerWidget::HandleMinorEntryLeft(UTerAcquisitionBannerEntr
 	}
 	UpdateBannerVisibility();
 }
-
-#undef LOCTEXT_NAMESPACE

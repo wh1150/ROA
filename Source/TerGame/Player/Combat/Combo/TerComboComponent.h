@@ -60,6 +60,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	int32 GetComboIndex() const { return AttackHistory.Num(); }
 
+	/** Input of the attack started last (Weak = light, Strong = heavy); read together with IsAttacking(). */
+	UFUNCTION(BlueprintPure, Category="Combat|Combo")
+	ETerAttackInput GetCurrentAttackInput() const { return CurrentAttackInput; }
+
 	FGameplayAbilitySpecHandle GetPendingAbility() const { return PendingAbility; }
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
