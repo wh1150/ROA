@@ -5,6 +5,9 @@
 #include "TerAcquisitionBannerEntryWidget.generated.h"
 
 class UWidgetAnimation;
+class USizeBox;
+class UCommonTextBlock;
+class UTerItemEntryViewModel;
 class UTerAcquisitionBannerEntryWidget;
 
 DECLARE_DELEGATE_OneParam(FTerAcquisitionBannerEntryLeft, UTerAcquisitionBannerEntryWidget*);
@@ -24,6 +27,7 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	/** Applies the acquired entry and resets the presentation of the pooled widget. */
@@ -46,9 +50,23 @@ protected:
 	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> EntryDisappear;
 
+	// --- 목록 행의 실제 레이아웃 높이와 수량 표시 -----------------------------
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Acquisition Banner", meta=(BindWidgetOptional))
+	TObjectPtr<USizeBox> EntryHeightBox;
+
+	UPROPERTY(Transient, meta=(BindWidgetOptional))
+	TObjectPtr<UCommonTextBlock> MultiplyText;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Acquisition Banner", meta=(BindWidgetOptional))
+	TObjectPtr<UCommonTextBlock> QuantityText;
+
 private:
 	UFUNCTION()
 	void HandleDisappearFinished();
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTerItemEntryViewModel> EntryViewModel;
+
 	FTerAcquisitionBannerEntryLeft PendingLeft;
+	float LeavingHeight = 0.0f;
 };
