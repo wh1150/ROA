@@ -1270,6 +1270,17 @@ bool UTerTargetInfoWidget::UpdateDepletedArmorPresentation(UTerArmorInfoWidget& 
     UTerArmorInfoViewModel& Model, const FGeometry& Geometry)
 {
     const FTerTargetInfoScanSequence& Sequence = *GetScanSequence();
+    const bool bUseDockedRow = Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::ScreenTopCenter;
+    const bool bHasLeaderPanel = Armor.ArmorDockPhase == EArmorDockPhase::Leader
+        && !Armor.bInfoFallback && Armor.InfoPanel && Armor.bHasInfoPosition;
+    const bool bHasBelowHealthRow = Sequence.ArmorPlacement == ETerTargetInfoArmorPlacement::BelowHealth
+        && Armor.ArmorDockPhase == EArmorDockPhase::Docked && Armor.InfoPanel && Armor.bHasInfoPosition;
+    const bool bShowSignalLoss = Sequence.SignalLossPlacement != ETerArmorSignalLossPlacement::Disabled
+        && (bHasLeaderPanel || !bUseDockedRow || bHasBelowHealthRow);
+
+    // --- 글리치를 재생하는 행에서 Signal Loss도 같은 프레임에 시작한다.
+    if (KeepArmorBreakVisible(Armor, Geometry)) return !bShowSignalLoss;
+
     // --- 본 옆에 띄운 파괴 안내는 시작 프레임에 잡은 화면 위치를 유지한다.
     if (Sequence.ArmorPlacement == ETerTargetInfoArmorPlacement::Combined
         && Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::BesideBone
@@ -1278,19 +1289,15 @@ bool UTerTargetInfoWidget::UpdateDepletedArmorPresentation(UTerArmorInfoWidget& 
         return false;
     }
 
-    if (KeepArmorBreakVisible(Armor, Geometry)) return true;
-
-    const bool bUseDockedRow = Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::ScreenTopCenter;
-    const bool bHasBelowHealthRow = Sequence.ArmorPlacement == ETerTargetInfoArmorPlacement::BelowHealth
-        && Armor.ArmorDockPhase == EArmorDockPhase::Docked && Armor.InfoPanel && Armor.bHasInfoPosition;
-    if (Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::Disabled || (bUseDockedRow && !bHasBelowHealthRow))
+    if (!bShowSignalLoss)
     {
         Armor.CollapseSignalLoss();
         Armor.ArmorFocusPhase = EArmorFocusPhase::None;
         return true;
     }
 
-    if (bUseDockedRow || !Armor.InfoPanel) return false;
+    // --- 이미 붙어 있는 리드라인 패널은 현재 위치에서 연출을 마친다.
+    if (bHasLeaderPanel || bUseDockedRow || !Armor.InfoPanel) return false;
 
     const FVector2D HUDSize = Geometry.GetLocalSize();
     const UTerTargetInfoViewModel* Target = GetLockOnTarget();

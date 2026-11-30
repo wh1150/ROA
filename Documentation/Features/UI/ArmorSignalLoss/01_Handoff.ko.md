@@ -66,3 +66,15 @@ Ver/Hor의 기존 ArmorName을 사용하므로 위젯 추가나 레이아웃 변
 기준 develop / 18dac38c5 · 2026-11-29 17:46 KST · 미커밋 변경 포함
 
 Combined와 Beside Bone을 설정하고 아머 파괴 후 카메라를 돌린다. Signal Loss 표시는 처음 화면 좌표를 유지하고 마지막에 두 번 깜빡인 뒤 기존 페이드로 사라진다. WBP의 Signal Loss Exit Blink Duration과 Count에서 조절한다.
+
+## 글리치와 Signal Loss 동시 시작
+
+기준 develop / 1af4023ff · 2026-11-30 16:01 KST · 미커밋 변경 포함
+
+아머바 글리치가 시작될 때 현재 행에서 Signal Loss 복호화도 시작한다. 리드라인이 표시된 상태와 체력바 아래에 합류한 상태에서 각각 아머를 파괴해 두 연출이 함께 나오는지 확인한다. Signal Loss Placement의 Disabled 설정은 그대로 적용된다.
+
+## 리드라인 패널의 Signal Loss
+
+기준 develop / 1af4023ff · 2026-11-30 17:05 KST · 미커밋 변경 포함
+
+Screen Top Center 프로필에서도 리드라인에 붙은 아머를 파괴하면 해당 패널에서 글리치와 Signal Loss가 함께 시작한다. 글리치가 끝난 뒤에도 같은 위치에서 문구가 끝까지 재생되는지 확인한다.

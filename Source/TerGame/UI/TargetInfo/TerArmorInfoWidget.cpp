@@ -151,8 +151,14 @@ bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
     bTargetInfoEnabled = true;
     bToggleAnimating = false;
     MarkerPhase = ETerTargetMarkerPhase::Settled;
-    LeaderAlpha = 0.0f;
-    InfoLineProgress = 0.0f;
+    const UTerGlitchBreakBox* BreakBox = GetGaugeBreakBox();
+    const bool bBreakPlaying = BreakBox && BreakBox->IsBreakPlaying();
+    const bool bOnLeaderPanel = ArmorDockPhase == EArmorDockPhase::Leader && !bInfoFallback;
+    if (!bBreakPlaying && !bOnLeaderPanel)
+    {
+        LeaderAlpha = 0.0f;
+        InfoLineProgress = 0.0f;
+    }
     InfoRevealPhase = EInfoRevealPhase::Complete;
     InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
     InfoPanel->SetRenderOpacity(1.0f);
@@ -167,7 +173,14 @@ bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
     const bool bCombinedBesideBone = Sequence.ArmorPlacement == ETerTargetInfoArmorPlacement::Combined
         && Sequence.SignalLossPlacement == ETerArmorSignalLossPlacement::BesideBone;
     const float BlinkDuration = bCombinedBesideBone ? FMath::Max(0.0f, SignalLossExitBlinkDuration) : 0.0f;
-    const float ExitElapsed = SignalLossElapsed - RevealEnd - FMath::Max(0.0f, SignalLossHoldDuration);
+    const float ExitStart = RevealEnd + FMath::Max(0.0f, SignalLossHoldDuration);
+    if (bBreakPlaying && SignalLossElapsed >= ExitStart)
+    {
+        // --- 설정된 유지 시간이 짧아도 글리치가 끝날 때까지 행을 표시한다.
+        SignalLossElapsed = ExitStart;
+        return true;
+    }
+    const float ExitElapsed = SignalLossElapsed - ExitStart;
     if (ExitElapsed >= 0.0f && ExitElapsed < BlinkDuration)
     {
         UTerUIEffectLibrary::ApplyOpacity(this,

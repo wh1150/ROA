@@ -62,3 +62,15 @@ TerGameEditor Development 빌드와 NullRHI Ter.UI.TargetInfo.ArmorSignalLoss �
 기준 develop / 18dac38c5 · 2026-11-29 17:46 KST · 미커밋 변경 포함
 
 통합 아머의 본 옆 파괴 안내에 화면 위치 고정과 종료 블링크를 추가했다. 정적 검사 완료. 빌드, 자동 테스트, PIE 미실행.
+
+## 글리치와 Signal Loss 동시 시작
+
+기준 develop / 1af4023ff · 2026-11-30 16:01 KST · 미커밋 변경 포함
+
+동시 재생 구현 및 실제 WBP를 사용하는 기존 회귀 케이스에 시작 프레임 검증 추가. diff 검사 완료. 이번 변경의 빌드, 자동 테스트, PIE는 미실행.
+
+## 리드라인 패널의 Signal Loss
+
+기준 develop / 1af4023ff · 2026-11-30 17:05 KST · 미커밋 변경 포함
+
+리드라인의 시작 및 글리치 종료 후 진행 경로를 수정하고 기존 회귀 테스트에 검증을 추가했다. 경로 한정 diff 검사 완료. 빌드, 자동 테스트, PIE는 미실행이다.

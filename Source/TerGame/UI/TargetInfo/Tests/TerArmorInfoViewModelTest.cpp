@@ -225,6 +225,9 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
             Model->SetArmorData(State);
             ActualArmor->SetArmorGaugeValue(10.0f);
             ActualArmor->bTargetInfoEnabled = true;
+            ActualArmor->ArmorDockPhase = UTerTargetInfoWidget::EArmorDockPhase::Leader;
+            ActualArmor->bInfoFallback = false;
+            Profile->ScanSequence.SignalLossPlacement = ETerArmorSignalLossPlacement::ScreenTopCenter;
             ActualArmor->ArmorFocusPhase = UTerTargetInfoWidget::EArmorFocusPhase::None;
             ActualArmor->LeaderAlpha = 0.0f;
             ActualArmor->InfoLineProgress = 0.0f;
@@ -236,10 +239,15 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Initial lock-on break reveals its placed panel before the leader draws"),
                 ActualArmor->InfoPanel->IsVisible() && ActualArmor->InfoPanel->GetRenderOpacity() == 1.0f);
             TestFalse(TEXT("Initial lock-on break does not collapse the panel"), ActualArmor->IsSignalLossCollapsed());
+            TestEqual(TEXT("A placed leader starts Signal Loss even with screen-top placement"),
+                ActualArmor->SignalLossElapsed, 0.0f);
             BreakBox->ResetBreak();
+            OwnerHUD->UpdateArmorWidgets(Geometry, 0.016f);
+            TestTrue(TEXT("Leader Signal Loss continues after the glitch"), ActualArmor->SignalLossElapsed > 0.0f);
 
             State.CurrentArmor = 10.0f;
             Model->SetArmorData(State);
+            ActualArmor->UpdateSignalLoss(0.0f);
             ActualArmor->SetArmorGaugeValue(10.0f);
             ActualArmor->ArmorDockPhase = UTerTargetInfoWidget::EArmorDockPhase::Docked;
             ActualArmor->RefreshGaugeWidth();
@@ -247,6 +255,8 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
             Model->SetArmorData(State);
             OwnerHUD->UpdateArmorWidgets(Geometry, 0.016f);
             TestTrue(TEXT("Docked armor uses the same break animation"), BreakBox->IsBreakPlaying());
+            TestEqual(TEXT("Signal Loss starts on the same update as the docked glitch"),
+                ActualArmor->SignalLossElapsed, 0.0f);
             TestFalse(TEXT("Docked armor remains in place until the break ends"), ActualArmor->IsSignalLossCollapsed());
             BreakBox->ResetBreak();
         }
