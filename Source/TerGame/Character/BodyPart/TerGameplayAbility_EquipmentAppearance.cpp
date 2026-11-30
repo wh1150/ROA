@@ -50,10 +50,13 @@ UTerGameplayAbility_EquipmentAppearance::UTerGameplayAbility_EquipmentAppearance
 	StaticParts.Add(TEXT("Appearance_KneeGear"), Static(TEXT("/Game/Ter/Ellie/Mesh/DA_Ellie_KneeGear.DA_Ellie_KneeGear")));
 	StaticParts.Add(TEXT("Frame_Wing1"), Static(TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_Wing.DA_Ellie_Wing")));
 	StaticParts.Add(TEXT("Frame_Wing2"), Static(TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_WingMech.DA_Ellie_WingMech")));
+	// 뮤리엘 날개(파라곤 Muriel 블랙, 사용자 2026-11-30): 호버 기본, 차지·대쉬 클립과 날개 VFX
+	StaticParts.Add(TEXT("Frame_Wing3"), Static(TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_WingMuriel.DA_Ellie_WingMuriel")));
 	StaticParts.Add(TEXT("Frame_Tail1"), Static(TEXT("/Game/Ter/Ellie/Tail/DA_Ellie_TailD.DA_Ellie_TailD")));
 	// 기존 키(TerEquipmentFrame)를 유지해 번역을 잃지 않는다.
 	Descriptions.Add(TEXT("Frame_Wing1"), NSLOCTEXT("TerEquipmentFrame", "Frame_Wing1", "경첩을 활용하여 무기를 콤팩트하게 수납 가능한 전투용 날개"));
 	Descriptions.Add(TEXT("Frame_Wing2"), NSLOCTEXT("TerEquipmentFrame", "Frame_Wing2", "부스터가 달려서 신속한 이동이 가능한 이동용 날개"));
+	Descriptions.Add(TEXT("Frame_Wing3"), NSLOCTEXT("TerEquipmentFrame", "Frame_Wing3", "공중에 떠 있는 칼날 깃이 차지와 대쉬에 맞춰 펼쳐지는 날개"));
 	Descriptions.Add(TEXT("Frame_Tail1"), NSLOCTEXT("TerEquipmentFrame", "Frame_Tail1", "자동화된 자세 제어가 가능한 꼬리"));
 }
 
