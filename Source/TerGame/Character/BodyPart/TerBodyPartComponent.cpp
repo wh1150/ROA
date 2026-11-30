@@ -109,6 +109,12 @@ TSoftObjectPtr<UTerBodyPartDefinition> UTerBodyPartComponent::GetPartDefinition(
 	return Found ? Found->Definition : TSoftObjectPtr<UTerBodyPartDefinition>();
 }
 
+TSoftObjectPtr<UTerBodyPartDefinition> UTerBodyPartComponent::GetSpawnedPartDefinition(const FName Slot) const
+{
+	const TSoftObjectPtr<UTerBodyPartDefinition>* Found = SpawnedDefinitions.Find(Slot);
+	return Found ? *Found : TSoftObjectPtr<UTerBodyPartDefinition>();
+}
+
 USkeletalMeshComponent* UTerBodyPartComponent::GetPartComponent(const FName Slot) const
 {
 	const TObjectPtr<USkeletalMeshComponent>* Found = Spawned.Find(Slot);

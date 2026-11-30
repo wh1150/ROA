@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "Character/BodyPart/TerWingSeat.h"
 #include "TerBodyPartDefinition.generated.h"
 
 class UAnimInstance;
@@ -156,6 +157,12 @@ public:
 	bool bCopyBodyLightingChannels = false;
 
 	// 체인 본 접두사(예: tailA_), 부모 본, 앞부분 kinematic 본 수. 변형마다 고정한다.
+	// 이 날개에서 칼 거치를 캐릭터 기본값(UTerWingMountComponent::Seats) 대신 이 값으로(사용자 2026-11-30 "날개마다 검 수납 각").
+	// AnchorName(Stowed_Weapon1 = 카타나, Stowed_Weapon2 = 대검)으로 맞추고, 없는 칼은 기본값. PIE 중에 고쳐도 다음 틱에 반영된다
+	// (BoneName·bLeft를 바꾸면 앵커가 그 뼈로 옮겨 붙음). 이 구조체의 BackOffset 기본값은 3이니 0이 필요하면 직접 넣을 것.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing")
+	TArray<FTerWingSeat> WingSeats;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
 	FString ChainPrefix = TEXT("tailA_");
 

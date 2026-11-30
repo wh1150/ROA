@@ -448,8 +448,8 @@ void UTerWingAnimInstance::UpdateBody(const float DeltaSeconds, const bool bChar
 	// transitions (one rule set; Transform is level-triggered)
 	if (bChargeTag && TransformT && BodyState != ETerWingBodyState::Transform)
 	{
-		float Start = 0.f;
-		if (BodyState == ETerWingBodyState::Return && ReturnT)
+		float Start = FMath::Clamp(GetTransformStartTime(), 0.f, TransformT->Length);
+		if (BodyState == ETerWingBodyState::Return && ReturnT && !bBodyClipsFromStart)
 		{
 			Start = TransformT->Length * (1.f - FMath::Clamp(Current.Time / FMath::Max(ReturnT->Length, KINDA_SMALL_NUMBER), 0.f, 1.f));
 		}
@@ -460,7 +460,7 @@ void UTerWingAnimInstance::UpdateBody(const float DeltaSeconds, const bool bChar
 		if (ReturnT && TransformT)
 		{
 			const float Done = FMath::Clamp(Current.Time / FMath::Max(TransformT->Length, KINDA_SMALL_NUMBER), 0.f, 1.f);
-			EnterBody(ETerWingBodyState::Return, ReturnT->Length * (1.f - Done), true);
+			EnterBody(ETerWingBodyState::Return, bBodyClipsFromStart ? 0.f : ReturnT->Length * (1.f - Done), true);
 		}
 		else
 		{
@@ -492,7 +492,9 @@ void UTerWingAnimInstance::UpdateBody(const float DeltaSeconds, const bool bChar
 					}
 				}
 			}
+			const ETerWingBodyState Finished = BodyState;
 			BodyState = ETerWingBodyState::Idle;
+			OnBodyClipFinished(Finished);
 		}
 	}
 	const bool bDashFade = BodyState == ETerWingBodyState::Dash || (BodyState == ETerWingBodyState::Idle && Current.Clip == ETerWingClip::Dash);
