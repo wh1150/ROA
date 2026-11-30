@@ -1,7 +1,9 @@
 #include "Boss/Stalker/TerStalkerAttackAbility.h"
 
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
+#include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Boss/TerBossGameplayTags.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/TerBossAIController.h"
 #include "Boss/TerBossBaseCharacter.h"
@@ -205,6 +207,11 @@ void UStalkerAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, 
 {
 	if (bRepositioning) { StopRepositionMovement(); }
 	StopAttackMove();
+	// 몽타주가 Anchored 구간 중간에 끊겨도 태그가 남지 않게 한다.
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->SetLooseGameplayTagCount(BossGameplayTags::State_Anchored, 0);
+	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -268,7 +275,10 @@ void UStalkerAttackAbility::TickAttackMove(int32 Serial)
 	const float Distance = ToTarget.Size2D();
 	// 준비 이동(도약 등), 후딜(옵션), 경직/사망, 공중에서는 움직이지도 돌지도 않는다.
 	// 추적 구간(선딜)은 기존 추적과 GA별 맞춤 걸음(LegSweep 등)이 몸을 움직이므로 겹치지 않게 쉰다.
-	const bool bHalt = Boss->IsDead() || Boss->IsStaggered() || !Boss->GetCharacterMovement()->IsMovingOnGround()
+	// 집게·다리가 땅에 박힌 구간(Anchored 노티파이)에는 즉시 멈춘다.
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	const bool bAnchored = ASC && ASC->HasMatchingGameplayTag(BossGameplayTags::State_Anchored);
+	const bool bHalt = bAnchored || Boss->IsDead() || Boss->IsStaggered() || !Boss->GetCharacterMovement()->IsMovingOnGround()
 		|| Boss->IsTrackingAttackTarget()
 		|| AttackPhase == EBossAttackPhase::Preparation || AttackPhase == EBossAttackPhase::Inactive
 		|| (AttackPhase == EBossAttackPhase::Recovery && !bMoveDuringRecovery);
@@ -296,7 +306,8 @@ void UStalkerAttackAbility::TickAttackMove(int32 Serial)
 			Desired = FVector::ZeroVector;
 		}
 	}
-	AttackMoveVelocity = FMath::VInterpConstantTo(AttackMoveVelocity, Desired, DeltaSeconds, Speed / AttackMoveAccelTime);
+	AttackMoveVelocity = bAnchored ? FVector::ZeroVector
+		: FMath::VInterpConstantTo(AttackMoveVelocity, Desired, DeltaSeconds, Speed / AttackMoveAccelTime);
 	if (const TSharedPtr<FRootMotionSource> Source = Boss->GetCharacterMovement()->GetRootMotionSourceByID(AttackMoveRootMotionID))
 	{
 		static_cast<FRootMotionSource_ConstantForce*>(Source.Get())->Force = AttackMoveVelocity;
