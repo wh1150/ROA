@@ -32,6 +32,9 @@ struct TERGAME_API FTerInteractionApproachPoint
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach", meta=(EditCondition="bUseArrival", EditConditionHides))
 	FTransform ArrivalTransform = FTransform::Identity;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach")
+	TObjectPtr<UAnimMontage> Montage;
 };
 
 USTRUCT(BlueprintType)
@@ -47,6 +50,35 @@ struct TERGAME_API FTerInteractionApproachSpeeds
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Approach", meta=(ClampMin="1.0", Units="deg/s"))
 	float FinalTurnSpeed = 90.0f;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerInteractionApproachSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach")
+	ETerInteractionApproachMode Mode = ETerInteractionApproachMode::Instant;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach",
+		meta=(ClampMin="1.0", EditCondition="Mode == ETerInteractionApproachMode::Radius", EditConditionHides))
+	float Radius = 150.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach",
+		meta=(EditCondition="Mode == ETerInteractionApproachMode::Points", EditConditionHides))
+	TArray<FTerInteractionApproachPoint> Points;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach",
+		meta=(ClampMin="1.0", EditCondition="Mode == ETerInteractionApproachMode::Points", EditConditionHides))
+	float PointAcceptanceRadius = 25.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach",
+		meta=(EditCondition="Mode != ETerInteractionApproachMode::Instant", EditConditionHides))
+	FTerInteractionApproachSpeeds Speeds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach",
+		meta=(EditCondition="Mode != ETerInteractionApproachMode::Points", EditConditionHides))
+	TObjectPtr<UAnimMontage> Montage;
 };
 
 /** A single selection for one interaction session; transforms are world-space floor positions. */
@@ -78,6 +110,9 @@ struct TERGAME_API FTerInteractionApproachPlan
 
 	UPROPERTY(BlueprintReadWrite, Category="Approach")
 	FTerInteractionApproachSpeeds Speeds;
+
+	UPROPERTY(BlueprintReadWrite, Category="Approach")
+	TObjectPtr<UAnimMontage> Montage;
 };
 
 USTRUCT(BlueprintType)
@@ -99,9 +134,6 @@ struct TERGAME_API FTerInteractionOption
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	float HoldDuration = 0.0f;
-
-	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
-	TObjectPtr<UAnimMontage> Montage;
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	FName StableId;

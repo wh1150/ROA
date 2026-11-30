@@ -42,7 +42,10 @@ private:
 
 	UPROPERTY(Transient)
 	FTerInteractionOption ActiveOption;
+
+	UPROPERTY(Transient)
 	FTerInteractionApproachPlan ApproachPlan;
+
 	TWeakObjectPtr<UMotionWarpingComponent> InteractionMotionWarping;
 	bool bCreatedMotionWarping = false;
 	bool bApplied = false;

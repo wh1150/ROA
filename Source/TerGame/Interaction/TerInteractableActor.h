@@ -23,20 +23,6 @@ public:
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual bool TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
 		const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const override;
-	const TArray<FTerInteractionApproachPoint>& GetApproachPoints() const
-	{
-		return ApproachPoints;
-	}
-
-	float GetPointAcceptanceRadius() const
-	{
-		return PointAcceptanceRadius;
-	}
-
-	const FTerInteractionApproachSpeeds& GetApproachSpeeds() const
-	{
-		return ApproachSpeeds;
-	}
 
 #if WITH_EDITOR
 	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
@@ -48,22 +34,6 @@ public:
 	const TArray<TObjectPtr<UTerInteractionAction>>& GetConfiguredInteractionActions() const { return Actions; }
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach")
-	ETerInteractionApproachMode ApproachMode = ETerInteractionApproachMode::Instant;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(ClampMin="1.0", EditCondition="ApproachMode == ETerInteractionApproachMode::Radius", EditConditionHides))
-	float ApproachRadius = 150.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(EditCondition="ApproachMode == ETerInteractionApproachMode::Points", EditConditionHides))
-	TArray<FTerInteractionApproachPoint> ApproachPoints;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(ClampMin="1.0", EditCondition="ApproachMode == ETerInteractionApproachMode::Points", EditConditionHides))
-	float PointAcceptanceRadius = 25.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach",
-		meta=(EditCondition="ApproachMode != ETerInteractionApproachMode::Instant", EditConditionHides))
-	FTerInteractionApproachSpeeds ApproachSpeeds;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
 	TObjectPtr<UBoxComponent> InteractionBounds;
 
