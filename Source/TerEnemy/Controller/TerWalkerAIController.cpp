@@ -89,7 +89,15 @@ bool ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 	ClearPlayerDeathSubscription();
 	GetWorld()->GetTimerManager().ClearTimer(PlayerDeathReturnHomeTimerHandle);
 	TargetPlayer = NewTarget;
-	if (IsValid(ControlledEnemy)) ControlledEnemy->bPlayerDead = false;
+	if (IsValid(ControlledEnemy))
+	{
+		ControlledEnemy->bPlayerDead = false;
+		if (UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement())
+		{
+			CM->bOrientRotationToMovement = false;
+			CM->bUseControllerDesiredRotation = false;
+		}
+	}
 	SetActorTickEnabled(true);
 	SetFocus(Player, EAIFocusPriority::Gameplay);
 	
@@ -283,6 +291,10 @@ void ATerWalkerAIController::StopIdleMovement()
 		CM->MaxWalkSpeed = ControlledEnemy->DefaultWalkSpeed;
 		CM->GroundFriction = SavedGroundFriction;
 		CM->RotationRate = SavedRotationRate;
+		// 평시 이동은 이동 방향으로 몸을 돌린다. 전투 이동(근접 Strafe·Chase·BackStep 등)은 생성자 기본값(둘 다 false)을 전제로
+		// bUseControllerDesiredRotation 만 켜므로, orient 가 남아 있으면 그쪽이 우선해 플레이어 대신 이동 방향을 본다.
+		CM->bOrientRotationToMovement = false;
+		CM->bUseControllerDesiredRotation = false;
 	}
 }
 
@@ -299,7 +311,8 @@ void ATerWalkerAIController::SwitchCrowdSimulation(const ECrowdSimulationState N
 
 bool ATerWalkerAIController::RequestIdleMoveTo(const FVector& Goal, const float Speed, const bool bStopOnFinish)
 {
-	if (!bIdleMovementActive || !IsValid(ControlledEnemy)) return false;
+	// 플레이어를 발견한 뒤 Idle 을 나가기 전(한 틱 사이)에 배회 타이머 등이 불러도 전투 포커스를 지우지 않게 한다.
+	if (!bIdleMovementActive || !IsValid(ControlledEnemy) || IsValid(TargetPlayer)) return false;
 
 	ApplyIdleMoveSettings(Speed);
 	IdleMoveRequestID = FAIRequestID::InvalidRequest;
