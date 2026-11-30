@@ -1,6 +1,7 @@
 #include "BlueprintMeshSelectionInputProcessor.h"
 
 #include "BlueprintEditor.h"
+#include "Components/BillboardComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
 #include "EngineUtils.h"
@@ -215,11 +216,19 @@ void FBlueprintMeshSelectionInputProcessor::ApplySelection(bool bRectangle)
 				continue;
 			}
 			const HActor* ActorProxy = static_cast<HActor*>(Proxy);
-			const UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(ActorProxy->PrimComponent);
-			if (ActorProxy->Actor == PreviewActor.Get() && Component && Component->IsVisible()
-				&& (!Editor->GetViewportSelectabilityBridge() || Editor->GetViewportSelectabilityBridge()->IsObjectSelectableInViewport(const_cast<UStaticMeshComponent*>(Component))))
+			const UPrimitiveComponent* Component = Cast<UStaticMeshComponent>(ActorProxy->PrimComponent);
+			if (!Component)
 			{
-				FSubobjectEditorTreeNodePtrType Node = Tree->FindSlateNodeForObject(Component, false);
+				// Component icons (e.g. the Ter Decal icon) are visualization billboards; the tree selects the component they show.
+				const UBillboardComponent* Icon = Cast<UBillboardComponent>(ActorProxy->PrimComponent);
+				Component = Icon && Icon->IsVisualizationComponent() ? Icon : nullptr;
+			}
+			// Editor-only icons report IsVisible() false even while drawn; being in the hit proxy buffer is proof enough.
+			if (ActorProxy->Actor == PreviewActor.Get() && Component && (Component->IsVisible() || Component->IsVisualizationComponent())
+				&& (!Editor->GetViewportSelectabilityBridge() || Editor->GetViewportSelectabilityBridge()->IsObjectSelectableInViewport(const_cast<UPrimitiveComponent*>(Component))))
+			{
+				// Including attachments maps an icon to the component it is attached to.
+				FSubobjectEditorTreeNodePtrType Node = Tree->FindSlateNodeForObject(Component, Component->IsVisualizationComponent());
 				if (Node.IsValid())
 				{
 					Hits.AddUnique(Node);

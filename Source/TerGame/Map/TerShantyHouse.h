@@ -144,6 +144,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shanty House|Rendering")
 	bool bUseInstancing = true;
 
+	/** Split instanced pieces into non-adjacent color buckets so touching identical pieces can MeshBlend. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shanty House|Rendering", meta = (EditCondition = "bUseInstancing"))
+	bool bSplitInstancingForMeshBlend = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shanty House|Rendering", meta = (ClampMin = "1.0", Units = "cm", EditCondition = "bUseInstancing && bSplitInstancingForMeshBlend"))
+	float MeshBlendBucketPadding = 36.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shanty House|Rendering")
 	bool bCastShadow = true;
 

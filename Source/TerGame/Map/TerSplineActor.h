@@ -345,6 +345,7 @@ protected:
 	/** Fills from point SegmentIndex to point EndPoint with the style of segment SegmentIndex. */
 	void BuildSegment(int32 SegmentIndex, int32 EndPoint);
 	void ApplyPointTypes();
+	void SnapPointsToGround();
 	int32 NumSegments() const;
 	float DistanceAtPoint(int32 PointIndex) const;
 };

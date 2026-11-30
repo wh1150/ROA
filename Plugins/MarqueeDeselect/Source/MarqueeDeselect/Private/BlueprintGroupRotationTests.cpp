@@ -51,7 +51,9 @@ namespace BlueprintGroupRotationTest
 		}
 		USceneComponent* Preview(FName Name) const
 		{
-			for (UActorComponent* Component : Editor->GetPreviewActor()->GetComponents())
+			AActor* Actor = Editor->GetPreviewActor();
+			if (!Actor) { return nullptr; }
+			for (UActorComponent* Component : Actor->GetComponents())
 			{
 				if (Component->GetFName() == Name) { return Cast<USceneComponent>(Component); }
 			}
@@ -154,6 +156,20 @@ bool FBlueprintGroupRotationTest::RunTest(const FString& Parameters)
 	USCS_Node* A = Add(TEXT("A"), ParentA, FTransform(FRotator(5, 25, 0), FVector(140, 30, 60)), true);
 	Add(TEXT("B"), ParentB, FTransform(FRotator(0, -15, 10), FVector(-90, 180, 20)), true);
 	Add(TEXT("Child"), A, FTransform(FVector(60, 0, 30)), true);
+	// Ter Decal lives in the game module; the plugin only knows it by name.
+	UClass* DecalClass = FindObject<UClass>(nullptr, TEXT("/Script/TerGame.TerDecalComponent"));
+	const bool bHasDecal = TestNotNull(TEXT("TerDecalComponent class is loaded"), DecalClass);
+	if (bHasDecal)
+	{
+		auto AddDecal = [&](FName Name, USCS_Node* Parent, FTransform Transform)
+		{
+			USCS_Node* Node = BP->SimpleConstructionScript->CreateNode(DecalClass, Name);
+			CastChecked<USceneComponent>(Node->ComponentTemplate)->SetRelativeTransform(Transform);
+			Parent->AddChildNode(Node);
+		};
+		AddDecal(TEXT("DecalA"), ParentA, FTransform(FRotator(0, 90, 90), FVector(-60, 120, 40), FVector(1, 1.5, .5)));
+		AddDecal(TEXT("DecalB"), ParentB, FTransform(FRotator(10, -30, 90), FVector(80, -40, 10)));
+	}
 	for (int32 Index = 0; Index < 357; ++Index)
 	{
 		Add(FName(*FString::Printf(TEXT("Background%d"), Index)), Root,
@@ -173,7 +189,7 @@ bool FBlueprintGroupRotationTest::RunTest(const FString& Parameters)
 		F->Editor->GetTabManager()->TryInvokeTab(FBlueprintEditorTabs::SCSViewportID);
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStep([this, F]()
+	ADD_LATENT_AUTOMATION_COMMAND(FStep([this, F, bHasDecal]()
 	{
 		if (!F->Editor.IsValid()) { return; }
 		TArray<TSharedRef<SWindow>> Windows;
@@ -184,6 +200,12 @@ bool FBlueprintGroupRotationTest::RunTest(const FString& Parameters)
 			if (F->Widget.IsValid()) { break; }
 		}
 		if (!TestTrue(TEXT("Viewport found"), F->Widget.IsValid())) { return; }
+		// The preview actor is spawned on the viewport's first tick, which a fast test runner may not have given it yet.
+		if (!F->Editor->GetPreviewActor())
+		{
+			F->Editor->UpdatePreviewActor(F->Blueprint.Get(), true);
+		}
+		if (!TestNotNull(TEXT("Preview actor spawned"), F->Editor->GetPreviewActor())) { return; }
 		const auto Client = F->Widget->GetViewportClient();
 		Client->SetWidgetCoordSystemSpace(COORD_World);
 		auto CheckRotation = [&](FName Name, const FTransform& Before, FVector Pivot, FQuat Rotation)
@@ -238,6 +260,42 @@ bool FBlueprintGroupRotationTest::RunTest(const FString& Parameters)
 		F->Rotate(LocalDelta);
 		CheckRotation(TEXT("A"), LocalA, LocalPivot, LocalDelta);
 		CheckRotation(TEXT("B"), LocalB, LocalPivot, LocalDelta);
+
+		if (bHasDecal)
+		{
+			Client->SetWidgetCoordSystemSpace(COORD_World);
+			auto CheckGroup = [&](std::initializer_list<FName> Names, const TCHAR* What)
+			{
+				F->Select(Names);
+				TMap<FName, FTransform> Before, Relative;
+				for (FName Name : Names)
+				{
+					Before.Add(Name, F->Preview(Name)->GetComponentTransform());
+					Relative.Add(Name, F->Template(Name)->GetRelativeTransform());
+				}
+				const FVector GroupPivotNow = Client->GetWidgetLocation();
+				F->Rotate(Delta, 2);
+				const FQuat Twice(FVector::UpVector, PI / 3);
+				for (FName Name : Names)
+				{
+					AddInfo(FString::Printf(TEXT("%s: %s"), What, *Name.ToString()));
+					CheckRotation(Name, Before[Name], GroupPivotNow, Twice);
+					TestTrue(TEXT("Decal group keeps relative scale"), F->Template(Name)->GetRelativeScale3D().Equals(Relative[Name].GetScale3D()));
+				}
+				GEditor->UndoTransaction();
+				for (FName Name : Names)
+				{
+					TestTrue(TEXT("One undo restores the decal group"), F->Template(Name)->GetRelativeTransform().Equals(Relative[Name], .001));
+				}
+			};
+			CheckGroup({TEXT("DecalA"), TEXT("DecalB")}, TEXT("Decals only"));
+			CheckGroup({TEXT("A"), TEXT("DecalA"), TEXT("B")}, TEXT("Meshes and decal"));
+
+			F->Select({TEXT("DecalB")});
+			const FVector SingleDecal = F->Template(TEXT("DecalB"))->GetRelativeLocation();
+			F->Rotate(Delta);
+			TestTrue(TEXT("Single decal keeps engine in-place rotation"), F->Template(TEXT("DecalB"))->GetRelativeLocation().Equals(SingleDecal, .001));
+		}
 
 		F->Select({TEXT("B")});
 		const FVector SingleLocation = F->Template(TEXT("B"))->GetRelativeLocation();

@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "Suget/TerSuget.h"
+#include "Rendering/TerCustomStencil.h"
 #include "UObject/UObjectIterator.h"
 
 const FName UTerScreenEffectChannel_DodgeWorldScan::ExclusionTag(TEXT("DodgeWorldScan.Exclude"));
@@ -222,7 +223,7 @@ bool UTerScreenEffectChannel_DodgeWorldScan::InitializeMask(const FTerScreenEffe
 			TaggedPrimitives.Add(*It);
 		}
 	}
-	for (int32 Index = 254; Index > 0; --Index)
+	for (int32 Index = TerCustomStencil::DynamicPoolMax; Index >= TerCustomStencil::DynamicPoolMin; --Index)
 	{
 		if (!Used[Index])
 		{

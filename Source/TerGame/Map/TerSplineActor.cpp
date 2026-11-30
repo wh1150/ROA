@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Map/TerSplineActor.h"
 
+#include "Algo/Reverse.h"
 #include "CableComponent.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SplineComponent.h"
@@ -15,8 +16,10 @@
 #include "Map/TerShantyHouse.h"
 #include "Map/TerSlumUtilities.h"
 #include "UObject/UObjectIterator.h"
+#include "WorldPartition/HLOD/HLODActor.h"
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "TimerManager.h"
 #endif
 
@@ -70,6 +73,104 @@ namespace TerSpline
 		return Last;
 	}
 
+	/** A drag is in progress (actor move, spline point drag, Details slider). The release edit reruns construction once more
+	 *  with the button already released (Slate drops it before routing mouse-up), so deferred work still happens then. */
+	static bool IsInteractiveEdit()
+	{
+#if WITH_EDITOR
+		return FSlateApplication::IsInitialized() && FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
+#else
+		return false;
+#endif
+	}
+
+	/** House service drops only connect to these lines (TerSlumUtilities::RefreshHousePowerDrop uses the same rule). */
+	static bool IsPowerLine(const ATerSplineActor& A)
+	{
+		for (const UClass* Class = A.GetClass(); Class; Class = Class->GetSuperClass())
+		{
+			if (Class->GetName().StartsWith(TEXT("BP_PowerLine")))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Generated meshes and pole actors are reused across rebuilds instead of being destroyed and created again
+	 * (~190 spline meshes and 8 pole actors per power line made every edit and every drag frame slow).
+	 * They are Instance components: a construction rerun keeps them (it only destroys script-created ones), they are
+	 * saved with the actor like the script-created ones were, and each rebuild collects them again by tag, so a loaded
+	 * or duplicated actor reuses what it already has. Components left over after a rebuild are destroyed.
+	 */
+	struct FBuildPool
+	{
+		TArray<USplineMeshComponent*> SplineMeshes;
+		TArray<UStaticMeshComponent*> StaticMeshes;
+		TArray<UChildActorComponent*> ChildActors;
+	};
+
+	static TMap<const ATerSplineActor*, FBuildPool>& BuildPools()
+	{
+		static TMap<const ATerSplineActor*, FBuildPool> Pools;
+		return Pools;
+	}
+
+	template <typename T>
+	static T* TakeFromPool(const ATerSplineActor* Owner, TArray<T*> FBuildPool::* List)
+	{
+		FBuildPool* Pool = BuildPools().Find(Owner);
+		while (Pool && (Pool->*List).Num() > 0)
+		{
+			T* C = (Pool->*List).Pop(EAllowShrinking::No);
+			if (IsValid(C))
+			{
+				return C;
+			}
+		}
+		return nullptr;
+	}
+
+	/** A component made for this actor's build: Instance-created so construction reruns keep it, tagged so the next build finds it. */
+	template <typename T>
+	static T* NewGenerated(ATerSplineActor* Owner, USceneComponent* Parent)
+	{
+		T* C = NewObject<T>(Owner, NAME_None, RF_Transactional);
+		C->CreationMethod = EComponentCreationMethod::Instance;
+		C->ComponentTags.Add(GeneratedTag);
+		C->SetMobility(Parent->Mobility);
+		C->SetupAttachment(Parent);
+		Owner->AddInstanceComponent(C);
+		return C;
+	}
+
+	static void ApplyMaterial(UMeshComponent* C, UMaterialInterface* Material)
+	{
+		if (!Material)
+		{
+			if (C->OverrideMaterials.Num() > 0)
+			{
+				C->EmptyOverrideMaterials();
+			}
+			return;
+		}
+		for (int32 m = 0; m < C->GetNumMaterials(); ++m)
+		{
+			if (C->GetMaterial(m) != Material)
+			{
+				C->SetMaterial(m, Material);
+			}
+		}
+	}
+
+	/** Settled broken-cable shapes, so a rebuild with unchanged inputs does not rerun the rope simulation. */
+	static TMap<uint32, TArray<FVector>>& BrokenLineCache()
+	{
+		static TMap<uint32, TArray<FVector>> Cache;
+		return Cache;
+	}
+
 	static bool UsesActors(const ATerSplineActor& A)
 	{
 		if (A.DefaultNode.ActorClass || A.NodeVariants.Num() > 0)
@@ -81,6 +182,58 @@ namespace TerSpline
 			if (O.Value.ActorClass)
 			{
 				return true;
+			}
+		}
+		return false;
+	}
+
+	static bool ShouldIgnoreForGroundTrace(const ATerSplineActor* Self, const AActor* HitActor)
+	{
+		if (!HitActor)
+		{
+			return false;
+		}
+		if (HitActor == Self || HitActor->GetAttachParentActor() == Self || HitActor->GetParentActor() == Self)
+		{
+			return true;
+		}
+		return HitActor->IsA<ATerPoleActor>() || HitActor->IsA<ATerSplineActor>() || HitActor->IsA<AWorldPartitionHLOD>();
+	}
+
+	static bool TraceGroundImpact(const ATerSplineActor* Self, const UWorld* World, const FVector& Start, const FVector& End, FCollisionQueryParams Params, FVector& OutImpactPoint)
+	{
+		if (!World)
+		{
+			return false;
+		}
+		TArray<FHitResult> Hits;
+		for (int32 Attempt = 0; Attempt < 16; ++Attempt)
+		{
+			Hits.Reset();
+			World->LineTraceMultiByChannel(Hits, Start, End, ECC_WorldStatic, Params);
+			bool bIgnoredBlocker = false;
+			for (const FHitResult& Hit : Hits)
+			{
+				if (!Hit.bBlockingHit)
+				{
+					continue;
+				}
+				AActor* HitActor = Hit.GetActor();
+				if (ShouldIgnoreForGroundTrace(Self, HitActor))
+				{
+					if (HitActor)
+					{
+						Params.AddIgnoredActor(HitActor);
+						bIgnoredBlocker = true;
+					}
+					continue;
+				}
+				OutImpactPoint = Hit.ImpactPoint;
+				return true;
+			}
+			if (!bIgnoredBlocker)
+			{
+				break;
 			}
 		}
 		return false;
@@ -145,7 +298,11 @@ void ATerSplineActor::OnConstruction(const FTransform& Transform)
 	}
 #endif
 	Rebuild();
-	RebuildDependents();
+	// Lines sharing our poles and house service drops follow on release, not on every drag frame.
+	if (!TerSpline::IsInteractiveEdit())
+	{
+		RebuildDependents();
+	}
 }
 
 int32 ATerSplineActor::NumSegments() const
@@ -342,12 +499,65 @@ void ATerSplineActor::RebuildDependents()
 			}
 		}
 	}
+	// Only power lines feed house service drops.
+	if (!TerSpline::IsPowerLine(*this))
+	{
+		return;
+	}
+	// A house can only change its drop if it is wired to this line now, has no drop, or this line's sockets are closer
+	// than its current drop end. Every other house keeps its drop, so it is not refreshed (that was every house per edit).
+	FBox SocketBounds(ForceInit);
+	const FTransform& Mine = GetActorTransform();
+	for (int32 Node = 0; Node < Spline->GetNumberOfSplinePoints(); ++Node)
+	{
+		TArray<int32> Indices;
+		TArray<FVector> Points;
+		GetNodeSockets(Node, Indices, Points);
+		for (const FVector& Local : Points)
+		{
+			SocketBounds += Mine.TransformPosition(Local);
+		}
+	}
+	static const FName DropTag(TEXT("ShantyPowerDrop"));
+	static const FName DropWireTag(TEXT("ShantyDropWire"));
+	const FName MyTag = GetFName();
 	// User edits (moving a line, changing a property, undo) rerun construction inside a transaction. Load, deferred
 	// construction and Blueprint reinstancing do not: lines rebuild one by one then, so their cables are not edits.
 	const bool bUserEdit = GUndo != nullptr || GIsTransacting;
 	for (TActorIterator<ATerShantyHouse> It(World); It; ++It)
 	{
-		TerSlumUtilities::RefreshHousePowerDrop(*It, bUserEdit);
+		ATerShantyHouse* House = *It;
+		const USceneComponent* Anchor = IsValid(House) ? Cast<USceneComponent>(House->FindComponentByTag(USceneComponent::StaticClass(), DropWireTag)) : nullptr;
+		if (!Anchor)
+		{
+			continue;
+		}
+		const FVector Start = Anchor->GetComponentLocation();
+		bool bRefresh = false;
+		double DropLengthSquared = -1;
+		TInlineComponentArray<USplineMeshComponent*> Meshes(House);
+		for (const USplineMeshComponent* C : Meshes)
+		{
+			if (!C->ComponentHasTag(DropTag))
+			{
+				continue;
+			}
+			if (C->ComponentHasTag(MyTag))
+			{
+				bRefresh = true;
+				break;
+			}
+			const FVector End = House->GetActorTransform().TransformPosition(C->GetEndPosition());
+			DropLengthSquared = FMath::Max(DropLengthSquared, FVector::DistSquared(Start, End));
+		}
+		if (!bRefresh)
+		{
+			bRefresh = DropLengthSquared < 0 || (SocketBounds.IsValid && SocketBounds.ComputeSquaredDistanceToPoint(Start) < DropLengthSquared + 1.0);
+		}
+		if (bRefresh)
+		{
+			TerSlumUtilities::RefreshHousePowerDrop(House, bUserEdit);
+		}
 	}
 #endif
 }
@@ -384,44 +594,121 @@ void ATerSplineActor::ApplyPointTypes()
 	Spline->UpdateSpline();
 }
 
-void ATerSplineActor::SnapPointsToGroundNow()
+void ATerSplineActor::SnapPointsToGround()
 {
 	UWorld* World = GetWorld();
-	if (!World)
+	if (!World || !Spline)
 	{
 		return;
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerSplineSnap), true, this);
+	TArray<AActor*> ChildActors;
+	GetAllChildActors(ChildActors, true);
+	Params.AddIgnoredActors(ChildActors);
+
+	TArray<AActor*> AttachedActors;
+	GetAttachedActors(AttachedActors, false, true);
+	Params.AddIgnoredActors(AttachedActors);
+
+	for (const TObjectPtr<UChildActorComponent>& C : NodeActors)
+	{
+		if (IsValid(C) && C->GetChildActor())
+		{
+			Params.AddIgnoredActor(C->GetChildActor());
+		}
+	}
+
+	for (const TPair<int32, FTerSplineNodeStyle>& Pair : NodeOverrides)
+	{
+		if (ATerSplineActor* Source = Pair.Value.SocketSource.Get())
+		{
+			Params.AddIgnoredActor(Source);
+			TArray<AActor*> SourceChildren;
+			Source->GetAllChildActors(SourceChildren, true);
+			Params.AddIgnoredActors(SourceChildren);
+
+			TArray<AActor*> SourceAttached;
+			Source->GetAttachedActors(SourceAttached, false, true);
+			Params.AddIgnoredActors(SourceAttached);
+		}
+	}
+
 	for (int32 i = 0; i < Spline->GetNumberOfSplinePoints(); ++i)
 	{
 		const FVector P = Spline->GetLocationAtSplinePoint(i, ESplineCoordinateSpace::World);
-		FHitResult Hit;
-		if (World->LineTraceSingleByChannel(Hit, P + FVector(0, 0, 5000), P - FVector(0, 0, 50000), ECC_WorldStatic, Params))
+		FVector ImpactPoint;
+		if (TerSpline::TraceGroundImpact(this, World, P + FVector(0, 0, 5000), P - FVector(0, 0, 50000), Params, ImpactPoint))
 		{
-			Spline->SetLocationAtSplinePoint(i, Hit.ImpactPoint + FVector(0, 0, GroundOffset), ESplineCoordinateSpace::World, false);
+			Spline->SetLocationAtSplinePoint(i, ImpactPoint + FVector(0, 0, GroundOffset), ESplineCoordinateSpace::World, false);
 		}
 	}
 	Spline->UpdateSpline();
 }
 
+void ATerSplineActor::SnapPointsToGroundNow()
+{
+	Modify();
+	if (Spline)
+	{
+		Spline->Modify();
+	}
+	if (!bSnapPointsToGround)
+	{
+		SnapPointsToGround();
+	}
+	RerunConstructionScripts();
+}
+
 void ATerSplineActor::Rebuild()
 {
-	// Components from an earlier Rebuild() call (a construction rerun has already destroyed them).
+	// Collect the generated components of the previous build for reuse. Script-created leftovers (cables, and
+	// components saved by older versions) are destroyed: those are rebuilt from scratch.
+	TerSpline::FBuildPool& Pool = TerSpline::BuildPools().Add(this);
+	Pool = TerSpline::FBuildPool();
 	TArray<UActorComponent*> Old;
 	GetComponents(Old);
 	for (UActorComponent* C : Old)
 	{
-		if (C && C->ComponentHasTag(TerSpline::GeneratedTag))
+		if (!C || !C->ComponentHasTag(TerSpline::GeneratedTag))
+		{
+			continue;
+		}
+		const bool bReusable = C->CreationMethod == EComponentCreationMethod::Instance;
+		if (USplineMeshComponent* SM = Cast<USplineMeshComponent>(C); SM && bReusable)
+		{
+			Pool.SplineMeshes.Add(SM);
+		}
+		else if (C->GetClass() == UStaticMeshComponent::StaticClass() && bReusable)
+		{
+			Pool.StaticMeshes.Add(CastChecked<UStaticMeshComponent>(C));
+		}
+		else if (UChildActorComponent* CA = Cast<UChildActorComponent>(C); CA && bReusable)
+		{
+			Pool.ChildActors.Add(CA);
+		}
+		else
 		{
 			C->DestroyComponent();
 		}
 	}
+	// Reuse in creation order, so an unchanged rebuild hands every component the same piece as last time.
+	Algo::Reverse(Pool.SplineMeshes);
+	Algo::Reverse(Pool.StaticMeshes);
+	Algo::Reverse(Pool.ChildActors);
 	if (bSnapPointsToGround)
 	{
-		SnapPointsToGroundNow();
+		SnapPointsToGround();
 	}
 	ApplyPointTypes();
 	BuildFromSpline();
+	// Whatever this build did not use is gone from the result.
+	if (TerSpline::FBuildPool* Left = TerSpline::BuildPools().Find(this))
+	{
+		for (UActorComponent* C : Left->SplineMeshes) { if (IsValid(C)) { RemoveInstanceComponent(C); C->DestroyComponent(); } }
+		for (UActorComponent* C : Left->StaticMeshes) { if (IsValid(C)) { RemoveInstanceComponent(C); C->DestroyComponent(); } }
+		for (UActorComponent* C : Left->ChildActors) { if (IsValid(C)) { RemoveInstanceComponent(C); C->DestroyComponent(); } }
+	}
+	TerSpline::BuildPools().Remove(this);
 }
 
 void ATerSplineActor::BuildFromSpline_Implementation()
@@ -468,14 +755,34 @@ void ATerSplineActor::BuildNodes()
 				const FQuat Tilt(FVector(FMath::Cos(Heading), FMath::Sin(Heading), 0.f), Angle);
 				T.SetRotation(Tilt * T.GetRotation());
 			}
-			UChildActorComponent* C = NewObject<UChildActorComponent>(this, NAME_None, RF_Transactional);
-			C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-			C->ComponentTags.Add(TerSpline::GeneratedTag);
-			C->SetMobility(Spline->Mobility);
-			C->SetupAttachment(Spline);
-			C->SetRelativeTransform(T);
-			C->SetChildActorClass(Class);
-			C->RegisterComponent();
+			// Reuse a pole from the last build: same class only moves (no respawn), another class respawns in place.
+			UChildActorComponent* C = TerSpline::TakeFromPool(this, &TerSpline::FBuildPool::ChildActors);
+			if (!C)
+			{
+				C = TerSpline::NewGenerated<UChildActorComponent>(this, Spline);
+				C->SetRelativeTransform(T);
+				C->SetChildActorClass(Class);
+				C->RegisterComponent();
+			}
+			else
+			{
+				if (C->GetAttachParent() != Spline)
+				{
+					C->AttachToComponent(Spline, FAttachmentTransformRules::KeepRelativeTransform);
+				}
+				if (!C->GetRelativeTransform().Equals(T, 0.01))
+				{
+					C->SetRelativeTransform(T);
+				}
+				if (C->GetChildActorClass() != Class || !C->GetChildActor())
+				{
+					C->SetChildActorClass(Class);
+					if (!C->GetChildActor())
+					{
+						C->CreateChildActor();
+					}
+				}
+			}
 			NodeActors[i] = C;
 			continue;
 		}
@@ -758,11 +1065,11 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 	const FTransform& Mine = GetActorTransform();
 	auto GroundAt = [&](const FVector& Local) -> float
 	{
-		FHitResult Hit;
+		FVector ImpactPoint;
 		const FVector W = Mine.TransformPosition(Local);
-		if (World && World->LineTraceSingleByChannel(Hit, W + FVector(0, 0, 2000), W - FVector(0, 0, 30000), ECC_WorldStatic, Params))
+		if (TerSpline::TraceGroundImpact(this, World, W + FVector(0, 0, 2000), W - FVector(0, 0, 30000), Params, ImpactPoint))
 		{
-			return Mine.InverseTransformPosition(Hit.ImpactPoint).Z;
+			return Mine.InverseTransformPosition(ImpactPoint).Z;
 		}
 		return -UE_BIG_NUMBER;
 	};
@@ -773,7 +1080,24 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 	const float Radius = FMath::Max(0.5f, Thick * Cable.CrossScale.X) + 0.5f;
 	const float Gravity = 6.f;      // cm per step^2: only the settled shape matters, not the timing
 	const float Damping = 0.97f;
-	for (int32 Step = 0; Step < 260; ++Step)
+	// Same inputs (line placement, socket, picks, mesh) settle to the same shape: reuse it instead of simulating again.
+	// While dragging, an unsimulated hanging arc stands in; the release rebuild simulates and caches.
+	uint32 CacheKey = HashCombine(GetTypeHash(this), GetTypeHash(Mine.GetLocation().GridSnap(1.0)));
+	CacheKey = HashCombine(CacheKey, GetTypeHash((Mine.GetRotation().Euler() * 10.0).GridSnap(1.0)));
+	CacheKey = HashCombine(CacheKey, GetTypeHash(Anchor.GridSnap(1.0)));
+	CacheKey = HashCombine(CacheKey, GetTypeHash(Toward.GridSnap(1.0)));
+	CacheKey = HashCombine(CacheKey, GetTypeHash(FMath::RoundToInt(RopeLength)));
+	CacheKey = HashCombine(CacheKey, GetTypeHash(FMath::RoundToInt(Nudge * 1000.f)));
+	CacheKey = HashCombine(CacheKey, GetTypeHash(Cable.Mesh.Get()));
+	CacheKey = HashCombine(CacheKey, GetTypeHash(FMath::RoundToInt(Radius * 10.f)));
+	TMap<uint32, TArray<FVector>>& Cache = TerSpline::BrokenLineCache();
+	const TArray<FVector>* Cached = Cache.Find(CacheKey);
+	const bool bSimulate = !Cached && !TerSpline::IsInteractiveEdit();
+	if (Cached && Cached->Num() == N)
+	{
+		P = *Cached;
+	}
+	for (int32 Step = 0; bSimulate && Step < 260; ++Step)
 	{
 		if (Step % 20 == 0)
 		{
@@ -839,6 +1163,15 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 		}
 	}
 
+	if (bSimulate)
+	{
+		if (Cache.Num() > 512)
+		{
+			Cache.Reset();  // bounded: stale entries from old placements are not worth tracking one by one
+		}
+		Cache.Add(CacheKey, P);
+	}
+
 	// Lay it: every Stride-th particle, Catmull-Rom tangents so a few pieces still follow the curve.
 	// pieces of at most 1.5 m: one long piece cannot follow the bend where the rope meets the ground
 	const int32 Stride = FMath::Clamp(FMath::RoundToInt(FMath::Min(Cable.TargetPieceLength, 150.f) / Seg), 1, N - 1);
@@ -860,22 +1193,39 @@ UStaticMeshComponent* ATerSplineActor::AddGeneratedMesh(UStaticMesh* Mesh, const
 	{
 		return nullptr;
 	}
-	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transactional);
-	C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-	C->ComponentTags.Add(TerSpline::GeneratedTag);
-	C->SetMobility(Spline->Mobility);
-	C->SetStaticMesh(Mesh);
-	C->SetupAttachment(Spline);
-	C->SetRelativeTransform(RelativeTransform);
-	C->SetCollisionEnabled(Collision);
-	if (Material)
+	// Reused components keep whatever already matches; only what differs is set (each setter dirties render or physics state).
+	UStaticMeshComponent* C = TerSpline::TakeFromPool(this, &TerSpline::FBuildPool::StaticMeshes);
+	const bool bNew = !C;
+	if (bNew)
 	{
-		for (int32 m = 0; m < C->GetNumMaterials(); ++m)
-		{
-			C->SetMaterial(m, Material);
-		}
+		C = TerSpline::NewGenerated<UStaticMeshComponent>(this, Spline);
 	}
-	C->RegisterComponent();
+	else if (C->GetAttachParent() != Spline)
+	{
+		C->AttachToComponent(Spline, FAttachmentTransformRules::KeepRelativeTransform);
+	}
+	if (C->GetStaticMesh() != Mesh)
+	{
+		C->SetStaticMesh(Mesh);
+	}
+	if (!C->GetRelativeTransform().Equals(RelativeTransform, 0.01))
+	{
+		C->SetRelativeTransform(RelativeTransform);
+	}
+	if (C->GetCollisionEnabled() != Collision)
+	{
+		C->SetCollisionEnabled(Collision);
+	}
+	TerSpline::ApplyMaterial(C, Material);
+	// Blueprint builds may hide what they add (BP_Fence_Spline's collision boxes); a reused component starts visible again.
+	if (!C->IsVisible())
+	{
+		C->SetVisibility(true);
+	}
+	if (bNew)
+	{
+		C->RegisterComponent();
+	}
 	return C;
 }
 
@@ -886,17 +1236,44 @@ USplineMeshComponent* ATerSplineActor::AddGeneratedSplineMesh(UStaticMesh* Mesh,
 	{
 		return nullptr;
 	}
-	USplineMeshComponent* C = NewObject<USplineMeshComponent>(this, NAME_None, RF_Transactional);
-	C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-	C->ComponentTags.Add(TerSpline::GeneratedTag);
-	C->SetMobility(Spline->Mobility);
-	C->SetStaticMesh(Mesh);
-	C->SetupAttachment(Spline);
-	C->SetForwardAxis(Axis, false);
-	C->SetStartAndEnd(StartPos, StartTangent, EndPos, EndTangent, false);
-	C->SetStartScale(Scale, false);
-	C->SetEndScale(Scale, false);
-	C->SetCollisionEnabled(Collision);
+	USplineMeshComponent* C = TerSpline::TakeFromPool(this, &TerSpline::FBuildPool::SplineMeshes);
+	const bool bNew = !C;
+	if (bNew)
+	{
+		C = TerSpline::NewGenerated<USplineMeshComponent>(this, Spline);
+	}
+	else if (C->GetAttachParent() != Spline)
+	{
+		C->AttachToComponent(Spline, FAttachmentTransformRules::KeepRelativeTransform);
+	}
+	bool bShapeChanged = bNew;
+	if (C->GetStaticMesh() != Mesh)
+	{
+		C->SetStaticMesh(Mesh);
+		bShapeChanged = true;
+	}
+	if (C->GetForwardAxis() != Axis)
+	{
+		C->SetForwardAxis(Axis, false);
+		bShapeChanged = true;
+	}
+	constexpr double Tolerance = 0.01;
+	if (bNew || !C->GetStartPosition().Equals(StartPos, Tolerance) || !C->GetEndPosition().Equals(EndPos, Tolerance)
+		|| !C->GetStartTangent().Equals(StartTangent, Tolerance) || !C->GetEndTangent().Equals(EndTangent, Tolerance))
+	{
+		C->SetStartAndEnd(StartPos, StartTangent, EndPos, EndTangent, false);
+		bShapeChanged = true;
+	}
+	if (bNew || !C->GetStartScale().Equals(Scale, 0.0001) || !C->GetEndScale().Equals(Scale, 0.0001))
+	{
+		C->SetStartScale(Scale, false);
+		C->SetEndScale(Scale, false);
+		bShapeChanged = true;
+	}
+	if (C->GetCollisionEnabled() != Collision)
+	{
+		C->SetCollisionEnabled(Collision);
+	}
 	if (Collision == ECollisionEnabled::NoCollision)
 	{
 		// otherwise every spline mesh duplicates and cooks the mesh's collision (~8 ms for a cable) on each rebuild,
@@ -904,13 +1281,18 @@ USplineMeshComponent* ATerSplineActor::AddGeneratedSplineMesh(UStaticMesh* Mesh,
 		C->SetbNeverNeedsCookedCollisionData(true);
 		C->SetCanEverAffectNavigation(false);
 	}
-	if (Material)
+	TerSpline::ApplyMaterial(C, Material);
+	if (!C->IsVisible())
 	{
-		for (int32 m = 0; m < C->GetNumMaterials(); ++m)
-		{
-			C->SetMaterial(m, Material);
-		}
+		C->SetVisibility(true);
 	}
-	C->RegisterComponent();
+	if (bNew)
+	{
+		C->RegisterComponent();
+	}
+	else if (bShapeChanged)
+	{
+		C->UpdateMesh();
+	}
 	return C;
 }

@@ -9,7 +9,7 @@
 #include "Player/TerPlayerController.h"
 #include "Suget/TerSuget.h"
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
-#include "UObject/UObjectIterator.h"
+#include "Rendering/TerCustomStencil.h"
 #include "TimerManager.h"
 
 void UTerCameraModifier_InventoryEntry::Initialize(
@@ -29,22 +29,7 @@ void UTerCameraModifier_InventoryEntry::Initialize(
     // 기존 몸체 효과가 없어도 조종 캐릭터를 제외한다. 다른 효과의 사용 중인 번호는 피한다.
     if (!OwnedStencil)
     {
-        TSet<int32> UsedStencils;
-        for (TObjectIterator<UMeshComponent> It; It; ++It)
-        {
-            if (It->GetWorld() == Pawn->GetWorld() && It->bRenderCustomDepth)
-            {
-                UsedStencils.Add(It->CustomDepthStencilValue);
-            }
-        }
-        for (int32 Stencil = 1; Stencil < 256; ++Stencil)
-        {
-            if (!UsedStencils.Contains(Stencil))
-            {
-                OwnedStencil = Stencil;
-                break;
-            }
-        }
+        OwnedStencil = TerCustomStencil::AcquireDynamicStencil(Pawn->GetWorld(), /*bPreferHigh=*/false);
     }
     if (!OwnedStencil) return;
 
