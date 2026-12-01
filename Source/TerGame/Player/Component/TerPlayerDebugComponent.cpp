@@ -28,6 +28,9 @@
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Animation/AnimMontage.h"
+#include "Character/BodyPart/TerWingActor.h"
+#include "Character/BodyPart/TerWingMotionData.h"
+#include "Character/BodyPart/TerWingMurielAnimInstance.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Physics/TerPhysics.h"
@@ -247,6 +250,69 @@ void UTerPlayerDebugComponent::DrawTargetingDebug()
 	if (!LastLockOnTargetName.IsEmpty())
 	{
 		Text += FString::Printf(TEXT("Last lock-on center distance: %.0f cm\n"), FVector::Dist2D(Origin, LastLockOnTargetLocation));
+	}
+	DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+#endif
+}
+
+void UTerPlayerDebugComponent::DrawWingDebug()
+{
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
+	AActor* Character = GetOwner();
+	TArray<AActor*> Attached;
+	Character->GetAttachedActors(Attached, true, true);
+	const ATerWingActor* Wing = nullptr;
+	for (const AActor* Actor : Attached)
+	{
+		if (const ATerWingActor* Candidate = Cast<ATerWingActor>(Actor))
+		{
+			Wing = Candidate;
+			break;
+		}
+	}
+	auto Name = [](auto Value) { return StaticEnum<decltype(Value)>()->GetNameStringByValue(static_cast<int64>(Value)); };
+	auto YesNo = [](const bool bValue) { return bValue ? TEXT("Y") : TEXT("N"); };
+
+	FString Text = TEXT("Wing Debug");
+	const UTerWingAnimInstance* Anim = Wing && Wing->GetWingMesh()
+		? Cast<UTerWingAnimInstance>(Wing->GetWingMesh()->GetAnimInstance()) : nullptr;
+	if (!Wing)
+	{
+		Text += TEXT("\nNo wing actor");
+	}
+	else
+	{
+		Text += FString::Printf(TEXT("  %s / %s"), *Wing->GetName(), Anim ? *Anim->GetClass()->GetName() : TEXT("No AnimInstance"));
+	}
+	const UTerWingMurielAnimInstance* Muriel = Cast<UTerWingMurielAnimInstance>(Anim);
+	if (Muriel)
+	{
+		Text += FString::Printf(TEXT("\nActor  Pose: %s (%s)  Body: %s (%s)  Charge: %s"),
+			*Name(Wing->PoseState), Wing->bHasPoseRequest ? TEXT("request") : TEXT("auto"),
+			*Name(Wing->BodyState), Wing->bHasBodyRequest ? TEXT("request") : TEXT("auto"), *Name(Wing->ChargePhase));
+		Text += FString::Printf(TEXT("\nRule   [%d] %s%s%s%s%s"), Wing->ActiveRule,
+			Wing->ActiveRuleLabel.IsEmpty() ? TEXT("(none)") : *Wing->ActiveRuleLabel,
+			Wing->bCloseImmediately ? TEXT("  CloseNow") : TEXT(""), Wing->bFastOpen ? TEXT("  FastOpen") : TEXT(""),
+			Wing->bBodyClipsBlocked ? TEXT("  BlockBody") : TEXT(""), Wing->bFireOnOpen ? TEXT("  Fire") : TEXT(""));
+		Text += FString::Printf(TEXT("\nInput  Charge: %s (complete %s)  Dash: %s (start %s)"),
+			YesNo(Wing->bCharging), YesNo(Wing->bChargeComplete), YesNo(Wing->bDashing), YesNo(Wing->bDashStarted));
+		Text += FString::Printf(TEXT("\nAnim   Base: %s  Open: %.2f  Sprint: %.2f  Hold: %.2f  Data: %s"),
+			*Name(Muriel->BaseState), Muriel->MurielOpenness, Muriel->SprintWeight, Muriel->HoldTimeRemaining,
+			*GetNameSafe(&Muriel->GetMotionData()));
+	}
+	else if (Anim)
+	{
+		Text += TEXT("\nActor state control: Muriel wing only");
+	}
+	if (Anim)
+	{
+		Text += FString::Printf(TEXT("\nClip   %s  t %.2f  Weight %.2f  Fade %.2f"),
+			*Name(Anim->BodyState), Anim->BodyTime, Anim->BodyWeight, Anim->BodyFade);
+	}
+	if (Muriel)
+	{
+		Text += FString::Printf(TEXT("\nWeapon %.2f  VFX %d active  Trails: %s"),
+			Muriel->WeaponVisibility, Muriel->ActiveFxCount, Muriel->bTrailsActive ? TEXT("On") : TEXT("Off"));
 	}
 	DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
 #endif
@@ -685,6 +751,11 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (DebugMode == ETerPlayerDebugMode::Capsule)
 	{
 		DrawCapsuleDebug();
+		return;
+	}
+	if (DebugMode == ETerPlayerDebugMode::Wing)
+	{
+		DrawWingDebug();
 		return;
 	}
 

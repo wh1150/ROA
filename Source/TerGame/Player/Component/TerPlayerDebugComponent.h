@@ -24,7 +24,8 @@ enum class ETerPlayerDebugMode : uint8
 	JumpAttack UMETA(ToolTip="점프 공격의 현재 높이, End 전환 높이, 목표 및 실제 전진 거리와 전진 막힘 상태를 표시합니다."),
 	RootMotion UMETA(ToolTip="연속 피격 넉백 직후 대쉬를 실행하여 루트 모션 모드의 저장 및 복구 충돌을 재현합니다."),
 	Targeting UMETA(ToolTip="현재 수동 락온 및 자동 공격 보정 대상, 마지막 대상과 보정 방향을 표시합니다."),
-	Capsule UMETA(ToolTip="플레이어 캡슐의 이동 모드·루트 모션·몽타주 구간·바닥/베이스·충돌을 표시하고, 공격 몽타주 동안의 캡슐 궤적과 주변 폰 캡슐을 그립니다.")
+	Capsule UMETA(ToolTip="플레이어 캡슐의 이동 모드·루트 모션·몽타주 구간·바닥/베이스·충돌을 표시하고, 공격 몽타주 동안의 캡슐 궤적과 주변 폰 캡슐을 그립니다."),
+	Wing UMETA(ToolTip="장착한 날개 Actor의 이동 자세·몸 동작·차지 단계와 입력, 날개 AnimInstance의 열림 정도·몸 클립·검 페이드·VFX를 표시합니다.")
 };
 
 /** Draws the owning player's state, input results and recent combat events above its head. */
@@ -132,6 +133,7 @@ private:
 		bool bAirborneStop = false;
 	};
 	void DrawCapsuleDebug();
+	void DrawWingDebug();
 	TArray<FCapsuleTrailSample> CapsuleTrail;
 	TWeakObjectPtr<const UAnimMontage> CapsuleTrailMontage;
 	FString CapsuleTrailEvents;
