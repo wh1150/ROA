@@ -1,6 +1,8 @@
 #pragma once
 
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Interaction/TerInteractableActor.h"
+#include "Items/TerItemGrade.h"
 #include "Items/TerItemGrant.h"
 #include "Templates/SubclassOf.h"
 #include "TerItemPickupActor.generated.h"
@@ -9,6 +11,7 @@ class UNiagaraComponent;
 class UStaticMeshComponent;
 class UTerItemDefinition;
 struct FStreamableHandle;
+struct FTerWorldResetMessage;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerPickupCollected, class ATerItemPickupActor*);
 
@@ -25,6 +28,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
+	virtual bool TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
+		const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
 	bool IsPickupAvailable() const
@@ -33,6 +38,9 @@ public:
 	}
 
 	FTerPickupCollected OnPickupCollected;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
+	ETerItemGrade GetPickupGrade() const;
 
 	/** Reversible placed-pickup state. Blueprint connects this to its progress-resolved event. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Items|Pickup")
@@ -76,6 +84,9 @@ private:
 	void ApplyInventoryDropPresentation();
 	void ApplyWorldMesh();
 	void SyncDefinitionText();
+	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
+
+	FGameplayMessageListenerHandle ResetListener;
 
 	/** Pending game-world load of a WorldMesh that was not preloaded. */
 	TSharedPtr<FStreamableHandle> WorldMeshLoadHandle;

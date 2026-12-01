@@ -35,8 +35,15 @@ bool UTerInteractionAction_Pickup::ShouldBroadcastCompleted() const
 bool UTerInteractionAction_Pickup::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
 {
 	ATerItemPickupActor* PickupActor = Cast<ATerItemPickupActor>(Target);
-	if (!IsValid(Interactor) || !IsValid(PickupActor) || !PickupActor->IsPickupAvailable()
+	if (!IsValid(Interactor) || !IsValid(PickupActor) || PickupActor->IsActorBeingDestroyed()
+		|| !PickupActor->IsPickupAvailable()
 		|| PickupActor->Items.IsEmpty() || !CanExecute(Interactor, Target))
+	{
+		return false;
+	}
+
+	if (!IsValid(Interactor) || !IsValid(PickupActor) || PickupActor->IsActorBeingDestroyed()
+		|| !PickupActor->IsPickupAvailable())
 	{
 		return false;
 	}
@@ -106,7 +113,11 @@ bool UTerInteractionAction_Pickup::Execute_Implementation(ATerCharacter* Interac
 
 	TGuardValue<bool> GrantGuard(PickupActor->bGrantCommitted, true);
 	UGameplayMessageSubsystem::Get(PlayerState).BroadcastMessage(TerItemTags::Message_Acquired, Message);
-	PickupActor->NotifyCollected(Interactor);
+	if (IsValid(PickupActor) && !PickupActor->IsActorBeingDestroyed())
+	{
+		PickupActor->NotifyCollected(Interactor);
+	}
+
 	return true;
 }
 

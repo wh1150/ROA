@@ -72,4 +72,8 @@ namespace BossGameplayTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Boss_Swing);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Boss_Missile);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Boss_Dash);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Boss_Stalker_Grab_Capture);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Boss_Stalker_Grab_Mash);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Boss_Stalker_Grab_Escape);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Boss_Stalker_Grab_Throw);
 }

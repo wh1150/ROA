@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "Character/BodyPart/TerWingSeat.h"
 #include "TerBodyPartDefinition.generated.h"
 
 class UAnimInstance;
 class USkeletalMesh;
+class UStaticMesh;
 
 // 꼬리 균형 보정(시각 전용). 단위: 가속은 100 cm/s^2당 도, 회전은 (도/초)당 도, 기울기는 도당 도.
 USTRUCT(BlueprintType)
@@ -141,7 +143,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
 	FName AttachBoneName;
 
+	// 스태틱 메시 파츠(외형 스태틱 포인트의 액세서리, 2026-11-25). Mesh가 비고 이것이 있으면 UStaticMeshComponent로 붙인다.
+	// 붙는 뼈는 장착한 포인트의 뼈(UTerBodyPartComponent::Points), 없으면 AttachBoneName, 그것도 없으면 몸 메시 원점.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart|Static")
+	TSoftObjectPtr<UStaticMesh> StaticMesh;
+
+	// 스태틱 메시의 붙는 뼈 기준 상대 변환. 리그 루프가 Blender 레스트 자세에서 계산해 쓴다(머리띠 = head 뼈 레퍼런스의 역).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart|Static")
+	FTransform AttachTransform = FTransform::Identity;
+
+	// 몸 메시의 라이팅 채널을 복사한다. 무릎 장비는 예전 EllieGear처럼 캐릭터 조명 채널(0+1)을 쓰고, 날개·꼬리·머리띠는 기존대로 0번만.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
+	bool bCopyBodyLightingChannels = false;
+
 	// 체인 본 접두사(예: tailA_), 부모 본, 앞부분 kinematic 본 수. 변형마다 고정한다.
+	// 이 날개에서 칼 거치를 캐릭터 기본값(UTerWingMountComponent::Seats) 대신 이 값으로(사용자 2026-11-30 "날개마다 검 수납 각").
+	// AnchorName(Stowed_Weapon1 = 카타나, Stowed_Weapon2 = 대검)으로 맞추고, 없는 칼은 기본값. PIE 중에 고쳐도 다음 틱에 반영된다
+	// (BoneName·bLeft를 바꾸면 앵커가 그 뼈로 옮겨 붙음). 이 구조체의 BackOffset 기본값은 3이니 0이 필요하면 직접 넣을 것.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing")
+	TArray<FTerWingSeat> WingSeats;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
 	FString ChainPrefix = TEXT("tailA_");
 

@@ -18,6 +18,7 @@ class UTerQuickBarComponent;
 class UTerObjectiveTrackerComponent;
 class UTerSkillComponent;
 class UTerCurrencyComponent;
+class UTerFeatureAccessComponent;
 class UTerItemDefinition;
 class ATerPlayerState;
 struct FOnAttributeChangeData;
@@ -133,6 +134,9 @@ private:
 	UPROPERTY(VisibleAnywhere, Category="Ter|Currency")
 	TObjectPtr<UTerCurrencyComponent> CurrencyComponent;
 
+	UPROPERTY(VisibleAnywhere, Category="Ter|Player")
+	TObjectPtr<UTerFeatureAccessComponent> FeatureAccessComponent;
+
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
 	TArray<TObjectPtr<UTerAbilitySet>> AbilitySets;
@@ -144,6 +148,14 @@ private:
 	/** Optional second starting item, using the same Inventory-to-Equipment path. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerItemDefinition> AdditionalDefaultWeaponItemDefinition;
+
+	/** Starting appearance items (2026-11-25): granted and always equipped through the same Inventory-to-Equipment path. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
+	TArray<TObjectPtr<UTerItemDefinition>> DefaultAppearanceItemDefinitions;
+
+	/** Starting appearance items that are only owned, not equipped (2026-11-25: Wing2, Tail1 to pick in the appearance screen). */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
+	TArray<TObjectPtr<UTerItemDefinition>> DefaultAppearanceOwnedItemDefinitions;
 
 	/** Grant both starting weapons even when automatic equip is disabled. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment", meta=(AllowPrivateAccess="true"))

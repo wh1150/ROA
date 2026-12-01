@@ -72,5 +72,9 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Swing, "Ter.ScreenEffect.Boss.Swing");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Missile, "Ter.ScreenEffect.Boss.Missile");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Dash, "Ter.ScreenEffect.Boss.Dash");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Capture, "Ter.ScreenEffect.Boss.Stalker.Grab.Capture");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Mash, "Ter.ScreenEffect.Boss.Stalker.Grab.Mash");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Escape, "Ter.ScreenEffect.Boss.Stalker.Grab.Escape");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Throw, "Ter.ScreenEffect.Boss.Stalker.Grab.Throw");
 	
 }

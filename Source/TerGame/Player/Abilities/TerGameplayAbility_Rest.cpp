@@ -230,14 +230,19 @@ UTerGameplayAbility_Rest* UTerGameplayAbility_Rest::FindActive(ATerCharacter* Ch
 	return nullptr;
 }
 
-bool UTerGameplayAbility_Rest::ConsumeExitInput(ATerCharacter* Character)
+bool UTerGameplayAbility_Rest::ConsumeExitInput(ATerCharacter* Character, bool bFromRestMenuBack)
 {
 	if (UTerGameplayAbility_Rest* Rest = FindActive(Character))
 	{
-		const ATerPlayerController* Controller = Cast<ATerPlayerController>(Character->GetController());
+		ATerPlayerController* Controller = Cast<ATerPlayerController>(Character->GetController());
 		if (Rest->Phase == EPhase::Waiting && Rest->bExitInputEnabled
-			&& (!Controller || !Controller->IsTransitionInputBlocked()))
+			&& (!Controller || !Controller->IsTransitionInputBlocked())
+			&& (bFromRestMenuBack || !Controller || !Controller->IsRestMenuOpen()))
 		{
+			if (Controller && !bFromRestMenuBack && Controller->RestMenuSession.Get() == Rest)
+			{
+				Controller->ResetRestMenuTracking();
+			}
 			Rest->BeginRise();
 		}
 		return true;
@@ -255,7 +260,11 @@ bool UTerGameplayAbility_Rest::EnableExitInput(ATerCharacter* Character)
 {
 	if (UTerGameplayAbility_Rest* Rest = FindActive(Character); Rest && IsSeatedReady(Character))
 	{
-		Rest->bExitInputEnabled = true;
+		if (!Rest->bExitInputEnabled)
+		{
+			Rest->bExitInputEnabled = true;
+			Rest->NotifyRestMenuReady();
+		}
 		return true;
 	}
 	return false;
@@ -353,16 +362,18 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 
-	float ApproachAcceptanceRadius = 0.0f;
+	FTerInteractionApproachPlan Plan;
 	if (!bSeatedStart)
 	{
-		const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(RestPoint.Get());
-		if (!Actor)
+		if (!RestPoint->IsA<ATerInteractableActor>())
 		{
 			Abort();
 			return;
 		}
-		ApproachAcceptanceRadius = Actor->GetPointAcceptanceRadius();
+
+		const FTerInteractionApproachSettings& Approach = RestAction->GetApproach();
+		Plan.AcceptanceRadius = Approach.PointAcceptanceRadius;
+		Plan.Speeds = Approach.Speeds;
 	}
 
 	// Capture the actual pre-rest position before ignoring furniture or beginning approach movement.
@@ -376,6 +387,7 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		const FGameplayAbilityTargetData_LocationInfo* Locations = static_cast<const FGameplayAbilityTargetData_LocationInfo*>(PlacementData);
 		RestPlacement.Approach = Locations->SourceLocation.GetTargetingTransform();
 		RestPlacement.Seat = Locations->TargetLocation.GetTargetingTransform();
+		RestPlacement.SitDownMontage = nullptr;
 		if (RestPlacement.Approach.ContainsNaN() || RestPlacement.Seat.ContainsNaN())
 		{
 			Abort();
@@ -420,10 +432,8 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	Option.Action = RestAction;
 	FTransform FloorGoal = RestPlacement.Approach;
 	FloorGoal.AddToTranslation(FVector(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
-	FTerInteractionApproachPlan Plan;
 	Plan.Mode = ETerInteractionApproachMode::Points;
 	Plan.ApproachFloor = FloorGoal;
-	Plan.AcceptanceRadius = ApproachAcceptanceRadius;
 	// Keep the complete resolved pair in the shared plan; Rest still owns its arrival warp targets.
 	Plan.bHasArrival = true;
 	Plan.ArrivalFloor = RestPlacement.Seat;
@@ -512,7 +522,10 @@ void UTerGameplayAbility_Rest::HandleApproachFinished(bool bSucceeded)
 		Phase = EPhase::Sitting;
 		Movement->SetMovementMode(MOVE_Flying);
 		BeginCover();
-		if (IsSessionCurrent()) PlayMontage(RestAction->GetMontage());
+		if (IsSessionCurrent())
+		{
+			PlayMontage(RestPlacement.SitDownMontage);
+		}
 	}
 }
 
@@ -881,6 +894,7 @@ void UTerGameplayAbility_Rest::NotifyFogRevealed()
 	bFogActive = false;
 	Phase = EPhase::Waiting;
 	BroadcastPresentation(ETerRestPresentationEvent::Revealed);
+	NotifyRestMenuReady();
 }
 
 void UTerGameplayAbility_Rest::TryFinishRise()
@@ -900,9 +914,18 @@ void UTerGameplayAbility_Rest::TryFinishRise()
 			PlayMontage(RestAction->GetSeatedLoopMontage());
 			UE_LOG(LogTer, Warning, TEXT("Rest '%s': exit became blocked; retry after clearing the approach."),
 				*GetNameSafe(RestPoint.Get()));
+			NotifyRestMenuReady();
 			return;
 		}
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UTerGameplayAbility_Rest::NotifyRestMenuReady()
+{
+	if (Phase == EPhase::Waiting && bExitInputEnabled && IsSessionCurrent())
+	{
+		BroadcastPresentation(ETerRestPresentationEvent::MenuReady);
 	}
 }
 

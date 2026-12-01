@@ -8,6 +8,8 @@
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerElectronicGaugeWidget.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
+#include "Items/TerItemTags.h"
+#include "UI/Viewmodel/TerEquipmentViewModel.h"
 
 // --- 위젯 수명과 화면 갱신 -----------------------------
 
@@ -17,12 +19,20 @@ UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& O
     SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Torso, TerCameraTags::Profile_UI_Inventory_Equipment_Torso1);
     SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Arm, TerCameraTags::Profile_UI_Inventory_Equipment_Arm1);
     SocketCameraProfiles.Add(TerEquipmentSlotTags::CharacterModule_Leg, TerCameraTags::Profile_UI_Inventory_Equipment_Leg1);
+    // --- 외형 화면은 모든 부위에서 기본 전신 구도로 고정한다(사용자 2026-11-25): WBP_AppearanceWidget이 Elly 프로필을
+    // Overview로 두고 이 맵을 비운다. 그래서 여기에는 외형 칸을 넣지 않는다.
+    // --- 기존 인벤토리는 외형 아이템을 보이지 않는다. 외형 화면 WBP는 이 값을 비우고 Required에 Cosmetic을 둔다.
+    ExcludedItemCategories.AddTag(TerItemTags::Category_Cosmetic);
 }
 
 void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
     GatherModuleWidgets();
+    if (EquipmentViewModel)
+    {
+        EquipmentViewModel->SetItemCategoryFilter(RequiredItemCategories, ExcludedItemCategories);
+    }
     if (WBP_ElectronicGauge)
     {
         WBP_ElectronicGauge->SetEquipmentViewModel(EquipmentViewModel);

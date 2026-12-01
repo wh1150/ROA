@@ -14,6 +14,7 @@
 #if !UE_BUILD_SHIPPING
 #include "Player/Component/TerPlayerDebugComponent.h"
 #endif
+#include "Perception/AISense_Hearing.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Event/TerPlayerEventTags.h"
@@ -169,6 +170,13 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 #endif
 	BroadcastDashState(true);
+	
+	// 적 청각 처리에 사용
+	if (AActor* Avatar = GetAvatarActorFromActorInfo())
+	{
+		static const FName DashNoiseTag(TEXT("PlayerDash"));
+		UAISense_Hearing::ReportNoiseEvent(Avatar, Avatar->GetActorLocation(), 1.f, Avatar, 0.f, DashNoiseTag);
+	}
 	if (!IsActive() || ActiveMovement.Get() != Movement)
 	{
 		return;

@@ -1,4 +1,5 @@
 #include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
+#include "Camera/ScreenEffect/TerScreenEffectChannel_LockOnHighlight.h"
 
 #include "Camera/ScreenEffect/TerScreenEffectPostProcess.h"
 
@@ -909,7 +910,8 @@ void UTerCameraModifier_ScreenEffect::SubmitPostProcessMaterials(APlayerControll
 		Context.RadiusAttenuation = Playback.RadiusAttenuation;
 		for (FTerScreenEffectState& State : Playback.Elements)
 		{
-			if (!State.bDone && State.bStarted && State.Kind == ETerScreenEffectKind::PostProcessMaterial)
+			if (!State.bDone && State.bStarted && State.Kind == ETerScreenEffectKind::PostProcessMaterial
+				&& State.EntryTag != TerCameraTags::ScreenEffect_Player_LockOn)
 			{
 				State.Definition->Apply(Context, State);
 			}
@@ -1025,7 +1027,12 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 			State.SelectionAge += Context.DeltaTime;
 			const FVector BeforeOffset = POV.Location;
 			const TSubclassOf<UTerScreenEffectChannel> ChannelClass = State.Definition->GetChannelClass();
-			if (ChannelClass)
+			if (State.EntryTag == TerCameraTags::ScreenEffect_Player_LockOn
+				&& State.Kind == ETerScreenEffectKind::PostProcessMaterial)
+			{
+				FindOrCreateChannel(UTerScreenEffectChannel_LockOnHighlight::StaticClass())->Drive(Context, State);
+			}
+			else if (ChannelClass)
 			{
 				FindOrCreateChannel(ChannelClass)->Drive(Context, State);
 			}

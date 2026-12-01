@@ -23,7 +23,7 @@ namespace TerCombatReactionTypesPrivate
 	FGameplayTag FindVariantBase(const FGameplayTag Stage)
 	{
 		using namespace TerCombatGameplayTags;
-		if (Stage == Reaction_Falldown_GuardKnockback) return Reaction_Falldown;
+		if (Stage == Reaction_Falldown_GuardKnockback || Stage == Reaction_Falldown_GuardKnockback_Forced) return Reaction_Falldown;
 		return FGameplayTag();
 	}
 }

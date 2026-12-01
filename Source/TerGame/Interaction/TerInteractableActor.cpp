@@ -95,25 +95,39 @@ bool ATerInteractableActor::TryGetInteractionApproachPlan_Implementation(const A
 	{
 		return false;
 	}
-	if (ApproachMode == ETerInteractionApproachMode::Radius)
-	{
-		OutPlan.Mode = ETerInteractionApproachMode::Radius;
-		OutPlan.Radius = FMath::Max(1.0f, ApproachRadius);
-		return true;
-	}
-	if (ApproachMode != ETerInteractionApproachMode::Points)
+
+	const UTerInteractionAction* Action = Option.Action.Get();
+	if (!IsValid(Action))
 	{
 		return true;
 	}
 
+	const FTerInteractionApproachSettings& Approach = Action->GetApproach();
+	OutPlan.Speeds = Approach.Speeds;
+	if (Approach.Mode == ETerInteractionApproachMode::Radius)
+	{
+		OutPlan.Mode = Approach.Mode;
+		OutPlan.Radius = FMath::Max(1.0f, Approach.Radius);
+		OutPlan.Montage = Approach.Montage;
+		return true;
+	}
+
+	if (Approach.Mode == ETerInteractionApproachMode::Instant)
+	{
+		OutPlan.Montage = Approach.Montage;
+		return true;
+	}
+
+	if (Approach.Mode != ETerInteractionApproachMode::Points)
+	{
+		return true;
+	}
+
+	const bool bRest = Action->IsA<UTerInteractionAction_Rest>();
 	const FVector CapsuleOffset(0.0f, 0.0f, Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const float FeetHeight = Interactor->GetActorLocation().Z - CapsuleOffset.Z;
 	TArray<AActor*> IgnoredFurniture;
 	UTerInteractionAction_Rest::GetRestCollisionActors(const_cast<ATerInteractableActor*>(this), IgnoredFurniture);
-	const bool bRest = Actions.ContainsByPredicate([](const UTerInteractionAction* Action)
-	{
-		return IsValid(Action) && Action->IsA<UTerInteractionAction_Rest>();
-	});
 #if !UE_BUILD_SHIPPING
 	static const IConsoleVariable* DebugDraw = IConsoleManager::Get().FindConsoleVariable(TEXT("ter.Interaction.DebugDraw"));
 	const bool bDrawRejected = !bRest && Interactor->IsPlayerControlled() && Interactor->IsLocallyControlled()
@@ -121,9 +135,9 @@ bool ATerInteractableActor::TryGetInteractionApproachPlan_Implementation(const A
 #endif
 	float BestDistance = TNumericLimits<float>::Max();
 	bool bFound = false;
-	for (int32 PointIndex = 0; PointIndex < ApproachPoints.Num(); ++PointIndex)
+	for (int32 PointIndex = 0; PointIndex < Approach.Points.Num(); ++PointIndex)
 	{
-		const FTerInteractionApproachPoint& Point = ApproachPoints[PointIndex];
+		const FTerInteractionApproachPoint& Point = Approach.Points[PointIndex];
 		FTransform Floor;
 		if (!TerInteractionPlacement::ProjectApproachFloor(this, Point.ApproachTransform,
 			bRest ? GetActorLocation().Z : FeetHeight, 30.0f, bRest ? 500.0f : 30.0f,
@@ -198,7 +212,8 @@ bool ATerInteractableActor::TryGetInteractionApproachPlan_Implementation(const A
 		OutPlan.ApproachFloor = Floor;
 		OutPlan.bHasArrival = Point.bUseArrival;
 		OutPlan.ArrivalFloor = Point.ArrivalTransform * GetActorTransform();
-		OutPlan.AcceptanceRadius = FMath::Max(1.0f, PointAcceptanceRadius);
+		OutPlan.AcceptanceRadius = FMath::Max(1.0f, Approach.PointAcceptanceRadius);
+		OutPlan.Montage = Point.Montage;
 	}
 	return bFound;
 }
@@ -214,35 +229,14 @@ void ATerInteractableActor::GetActorDescProperties(FPropertyPairsMap& PropertyPa
 EDataValidationResult ATerInteractableActor::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
-	if (ApproachMode != ETerInteractionApproachMode::Instant
-		&& ApproachMode != ETerInteractionApproachMode::Radius
-		&& ApproachMode != ETerInteractionApproachMode::Points)
+	for (const UTerInteractionAction* Action : Actions)
 	{
-		Context.AddError(LOCTEXT("InvalidApproachMode", "Select the interaction approach mode again."));
-		Result = EDataValidationResult::Invalid;
+		if (IsValid(Action))
+		{
+			Result = CombineDataValidationResults(Result, Action->IsDataValid(Context));
+		}
 	}
-	if (ApproachMode == ETerInteractionApproachMode::Points && ApproachPoints.IsEmpty())
-	{
-		Context.AddError(LOCTEXT("EmptyApproachPoints", "Points mode requires at least one approach point."));
-		Result = EDataValidationResult::Invalid;
-	}
-	const bool bRest = Actions.ContainsByPredicate([](const UTerInteractionAction* Action)
-	{
-		return IsValid(Action) && Action->IsA<UTerInteractionAction_Rest>();
-	});
-	if (bRest && ApproachMode != ETerInteractionApproachMode::Points)
-	{
-		Context.AddError(LOCTEXT("RestRequiresPoints", "Rest actions require Points approach mode."));
-		Result = EDataValidationResult::Invalid;
-	}
-	if (bRest && ApproachPoints.ContainsByPredicate([](const FTerInteractionApproachPoint& Point)
-	{
-		return !Point.bUseArrival;
-	}))
-	{
-		Context.AddError(LOCTEXT("RestRequiresArrival", "Every Rest approach point requires an arrival transform."));
-		Result = EDataValidationResult::Invalid;
-	}
+
 	return Result;
 }
 
@@ -263,48 +257,64 @@ void ATerInteractableActor::RebuildApproachPreview()
 		}
 	}
 
-	if (ApproachMode == ETerInteractionApproachMode::Radius)
-	{
-		UDrawSphereComponent* Sphere = NewObject<UDrawSphereComponent>(this, NAME_None, RF_Transient);
-		Sphere->bIsEditorOnly = true;
-		Sphere->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-		Sphere->ComponentTags.Add(PreviewTag);
-		Sphere->SetupAttachment(GetRootComponent());
-		Sphere->SetAbsolute(false, false, true);
-		Sphere->SetSphereRadius(FMath::Max(1.0f, ApproachRadius));
-		Sphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Sphere->SetGenerateOverlapEvents(false);
-		Sphere->SetHiddenInGame(true);
-		Sphere->ShapeColor = FColor::Blue;
-		Sphere->RegisterComponent();
-		return;
-	}
-	if (ApproachMode != ETerInteractionApproachMode::Points)
-	{
-		return;
-	}
 	TArray<AActor*> IgnoredFurniture;
-	UTerInteractionAction_Rest::GetRestCollisionActors(this, IgnoredFurniture);
-	for (const FTerInteractionApproachPoint& Point : ApproachPoints)
+	for (const UTerInteractionAction* Action : Actions)
 	{
-		FTransform ApproachPreview;
-		// Rest uses this same origin-based range; ordinary Points use the player's feet at runtime.
-		TerInteractionPlacement::ProjectApproachFloor(this, Point.ApproachTransform,
-			GetActorLocation().Z, 30.0f, 500.0f, TerObjectType::Player, nullptr, ApproachPreview, IgnoredFurniture);
-		const int32 ArrowCount = Point.bUseArrival ? 2 : 1;
-		for (int32 Index = 0; Index < ArrowCount; ++Index)
+		if (!IsValid(Action))
 		{
-			UArrowComponent* Arrow = NewObject<UArrowComponent>(this, NAME_None, RF_Transient);
-			Arrow->bIsEditorOnly = true;
-			Arrow->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-			Arrow->ComponentTags.Add(PreviewTag);
-			Arrow->SetupAttachment(GetRootComponent());
-			const FTransform PreviewTransform = Index == 0
-				? ApproachPreview : Point.ArrivalTransform * GetActorTransform();
-			Arrow->SetWorldTransform(PreviewTransform);
-			Arrow->SetArrowColor(Index == 0 ? FLinearColor::Blue : FLinearColor(1.0f, 0.35f, 0.0f));
-			Arrow->SetHiddenInGame(true);
-			Arrow->RegisterComponent();
+			continue;
+		}
+
+		const FTerInteractionApproachSettings& Approach = Action->GetApproach();
+		if (Approach.Mode == ETerInteractionApproachMode::Radius)
+		{
+			UDrawSphereComponent* Sphere = NewObject<UDrawSphereComponent>(this, NAME_None, RF_Transient);
+			Sphere->bIsEditorOnly = true;
+			Sphere->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+			Sphere->ComponentTags.Add(PreviewTag);
+			Sphere->SetupAttachment(GetRootComponent());
+			Sphere->SetAbsolute(false, false, true);
+			Sphere->SetSphereRadius(FMath::Max(1.0f, Approach.Radius));
+			Sphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Sphere->SetGenerateOverlapEvents(false);
+			Sphere->SetHiddenInGame(true);
+			Sphere->ShapeColor = FColor::Blue;
+			Sphere->RegisterComponent();
+			continue;
+		}
+
+		if (Approach.Mode != ETerInteractionApproachMode::Points || Approach.Points.IsEmpty())
+		{
+			continue;
+		}
+
+		if (IgnoredFurniture.IsEmpty())
+		{
+			UTerInteractionAction_Rest::GetRestCollisionActors(this, IgnoredFurniture);
+		}
+
+		// The editor uses actor height in place of player feet for ordinary Points.
+		const float TraceBelow = Action->IsA<UTerInteractionAction_Rest>() ? 500.0f : 30.0f;
+		for (const FTerInteractionApproachPoint& Point : Approach.Points)
+		{
+			FTransform ApproachPreview;
+			TerInteractionPlacement::ProjectApproachFloor(this, Point.ApproachTransform,
+				GetActorLocation().Z, 30.0f, TraceBelow, TerObjectType::Player, nullptr, ApproachPreview, IgnoredFurniture);
+			const int32 ArrowCount = Point.bUseArrival ? 2 : 1;
+			for (int32 Index = 0; Index < ArrowCount; ++Index)
+			{
+				UArrowComponent* Arrow = NewObject<UArrowComponent>(this, NAME_None, RF_Transient);
+				Arrow->bIsEditorOnly = true;
+				Arrow->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+				Arrow->ComponentTags.Add(PreviewTag);
+				Arrow->SetupAttachment(GetRootComponent());
+				const FTransform PreviewTransform = Index == 0
+					? ApproachPreview : Point.ArrivalTransform * GetActorTransform();
+				Arrow->SetWorldTransform(PreviewTransform);
+				Arrow->SetArrowColor(Index == 0 ? FLinearColor::Blue : FLinearColor(1.0f, 0.35f, 0.0f));
+				Arrow->SetHiddenInGame(true);
+				Arrow->RegisterComponent();
+			}
 		}
 	}
 }
@@ -332,7 +342,6 @@ void ATerInteractableActor::GetInteractionOptions_Implementation(const ATerChara
 		Option.Action = Action;
 		Option.Priority = Action->GetPriority();
 		Option.HoldDuration = Action->GetHoldDuration();
-		Option.Montage = Action->GetMontage();
 		auto& CachedId = StableIds.FindOrAdd(Action);
 		if (CachedId.Value.IsNone() || CachedId.Key != Action->GetFName())
 		{

@@ -565,7 +565,7 @@ void ATerAssaultRifleWalkerAIController::HandleCombatMoveCompleted(FAIRequestID 
 		if (!CanStartCombatMovement()) return;
 
 		const double Distance = FVector::Dist2D(Enemy->GetActorLocation(), TargetPlayer->GetActorLocation());
-		if (Distance > Enemy->LoseSightDistance)
+		if (ShouldLosePlayer(Distance, Enemy->LoseSightDistance))
 		{
 			BroadcastPlayerLost();
 			return;

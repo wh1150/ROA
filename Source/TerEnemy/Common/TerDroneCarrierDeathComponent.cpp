@@ -90,9 +90,16 @@ void UTerDroneCarrierDeathComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 {
 	ClearDropHold();
 	ClearDebrisLightning();
+	ClearDebrisSmoke();
 	GetWorld()->GetTimerManager().ClearTimer(CorpseDissolveTimer);
+	GetWorld()->GetTimerManager().ClearTimer(CorpseCleanupTimer);
 	GetWorld()->GetTimerManager().ClearTimer(ArmorPrepareTimer);
 	GetWorld()->GetTimerManager().ClearTimer(ArmorSparkTimer);
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerDroneCarrierDeathComponent::ClearDebrisSmoke()
+{
 	for (const auto& Entry : DebrisSmoke)
 	{
 		if (UNiagaraComponent* Smoke = Entry.Value.Get())
@@ -102,7 +109,6 @@ void UTerDroneCarrierDeathComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 		}
 	}
 	DebrisSmoke.Reset();
-	Super::EndPlay(EndPlayReason);
 }
 
 USceneComponent* UTerDroneCarrierDeathComponent::FindOwnerComponent(const FName Name) const
@@ -903,25 +909,28 @@ void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
 		Carrier->SetDeathDropFallbackLocation(GroundPoint);
 	}
 
-	ATerItemPickupActor* Pickup = ReleaseDeathDrop(Owner, FindDropAnchor(), DropAttachSocket);
+	const TWeakObjectPtr<UStaticMeshComponent> RequestedAnchor = FindDropAnchor();
+	ATerItemPickupActor* Pickup = ReleaseDeathDrop(Owner, RequestedAnchor.Get(), DropAttachSocket);
 	if (!HasBegunPlay() || !IsValid(Owner) || Owner->IsActorBeingDestroyed())
 	{
 		return;
 	}
 
-	if (!IsValid(Pickup) || Pickup->IsActorBeingDestroyed() || !Pickup->IsPickupAvailable())
+	if (IsValid(Pickup) && !Pickup->IsActorBeingDestroyed() && Pickup->IsPickupAvailable()
+		&& RequestedAnchor.IsValid() && Pickup->GetRootComponent()
+		&& Pickup->GetRootComponent()->GetAttachParent() == RequestedAnchor.Get())
 	{
-		ScheduleCorpseCleanup();
-		return;
+		DropAnchor = RequestedAnchor;
+		HeldDrop = Pickup;
+		DropCollectedHandle = Pickup->OnPickupCollected.AddUObject(this, &ThisClass::HandleDropCollected);
+		Pickup->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandleDropDestroyed);
+		if (MaxDropHoldTime > 0.0f)
+		{
+			World->GetTimerManager().SetTimer(DropHoldTimer, this, &ThisClass::EndDropHold, MaxDropHoldTime, false);
+		}
 	}
 
-	HeldDrop = Pickup;
-	DropCollectedHandle = Pickup->OnPickupCollected.AddUObject(this, &ThisClass::HandleDropCollected);
-	Pickup->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandleDropDestroyed);
-	if (MaxDropHoldTime > 0.0f)
-	{
-		World->GetTimerManager().SetTimer(DropHoldTimer, this, &ThisClass::EndDropHold, MaxDropHoldTime, false);
-	}
+	ScheduleCorpseCleanup();
 }
 
 UStaticMeshComponent* UTerDroneCarrierDeathComponent::FindDropAnchor() const
@@ -990,7 +999,29 @@ void UTerDroneCarrierDeathComponent::ClearDropHold()
 void UTerDroneCarrierDeathComponent::EndDropHold()
 {
 	ClearDropHold();
-	ScheduleCorpseCleanup();
+	if (DebrisLifetime <= 0.0f)
+	{
+		return;
+	}
+
+	const float Duration = FMath::Min(CorpseDissolveDuration, DebrisLifetime);
+	UStaticMeshComponent* Anchor = DropAnchor.Get();
+	if (!bCorpseCleanupStarted || !Anchor || !CorpseDissolveMaterial || Duration <= 0.0f)
+	{
+		DropAnchor.Reset();
+		if (!GetWorld()->GetTimerManager().TimerExists(CorpseCleanupTimer))
+		{
+			GetOwner()->Destroy();
+		}
+		return;
+	}
+
+	DropDissolveStartTime = GetWorld()->GetTimeSeconds();
+	DropDissolve.Replacements = CorpseDissolve.Replacements;
+	UMeshComponent* AnchorMeshes[] = {Anchor};
+	DropDissolve.Begin(this, CorpseDissolveMaterial, AnchorMeshes, Duration);
+	GetOwner()->SetLifeSpan(CorpseDissolveLeadIn + Duration + FTerDroneCorpseDissolve::GetEndDelay(Duration));
+	SetComponentTickEnabled(true);
 }
 
 void UTerDroneCarrierDeathComponent::HandleDropDestroyed(AActor* Actor)
@@ -1019,54 +1050,97 @@ void UTerDroneCarrierDeathComponent::ScheduleCorpseCleanup()
 	UWorld* World = GetWorld();
 	const double Now = World->GetTimeSeconds();
 	const float Duration = FMath::Min(CorpseDissolveDuration, DebrisLifetime);
-	const bool bDissolve = CorpseDissolveMaterial && Duration > 0.0f;
-	double CleanupTime = ExplosionTime + DebrisLifetime;
-	if (!bDissolve)
+	double RemovalTime = ExplosionTime + DebrisLifetime;
+	if (CorpseDissolveMaterial && Duration > 0.0f)
 	{
-		const float Remaining = static_cast<float>(CleanupTime - Now);
-		if (Remaining > 0.0f)
+		CorpseDissolveLeadIn = FMath::Min(FTerDroneCorpseDissolve::StartTimeJitter, DebrisLifetime - Duration);
+		const double PlannedStartTime = RemovalTime - Duration - CorpseDissolveLeadIn;
+		const double StartTime = FMath::Max(Now, PlannedStartTime);
+		RemovalTime = StartTime + CorpseDissolveLeadIn + Duration + FTerDroneCorpseDissolve::GetEndDelay(Duration);
+		const float Delay = static_cast<float>(StartTime - Now);
+		if (Delay > 0.0f)
 		{
-			GetOwner()->SetLifeSpan(Remaining);
+			World->GetTimerManager().SetTimer(CorpseDissolveTimer, this, &ThisClass::BeginCorpseDissolve, Delay, false);
 		}
 		else
 		{
-			GetOwner()->Destroy();
+			BeginCorpseDissolve();
 		}
-
-		return;
 	}
 
-	const float LeadIn = FMath::Min(FTerDroneCorpseDissolve::StartTimeJitter, DebrisLifetime - Duration);
-	const double PlannedStartTime = CleanupTime - Duration - LeadIn;
-	const double StartTime = FMath::Max(Now, PlannedStartTime);
-	const double RemovalTime = StartTime + LeadIn + Duration + FTerDroneCorpseDissolve::GetEndDelay(Duration);
-	CorpseDissolveLeadIn = LeadIn;
-	GetOwner()->SetLifeSpan(static_cast<float>(RemovalTime - Now));
-	const float Delay = static_cast<float>(StartTime - Now);
-	if (Delay > 0.0f)
+	const float Remaining = static_cast<float>(RemovalTime - Now);
+	if (DropAnchor.IsValid())
 	{
-		World->GetTimerManager().SetTimer(CorpseDissolveTimer, this, &ThisClass::BeginCorpseDissolve, Delay, false);
+		World->GetTimerManager().SetTimer(CorpseCleanupTimer, this, &ThisClass::FinishCorpseCleanup, Remaining, false);
 	}
 	else
 	{
-		BeginCorpseDissolve();
+		GetOwner()->SetLifeSpan(Remaining);
 	}
+}
+
+void UTerDroneCarrierDeathComponent::FinishCorpseCleanup()
+{
+	UStaticMeshComponent* Anchor = DropAnchor.Get();
+	if (!Anchor)
+	{
+		GetOwner()->Destroy();
+		return;
+	}
+
+	bCorpseCleanupStarted = true;
+	ClearDebrisLightning();
+	ClearDebrisSmoke();
+
+	const auto RemovePiece = [Anchor](TObjectPtr<UStaticMeshComponent>& Piece)
+	{
+		if (Piece && Piece != Anchor)
+		{
+			Piece->DestroyComponent();
+			Piece = nullptr;
+		}
+	};
+	for (auto* Pieces : {&Chunks, &Panels, &InnerChunks, &DeckPieces})
+	{
+		for (TObjectPtr<UStaticMeshComponent>& Piece : *Pieces)
+		{
+			RemovePiece(Piece);
+		}
+	}
+	RemovePiece(PowerCore);
+	CorpseDissolve.Reset();
 }
 
 void UTerDroneCarrierDeathComponent::BeginCorpseDissolve()
 {
+	bCorpseCleanupStarted = true;
 	CorpseDissolveStartTime = GetWorld()->GetTimeSeconds();
 	ClearDebrisLightning();
+
+	const UStaticMeshComponent* Anchor = DropAnchor.Get();
 	TArray<UMeshComponent*, TInlineAllocator<160>> Meshes;
-	for (UStaticMeshComponent* Piece : Chunks) Meshes.Add(Piece);
-	for (UStaticMeshComponent* Piece : Panels) Meshes.Add(Piece);
-	for (UStaticMeshComponent* Piece : InnerChunks) Meshes.Add(Piece);
-	for (UStaticMeshComponent* Piece : DeckPieces) if (Piece) Meshes.Add(Piece);
-	if (PowerCore) Meshes.Add(PowerCore);
+	for (const auto* Pieces : {&Chunks, &Panels, &InnerChunks, &DeckPieces})
+	{
+		for (UStaticMeshComponent* Piece : *Pieces)
+		{
+			if (Piece && Piece != Anchor)
+			{
+				Meshes.Add(Piece);
+			}
+		}
+	}
+	if (PowerCore && PowerCore != Anchor)
+	{
+		Meshes.Add(PowerCore);
+	}
+
 	CorpseDissolve.Begin(this, CorpseDissolveMaterial, Meshes, FMath::Min(CorpseDissolveDuration, DebrisLifetime));
 	for (const auto& Entry : DebrisSmoke)
 	{
-		if (UNiagaraComponent* Smoke = Entry.Value.Get()) Smoke->Deactivate();
+		if (UNiagaraComponent* Smoke = Entry.Value.Get())
+		{
+			Smoke->Deactivate();
+		}
 	}
 	SetComponentTickEnabled(true);
 }
@@ -1097,12 +1171,22 @@ void UTerDroneCarrierDeathComponent::TickComponent(const float DeltaTime, const 
 
 	if (Phase == ETerDroneCarrierDeathPhase::Exploded)
 	{
-		if (CorpseDissolve.IsActive())
+		if (bCorpseCleanupStarted)
 		{
-			const float Duration = FMath::Min(CorpseDissolveDuration, DebrisLifetime);
-			const double SinceStart = GetWorld()->GetTimeSeconds() - CorpseDissolveStartTime - CorpseDissolveLeadIn;
-			const float Progress = static_cast<float>(SinceStart / FMath::Max(Duration, UE_SMALL_NUMBER));
-			CorpseDissolve.Update(Progress);
+			const float Duration = FMath::Max(FMath::Min(CorpseDissolveDuration, DebrisLifetime), UE_SMALL_NUMBER);
+			const double Time = GetWorld()->GetTimeSeconds() - CorpseDissolveLeadIn;
+			if (CorpseDissolve.IsActive())
+			{
+				CorpseDissolve.Update(static_cast<float>((Time - CorpseDissolveStartTime) / Duration));
+			}
+			if (DropDissolve.IsActive())
+			{
+				DropDissolve.Update(static_cast<float>((Time - DropDissolveStartTime) / Duration));
+			}
+			if (!CorpseDissolve.IsActive() && !DropDissolve.IsActive() && Bursts.IsEmpty() && FallingDebris.IsEmpty())
+			{
+				SetComponentTickEnabled(false);
+			}
 			return;
 		}
 		// 폭발 불꽃은 잠깐만 뿜고, 이후엔 흩어진 조각에서 가끔 작은 불꽃이 튄다.

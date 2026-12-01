@@ -6,6 +6,7 @@
 class AActor;
 class ATerCharacter;
 class ATerPlayerState;
+class UAnimMontage;
 class UTerGameplayAbility_Rest;
 
 /** Resolved world-space capsule transforms, fixed for the duration of a rest session. */
@@ -13,6 +14,7 @@ struct TERGAME_API FTerRestPlacement
 {
 	FTransform Approach = FTransform::Identity;
 	FTransform Seat = FTransform::Identity;
+	TObjectPtr<UAnimMontage> SitDownMontage = nullptr;
 };
 
 UENUM(BlueprintType)
@@ -25,7 +27,20 @@ enum class ETerRestPresentationEvent : uint8
 	Aborted,
 	RestStarted,
 	RestEnded,
-	RiseStarted
+	RiseStarted,
+	MenuReady
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerRestPointActivatedMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Rest")
+	TObjectPtr<ATerPlayerState> PlayerState = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Rest")
+	TObjectPtr<AActor> RestPoint = nullptr;
 };
 
 /** Transient, player-scoped presentation signal on Ter.Player.Message.Rest.Presentation. */

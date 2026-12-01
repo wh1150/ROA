@@ -8,6 +8,7 @@
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/TrajectoryTypes.h"
 #include "Character/TerCharacter.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -949,6 +950,51 @@ bool UTerCharacterMovementComponent::UpdateDashCharges(float)
 float UTerCharacterMovementComponent::GetDashProgress() const
 {
 	return DashDuration > 0.0f ? FMath::Clamp(DashElapsedTime / DashDuration, 0.0f, 1.0f) : 0.0f;
+}
+
+void UTerCharacterMovementComponent::SetGASPCharacterTurnInPlace(float CurrentYaw, float TargetYaw, float TurnSpeed)
+{
+	const USkeletalMeshComponent* Mesh = CharacterOwner ? CharacterOwner->GetMesh() : nullptr;
+	if (!Mesh)
+	{
+		ClearGASPCharacterTurnInPlace();
+		return;
+	}
+
+	// Match FixedTurn's direction choice when the headings are exactly opposite.
+	const float FirstStepYaw = FMath::FixedTurn(CurrentYaw, TargetYaw, 1.0f);
+	const float TurnDirection = FMath::Sign(FMath::FindDeltaAngleDegrees(CurrentYaw, FirstStepYaw));
+	const float RemainingYaw = FMath::Abs(FMath::FindDeltaAngleDegrees(CurrentYaw, TargetYaw));
+	GASPCharacterTurnMeshFacing = Mesh->GetComponentQuat();
+	GASPCharacterTurnRemainingYaw = TurnDirection * RemainingYaw;
+	GASPCharacterTurnSpeed = TurnSpeed;
+}
+
+void UTerCharacterMovementComponent::ClearGASPCharacterTurnInPlace()
+{
+	GASPCharacterTurnSpeed = 0.0f;
+}
+
+bool UTerCharacterMovementComponent::ApplyGASPCharacterTurnTrajectory(FTransformTrajectory& Trajectory) const
+{
+	if (GASPCharacterTurnSpeed <= 0.0f)
+	{
+		return false;
+	}
+
+	const float YawMagnitude = FMath::Abs(GASPCharacterTurnRemainingYaw);
+	const float YawSign = FMath::Sign(GASPCharacterTurnRemainingYaw);
+	for (FTransformTrajectorySample& Sample : Trajectory.Samples)
+	{
+		if (Sample.TimeInSeconds >= 0.0f)
+		{
+			const float TurnAngle = YawSign * FMath::Min(YawMagnitude, GASPCharacterTurnSpeed * Sample.TimeInSeconds);
+			const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(TurnAngle));
+			Sample.Facing = Turn * GASPCharacterTurnMeshFacing;
+		}
+	}
+
+	return true;
 }
 
 float UTerCharacterMovementComponent::GetMaxSpeed() const

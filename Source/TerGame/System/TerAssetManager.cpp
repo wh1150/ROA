@@ -4,6 +4,8 @@
 
 #include "Engine/StreamableManager.h"
 #include "HAL/PlatformTime.h"
+#include "Items/TerItemGradeSettings.h"
+#include "Items/TerItemGradeStyleSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -127,4 +129,38 @@ void UTerAssetManager::StartInitialLoading()
 	}
 	UE_LOG(LogTemp, Display, TEXT("Runtime settings preload (%d assets) took %.3f seconds"),
 		Paths.Num(), FPlatformTime::Seconds() - StartTime);
+
+	PreloadItemGradeStyleSet();
+}
+
+void UTerAssetManager::PreloadItemGradeStyleSet()
+{
+	const FSoftObjectPath StyleSetPath = GetDefault<UTerItemGradeSettings>()->StyleSet.ToSoftObjectPath();
+	if (StyleSetPath.IsNull())
+	{
+		return;
+	}
+
+	ItemGradeStyleSetLoadHandle = GetStreamableManager().RequestAsyncLoad(
+		StyleSetPath,
+		FStreamableDelegate::CreateUObject(this, &ThisClass::HandleItemGradeStyleSetLoaded, StyleSetPath));
+	if (!ItemGradeStyleSetLoadHandle.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Could not request item grade style set preload: %s."), *StyleSetPath.ToString());
+	}
+}
+
+void UTerAssetManager::HandleItemGradeStyleSetLoaded(FSoftObjectPath StyleSetPath)
+{
+	const UTerItemGradeStyleSet* StyleSet = Cast<UTerItemGradeStyleSet>(StyleSetPath.ResolveObject());
+	if (StyleSet)
+	{
+		AddLoadedAsset(StyleSet);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Item grade style set preload failed: %s."), *StyleSetPath.ToString());
+	}
+
+	ItemGradeStyleSetLoadHandle.Reset();
 }

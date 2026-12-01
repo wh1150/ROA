@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Boss/Stalker/TerStalkerAttackAbility.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Camera/TerCameraComponent.h"
 #include "TerStalkerGrabAbility.generated.h"
 
+class UTerCameraMode;
 class UTerGrabHoldComponent;
 class ACharacter;
 class UTerQTEGate;
@@ -111,6 +114,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|Grab", meta=(ClampMin="0.1", Units="s"))
 	float MaxHoldDuration = 12.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Stalker|Grab")
+	TSubclassOf<UTerCameraMode> GrabCameraModeClass;
+
 	UFUNCTION(BlueprintImplementableEvent, Category="Stalker|Grab")
 	void OnPlayerCaptured(ACharacter* Player);
 
@@ -119,6 +125,23 @@ protected:
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
 
 private:
+	enum class EGrabPresentationPhase : uint8
+	{
+		None,
+		Capture,
+		Mash,
+		Escape,
+		Throw
+	};
+
+	void SetGrabPresentationPhase(EGrabPresentationPhase Phase);
+	void ClearGrabPresentation();
+
+	EGrabPresentationPhase GrabPresentationPhase = EGrabPresentationPhase::None;
+	TWeakObjectPtr<UTerCameraComponent> GrabCamera;
+	FTerCameraRequestHandle GrabCameraRequest;
+	FTerScreenEffectHandle GrabScreenEffectHandle;
+
 	void HandlePlayerReleased();
 	void HandleEscape();
 	void HandleQTETimeout();

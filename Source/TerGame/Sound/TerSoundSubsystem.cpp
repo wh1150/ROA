@@ -6,14 +6,19 @@
 #include "Components/AudioComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/WorldSettings.h"
 #include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Sound/SoundBase.h"
+#include "Sound/TerFootstepVFXData.h"
 #include "Sound/TerSoundCatalog.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Sound/TerSoundTags.h"
@@ -52,19 +57,24 @@ namespace TerSoundSubsystemPrivate
 		return FMath::IsFinite(Value) ? FMath::Max(0.01f, Value) : 1.0f;
 	}
 
-	/** Traces below the actor on its own collision channel, matching what movement stands on. */
-	EPhysicalSurface FindFootstepSurface(const UWorld& World, const AActor& Actor)
+	/** Traces below the actor (or the given foot's X/Y) on its own collision channel, matching what movement stands on. */
+	bool TraceFootstepGround(const UWorld& World, const AActor& Actor, FName FootSocket, FHitResult& OutHit)
 	{
-		const FVector TraceStart = Actor.GetActorLocation();
+		FVector TraceStart = Actor.GetActorLocation();
+		const ACharacter* Character = Cast<ACharacter>(&Actor);
+		const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+		if (!FootSocket.IsNone() && Mesh && Mesh->DoesSocketExist(FootSocket))
+		{
+			const FVector Foot = Mesh->GetSocketLocation(FootSocket);
+			TraceStart.X = Foot.X;
+			TraceStart.Y = Foot.Y;
+		}
 		const FVector TraceEnd = TraceStart - FVector::UpVector * (Actor.GetSimpleCollisionHalfHeight() + 50.0f);
 		const UPrimitiveComponent* RootPrimitive = Cast<UPrimitiveComponent>(Actor.GetRootComponent());
 		const ECollisionChannel Channel = RootPrimitive ? RootPrimitive->GetCollisionObjectType() : ECC_Pawn;
 		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerFootstepSurface), true, &Actor);
 		QueryParams.bReturnPhysicalMaterial = true;
-		FHitResult Hit;
-		return World.LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, Channel, QueryParams)
-			? UPhysicalMaterial::DetermineSurfaceType(Hit.PhysMaterial.Get())
-			: SurfaceType_Default;
+		return World.LineTraceSingleByChannel(OutHit, TraceStart, TraceEnd, Channel, QueryParams);
 	}
 
 	float SanitizeDuration(float Value)
@@ -204,6 +214,12 @@ bool UTerSoundSubsystem::IsSoundRegistered(FGameplayTag SoundTag) const
 	return Sound && IsValid(Sound->Get());
 }
 
+float UTerSoundSubsystem::GetSoundDuration(FGameplayTag SoundTag) const
+{
+	const TObjectPtr<USoundBase>* Sound = SoundsByTag.Find(SoundTag);
+	return Sound && IsValid(Sound->Get()) ? Sound->Get()->GetDuration() : 0.f;
+}
+
 USoundBase* UTerSoundSubsystem::FindSound(FGameplayTag SoundTag)
 {
 	if (const TObjectPtr<USoundBase>* Sound = SoundsByTag.Find(SoundTag); Sound && IsValid(Sound->Get()))
@@ -287,8 +303,18 @@ UAudioComponent* UTerSoundSubsystem::SpawnAttached(FGameplayTag SoundTag, UScene
 	return Audio;
 }
 
+UAudioComponent* UTerSoundSubsystem::SpawnAttachedFadeIn(FGameplayTag SoundTag, USceneComponent* Component, float FadeInTime, FName SocketName)
+{
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld()) || !IsValid(Component) || Component->GetWorld() != GetWorld()) return nullptr;
+	USoundBase* Sound = FindSound(SoundTag);
+	const float Pitch = TerSoundSubsystemPrivate::IsBossSound(SoundTag) ? TerSoundSubsystemPrivate::BossSoundPitch(GetWorld()) : 1.0f;
+	UAudioComponent* Audio = SpawnAttachedWithParameters(Sound, Component, SocketName, 1.0f, Pitch, {}, FadeInTime);
+	TrackBossSound(SoundTag, Audio);
+	return Audio;
+}
+
 UAudioComponent* UTerSoundSubsystem::SpawnAttachedWithParameters(USoundBase* Sound, USceneComponent* Component,
-	FName SocketName, float VolumeMultiplier, float PitchMultiplier, TArray<FAudioParameter>&& Parameters)
+	FName SocketName, float VolumeMultiplier, float PitchMultiplier, TArray<FAudioParameter>&& Parameters, float FadeInTime)
 {
 	// Mirrors UGameplayStatics::SpawnSoundAttached (SnapToTarget, stop with owner, auto destroy), which cannot set parameters before Play.
 	UWorld* World = GetWorld();
@@ -308,29 +334,53 @@ UAudioComponent* UTerSoundSubsystem::SpawnAttachedWithParameters(USoundBase* Sou
 	Audio->bAutoDestroy = true;
 	Audio->SubtitlePriority = Sound->GetSubtitlePriority();
 	if (!Parameters.IsEmpty()) Audio->SetParameters(MoveTemp(Parameters));
-	Audio->Play();
+	if (FadeInTime > 0.f) Audio->FadeIn(FadeInTime);
+	else Audio->Play();
 	return Audio;
 }
 
 bool UTerSoundSubsystem::TryPlayFoleyEvent(AActor* SourceActor, FGameplayTag FoleyEvent,
-	UAudioComponent*& AudioComponent, float VolumeMultiplier, float PitchMultiplier)
+	UAudioComponent*& AudioComponent, float VolumeMultiplier, float PitchMultiplier, FName FootSocket)
 {
 	AudioComponent = nullptr;
 	if (!IsValid(SourceActor) || SourceActor->GetWorld() != GetWorld()) return false;
 
 	const UTerSoundCatalogComponent* Scope = SourceActor->FindComponentByClass<UTerSoundCatalogComponent>();
-	if (!Scope || !Scope->Catalog) return false;
-	const FGameplayTag* SoundTag = Scope->Catalog->FoleyEventTags.Find(FoleyEvent);
-	if (!SoundTag || !SoundTag->IsValid()) return false;
+	if (!Scope) return false;
+	const FGameplayTag* SoundTag = Scope->Catalog ? Scope->Catalog->FoleyEventTags.Find(FoleyEvent) : nullptr;
+	const bool bHasSound = SoundTag && SoundTag->IsValid();
 
 	UWorld* World = GetWorld();
-	if (!TerSoundSubsystemPrivate::CanPlayAudio(World)) return true;
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(World)) return bHasSound;
+
+	const bool bNeedsSurfaceParameter = bHasSound
+		&& (SoundTag->MatchesTag(TerSoundTags::Player_Footstep) || SoundTag->MatchesTag(TerSoundTags::Player_Land));
+	if (!bHasSound && !Scope->FootstepVFX) return false;
+
+	// One ground trace serves both the sound's SurfaceType parameter and the footstep VFX.
+	FHitResult GroundHit;
+	const bool bHitGround = (bNeedsSurfaceParameter || Scope->FootstepVFX)
+		&& TerSoundSubsystemPrivate::TraceFootstepGround(*World, *SourceActor, FootSocket, GroundHit);
+	const EPhysicalSurface SurfaceType = bHitGround
+		? UPhysicalMaterial::DetermineSurfaceType(GroundHit.PhysMaterial.Get())
+		: SurfaceType_Default;
+
+	if (bHitGround && Scope->FootstepVFX)
+	{
+		if (UNiagaraSystem* Effect = Scope->FootstepVFX->FindEffect(FoleyEvent, SurfaceType))
+		{
+			const FRotator Rotation = FRotationMatrix::MakeFromZX(GroundHit.ImpactNormal, SourceActor->GetActorForwardVector()).Rotator();
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, GroundHit.ImpactPoint, Rotation,
+				FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
+
+	if (!bHasSound) return false;
 
 	TArray<FAudioParameter> Parameters;
-	if (SoundTag->MatchesTag(TerSoundTags::Player_Footstep))
+	if (bNeedsSurfaceParameter)
 	{
 		static const FName SurfaceTypeParameter(TEXT("SurfaceType"));
-		const EPhysicalSurface SurfaceType = TerSoundSubsystemPrivate::FindFootstepSurface(*World, *SourceActor);
 		Parameters.Emplace(SurfaceTypeParameter, static_cast<int32>(SurfaceType));
 	}
 

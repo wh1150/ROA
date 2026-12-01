@@ -13,6 +13,7 @@ class UProgressBar;
 class USizeBox;
 class UTextBlock;
 class UVerticalBox;
+class UWidgetAnimation;
 class UTerGrabMashViewModel;
 class UTerKeyHintWidget;
 struct FTerGrabMashGaugeMessage;
@@ -109,6 +110,10 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
 	TObjectPtr<UTerKeyHintWidget> WBP_KeyHint;
+
+	// --- 탈출 입력이 게이지에 반영될 때 재생하는 WBP 애니메이션 -----------------------------
+	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> WA_Clicked;
 
 	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
 	TObjectPtr<UImage> GrabBossGauge;

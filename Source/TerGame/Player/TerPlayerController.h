@@ -29,6 +29,12 @@ struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
 class UTerSugetLocationWidget;
 class UTerInventoryScreen;
+class UTerGameplayAbility_Rest;
+class UTerRestMenuWidget;
+class UTerTutorialComponent;
+class UTerUIActivatableWidget;
+struct FTerCombatStateMessage;
+struct FTerRestPresentationMessage;
 struct FInputActionValue;
 
 UENUM(BlueprintType)
@@ -37,6 +43,14 @@ enum class ETerSugetWheelPresentation : uint8
 	BlurredCenter UMETA(DisplayName="1 - Center / Background Blur"),
 	ClearCenter UMETA(DisplayName="2 - Center / Clear Aim"),
 	CameraShift UMETA(DisplayName="3 - Right Wheel / Clear View")
+};
+
+UENUM()
+enum class ETerMenuOpenSource : uint8
+{
+	PauseMenu,
+	RestMenu,
+	Event
 };
 
 /**
@@ -68,6 +82,8 @@ public:
 	float GetPlayerInactivitySeconds() const;
 	void RegisterInventoryScreen(UTerInventoryScreen* Screen);
 	void UnregisterInventoryScreen(UTerInventoryScreen* Screen);
+	void SetPendingInventoryEntrySlot(FGameplayTag Slot);
+	FGameplayTag ConsumePendingInventoryEntrySlot(const UTerInventoryScreen* Screen);
 	bool IsInventoryOpen() const { return ActiveInventoryScreen.IsValid(); }
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;
@@ -127,6 +143,15 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const;
+	bool IsRestMenuOpen() const;
+	// --- 스킬 습득은 휴식 메뉴가 열려 있을 때만 된다(디버그 Bypass Menu Access 예외). 그 밖에서 연 스킬 화면은 확인 전용이다.
+	bool CanLearnSkills() const;
+	FSimpleMulticastDelegate& OnRestMenuActivated();
+
+	// --- 메뉴 화면 태그(Ter.UI.Screen.*)로 지금 Menu 레이어에 있는 화면 위젯. 가려져 비활성인 것도 포함한다.
+	UTerUIActivatableWidget* FindMenuScreenWidget(FGameplayTag Screen) const;
+	bool TryOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr);
+	bool CanOpenMenuScreen(FGameplayTag Screen, ETerMenuOpenSource Source, FText* OutBlockedReason = nullptr) const;
 
 	/** Popup-only ownership. Existing menu/load owners retain their current lifecycle. */
 	bool AcquirePopupPause(FGuid RequestId);
@@ -336,6 +361,30 @@ private:
 
 	UFUNCTION()
 	void HandlePauseMenuClosed();
+	void HandleMenuCombatState(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+	FGameplayMessageListenerHandle MenuCombatStateListener;
+	TMap<FGameplayTag, TWeakObjectPtr<UTerUIActivatableWidget>> CombatRestrictedMenuScreens;
+
+	friend class UTerRestMenuWidget;
+	friend class UTerGameplayAbility_Rest;
+	friend class UTerTutorialComponent;
+	bool TryOpenTutorialRestSkillTree(FText* OutBlockedReason);
+	bool TryOpenMenuScreenInternal(FGameplayTag Screen, ETerMenuOpenSource Source,
+		bool bFromRestMenu, FText* OutBlockedReason);
+	void HandleRestPresentation(FGameplayTag Channel, const FTerRestPresentationMessage& Message);
+	void HandleRestMenuActivated(const UTerRestMenuWidget* Widget);
+	void HandleRestMenuBack();
+	void CloseRestMenu();
+	void ResetRestMenuChild();
+	void ResetRestMenuTracking();
+	FGameplayMessageListenerHandle RestPresentationListener;
+	TWeakObjectPtr<UTerGameplayAbility_Rest> RestMenuSession;
+	FSimpleMulticastDelegate RestMenuActivated;
+	TWeakObjectPtr<UTerRestMenuWidget> RestMenu;
+	TWeakObjectPtr<UTerUIActivatableWidget> RestMenuChild;
+	FGameplayTag RestMenuChildExtension;
+	FDelegateHandle RestMenuChildActivationHandle;
+
 	void HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
 	bool TickLoadFailurePopup(float DeltaTime);
 	void ReleaseRuntimeLoadPause();
@@ -393,6 +442,8 @@ private:
 	TObjectPtr<ATerSuget> ActiveSuget;
 	double LastPlayerInputAt = 0.0;
 	TWeakObjectPtr<UTerInventoryScreen> ActiveInventoryScreen;
+	TWeakObjectPtr<UTerInventoryScreen> PendingInventoryEntryScreen;
+	FGameplayTag PendingInventoryEntrySlot;
 	TSet<FKey> HeldInputKeys;
 
 };

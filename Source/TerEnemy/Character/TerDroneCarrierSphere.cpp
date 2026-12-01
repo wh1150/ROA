@@ -155,7 +155,6 @@ void ATerDroneCarrierSphere::GetInteractionOptions_Implementation(const ATerChar
 	Option.Target = const_cast<ThisClass*>(this);
 	Option.Prompt = PowerUpPromptText;
 	Option.StableId = PowerUpOptionId;
-	Option.Montage = PowerUpInteractionMontage;
 }
 
 bool ATerDroneCarrierSphere::TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
@@ -210,6 +209,7 @@ bool ATerDroneCarrierSphere::TryGetInteractionApproachPlan_Implementation(const 
 	OutPlan.ApproachFloor = FTransform((-Away).Rotation(), Floor.ImpactPoint);
 	OutPlan.AcceptanceRadius = 5.0f;
 	OutPlan.YawAcceptanceDegrees = 2.0f;
+	OutPlan.Montage = PowerUpInteractionMontage;
 	return true;
 }
 

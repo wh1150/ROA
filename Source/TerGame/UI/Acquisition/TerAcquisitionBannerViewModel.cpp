@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Items/Fragment/TerItemFragment_UI.h"
 #include "Items/TerItemDefinition.h"
+#include "Items/TerItemGradeStyleLibrary.h"
 #include "Items/TerItemMessages.h"
 #include "Items/TerItemTags.h"
 #include "Player/TerPlayerState.h"
@@ -42,16 +43,24 @@ namespace TerAcquisitionBannerViewModelPrivate
 		return ETerAcquisitionBannerKind::Minor;
 	}
 
-	FTerAcquisitionBannerEntry MakeEntry(const UTerItemDefinition& Definition, int32 Quantity)
+	FTerAcquisitionBannerEntry MakeEntry(
+		const UObject* WorldContextObject,
+		const UTerItemDefinition& Definition,
+		int32 Quantity)
 	{
 		FTerAcquisitionBannerEntry Entry;
 		Entry.DisplayName = Definition.GetDisplayName();
 		Entry.Description = Definition.GetDescription();
 		Entry.Quantity = Quantity;
+		Entry.Grade = Definition.GetGrade();
+		Entry.GradeName = UTerItemGradeStyleLibrary::GetGradeName(WorldContextObject, Entry.Grade);
+		Entry.GradeColor = UTerItemGradeStyleLibrary::GetGradeColor(WorldContextObject, Entry.Grade);
+
 		if (const UTerItemFragment_UI* Fragment = Definition.FindFragment<UTerItemFragment_UI>())
 		{
 			Entry.Icon = Fragment->Icon;
 		}
+
 		return Entry;
 	}
 }
@@ -117,7 +126,7 @@ void UTerAcquisitionBannerViewModel::HandleAcquisition(FGameplayTag Channel, con
 			continue;
 		}
 
-		Lines.Add(TerAcquisitionBannerViewModelPrivate::MakeEntry(*Item.Definition, Item.Quantity));
+		Lines.Add(TerAcquisitionBannerViewModelPrivate::MakeEntry(Controller, *Item.Definition, Item.Quantity));
 	}
 
 	if (Kind == ETerAcquisitionBannerKind::Minor && Message.Nux > 0)

@@ -78,7 +78,9 @@ public:
         const FTerTargetCornerScanSettings& Settings, float Elapsed, float EraseStart,
         float Expansion, float Thickness, FLinearColor Color, bool bVisible,
         const FMargin& InBackgroundPadding, const FMargin& InCornerPadding = FMargin(0.0f),
-        const FMargin& InCornerInsetRatio = FMargin(0.0f), float DeltaTime = 0.0f);
+        const FMargin& InCornerInsetRatio = FMargin(0.0f), float DeltaTime = 0.0f,
+        float InCornerReveal = 1.0f, float InDotReveal = -1.0f);
+    void SetScanSequenceFrame(float InCornerLengthPixels, float InDotOpacity);
 
 protected:
     virtual void NativePreConstruct() override;
@@ -122,6 +124,10 @@ private:
     float ScanElapsed = 0.0f;
     float ScanEraseStart = 0.0f;
     float MarkerExpansion = 1.0f;
+    float CornerReveal = 1.0f;
+    float DotReveal = -1.0f;
+    float CornerLengthPixels = -1.0f;
+    float DotOpacity = 0.0f;
     float LineThickness = 2.0f;
     FLinearColor MarkerColor = FLinearColor::White;
     FMargin BackgroundPadding;

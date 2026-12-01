@@ -27,6 +27,7 @@ namespace TerPerfectGuardOnlyTest
 			FTerCombatHitData Out;
 			Out.SetPerfectGuardOnly(true);
 			Out.SetUseAttackDirectionForGuard(true);
+			Out.SetReactionStage(TerCombatGameplayTags::Reaction_Falldown_GuardKnockback_Forced);
 			FBitWriter Writer(0, true);
 			bool bSuccess = false;
 			Out.NetSerialize(Writer, nullptr, bSuccess);
@@ -35,6 +36,8 @@ namespace TerPerfectGuardOnlyTest
 			In.NetSerialize(Reader, nullptr, bSuccess);
 			Check(TEXT("Perfect-guard-only survives NetSerialize"), In.IsPerfectGuardOnly());
 			Check(TEXT("Directional guarding survives NetSerialize"), In.UsesAttackDirectionForGuard());
+			Check(TEXT("Forced guard knockback survives normalization and NetSerialize"),
+				In.GetReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback_Forced);
 		}
 		if (!World) return true;
 		auto* Player = World ?Cast<ATerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0)) : nullptr;
@@ -68,7 +71,7 @@ namespace TerPerfectGuardOnlyTest
 		Check(TEXT("PIE player has an anim instance"), AnimInstance != nullptr);
 		if (!AnimInstance) return false;
 		const UAnimMontage* PlayedMontage = nullptr;
-		auto Hit = [&](const FGameplayTag DefenseTag, const bool bPerfectGuardOnly, bool& bOutHeavy)
+		auto Hit = [&](const FGameplayTag DefenseTag, const bool bPerfectGuardOnly, bool& bOutHeavy, const bool bForced = false)
 		{
 			AnimInstance->Montage_Stop(0.0f);
 			ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), 0);
@@ -78,7 +81,8 @@ namespace TerPerfectGuardOnlyTest
 			Request.SourceAbilitySystem = SourceASC; Request.Target = Player;
 			Request.HitId = TEXT("PerfectGuardOnlyTest");
 			Request.FixedDamage = 10; Request.bCanBeGuarded = true; Request.bPerfectGuardOnly = bPerfectGuardOnly;
-			Request.ReactionStage = TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
+			Request.ReactionStage = bForced ? TerCombatGameplayTags::Reaction_Falldown_GuardKnockback_Forced.GetTag()
+				: TerCombatGameplayTags::Reaction_Falldown_GuardKnockback.GetTag();
 			Request.AttackDirection = -Player->GetActorForwardVector();
 			Request.HitResult.bBlockingHit = true;
 			Request.HitResult.ImpactPoint = Player->GetActorLocation() + Player->GetActorForwardVector() * 40;
@@ -93,6 +97,9 @@ namespace TerPerfectGuardOnlyTest
 		float Lost = Hit(TerCombatGameplayTags::State_PerfectGuard, false, bHeavy);
 		Check(TEXT("A perfect guard blocks a normal GuardKnockback hit"), Lost == 0.0f);
 		Check(TEXT("A normal perfect guard keeps its own motion"), !bHeavy && PlayedMontage != HeavyMontage);
+		Lost = Hit(TerCombatGameplayTags::State_PerfectGuard, false, bHeavy, true);
+		Check(TEXT("A perfect guard blocks a forced knockback hit without damage"), Lost == 0.0f);
+		Check(TEXT("Forced knockback plays the heavy guard montage on a perfect guard"), bHeavy && PlayedMontage == HeavyMontage);
 		Lost = Hit(TerCombatGameplayTags::State_PerfectGuard, true, bHeavy);
 		Check(TEXT("A perfect guard blocks a perfect-guard-only hit"), Lost == 0.0f);
 		Check(TEXT("Parrying a perfect-guard-only hit plays the heavy guard motion"), bHeavy);
@@ -100,6 +107,9 @@ namespace TerPerfectGuardOnlyTest
 			*GetNameSafe(PlayedMontage)), PlayedMontage == HeavyMontage);
 		Lost = Hit(TerCombatGameplayTags::State_Guarding, false, bHeavy);
 		Check(TEXT("A normal guard still reduces a normal hit"), Lost > 0.0f && Lost < 10.0f);
+		Lost = Hit(TerCombatGameplayTags::State_Guarding, false, bHeavy, true);
+		Check(TEXT("A normal guard reduces a forced knockback hit and plays the heavy guard montage"),
+			Lost > 0.0f && Lost < 10.0f && bHeavy && PlayedMontage == HeavyMontage);
 		Lost = Hit(TerCombatGameplayTags::State_Guarding, true, bHeavy);
 		Check(TEXT("A normal guard does not block a perfect-guard-only hit"), FMath::IsNearlyEqual(Lost, 10.0f));
 		return true;

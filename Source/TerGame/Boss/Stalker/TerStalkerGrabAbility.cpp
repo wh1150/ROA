@@ -4,6 +4,8 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/TerBossBaseCharacter.h"
+#include "Camera/Mode/TerCameraMode.h"
+#include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerGrabHoldComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -43,6 +45,8 @@ bool UStalkerGrabAbility::ShouldProcessAttackTraceHit(const FHitResult& Hit, FNa
 		}
 		return false;
 	}
+
+	SetGrabPresentationPhase(EGrabPresentationPhase::Capture);
 	StopPatternMovement();
 	Boss->GetCharacterMovement()->StopMovementImmediately();
 	Boss->AttackTrace->EndAttack();
@@ -304,6 +308,7 @@ void UStalkerGrabAbility::HandleBossEvent(const FGameplayEventData& EventData)
 			Anim->Montage_JumpToSection(PlayerPrySection, CaptiveMontage);
 		}
 	}
+	SetGrabPresentationPhase(EGrabPresentationPhase::Mash);
 	StartMash();
 }
 
@@ -321,6 +326,7 @@ void UStalkerGrabAbility::HandleEscape()
 	{
 		if (auto* Gun = Boss->FindComponentByClass<UBossGunComponent>()) { Gun->StopFiringFrom(this); }
 	}
+	SetGrabPresentationPhase(EGrabPresentationPhase::Escape);
 	// The pincers are forced open in the escape section; its Release event lets the player go.
 	if (!JumpToSection(EscapeSection)) { ReleaseCapturedPlayer(); }
 }
@@ -330,6 +336,7 @@ void UStalkerGrabAbility::HandleQTETimeout()
 	ClearQTEInput();
 	EndMash();
 	QTEResult = EStalkerGrabQTEResult::Failed;
+	SetGrabPresentationPhase(EGrabPresentationPhase::Throw);
 	// The minigun has been firing through the mash; the boss now throws the player away.
 	StartThrow();
 }
@@ -344,8 +351,112 @@ void UStalkerGrabAbility::ReleaseCapturedPlayer()
 	if (Hold) { Hold->Release(); }
 }
 
+void UStalkerGrabAbility::SetGrabPresentationPhase(EGrabPresentationPhase Phase)
+{
+	if (bEndingGrab || !Hold || !Hold->IsHolding())
+	{
+		return;
+	}
+
+	ACharacter* Player = GetCapturedPlayer();
+	if (!Player)
+	{
+		return;
+	}
+
+	const bool bStartingPresentation = Phase == EGrabPresentationPhase::Capture;
+	if (bStartingPresentation)
+	{
+		ClearGrabPresentation();
+	}
+	else if (GrabPresentationPhase == EGrabPresentationPhase::None || GrabPresentationPhase == Phase)
+	{
+		return;
+	}
+
+	AActor* Boss = GetAvatarActorFromActorInfo();
+	const AController* Controller = Player->GetController();
+	if (!Boss || !Controller || !Controller->IsLocalController())
+	{
+		ClearGrabPresentation();
+		return;
+	}
+
+	FGameplayTag ProfileTag;
+	FGameplayTag EffectTag;
+	switch (Phase)
+	{
+	case EGrabPresentationPhase::Capture:
+		ProfileTag = TerCameraTags::Profile_Grab_Capture;
+		EffectTag = BossGameplayTags::ScreenEffect_Boss_Stalker_Grab_Capture;
+		break;
+	case EGrabPresentationPhase::Mash:
+		ProfileTag = TerCameraTags::Profile_Grab_Mash;
+		EffectTag = BossGameplayTags::ScreenEffect_Boss_Stalker_Grab_Mash;
+		break;
+	case EGrabPresentationPhase::Escape:
+		ProfileTag = TerCameraTags::Profile_Grab_Escape;
+		EffectTag = BossGameplayTags::ScreenEffect_Boss_Stalker_Grab_Escape;
+		break;
+	case EGrabPresentationPhase::Throw:
+		ProfileTag = TerCameraTags::Profile_Grab_Throw;
+		EffectTag = BossGameplayTags::ScreenEffect_Boss_Stalker_Grab_Throw;
+		break;
+	case EGrabPresentationPhase::None:
+		return;
+	}
+
+	GrabPresentationPhase = Phase;
+	if (bStartingPresentation)
+	{
+		UTerCameraComponent* Camera = GrabCameraModeClass ? UTerCameraComponent::FindCameraComponent(Player) : nullptr;
+		if (Camera)
+		{
+			GrabCamera = Camera;
+			GrabCameraRequest = Camera->PushCameraRequest(
+				GrabCameraModeClass,
+				TerCameraTags::Request_QTE,
+				ProfileTag,
+				Boss);
+		}
+	}
+	else if (UTerCameraComponent* Camera = GrabCamera.Get(); Camera && GrabCameraRequest.IsValid())
+	{
+		Camera->SetCameraRequestProfile(GrabCameraRequest, ProfileTag);
+	}
+
+	if (GrabScreenEffectHandle.Id != 0)
+	{
+		UTerScreenEffectFunctions::StopScreenEffect(GrabScreenEffectHandle);
+	}
+
+	FTerScreenEffectRequest EffectRequest;
+	EffectRequest.EntryTag = EffectTag;
+	EffectRequest.Instigator = Boss;
+	EffectRequest.Target = Player;
+	GrabScreenEffectHandle = UTerScreenEffectFunctions::PlayScreenEffect(EffectRequest);
+}
+
+void UStalkerGrabAbility::ClearGrabPresentation()
+{
+	GrabPresentationPhase = EGrabPresentationPhase::None;
+	if (UTerCameraComponent* Camera = GrabCamera.Get(); Camera && GrabCameraRequest.IsValid())
+	{
+		Camera->RemoveCameraRequest(GrabCameraRequest);
+	}
+	GrabCameraRequest.Reset();
+	GrabCamera.Reset();
+
+	if (GrabScreenEffectHandle.Id != 0)
+	{
+		UTerScreenEffectFunctions::StopScreenEffect(GrabScreenEffectHandle);
+	}
+	GrabScreenEffectHandle = FTerScreenEffectHandle();
+}
+
 void UStalkerGrabAbility::HandlePlayerReleased()
 {
+	ClearGrabPresentation();
 	StopCaptiveMontage();   // any release (death, timeout, cancel) leaves the struggle loop
 	// Let go on cue (escape / throw): the montage keeps playing and finishes the ability.
 	if (IsActive() && !bEndingGrab && !bReleasingOnCue)
@@ -381,6 +492,7 @@ void UStalkerGrabAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, co
 		Hold->DestroyComponent();
 		Hold = nullptr;
 	}
+	ClearGrabPresentation();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 	bEndingGrab = false;
 }

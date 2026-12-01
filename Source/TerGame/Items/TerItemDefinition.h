@@ -5,6 +5,7 @@
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
 #include "GameplayTagContainer.h"
+#include "Items/TerItemGrade.h"
 #include "Templates/SubclassOf.h"
 #include "Items/TerItemRuntimeState.h"
 #include "TerItemDefinition.generated.h"
@@ -56,6 +57,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Item")
 	FText GetDescription() const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	ETerItemGrade GetGrade() const;
 
 	UFUNCTION(BlueprintPure, Category="Item", meta=(DeterminesOutputType="FragmentClass"))
 	const UTerItemFragment* FindFragmentByClass(TSubclassOf<UTerItemFragment> FragmentClass) const;

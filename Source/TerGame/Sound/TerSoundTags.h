@@ -54,4 +54,8 @@ namespace TerSoundTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Weapon_Hit_GreatSword);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Music_Boss_Crunch);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Music_InCombat);
+
+	// Foley events sent by dash animation notifies (other Foley.Event tags live in DefaultGameplayTags.ini).
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Foley_Event_DashStart);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Foley_Event_DashStop);
 }
