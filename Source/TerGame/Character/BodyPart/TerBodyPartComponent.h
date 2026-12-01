@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "TerBodyPartComponent.generated.h"
 
+class ATerWingActor;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class UTerBodyPartDefinition;
@@ -105,6 +106,9 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<USkeletalMeshComponent>> Spawned;
+
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<ATerWingActor>> SpawnedWings;
 
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UStaticMeshComponent>> SpawnedStatic;

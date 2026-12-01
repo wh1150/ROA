@@ -1,34 +1,23 @@
 #include "Character/BodyPart/TerWingMurielAnimInstance.h"
 
-#include "AbilitySystemComponent.h"
-#include "AbilitySystemGlobals.h"
+#include "Character/BodyPart/TerWingActor.h"
+#include "Character/BodyPart/TerWingFxPointComponent.h"
+#include "Character/BodyPart/TerWingMotionData.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
-#include "Player/Combat/Combo/TerChargeComboComponent.h"
-#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
-#include "Player/TerPlayerTags.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerWingMuriel, Log, All);
 
 namespace TerWingMuriel
 {
-	constexpr TCHAR FxRoot[] = TEXT("/Game/ParagonMuriel/FX/Particles");
-
-	TSoftObjectPtr<UParticleSystem> Fx(const TCHAR* Path)
-	{
-		return TSoftObjectPtr<UParticleSystem>(FSoftObjectPath(FString::Printf(TEXT("%s/%s"), FxRoot, Path)));
-	}
-
 	FTransform Blend(const FTransform& A, const FTransform& B, const float W)
 	{
 		if (W <= 0.f)
@@ -68,77 +57,94 @@ namespace TerWingMuriel
 
 UTerWingMurielAnimInstance::UTerWingMurielAnimInstance()
 {
-	// no weapon hinge layer: the base layer is fold/unfold/hover/sprint
-	OpenAnim.Reset();
-	CloseAnim.Reset();
-	TransformAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMuriel_Transform.A_Ellie_WingMuriel_Transform")));
-	ReturnAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMuriel_ReturnTransform.A_Ellie_WingMuriel_ReturnTransform")));
-	DashAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMuriel_Dash.A_Ellie_WingMuriel_Dash")));
-	// the charge end and the fire start are ~32 deg apart (Blender report): a slower fade than the block wing
-	BodyFadeTime = 0.25f;
-	DashFadeTime = 0.12f;
+	// no weapon hinge layer (OpenAnim/CloseAnim stay empty): the base layer is fold/unfold/hover/sprint
+	// body clips, their rates and fades come from MotionData (NativeInitializeAnimation copies the clips before Setup)
 	bEnableSway = false;  // no FABRIK chain on these bones (the parent skips it anyway)
 	bBodyClipsFromStart = true;
 
-	ChargeUpFx = TerWingMuriel::Fx(TEXT("Abilities/LifeLock/FX/P_Muriel_WingBlade_ChargeUp.P_Muriel_WingBlade_ChargeUp"));
-	// the looping inward-spark blade glow the user calls the energy absorb (2026-11-30): now from the charge start
-	ChargingFx = TerWingMuriel::Fx(TEXT("Abilities/LifeLock/FX/P_Muriel_WingBlade_Charged.P_Muriel_WingBlade_Charged"));
-	// Muriel's ultimate "charged wing": an aura burst then a looping aura (large / small blades)
-	ChargedFx = TerWingMuriel::Fx(TEXT("Abilities/Ultimate/FX/P_FortuneReverse_Charged_Wing.P_FortuneReverse_Charged_Wing"));
-	ChargedSmallFx = TerWingMuriel::Fx(TEXT("Abilities/Ultimate/FX/P_FortuneReverse_Charged_WingSmall.P_FortuneReverse_Charged_WingSmall"));
-	FireFx = TerWingMuriel::Fx(TEXT("Abilities/LifeLock/FX/P_Muriel_WingBlade_Fire.P_Muriel_WingBlade_Fire"));
-	FireSmallFx = TerWingMuriel::Fx(TEXT("Abilities/LifeLock/FX/P_Muriel_WingBlade_Fire_Small.P_Muriel_WingBlade_Fire_Small"));
-	TravelFx = TerWingMuriel::Fx(TEXT("P_Muriel_TravelMode_Wing.P_Muriel_TravelMode_Wing"));
-	TravelSmallFx = TerWingMuriel::Fx(TEXT("P_Muriel_TravelMode_Wing_Small.P_Muriel_TravelMode_Wing_Small"));
-	TrailFx = TerWingMuriel::Fx(TEXT("Abilities/Ultimate/FX/P_Muriel_Ultimate_WingTrails.P_Muriel_Ultimate_WingTrails"));
-	for (const TCHAR* SideName : {TEXT("l"), TEXT("r")})
+	// VFX and blade settings come from MotionData
+}
+
+const UTerWingMotionData& UTerWingMurielAnimInstance::GetMotionData() const
+{
+	return MotionData ? *MotionData : *GetDefault<UTerWingMotionData>();
+}
+
+const FTerWingBodyClip* UTerWingMurielAnimInstance::BodyClip(const ETerWingClip Clip) const
+{
+	const UTerWingMotionData& Data = GetMotionData();
+	switch (Clip)
 	{
-		LargeBlades.Add(FName(*FString::Printf(TEXT("wing_blade_A_%s"), SideName)));
-		LargeBlades.Add(FName(*FString::Printf(TEXT("wing_blade_D_%s"), SideName)));
-		SmallBlades.Add(FName(*FString::Printf(TEXT("wing_blade_B_%s"), SideName)));
-		SmallBlades.Add(FName(*FString::Printf(TEXT("wing_blade_C_%s"), SideName)));
+	case ETerWingClip::Transform: return &Data.TransformClip;
+	case ETerWingClip::Return: return &Data.ReturnClip;
+	case ETerWingClip::Dash: return &Data.DashClip;
+	default: return nullptr;
 	}
+}
+
+float UTerWingMurielAnimInstance::GetBodyPlayRate(const ETerWingClip Clip) const
+{
+	const FTerWingBodyClip* C = BodyClip(Clip);
+	return C ? C->PlayRate : 1.f;
+}
+
+float UTerWingMurielAnimInstance::GetBodyFadeTime(const ETerWingClip Clip) const
+{
+	const FTerWingBodyClip* C = BodyClip(Clip);
+	return C ? C->FadeTime : GetMotionData().TransformClip.FadeTime;
+}
+
+void UTerWingMurielAnimInstance::NativeInitializeAnimation()
+{
+	// the parent Setup builds the body clip tables from these
+	const UTerWingMotionData& Data = GetMotionData();
+	TransformAnim = Data.TransformClip.Anim;
+	ReturnAnim = Data.ReturnClip.Anim;
+	DashAnim = Data.DashClip.Anim;
+	Super::NativeInitializeAnimation();
 }
 
 void UTerWingMurielAnimInstance::OnSetupExtra()
 {
-	BuildTable(HoverAnim.LoadSynchronous(), HoverTable);
-	BuildTable(FoldAnim.LoadSynchronous(), FoldTable);
-	BuildTable(UnfoldAnim.LoadSynchronous(), UnfoldTable);
-	BuildTable(SprintAnim.LoadSynchronous(), SprintTable);
+	const UTerWingMotionData& Data = GetMotionData();
+	BuildTable(Data.HoverLoop.Anim.LoadSynchronous(), HoverTable);
+	BuildTable(Data.FoldLoop.Anim.LoadSynchronous(), FoldTable);
+	BuildTable(Data.UnfoldAnim.LoadSynchronous(), UnfoldTable);
+	BuildTable(Data.SprintLoop.Anim.LoadSynchronous(), SprintTable);
 	HoverAffectedBones = TerWingMuriel::CountAffected(HoverTable);
 	if (!HoverTable.IsValid())
 	{
-		UE_LOG(LogTerWingMuriel, Warning, TEXT("%s: hover clip missing (%s)"), *GetNameSafe(GetClass()), *HoverAnim.ToString());
+		UE_LOG(LogTerWingMuriel, Warning, TEXT("%s: hover clip missing (%s)"), *GetNameSafe(GetClass()), *Data.HoverLoop.Anim.ToString());
 	}
 	// without the fold clips the wing stays open on the hover (v003 behaviour)
 	bFoldable = HoverTable.IsValid() && FoldTable.IsValid() && UnfoldTable.IsValid();
 	if (!bFoldable)
 	{
 		UE_LOG(LogTerWingMuriel, Warning, TEXT("%s: fold/unfold clips missing (%s, %s): staying on the hover"), *GetNameSafe(GetClass()),
-			*FoldAnim.ToString(), *UnfoldAnim.ToString());
+			*Data.FoldLoop.Anim.ToString(), *Data.UnfoldAnim.ToString());
 	}
 	HoverTime = FoldTime = SprintTime = 0.f;
 	Openness = bFoldable ? 0.f : 1.f;
-	CloseTimer = 0.f;
+	BaseState = bFoldable ? ETerWingBaseState::Folded : ETerWingBaseState::Hover;
+	HoldTimeRemaining = 0.f;
 	SprintWeight = 0.f;
 	VfxState = ETerWingBodyState::Idle;
 	ChargePhase = ETerWingChargePhase::None;
 	bTrailsActive = false;
-	bSawChargeIncomplete = false;
 	if (CanSpawnVfx())
 	{
-		LoadedChargeUp = TerWingMuriel::Load(ChargeUpFx);
-		LoadedCharging = TerWingMuriel::Load(ChargingFx);
-		LoadedCharged = TerWingMuriel::Load(ChargedFx);
-		LoadedChargedSmall = TerWingMuriel::Load(ChargedSmallFx);
-		LoadedFire = TerWingMuriel::Load(FireFx);
-		LoadedFireSmall = TerWingMuriel::Load(FireSmallFx);
-		LoadedTravel = TerWingMuriel::Load(TravelFx);
-		LoadedTravelSmall = TerWingMuriel::Load(TravelSmallFx);
-		LoadedTrail = TerWingMuriel::Load(TrailFx);
+		LoadedChargeUp = TerWingMuriel::Load(Data.ChargeUpFx);
+		LoadedCharging = TerWingMuriel::Load(Data.ChargingFx);
+		LoadedCharged = TerWingMuriel::Load(Data.ChargedFx);
+		LoadedChargedSmall = TerWingMuriel::Load(Data.ChargedSmallFx);
+		LoadedFire = TerWingMuriel::Load(Data.FireFx);
+		LoadedFireSmall = TerWingMuriel::Load(Data.FireSmallFx);
+		LoadedTravel = TerWingMuriel::Load(Data.TravelFx);
+		LoadedTravelSmall = TerWingMuriel::Load(Data.TravelSmallFx);
+		LoadedTrail = TerWingMuriel::Load(Data.TrailFx);
 	}
-	BuildBladeFx();
+	FxPoints.Reset();  // gathered on the first blade effect: the points are built after this instance
+	bWarnedNoFxPoints = false;
 	ComposeMuriel();
 	const UObject* Fxs[] = {LoadedChargeUp, LoadedCharging, LoadedCharged, LoadedChargedSmall, LoadedFire, LoadedFireSmall,
 		LoadedTravel, LoadedTravelSmall, LoadedTrail};
@@ -147,53 +153,30 @@ void UTerWingMurielAnimInstance::OnSetupExtra()
 	{
 		FxCount += F ? 1 : 0;
 	}
-	UE_LOG(LogTerWingMuriel, Log, TEXT("%s: hover %.3fs/%d, fold %.3fs/%d, unfold %.3fs/%d, sprint %.3fs/%d bones, foldable %d, fx loaded %d/9"),
-		*GetNameSafe(GetClass()), HoverTable.Length, HoverAffectedBones, FoldTable.Length, TerWingMuriel::CountAffected(FoldTable),
+	UE_LOG(LogTerWingMuriel, Log, TEXT("%s (%s): hover %.3fs/%d, fold %.3fs/%d, unfold %.3fs/%d, sprint %.3fs/%d bones, foldable %d, fx loaded %d/9"),
+		*GetNameSafe(GetClass()), *GetNameSafe(&Data), HoverTable.Length, HoverAffectedBones, FoldTable.Length, TerWingMuriel::CountAffected(FoldTable),
 		UnfoldTable.Length, TerWingMuriel::CountAffected(UnfoldTable), SprintTable.Length, TerWingMuriel::CountAffected(SprintTable),
 		bFoldable ? 1 : 0, FxCount);
 }
 
-ETerWingMechState UTerWingMurielAnimInstance::ReadState() const
+void UTerWingMurielAnimInstance::ReadControlState()
 {
-	// UTerWingMechAnimInstance::ReadState (Wing2) except the ground Run branch: folded unless bOpenOnRun (default false,
-	// user 2026-11-30: open only when sprinting, not on normal movement)
-	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
-	const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
-	const UCharacterMovementComponent* Move = Owner ? Owner->FindComponentByClass<UCharacterMovementComponent>() : nullptr;
-	const UTerCharacterMovementComponent* TerMove = Cast<UTerCharacterMovementComponent>(Move);
-	if (bDashing || (TerMove && TerMove->IsDashing()))
-	{
-		return ETerWingMechState::Dash;
-	}
-	// attacks (user 2026-11-30 "약공에는 날개가 안펴지고, 강공 시에는 날개랑 VFX 켜줘도됨"): light = folded, strong = open
-	if (bAttacking)
-	{
-		return bStrongAttack ? ETerWingMechState::Run : ETerWingMechState::Folded;
-	}
-	if (Move && Move->IsFalling())
-	{
-		return ETerWingMechState::Air;
-	}
-	const ETerLocomotionGait Gait = TerMove ? TerMove->GetLocomotionGait() : ETerLocomotionGait::Run;
-	if (Move && Move->IsMovingOnGround() && Gait != ETerLocomotionGait::Walk && Move->Velocity.Size2D() > MinRunSpeed)
-	{
-		const bool bSprint = Gait == ETerLocomotionGait::Sprint || (TerMove && TerMove->IsSprintStateActive());
-		return bSprint ? ETerWingMechState::Sprint : (bOpenOnRun ? ETerWingMechState::Run : ETerWingMechState::Folded);
-	}
-	return ETerWingMechState::Folded;
+	const ATerWingActor* Wing = GetWingActor();
+	bCharging = Wing ? Wing->BodyState == ETerWingBodyState::Transform : bDebugCharge;
+	bDashing = Wing ? Wing->BodyState == ETerWingBodyState::Dash : bDebugDash;
 }
 
 float UTerWingMurielAnimInstance::UnfoldEndTime() const
 {
 	// t_u: the last LifeLock_Start frame of the Unfold clip (the rest of it blends to the hover)
-	return UnfoldTable.IsValid() ? FMath::Max(0.f, UnfoldTable.Length - UnfoldBlendTime) : 0.f;
+	return UnfoldTable.IsValid() ? FMath::Max(0.f, UnfoldTable.Length - GetMotionData().UnfoldBlendTime) : 0.f;
 }
 
 float UTerWingMurielAnimInstance::GetTransformStartTime() const
 {
 	// the Unfold clip's first part is the Transform clip frame for frame: start where the base pose is now
 	// without the Unfold clip the base stays on the hover: start at the charge clip's point closest to the hover
-	const float OpenPoint = UnfoldTable.IsValid() ? UnfoldEndTime() : TransformOpenFallback;
+	const float OpenPoint = UnfoldTable.IsValid() ? UnfoldEndTime() : GetMotionData().TransformOpenFallback;
 	return bFoldable ? FMath::Min(Openness * UnfoldTable.Length, OpenPoint) : OpenPoint;
 }
 
@@ -201,78 +184,120 @@ void UTerWingMurielAnimInstance::OnBodyClipFinished(const ETerWingBodyState Stat
 {
 	if (State == ETerWingBodyState::Return && bFoldable)
 	{
-		// the release clip ends on the hover: the base takes over open and folds (Unfold backwards) after CloseDelay
+		// the release clip ends on the hover: the base takes over open and holds for CloseDelay before folding
 		Openness = 1.f;
-		CloseTimer = CloseDelay;
+		BaseState = ETerWingBaseState::HoldOpen;
+		HoldTimeRemaining = GetMotionData().CloseDelay;
+	}
+	if (ATerWingActor* Wing = GetWingActor())
+	{
+		Wing->NotifyBodyClipFinished(State);
 	}
 }
 
-void UTerWingMurielAnimInstance::ReadAttack()
+void UTerWingMurielAnimInstance::ReadFireRule()
 {
-	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
-	const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
-	const UAbilitySystemComponent* ASC = Owner ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner) : nullptr;
-	const UTerComboComponent* Combo = Owner ? Owner->FindComponentByClass<UTerComboComponent>() : nullptr;
-	// Ter.Player.State.Action.Attack: light and strong attacks (also a charged swing after its release), not the charge itself
-	bAttacking = bDebugAttack || (ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack));
-	bStrongAttack = bAttacking && (bDebugAttack ? bDebugStrongAttack : (Combo && Combo->GetCurrentAttackInput() == ETerAttackInput::Strong));
-	// a strong attack starting (also right after a light one): one burst, unless it is the charged swing whose release
-	// clip (Return) has its own Fire
-	if (bStrongAttack && !bWasStrong && BodyState != ETerWingBodyState::Return)
+	// a bFireOnOpen rule (strong attack) starting: one burst once open, unless it is the charged swing whose release clip
+	// (Return) has its own Fire
+	const ATerWingActor* Wing = GetWingActor();
+	const bool bFireRule = Wing && Wing->bFireOnOpen;
+	if (bFireRule && !bWasFireRule && BodyState != ETerWingBodyState::Return)
 	{
-		bStrongFxPending = true;
+		bFirePending = true;
 	}
-	if (!bStrongAttack)
+	if (!bFireRule)
 	{
-		bStrongFxPending = false;
+		bFirePending = false;
 	}
-	bWasAttacking = bAttacking;
-	bWasStrong = bStrongAttack;
+	bWasFireRule = bFireRule;
 }
 
-void UTerWingMurielAnimInstance::UpdateWingPose(const float DeltaSeconds)
+void UTerWingMurielAnimInstance::UpdateBaseState(const float DeltaSeconds, const ETerWingPoseTarget Target,
+	const bool bCloseImmediately, const bool bFastOpen)
 {
-	bCharging = bCharging || bDebugCharge;
-	bDashing = bDashing || bDebugDash;
-	ReadAttack();
-	MurielState = bDebugForceState ? DebugState : ReadState();
-	if (bAttacking && !bStrongAttack && MurielState == ETerWingMechState::Folded)
+	const UTerWingMotionData& Data = GetMotionData();
+	const bool bTargetOpen = Target != ETerWingPoseTarget::Folded;
+	const ETerWingBaseState OpenState = Target == ETerWingPoseTarget::Sprint ? ETerWingBaseState::Sprint : ETerWingBaseState::Hover;
+	if (!bFoldable)
 	{
-		CloseTimer = 0.f;  // a light attack folds right away (no close delay)
-	}
-
-	if (MurielState != ETerWingMechState::Folded)
-	{
-		const float Target = MurielState == ETerWingMechState::Sprint ? 1.f : 0.f;
-		// before the wing is open at all, jump to the state pose (nothing visible to blend from)
-		SprintWeight = Openness <= 0.f ? Target
-			: FMath::FInterpConstantTo(SprintWeight, Target, DeltaSeconds, 1.f / FMath::Max(StateBlendTime, KINDA_SMALL_NUMBER));
-		CloseTimer = CloseDelay;
+		// no fold clips: always open on the hover (v003)
+		Openness = 1.f;
+		BaseState = bTargetOpen ? OpenState : ETerWingBaseState::Hover;
 	}
 	else
 	{
-		CloseTimer = FMath::Max(0.f, CloseTimer - DeltaSeconds);
-	}
-	if (bFoldable)
-	{
-		const bool bOpen = MurielState != ETerWingMechState::Folded || CloseTimer > 0.f;
-		bWantOpen = bOpen;
-		const float OpenT = OpenTime > 0.f ? OpenTime : UnfoldTable.Length;
-		const float Time = bOpen ? (MurielState == ETerWingMechState::Dash ? DashOpenTime : OpenT) : CloseTime;
-		Openness = FMath::FInterpConstantTo(Openness, bOpen ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(Time, KINDA_SMALL_NUMBER));
+		switch (BaseState)
+		{
+		case ETerWingBaseState::Folded:
+			if (bTargetOpen)
+			{
+				BaseState = ETerWingBaseState::Opening;
+			}
+			break;
+		case ETerWingBaseState::Opening:
+		case ETerWingBaseState::Hover:
+		case ETerWingBaseState::Sprint:
+			if (!bTargetOpen)
+			{
+				BaseState = bCloseImmediately ? ETerWingBaseState::Closing : ETerWingBaseState::HoldOpen;
+				HoldTimeRemaining = Data.CloseDelay;
+			}
+			else if (BaseState != ETerWingBaseState::Opening || Openness >= 1.f)
+			{
+				BaseState = OpenState;
+			}
+			break;
+		case ETerWingBaseState::HoldOpen:
+			HoldTimeRemaining = FMath::Max(0.f, HoldTimeRemaining - DeltaSeconds);
+			if (bTargetOpen)
+			{
+				BaseState = Openness >= 1.f ? OpenState : ETerWingBaseState::Opening;
+			}
+			else if (bCloseImmediately || HoldTimeRemaining <= 0.f)
+			{
+				BaseState = ETerWingBaseState::Closing;
+			}
+			break;
+		case ETerWingBaseState::Closing:
+			if (bTargetOpen)
+			{
+				BaseState = ETerWingBaseState::Opening;
+			}
+			else if (Openness <= 0.f)
+			{
+				BaseState = ETerWingBaseState::Folded;
+			}
+			break;
+		}
+		// HoldOpen keeps opening (an interrupted Opening finishes before folding)
+		const bool bOpenward = BaseState != ETerWingBaseState::Folded && BaseState != ETerWingBaseState::Closing;
+		const float OpenT = Data.OpenTime > 0.f ? Data.OpenTime : UnfoldTable.Length;
+		const float Time = bOpenward ? (bFastOpen ? Data.FastOpenTime : OpenT) : Data.CloseTime;
+		Openness = FMath::FInterpConstantTo(Openness, bOpenward ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(Time, KINDA_SMALL_NUMBER));
 		if (bDebugFreezeOpenness)
 		{
 			Openness = FMath::Clamp(DebugOpenness, 0.f, 1.f);
 		}
 	}
-	else
+	bWantOpen = BaseState != ETerWingBaseState::Folded && BaseState != ETerWingBaseState::Closing;
+	if (bTargetOpen)
 	{
-		Openness = 1.f;
-		bWantOpen = true;
+		const float SprintTarget = Target == ETerWingPoseTarget::Sprint ? 1.f : 0.f;
+		// before the wing is open at all, jump to the target pose (nothing visible to blend from)
+		SprintWeight = Openness <= 0.f ? SprintTarget
+			: FMath::FInterpConstantTo(SprintWeight, SprintTarget, DeltaSeconds, 1.f / FMath::Max(Data.StateBlendTime, KINDA_SMALL_NUMBER));
 	}
 	MurielOpenness = Openness;
+}
 
-	UpdateBody(DeltaSeconds, bCharging, bDashing);
+void UTerWingMurielAnimInstance::UpdateWingPose(const float DeltaSeconds)
+{
+	const ATerWingActor* Wing = GetWingActor();
+	ReadFireRule();
+	PoseTarget = Wing ? Wing->PoseState : (bDebugForceState ? DebugState : ETerWingPoseTarget::Folded);
+	UpdateBaseState(DeltaSeconds, PoseTarget, Wing && Wing->bCloseImmediately, Wing && Wing->bFastOpen);
+
+	UpdateControlledBody(DeltaSeconds);
 	auto Loop = [DeltaSeconds](const FTerWingClipTable& T, float& Time, const float Rate)
 	{
 		if (T.IsValid() && T.Length > KINDA_SMALL_NUMBER)
@@ -280,10 +305,45 @@ void UTerWingMurielAnimInstance::UpdateWingPose(const float DeltaSeconds)
 			Time = FMath::Fmod(Time + DeltaSeconds * Rate, T.Length);
 		}
 	};
-	Loop(HoverTable, HoverTime, HoverPlayRate);
-	Loop(FoldTable, FoldTime, 1.f);
-	Loop(SprintTable, SprintTime, 1.f);
+	const UTerWingMotionData& Data = GetMotionData();
+	Loop(HoverTable, HoverTime, Data.HoverLoop.PlayRate);
+	Loop(FoldTable, FoldTime, Data.FoldLoop.PlayRate);
+	Loop(SprintTable, SprintTime, Data.SprintLoop.PlayRate);
 	ComposeMuriel();
+}
+
+void UTerWingMurielAnimInstance::UpdateControlledBody(const float DeltaSeconds)
+{
+	ATerWingActor* Wing = GetWingActor();
+	if (!Wing)
+	{
+		UpdateBody(DeltaSeconds, bCharging, bDashing);
+		return;
+	}
+	const ETerWingBodyState State = Wing->BodyState;
+	if (State != BodyState)
+	{
+		if (State == ETerWingBodyState::Idle)
+		{
+			BodyState = State;
+		}
+		else if (const FTerWingClipTable* T = Table(ClipFor(State)))
+		{
+			const float Start = State == ETerWingBodyState::Transform ? FMath::Clamp(GetTransformStartTime(), 0.f, T->Length) : 0.f;
+			EnterBody(State, Start, true);
+		}
+		else
+		{
+			Wing->NotifyBodyClipFinished(State);
+			BodyState = ETerWingBodyState::Idle;
+		}
+	}
+	AdvanceBody(DeltaSeconds);
+	const FTerWingClipTable* T = Table(ETerWingClip::Transform);
+	if (BodyState == ETerWingBodyState::Transform && T && Current.Time >= T->Length - KINDA_SMALL_NUMBER)
+	{
+		Wing->NotifyChargeAnimationComplete();
+	}
 }
 
 void UTerWingMurielAnimInstance::ComposeMuriel()
@@ -296,6 +356,7 @@ void UTerWingMurielAnimInstance::ComposeMuriel()
 	const FTerWingClipTable* PrevT = Table(Previous.Clip);
 	const bool bHover = HoverTable.IsValid();
 	const bool bSprint = SprintTable.IsValid() && SprintWeight > 0.f;
+	const float EdgeBlend = GetMotionData().EdgeBlend;
 	const float ToFold = TerWingMuriel::Smooth(1.f - Openness / EdgeBlend);
 	const float ToOpen = TerWingMuriel::Smooth((Openness - (1.f - EdgeBlend)) / EdgeBlend);
 	// a dash (now or fading out) only takes over once the wing is mostly open: from folded it unfolds first
@@ -361,8 +422,7 @@ void UTerWingMurielAnimInstance::NativeUpdateAnimation(const float DeltaSeconds)
 
 void UTerWingMurielAnimInstance::SetWeaponVisibility(const float Visibility)
 {
-	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
-	const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
+	const AActor* Owner = GetWingCharacter();
 	if (UTerWeaponPresentationComponent* Weapons = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr)
 	{
 		// the weapons seated on the wing mount anchors use the sheath dissolve (same path as the tail sheath)
@@ -373,9 +433,9 @@ void UTerWingMurielAnimInstance::SetWeaponVisibility(const float Visibility)
 void UTerWingMurielAnimInstance::UpdateWeaponFade(const float DeltaSeconds)
 {
 	// hidden while the wing is open at all (from the start of the opening until fully folded) or a body clip plays
-	const bool bHide = bFadeWeapons && ((bFoldable ? (bWantOpen || Openness > 0.01f) : MurielState != ETerWingMechState::Folded)
+	const bool bHide = GetMotionData().bFadeWeapons && ((bFoldable ? (bWantOpen || Openness > 0.01f) : PoseTarget != ETerWingPoseTarget::Folded)
 		|| BodyState != ETerWingBodyState::Idle || BodyWeight > 0.f);
-	WeaponVisibility = FMath::FInterpConstantTo(WeaponVisibility, bHide ? 0.f : 1.f, DeltaSeconds, 1.f / FMath::Max(WeaponFadeTime, KINDA_SMALL_NUMBER));
+	WeaponVisibility = FMath::FInterpConstantTo(WeaponVisibility, bHide ? 0.f : 1.f, DeltaSeconds, 1.f / FMath::Max(GetMotionData().WeaponFadeTime, KINDA_SMALL_NUMBER));
 	if (WeaponVisibility < 1.f || bWeaponFadeApplied)
 	{
 		SetWeaponVisibility(WeaponVisibility);  // safe every tick; at 1 once more to hand the weapons back
@@ -399,7 +459,7 @@ bool UTerWingMurielAnimInstance::CanSpawnVfx() const
 {
 	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
 	const UWorld* World = Comp ? Comp->GetWorld() : nullptr;
-	return bEnableVfx && World && World->IsGameWorld() && World->GetNetMode() != NM_DedicatedServer;
+	return GetMotionData().bEnableVfx && World && World->IsGameWorld() && World->GetNetMode() != NM_DedicatedServer;
 }
 
 UParticleSystemComponent* UTerWingMurielAnimInstance::SpawnAt(UParticleSystem* Template, const FName Socket)
@@ -427,48 +487,36 @@ UParticleSystemComponent* UTerWingMurielAnimInstance::SpawnAt(UParticleSystem* T
 	return P;
 }
 
-void UTerWingMurielAnimInstance::BuildBladeFx()
+void UTerWingMurielAnimInstance::GatherFxPoints()
 {
-	BladeFxRelative.Reset();
-	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
-	const USkeletalMesh* Mesh = Comp ? Comp->GetSkeletalMeshAsset() : nullptr;
-	if (!Mesh || !bFxOnBladeLine)
+	// the points are construction-script components of the wing actor: they may not exist yet when this instance initializes
+	FxPoints.Reset();
+	if (const AActor* Wing = GetOwningActor())
 	{
-		return;
-	}
-	for (const TArray<FName>* Set : {&LargeBlades, &SmallBlades})
-	{
-		for (const FName Blade : *Set)
+		TArray<UTerWingFxPointComponent*> Points;
+		Wing->GetComponents(Points);
+		for (UTerWingFxPointComponent* Point : Points)
 		{
-			const USkeletalMeshSocket* Start = Mesh->FindSocket(FName(*(Blade.ToString() + TrailStartSuffix)));
-			const USkeletalMeshSocket* Tip = Mesh->FindSocket(FName(*(Blade.ToString() + TrailTipSuffix)));
-			const USkeletalMeshSocket* Orig = Mesh->FindSocket(FName(*(Blade.ToString() + FxSocketSuffix)));
-			if (!Start || !Tip || Start->BoneName != Blade || Tip->BoneName != Blade)
-			{
-				continue;  // falls back to the original socket
-			}
-			const FVector Line = Tip->RelativeLocation - Start->RelativeLocation;
-			if (Line.IsNearlyZero())
-			{
-				continue;
-			}
-			// like the B/C/D sockets: on the blade, +Z along the blade, X kept from the bone; the original socket scale
-			const FVector Z = Line.GetSafeNormal();
-			const FQuat Rot = FRotationMatrix::MakeFromZX(Z, FVector::XAxisVector).ToQuat();
-			BladeFxRelative.Add(Blade, FTransform(Rot, Start->RelativeLocation + Line * BladeFxAlong, Orig ? Orig->RelativeScale : FVector(1.f)));
+			FxPoints.Add(Point);
 		}
+	}
+	if (FxPoints.IsEmpty() && !bWarnedNoFxPoints && CanSpawnVfx())
+	{
+		UE_LOG(LogTerWingMuriel, Warning, TEXT("%s: no UTerWingFxPointComponent on %s: blade VFX have nowhere to play"),
+			*GetNameSafe(GetClass()), *GetNameSafe(GetOwningActor()));
+		bWarnedNoFxPoints = true;
 	}
 }
 
-UParticleSystemComponent* UTerWingMurielAnimInstance::SpawnOnBone(UParticleSystem* Template, const FName Bone, const FTransform& Relative)
+UParticleSystemComponent* UTerWingMurielAnimInstance::SpawnAtPoint(UParticleSystem* Template, UTerWingFxPointComponent* Point)
 {
-	USkeletalMeshComponent* Comp = GetSkelMeshComponent();
-	if (!Template || !Comp || Comp->GetBoneIndex(Bone) == INDEX_NONE)
+	if (!Template || !Point)
 	{
 		return nullptr;
 	}
-	UParticleSystemComponent* P = UGameplayStatics::SpawnEmitterAttached(Template, Comp, Bone, Relative.GetLocation(),
-		Relative.Rotator(), Relative.GetScale3D(), EAttachLocation::KeepRelativeOffset, /*bAutoDestroy*/ true);
+	// the point carries the blade's place, direction and size (the mesh particles of the blade glow match the blades)
+	UParticleSystemComponent* P = UGameplayStatics::SpawnEmitterAttached(Template, Point, NAME_None, FVector::ZeroVector,
+		FRotator::ZeroRotator, FVector(1.f), EAttachLocation::SnapToTargetIncludingScale, /*bAutoDestroy*/ true);
 	if (P)
 	{
 		AllComps.Add(P);
@@ -479,19 +527,18 @@ UParticleSystemComponent* UTerWingMurielAnimInstance::SpawnOnBone(UParticleSyste
 
 void UTerWingMurielAnimInstance::SpawnOnBlades(UParticleSystem* Large, UParticleSystem* Small, TArray<TObjectPtr<UParticleSystemComponent>>* Keep)
 {
-	for (const TPair<const TArray<FName>*, UParticleSystem*>& Set : {TPair<const TArray<FName>*, UParticleSystem*>(&LargeBlades, Large),
-		TPair<const TArray<FName>*, UParticleSystem*>(&SmallBlades, Small)})
+	if (FxPoints.IsEmpty() || !FxPoints[0].IsValid())
 	{
-		for (const FName Blade : *Set.Key)
+		GatherFxPoints();
+	}
+	for (const TWeakObjectPtr<UTerWingFxPointComponent>& Weak : FxPoints)
+	{
+		UTerWingFxPointComponent* Point = Weak.Get();
+		if (UParticleSystemComponent* P = Point ? SpawnAtPoint(Point->bLargeBlade ? Large : Small, Point) : nullptr)
 		{
-			const FTransform* OnLine = BladeFxRelative.Find(Blade);
-			if (UParticleSystemComponent* P = OnLine ? SpawnOnBone(Set.Value, Blade, *OnLine)
-				: SpawnAt(Set.Value, FName(*(Blade.ToString() + FxSocketSuffix))))
+			if (Keep)
 			{
-				if (Keep)
-				{
-					Keep->Add(P);
-				}
+				Keep->Add(P);
 			}
 		}
 	}
@@ -499,12 +546,12 @@ void UTerWingMurielAnimInstance::SpawnOnBlades(UParticleSystem* Large, UParticle
 
 void UTerWingMurielAnimInstance::SpawnTrails()
 {
-	for (const TArray<FName>* Set : {&LargeBlades, &SmallBlades})
+	for (const TArray<FName>* Set : {&GetMotionData().LargeBlades, &GetMotionData().SmallBlades})
 	{
 		for (const FName Blade : *Set)
 		{
-			const FName Start(*(Blade.ToString() + TrailStartSuffix));
-			const FName Tip(*(Blade.ToString() + TrailTipSuffix));
+			const FName Start(*(Blade.ToString() + GetMotionData().TrailStartSuffix));
+			const FName Tip(*(Blade.ToString() + GetMotionData().TrailTipSuffix));
 			const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
 			if (!Comp || !Comp->DoesSocketExist(Start) || !Comp->DoesSocketExist(Tip))
 			{
@@ -513,7 +560,7 @@ void UTerWingMurielAnimInstance::SpawnTrails()
 			// an AnimTrail reads its attach parent's sockets: attach to the wing itself, no socket
 			if (UParticleSystemComponent* P = SpawnAt(LoadedTrail, NAME_None))
 			{
-				P->BeginTrails(Start, Tip, ETrailWidthMode_FromCentre, TrailWidth);
+				P->BeginTrails(Start, Tip, ETrailWidthMode_FromCentre, GetMotionData().TrailWidth);
 				TrailComps.Add(P);
 			}
 		}
@@ -557,25 +604,19 @@ void UTerWingMurielAnimInstance::DestroyAllVfx()
 	ChargePhase = ETerWingChargePhase::None;
 	bTrailsActive = false;
 	bTravelActive = false;
-	bSawChargeIncomplete = false;
 }
 
 bool UTerWingMurielAnimInstance::IsChargeCompleteNow()
 {
+	if (const ATerWingActor* Wing = GetWingActor())
+	{
+		return Wing->ChargePhase == ETerWingChargePhase::Charged;
+	}
 	if (bDebugChargeComplete)
 	{
 		return true;
 	}
-	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
-	const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
-	if (const UTerChargeComboComponent* Combo = Owner ? Owner->FindComponentByClass<UTerChargeComboComponent>() : nullptr)
-	{
-		// only this charge's completion: the flag must have been false since this Transform began
-		const bool bComplete = Combo->IsChargeComplete();
-		bSawChargeIncomplete = bSawChargeIncomplete || !bComplete;
-		return bSawChargeIncomplete && bComplete;
-	}
-	// no charge combo (other owners): the charge clip reaching its held end
+	// no wing actor (editor preview): the charge clip reaching its held end
 	const FTerWingClipTable* TransformT = Table(ETerWingClip::Transform);
 	return TransformT && Current.Clip == ETerWingClip::Transform && Current.Time >= TransformT->Length - KINDA_SMALL_NUMBER;
 }
@@ -590,22 +631,18 @@ void UTerWingMurielAnimInstance::UpdateVfx()
 	if (bFolding && AllComps.Num() > 0)
 	{
 		DestroyAllVfx();
-		bStrongFxPending = false;
+		bFirePending = false;
 	}
 	// open enough for wing VFX: the base is (almost) open, or a body clip covers it with at least half weight; a dash clip
 	// counts with its openness gate (as ComposeMuriel), so a dash from rest waits until the wing has mostly unfolded
 	const float ClipWeight = BodyWeight * (Now == ETerWingBodyState::Dash && bFoldable ? TerWingMuriel::Smooth((Openness - 0.5f) / 0.5f) : 1.f);
-	const bool bOpenEnough = !bFolding && (!bFoldable || Openness >= VfxMinOpenness || (Now != ETerWingBodyState::Idle && ClipWeight >= 0.5f));
+	const bool bOpenEnough = !bFolding && (!bFoldable || Openness >= GetMotionData().VfxMinOpenness || (Now != ETerWingBodyState::Idle && ClipWeight >= 0.5f));
 	if (Now != VfxState)
 	{
-		if (Now == ETerWingBodyState::Transform)
-		{
-			bSawChargeIncomplete = false;  // a new charge (also when re-entered from Return)
-		}
 		if (bSpawn && Now == ETerWingBodyState::Return)
 		{
 			SpawnOnBlades(LoadedFire, LoadedFireSmall, nullptr);  // one-shot
-			bStrongFxPending = false;  // the charged swing's strong attack already has its burst
+			bFirePending = false;  // the charged swing's strong attack already has its burst
 		}
 		VfxState = Now;
 	}
@@ -627,13 +664,13 @@ void UTerWingMurielAnimInstance::UpdateVfx()
 		bTravelActive = bWantTravel;
 	}
 	// strong attack: one blade burst once the wing is open
-	if (bStrongFxPending && bOpenEnough && Now == ETerWingBodyState::Idle)
+	if (bFirePending && bOpenEnough && Now == ETerWingBodyState::Idle)
 	{
 		if (bSpawn)
 		{
 			SpawnOnBlades(LoadedFire, LoadedFireSmall, nullptr);
 		}
-		bStrongFxPending = false;
+		bFirePending = false;
 	}
 
 	// charge phases: charging (absorb) -> charged; any exit from Transform stops both groups
@@ -665,7 +702,7 @@ void UTerWingMurielAnimInstance::UpdateVfx()
 	}
 
 	// trails: dash or sprint (one set across both)
-	const bool bWantTrails = (Now == ETerWingBodyState::Dash || MurielState == ETerWingMechState::Sprint) && bOpenEnough;
+	const bool bWantTrails = (Now == ETerWingBodyState::Dash || PoseTarget == ETerWingPoseTarget::Sprint) && bOpenEnough;
 	if (bWantTrails != bTrailsActive)
 	{
 		if (bWantTrails)

@@ -48,10 +48,10 @@ UTerGameplayAbility_EquipmentAppearance::UTerGameplayAbility_EquipmentAppearance
 	// 스태틱 탭: 포인트에 붙일 바디 파츠(날개·꼬리는 이전 외장 프레임 아이템 행 그대로).
 	StaticParts.Add(TEXT("Appearance_Headband"), Static(TEXT("/Game/Ter/Ellie/Accessory/DA_Ellie_Acc_HairPin1.DA_Ellie_Acc_HairPin1")));
 	StaticParts.Add(TEXT("Appearance_KneeGear"), Static(TEXT("/Game/Ter/Ellie/Mesh/DA_Ellie_KneeGear.DA_Ellie_KneeGear")));
-	StaticParts.Add(TEXT("Frame_Wing1"), Static(TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_Wing.DA_Ellie_Wing")));
-	StaticParts.Add(TEXT("Frame_Wing2"), Static(TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_WingMech.DA_Ellie_WingMech")));
+	StaticParts.Add(TEXT("Frame_Wing1"), Static(TEXT("/Game/Ter/Ellie/Wing/Blueprint/DA_Ellie_Wing.DA_Ellie_Wing")));
+	StaticParts.Add(TEXT("Frame_Wing2"), Static(TEXT("/Game/Ter/Ellie/Wing/Blueprint/DA_Ellie_WingMech.DA_Ellie_WingMech")));
 	// 뮤리엘 날개(파라곤 Muriel 블랙, 사용자 2026-11-30): 호버 기본, 차지·대쉬 클립과 날개 VFX
-	StaticParts.Add(TEXT("Frame_Wing3"), Static(TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_WingMuriel.DA_Ellie_WingMuriel")));
+	StaticParts.Add(TEXT("Frame_Wing3"), Static(TEXT("/Game/Ter/Ellie/Wing/Blueprint/DA_Ellie_WingMuriel.DA_Ellie_WingMuriel")));
 	StaticParts.Add(TEXT("Frame_Tail1"), Static(TEXT("/Game/Ter/Ellie/Tail/DA_Ellie_TailD.DA_Ellie_TailD")));
 	// 기존 키(TerEquipmentFrame)를 유지해 번역을 잃지 않는다.
 	Descriptions.Add(TEXT("Frame_Wing1"), NSLOCTEXT("TerEquipmentFrame", "Frame_Wing1", "경첩을 활용하여 무기를 콤팩트하게 수납 가능한 전투용 날개"));

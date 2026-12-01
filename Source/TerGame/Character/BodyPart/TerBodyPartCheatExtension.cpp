@@ -28,9 +28,9 @@ namespace TerFrameCheat
 UTerBodyPartCheatExtension::UTerBodyPartCheatExtension()
 {
 	// 슬롯 = 외형 스태틱 포인트(날개 Back, 꼬리 Tailbone, 2026-11-25). 둘은 함께 달 수 있다.
-	Frames.Add(TEXT("Wing1"), TerFrameCheat::Entry(TEXT("Back"), TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_Wing.DA_Ellie_Wing")));
-	Frames.Add(TEXT("Wing2"), TerFrameCheat::Entry(TEXT("Back"), TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_WingMech.DA_Ellie_WingMech")));
-	Frames.Add(TEXT("Wing3"), TerFrameCheat::Entry(TEXT("Back"), TEXT("/Game/Ter/Ellie/Wing/DA_Ellie_WingMuriel.DA_Ellie_WingMuriel")));
+	Frames.Add(TEXT("Wing1"), TerFrameCheat::Entry(TEXT("Back"), TEXT("/Game/Ter/Ellie/Wing/Blueprint/DA_Ellie_Wing.DA_Ellie_Wing")));
+	Frames.Add(TEXT("Wing2"), TerFrameCheat::Entry(TEXT("Back"), TEXT("/Game/Ter/Ellie/Wing/Blueprint/DA_Ellie_WingMech.DA_Ellie_WingMech")));
+	Frames.Add(TEXT("Wing3"), TerFrameCheat::Entry(TEXT("Back"), TEXT("/Game/Ter/Ellie/Wing/Blueprint/DA_Ellie_WingMuriel.DA_Ellie_WingMuriel")));
 	Frames.Add(TEXT("Tail"), TerFrameCheat::Entry(TEXT("Tailbone"), TEXT("/Game/Ter/Ellie/Tail/DA_Ellie_TailD.DA_Ellie_TailD")));
 }
 

@@ -1,4 +1,5 @@
 #include "Character/BodyPart/TerWingAnimInstance.h"
+#include "Character/BodyPart/TerWingActor.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -148,20 +149,23 @@ void UTerWingAnimInstance::DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy)
 	delete InProxy;
 }
 
+AActor* UTerWingAnimInstance::GetWingCharacter() const
+{
+	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
+	AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
+	return Cast<ATerWingActor>(Owner) ? Owner->GetOwner() : Owner;
+}
+
+ATerWingActor* UTerWingAnimInstance::GetWingActor() const
+{
+	return Cast<ATerWingActor>(GetOwningActor());
+}
+
 void UTerWingAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
 	bSetup = false;
 	Setup();
-}
-
-UTerWingMechAnimInstance::UTerWingMechAnimInstance()
-{
-	OpenAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_Open.A_Ellie_WingMech_Open")));
-	CloseAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_Close.A_Ellie_WingMech_Close")));
-	TransformAnim.Reset();
-	ReturnAnim.Reset();
-	DashAnim.Reset();
 }
 
 ETerWingClip UTerWingAnimInstance::ClipFor(const ETerWingBodyState State)
@@ -472,11 +476,16 @@ void UTerWingAnimInstance::UpdateBody(const float DeltaSeconds, const bool bChar
 		EnterBody(ETerWingBodyState::Dash, 0.f, true);
 	}
 
+	AdvanceBody(DeltaSeconds);
+}
+
+void UTerWingAnimInstance::AdvanceBody(const float DeltaSeconds)
+{
 	// advance the current clip (Idle keeps the last clip frozen while it fades out)
 	const FTerWingClipTable* CurT = Table(Current.Clip);
 	if (BodyState != ETerWingBodyState::Idle && CurT)
 	{
-		Current.Time = FMath::Min(Current.Time + DeltaSeconds * BodyPlayRate, CurT->Length);
+		Current.Time = FMath::Min(Current.Time + DeltaSeconds * GetBodyPlayRate(Current.Clip), CurT->Length);
 		if (Current.Time >= CurT->Length && BodyState != ETerWingBodyState::Transform)  // Transform holds its last frame
 		{
 			if (BodyState == ETerWingBodyState::Return)
@@ -497,8 +506,8 @@ void UTerWingAnimInstance::UpdateBody(const float DeltaSeconds, const bool bChar
 			OnBodyClipFinished(Finished);
 		}
 	}
-	const bool bDashFade = BodyState == ETerWingBodyState::Dash || (BodyState == ETerWingBodyState::Idle && Current.Clip == ETerWingClip::Dash);
-	const float Fade = bDashFade ? DashFadeTime : BodyFadeTime;
+	// Current.Clip is the playing clip, or the last one while Idle fades it out
+	const float Fade = GetBodyFadeTime(Current.Clip);
 	const float Rate = Fade > 0.f ? DeltaSeconds / Fade : 1.f;
 	if (Previous.Clip != ETerWingClip::Count)
 	{
@@ -618,6 +627,21 @@ void UTerWingAnimInstance::UpdateSway(const int32 S, const float DeltaSeconds, c
 		? State.Spring * (MaxOffset * (1.f - 2.f / (FMath::Exp(2.f * Size / MaxOffset) + 1.f)) / Size) : FVector::ZeroVector;
 }
 
+void UTerWingAnimInstance::ReadControlState()
+{
+	AActor* Owner = GetWingCharacter();
+	const UTerWeaponPresentationComponent* Weapons = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
+	const UAbilitySystemComponent* ASC = Owner ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner) : nullptr;
+	bCharging = ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
+	bDashing = ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Dash);
+
+	const FName Sockets[2] = {StowedSocket_L, StowedSocket_R};
+	for (int32 S = 0; S < 2; ++S)
+	{
+		Side[S].bDrawn = Weapons && Weapons->IsStowedTargetDrawn(Sockets[S]);
+	}
+}
+
 void UTerWingAnimInstance::NativeUpdateAnimation(const float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
@@ -643,17 +667,7 @@ void UTerWingAnimInstance::NativeUpdateAnimation(const float DeltaSeconds)
 	}
 	LastUpdateTime = Now;
 
-	AActor* Owner = Comp->GetOwner();
-	const UTerWeaponPresentationComponent* Weapons = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
-	const UAbilitySystemComponent* ASC = Owner ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner) : nullptr;
-	bCharging = ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
-	bDashing = ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Dash);
-
-	const FName Sockets[2] = {StowedSocket_L, StowedSocket_R};
-	for (int32 S = 0; S < 2; ++S)
-	{
-		Side[S].bDrawn = Weapons && Weapons->IsStowedTargetDrawn(Sockets[S]);
-	}
+	ReadControlState();
 	UpdateWingPose(DeltaSeconds);
 	const FTransform ComponentToWorld = Comp->GetComponentTransform();
 	for (int32 S = 0; S < 2; ++S)
@@ -719,8 +733,7 @@ void UTerWingMechAnimInstance::OnSetupExtra()
 ETerWingMechState UTerWingMechAnimInstance::ReadState(bool& bOutSprint) const
 {
 	bOutSprint = false;
-	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
-	const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
+	const AActor* Owner = GetWingCharacter();
 	const UCharacterMovementComponent* Move = Owner ? Owner->FindComponentByClass<UCharacterMovementComponent>() : nullptr;
 	const UTerCharacterMovementComponent* TerMove = Cast<UTerCharacterMovementComponent>(Move);
 	if (bDashing || (TerMove && TerMove->IsDashing()))
@@ -742,8 +755,7 @@ ETerWingMechState UTerWingMechAnimInstance::ReadState(bool& bOutSprint) const
 
 void UTerWingMechAnimInstance::UpdateTurn(const float DeltaSeconds)
 {
-	const USkeletalMeshComponent* Comp = GetSkelMeshComponent();
-	const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
+	const AActor* Owner = GetWingCharacter();
 	if (Owner)
 	{
 		const float Yaw = Owner->GetActorRotation().Yaw;
