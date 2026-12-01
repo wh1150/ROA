@@ -9,6 +9,7 @@
 #include "Engine/Blueprint.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HitProxies.h"
+#include "MarqueeDeselectChord.h"
 #include "MarqueeDeselectSettings.h"
 #include "SEditorViewport.h"
 #include "SSubobjectEditor.h"
@@ -94,11 +95,16 @@ FIntPoint FBlueprintMeshSelectionInputProcessor::ToPixel(const FVector2D& Positi
 
 bool FBlueprintMeshSelectionInputProcessor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& Event)
 {
+	if (Event.GetEffectingButton() != EKeys::LeftMouseButton || !GetDefault<UMarqueeDeselectSettings>()->bEnabled
+		|| !GEditor || GEditor->PlayWorld)
+	{
+		return false;
+	}
 	const FModifierKeysState Mods = Event.GetModifierKeys();
 	const bool bShiftClick = Mods.IsShiftDown() && !Mods.IsControlDown() && !Mods.IsAltDown();
-	const bool bCtrlDrag = Mods.IsControlDown() && (!Mods.IsShiftDown() || Mods.IsAltDown());
-	if (!GetDefault<UMarqueeDeselectSettings>()->bEnabled || Event.GetEffectingButton() != EKeys::LeftMouseButton
-		|| (!bShiftClick && !bCtrlDrag) || !GEditor || GEditor->PlayWorld || SlateApp.AnyMenusVisible())
+	const bool bSelectDrag = Mods.IsControlDown() && Mods.IsAltDown();
+	const bool bDeselectDrag = MarqueeDeselect::IsDeselectChord(Mods);
+	if ((!bShiftClick && !bSelectDrag && !bDeselectDrag) || SlateApp.AnyMenusVisible())
 	{
 		return false;
 	}
@@ -118,7 +124,6 @@ bool FBlueprintMeshSelectionInputProcessor::HandleMouseButtonDownEvent(FSlateApp
 
 	bPressed = true;
 	bClickOnly = bShiftClick;
-	bToggleClick = Mods.IsControlDown() && !Mods.IsAltDown();
 	Mode = bShiftClick || (Mods.IsAltDown() && Mods.IsShiftDown()) ? ESelectionMode::Add
 		: Mods.IsAltDown() ? ESelectionMode::Replace : ESelectionMode::Remove;
 	StartScreen = CurrentScreen = Event.GetScreenSpacePosition();
@@ -150,7 +155,7 @@ bool FBlueprintMeshSelectionInputProcessor::HandleMouseButtonUpEvent(FSlateAppli
 		return false;
 	}
 	CurrentScreen = Event.GetScreenSpacePosition();
-	if (!bClickOnly || !bDragging)
+	if (bDragging ? !bClickOnly : Mode != ESelectionMode::Remove)
 	{
 		ApplySelection(bDragging);
 	}
@@ -243,12 +248,7 @@ void FBlueprintMeshSelectionInputProcessor::ApplySelection(bool bRectangle)
 		? TArray<FSubobjectEditorTreeNodePtrType>() : Tree->GetSelectedNodes();
 	for (const FSubobjectEditorTreeNodePtrType& Hit : Hits)
 	{
-		if (bToggleClick && !bRectangle)
-		{
-			if (Desired.Contains(Hit)) { Desired.Remove(Hit); }
-			else { Desired.Add(Hit); }
-		}
-		else if (Mode == ESelectionMode::Remove)
+		if (Mode == ESelectionMode::Remove)
 		{
 			Desired.Remove(Hit);
 		}

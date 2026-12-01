@@ -29,5 +29,10 @@ public class MarqueeDeselect : ModuleRules
 			"TypedElementFramework",
 			"TypedElementRuntime",
 		});
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PublicSystemLibraries.Add("user32.lib");
+		}
 	}
 }

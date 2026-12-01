@@ -38,5 +38,4 @@ private:
 	bool bPressed = false;
 	bool bDragging = false;
 	bool bClickOnly = false;
-	bool bToggleClick = false;
 };

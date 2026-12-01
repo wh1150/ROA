@@ -29,6 +29,7 @@ namespace TerShanty
 
 	struct FLayoutParams
 	{
+		bool bGenerateAreaInfrastructure = false;
 		int32 Seed = 1337;
 		double CellSize = 100.0;              // cm
 		double ClusterSpacing = 3000.0;       // cm, distance between cluster centres
@@ -131,6 +132,9 @@ namespace TerShanty
 	struct FLayoutResult
 	{
 		TArray<FBlock> Blocks;
+		TArray<TArray<FVector2D>> AlleyPaths;
+		TArray<TPair<FVector2D, FVector2D>> FrontageGaps;
+		TSet<FIntPoint> AccessCells;
 		TArray<FAlleyCell> AlleyCenters;   // centre-line cells, thinned to ~2 m
 		TArray<FVector2D> DroppedCenters;  // centres that ended in a block too small / too thin
 		TArray<FHouse> Houses;
