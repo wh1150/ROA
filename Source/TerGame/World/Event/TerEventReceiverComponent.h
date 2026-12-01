@@ -30,6 +30,7 @@ public:
 private:
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	void HandleSetActive(FTerDialogueActionRequest Request);
+	void HandleSendSignal(FTerDialogueActionRequest Request);
 	void HandleEquipItem(FTerDialogueActionRequest Request);
 	void HandleSpawnerAction(FTerDialogueActionRequest Request);
 	void HandleStartBossCombat(FTerDialogueActionRequest Request, const TArray<ATerEnemySpawner*>& Spawners);
@@ -71,6 +72,7 @@ private:
 	FGameplayMessageListenerHandle SpawnListener;
 	FGameplayMessageListenerHandle WaitDefeatedListener;
 	FGameplayMessageListenerHandle StartBossCombatListener;
+	FGameplayMessageListenerHandle SendSignalListener;
 	FGameplayMessageListenerHandle ResetListener;
 	bool bRegistered = false;
 	bool bShuttingDown = false;
