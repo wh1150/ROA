@@ -1,5 +1,6 @@
 #include "Character/SilkTrap/TerSilkTrapSpider.h"
 #include "Common/TerSilkTrapAttackGroup.h"
+#include "Character/TerMuleCarrier.h"
 
 #include "AbilitySystemComponent.h"
 #include "AIController.h"
@@ -9,6 +10,8 @@
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "EngineUtils.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -24,6 +27,57 @@ void ATerSilkTrapSpider::SetAttackGroup(UTerSilkTrapAttackGroup* InGroup)
 {
 	AttackGroup = InGroup;
 	if (InGroup) InGroup->AddMember(this);
+}
+
+void ATerSilkTrapSpider::AddMuleToAvoid(ATerMuleCarrier* Mule)
+{
+	if (!IsValid(Mule)) return;
+	MulesToAvoid.RemoveAllSwap([](const TWeakObjectPtr<ATerMuleCarrier>& Entry) { return !Entry.IsValid(); });
+	MulesToAvoid.AddUnique(Mule);
+	GetCapsuleComponent()->IgnoreActorWhenMoving(Mule, true);
+	Mule->GetCapsuleComponent()->IgnoreActorWhenMoving(this, true);
+}
+
+FVector ATerSilkTrapSpider::GetMuleFootAvoidanceGoal(const FVector& Goal, const FVector& TargetLocation) const
+{
+	const FVector From = GetCharacterMovement()->GetActorFeetLocation();
+	const FVector Direction = (Goal - From).GetSafeNormal2D();
+	if (Direction.IsNearlyZero()) return Goal;
+	// A preference, not a blocker: keep room for the spider capsule and the foot's visible mechanism.
+	const double Radius = GetCapsuleComponent()->GetScaledCapsuleRadius() + 65.0;
+	double NearestAlong = FMath::Min(FVector::Dist2D(From, Goal), 600.0);
+	FVector NearestFoot = FVector::ZeroVector;
+	bool bDetour = false;
+	for (const TWeakObjectPtr<ATerMuleCarrier>& WeakMule : MulesToAvoid)
+	{
+		const ATerMuleCarrier* Mule = WeakMule.Get();
+		if (!Mule || FVector::DistSquared2D(From, Mule->GetActorLocation()) > FMath::Square(1500.0)) continue;
+		TArray<FVector, TInlineAllocator<4>> Contacts;
+		Mule->GetSpiderAvoidanceContacts(Contacts);
+		for (FVector Foot : Contacts)
+		{
+			if (FMath::Abs(Foot.Z - From.Z) > 150.0 || FVector::DistSquared2D(TargetLocation, Foot) < FMath::Square(Radius)) continue;
+			Foot.Z = From.Z;
+			const double Along = FVector::DotProduct(Foot - From, Direction);
+			const bool bInside = FVector::DistSquared2D(From, Foot) < FMath::Square(Radius);
+			if ((!bInside && Along < 0.0) || Along > NearestAlong) continue;
+			const FVector Closest = FMath::ClosestPointOnSegment(Foot, From, FVector(Goal.X, Goal.Y, From.Z));
+			if (FVector::DistSquared2D(Closest, Foot) >= FMath::Square(Radius)) continue;
+			NearestAlong = FMath::Max(0.0, Along);
+			NearestFoot = Foot;
+			bDetour = true;
+		}
+	}
+	if (!bDetour) return Goal;
+	const FVector Away = (From - NearestFoot).GetSafeNormal2D();
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Away.IsNearlyZero() ? Direction : Away);
+	const double Distance = FVector::Dist2D(From, NearestFoot);
+	if (Distance <= Radius) return NearestFoot + (Away.IsNearlyZero() ? Side : Away) * (Radius * 1.2);
+	const double TangentAlong = FMath::Square(Radius) / Distance;
+	const double TangentSide = Radius * FMath::Sqrt(FMath::Max(0.0, 1.0 - FMath::Square(Radius / Distance)));
+	const FVector Left = NearestFoot + (Away * TangentAlong + Side * TangentSide) * 1.2;
+	const FVector Right = NearestFoot + (Away * TangentAlong - Side * TangentSide) * 1.2;
+	return FVector::DistSquared2D(Left, Goal) <= FVector::DistSquared2D(Right, Goal) ? Left : Right;
 }
 
 bool ATerSilkTrapSpider::CanJoinGroupAttack(const APawn* Target) const
@@ -66,12 +120,20 @@ bool ATerSilkTrapSpider::MoveTowardsSurround(const APawn* Target, const FVector&
 	// 경로는 SurroundRepathInterval마다만 다시 구한다. 실패했으면 그동안은 곧장 다가가는 이동으로 대신한다.
 	if (Now < NextSurroundRepathTime) return bMoving || !bSurroundNavFailed;
 	NextSurroundRepathTime = Now + FMath::Max(SurroundRepathInterval, 0.05f);
-	FVector GoalOnFloor = Goal;
+	FVector GoalOnFloor = GetMuleFootAvoidanceGoal(Goal, Target->GetActorLocation());
 	GoalOnFloor.Z = Target->GetActorLocation().Z - Target->GetSimpleCollisionHalfHeight();
 	FNavLocation StartOnNav, GoalOnNav;
 	const FNavAgentProperties& Agent = GetNavAgentPropertiesRef();
 	bSurroundNavFailed = !Navigation->ProjectPointToNavigation(GetCharacterMovement()->GetActorFeetLocation(), StartOnNav, FVector(50, 50, 200), &Agent)
 		|| !Navigation->ProjectPointToNavigation(GoalOnFloor, GoalOnNav, FVector(100, 100, 200), &Agent);
+	if (bSurroundNavFailed && !GoalOnFloor.Equals(FVector(Goal.X, Goal.Y, GoalOnFloor.Z), 1.0))
+	{
+		// A foot preference must not prevent an otherwise reachable approach.
+		GoalOnFloor.X = Goal.X;
+		GoalOnFloor.Y = Goal.Y;
+		bSurroundNavFailed = !Navigation->ProjectPointToNavigation(GetCharacterMovement()->GetActorFeetLocation(), StartOnNav, FVector(50, 50, 200), &Agent)
+			|| !Navigation->ProjectPointToNavigation(GoalOnFloor, GoalOnNav, FVector(100, 100, 200), &Agent);
+	}
 	if (!bSurroundNavFailed && (!bMoving || FVector::DistSquared2D(GoalOnNav.Location, SurroundNavGoal) > FMath::Square(60.0)))
 	{
 		FAIMoveRequest Request(GoalOnNav.Location);
@@ -99,6 +161,7 @@ void ATerSilkTrapSpider::StopNavMove()
 void ATerSilkTrapSpider::BeginPlay()
 {
 	Super::BeginPlay();
+	for (TActorIterator<ATerMuleCarrier> It(GetWorld()); It; ++It) AddMuleToAvoid(*It);
 	SetBlocksCharacters(true);
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
 }
@@ -400,6 +463,8 @@ bool ATerSilkTrapSpider::HandleCombatHit(const FVector& HitDirection, AActor* At
 
 void ATerSilkTrapSpider::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	for (const TWeakObjectPtr<ATerMuleCarrier>& WeakMule : MulesToAvoid)
+		if (ATerMuleCarrier* Mule = WeakMule.Get()) Mule->GetCapsuleComponent()->IgnoreActorWhenMoving(this, false);
 	if (UTerSilkTrapAttackGroup* Group = AttackGroup.Get()) Group->FinishAttack(this);
 	Super::EndPlay(EndPlayReason);
 }

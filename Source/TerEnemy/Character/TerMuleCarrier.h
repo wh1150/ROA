@@ -58,7 +58,14 @@ enum class ETerMuleSlamPhase : uint8
 	Recover,
 	StompRaise,
 	StompStrike,
-	StompRecover
+	StompRecover,
+	BulldozerGather,
+	BulldozerStrike,
+	BulldozerHold,
+	BulldozerDash,
+	BulldozerRecover,
+	BulldozerWindup,
+	BulldozerPush
 };
 
 /** Baked polygons and the visibility slot selected for each leg's break. */
@@ -141,6 +148,8 @@ public:
 		UAbilitySystemComponent* SourceASC, ATerSilkTrap* SourceTrap, bool bBreakArmor);
 	/** 뮬 전체의 단일 장갑에 최대치의 33.4%를 한 번 적용한다. */
 	void ApplyMineLandingDamage(int32 ContactLeg = 0);
+	/** Current sole/stump contacts for nearby melee-spider path preferences; no physical obstacle is created. */
+	void GetSpiderAvoidanceContacts(TArray<FVector, TInlineAllocator<4>>& OutContacts) const;
 	bool TryCrushPrimedBetty(ATerSilkTrapBouncingBetty* Betty, bool bLandingPose = false, bool bFrontFeetOnly = false);
 	/** A re-hit inverted Betty sweeps into the front feet without needing a stomp or jump. */
 	bool TryHitSlidingBetty(ATerSilkTrapBouncingBetty* Betty, const FVector& From, const FVector& To);
@@ -156,6 +165,9 @@ public:
 	void SlamForCheat(AActor* Target);
 	/** Development cheat: starts the close front-leg stomp at Target right away (same conditions as SlamForCheat). */
 	void StompForCheat(AActor* Target);
+	void BulldozerForCheat(AActor* Target);
+	/** Development preview: repeat only the bulldozer, returning to the starting transform between takes. */
+	void SetBulldozerLoopForCheat(AActor* Target, bool bEnable);
 
 	UFUNCTION(BlueprintCallable, Category="MULE|Deployment")
 	void DeployTraps();
@@ -255,8 +267,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0.1", Units="s")) float EmergencyLightPeriod = 1.6f;
 	/** 절뚝임: 다 걸을 때 1초당 걸음 주기, 기우뚱 각도, 아픈 쪽을 디딜 때 내려앉는 깊이. */
 	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0")) float LimpCycleRate = 1.1f;
-	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(Units="deg")) float LimpRollDegrees = 4.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(Units="deg")) float LimpRollDegrees = 2.8f;
 	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float LimpDip = 8.0f;
+	/** 비상 자세에서 발은 디딘 채 몸통의 로컬 위쪽으로 들어 올리는 거리. 일어서기의 끝 자세에도 적용한다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float EmergencyBodyLift = 25.0f;
 	/** 오류 베티로 만들 첫 살포의 사출 순서(0부터). 비우면 MULE에서 본 방향이 서로 가장 다른 착지점을 고른다. 범위 밖·중복은 무시. */
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty") TArray<int32> ErrorBettyIndices;
 	/** 오류 베티 중 사출구에 걸려 구르며 날아가는 것(오류 베티 안의 순번, -1이면 없음). */
@@ -274,7 +288,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0.1", ClampMax="2")) float TumbleDurationScale = 0.9f;
 	UPROPERTY(EditAnywhere, Category="MULE|Movement", meta=(ClampMin="0")) float FollowSpeed = 120.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Movement", meta=(ClampMin="100")) float FollowStopDistance = 400.0f;
-	UPROPERTY(EditAnywhere, Category="MULE|Movement", meta=(ClampMin="1")) float TurnSpeed = 60.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Movement", meta=(ClampMin="1")) float TurnSpeed = 40.0f;
 	/** 정지 중에는 이 각도까지 발을 고정하고 몸체만 비튼다. */
 	UPROPERTY(EditAnywhere, Category="MULE|Movement", meta=(ClampMin="1", ClampMax="45", Units="deg")) float BodyTurnThreshold = 20.0f;
 	/** 다리 회전을 시작한 뒤에는 더 작은 각도까지 정렬해 경계에서 재시작하지 않는다. */
@@ -362,7 +376,7 @@ protected:
 	/** 부서진 앞다리(그루터기)로 다시 일어나는 시간. */
 	UPROPERTY(EditAnywhere, Category="MULE|Groggy", meta=(ClampMin="0.2", Units="s")) float RecoverDuration = 1.6f;
 	/** 그루터기로 선 자세: 앞으로 숙이는 각도와 몸을 낮추는 높이. */
-	UPROPERTY(EditAnywhere, Category="MULE|Groggy", meta=(Units="deg")) float BrokenStancePitch = -8.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Groggy", meta=(Units="deg")) float BrokenStancePitch = -5.6f;
 	UPROPERTY(EditAnywhere, Category="MULE|Groggy", meta=(ClampMin="0", Units="cm")) float BrokenStanceDrop = 35.0f;
 	/** 부서진 앞다리에서 남아 맞을 수 있는 윗부분 뼈(FL, FR). 없으면 그 다리는 더 맞지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Groggy") FName StumpBoneFL = TEXT("Leg_FL_Mid");
@@ -440,6 +454,21 @@ protected:
 	/** 앞발을 들 때 가슴을 드는 각도. */
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp", meta=(Units="deg")) float StompRaisePitch = 14.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp") FName StompHitId = TEXT("MuleStomp");
+	/** 전용 앞다리 모으기 → 내려찍기 → 지면 돌진 → 회복. */
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerGatherTime = 0.46f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerWindupTime = 0.6f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerPushTime = 0.3f;
+	/** Delay only the front-foot release; body rise and impact timing stay unchanged. */
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="s")) float BulldozerFootReleaseDelay = 0.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerStrikeTime = 0.14f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerHoldTime = 0.55f / 1.3f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerDashTime = 0.55f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="cm")) float BulldozerDashDistance = 650.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="s")) float BulldozerCooldown = 10.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerRecoverTime = 2.2f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0")) float BulldozerDamage = 60.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0")) float BulldozerPoiseDamage = 60.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="cm")) float BulldozerRadius = 100.0f;
 	/** 점프·근접 내려찍기 예비 동작 동안 머리 정면에 켜지는 사전 알림(NS_DroneStrafeWarning을 로컬 공간으로 바꾼 MULE 전용 NS_MuleAttackWarning: 몸이 움직여도 불빛이 따라간다). */
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Warning") TObjectPtr<UNiagaraSystem> AttackWarningFX;
 	/** 알림이 켜지는 자리(액터 기준, 기준 포즈). 배열 순서대로 AttackWarningInterval마다 하나씩 켜져 각각 한 번 번쩍이고 꺼진다. 뷰포트에서 끌어 옮길 수 있다. */
@@ -491,6 +520,13 @@ private:
 	/** 기준 포즈의 네 발끝(앞왼, 앞오, 뒤오, 뒤왼: 사각형 순서) 월드 위치. 메시가 없으면 false. */
 	bool GetLandingFootprint(FVector (&OutFeet)[4]) const;
 	void BeginStomp(AActor* Target);
+	void BeginBulldozer(AActor* Target);
+	void UpdateBulldozer(float DeltaSeconds);
+	void BulldozerImpact();
+	void GetBulldozerFootprint(FVector (&Feet)[2]) const;
+	bool IsInBulldozerReach(const FVector& Location) const;
+	FTerCombatHitDispatchParams MakeBulldozerHit(AActor* Target, const FVector& Ground, bool bDash) const;
+	void UpdateBulldozerDash(float DeltaSeconds);
 	bool IsFlinching() const { return LegDamageFlinchElapsed >= 0.0f; }
 	/** 머리 정면 사전 알림: 예비 동작을 시작할 때 켜기 시작하고, 끝나거나 취소되면 모두 끈다. */
 	void StartAttackWarning();
@@ -630,6 +666,15 @@ private:
 	double NextSlamTime = 0.0;
 	double NextStompTime = 0.0;
 	bool bStompFollowUpPending = false;
+	bool bBulldozerDashHit = false;
+	/** X: closure, Y: front-leg tuck, Z: -6..-7 recovery, -4..-5 impact, -2..-3 rebound, -1 grounded, 0..1 dash. */
+	FVector RigBulldozerPose = FVector(0, 0, -1);
+	double NextBulldozerTime = 0.0;
+	FVector BulldozerDirection = FVector::ForwardVector;
+	bool bBulldozerLoopForCheat = false;
+	TWeakObjectPtr<AActor> BulldozerLoopTarget;
+	FTransform BulldozerLoopStart = FTransform::Identity;
+	double NextBulldozerLoopTime = 0.0;
 	UPROPERTY(Transient) TArray<TObjectPtr<UNiagaraComponent>> AttackWarningComponents;
 	float AttackWarningElapsed = 0.0f;
 	/** 이번 예비 동작에서 켜진 알림 수(-1이면 꺼져 있음). */

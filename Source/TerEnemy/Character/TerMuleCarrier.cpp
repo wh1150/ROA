@@ -1,6 +1,7 @@
 #include "Character/TerMuleCarrier.h"
 #include "Character/TerMuleExecutionComponent.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
+#include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "AIController.h"
@@ -221,6 +222,8 @@ void ATerMuleCarrier::MapRig(UControlRigComponent* Component)
 void ATerMuleCarrier::BeginPlay()
 {
 	Super::BeginPlay();
+	// The dash moves the capsule in actor tick. Solve planted feet against that same-frame transform.
+	ProceduralRig->AddTickPrerequisiteActor(this);
 	// 공격 그룹은 모체 사망 후에도 남은 거미들이 소유한다. 파괴되는 액터의 서브오브젝트 수명에 묶지 않는다.
 	SpiderGroup = DuplicateObject<UTerSilkTrapAttackGroup>(SpiderGroup, GetWorld());
 	AbilitySystem->InitAbilityActorInfo(this, this);
@@ -239,6 +242,24 @@ void ATerMuleCarrier::BeginPlay()
 		ProceduralRig->SetControlRigAssetReference(FControlRigAssetStrongReference(ProceduralRigClass));
 		ProceduralRig->Initialize();
 		UpdateRigBrokenLegs();
+	}
+	for (TActorIterator<ATerSilkTrapSpider> It(GetWorld()); It; ++It) It->AddMuleToAvoid(this);
+}
+
+void ATerMuleCarrier::GetSpiderAvoidanceContacts(TArray<FVector, TInlineAllocator<4>>& OutContacts) const
+{
+	OutContacts.Reset();
+	if (bDestroyed || RigLeapTuck >= 0.0 || !ProceduralRig->GetControlRig()) return;
+	static const FName SoleBones[] = {TEXT("Leg_FL_Lower01"), TEXT("Leg_FR_Lower01"), TEXT("Leg_BL_Lower01"), TEXT("Leg_BR_Lower01")};
+	static const FName StumpBones[] = {TEXT("Leg_FL_Lower08"), TEXT("Leg_FR_Lower08"), TEXT("Leg_BL_Lower08"), TEXT("Leg_BR_Lower08")};
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		const bool bBroken = (BrokenLegMask & (1 << Index)) != 0;
+		const FName Bone = bBroken ? StumpBones[Index] : SoleBones[Index];
+		const FVector RestContact = bBroken ? Ter::MuleRig::GetStumpContactRest(Index) : Ter::MuleRig::GetToeTipRest(Index);
+		const FVector LocalContact = ProceduralRig->GetInitialBoneTransform(Bone).InverseTransformPosition(RestContact);
+		OutContacts.Add(ProceduralRig->GetComponentTransform().TransformPosition(
+			ProceduralRig->GetBoneTransform(Bone).TransformPosition(LocalContact)));
 	}
 }
 
@@ -267,9 +288,13 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 		Rig->SetPublicVariableValue<double>(FrontLiftVariable, RigFrontLift);
 		static const FName StompClosureVariable(TEXT("CarrierStompClosure"));
 		Rig->SetPublicVariableValue<double>(StompClosureVariable, RigStompClosure);
+		static const FName BulldozerVariable(TEXT("CarrierBulldozerPose"));
+		Rig->SetPublicVariableValue<FVector>(BulldozerVariable, RigBulldozerPose);
+		static const FName ResetGaitVariable(TEXT("CarrierBulldozerActive"));
+		Rig->SetPublicVariableValue<bool>(ResetGaitVariable, SlamPhase >= ETerMuleSlamPhase::BulldozerGather);
 		// 공중에서는 지면 IK가 발과 몸을 땅으로 끌어내리지 않게 끈다.
 		static const FName GroundTraceVariable(TEXT("ShouldDoIKTrace"));
-		Rig->SetPublicVariableValue<bool>(GroundTraceVariable, RigLeapTuck < 0.0);
+		Rig->SetPublicVariableValue<bool>(GroundTraceVariable, RigLeapTuck < 0.0 && RigBulldozerPose.X <= 0.0 && RigBulldozerPose.Y <= 0.0);
 	}
 }
 
@@ -1564,6 +1589,7 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!HasAuthority()) return;
+	if (bBulldozerLoopForCheat && GetWorld()->IsPaused()) return;
 	if (bDestroyed)
 	{
 		UpdateCorpse(DeltaSeconds);
@@ -1574,6 +1600,32 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 	UpdateEmergency(DeltaSeconds);
 	if (bDowned)
 	{
+		UpdateBodyPresentation(DeltaSeconds);
+		return;
+	}
+	if (bBulldozerLoopForCheat && !bExecutionActive)
+	{
+		StopNavigationFollow();
+		bTurningWithLegs = false;
+		BeginEngagement();
+		if ((BrokenLegMask & 3) == 0 && LegBreakReactionElapsed >= 1.2f && !IsFlinching())
+		{
+			if (SlamPhase == ETerMuleSlamPhase::None && WakeProgress >= 1.0f && GetWorld()->GetTimeSeconds() >= NextBulldozerLoopTime)
+			{
+				if (!BulldozerLoopTarget.IsValid()) BulldozerLoopTarget = UGameplayStatics::GetPlayerPawn(this, 0);
+				if (BulldozerLoopTarget.IsValid())
+				{
+					SetActorTransform(BulldozerLoopStart, false, nullptr, ETeleportType::TeleportPhysics);
+					BeginBulldozer(BulldozerLoopTarget.Get());
+				}
+			}
+			if (SlamPhase >= ETerMuleSlamPhase::BulldozerGather)
+			{
+				UpdateSlam(DeltaSeconds);
+				if (SlamPhase == ETerMuleSlamPhase::None) NextBulldozerLoopTime = GetWorld()->GetTimeSeconds() + 1.0;
+			}
+		}
+		else if (SlamPhase != ETerMuleSlamPhase::None) CancelAttackForArmorBreak();
 		UpdateBodyPresentation(DeltaSeconds);
 		return;
 	}
@@ -1652,7 +1704,8 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 		&& FVector::DotProduct(GetActorForwardVector(), Direction) > 0.9)
 	{
 		const bool bInStompReach = IsInStompReach(Player->GetActorLocation());
-		if (Now >= NextStompTime && bInStompReach) BeginStomp(Player);
+		if (Now >= NextStompTime && Now >= NextBulldozerTime && IsInBulldozerReach(Player->GetActorLocation())) BeginBulldozer(Player);
+		else if (Now >= NextStompTime && bInStompReach) BeginStomp(Player);
 		else if (Now >= NextSlamTime && !bInStompReach && Distance >= SlamMinDistance && Distance <= SlamMaxDistance) BeginSlam(Player);
 	}
 }
@@ -1858,7 +1911,7 @@ void ATerMuleCarrier::UpdateFacing(const FVector& Direction, const float DeltaSe
 		SetActorRotation(FMath::RInterpConstantTo(GetActorRotation(), FRotator(0, TargetYaw, 0), DeltaSeconds, bSettling ? SlamSettleTurnSpeed : TurnSpeed));
 	const float RemainingYaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, TargetYaw);
 	const float Aim = bTranslating || bSettling ? 0.0f : FMath::Clamp(RemainingYaw, -Threshold, Threshold);
-	BodyAimYaw = FMath::FInterpConstantTo(BodyAimYaw, Aim, DeltaSeconds, 90.0f);
+	BodyAimYaw = FMath::FInterpConstantTo(BodyAimYaw, Aim, DeltaSeconds, 60.0f);
 }
 
 void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
@@ -1920,7 +1973,8 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 			// 리그의 엎드림 시각을 거꾸로 감아 발을 엎드리기 전에 디딘 자리로 되돌린다(뒷다리 버둥거림도 함께 풀린다).
 			RigDownedTime = 1.6 * (1.0 - A);
 			// 엎드린 자세에서 그루터기로 선 자세로, 힘겹게 떨며 몸을 일으킨다.
-			const FTransform Stand(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(BrokenStancePitch)), FVector(0, 0, -BrokenStanceDrop));
+			FTransform Stand(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(BrokenStancePitch)), FVector(0, 0, -BrokenStanceDrop));
+			Stand.AddToTranslation(Stand.GetRotation().RotateVector(FVector::UpVector) * EmergencyBodyLift);
 			FTransform Pose;
 			Pose.Blend(RecoverFromPose, Stand, A);
 			const double Effort = FMath::Sin(UE_PI * A);
@@ -2063,6 +2117,12 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 	UpdateSteam(DeltaSeconds);
 	BodyPresentation = FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(BodyAimYaw))
 		* FQuat(FVector::ForwardVector, Pitch) * FQuat(FVector::RightVector, Roll), FVector(0, -Back, Height));
+	if (SlamPhase >= ETerMuleSlamPhase::BulldozerGather)
+	{
+		if (SlamPhase == ETerMuleSlamPhase::BulldozerWindup)
+			BodyPresentation = Ter::MuleRig::GetBulldozerPreparationBody(SlamElapsed / FMath::Max(BulldozerWindupTime, 0.05f));
+		else BodyPresentation = Ter::MuleRig::GetBulldozerBodyPose(RigBulldozerPose);
+	}
 	if ((BrokenLegMask & 3) == 3)
 	{
 		// 두 앞다리를 잃은 채 다시 섰다: 그루터기에 맞춰 앞으로 숙이고 몸을 낮춘다(일어서기의 끝 자세와 같다).
@@ -2079,6 +2139,8 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 				* BodyPresentation.GetRotation()).GetNormalized());
 			BodyPresentation.AddToTranslation(FVector(0, 0, -LimpDip * FMath::Max(Step, 0.0) * Walk));
 		}
+		// 발 목표는 유지하고, 기울어진 몸통의 위쪽으로 들어 올려 접힌 앞다리와의 간격을 벌린다.
+		BodyPresentation.AddToTranslation(BodyPresentation.GetRotation().RotateVector(FVector::UpVector) * EmergencyBodyLift);
 	}
 	if (LegBreakReactionElapsed < 1.2f)
 	{
@@ -2212,6 +2274,11 @@ void ATerMuleCarrier::BeginSlam(AActor* Target)
 
 void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 {
+	if (SlamPhase >= ETerMuleSlamPhase::BulldozerGather)
+	{
+		UpdateBulldozer(DeltaSeconds);
+		return;
+	}
 	SlamElapsed += DeltaSeconds;
 	AActor* Target = SlamTarget.Get();
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -2399,7 +2466,8 @@ bool ATerMuleCarrier::TryCrushPrimedBetty(ATerSilkTrapBouncingBetty* Betty, cons
 		if (bFrontFeetOnly)
 		{
 			FVector StompFeet[2];
-			GetStompFootprint(StompFeet);
+			if (SlamPhase >= ETerMuleSlamPhase::BulldozerGather) GetBulldozerFootprint(StompFeet);
+			else GetStompFootprint(StompFeet);
 			Feet[0] = StompFeet[0];
 			Feet[1] = StompFeet[1];
 			const double Radius = StompRadius + Betty->GetPrimedContactRadius();
@@ -2518,6 +2586,8 @@ void ATerMuleCarrier::CancelAttackForArmorBreak()
 void ATerMuleCarrier::CancelSlam()
 {
 	bStompFollowUpPending = false;
+	bBulldozerDashHit = false;
+	RigBulldozerPose = FVector(0, 0, -1);
 	if (SlamPhase == ETerMuleSlamPhase::None) return;
 	if (SlamPhase == ETerMuleSlamPhase::Air)
 	{
@@ -2550,6 +2620,185 @@ void ATerMuleCarrier::BeginStomp(AActor* Target)
 	SlamSettleEndTime = 0.0;
 	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
 	StopNavigationFollow();
+}
+
+void ATerMuleCarrier::BeginBulldozer(AActor* Target)
+{
+	SlamTarget = Target;
+	SlamPhase = ETerMuleSlamPhase::BulldozerWindup;
+	SlamElapsed = 0.0f;
+	RigBulldozerPose = FVector(0, 0, -1);
+	bBulldozerDashHit = false;
+	bStompFollowUpPending = false;
+	BulldozerDirection = GetActorForwardVector().GetSafeNormal2D();
+	NextBulldozerTime = GetWorld()->GetTimeSeconds() + FMath::Max(BulldozerCooldown, 0.0f);
+	StopNavigationFollow();
+	StartAttackWarning();
+}
+
+void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
+{
+	SlamElapsed += DeltaSeconds;
+	bool bWarningUpdated = false;
+	if (SlamPhase == ETerMuleSlamPhase::BulldozerWindup)
+	{
+		RigBulldozerPose = FVector(0, 0, -1);
+		UpdateAttackWarning(DeltaSeconds);
+		bWarningUpdated = true;
+		if (SlamElapsed < FMath::Max(BulldozerWindupTime, 0.05f)) return;
+		SlamElapsed -= FMath::Max(BulldozerWindupTime, 0.05f);
+		SlamPhase = ETerMuleSlamPhase::BulldozerPush;
+	}
+	if (SlamPhase == ETerMuleSlamPhase::BulldozerPush || SlamPhase == ETerMuleSlamPhase::BulldozerGather || SlamPhase == ETerMuleSlamPhase::BulldozerStrike)
+	{
+		const float PushTime = FMath::Max(BulldozerPushTime, 0.05f);
+		const float GatherEnd = PushTime + FMath::Max(BulldozerGatherTime, 0.05f);
+		const float ImpactTime = GatherEnd + FMath::Max(BulldozerStrikeTime, 0.05f);
+		// One clock preserves momentum through phase boundaries, including frame overshoot.
+		RigBulldozerPose = Ter::MuleRig::GetBulldozerReboundPose(SlamElapsed / ImpactTime, BulldozerFootReleaseDelay / ImpactTime);
+		if (SlamElapsed >= ImpactTime)
+		{
+			RigBulldozerPose = Ter::MuleRig::GetBulldozerImpactPose(0.0);
+			SlamPhase = ETerMuleSlamPhase::BulldozerHold;
+			SlamElapsed = 0.0f;
+			StopAttackWarning();
+			BulldozerImpact();
+		}
+		else if (SlamElapsed >= GatherEnd)
+		{
+			SlamPhase = ETerMuleSlamPhase::BulldozerStrike;
+			StopAttackWarning();
+		}
+		else
+		{
+			SlamPhase = SlamElapsed >= PushTime ? ETerMuleSlamPhase::BulldozerGather : ETerMuleSlamPhase::BulldozerPush;
+			if (!bWarningUpdated) UpdateAttackWarning(DeltaSeconds);
+		}
+	}
+	else if (SlamPhase == ETerMuleSlamPhase::BulldozerHold)
+	{
+		RigBulldozerPose = Ter::MuleRig::GetBulldozerImpactPose(SlamElapsed);
+		if (SlamElapsed >= FMath::Max(BulldozerHoldTime, 0.05f))
+		{
+			SlamPhase = ETerMuleSlamPhase::BulldozerDash;
+			SlamElapsed = 0.0f;
+			RigBulldozerPose.Z = 0.0;
+		}
+	}
+	else if (SlamPhase == ETerMuleSlamPhase::BulldozerDash)
+	{
+		RigBulldozerPose.Z = FMath::Clamp(SlamElapsed / FMath::Max(BulldozerDashTime, 0.05f), 0.0f, 1.0f);
+		UpdateBulldozerDash(DeltaSeconds);
+	}
+	else if (SlamPhase == ETerMuleSlamPhase::BulldozerRecover)
+	{
+		RigBulldozerPose = Ter::MuleRig::GetBulldozerRecoveryPose(SlamElapsed / FMath::Max(BulldozerRecoverTime, 0.05f));
+		if (SlamElapsed >= FMath::Max(BulldozerRecoverTime, 0.05f))
+		{
+			RigBulldozerPose = FVector(0, 0, -1);
+			SlamPhase = ETerMuleSlamPhase::None;
+			SlamElapsed = 0.0f;
+		}
+	}
+}
+
+void ATerMuleCarrier::GetBulldozerFootprint(FVector (&Feet)[2]) const
+{
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		FVector Contact = Ter::MuleRig::GetBulldozerToeTip(Index);
+		Contact.Z = Ter::MuleRig::GetToeTipRest(Index).Z;
+		Feet[Index] = ProceduralRig->GetComponentTransform().TransformPosition(Contact);
+	}
+}
+
+bool ATerMuleCarrier::IsInBulldozerReach(const FVector& Location) const
+{
+	FVector Feet[2];
+	GetBulldozerFootprint(Feet);
+	const FVector Closest = FMath::ClosestPointOnSegment(FVector(Location.X, Location.Y, Feet[0].Z), Feet[0], Feet[1]);
+	return FVector::DistSquared2D(Location, Closest) <= FMath::Square(BulldozerRadius)
+		&& FMath::Abs(Location.Z - Closest.Z) < 250.0;
+}
+
+void ATerMuleCarrier::BulldozerImpact()
+{
+	FVector Feet[2];
+	GetBulldozerFootprint(Feet);
+	for (const FVector& Foot : Feet)
+	{
+		SpawnExecutionFX(GroundImpactFX, Foot, SlamFootImpactScale);
+		SpawnExecutionFX(SlamFootDustFX, Foot, SlamFootDustScale);
+	}
+	AActor* Target = SlamTarget.Get();
+	bool bHitTarget = false;
+	if (IsValid(Target))
+	{
+		const FVector Location = Target->GetActorLocation();
+		const FVector Closest = FMath::ClosestPointOnSegment(FVector(Location.X, Location.Y, Feet[0].Z), Feet[0], Feet[1]);
+		bHitTarget = IsInBulldozerReach(Location);
+		if (bHitTarget) FTerCombatHitDispatcher::Dispatch(MakeBulldozerHit(Target, Closest, false));
+	}
+	TriggerMinesUnderFeet(bHitTarget, true);
+}
+
+FTerCombatHitDispatchParams ATerMuleCarrier::MakeBulldozerHit(AActor* Target, const FVector& Ground, const bool bDash) const
+{
+	FTerCombatHitDispatchParams Hit;
+	Hit.SourceAbilitySystem = AbilitySystem;
+	Hit.SourceObject = this;
+	Hit.Target = Target;
+	Hit.AttackDirection = BulldozerDirection;
+	Hit.HitResult.HitObjectHandle = FActorInstanceHandle(Target);
+	Hit.HitResult.Component = Cast<UPrimitiveComponent>(Target->GetRootComponent());
+	Hit.HitResult.Location = Hit.HitResult.ImpactPoint = Ground;
+	Hit.HitResult.ImpactNormal = -BulldozerDirection;
+	Hit.HitResult.TraceStart = Ground;
+	Hit.HitResult.TraceEnd = Target->GetActorLocation();
+	Hit.bCanBeGuarded = true;
+	Hit.HitId = bDash ? FName(TEXT("MuleBulldozerDash")) : FName(TEXT("MuleBulldozerSlam"));
+	Hit.AttackType = ETerAttackType::Strong;
+	Hit.FixedDamage = BulldozerDamage;
+	Hit.PoiseDamage = BulldozerPoiseDamage;
+	Hit.ReactionStage = TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
+	Hit.bUseAttackDirectionForGuard = bDash;
+	return Hit;
+}
+
+void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
+{
+	FVector BeforeFeet[2];
+	GetBulldozerFootprint(BeforeFeet);
+	const float Duration = FMath::Max(BulldozerDashTime, 0.05f);
+	const double Before = Ter::MuleRig::GetBulldozerDashDistanceAlpha((SlamElapsed - DeltaSeconds) / Duration);
+	const double After = Ter::MuleRig::GetBulldozerDashDistanceAlpha(SlamElapsed / Duration);
+	FHitResult Block;
+	SetActorLocation(GetActorLocation() + BulldozerDirection * (FMath::Max(BulldozerDashDistance, 0.0f) * (After - Before)), true, &Block);
+	FVector AfterFeet[2];
+	GetBulldozerFootprint(AfterFeet);
+	AActor* Target = SlamTarget.Get();
+	if (!bBulldozerDashHit && IsValid(Target))
+	{
+		const FVector Start = (BeforeFeet[0] + BeforeFeet[1]) * 0.5;
+		const FVector End = (AfterFeet[0] + AfterFeet[1]) * 0.5;
+		const FVector Location = Target->GetActorLocation();
+		const FVector Closest = FMath::ClosestPointOnSegment(FVector(Location.X, Location.Y, Start.Z), Start, End);
+		const double Radius = BulldozerRadius + FVector::Dist2D(AfterFeet[0], AfterFeet[1]) * 0.5;
+		if (FVector::DistSquared2D(Location, Closest) <= FMath::Square(Radius) && FMath::Abs(Location.Z - Closest.Z) < 250.0)
+		{
+			// The entire sliding bar is one hit, even while both feet keep touching the target.
+			bBulldozerDashHit = true;
+			FTerCombatHitDispatcher::Dispatch(MakeBulldozerHit(Target, Closest, true));
+			if (SlamPhase != ETerMuleSlamPhase::BulldozerDash) return;
+		}
+	}
+	if (Block.bBlockingHit || SlamElapsed >= Duration)
+	{
+		SlamPhase = ETerMuleSlamPhase::BulldozerRecover;
+		SlamElapsed = 0.0f;
+		RigBulldozerPose = Ter::MuleRig::GetBulldozerRecoveryPose(0.0);
+		NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
+	}
 }
 
 void ATerMuleCarrier::EnsureAttackWarningComponents()
@@ -2721,6 +2970,29 @@ void ATerMuleCarrier::StompForCheat(AActor* Target)
 	if (bDestroyed || bDowned || IsDeployingArmorSpiders() || !HasAuthority() || SlamPhase != ETerMuleSlamPhase::None
 		|| DeploymentPhase != ETerMuleDeploymentPhase::Idle || !IsValid(Target)) return;
 	BeginStomp(Target);
+}
+
+void ATerMuleCarrier::BulldozerForCheat(AActor* Target)
+{
+	if (bDestroyed || bDowned || IsDeployingArmorSpiders() || !HasAuthority() || SlamPhase != ETerMuleSlamPhase::None
+		|| bExecutionActive || (BrokenLegMask & 3) != 0 || LegBreakReactionElapsed < 1.2f || IsFlinching()) return;
+	BeginBulldozer(Target);
+}
+
+void ATerMuleCarrier::SetBulldozerLoopForCheat(AActor* Target, const bool bEnable)
+{
+	if (!HasAuthority() || bDestroyed || bExecutionActive) return;
+	bBulldozerLoopForCheat = bEnable;
+	BulldozerLoopTarget = bEnable ? Target : nullptr;
+	if (!bEnable) return;
+	CancelSlam();
+	StopNavigationFollow();
+	StopArmorSpiderDeployment();
+	DeploymentPhase = ETerMuleDeploymentPhase::Idle;
+	bQueueSpiders = false;
+	PendingMineLandings.Reset();
+	BulldozerLoopStart = GetActorTransform();
+	NextBulldozerLoopTime = 0.0;
 }
 
 double ATerMuleCarrier::GetSlamAirProgress() const

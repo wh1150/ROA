@@ -34,6 +34,8 @@ struct TERENEMY_API FMuleGaitFootState
 	bool bSwinging = false;
 	UPROPERTY()
 	bool bNeedsPlant = false;
+	/** Resume from the contact controls written by an overriding attack pose. */
+	UPROPERTY() bool bCapturePlantOnResume = false;
 };
 
 /**
@@ -99,6 +101,10 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	/** Maximum distance in centimeters the body travels per gait cycle. */
 	UPROPERTY(meta = (Input, ClampMin = "1.0"))
 	double StrideLength;
+
+	/** Turning stride scales: X front, Y rear. Values below one shorten turning steps. */
+	UPROPERTY(meta = (Input))
+	FVector2D TurnStrideScales = FVector2D(0.55, 0.65);
 
 	/** Swing apex height in centimeters for a very short step. */
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
@@ -285,6 +291,8 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	int32 PreviousBrokenLegMask = 0;
 	UPROPERTY()
 	bool bWasDowned = false;
+	UPROPERTY()
+	double PreviousDownedTime = -1.0;
 	UPROPERTY()
 	bool bWasLeaping = false;
 };

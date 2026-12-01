@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
+#include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
 
 #include "Rigs/RigHierarchy.h"
 
 namespace Ter::MuleRig
 {
 	static const FVector LocalX = FVector::XAxisVector;
-	static const FVector LocalY = FVector::YAxisVector;
+	static const FVector LocalZ = FVector::ZAxisVector;
 
 	static FRigElementKey Bone(const FName Name)
 	{
@@ -197,51 +198,6 @@ namespace Ter::MuleRig
 		Hierarchy->SetGlobalTransformByIndex(Joint, JointTransform, false, true);
 	}
 
-	static void RotateBallTowardsPoint(
-		URigHierarchy* Hierarchy,
-		const int32 Joint,
-		const FVector& Effector,
-		const FVector& Target)
-	{
-		FTransform JointTransform = Hierarchy->GetGlobalTransformByIndex(Joint, false);
-		FVector ToEffector = Effector - JointTransform.GetLocation();
-		FVector ToTarget = Target - JointTransform.GetLocation();
-		if (!ToEffector.Normalize() || !ToTarget.Normalize())
-		{
-			return;
-		}
-		const FQuat Delta = FQuat::FindBetweenNormals(ToEffector, ToTarget);
-		JointTransform.SetRotation((Delta * JointTransform.GetRotation()).GetNormalized());
-		Hierarchy->SetGlobalTransformByIndex(Joint, JointTransform, false, true);
-	}
-
-	// Twist the solved chain about hip-to-contact, preserving contact and hinge angles.
-	// Select the nearest attainable branch with the remaining shin 75 degrees below horizontal.
-	static void StandStumpUpright(URigHierarchy* Hierarchy, const int32 Upper, const int32 Knee,
-		const int32 Ankle, const FVector& ContactRest, const FVector& Up, const double Alpha)
-	{
-		FTransform Hip = Hierarchy->GetGlobalTransformByIndex(Upper, false);
-		const FVector Contact = CurrentRestPoint(Hierarchy, Ankle, ContactRest);
-		const FVector Axis = (Contact - Hip.GetLocation()).GetSafeNormal();
-		const FVector Shin = Hierarchy->GetGlobalTransformByIndex(Ankle, false).GetLocation()
-			- Hierarchy->GetGlobalTransformByIndex(Knee, false).GetLocation();
-		const FVector Perpendicular = Shin - Axis * FVector::DotProduct(Shin, Axis);
-		const FVector UpPlane = Up - Axis * FVector::DotProduct(Up, Axis);
-		const double Radius = Perpendicular.Size();
-		const double UpLength = UpPlane.Size();
-		if (Radius < UE_DOUBLE_SMALL_NUMBER || UpLength < UE_DOUBLE_SMALL_NUMBER) return;
-		const FVector U = UpPlane / UpLength;
-		const FVector V = FVector::CrossProduct(Axis, U);
-		const double DesiredZ = -FMath::Sin(FMath::DegreesToRadians(75.0)) * Shin.Size();
-		const double Cosine = FMath::Clamp((DesiredZ - FVector::DotProduct(Shin, Axis)
-			* FVector::DotProduct(Axis, Up)) / (Radius * UpLength), -1.0, 1.0);
-		const double Sign = FVector::DotProduct(Perpendicular, V) >= 0.0 ? 1.0 : -1.0;
-		const FVector Desired = Radius * (U * Cosine + V * Sign * FMath::Sqrt(1.0 - Cosine * Cosine));
-		const double Angle = SignedAngleAroundAxis(Perpendicular, Desired, Axis);
-		Hip.SetRotation((FQuat(Axis, Angle * FMath::Clamp(Alpha, 0.0, 1.0)) * Hip.GetRotation()).GetNormalized());
-		Hierarchy->SetGlobalTransformByIndex(Upper, Hip, false, true);
-	}
-
 	static FVector BoneTail(
 		const URigHierarchy* Hierarchy,
 		const int32 BoneElement,
@@ -273,63 +229,404 @@ namespace Ter::MuleRig
 		return FVector::Distance(BoneTail(Hierarchy, JointB, InitialEffectorTail), Target);
 	}
 
-	static double SolveLeg(
-		URigHierarchy* Hierarchy,
-		const int32 Upper,
-		const int32 Lower00,
-		const int32 Lower08,
-		const FVector& Target,
-		int32 Iterations,
-		double Precision)
+	static int32 FrontShoulderIndex(const URigHierarchy* Hierarchy, const int32 Upper)
 	{
-		for (int32 Iteration = 0; Iteration < Iterations; ++Iteration)
-		{
-			FVector Effector = Hierarchy->GetGlobalTransformByIndex(Lower08, false).GetLocation();
-			if (FVector::DistSquared(Effector, Target) <= FMath::Square(Precision))
-			{
-				break;
-			}
-			RotateHingeTowardsPoint(Hierarchy, Lower00, Effector, Target);
-			Effector = Hierarchy->GetGlobalTransformByIndex(Lower08, false).GetLocation();
-			RotateBallTowardsPoint(Hierarchy, Upper, Effector, Target);
-		}
-		return FVector::Distance(Hierarchy->GetGlobalTransformByIndex(Lower08, false).GetLocation(), Target);
+		static const FName FrontBones[] = {TEXT("Leg_FL_Upper"), TEXT("Leg_FR_Upper")};
+		const FName Name = Hierarchy->GetKey(Upper).Name;
+		static const FName SteeringBones[] = {TEXT("Leg_FL_Steering"), TEXT("Leg_FR_Steering")};
+		const int32 Front = Name == FrontBones[0] ? 0 : (Name == FrontBones[1] ? 1 : INDEX_NONE);
+		return Front != INDEX_NONE && Hierarchy->GetIndex(Bone(SteeringBones[Front])) != INDEX_NONE ? Front : INDEX_NONE;
 	}
 
-	// Same CCD as SolveLeg, but the effector is a point carried by EffectorBone (e.g. the toe tip),
-	// so every step directly reduces the toe error instead of chasing a derived ankle target.
-	// The ball-and-hinge CCD usually plateaus a few millimetres short of Precision (measured: the
-	// iteration cap was hit on 99% of calls), so after StallMinIterations it also stops once a step no
-	// longer shortens the distance by ~0.025%. The minimum keeps the redundant ball twist settling to
-	// the same branch from frame to frame; stopping earlier made legs wobble at touchdown.
-	static double SolveLegToPoint(
-		URigHierarchy* Hierarchy,
-		const int32 Upper,
-		const int32 Lower00,
-		const int32 EffectorBone,
-		const FVector& EffectorRest,
-		const FVector& Target,
-		int32 Iterations,
-		double Precision)
+	// The imported Upper head is not the shoulder wheel's center, and the wheel axle is
+	// tilted relative to rig X. Keep both the rigid part and the IK Jacobian on the mesh axle.
+	static FVector PelvisPitchAxis(const URigHierarchy* Hierarchy, const int32 Upper)
 	{
-		constexpr int32 StallMinIterations = 8;
-		constexpr double StallDistSquaredRatio = 0.9995;
-		double PreviousDistSquared = TNumericLimits<double>::Max();
+		const int32 Front = FrontShoulderIndex(Hierarchy, Upper);
+		const FVector Axis = Front != INDEX_NONE ? GetFrontShoulderAxisRest(Front) : LocalX;
+		return Hierarchy->GetGlobalTransformByIndex(Upper, true).GetRotation().UnrotateVector(Axis).GetSafeNormal();
+	}
+
+	static int32 FrontSteeringBone(const URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid)
+	{
+		return FrontShoulderIndex(Hierarchy, Upper) != INDEX_NONE ? Hierarchy->GetFirstParent(Mid) : INDEX_NONE;
+	}
+
+	static FVector PelvisPivotLocal(const URigHierarchy* Hierarchy, const int32 Upper)
+	{
+		const int32 Front = FrontShoulderIndex(Hierarchy, Upper);
+		return Front != INDEX_NONE ? Hierarchy->GetGlobalTransformByIndex(Upper, true).InverseTransformPosition(
+			GetFrontShoulderPivotRest(Front)) : FVector::ZeroVector;
+	}
+
+	static void SetPivotedHingeAngle(URigHierarchy* Hierarchy, const int32 Element, const FVector& Axis,
+		const FVector& Pivot, const double Angle)
+	{
+		FTransform Local = Hierarchy->GetLocalTransformByIndex(Element, true);
+		const FVector PivotInParent = Local.TransformPosition(Pivot);
+		Local.SetRotation((Local.GetRotation() * FQuat(Axis, Angle)).GetNormalized());
+		Local.SetTranslation(PivotInParent - Local.TransformVector(Pivot));
+		Hierarchy->SetTransform(Hierarchy->Get<FRigTransformElement>(Element), Local, ERigTransformType::CurrentLocal, true, false, true);
+	}
+
+	static void SetPelvisPitchAngle(URigHierarchy* Hierarchy, const int32 Upper, const double Angle)
+	{
+		SetPivotedHingeAngle(Hierarchy, Upper, PelvisPitchAxis(Hierarchy, Upper), PelvisPivotLocal(Hierarchy, Upper), Angle);
+	}
+
+	struct FFootContactLimits
+	{
+		int32 Ankle, Shin;
+		double AnkleMin, AnkleMax, ShinMin, ShinMax;
+	};
+
+	struct FLegMotionLimits
+	{
+		FVector4d Angles;
+		double Step;
+		double RollTravel = 45.0 * UE_DOUBLE_PI / 180.0;
+	};
+
+	// Reference-relative travel: shoulder axle, rear steering yaw, housing roll, knee bend.
+	// Front steering link and housing each have a separate single-axis bearing.
+	// A valid axle alone does not prevent the redundant chain from folding upside down.
+	static constexpr double LegTravel[] = {85.0 * UE_DOUBLE_PI / 180.0, 85.0 * UE_DOUBLE_PI / 180.0,
+		45.0 * UE_DOUBLE_PI / 180.0, 135.0 * UE_DOUBLE_PI / 180.0};
+
+	static FVector4d LegAngles(const URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee)
+	{
+		const int32 Front = FrontShoulderIndex(Hierarchy, Upper);
+		if (Front != INDEX_NONE)
+		{
+			const FVector Roll = Hierarchy->GetGlobalTransformByIndex(Mid, true).GetRotation().UnrotateVector(GetFrontHousingAxisRest(Front));
+			const int32 Steering = FrontSteeringBone(Hierarchy, Upper, Mid);
+			const FVector Yaw = Hierarchy->GetGlobalTransformByIndex(Steering, true).GetRotation().UnrotateVector(GetFrontSteeringAxisRest(Front));
+			return FVector4d(ExtractTwistAngle(Hierarchy, Upper, PelvisPitchAxis(Hierarchy, Upper)), ExtractTwistAngle(Hierarchy, Steering, Yaw),
+				ExtractTwistAngle(Hierarchy, Mid, Roll), ExtractTwistAngle(Hierarchy, Knee, LocalX));
+		}
+		const FTransform RestKnee = Hierarchy->GetGlobalTransformByIndex(Knee, true);
+		const FVector Neck = (RestKnee.GetLocation() - Hierarchy->GetGlobalTransformByIndex(Mid, true).GetLocation()).GetSafeNormal();
+		const FVector RollLocal = RestKnee.GetRotation().UnrotateVector(Neck);
+		const FQuat Delta = Hierarchy->GetLocalTransformByIndex(Knee, true).GetRotation().Inverse()
+			* Hierarchy->GetLocalTransformByIndex(Knee, false).GetRotation();
+		const double Roll = SignedAngleAroundAxis(LocalX, Delta.RotateVector(LocalX), RollLocal);
+		const FQuat Bend = FQuat(RollLocal, -Roll) * Delta;
+		return FVector4d(ExtractTwistAngle(Hierarchy, Upper, PelvisPitchAxis(Hierarchy, Upper)),
+			ExtractTwistAngle(Hierarchy, Mid, LocalZ), Roll, FMath::UnwindRadians(2.0 * FMath::Atan2(Bend.X, Bend.W)));
+	}
+
+	static void ApplyLegAngles(URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee,
+		const FVector4d& Angles)
+	{
+		SetPelvisPitchAngle(Hierarchy, Upper, Angles[0]);
+		const int32 Front = FrontShoulderIndex(Hierarchy, Upper);
+		if (Front != INDEX_NONE)
+		{
+			const int32 Steering = FrontSteeringBone(Hierarchy, Upper, Mid);
+			const FTransform RestSteering = Hierarchy->GetGlobalTransformByIndex(Steering, true);
+			SetPivotedHingeAngle(Hierarchy, Steering, RestSteering.GetRotation().UnrotateVector(GetFrontSteeringAxisRest(Front)),
+				RestSteering.InverseTransformPosition(GetFrontSteeringPivotRest(Front)), Angles[1]);
+			const FTransform RestMid = Hierarchy->GetGlobalTransformByIndex(Mid, true);
+			SetPivotedHingeAngle(Hierarchy, Mid, RestMid.GetRotation().UnrotateVector(GetFrontHousingAxisRest(Front)),
+				RestMid.InverseTransformPosition(GetFrontHousingPivotRest(Front)), Angles[2]);
+			FTransform Local = Hierarchy->GetLocalTransformByIndex(Knee, true);
+			Local.SetRotation((Local.GetRotation() * FQuat(LocalX, Angles[3])).GetNormalized());
+			Hierarchy->SetTransform(Hierarchy->Get<FRigTransformElement>(Knee), Local, ERigTransformType::CurrentLocal, true, false, true);
+			return;
+		}
+		SetLocalAxisAngle(Hierarchy, Mid, LocalZ, Angles[1]);
+		const FTransform Rest = Hierarchy->GetGlobalTransformByIndex(Knee, true);
+		const FVector Roll = Rest.GetRotation().UnrotateVector((Rest.GetLocation()
+			- Hierarchy->GetGlobalTransformByIndex(Mid, true).GetLocation()).GetSafeNormal());
+		FTransform Local = Hierarchy->GetLocalTransformByIndex(Knee, true);
+		Local.SetRotation((Local.GetRotation() * FQuat(Roll, Angles[2]) * FQuat(LocalX, Angles[3])).GetNormalized());
+		Hierarchy->SetLocalTransformByIndex(Knee, Local, false, true);
+	}
+
+	static void PresentLegRoll(URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee)
+	{
+		// Front linkage yaw and housing roll already live on their own physical bearings.
+		if (FrontShoulderIndex(Hierarchy, Upper) != INDEX_NONE) return;
+		const FVector4d Angles = LegAngles(Hierarchy, Upper, Mid, Knee);
+		const FTransform RestMid = Hierarchy->GetGlobalTransformByIndex(Mid, true);
+		const FVector Roll = RestMid.GetRotation().UnrotateVector((Hierarchy->GetGlobalTransformByIndex(Knee, true).GetLocation()
+			- RestMid.GetLocation()).GetSafeNormal());
+		FTransform Local = Hierarchy->GetLocalTransformByIndex(Mid, true);
+		Local.SetRotation((Local.GetRotation() * FQuat(LocalZ, Angles[1]) * FQuat(Roll, Angles[2])).GetNormalized());
+		// Near-equal quaternion writes can be skipped by the hierarchy. Force both halves of
+		// the roll transfer so even a tiny neck roll cannot remain on the cylinder hinge.
+		Hierarchy->SetTransform(Hierarchy->Get<FRigTransformElement>(Mid), Local, ERigTransformType::CurrentLocal, true, false, true);
+		Local = Hierarchy->GetLocalTransformByIndex(Knee, true);
+		Local.SetRotation((Local.GetRotation().GetNormalized() * FQuat(LocalX, Angles[3])).GetNormalized());
+		Hierarchy->SetTransform(Hierarchy->Get<FRigTransformElement>(Knee), Local, ERigTransformType::CurrentLocal, true, false, true);
+	}
+
+	static void ConstrainLegPose(URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee,
+		const bool bResetInvalid = false)
+	{
+		FVector4d Angles = LegAngles(Hierarchy, Upper, Mid, Knee);
+		bool bOutside = false;
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const double Travel = Index == 2 && FrontShoulderIndex(Hierarchy, Upper) != INDEX_NONE
+				? FMath::DegreesToRadians(135.0) : LegTravel[Index];
+			bOutside |= FMath::Abs(Angles[Index]) > Travel + UE_DOUBLE_SMALL_NUMBER;
+			Angles[Index] = FMath::Clamp(Angles[Index], -Travel, Travel);
+		}
+		if (!bOutside && FrontShoulderIndex(Hierarchy, Upper) == INDEX_NONE) return;
+		// An old invalid cached fold is not a valid starting point for the bounded solver.
+		if (bResetInvalid && bOutside) Angles = FVector4d(0.0, 0.0, 0.0, 0.0);
+		ApplyLegAngles(Hierarchy, Upper, Mid, Knee, Angles);
+	}
+
+	// Front linkage/housing rotate directly about their measured bearings. Rear legs retain
+	// their virtual neck roll, transferred to the housing by PresentLegRoll after solving.
+	// A damped 3x3 solve keeps this bounded and allocation-free. Foot contact can additionally use
+	// the existing ankle/shin hinge ranges when a tucked foot makes the target unreachable.
+	static double SolveLegToPoint(
+		URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee,
+		const int32 EffectorBone, const FVector& EffectorRest, const FVector& Target,
+		const int32 Iterations, const double Precision,
+		const FVector& Up = FVector::UpVector, const double SupportAlpha = 0.0,
+		const FFootContactLimits* Foot = nullptr, const FLegMotionLimits* Motion = nullptr, const bool bTryReference = true,
+		const int32 PostureBone = INDEX_NONE, const bool bLockSideAxes = false)
+	{
+		const FVector PitchLocal = PelvisPitchAxis(Hierarchy, Upper);
+		const int32 Front = FrontShoulderIndex(Hierarchy, Upper);
+		const int32 SteeringBone = FrontSteeringBone(Hierarchy, Upper, Mid);
+		const double RollTravel = Motion ? Motion->RollTravel : (Front != INDEX_NONE && PostureBone != INDEX_NONE ? FMath::DegreesToRadians(135.0) : LegTravel[2]);
+		const FTransform RestSteering = Front != INDEX_NONE ? Hierarchy->GetGlobalTransformByIndex(SteeringBone, true) : FTransform::Identity;
+		const FVector YawInSteering = Front != INDEX_NONE ? RestSteering.GetRotation().UnrotateVector(GetFrontSteeringAxisRest(Front)) : LocalZ;
+		const FVector SteeringPivot = Front != INDEX_NONE ? RestSteering.InverseTransformPosition(GetFrontSteeringPivotRest(Front)) : FVector::ZeroVector;
+		const FTransform RestMid = Hierarchy->GetGlobalTransformByIndex(Mid, true);
+		const FVector Neck = (Hierarchy->GetGlobalTransformByIndex(Knee, true).GetLocation() - RestMid.GetLocation()).GetSafeNormal();
+		const FVector RollInMid = RestMid.GetRotation().UnrotateVector(Front != INDEX_NONE ? GetFrontHousingAxisRest(Front) : Neck);
+		const FVector HousingPivot = Front != INDEX_NONE ? RestMid.InverseTransformPosition(GetFrontHousingPivotRest(Front)) : FVector::ZeroVector;
+		const int32 Joints[] = {Upper, Front != INDEX_NONE ? SteeringBone : Mid, Front != INDEX_NONE ? Mid : Knee, Knee, Foot ? Foot->Ankle : INDEX_NONE, Foot ? Foot->Shin : INDEX_NONE};
+		int32 Bones[6] = {Upper, Mid, Knee};
+		int32 BoneCount = 3;
+		if (Front != INDEX_NONE) { Bones[1] = SteeringBone; Bones[2] = Mid; Bones[3] = Knee; BoneCount = 4; }
+		if (Foot) { Bones[BoneCount++] = Foot->Ankle; Bones[BoneCount++] = Foot->Shin; }
+		const int32 JointCount = Foot ? 6 : 4;
+		FVector4d Angles = LegAngles(Hierarchy, Upper, Mid, Knee);
+		const FVector ShinLocal = Hierarchy->GetGlobalTransformByIndex(Knee, false).InverseTransformPosition(
+			Hierarchy->GetGlobalTransformByIndex(PostureBone == INDEX_NONE ? EffectorBone : PostureBone, false).GetLocation());
+		const double DesiredShinUp = -FMath::Sin(FMath::DegreesToRadians(75.0)) * ShinLocal.Size();
+		double BestError = TNumericLimits<double>::Max();
+		double BestPostureError = TNumericLimits<double>::Max();
+		FTransform BestPose[6];
 		for (int32 Iteration = 0; Iteration < Iterations; ++Iteration)
 		{
-			FVector Effector = CurrentRestPoint(Hierarchy, EffectorBone, EffectorRest);
-			const double DistSquared = FVector::DistSquared(Effector, Target);
-			const bool bStalled = Iteration >= StallMinIterations && DistSquared > PreviousDistSquared * StallDistSquaredRatio;
-			if (DistSquared <= FMath::Square(Precision) || bStalled)
+			const FVector Effector = CurrentRestPoint(Hierarchy, EffectorBone, EffectorRest);
+			const FVector Error = Target - Effector;
+			const double DistSquared = Error.SizeSquared();
+			const double PostureError = PostureBone != INDEX_NONE ? FMath::Abs(DesiredShinUp - FVector::DotProduct(
+				Hierarchy->GetGlobalTransformByIndex(Knee, false).TransformVectorNoScale(ShinLocal), Up)) : 0.0;
+			const bool bBothInContact = PostureBone != INDEX_NONE && DistSquared <= FMath::Square(Precision) && BestError <= FMath::Square(Precision);
+			if (bBothInContact ? PostureError < BestPostureError : DistSquared < BestError)
 			{
-				break;
+				BestError = DistSquared;
+				BestPostureError = PostureError;
+				for (int32 Index = 0; Index < BoneCount; ++Index) BestPose[Index] = Hierarchy->GetLocalTransformByIndex(Bones[Index], false);
 			}
-			PreviousDistSquared = DistSquared;
-			RotateHingeTowardsPoint(Hierarchy, Lower00, Effector, Target);
-			Effector = CurrentRestPoint(Hierarchy, EffectorBone, EffectorRest);
-			RotateBallTowardsPoint(Hierarchy, Upper, Effector, Target);
+
+			const FTransform Hip = Hierarchy->GetGlobalTransformByIndex(Upper, false);
+			const FTransform Steering = Hierarchy->GetGlobalTransformByIndex(Mid, false);
+			const FTransform SteeringLink = Front != INDEX_NONE ? Hierarchy->GetGlobalTransformByIndex(SteeringBone, false) : Steering;
+			const FTransform Lower = Hierarchy->GetGlobalTransformByIndex(Knee, false);
+			FVector Axes[] = {Hip.GetRotation().RotateVector(PitchLocal), SteeringLink.GetRotation().RotateVector(YawInSteering),
+				Steering.GetRotation().RotateVector(RollInMid), Lower.GetRotation().RotateVector(LocalX), FVector::ZeroVector, FVector::ZeroVector};
+			FVector Origins[] = {Hip.TransformPosition(PelvisPivotLocal(Hierarchy, Upper)), SteeringLink.TransformPosition(SteeringPivot),
+				Front != INDEX_NONE ? Steering.TransformPosition(HousingPivot) : Lower.GetLocation(), Lower.GetLocation(), FVector::ZeroVector, FVector::ZeroVector};
+			for (int32 Index = 4; Index < JointCount; ++Index)
+			{
+				const FTransform Joint = Hierarchy->GetGlobalTransformByIndex(Joints[Index], false);
+				Axes[Index] = Joint.GetRotation().RotateVector(LocalX);
+				Origins[Index] = Joint.GetLocation();
+			}
+			FVector J[6];
+			for (int32 Index = 0; Index < JointCount; ++Index)
+			{
+				J[Index] = FVector::CrossProduct(Axes[Index], Effector - Origins[Index]);
+			}
+			double Delta[6] = {};
+			bool Fixed[6] = {};
+			double MinStep[6], MaxStep[6];
+			for (int32 Index = 0; Index < JointCount; ++Index)
+			{
+				MinStep[Index] = -UE_DOUBLE_PI;
+				MaxStep[Index] = UE_DOUBLE_PI;
+				if (Index < 4)
+				{
+					const double JointTravel = Index == 2 ? RollTravel : LegTravel[Index];
+					MinStep[Index] = -JointTravel - Angles[Index];
+					MaxStep[Index] = JointTravel - Angles[Index];
+					if (Motion)
+					{
+						const double Travel = FMath::UnwindRadians(Angles[Index] - Motion->Angles[Index]);
+						MinStep[Index] = FMath::Max(MinStep[Index], -Motion->Step - Travel);
+						MaxStep[Index] = FMath::Min(MaxStep[Index], Motion->Step - Travel);
+					}
+					if (bLockSideAxes && (Index == 1 || Index == 2)) MinStep[Index] = MaxStep[Index] = 0.0;
+				}
+				else if (Index >= 4)
+				{
+					const double Angle = ExtractTwistAngle(Hierarchy, Joints[Index], LocalX);
+					MinStep[Index] = (Index == 4 ? Foot->AnkleMin : Foot->ShinMin) - Angle;
+					MaxStep[Index] = (Index == 4 ? Foot->AnkleMax : Foot->ShinMax) - Angle;
+				}
+			}
+			// Remove motion spent at a joint bound and solve the remaining joints again.
+			// The core bounds are shared by every solve/pass in this frame, not reset per iteration.
+			for (int32 BoundPass = 0; BoundPass < 2 * JointCount + 1; ++BoundPass)
+			{
+				FVector Rows[] = {FVector(4, 0, 0), FVector(0, 4, 0), FVector(0, 0, 4)};
+				FVector Residual = Error;
+				for (int32 Index = 0; Index < JointCount; ++Index)
+				{
+					if (Fixed[Index]) Residual -= J[Index] * Delta[Index];
+					else for (int32 Row = 0; Row < 3; ++Row) Rows[Row] += J[Index] * J[Index][Row];
+				}
+				const FVector Cofactors[] = {FVector::CrossProduct(Rows[1], Rows[2]),
+					FVector::CrossProduct(Rows[2], Rows[0]), FVector::CrossProduct(Rows[0], Rows[1])};
+				const double Determinant = FVector::DotProduct(Rows[0], Cofactors[0]);
+				const FVector Solution = (Cofactors[0] * Residual.X + Cofactors[1] * Residual.Y + Cofactors[2] * Residual.Z) / Determinant;
+				for (int32 Index = 0; Index < JointCount; ++Index)
+					if (!Fixed[Index]) Delta[Index] = FVector::DotProduct(J[Index], Solution);
+				bool bHitBound = false;
+				for (int32 Index = 0; Index < JointCount; ++Index)
+				{
+					if (Fixed[Index]) continue;
+					const double Bounded = FMath::Clamp(Delta[Index], MinStep[Index], MaxStep[Index]);
+					if (!FMath::IsNearlyEqual(Bounded, Delta[Index], UE_DOUBLE_SMALL_NUMBER))
+					{
+						Delta[Index] = Bounded;
+						Fixed[Index] = bHitBound = true;
+					}
+				}
+				if (!bHitBound)
+				{
+					// A bound chosen before the other joints settled may now need to move inward.
+					// Release it using the damped least-squares gradient instead of freezing a bad fold.
+					FVector Remaining = -Error;
+					for (int32 Index = 0; Index < JointCount; ++Index) Remaining += J[Index] * Delta[Index];
+					int32 Release = INDEX_NONE;
+					double WorstGradient = UE_DOUBLE_KINDA_SMALL_NUMBER;
+					for (int32 Index = 0; Index < JointCount; ++Index)
+					{
+						if (!Fixed[Index]) continue;
+						const double Gradient = FVector::DotProduct(J[Index], Remaining) + 4.0 * Delta[Index];
+						const double Violation = FMath::IsNearlyEqual(Delta[Index], MinStep[Index], UE_DOUBLE_SMALL_NUMBER)
+							? -Gradient : Gradient;
+						if (Violation > WorstGradient) { WorstGradient = Violation; Release = Index; }
+					}
+					if (Release == INDEX_NONE) break;
+					Fixed[Release] = false;
+				}
+			}
+
+			// The redundant degree of freedom returns toward rest instead of accumulating twist.
+			// Use the exact contact null space even while approaching a distant goal; otherwise a
+			// folded seed can remain trapped against a travel limit. Stump support takes over near contact.
+			if (PostureBone != INDEX_NONE && Foot)
+			{
+				// Use the ankle/shin freedom to lay the bar across while keeping the toe planted.
+				const FVector Direction = Lower.TransformVectorNoScale(ShinLocal).GetSafeNormal();
+				double Gradient[6] = {};
+				FVector Rows[] = {FVector(4, 0, 0), FVector(0, 4, 0), FVector(0, 0, 4)};
+				FVector ContactGradient = FVector::ZeroVector;
+				for (int32 Index = 0; Index < JointCount; ++Index)
+				{
+					if (Index < 4) Gradient[Index] = -FVector::DotProduct(FVector::CrossProduct(Axes[Index], Direction), Up);
+					ContactGradient += J[Index] * Gradient[Index];
+					for (int32 Row = 0; Row < 3; ++Row) Rows[Row] += J[Index] * J[Index][Row];
+				}
+				const FVector Cofactors[] = {FVector::CrossProduct(Rows[1], Rows[2]),
+					FVector::CrossProduct(Rows[2], Rows[0]), FVector::CrossProduct(Rows[0], Rows[1])};
+				const FVector Solution = (Cofactors[0] * ContactGradient.X + Cofactors[1] * ContactGradient.Y
+					+ Cofactors[2] * ContactGradient.Z) / FVector::DotProduct(Rows[0], Cofactors[0]);
+				for (int32 Index = 0; Index < JointCount; ++Index)
+					Delta[Index] += 0.1 * SupportAlpha * (Gradient[Index] - FVector::DotProduct(J[Index], Solution));
+			}
+			else
+			{
+				double Null[] = {FVector::Triple(J[1], J[2], J[3]), -FVector::Triple(J[0], J[2], J[3]),
+					FVector::Triple(J[0], J[1], J[3]), -FVector::Triple(J[0], J[1], J[2])};
+				double LengthSquared = 0.0;
+				for (double Value : Null) LengthSquared += Value * Value;
+				if (LengthSquared > UE_DOUBLE_SMALL_NUMBER)
+				{
+					const FVector Shin = Lower.TransformVectorNoScale(ShinLocal);
+					double Gradient = 0.0;
+					for (int32 Index = 0; Index < 4; ++Index)
+					{
+						Null[Index] /= FMath::Sqrt(LengthSquared);
+						Gradient += Null[Index] * FVector::DotProduct(FVector::CrossProduct(Axes[Index], Shin), Up);
+					}
+					double RestGradient = 0.0;
+					for (int32 Index = 0; Index < 4; ++Index) RestGradient -= Null[Index] * Angles[Index];
+					const double Posture = SupportAlpha > UE_DOUBLE_SMALL_NUMBER && DistSquared < 25.0
+						? FMath::Clamp((DesiredShinUp - FVector::DotProduct(Shin, Up)) * Gradient
+							/ (Gradient * Gradient + 1.0), -0.035, 0.035) * FMath::Clamp(SupportAlpha, 0.0, 1.0)
+						: FMath::Clamp(RestGradient, -0.035, 0.035);
+					if (DistSquared <= FMath::Square(Precision) && FMath::Abs(Posture) < 0.0001) break;
+					for (int32 Index = 0; Index < 4; ++Index) Delta[Index] += Null[Index] * Posture;
+				}
+			}
+			double MaxDelta = 0.0;
+			for (int32 Index = 0; Index < JointCount; ++Index)
+				Delta[Index] = FMath::Clamp(Delta[Index], MinStep[Index], MaxStep[Index]);
+			for (double Value : Delta) MaxDelta = FMath::Max(MaxDelta, FMath::Abs(Value));
+			if (MaxDelta <= UE_DOUBLE_SMALL_NUMBER) break;
+			const double Scale = MaxDelta > 0.0 ? FMath::Min(1.0, FMath::DegreesToRadians(12.0) / MaxDelta) : 0.0;
+			// Distal first: all axes still refer to the frame in which the Jacobian was evaluated.
+			for (int32 Index = JointCount - 1; Index >= 0; --Index)
+			{
+				if (FMath::Abs(Delta[Index]) <= UE_DOUBLE_SMALL_NUMBER) continue;
+				FTransform Joint = Hierarchy->GetGlobalTransformByIndex(Joints[Index], false);
+				const FQuat Rotation(Axes[Index], Delta[Index] * Scale);
+				Joint.SetTranslation(Origins[Index] + Rotation.RotateVector(Joint.GetLocation() - Origins[Index]));
+				Joint.SetRotation((Rotation * Joint.GetRotation()).GetNormalized());
+				Hierarchy->SetGlobalTransformByIndex(Joints[Index], Joint, false, true);
+			}
+			ConstrainLegPose(Hierarchy, Upper, Mid, Knee);
+			Angles = LegAngles(Hierarchy, Upper, Mid, Knee);
+			if (Foot)
+			{
+				SetLocalAxisAngle(Hierarchy, Foot->Ankle, LocalX, FMath::Clamp(ExtractTwistAngle(Hierarchy, Foot->Ankle, LocalX), Foot->AnkleMin, Foot->AnkleMax));
+				SetLocalAxisAngle(Hierarchy, Foot->Shin, LocalX, FMath::Clamp(ExtractTwistAngle(Hierarchy, Foot->Shin, LocalX), Foot->ShinMin, Foot->ShinMax));
+			}
 		}
-		return FVector::Distance(CurrentRestPoint(Hierarchy, EffectorBone, EffectorRest), Target);
+		const double FinalError = FVector::DistSquared(CurrentRestPoint(Hierarchy, EffectorBone, EffectorRest), Target);
+		// Unreachable targets or a singular support pose must not degrade an already planted contact.
+		if (FinalError > FMath::Max(BestError, FMath::Square(Precision)))
+		{
+			for (int32 Index = 0; Index < BoneCount; ++Index) Hierarchy->SetLocalTransformByIndex(Bones[Index], BestPose[Index], false, true);
+		}
+		double ContactError = FVector::Distance(CurrentRestPoint(Hierarchy, EffectorBone, EffectorRest), Target);
+		if (Motion && bTryReference && ContactError > FMath::Max(2.0 * Precision, 1.0))
+		{
+			// A bounded local solve can get stuck on the wrong fold branch. Check the reference
+			// branch, then approach it within the SAME frame budget rather than snapping to it.
+			FTransform LocalPose[6];
+			for (int32 Index = 0; Index < BoneCount; ++Index) LocalPose[Index] = Hierarchy->GetLocalTransformByIndex(Bones[Index], false);
+			ApplyLegAngles(Hierarchy, Upper, Mid, Knee, FVector4d(0.0, 0.0, 0.0, 0.0));
+			const double ReferenceError = SolveLegToPoint(Hierarchy, Upper, Mid, Knee, EffectorBone, EffectorRest,
+				Target, Iterations, Precision, Up, SupportAlpha, Foot, nullptr, false, PostureBone);
+			FVector4d ReferenceAngles = LegAngles(Hierarchy, Upper, Mid, Knee);
+			for (int32 Index = 0; Index < BoneCount; ++Index) Hierarchy->SetLocalTransformByIndex(Bones[Index], LocalPose[Index], false, true);
+			if (ReferenceError < 0.5 * ContactError)
+			{
+				for (int32 Index = 0; Index < 4; ++Index)
+					ReferenceAngles[Index] = FMath::Clamp(ReferenceAngles[Index],
+						FMath::Max(-(Index == 2 ? RollTravel : LegTravel[Index]), Motion->Angles[Index] - Motion->Step),
+						FMath::Min(Index == 2 ? RollTravel : LegTravel[Index], Motion->Angles[Index] + Motion->Step));
+				ApplyLegAngles(Hierarchy, Upper, Mid, Knee, ReferenceAngles);
+				ContactError = SolveLegToPoint(Hierarchy, Upper, Mid, Knee, EffectorBone, EffectorRest,
+					Target, Iterations, Precision, Up, SupportAlpha, Foot, Motion, false, PostureBone);
+			}
+		}
+		return ContactError;
 	}
 
 	static void AimHingeFromRest(
@@ -506,6 +803,49 @@ namespace Ter::MuleRig
 		return Contacts[FMath::Clamp(FootIndex, 0, 3)];
 	}
 
+	FVector GetBulldozerToeTip(const int32 FrontFootIndex)
+	{
+		// Preserve both asymmetric arms from the captured Blender reference.
+		return FrontFootIndex == 0 ? FVector(-205.659805, 130.147919, 51.309435) : FVector(218.735687, 142.320084, 160.987244);
+	}
+
+	FVector GetFrontShoulderPivotRest(const int32 FrontFootIndex)
+	{
+		// Centers of the 32-vertex circular shoulder rim, Blender (x,-y,z) -> rig space.
+		return FrontFootIndex == 0 ? FVector(75.744719, 62.628688, 218.234397)
+			: FVector(-75.744784, 62.628716, 218.234469);
+	}
+
+	FVector GetFrontShoulderAxisRest(const int32 FrontFootIndex)
+	{
+		return (FrontFootIndex == 0 ? FVector(0.940852339, -0.338729119, -0.007711054)
+			: FVector(0.940852301, 0.338729227, 0.007710893)).GetSafeNormal();
+	}
+
+	FVector GetFrontHousingPivotRest(const int32 FrontFootIndex)
+	{
+		return FrontFootIndex == 0 ? FVector(131.269533, 83.542250, 267.676422)
+			: FVector(-131.269539, 83.542270, 267.676483);
+	}
+
+	FVector GetFrontHousingAxisRest(const int32 FrontFootIndex)
+	{
+		return (FrontFootIndex == 0 ? FVector(0.209444604, 0.584861776, 0.783625970)
+			: FVector(-0.209444604, 0.584861806, 0.783625948)).GetSafeNormal();
+	}
+
+	FVector GetFrontSteeringPivotRest(const int32 FrontFootIndex)
+	{
+		return FrontFootIndex == 0 ? FVector(118.076181, 46.489578, 217.547395)
+			: FVector(-118.076248, 46.489611, 217.547473);
+	}
+
+	FVector GetFrontSteeringAxisRest(const int32 FrontFootIndex)
+	{
+		return (FrontFootIndex == 0 ? FVector(0.279579667, 0.735024150, -0.617717337)
+			: FVector(-0.279579342, 0.735024568, -0.617716987)).GetSafeNormal();
+	}
+
 	// Sign of the rest bend at Joint (Parent head -> Joint head -> Child head) around Joint's local X.
 	// Rotating Joint by +Sign increases that bend, i.e. folds the zig-zag foot further.
 	static double RestBendSign(
@@ -665,9 +1005,10 @@ FRigUnit_MuleMechanism_Execute()
 
 	// Element indices (and so existence) only change with the hierarchy topology.
 	const int32 Topology = static_cast<int32>(Hierarchy->GetTopologyVersion());
-	if (!bTopologyChecked || Topology != CheckedTopologyVersion || ElementIndices.Num() != ElementSlotCount)
+	if (!bTopologyChecked || Topology != CheckedTopologyVersion || ElementIndices.Num() != ElementSlotCount || LegPoses.Num() != LegCount)
 	{
 		LooseAnkle.bInitialized = LooseCylinder.bInitialized = false;
+		LegPoses.Init(FTerMuleLegPoseState(), LegCount);
 		bTopologyChecked = true;
 		CheckedTopologyVersion = Topology;
 		const TArray<FRigElementKey>& Keys = MechanismKeys();
@@ -730,11 +1071,9 @@ FRigUnit_MuleMechanism_Execute()
 	{
 		BodyInputX[Input] = ExtractTwistAngle(Hierarchy, E[BodyInputs[Input]], LocalX);
 	}
-	double MidTwist[LegCount];
 	double HingeX[LegCount][HingeCount];
 	for (int32 SideIndex = 0; SideIndex < LegCount; ++SideIndex)
 	{
-		MidTwist[SideIndex] = ExtractTwistAngle(Hierarchy, LegElement(SideIndex, Mid), LocalY);
 		for (int32 Hinge = 0; Hinge < HingeCount; ++Hinge)
 		{
 			HingeX[SideIndex][Hinge] = ExtractTwistAngle(
@@ -838,8 +1177,79 @@ FRigUnit_MuleMechanism_Execute()
 				return;
 			}
 
-			SetLocalAxisAngle(Hierarchy, MidBone, LocalY, MidTwist[SideIndex]);
-			SetLocalAxisAngle(Hierarchy, Lower00Bone, LocalX, 0.0);
+			FTerMuleLegPoseState& Pose = LegPoses[SideIndex];
+			const bool bBroken = (BrokenLegMask & (1 << SideIndex)) != 0;
+			const bool bHasPose = Pose.bInitialized;
+			const bool bHasFootPose = bHasPose && Pose.bBroken == bBroken && Pose.bFootTips == bTargetsAreFootTips;
+			const int32 SteeringBone = FrontSteeringBone(Hierarchy, UpperBone, MidBone);
+			const bool bHasSteering = SteeringBone != INDEX_NONE;
+			const int32 PoweredJointCount = bHasSteering ? 4 : 3;
+			const int32 PoweredJoints[] = {UpperBone, MidBone, Lower00Bone, SteeringBone};
+			const FQuat ReferencePose[] = {
+				bHasPose ? Pose.UpperRotation : Hierarchy->GetLocalTransformByIndex(UpperBone, true).GetRotation(),
+				bHasPose ? Pose.MidRotation : Hierarchy->GetLocalTransformByIndex(MidBone, true).GetRotation(),
+				bHasPose ? Pose.KneeRotation : Hierarchy->GetLocalTransformByIndex(Lower00Bone, true).GetRotation(),
+				bHasSteering ? (bHasPose ? Pose.SteeringRotation : Hierarchy->GetLocalTransformByIndex(SteeringBone, true).GetRotation()) : FQuat::Identity};
+			if (!bHasFootPose) Pose.AnkleOffset = Pose.ShinOffset = 0.0;
+			// Reuse the whole constrained solution. Resetting even one joint can select a different
+			// fold branch although the foot goal and the remaining joints barely moved.
+			for (int32 Index = 0; Index < PoweredJointCount; ++Index)
+			{
+				FTransform Local = Hierarchy->GetLocalTransformByIndex(PoweredJoints[Index], true);
+				Local.SetRotation(ReferencePose[Index]);
+				Hierarchy->SetLocalTransformByIndex(PoweredJoints[Index], Local, false, true);
+			}
+			// Cached rotations also need the matching offset around the physical wheel center.
+			SetPelvisPitchAngle(Hierarchy, UpperBone, ExtractTwistAngle(Hierarchy, UpperBone, PelvisPitchAxis(Hierarchy, UpperBone)));
+			// Solve inside this angular budget; interpolating completed transforms would break axes/contact.
+			ConstrainLegPose(Hierarchy, UpperBone, MidBone, Lower00Bone, true);
+			const FVector4d CurrentAngles = LegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone);
+			const bool bRecovery = bHasSteering && !bBroken && FrontRecoveryProgress >= 0.0;
+			const double RearStep = SideIndex == 2 ? FrontRecoveryProgress / RightPlant : (FrontRecoveryProgress - LeftRelease) / (0.90 - LeftRelease);
+			const double SlideWeight = SideIndex >= 2 && !bBroken ? (FrontRecoveryProgress >= 0.0 ? 1.0 - FMath::SmoothStep(0.0, 1.0, RearStep) : FMath::Clamp(RearSlidePose, 0.0, 1.0)) : 0.0;
+			const bool bRearSlide = SlideWeight > 0.0 || SlideWeight < Pose.RearSlideWeight;
+			const bool bRecoveryPlant = bRecovery && GetBulldozerRecoveryStep(SideIndex, FrontRecoveryProgress) >= 1.0;
+			const bool bLeftRearPlanted = SideIndex == 2 && FrontRecoveryProgress >= RightPlant;
+			const double JointStep = FMath::DegreesToRadians(bRecoveryPlant || bLeftRearPlanted ? 150.0 : 720.0) * FMath::Clamp(ExecuteContext.GetDeltaTime(), 0.0, 0.1);
+			const bool bRecoveryStanding = bRecovery && FrontRecoveryProgress >= 1.0;
+			const double BarWeight = bHasSteering && !bBroken && !bRecoveryStanding ? FMath::Clamp(FrontBarPose, 0.0, 1.0) : 0.0;
+			const double LiftWeight = bHasSteering && !bBroken && !bRecovery ? FMath::Clamp(FrontBarLiftPose, 0.0, 1.0 - BarWeight) : 0.0;
+			if (FMath::Max(BarWeight, LiftWeight) > 0.0 && FMath::Max(Pose.FrontBarWeight, Pose.FrontLiftWeight) <= 0.0)
+			{
+				Pose.ReturnAngles = CurrentAngles;
+				Pose.ReturnAnkleOffset = Pose.AnkleOffset;
+				Pose.ReturnShinOffset = Pose.ShinOffset;
+				Pose.FrontPlantHeight = InputTargets[SideIndex].GetLocation().Z - 55.0 * LiftWeight;
+				const int32 Toe = LegElement(SideIndex, Lower01);
+				const FVector TuckTarget = CurrentRestPoint(Hierarchy, Toe, GetToeTipRest(SideIndex))
+					+ InputTargets[SideIndex].GetRotation().RotateVector(FVector(0, -25, 55));
+				// Solve this one waypoint once, with lateral bearings locked; interpolate its hinges afterward.
+				SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Toe, GetToeTipRest(SideIndex), TuckTarget,
+					Iterations, Precision, FVector::UpVector, 0.0, nullptr, nullptr, false, INDEX_NONE, true);
+				Pose.LiftAngles = LegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone);
+				ApplyLegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone, CurrentAngles);
+			}
+			const bool bReturningBar = !bRecovery && Pose.RecoveryStep < 0.0 && (BarWeight < Pose.FrontBarWeight || LiftWeight < Pose.FrontLiftWeight);
+			const double RecoveryTravel = bRecovery ? 1.0 - FMath::SmoothStep(LeftRelease, 1.0, FrontRecoveryProgress) : BarWeight;
+			const double DesiredRollTravel = LegTravel[2] + (SideIndex < 2 ? FMath::DegreesToRadians(90.0) * RecoveryTravel : 0.0);
+			// Cancellation/recovery returns an extended attack bearing within the same per-frame budget.
+			const FLegMotionLimits MotionLimits{CurrentAngles, JointStep, FMath::Max(DesiredRollTravel, FMath::Abs(CurrentAngles[2]) - JointStep)};
+			// A zero-time editor pose evaluation still has to respond to edited foot controls.
+			const FLegMotionLimits* Motion = bHasPose && ExecuteContext.GetDeltaTime() > 0.0 ? &MotionLimits : nullptr;
+			auto SavePose = [&]()
+			{
+				Pose.UpperRotation = Hierarchy->GetLocalTransformByIndex(UpperBone, false).GetRotation();
+				Pose.MidRotation = Hierarchy->GetLocalTransformByIndex(MidBone, false).GetRotation();
+				Pose.KneeRotation = Hierarchy->GetLocalTransformByIndex(Lower00Bone, false).GetRotation();
+				if (bHasSteering) Pose.SteeringRotation = Hierarchy->GetLocalTransformByIndex(SteeringBone, false).GetRotation();
+				Pose.bBroken = bBroken;
+				Pose.bFootTips = bTargetsAreFootTips;
+				Pose.bInitialized = true;
+				Pose.FrontBarWeight = BarWeight;
+				Pose.FrontLiftWeight = LiftWeight;
+				Pose.RecoveryStep = bRecovery ? GetBulldozerRecoveryStep(SideIndex, FrontRecoveryProgress) : -1.0;
+				Pose.RearSlideWeight = SlideWeight;
+			};
 
 			const int32 FootControlElement = LegElement(SideIndex, FootControl);
 			const bool bHasFootControl = (FootControlMask & (1 << SideIndex)) != 0;
@@ -865,17 +1275,20 @@ FRigUnit_MuleMechanism_Execute()
 				const int32 Cylinder = LegElement(SideIndex, Lower15);
 				const double CylinderInput = ExtractTwistAngle(Hierarchy, Cylinder, LocalX);
 				// The removed toe chain no longer determines the contact point.
-				SetLocalAxisAngle(Hierarchy, Lower08Bone, LocalX, 0.0);
-				MaxLegError = FMath::Max(MaxLegError, SolveLegToPoint(Hierarchy, UpperBone, Lower00Bone,
-					Lower08Bone, GetStumpContactRest(SideIndex), TargetTransform.GetLocation(), Iterations, Precision));
-				if (BrokenSupportAlpha > UE_DOUBLE_SMALL_NUMBER)
-				{
-					const FVector Up = ExecuteContext.GetToWorldSpaceTransform().InverseTransformVectorNoScale(FVector::UpVector).GetSafeNormal();
-					StandStumpUpright(Hierarchy, UpperBone, Lower00Bone, Lower08Bone,
-						GetStumpContactRest(SideIndex), Up, BrokenSupportAlpha);
-				}
+				const double AnkleSeed = SideIndex == 1 && bHasFootPose ? Pose.PassiveAnkleAngle : 0.0;
+				SetLocalAxisAngle(Hierarchy, Lower08Bone, LocalX, AnkleSeed);
+				const FVector Up = ExecuteContext.GetToWorldSpaceTransform().InverseTransformVectorNoScale(FVector::UpVector).GetSafeNormal();
+				// Upright support is secondary to contact and must not spend the whole frame's
+				// angular budget on every solver iteration. Warm-starting carries this progress forward.
+				const double SupportBlend = BrokenSupportAlpha * (1.0 - FMath::Exp(-8.0 * FMath::Clamp(ExecuteContext.GetDeltaTime(), 0.0, 0.1)));
+				MaxLegError = FMath::Max(MaxLegError, SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone,
+					Lower08Bone, GetStumpContactRest(SideIndex), TargetTransform.GetLocation(), Iterations, Precision, Up, SupportBlend, nullptr, Motion));
 				if (SideIndex == 1)
 				{
+					FTransform PoweredPose[4];
+					for (int32 Index = 0; Index < PoweredJointCount; ++Index)
+						PoweredPose[Index] = Hierarchy->GetLocalTransformByIndex(PoweredJoints[Index], false);
+					const double PoweredError = FVector::Distance(CurrentRestPoint(Hierarchy, Lower08Bone, GetStumpContactRest(SideIndex)), TargetTransform.GetLocation());
 					// The reviewed FR links stay attached, but no longer close the powered foot mechanism.
 					for (const auto Slot : {Lower05, Lower15, Lower11, Lower09, Lower06})
 						SetInitialLocal(Hierarchy, LegElement(SideIndex, Slot));
@@ -892,8 +1305,27 @@ FRigUnit_MuleMechanism_Execute()
 					const FVector CylinderEnd = Hierarchy->GetGlobalTransformByIndex(LegElement(SideIndex, Lower11), true).GetLocation();
 					const FVector CylinderCenter = FMath::Lerp(Hierarchy->GetGlobalTransformByIndex(Cylinder, true).GetLocation(), CylinderEnd, 0.5);
 					UpdateLooseHinge(Hierarchy, Cylinder, CylinderCenter, CylinderEnd, FloorZ + 5.0, ToWorld, DeltaTime, CylinderInput, LooseCylinder);
+					// The passive ankle also carries the cut end. Reconcile contact after it moves,
+					// using the powered joints; do not lock or undo the loose part's hinge angle.
+					const double LooseError = SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone,
+						Lower08Bone, GetStumpContactRest(SideIndex), TargetTransform.GetLocation(), Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion);
+					if (LooseError > FMath::Max(Precision, PoweredError))
+					{
+						// A ground-bearing cut end limits the passive hinge as well as the floor does.
+						// Reject an unattainable swing instead of tearing the contact off the ground.
+						for (int32 Index = 0; Index < PoweredJointCount; ++Index)
+							Hierarchy->SetLocalTransformByIndex(PoweredJoints[Index], PoweredPose[Index], false, true);
+						LooseAnkle.Angle = AnkleSeed;
+						LooseAnkle.Speed = 0.0;
+						SetLocalAxisAngle(Hierarchy, Lower08Bone, LocalX, AnkleSeed);
+						SetLocalAxisAngle(Hierarchy, LegElement(SideIndex, Lower06), LocalX, AnkleSeed);
+					}
+					else MaxLegError = FMath::Max(MaxLegError, LooseError);
 				}
 
+				Pose.PassiveAnkleAngle = ExtractTwistAngle(Hierarchy, Lower08Bone, LocalX);
+				SavePose();
+				PresentLegRoll(Hierarchy, UpperBone, MidBone, Lower00Bone);
 				continue;
 			}
 
@@ -920,21 +1352,210 @@ FRigUnit_MuleMechanism_Execute()
 				SetLocalAxisAngle(Hierarchy, Lower03Bone, LocalX, Angle03);
 				SetLocalAxisAngle(Hierarchy, Lower01Bone, LocalX, Angle01);
 			};
+			auto RecoveryEndpoint = [&](const FTransform& EndPresentation, const FVector2D& Foot)
+			{
+				// Evaluate a standing waypoint once; restore the body before animating the real leg.
+				const int32 BodyIndex = Hierarchy->GetIndex(Bone(TEXT("Body_008")));
+				const FTransform Body = Hierarchy->GetGlobalTransformByIndex(BodyIndex, false);
+				const FTransform Presentation = FrontRecoveryProgress >= 0.0
+					? GetBulldozerBodyPose(GetBulldozerRecoveryPose(FrontRecoveryProgress)) : FTransform::Identity;
+				FTransform EndBody = Body;
+				EndBody.SetRotation((EndPresentation.GetRotation() * Presentation.GetRotation().Inverse() * Body.GetRotation()).GetNormalized());
+				EndBody.AddToTranslation(EndPresentation.GetLocation() - Presentation.GetLocation());
+				Hierarchy->SetGlobalTransformByIndex(BodyIndex, EndBody, false, true);
+				ApplyLegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone, FVector4d(0, 0, 0, 0));
+				Angle08 = Foot.X; Angle03 = Foot.Y; Angle05 = Angle04 = 0.0;
+				ApplyFootAngles();
+				SetLocalAxisAngle(Hierarchy, Lower01Bone, LocalX, 0.0);
+				SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, GetToeTipRest(SideIndex),
+					TargetTransform.GetLocation(), Iterations, Precision, FVector::UpVector, 0.0, nullptr, nullptr, false);
+				const FVector4d Result = LegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone);
+				Hierarchy->SetGlobalTransformByIndex(BodyIndex, Body, false, true);
+				return Result;
+			};
 
 			if (!bTargetsAreFootTips)
 			{
 				ApplyFootAngles();
 				MaxLegError = FMath::Max(
 					MaxLegError,
-					SolveLeg(Hierarchy, UpperBone, Lower00Bone, Lower08Bone, TargetTransform.GetLocation(), Iterations, Precision));
+					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower08Bone,
+						Hierarchy->GetGlobalTransformByIndex(Lower08Bone, true).GetLocation(), TargetTransform.GetLocation(), Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion));
+			}
+			else if (bRearSlide)
+			{
+				if (SlideWeight > 0.0 && Pose.RearSlideWeight <= 0.0)
+				{
+					Pose.ReturnAngles = CurrentAngles;
+					Pose.RearSlideStartRotation = Hierarchy->GetLocalTransformByIndex(UpperBone, false).GetRotation();
+					Pose.ReturnAnkleOffset = Pose.AnkleOffset; Pose.ReturnShinOffset = Pose.ShinOffset;
+					Pose.bRearSlideReturning = false;
+				}
+				if (SlideWeight < Pose.RearSlideWeight && !Pose.bRearSlideReturning)
+				{
+					Pose.RecoveryEndAngles = FVector4d(0, 0, 0, 0);
+					Pose.bRearSlideReturning = true;
+				}
+				const FVector4d Support = Pose.bRearSlideReturning ? FVector4d(Pose.RecoveryEndAngles) : FVector4d(Pose.ReturnAngles);
+				// The eased keyframe curve already bounds speed. Reapplying the walking solver's
+				// frame budget to these FK keys can keep the stretched pose from reaching its endpoint.
+				const bool bRecoverLeftRear = SideIndex == 2 && FrontRecoveryProgress >= 0.0 && bHasFootPose;
+				const FVector4d Angles = bRecoverLeftRear ? CurrentAngles : FMath::Lerp(Support, GetBulldozerSlideRearAngles(SideIndex - 2), SlideWeight);
+				ApplyLegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone, Angles);
+				// Blender's rear Upper control uses its local axle; ordinary walking uses rig X.
+				// Preserve the authored rotation without changing the walking solver's axis.
+				const FQuat RestUpper = Hierarchy->GetLocalTransformByIndex(UpperBone, true).GetRotation();
+				const FQuat SupportUpper = Pose.bRearSlideReturning
+					? RestUpper * FQuat(PelvisPitchAxis(Hierarchy, UpperBone), Support[0]) : Pose.RearSlideStartRotation;
+				FTransform UpperLocal = Hierarchy->GetLocalTransformByIndex(UpperBone, true);
+				UpperLocal.SetRotation(FQuat::Slerp(SupportUpper,
+					RestUpper * FQuat(LocalX, GetBulldozerSlideRearAngles(SideIndex - 2)[0]), SlideWeight).GetNormalized());
+				if (bRecoverLeftRear)
+				{
+					// Carry the previous contact solution forward. Fade only the authored off-axis
+					// hip rotation so the planted leg reaches the walking axle without a pose swap.
+					const double Remaining = Pose.RearSlideWeight > UE_SMALL_NUMBER
+						? FMath::Clamp(SlideWeight / Pose.RearSlideWeight, 0.0, 1.0) : 0.0;
+					const FQuat WalkingHip = RestUpper * FQuat(PelvisPitchAxis(Hierarchy, UpperBone), CurrentAngles[0]);
+					UpperLocal.SetRotation(FQuat::Slerp(WalkingHip, Pose.UpperRotation, Remaining).GetNormalized());
+				}
+				Hierarchy->SetTransform(Hierarchy->Get<FRigTransformElement>(UpperBone), UpperLocal,
+					ERigTransformType::CurrentLocal, true, false, true);
+				const FVector2D SupportFoot = Pose.bRearSlideReturning ? FVector2D::ZeroVector : FVector2D(Pose.ReturnAnkleOffset, Pose.ReturnShinOffset);
+				const FVector2D Foot = FMath::Lerp(SupportFoot, GetBulldozerFootAngles(SideIndex - 2), SlideWeight);
+				Pose.AnkleOffset = Foot.X;
+				Pose.ShinOffset = Foot.Y;
+				Angle08 = Pose.AnkleOffset; Angle03 = Pose.ShinOffset; Angle05 = Angle04 = 0.0;
+				ApplyFootAngles();
+				SetLocalAxisAngle(Hierarchy, Lower01Bone, LocalX, 0.0);
+				if (FrontRecoveryProgress >= 0.0)
+				{
+					// Draw the extended foot underneath the rising body along the planted plane.
+					const FVector Contact = InputTargets[SideIndex].GetLocation();
+					const FLegMotionLimits RearMotion{CurrentAngles, FMath::DegreesToRadians(320.0) * FMath::Clamp(ExecuteContext.GetDeltaTime(), 0.0, 0.1)};
+					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone,
+						GetToeTipRest(SideIndex), Contact, Iterations, Precision, FVector::UpVector, 0.0, nullptr, bRecoverLeftRear && Motion ? &RearMotion : nullptr, false);
+				}
+				else if (bHasFootPose && SlideWeight < 1.0 && !Pose.bRearSlideReturning)
+				{
+					const FVector ToeRest = GetToeTipRest(SideIndex);
+					const FVector Anchor = ExecuteContext.GetToWorldSpaceTransform().InverseTransformPosition(Pose.RearPushAnchorWorld);
+					const FVector FreeToe = CurrentRestPoint(Hierarchy, Lower01Bone, ToeRest);
+					const FVector Goal = FMath::Lerp(Anchor, FreeToe, FMath::SmoothStep(0.57, 1.0, SlideWeight));
+					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, ToeRest,
+						Goal, Iterations, Precision, FVector::UpVector, 0.0, nullptr, nullptr, false);
+				}
+				TargetTransform.SetLocation(CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)));
+				if (bHasFootControl) Hierarchy->SetGlobalTransformByIndex(FootControlElement, TargetTransform, false, true);
+			}
+			else if (bRecovery && !bRecoveryStanding)
+			{
+				const double Step = GetBulldozerRecoveryStep(SideIndex, FrontRecoveryProgress);
+				const double Blend = Step * Step * Step * (Step * (Step * 6.0 - 15.0) + 10.0);
+				if (Step > 0.0 && Pose.RecoveryStep <= 0.0)
+				{
+					Pose.ReturnAngles = CurrentAngles;
+					Pose.ReturnAnkleOffset = Pose.AnkleOffset;
+					Pose.ReturnShinOffset = Pose.ShinOffset;
+					const FTransform Support = SideIndex == 0 ? FTransform::Identity : GetBulldozerBodyPose(GetBulldozerRecoveryPose(RightPlant));
+					Pose.RecoveryEndAngles = RecoveryEndpoint(Support, SideIndex == 0 ? FVector2D::ZeroVector : GetBulldozerRecoveryFootAngles(SideIndex));
+				}
+				FVector4d Angles = Step > 0.0 ? FVector4d(Pose.ReturnAngles) : GetBulldozerJointAngles(SideIndex);
+				if (SideIndex == 0 && Step <= 0.0)
+				{
+					const double Load = FMath::Clamp(FrontRecoveryProgress / RightPlant, 0.0, 1.0);
+					Angles[0] -= LeftBraceAngle * Load * Load * Load * (Load * (6.0 * Load - 15.0) + 10.0);
+				}
+				const FVector4d Planted = Pose.RecoveryEndAngles;
+				for (int32 Index = 0; Index < 4; ++Index)
+				{
+					Angles[Index] = FMath::Lerp(Angles[Index], Planted[Index], Blend);
+					if (Step > 0.0 && Step < 1.0 && Index == 0) Angles[Index] += FMath::DegreesToRadians(35.0) * FMath::Square(FMath::Sin(UE_DOUBLE_PI * Step));
+					if (Step >= 1.0 && Pose.RecoveryStep >= 1.0) Angles[Index] = CurrentAngles[Index];
+					if (Motion) Angles[Index] = FMath::Clamp(Angles[Index], CurrentAngles[Index] - JointStep, CurrentAngles[Index] + JointStep);
+				}
+				ApplyLegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone, Angles);
+				const FVector2D StartFoot = Step > 0.0 ? FVector2D(Pose.ReturnAnkleOffset, Pose.ReturnShinOffset) : GetBulldozerFootAngles(SideIndex);
+				FVector2D EndFoot = SideIndex == 0 ? FVector2D::ZeroVector : GetBulldozerRecoveryFootAngles(SideIndex);
+				if (SideIndex == 1 && Step >= 1.0) EndFoot *= 1.0 - FMath::SmoothStep(LeftRelease, 1.0, FrontRecoveryProgress);
+				const FVector2D Foot = FMath::Lerp(StartFoot, EndFoot, Blend);
+				Pose.AnkleOffset = Motion ? FMath::Clamp(Foot.X, Pose.AnkleOffset - JointStep, Pose.AnkleOffset + JointStep) : Foot.X;
+				Pose.ShinOffset = Motion ? FMath::Clamp(Foot.Y, Pose.ShinOffset - JointStep, Pose.ShinOffset + JointStep) : Foot.Y;
+				Angle08 = Pose.AnkleOffset; Angle03 = Pose.ShinOffset; Angle05 = Angle04 = 0.0;
+				ApplyFootAngles();
+				SetLocalAxisAngle(Hierarchy, Lower01Bone, LocalX, 0.0);
+				if (Step >= 1.0)
+					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, GetToeTipRest(SideIndex),
+						TargetTransform.GetLocation(), Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion, false);
+				else
+				{
+					// A swing is a single continuous hinge animation, not a second Cartesian solve.
+					TargetTransform.SetLocation(CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)));
+					if (bHasFootControl) Hierarchy->SetGlobalTransformByIndex(FootControlElement, TargetTransform, false, true);
+				}
+				MaxLegError = FMath::Max(MaxLegError, FVector::Distance(CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)), TargetTransform.GetLocation()));
+			}
+			else if (bHasSteering && !bRecoveryStanding && (BarWeight > 0.0 || LiftWeight > 0.0 || bReturningBar))
+			{
+				// Rotate inward directly from the planted starting pose; do not re-solve a Cartesian
+				// foot path between poses, which can choose a different fold halfway through closure.
+				FVector4d AttackAngles = GetBulldozerJointAngles(SideIndex);
+				for (int32 Index = 0; Index < 4; ++Index)
+				{
+					AttackAngles[Index] = FMath::Lerp(Pose.ReturnAngles[Index], AttackAngles[Index], BarWeight)
+						+ (Pose.LiftAngles[Index] - Pose.ReturnAngles[Index]) * LiftWeight;
+					if (Motion) AttackAngles[Index] = FMath::Clamp(AttackAngles[Index], CurrentAngles[Index] - JointStep, CurrentAngles[Index] + JointStep);
+				}
+				ApplyLegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone, AttackAngles);
+				const FVector2D FootAngles = GetBulldozerFootAngles(SideIndex);
+				const double Ankle = FMath::Lerp(Pose.ReturnAnkleOffset, FootAngles.X, BarWeight);
+				const double Shin = FMath::Lerp(Pose.ReturnShinOffset, FootAngles.Y, BarWeight);
+				Pose.AnkleOffset = Motion ? FMath::Clamp(Ankle, Pose.AnkleOffset - JointStep, Pose.AnkleOffset + JointStep) : Ankle;
+				Pose.ShinOffset = Motion ? FMath::Clamp(Shin, Pose.ShinOffset - JointStep, Pose.ShinOffset + JointStep) : Shin;
+				Angle08 = Pose.AnkleOffset;
+				Angle03 = Pose.ShinOffset;
+				Angle05 = Angle04 = 0.0;
+				ApplyFootAngles();
+				SetLocalAxisAngle(Hierarchy, Lower01Bone, LocalX, 0.0);
+				const FVector ClosingToe = CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex));
+				if (BarWeight > 0.0 && BarWeight < 1.0 && LiftWeight > 0.0 && ClosingToe.Z < Pose.FrontPlantHeight + 12.0)
+				{
+					// Keep the tucking foot clear of its planted plane without changing its inward bearings.
+					FVector Clearance = ClosingToe;
+					Clearance.Z = Pose.FrontPlantHeight + 12.0;
+					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, GetToeTipRest(SideIndex),
+						Clearance, Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion, false, INDEX_NONE, true);
+				}
+				if (BarWeight >= 1.0 && FVector::DistSquared(CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)), TargetTransform.GetLocation()) > FMath::Square(Precision))
+				{
+					// A recoil target lies on the real shoulder axle's arc. Preserve the other
+					// bearings of the crossed bar when that single hinge can reach it.
+					const FTransform Hip = Hierarchy->GetGlobalTransformByIndex(UpperBone, false);
+					const FVector Pivot = Hip.TransformPosition(PelvisPivotLocal(Hierarchy, UpperBone));
+					const FVector Axis = Hip.TransformVectorNoScale(PelvisPitchAxis(Hierarchy, UpperBone));
+					const FVector Goal = TargetTransform.GetLocation();
+					const double Offset = SignedAngleAroundAxis(ClosingToe - Pivot, Goal - Pivot, Axis);
+					const FVector Reach = Pivot + FQuat(Axis, Offset).RotateVector(ClosingToe - Pivot);
+					if (FMath::Abs(Offset) <= FMath::DegreesToRadians(7.0) && Reach.Equals(Goal, Precision))
+						SetPelvisPitchAngle(Hierarchy, UpperBone, AttackAngles[0] + Offset);
+					else
+						SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, GetToeTipRest(SideIndex),
+							Goal, Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion, false);
+				}
+				MaxLegError = FMath::Max(MaxLegError, FVector::Distance(CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)), TargetTransform.GetLocation()));
 			}
 			else
 			{
-				const double Fold = FootFolds.IsValidIndex(SideIndex) ? FMath::Clamp(FootFolds[SideIndex], -1.0, 1.0) : 0.0;
+				const double Bar = SideIndex < 2 ? BarWeight : 0.0;
+				const FVector SupportAxis = Bar > 0.0
+					? TargetTransform.GetRotation().RotateVector(FVector(SideIndex == 0 ? 1.0 : -1.0, 0, 0)) : FVector::UpVector;
+				const double Fold = (1.0 - Bar) * (FootFolds.IsValidIndex(SideIndex) ? FMath::Clamp(FootFolds[SideIndex], -1.0, 1.0) : 0.0);
 				const double RestWeight = 1.0 - FMath::SmoothStep(0.0, 1.0, FMath::Clamp(WakeProgress, 0.0, 1.0));
-				const double Upright = (1.0 - RestWeight) * (ShinUprightWeights.IsValidIndex(SideIndex)
+				const double RecoveryUpright = SideIndex >= 2 && FrontRecoveryProgress >= 0.0 ? FMath::SmoothStep(0.3, 0.6, FrontRecoveryProgress)
+					: bRecoveryStanding ? FMath::SmoothStep(0.6, 1.0, FrontRecoveryProgress) : 1.0;
+				const double Upright = RecoveryUpright * FMath::Lerp((1.0 - RestWeight) * (ShinUprightWeights.IsValidIndex(SideIndex)
 					? FMath::Clamp(ShinUprightWeights[SideIndex], 0.0, 1.0)
-					: 1.0);
+					: 1.0), 1.0, Bar);
 				const double Compression = AnkleCompressions.IsValidIndex(SideIndex)
 					? FMath::Clamp(AnkleCompressions[SideIndex], 0.0, 1.0)
 					: 0.0;
@@ -949,29 +1570,86 @@ FRigUnit_MuleMechanism_Execute()
 					+ RestBendSign(Hierarchy, Lower00Bone, Lower08Bone, Lower05Bone)
 					* FMath::DegreesToRadians(AnkleCompressionAngle) * Compression;
 				const double Base03 = Angle03;
+				const double MaxShin03 = FMath::DegreesToRadians(MaxShinCorrection);
+				const double AnkleCenter = FMath::Clamp(Base08 + Pose.AnkleOffset, Lower08Min, Lower08Max);
+				const double AnkleMin = bHasFootPose && Motion ? FMath::Max(Lower08Min, AnkleCenter - JointStep) : Lower08Min;
+				const double AnkleMax = bHasFootPose && Motion ? FMath::Min(Lower08Max, AnkleCenter + JointStep) : Lower08Max;
+				const double ShinCenter = FMath::Clamp(Pose.ShinOffset, -MaxShin03, MaxShin03);
+				const double ShinMin = Base03 + (bHasFootPose && Motion ? FMath::Max(-MaxShin03, ShinCenter - JointStep) : -MaxShin03);
+				const double ShinMax = Base03 + (bHasFootPose && Motion ? FMath::Min(MaxShin03, ShinCenter + JointStep) : MaxShin03);
 
 				const FVector ToeTarget = TargetTransform.GetLocation();
 				const FVector ToeRest = GetToeTipRest(SideIndex);
-				const FVector ShinRest =
+				const FVector RestShinDirection =
 					Hierarchy->GetGlobalTransformByIndex(Lower01Bone, true).GetLocation()
 					- Hierarchy->GetGlobalTransformByIndex(Lower03Bone, true).GetLocation();
+				const FVector ShinRest = FMath::Lerp(RestShinDirection, -SupportAxis * RestShinDirection.Size(), Bar);
 
 				// Upright shin correction: ShinCorrection converges to the full rotation that restores the
 				// rest shin direction; Upright scales what is applied. Lower08 takes half of it (within its
 				// limit), brk_Lower03 the rest up to MaxShinCorrection; anything left tilts the shin.
 				constexpr int32 FootTipPasses = 4;
 				constexpr double AnkleUprightShare = 0.5;
-				const double MaxShin03 = FMath::DegreesToRadians(MaxShinCorrection);
 				double ShinCorrection = 0.0;
+				const int32 PoseBones[] = {UpperBone, bHasSteering ? SteeringBone : UpperBone, MidBone, Lower00Bone, Lower08Bone, Lower05Bone, Lower04Bone, Lower03Bone, Lower01Bone};
+				FTransform ContactPose[UE_ARRAY_COUNT(PoseBones)];
+				double ContactError = TNumericLimits<double>::Max();
+				double ContactMotion = TNumericLimits<double>::Max();
+				auto PoseMotion = [&]()
+				{
+					double Cost = 0.0;
+					for (int32 Index = 0; Index < PoweredJointCount; ++Index)
+					{
+						const FQuat Current = Hierarchy->GetLocalTransformByIndex(PoweredJoints[Index], false).GetRotation();
+						Cost += 1.0 - FMath::Min(1.0, FMath::Abs(Current | ReferencePose[Index]));
+					}
+					Cost += 0.125 * (FMath::Square(ExtractTwistAngle(Hierarchy, Lower08Bone, LocalX) - Base08 - Pose.AnkleOffset)
+						+ FMath::Square(ExtractTwistAngle(Hierarchy, Lower03Bone, LocalX) - Base03 - Pose.ShinOffset));
+					if (Bar > 0.0)
+					{
+						const FVector Direction = (Hierarchy->GetGlobalTransformByIndex(Lower08Bone, false).GetLocation()
+							- Hierarchy->GetGlobalTransformByIndex(Lower00Bone, false).GetLocation()).GetSafeNormal();
+						Cost += 25.0 * Bar * (1.0 + FVector::DotProduct(Direction, SupportAxis));
+					}
+					return Cost;
+				};
+				auto PreferPose = [&](const double Error, const double Motion)
+				{
+					// Sub-tolerance accuracy differences must not buy an entirely different leg pose.
+					const double ErrorWindow = Precision * 0.25;
+					return Error < ContactError - ErrorWindow || (Error <= ContactError + ErrorWindow && Motion < ContactMotion);
+				};
 				for (int32 Pass = 0; Pass < FootTipPasses; ++Pass)
 				{
 					const double Applied = Upright * ShinCorrection;
 					Angle08 = FMath::Clamp(Base08 + AnkleUprightShare * Applied, Lower08Min, Lower08Max);
 					Angle03 = Base03 + FMath::Clamp(Applied - (Angle08 - Base08), -MaxShin03, MaxShin03);
+					if (Pass == 0 && bHasFootPose && Bar <= 0.0)
+					{
+						Angle08 = FMath::Clamp(Base08 + Pose.AnkleOffset, Lower08Min, Lower08Max);
+						Angle03 = Base03 + FMath::Clamp(Pose.ShinOffset, -MaxShin03, MaxShin03);
+					}
+					if (Bar > 0.0)
+					{
+						const FVector2D FootAngles = GetBulldozerFootAngles(SideIndex);
+						Angle08 = Base08 + FootAngles.X * Bar;
+						Angle03 = Base03 + FootAngles.Y * Bar;
+					}
+					Angle08 = FMath::Clamp(Angle08, AnkleMin, AnkleMax);
+					Angle03 = FMath::Clamp(Angle03, ShinMin, ShinMax);
 					ApplyFootAngles();
 
-					// (b, c) leg solve with the posed foot carried along: the toe tip is the CCD effector.
-					SolveLegToPoint(Hierarchy, UpperBone, Lower00Bone, Lower01Bone, ToeRest, ToeTarget, Iterations, Precision);
+					// (b, c) leg solve with the posed foot carried along: the toe tip is the constrained IK effector.
+					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, ToeRest, ToeTarget, Iterations, Precision, SupportAxis, Bar, nullptr, Motion, true, Bar > 0.0 ? Lower08Bone : INDEX_NONE);
+					const double Error = FMath::Max(Precision, FVector::Distance(CurrentRestPoint(Hierarchy, Lower01Bone, ToeRest), ToeTarget));
+					const double CandidateMotion = PoseMotion();
+					if (PreferPose(Error, CandidateMotion))
+					{
+						ContactError = Error;
+						ContactMotion = CandidateMotion;
+						for (int32 Index = 0; Index < UE_ARRAY_COUNT(PoseBones); ++Index)
+							ContactPose[Index] = Hierarchy->GetLocalTransformByIndex(PoseBones[Index], false);
+					}
 
 					if (Upright <= 0.0 || Pass + 1 == FootTipPasses)
 					{
@@ -986,10 +1664,35 @@ FRigUnit_MuleMechanism_Execute()
 						ShinRest,
 						ShinAxis);
 				}
+				// Upright shin presentation cannot spend contact accuracy or bypass the pelvis hinge.
+				for (int32 Index = 0; Index < UE_ARRAY_COUNT(PoseBones); ++Index)
+					Hierarchy->SetLocalTransformByIndex(PoseBones[Index], ContactPose[Index], false, true);
+				if (ContactError > 2.0 * Precision || Bar > 0.0)
+				{
+					// A tucked foot can make a close target unreachable with a rigid foot shape.
+					// Spend the existing ankle/shin range before asking the pelvis to violate its axle.
+					const FFootContactLimits Limits{Lower08Bone, Lower03Bone, AnkleMin, AnkleMax, ShinMin, ShinMax};
+					const double Error = SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, ToeRest, ToeTarget,
+						Iterations, Precision, SupportAxis, Bar, &Limits, Motion, true, Bar > 0.0 ? Lower08Bone : INDEX_NONE);
+					if (!PreferPose(FMath::Max(Precision, Error), PoseMotion()))
+					{
+						for (int32 Index = 0; Index < UE_ARRAY_COUNT(PoseBones); ++Index)
+							Hierarchy->SetLocalTransformByIndex(PoseBones[Index], ContactPose[Index], false, true);
+					}
+				}
 				MaxLegError = FMath::Max(
 					MaxLegError,
 					FVector::Distance(CurrentRestPoint(Hierarchy, Lower01Bone, ToeRest), ToeTarget));
+				Pose.AnkleOffset = ExtractTwistAngle(Hierarchy, Lower08Bone, LocalX) - Base08;
+				Pose.ShinOffset = ExtractTwistAngle(Hierarchy, Lower03Bone, LocalX) - Base03;
 			}
+			if (SideIndex >= 2 && !bBroken && !bRearSlide && bTargetsAreFootTips)
+				Pose.RearPushAnchorWorld = ExecuteContext.GetToWorldSpaceTransform().TransformPosition(
+					CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)));
+			SavePose();
+			// Cache the solver coordinates first; output the roll on the housing so the cylinder
+			// stays coaxial. Both pivots lie on the neck axis, so all lower-leg contacts are preserved.
+			PresentLegRoll(Hierarchy, UpperBone, MidBone, Lower00Bone);
 
 			const int32 Lower12Bone = LegElement(SideIndex, Lower12);
 			SetLocalAxisAngle(Hierarchy, Lower12Bone, LocalX, InputAngle(SideIndex, Lower12));

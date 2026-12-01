@@ -5,6 +5,7 @@
 #include "TerSilkTrapSpider.generated.h"
 
 class UTerSilkTrapAttackGroup;
+class ATerMuleCarrier;
 
 /**
  * 거미: 플레이어에게 기어가 근접 공격을 한다. 플레이어 공격에 맞으면 스파이더마인처럼 그 자리에서 뒤로 넘어져
@@ -20,6 +21,8 @@ class TERENEMY_API ATerSilkTrapSpider : public ATerSilkTrap
 public:
 	ATerSilkTrapSpider(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	void SetAttackGroup(UTerSilkTrapAttackGroup* InGroup);
+	/** Pairwise movement overlap with MULEs, with soft foot avoidance when requesting a path. */
+	void AddMuleToAvoid(ATerMuleCarrier* Mule);
 	/** 지금 Target을 공격하기 시작할 수 있는지(사거리 안, 쿨타임 끝, 다른 행동 중 아님). */
 	bool CanJoinGroupAttack(const APawn* Target) const;
 	/**
@@ -121,6 +124,7 @@ private:
 	float GetSurroundAngle(const APawn* Target) const;
 	/** 네브메시 경로로 Goal을 향한다. AI·네브메시가 없거나 경로를 못 구하면 false(곧장 다가가는 이동으로 대신한다). */
 	bool MoveTowardsSurround(const APawn* Target, const FVector& Goal);
+	FVector GetMuleFootAvoidanceGoal(const FVector& Goal, const FVector& TargetLocation) const;
 	void StopNavMove();
 
 	bool bAttacking = false;
@@ -128,6 +132,7 @@ private:
 	double NextSurroundRepathTime = 0.0;
 	bool bSurroundNavFailed = false;
 	FVector SurroundNavGoal = FVector::ZeroVector;
+	TArray<TWeakObjectPtr<ATerMuleCarrier>> MulesToAvoid;
 	TArray<FVector> CrawlPath;
 	int32 CrawlIndex = 0;
 	float CrawlSpeed = 250.0f;
