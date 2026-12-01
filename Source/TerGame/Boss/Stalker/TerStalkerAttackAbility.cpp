@@ -28,7 +28,7 @@ void UStalkerAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 		if (TryStartReposition(ActorInfo)) { return; }
 	}
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
-	if (AllowsAttackMove() && IsActive() && IsRedZonePattern()) { StartAttackMove(); }
+	if (AllowsAttackMove() && IsActive() && (bAttackMoveKeepDistance || IsRedZonePattern())) { StartAttackMove(); }
 }
 
 bool UStalkerAttackAbility::TryStartReposition(const FGameplayAbilityActorInfo* ActorInfo)
@@ -279,11 +279,28 @@ void UStalkerAttackAbility::TickAttackMove(int32 Serial)
 	const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
 	const bool bAnchored = ASC && ASC->HasMatchingGameplayTag(BossGameplayTags::State_Anchored);
 	const bool bHalt = bAnchored || Boss->IsDead() || Boss->IsStaggered() || !Boss->GetCharacterMovement()->IsMovingOnGround()
-		|| Boss->IsTrackingAttackTarget()
+		|| (Boss->IsTrackingAttackTarget() && (!bAttackMoveKeepDistance || WalksDuringTracking()))
 		|| AttackPhase == EBossAttackPhase::Preparation || AttackPhase == EBossAttackPhase::Inactive
 		|| (AttackPhase == EBossAttackPhase::Recovery && !bMoveDuringRecovery);
 	FVector Desired = FVector::ZeroVector;
-	if (!bHalt)
+	if (!bHalt && bAttackMoveKeepDistance)
+	{
+		// 거리 유지: 오차에 비례한 앞뒤 이동만(회전은 추적 구간). 데드존 안이면 정지.
+		const float Error = Distance - AttackMoveKeepDistance;
+		float SignedSpeed = 0.0f;
+		if (FMath::Abs(Error) > AttackMoveKeepTolerance)
+		{
+			const float Excess = Error - FMath::Sign(Error) * AttackMoveKeepTolerance;
+			SignedSpeed = FMath::Clamp(Excess / AttackMoveKeepResponse, -Speed * AttackMoveKeepBackScale, Speed);
+		}
+		Desired = ToTarget.GetSafeNormal2D() * SignedSpeed;
+		if (!Desired.IsNearlyZero() && !BossMovementSafety::GroundPath(Boss, Boss->GetActorLocation(),
+			Boss->GetActorLocation() + Desired.GetSafeNormal2D() * 200.0f))
+		{
+			Desired = FVector::ZeroVector;
+		}
+	}
+	else if (!bHalt)
 	{
 		// 판정 중에는 느리게 돈다(옆으로 피하는 회피가 통하게).
 		const float TurnSpeed = AttackPhase == EBossAttackPhase::Active ? AttackMoveActiveTurnSpeed : AttackMoveTurnSpeed;

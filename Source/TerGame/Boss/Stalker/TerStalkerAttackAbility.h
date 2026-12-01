@@ -92,6 +92,9 @@ public:
 	// 자체 이동이 있는 GA는 AllowsAttackMove()를 false로 덮어쓴다(MissileStab 접근 구간 등).
 	virtual bool AllowsAttackMove() const { return bAllowAttackMove; }
 
+	// 추적 구간 동안 GA가 직접 걷는지(LegSweep 맞춤 걷기). 그렇다면 거리 유지 이동은 추적 구간에 쉰다.
+	virtual bool WalksDuringTracking() const { return false; }
+
 	// 같은 C++ 클래스를 쓰는 GA 중 일부만 끌 때. 레드 패턴이어도 끄면 쓰지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|AttackMove")
 	bool bAllowAttackMove = true;
@@ -120,6 +123,27 @@ public:
 	// 멈췄다 달렸다 하는 플레이어 때문에 보스가 경계에서 섰다 갔다 떨지 않게 하는 여유.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|AttackMove", meta=(ClampMin="0", Units="cm"))
 	float AttackMoveStopDepth = 120.0f;
+
+	// 거리 유지 모드(존과 무관, 그린 패턴도 사용). 타겟을 이 거리(보스 중심~타겟, cm)에 두도록 앞뒤로만 움직인다.
+	// 오차에 비례해 속도를 내므로(AttackMoveSpeed가 상한) 멀리 벌어지면 따라붙고, 가까워질수록 느려져 파고들지 않는다.
+	// 회전은 추적 구간(Tracking)이 맡고, 추적 중에도 움직인다. Anchored 구간·후딜에는 멈춘다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|AttackMove")
+	bool bAttackMoveKeepDistance = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|AttackMove", meta=(ClampMin="0", Units="cm", EditCondition="bAttackMoveKeepDistance"))
+	float AttackMoveKeepDistance = 800.0f;
+
+	// 이 오차 안이면 움직이지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|AttackMove", meta=(ClampMin="0", Units="cm", EditCondition="bAttackMoveKeepDistance"))
+	float AttackMoveKeepTolerance = 80.0f;
+
+	// 오차를 메우는 데 걸리게 할 시간. 작을수록 빨리 붙는다(속도 = 오차 / 이 시간, 상한 AttackMoveSpeed).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|AttackMove", meta=(ClampMin="0.05", Units="s", EditCondition="bAttackMoveKeepDistance"))
+	float AttackMoveKeepResponse = 0.6f;
+
+	// 너무 가까울 때 물러나는 속도 비율(0이면 물러나지 않는다).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|AttackMove", meta=(ClampMin="0", ClampMax="1", EditCondition="bAttackMoveKeepDistance"))
+	float AttackMoveKeepBackScale = 0.5f;
 
 private:
 	bool IsRedZonePattern() const;

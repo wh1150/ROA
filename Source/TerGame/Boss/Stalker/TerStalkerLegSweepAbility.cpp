@@ -50,7 +50,13 @@ void UStalkerLegSweepAbility::UpdateWindupApproach(float DeltaSeconds)
 	{
 		if (bAligning && Boss) { Boss->GetCharacterMovement()->StopMovementImmediately(); }
 		bAligning = false;
+		RestoreMaxWalkSpeed(Boss);
 		return;
+	}
+	if (bAlignRaisesMaxWalkSpeed && SavedMaxWalkSpeed < 0.0f && AlignSpeed > Boss->GetCharacterMovement()->MaxWalkSpeed)
+	{
+		SavedMaxWalkSpeed = Boss->GetCharacterMovement()->MaxWalkSpeed;
+		Boss->GetCharacterMovement()->MaxWalkSpeed = AlignSpeed;
 	}
 	const FVector Location = Boss->GetActorLocation();
 	FVector Delta = AI->TargetActor->GetActorLocation()
@@ -91,5 +97,12 @@ void UStalkerLegSweepAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	bAligning = false;
+	RestoreMaxWalkSpeed(Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()));
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UStalkerLegSweepAbility::RestoreMaxWalkSpeed(ABossBaseCharacter* Boss)
+{
+	if (SavedMaxWalkSpeed >= 0.0f && Boss) { Boss->GetCharacterMovement()->MaxWalkSpeed = SavedMaxWalkSpeed; }
+	SavedMaxWalkSpeed = -1.0f;
 }

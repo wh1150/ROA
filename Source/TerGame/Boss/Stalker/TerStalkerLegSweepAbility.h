@@ -30,6 +30,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm/s"))
 	float AlignSpeed = 400.0f;
 
+	// 맞춤 걷기 중에만 걷기 최대 속도(MaxWalkSpeed, 시트 MoveSpeed)를 AlignSpeed까지 올린다. 끄면 AlignSpeed가
+	// MaxWalkSpeed에서 막힌다. 걷기가 끝나거나 능력이 끝나면 원래 값으로 돌린다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep")
+	bool bAlignRaisesMaxWalkSpeed = false;
+
+	virtual bool WalksDuringTracking() const override { return AlignSpeed > 0.0f; }
+
 	// 이 거리 안이면 맞춘 것으로 보고 멈춘다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm"))
 	float AlignTolerance = 30.0f;
@@ -54,7 +61,10 @@ private:
 	// 지금 재생 중인 몽타주에서 현재 추적 구간(끝 이벤트가 Commit인 Boss Gameplay Window)이 끝날 때까지 남은 시간. 없으면 -1.
 	float GetTimeToCommit(const class ABossBaseCharacter* Boss) const;
 
+	void RestoreMaxWalkSpeed(class ABossBaseCharacter* Boss);
+
 	bool bAligning = false;
+	float SavedMaxWalkSpeed = -1.0f;
 	bool bMirror = false;
 	bool bWasTracking = false;
 	float AlignPastCommitLeft = 0.0f;
