@@ -301,6 +301,7 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 void ATerMuleCarrier::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
+	FinishBulldozerSoil();
 	GetWorldTimerManager().ClearTimer(FirstMineImpactTimer);
 	// 사후 연쇄 폭발이 끝나기 전에 사라지면 남은 지뢰를 바로 터뜨린다(남겨 두지 않는다).
 	GetWorldTimerManager().ClearTimer(CorpseMineTimer);
@@ -2585,6 +2586,7 @@ void ATerMuleCarrier::CancelAttackForArmorBreak()
 
 void ATerMuleCarrier::CancelSlam()
 {
+	FinishBulldozerSoil();
 	bStompFollowUpPending = false;
 	bBulldozerDashHit = false;
 	RigBulldozerPose = FVector(0, 0, -1);
@@ -2721,15 +2723,116 @@ bool ATerMuleCarrier::IsInBulldozerReach(const FVector& Location) const
 		&& FMath::Abs(Location.Z - Closest.Z) < 250.0;
 }
 
+void ATerMuleCarrier::FinishBulldozerSoil()
+{
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		if (UNiagaraComponent* Loop = SoilLoops[Side].Get()) Loop->Deactivate();
+		if (AStaticMeshActor* Heap = SoilHeaps[Side].Get()) Heap->SetLifeSpan(4.0f);
+		SoilLoops[Side].Reset();
+		SoilHeaps[Side].Reset();
+	}
+}
+
+void ATerMuleCarrier::UpdateBulldozerSoil(double Before, double After, bool bLanding)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	const FVector Forward = BulldozerDirection.GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	const FVector Up = FVector::UpVector;
+	FCollisionResponseParams Surfaces(ECR_Ignore);
+	Surfaces.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Block);
+	Surfaces.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Block);
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(MuleSoilContact), false, this);
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		// Sample across the lower plate (ankle to toe) and project its leading edge onto the floor.
+		const FVector Ankle = GetMesh()->GetSocketLocation(TerMulePrivate::SteamBones[Side][1]);
+		const FVector Toe = GetMesh()->GetSocketLocation(TerMulePrivate::FrontToeBones[Side]);
+		const FVector Edge = FMath::Lerp(Ankle, Toe, 0.42) + Forward * (bLanding ? 8.0 : 32.0);
+		FHitResult Floor;
+		if (!GetWorld()->LineTraceSingleByChannel(Floor, Edge + Up * 160, Edge - Up * 650, ECC_Visibility, Query, Surfaces)
+			|| Floor.bStartPenetrating || Floor.ImpactNormal.Z < 0.55) continue;
+		const FVector N = Floor.ImpactNormal;
+		const FVector F = FVector::VectorPlaneProject(Forward, N).GetSafeNormal();
+		const FVector At = Floor.ImpactPoint;
+		if (bLanding)
+		{
+			SpawnExecutionFX(GroundImpactFX, At, SlamFootImpactScale * 1.2f);
+			SpawnExecutionFX(SlamFootDustFX, At + N * 4.0, SlamFootDustScale * 1.6f);
+			if (UNiagaraComponent* Dust = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), BulldozerLandingDust, At + N * 3,
+				FRotationMatrix::MakeFromXZ(F, N).Rotator(), FVector(1.25, 2.2, 0.7), true, false, ENCPoolMethod::AutoRelease))
+			{
+				Dust->SetVariableFloat(TEXT("User.Size"), 2.1f);
+				Dust->SetVariableLinearColor(TEXT("User.Color"), FLinearColor(0.35f, 0.22f, 0.12f, 0.63f));
+				Dust->Activate();
+			}
+			continue;
+		}
+		const FVector Out = Right * (FVector::DotProduct(Edge - GetActorLocation(), Right) >= 0.0 ? 1.0 : -1.0);
+		const FRotator Spray = FRotationMatrix::MakeFromXZ(F + Out * 0.17 + N * 0.50, N).Rotator();
+		const double Growth = FMath::Lerp(0.14, 1.0, FMath::SmoothStep(0.0, 0.83, After));
+		const FVector Scale(0.19 * Growth, 0.42 * FMath::Sqrt(Growth), 0.135 * Growth);
+		const FQuat Rotation = FRotationMatrix::MakeFromXZ(F, N).ToQuat();
+		if (BulldozerSoilHeap)
+		{
+			const FBox Box = BulldozerSoilHeap->GetBoundingBox();
+			const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+			const FVector Position = At + F * 19.0 - N * 3.0 - Rotation.RotateVector(Scale * Base);
+			AStaticMeshActor* Heap = SoilHeaps[Side].Get();
+			if (!Heap)
+			{
+				FActorSpawnParameters Params;
+				Params.Owner = this;
+				Params.ObjectFlags |= RF_Transient;
+				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				Heap = GetWorld()->SpawnActor<AStaticMeshActor>(Position, Rotation.Rotator(), Params);
+				if (Heap)
+				{
+					UStaticMeshComponent* HeapMesh = Heap->GetStaticMeshComponent();
+					HeapMesh->SetMobility(EComponentMobility::Movable);
+					HeapMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					HeapMesh->SetCanEverAffectNavigation(false);
+					HeapMesh->SetStaticMesh(BulldozerSoilHeap);
+					SoilHeaps[Side] = Heap;
+				}
+			}
+			if (Heap) Heap->SetActorTransform(FTransform(Rotation, Position, Scale));
+		}
+		const FVector Lip = At + F * 26.0 + N * (5.0 + 22.0 * Growth);
+		// These dirt systems were authored for bullet hits. Drive their internal particle velocity and size.
+		auto SpawnSpray = [&](UNiagaraSystem* System, const FVector& Location, bool bBurst)
+		{
+			UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System,
+				Location, Spray, FVector::OneVector, true, false, bBurst ? ENCPoolMethod::AutoRelease : ENCPoolMethod::None);
+			if (Effect)
+			{
+				Effect->SetVariableFloat(TEXT("User.General Scale"), bBurst ? 2.8f : 1.9f);
+				Effect->SetVariableFloat(TEXT("User.Velocity Multiplier"), bBurst ? 1.5f : 3.5f);
+				Effect->SetVariableInt(TEXT("User.Mud Spawn Multiplier"), bBurst ? 7 : 4);
+				Effect->Activate();
+			}
+			return Effect;
+		};
+		if (BulldozerSoilLoop)
+		{
+			if (!SoilLoops[Side].IsValid())
+				SoilLoops[Side] = SpawnSpray(BulldozerSoilLoop, Lip, false);
+			else SoilLoops[Side]->SetWorldLocationAndRotation(Lip, Spray);
+		}
+		// Burst on the same side and travel fraction as the four authored catches.
+		const double First = Side == 0 ? 0.16 : 0.42;
+		const double Second = Side == 0 ? 0.67 : 0.87;
+		if (BulldozerSoilBurst && ((Before < First && After >= First) || (Before < Second && After >= Second)))
+			SpawnSpray(BulldozerSoilBurst, Lip + F * 10.0, true);
+	}
+}
+
 void ATerMuleCarrier::BulldozerImpact()
 {
 	FVector Feet[2];
 	GetBulldozerFootprint(Feet);
-	for (const FVector& Foot : Feet)
-	{
-		SpawnExecutionFX(GroundImpactFX, Foot, SlamFootImpactScale);
-		SpawnExecutionFX(SlamFootDustFX, Foot, SlamFootDustScale);
-	}
+	UpdateBulldozerSoil(0, 0, true);
 	AActor* Target = SlamTarget.Get();
 	bool bHitTarget = false;
 	if (IsValid(Target))
@@ -2774,6 +2877,7 @@ void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
 	const double After = Ter::MuleRig::GetBulldozerDashDistanceAlpha(SlamElapsed / Duration);
 	FHitResult Block;
 	SetActorLocation(GetActorLocation() + BulldozerDirection * (FMath::Max(BulldozerDashDistance, 0.0f) * (After - Before)), true, &Block);
+	UpdateBulldozerSoil(Before, After, false);
 	FVector AfterFeet[2];
 	GetBulldozerFootprint(AfterFeet);
 	AActor* Target = SlamTarget.Get();
@@ -2794,6 +2898,7 @@ void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
 	}
 	if (Block.bBlockingHit || SlamElapsed >= Duration)
 	{
+		FinishBulldozerSoil();
 		SlamPhase = ETerMuleSlamPhase::BulldozerRecover;
 		SlamElapsed = 0.0f;
 		RigBulldozerPose = Ter::MuleRig::GetBulldozerRecoveryPose(0.0);

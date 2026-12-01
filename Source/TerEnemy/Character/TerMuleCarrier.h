@@ -438,6 +438,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="MULE|Slam") TObjectPtr<UNiagaraSystem> SlamFootDustFX;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0")) float SlamFootImpactScale = 1.6f;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0")) float SlamFootDustScale = 1.0f;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerLandingDust;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerSoilLoop;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerSoilBurst;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UStaticMesh> BulldozerSoilHeap;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam") FName SlamHitId = TEXT("MuleSlam");
 	/** 근접 앞발 내려찍기: 실제 앞발 타격 영역 안의 정면 대상에게 두 앞발을 들었다가 찍는다. */
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp", meta=(ClampMin="0.05", Units="s")) float StompRaiseTime = 0.8f;
@@ -523,6 +527,10 @@ private:
 	void BeginBulldozer(AActor* Target);
 	void UpdateBulldozer(float DeltaSeconds);
 	void BulldozerImpact();
+	void UpdateBulldozerSoil(double Before, double After, bool bLanding);
+	void FinishBulldozerSoil();
+	TWeakObjectPtr<AStaticMeshActor> SoilHeaps[2];
+	TWeakObjectPtr<UNiagaraComponent> SoilLoops[2];
 	void GetBulldozerFootprint(FVector (&Feet)[2]) const;
 	bool IsInBulldozerReach(const FVector& Location) const;
 	FTerCombatHitDispatchParams MakeBulldozerHit(AActor* Target, const FVector& Ground, bool bDash) const;
