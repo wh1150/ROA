@@ -21,8 +21,18 @@ enum class ETerInventoryModulePhase : uint8
     Weapon,
     Suget,
     None UMETA(DisplayName="Overview (No Selection)"),
-    Burst
+    Burst,
+    // --- 외형 화면 탭(2026-11-25). 캐릭터 페이즈처럼 엘리 부위 소켓을 쓰고, 칸 목록만 외형 칸이다.
+    AppearanceSkeletal UMETA(DisplayName="Appearance Skeletal"),
+    AppearanceStatic UMETA(DisplayName="Appearance Static")
 };
+
+// --- 엘리 몸 부위 소켓을 쓰는 페이즈(캐릭터 모듈과 외형 탭). 카메라·라벨·대상 소켓을 같은 규칙으로 처리한다.
+inline bool IsTerInventoryCharacterLikePhase(ETerInventoryModulePhase Phase)
+{
+    return Phase == ETerInventoryModulePhase::Character || Phase == ETerInventoryModulePhase::AppearanceSkeletal
+        || Phase == ETerInventoryModulePhase::AppearanceStatic;
+}
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInventoryModulePhaseRequested,
     ETerInventoryModulePhase, Phase);

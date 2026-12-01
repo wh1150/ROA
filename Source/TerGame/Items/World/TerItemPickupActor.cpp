@@ -15,6 +15,8 @@
 #include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "TerLogChannels.h"
+#include "World/Reset/TerWorldResetTags.h"
+#include "World/Reset/TerWorldResetTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemPickupActor)
 
@@ -46,6 +48,12 @@ void ATerItemPickupActor::OnConstruction(const FTransform& Transform)
 
 void ATerItemPickupActor::BeginPlay()
 {
+	if (HasAuthority() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		ResetListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerWorldResetMessage>(
+			TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
+	}
+
 	Super::BeginPlay();
 	SyncDefinitionText();
 
@@ -57,6 +65,8 @@ void ATerItemPickupActor::BeginPlay()
 
 void ATerItemPickupActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ResetListener.Unregister();
+
 	OnPickupCollected.Clear();
 	if (WorldMeshLoadHandle)
 	{
@@ -67,17 +77,22 @@ void ATerItemPickupActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void ATerItemPickupActor::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
+{
+	if (!IsValid(this) || IsActorBeingDestroyed() || Message.World != GetWorld())
+	{
+		return;
+	}
+
+	Destroy();
+}
+
 void ATerItemPickupActor::GetInteractionOptions_Implementation(
 	const ATerCharacter* Interactor,
 	TArray<FTerInteractionOption>& OutOptions) const
 {
 	Super::GetInteractionOptions_Implementation(Interactor, OutOptions);
 	const FTerItemGrant* SingleItem = Items.Num() == 1 ? &Items[0] : nullptr;
-	const UTerItemFragment_Pickup* PickupFragment = nullptr;
-	if (SingleItem && IsValid(SingleItem->Definition))
-	{
-		PickupFragment = SingleItem->Definition->FindFragment<UTerItemFragment_Pickup>();
-	}
 
 	for (FTerInteractionOption& Option : OutOptions)
 	{
@@ -99,30 +114,60 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 				FText::AsNumber(SingleItem->Quantity));
 			Option.Prompt = FText::Format(LOCTEXT("PromptFormat", "{0} {1}"), QuantityName, PickupAction->GetVerb());
 		}
+	}
+}
 
-		if (Option.Montage)
-		{
-			continue;
-		}
+bool ATerItemPickupActor::TryGetInteractionApproachPlan_Implementation(const ATerCharacter* Interactor,
+	const FTerInteractionOption& Option, FTerInteractionApproachPlan& OutPlan) const
+{
+	if (!Super::TryGetInteractionApproachPlan_Implementation(Interactor, Option, OutPlan))
+	{
+		return false;
+	}
 
+	// A Points selection carries the chosen montage, including an intentionally empty one.
+	if (OutPlan.Montage || OutPlan.Mode == ETerInteractionApproachMode::Points
+		|| !Cast<UTerInteractionAction_Pickup>(Option.Action))
+	{
+		return true;
+	}
+
+	const FTerItemGrant* SingleItem = Items.Num() == 1 ? &Items[0] : nullptr;
+	if (SingleItem && IsValid(SingleItem->Definition))
+	{
+		const UTerItemFragment_Pickup* PickupFragment = SingleItem->Definition->FindFragment<UTerItemFragment_Pickup>();
 		if (PickupFragment)
 		{
 			switch (PickupFragment->MontagePolicy)
 			{
 			case ETerPickupMontagePolicy::Override:
-				Option.Montage = PickupFragment->MontageOverride;
-				continue;
+				OutPlan.Montage = PickupFragment->MontageOverride;
+				return true;
 			case ETerPickupMontagePolicy::None:
-				Option.Montage = nullptr;
-				continue;
+				return true;
 			case ETerPickupMontagePolicy::UseCommon:
 			default:
 				break;
 			}
 		}
-
-		Option.Montage = Interactor ? Interactor->GetCommonPickupMontage() : nullptr;
 	}
+
+	OutPlan.Montage = Interactor->GetCommonPickupMontage();
+	return true;
+}
+
+ETerItemGrade ATerItemPickupActor::GetPickupGrade() const
+{
+	ETerItemGrade HighestGrade = ETerItemGrade::Common;
+	for (const FTerItemGrant& Item : Items)
+	{
+		if (IsValid(Item.Definition))
+		{
+			HighestGrade = FMath::Max(HighestGrade, Item.Definition->GetGrade());
+		}
+	}
+
+	return HighestGrade;
 }
 
 void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
@@ -131,6 +176,11 @@ void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
 	bPickupAvailable = bAvailable;
 	SetActorHiddenInGame(!bAvailable);
 	SetActorEnableCollision(bAvailable);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
 	if (NiagaraComponent && NiagaraComponent->GetAsset())
 	{
 		if (bAvailable) NiagaraComponent->Activate();
@@ -140,11 +190,17 @@ void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
 
 void ATerItemPickupActor::NotifyCollected(ATerCharacter* Interactor)
 {
-	if (!HasAuthority() || !bPickupAvailable)
+	if (!IsValid(this) || IsActorBeingDestroyed() || !HasAuthority() || !bPickupAvailable)
 	{
 		return;
 	}
+
 	SetPickupAvailable(false);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
 	OnPickupCollected.Broadcast(this);
 	if (!IsValid(this) || IsActorBeingDestroyed())
 	{
@@ -155,6 +211,11 @@ void ATerItemPickupActor::NotifyCollected(ATerCharacter* Interactor)
 	Event.Target = this;
 	Event.Instigator = Interactor;
 	UTerPlayerEventLibrary::SendPlayerGameplayEvent(Interactor, TerPlayerEventTags::Item_PickedUp, Event);
+	if (!IsValid(this) || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
 	OnCollected(Interactor);
 }
 

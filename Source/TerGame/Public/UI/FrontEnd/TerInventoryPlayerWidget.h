@@ -95,6 +95,8 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void InitializeModulePhases();
 
+    void ApplyInventoryEntrySlot(FGameplayTag EntrySlot);
+
     // --- 최초 진입은 생성 연출, bBlinkOnly가 true인 전신샷 복귀는 완성된 링크를 함께 블링크한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void ReplayModuleLinks(bool bBlinkOnly = false);
@@ -229,6 +231,27 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Sockets")
     TArray<FTerInventoryModuleSocketDefinition> SugetModuleSockets;
 
+    // --- 외형 화면 스켈레탈 탭 소켓(머리, 헤어, 몸통, 팔, 다리, 의상 순). 라벨은 장비 칸 이름을 쓰고 아이콘만 여기서 정한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Sockets")
+    TArray<FTerInventoryModuleSocketDefinition> AppearanceSkeletalSockets;
+
+    // --- 외형 화면 스태틱 탭 소켓(머리 장식, 견갑, 등, 척추, 꼬리뼈, 팔꿈치, 손, 무릎, 발 순).
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Sockets")
+    TArray<FTerInventoryModuleSocketDefinition> AppearanceStaticSockets;
+
+    // --- 이 화면이 보여 줄 아이템 분류(2026-11-25). 비우면 모든 분류. 외형 화면은 Ter.Item.Category.Cosmetic.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Equipment", meta=(Categories="Ter.Item.Category"))
+    FGameplayTagContainer RequiredItemCategories;
+
+    // --- 부위 선택 중 이미 장착한 아이템을 다시 확인(또는 같은 항목 두 번 클릭)하면 해제한다(2026-11-25 외형 화면).
+    // 확인 키 안내가 "해제"로 바뀐다. 교체 전용 칸(외형 머리/몸통/팔/다리)은 해제하지 않는다. 기존 인벤토리는 false(교체만).
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Equipment")
+    bool bConfirmUnequipsEquippedItem = false;
+
+    // --- 이 화면에서 뺄 아이템 분류. 기본값은 외형(Cosmetic): 기존 인벤토리는 외형 아이템을 보이지 않는다. 외형 화면은 비운다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Equipment", meta=(Categories="Ter.Item.Category"))
+    FGameplayTagContainer ExcludedItemCategories;
+
     UFUNCTION(BlueprintPure, Category="Inventory|Module Dock")
     FTerInventoryModuleDockFrame GetModuleLinkDockFrame(ETerInventoryModulePhase Phase) const;
 
@@ -323,6 +346,19 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UImage> SugetPhaseIcon;
 
+    // --- 외형 화면의 두 탭(스켈레탈/스태틱). 기존 탭 버튼과 같은 위젯 스타일을 쓴다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UButton> SkeletalPhaseButton;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UButton> StaticPhaseButton;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UImage> SkeletalPhaseIcon;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UImage> StaticPhaseIcon;
+
     // --- 소켓 선택 표시. 부모 위치와 무관하게 선택한 엔트리를 따라간다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UWidget> SocketSelectionIndicator;
@@ -395,6 +431,7 @@ protected:
     TObjectPtr<UWidgetAnimation> WGA_SelectionBar_Disappear;
 
 private:
+    friend class UTerInventoryScreen;
     // --- 입력 연결과 모듈 표시 -----------------------------
     void BindModuleInputs();
     void UnbindModuleInputs();
@@ -419,6 +456,10 @@ private:
     UFUNCTION()
     void RefreshModulePhaseIcons();
     void UpdateInventoryKeyHints(ETerInventoryModulePhase Phase);
+    // --- 선택한 후보가 지금 그 칸에 장착된 아이템이고 해제할 수 있으면 true(bConfirmUnequipsEquippedItem일 때만).
+    bool IsUnequipCandidate(const UTerItemEntryViewModel* Candidate) const;
+    void RefreshConfirmHintLabel();
+    void HandleEquipmentSelectionChanged(UObject* Source, UE::FieldNotification::FFieldId Field);
     void HandleEquipmentPowerChanged(UObject* Source, UE::FieldNotification::FFieldId Field);
     void RefreshEquipmentPowerGauge();
     void UpdateEquipmentPowerGauge(float DeltaTime);
@@ -472,6 +513,12 @@ private:
     void SelectSugetModules();
 
     UFUNCTION()
+    void SelectAppearanceSkeletal();
+
+    UFUNCTION()
+    void SelectAppearanceStatic();
+
+    UFUNCTION()
     void SelectPreviousModules();
 
     UFUNCTION()
@@ -509,6 +556,7 @@ private:
     ETerInventoryModulePhase HoveredModulePhase = ETerInventoryModulePhase::None;
     TWeakObjectPtr<UTerInventoryModuleLinkWidget> HoveredModuleLink;
     int32 PendingHoverSocketIndex = INDEX_NONE;
+    FGameplayTag PendingInventoryEntrySlot;
     // --- Overview 대상 지오메트리가 준비되지 않았거나 화면 크기가 바뀌면 다음 Tick에 배치를 다시 계산한다.
     bool bModulePlacementPending = true;
     FVector2D ModulePlacementSize = FVector2D::ZeroVector;

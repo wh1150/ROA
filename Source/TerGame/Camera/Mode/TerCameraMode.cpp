@@ -42,6 +42,11 @@ void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeigh
 	FieldOfView = FMath::Lerp(FieldOfView, Other.FieldOfView, OtherWeight);
 }
 
+bool UTerCameraMode::IsProfilePresentationComplete(FGameplayTag) const
+{
+	return false;
+}
+
 bool UTerCameraMode::HasProfile(FGameplayTag ProfileTag) const
 {
 	return false;

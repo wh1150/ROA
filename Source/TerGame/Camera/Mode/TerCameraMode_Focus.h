@@ -28,7 +28,7 @@ enum class ETerFocusPointSource : uint8
 	Socket
 };
 
-/** Camera placement for one target-focused orbit profile. */
+/** Focus point and camera placement settings for a Focus profile. */
 USTRUCT(BlueprintType)
 struct FTerFocusCameraProfile
 {
@@ -50,6 +50,21 @@ struct FTerFocusCameraProfile
 	/** Target-local point used by LocalOffset and as the fallback for a missing socket. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(Units="cm"))
 	FVector TargetLocalOffset = FVector::ZeroVector;
+
+	/** Blends from the request target's focus point (0) to the camera owner's focus point (1). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float OwnerFocusWeight = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="OwnerFocusWeight > 0.0", EditConditionHides))
+	ETerFocusPointSource OwnerFocusPointSource = ETerFocusPointSource::LocalOffset;
+
+	/** Missing owner sockets fall back to OwnerLocalOffset. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="OwnerFocusWeight > 0.0 && OwnerFocusPointSource == ETerFocusPointSource::Socket", EditConditionHides))
+	FName OwnerSocketName = NAME_None;
+
+	/** Owner-local point used by LocalOffset and as the fallback for a missing socket. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="OwnerFocusWeight > 0.0", EditConditionHides, Units="cm"))
+	FVector OwnerLocalOffset = FVector::ZeroVector;
 
 	/** Yaw of the target-to-camera orbit direction, relative to the target yaw captured for the request. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="PlacementRule == ETerFocusPlacementRule::Orbit", EditConditionHides, Units="deg"))
@@ -100,6 +115,7 @@ public:
 
 protected:
 	virtual void UpdateView(float DeltaTime) override;
+	virtual bool IsProfilePresentationComplete(FGameplayTag ProfileTag) const override;
 
 	/** Profile used when the request carries no tag or an unknown tag. */
 	UPROPERTY(EditDefaultsOnly, Category="Focus")
@@ -139,6 +155,7 @@ private:
 	ERequestContextChange UpdateRequestContext();
 	AActor* ResolveFocusTarget() const;
 	FVector ResolveProfileFocusPoint(const FTerFocusCameraProfile& Profile, AActor* FocusTarget, float DeltaTime);
+	FVector ResolveTargetFocusPoint(const FTerFocusCameraProfile& Profile, const AActor& FocusTarget, float DeltaTime);
 	bool TryResolveSocketLocation(const AActor* FocusTarget, FName SocketName, FVector& OutLocation) const;
 	const FTerFocusCameraProfile& ResolveProfile(const FGameplayTag& ProfileTag) const;
 	void CaptureControlRotation();

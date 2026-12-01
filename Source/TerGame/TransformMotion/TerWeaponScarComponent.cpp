@@ -24,22 +24,11 @@
 #include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
-#include "UObject/UObjectIterator.h"
+#include "VFX/TerSharedStencil.h"
 #include "TransformMotion/TerAnimNotifyState_PlayerWeaponScar.h"
 
 namespace TerWeaponScarPrivate
 {
-	struct FReceiverMask
-	{
-		int32 Stencil = 0;
-		int32 References = 0;
-		int32 PreviousStencil = 0;
-		ERendererStencilMask PreviousWriteMask = ERendererStencilMask::ERSM_Default;
-		bool bPreviousCustomDepth = false;
-	};
-
-	// Shared across weapons so one weapon cannot restore a receiver still used by another scar.
-	TMap<TWeakObjectPtr<UPrimitiveComponent>, FReceiverMask> ReceiverMasks;
 	const FName UseReceiverMask(TEXT("UseReceiverMask"));
 	const FName ReceiverStencil(TEXT("ReceiverStencil"));
 	const FName Period(TEXT("Period"));
@@ -53,70 +42,13 @@ namespace TerWeaponScarPrivate
 	const FName FadeDuration(TEXT("ScarFadeDuration"));
 	const FName NoWeaponScar(TEXT("NoWeaponScar"));
 
-	int32 AcquireReceiverMask(UPrimitiveComponent* Surface)
-	{
-		if (FReceiverMask* Existing = ReceiverMasks.Find(Surface))
-		{
-			++Existing->References;
-			return Existing->Stencil;
-		}
-		for (auto It = ReceiverMasks.CreateIterator(); It; ++It)
-		{
-			if (!It.Key().IsValid()) It.RemoveCurrent();
-		}
-		// Only inspect occupied IDs when a new receiver is acquired, never per sample or frame.
-		bool Used[256] = {};
-		for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
-		{
-			if (It->GetWorld() == Surface->GetWorld() && It->bRenderCustomDepth)
-			{
-				Used[FMath::Clamp(It->CustomDepthStencilValue, 0, 255)] = true;
-			}
-		}
-		for (const auto& Pair : ReceiverMasks)
-		{
-			if (Pair.Key.IsValid() && Pair.Key->GetWorld() == Surface->GetWorld())
-			{
-				Used[Pair.Value.Stencil] = true;
-			}
-		}
-		// 0 is unmarked; 255 is used by the scan effect. Inventory allocates from the low end.
-		for (int32 Stencil = 254; Stencil > 0; --Stencil)
-		{
-			if (Used[Stencil]) continue;
-			FReceiverMask& State = ReceiverMasks.Add(Surface);
-			State.Stencil = Stencil;
-			State.References = 1;
-			State.PreviousStencil = Surface->CustomDepthStencilValue;
-			State.PreviousWriteMask = Surface->CustomDepthStencilWriteMask;
-			State.bPreviousCustomDepth = Surface->bRenderCustomDepth;
-			Surface->SetCustomDepthStencilWriteMask(ERendererStencilMask::ERSM_Default);
-			Surface->SetCustomDepthStencilValue(Stencil);
-			Surface->SetRenderCustomDepth(true);
-			return Stencil;
-		}
-		return 0; // The material hides a masked scar if no receiver ID is available.
-	}
-
 	void ReleaseReceiverMask(FTerWeaponScarStrip& Strip)
 	{
-		if (!Strip.ReceiverStencil) return;
-		if (FReceiverMask* State = ReceiverMasks.Find(Strip.Surface))
+		if (Strip.ReceiverStencil != 0)
 		{
-			if (--State->References == 0)
-			{
-				if (UPrimitiveComponent* Surface = Strip.Surface.Get(); Surface &&
-					Surface->CustomDepthStencilValue == State->Stencil &&
-					Surface->CustomDepthStencilWriteMask == ERendererStencilMask::ERSM_Default)
-				{
-					Surface->SetRenderCustomDepth(State->bPreviousCustomDepth);
-					Surface->SetCustomDepthStencilValue(State->PreviousStencil);
-					Surface->SetCustomDepthStencilWriteMask(State->PreviousWriteMask);
-				}
-				ReceiverMasks.Remove(Strip.Surface);
-			}
+			TerSharedStencil::Release(Strip.Surface);
+			Strip.ReceiverStencil = 0;
 		}
-		Strip.ReceiverStencil = 0;
 	}
 }
 
@@ -933,7 +865,7 @@ int32 UTerWeaponScarComponent::AcquireStrip(const FVector& Position, const doubl
 	Strip.bUsesShaderTime = ActiveScarMaterial->GetScalarParameterValue(
 		FMaterialParameterInfo(TerWeaponScarPrivate::UseWorldTime), UseWorldTime);
 	const bool bMaskReceiver = !Strip.BoneName.IsNone();
-	Strip.ReceiverStencil = bMaskReceiver ? TerWeaponScarPrivate::AcquireReceiverMask(Strip.Surface.Get()) : 0;
+	Strip.ReceiverStencil = bMaskReceiver ? TerSharedStencil::Acquire(Strip.Surface.Get()) : 0;
 	Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::UseReceiverMask, bMaskReceiver ? 1.0f : 0.0f);
 	Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::ReceiverStencil, Strip.ReceiverStencil);
 	Strip.Decal->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);

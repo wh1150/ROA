@@ -99,7 +99,7 @@ void ATerMeleeWalkerAIController::CheckApproachDistance()
 	const float YawError = FMath::Abs(FMath::FindDeltaAngleDegrees(Enemy->GetActorRotation().Yaw, TargetYaw));
 
 	const float Dist = ToPlayer.Size2D();
-	if (Dist > Enemy->MaxChaseDistance)
+	if (ShouldLosePlayer(Dist, Enemy->MaxChaseDistance))
 	{
 		ApproachRequestID = FAIRequestID::InvalidRequest;
 		StopMovement();
@@ -150,7 +150,7 @@ void ATerMeleeWalkerAIController::CheckNeedChase()
 	}
 
 	// Strafe 중 거리가 멀어졌을 때 Chase한다. 이 함수는 Chase 중일 때도 호출되므로 Chase 중 Chase가 다시 발생하지 않아야 함.
-	if (StrafeRequestID.IsValid() && Dist >= Enemy->NeedChaseDistance && Dist < Enemy->MaxChaseDistance)
+	if (StrafeRequestID.IsValid() && Dist >= Enemy->NeedChaseDistance && !ShouldLosePlayer(Dist, Enemy->MaxChaseDistance))
 	{
 		StrafeRequestID = FAIRequestID::InvalidRequest;
 		GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
@@ -158,7 +158,7 @@ void ATerMeleeWalkerAIController::CheckNeedChase()
 		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_NeedChase);
 		return;
 	}
-	if (Dist > Enemy->MaxChaseDistance)
+	if (ShouldLosePlayer(Dist, Enemy->MaxChaseDistance))
 	{
 		StrafeRequestID = FAIRequestID::InvalidRequest;
 		ChaseRequestID = FAIRequestID::InvalidRequest;
@@ -319,7 +319,7 @@ void ATerMeleeWalkerAIController::HandleCombatMoveCompleted(FAIRequestID Request
 	GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 
 	const float Distance = (Enemy->GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
-	if (Distance > Enemy->MaxChaseDistance)
+	if (ShouldLosePlayer(Distance, Enemy->MaxChaseDistance))
 	{
 		BroadcastPlayerLost();
 		return;

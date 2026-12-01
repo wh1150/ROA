@@ -48,6 +48,11 @@ void UTerCameraMode_Focus::ResetAfterTeleport()
 	bSocketLagInitialized = false;
 }
 
+bool UTerCameraMode_Focus::IsProfilePresentationComplete(FGameplayTag ProfileTag) const
+{
+	return bProfileInitialized && ActiveProfileTag == ProfileTag && ProfileBlendAlpha >= 1.0f;
+}
+
 void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 {
 	const float PreviousCapturedTargetYaw = CapturedTargetYaw;
@@ -240,10 +245,36 @@ FVector UTerCameraMode_Focus::ResolveProfileFocusPoint(const FTerFocusCameraProf
 		return bFocusPointInitialized ? CurrentFocusPoint : FVector::ZeroVector;
 	}
 
+	const FVector TargetFocusPoint = ResolveTargetFocusPoint(Profile, *FocusTarget, DeltaTime);
+	if (Profile.OwnerFocusWeight <= 0.0f)
+	{
+		return TargetFocusPoint;
+	}
+
+	const AActor* CameraOwner = GetTargetActor();
+	if (!CameraOwner || CameraOwner == FocusTarget)
+	{
+		return TargetFocusPoint;
+	}
+
+	FVector OwnerFocusPoint;
+	if (Profile.OwnerFocusPointSource != ETerFocusPointSource::Socket ||
+		!TryResolveSocketLocation(CameraOwner, Profile.OwnerSocketName, OwnerFocusPoint))
+	{
+		OwnerFocusPoint = CameraOwner->GetActorTransform().TransformPosition(Profile.OwnerLocalOffset);
+	}
+
+	const float OwnerWeight = FMath::Clamp(Profile.OwnerFocusWeight, 0.0f, 1.0f);
+	return FMath::Lerp(TargetFocusPoint, OwnerFocusPoint, OwnerWeight);
+}
+
+FVector UTerCameraMode_Focus::ResolveTargetFocusPoint(
+	const FTerFocusCameraProfile& Profile, const AActor& FocusTarget, float DeltaTime)
+{
 	if (Profile.FocusPointSource == ETerFocusPointSource::Socket)
 	{
 		FVector SocketLocation;
-		if (TryResolveSocketLocation(FocusTarget, Profile.TargetSocketName, SocketLocation))
+		if (TryResolveSocketLocation(&FocusTarget, Profile.TargetSocketName, SocketLocation))
 		{
 			if (bResetInterpolation || !bSocketLagInitialized || Profile.SocketLocationLagSpeed <= 0.0f)
 			{
@@ -263,7 +294,7 @@ FVector UTerCameraMode_Focus::ResolveProfileFocusPoint(const FTerFocusCameraProf
 		}
 	}
 
-	return FocusTarget->GetActorTransform().TransformPosition(Profile.TargetLocalOffset);
+	return FocusTarget.GetActorTransform().TransformPosition(Profile.TargetLocalOffset);
 }
 
 bool UTerCameraMode_Focus::TryResolveSocketLocation(const AActor* FocusTarget, FName SocketName, FVector& OutLocation) const

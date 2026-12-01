@@ -6,6 +6,7 @@
 #include "TerPopupDialogWidget.generated.h"
 
 class UButton;
+class UCommonRichTextBlock;
 class UCommonTextBlock;
 class UImage;
 class UMaterialInterface;
@@ -89,6 +90,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Popup")
 	bool IsLastPage() const;
 
+	// --- 페이지를 표시했다(열 때와 페이지가 바뀔 때마다). 페이지 화살표의 활성·모양은 WBP에서 처리한다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Ter|Popup")
+	void OnPageChanged(int32 InPageIndex, int32 InPageCount);
+
 	virtual void SetupDialog(const FTerUIDialogDescriptor& Descriptor) override;
 
 	// --- 확인·뒤로·외부 제거 중 처음 한 번만 호출된다.
@@ -99,6 +104,8 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual FNavigationReply NativeOnNavigation(const FGeometry& Geometry, const FNavigationEvent& Event,
+		const FNavigationReply& DefaultReply) override;
 	virtual FReply NativeOnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event) override;
 	virtual bool NativeOnHandleBackAction() override;
 
@@ -117,7 +124,7 @@ protected:
 	TObjectPtr<UCommonTextBlock> HeaderText;
 
 	UPROPERTY(meta=(BindWidget))
-	TObjectPtr<UCommonTextBlock> BodyText;
+	TObjectPtr<UCommonRichTextBlock> BodyText;
 
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UScrollBox> BodyScroll;
@@ -144,6 +151,9 @@ protected:
 private:
 	UFUNCTION()
 	void HandleConfirmClicked();
+
+	UFUNCTION()
+	void HandleBackHintClicked();
 
 	void ApplyPage();
 	void ApplyPageImage(const FTerPopupPage& Page);

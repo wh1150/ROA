@@ -76,7 +76,22 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_CharacterModule_Torso);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_CharacterModule_Arm);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_CharacterModule_Leg);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Frame);
+	// 외형 칸(2026-11-25). 이전 Equipped.Frame은 Static.Back/Tailbone으로 대체됐다.
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Skeletal_Head);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Skeletal_Hair);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Skeletal_Torso);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Skeletal_Arm);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Skeletal_Leg);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Skeletal_Outfit);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_HeadDeco);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_Shoulder);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_Back);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_Spine);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_Tailbone);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_Elbow);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_Hand);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_Knee);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Static_Foot);
 
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Katana_Attack1);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Katana_Attack2);

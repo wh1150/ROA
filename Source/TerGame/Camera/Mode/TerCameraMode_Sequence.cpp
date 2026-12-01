@@ -97,6 +97,25 @@ void UTerCameraMode_Sequence::UpdateView(float DeltaTime)
 	ReadSequenceCameraView(DeltaTime);
 }
 
+bool UTerCameraMode_Sequence::IsProfilePresentationComplete(FGameplayTag ProfileTag) const
+{
+	if (!bSessionActive || bClosing || ActiveProfileTag != ProfileTag || bInternalBlendActive)
+	{
+		return false;
+	}
+
+	if (PlaybackPhase == EPlaybackPhase::ProfilePath)
+	{
+		return bUseSequenceCameraView && SequencePlayer && !bProfilePathSegmentPending
+			&& !bProfilePathWrapPending && !bProfileChangeAfterPath
+			&& SequencePlayer->GetCurrentTime().Time == ProfilePathTarget;
+	}
+
+	const FTerSequenceCameraProfile* Profile = SequenceData ? SequenceData->FindProfile(ProfileTag) : nullptr;
+	return (PlaybackPhase == EPlaybackPhase::Idle && bUseSequenceCameraView)
+		|| (PlaybackPhase == EPlaybackPhase::None && Profile && !Profile->bUseProfilePath && SequenceCameraActor);
+}
+
 void UTerCameraMode_Sequence::StartSession()
 {
 	StopPlayback();

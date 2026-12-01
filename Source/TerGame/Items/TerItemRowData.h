@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Engine/DataTable.h"
 #include "GameplayTagContainer.h"
+#include "Items/TerItemGrade.h"
 #include "TerItemRowData.generated.h"
 
 USTRUCT(BlueprintType)
@@ -32,6 +33,9 @@ struct TERGAME_API FTerItemCommonRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	bool bRemovalBlocked = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item", meta=(DataTableImportOptional, SheetOptional))
+	ETerItemGrade Grade = ETerItemGrade::Common;
 };
 
 /** One general-consumable (item, effect) pair; rechargeable potion levels use a separate table. */

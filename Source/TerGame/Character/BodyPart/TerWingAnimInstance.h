@@ -220,6 +220,9 @@ protected:
 	// 기본 UpdateWingPose = 몸 층(UpdateBody) + 날개별 무기 열림(UpdateOpenClose) + ComposeLocals.
 	virtual void OnSetupExtra() {}
 	virtual void UpdateWingPose(float DeltaSeconds);
+	// 뮤리엘 날개(2026-11-30 v004): 차지 클립 시작 시각(기본 0 = 처음부터), 몸 클립(Return/Dash)이 끝까지 재생됐을 때.
+	virtual float GetTransformStartTime() const { return 0.f; }
+	virtual void OnBodyClipFinished(ETerWingBodyState State) {}
 
 	friend struct FTerWingAnimInstanceProxy;
 
@@ -272,6 +275,9 @@ protected:
 	bool bPrevCharge = false;
 	bool bPrevDash = false;
 	double LastUpdateTime = -1.0;
+	// false (블록 날개): Transform/Return이 서로 거꾸로 된 클립이라 도중 전환은 같은 자세의 시간에서 시작한다.
+	// true (뮤리엘 날개 2026-11-30): 차지/발사 클립이 서로 거꾸로가 아니어서 늘 처음부터 재생한다.
+	bool bBodyClipsFromStart = false;
 };
 
 /**

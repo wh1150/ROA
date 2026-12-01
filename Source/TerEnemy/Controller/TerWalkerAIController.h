@@ -16,7 +16,9 @@ class UStateTree;
 class UStateTreeAIComponent;
 class UAISenseConfig_Sight;
 class UAbilitySystemComponent;
+class UAISenseConfig_Hearing;
 struct FPathFollowingResult;
+enum class ECrowdSimulationState : uint8;
 
 UCLASS()
 class TERENEMY_API ATerWalkerAIController : public AAIController {
@@ -40,13 +42,31 @@ public:
 	virtual void CancelCombatMovement();
 	bool ReturnHome();
 	void HandleWalkerDeath();
+
+	// --------- 평시(플레이어 미발견) 이동: 순찰 스쿼드 지휘 또는 배회 ---------
+	// 배회하거나 순찰 스쿼드에 속해 평시에 움직이는가. 이때 복귀는 이동 없이 바로 끝나고 평시 이동이 자리를 잡는다.
+	bool UsesIdleMovement() const;
+	// Idle 상태 진입/이탈에서 부른다.
+	void StartIdleMovement();
+	void StopIdleMovement();
+	bool IsIdleMovementActive() const { return bIdleMovementActive; }
+	// 순찰 액터가 지휘하는 이동. 평시 이동 중일 때만 받는다.
+	bool RequestIdleMoveTo(const FVector& Goal, float Speed, bool bStopOnFinish);
+	bool HasIdleMoveRequest() const { return IdleMoveRequestID.IsValid(); }
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
+
+	/** 플레이어만 적대로 본다. 다른 Walker를 시야 대상으로 잡으면 시야 트레이스 예산을 소모해 플레이어 인식이 늦어진다. */
+	virtual ETeamAttitude::Type GetTeamAttitudeTowards(const AActor& Other) const override;
 
 protected:
 	virtual void HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result);
 	virtual void ClearCombatDelegates();
 	void BroadcastPlayerLost();
+	/** 순찰 스쿼드의 다른 멤버가 아직 타깃을 인식 범위 안에 두고 있는가 */
+	bool IsPatrolSquadTrackingPlayer() const;
+	/** 놓침 거리를 넘었고 순찰 스쿼드도 전원 놓쳤으면 true. 스쿼드가 추적 중이면 혼자 놓치지 않고 전투를 이어간다. */
+	bool ShouldLosePlayer(float Distance, float LoseDistance) const;
 	/** 이동 없이 전투 타깃과 타깃 관련 구독만 해제한다. */
 	void ClearCombatTarget();
 
@@ -58,6 +78,21 @@ protected:
 	
 	UPROPERTY(EditDefaultsOnly, Category="AI")
 	TObjectPtr<UStateTree> StateTreeAsset;
+	
+	UPROPERTY()
+	TObjectPtr<UAISenseConfig_Hearing> HearingConfig;
+
+	/** 부채꼴 시야 전체 각도(좌우 합). 엔진 값(PeripheralVisionAngleDegrees)은 이 절반이다. */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Perception", meta=(Units="deg", ClampMin="0.0", ClampMax="360.0"))
+	float SightConeAngle = 120.f;
+
+	/** 시야 밖이라도 플레이어 대시·점프를 알아차리는 원형 반경 */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Perception", meta=(Units="cm", ClampMin="0.0"))
+	float NoiseAwarenessRadius = 1000.f;
+
+	/** 켜면 벽 너머의 대시·점프는 알아차리지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Perception")
+	bool bNoiseRequiresLineOfSight = false;
 	
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
@@ -72,7 +107,9 @@ private:
 	void HandleSpawnAppearanceChanged(const FGameplayTag Tag, int32 Count);
 	void StartStateTreeAfterAppearance();
 	void ClearSpawnAppearanceSubscription();
-
+	void HandleHeardPlayer(ATerCharacter* Player, const FAIStimulus& Stimulus);
+	bool IsNoiseBlockedByWorld(const FVector& NoiseLocation, const ATerCharacter& Player) const;
+	
 	TWeakObjectPtr<UAbilitySystemComponent> SpawnAppearanceAbilitySystem;
 	FDelegateHandle SpawnAppearanceHandle;
 	FTimerHandle DeferredStateTreeStart;
@@ -82,6 +119,19 @@ private:
 	FTimerHandle PlayerDeathReturnHomeTimerHandle;
 	
 	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
+
+	void ApplyIdleMoveSettings(float Speed);
+	void SwitchCrowdSimulation(ECrowdSimulationState NewState);
+	void ScheduleWanderMove();
+	void RequestWanderMove();
+	FTimerHandle WanderWaitTimerHandle;
+	FAIRequestID IdleMoveRequestID = FAIRequestID::InvalidRequest;
+	bool bIdleMovementActive = false;
+	// 순찰 액터의 지휘 없이 각자 배회 중인가
+	bool bWandering = false;
+	// 평시 이동 동안 바꾼 방향 전환 값을 되돌리기 위한 원래 값
+	float SavedGroundFriction = 0.f;
+	FRotator SavedRotationRate = FRotator::ZeroRotator;
 
 	FGameplayMessageListenerHandle PlayerAttackListener;
 	virtual void HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);

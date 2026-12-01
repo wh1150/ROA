@@ -36,6 +36,7 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Player_Death, "Ter.Sound.Player.Death");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Heal, "Ter.Sound.Player.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Break, "Ter.Sound.Player.Shield.Break");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep, "Ter.Sound.Player.Footstep");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_Walk, "Ter.Sound.Player.Footstep.Walk");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_Run, "Ter.Sound.Player.Footstep.Run");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Footstep_WalkBackwards, "Ter.Sound.Player.Footstep.WalkBackwards");
@@ -51,4 +52,7 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit_GreatSword, "Ter.Sound.Weapon.Hit.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Music_Boss_Crunch, "Ter.Sound.Boss.Crunch.BGM");
 	UE_DEFINE_GAMEPLAY_TAG(Music_InCombat, "Ter.Sound.Player.InCombat");
+
+	UE_DEFINE_GAMEPLAY_TAG(Foley_Event_DashStart, "Foley.Event.DashStart");
+	UE_DEFINE_GAMEPLAY_TAG(Foley_Event_DashStop, "Foley.Event.DashStop");
 }

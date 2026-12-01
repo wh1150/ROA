@@ -5,6 +5,7 @@
 #include "Items/TerItemInstance.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerElectronicGaugeWidget.h"
+#include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 #include "UI/Viewmodel/TerItemEntryViewModel.h"
 
@@ -13,6 +14,11 @@
 void UTerInventoryPlayerWidget::SetEquipmentViewModel(UTerEquipmentViewModel* NewViewModel)
 {
     // 입력은 BP가 만든 소스를 공유하고 표시 갱신은 BP View Bindings에 맡긴다.
+    // 화면별 아이템 분류 필터는 같은 ViewModel이 다시 들어와도 매번 적용한다(인벤토리/외형 화면이 오갈 때 남지 않게).
+    if (NewViewModel)
+    {
+        NewViewModel->SetItemCategoryFilter(RequiredItemCategories, ExcludedItemCategories);
+    }
     if (EquipmentViewModel == NewViewModel)
     {
         return;
@@ -47,6 +53,16 @@ void UTerInventoryPlayerWidget::SetEquipmentViewModel(UTerEquipmentViewModel* Ne
             UTerEquipmentViewModel::FFieldNotificationClassDescriptor::PreviewPower, Changed);
         EquipmentViewModel->AddFieldValueChangedDelegate(
             UTerEquipmentViewModel::FFieldNotificationClassDescriptor::bHasPowerPreview, Changed);
+        if (bConfirmUnequipsEquippedItem)
+        {
+            // --- 선택 후보·장착 아이템이 바뀌면 확인 키 안내(장착/해제)를 다시 정한다.
+            const auto Selection = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
+                this, &ThisClass::HandleEquipmentSelectionChanged);
+            EquipmentViewModel->AddFieldValueChangedDelegate(
+                UTerEquipmentViewModel::FFieldNotificationClassDescriptor::SelectedInventoryItem, Selection);
+            EquipmentViewModel->AddFieldValueChangedDelegate(
+                UTerEquipmentViewModel::FFieldNotificationClassDescriptor::SelectedEquippedItem, Selection);
+        }
     }
     RefreshEquipmentPowerGauge();
     RefreshWeaponSelection();
@@ -111,12 +127,43 @@ const UTerItemEntryViewModel* UTerInventoryPlayerWidget::FindInventoryCandidate(
     return nullptr;
 }
 
+bool UTerInventoryPlayerWidget::IsUnequipCandidate(const UTerItemEntryViewModel* Candidate) const
+{
+    const UTerItemEntryViewModel* Equipped = EquipmentViewModel ? EquipmentViewModel->SelectedEquippedItem.Get() : nullptr;
+    return bConfirmUnequipsEquippedItem && Candidate && Equipped && EquipmentViewModel->bHasSelectedSlot
+        && Candidate->ItemInstance && Candidate->ItemInstance == Equipped->ItemInstance
+        && EquipmentViewModel->CanUnequip(EquipmentViewModel->SelectedSlot);
+}
+
+void UTerInventoryPlayerWidget::RefreshConfirmHintLabel()
+{
+    if (!InventoryConfirmHint || CurrentModulePhase == ETerInventoryModulePhase::None)
+    {
+        return;
+    }
+    const bool bUnequip = EquipmentViewModel && IsUnequipCandidate(EquipmentViewModel->SelectedInventoryItem);
+    InventoryConfirmHint->SetLabel(bUnequip ? NSLOCTEXT("TerInventory", "HintUnequip", "해제")
+        : NSLOCTEXT("TerInventory", "HintEquip", "장착"));
+}
+
+void UTerInventoryPlayerWidget::HandleEquipmentSelectionChanged(UObject*, UE::FieldNotification::FFieldId)
+{
+    RefreshConfirmHintLabel();
+}
+
 bool UTerInventoryPlayerWidget::EquipSelectedInventoryItem(UObject* Item)
 {
     const UTerItemEntryViewModel* Candidate = FindInventoryCandidate(Item);
     if (!Candidate)
     {
         return false;
+    }
+    if (IsUnequipCandidate(Candidate))
+    {
+        // 외형 화면: 장착 중인 아이템을 다시 확인하면 해제한다. 실제 검증(교체 전용 칸)은 장비 시스템이 한다.
+        const bool bCleared = EquipmentViewModel->Unequip(EquipmentViewModel->SelectedSlot);
+        RefreshConfirmHintLabel();
+        return bCleared;
     }
     EquipmentViewModel->SelectInventoryItem(Candidate->ItemInstance);
     // 장착 수락과 비동기 완료는 구분하며 소유권·전력·중복 검증은 기존 시스템에 맡긴다.
@@ -338,7 +385,7 @@ void UTerInventoryPlayerWidget::UpdatePendingSocketFocus()
     {
         SelectInitialModuleSocket();
         if (bSocketFocusPending && SelectedModuleSocketIndex != INDEX_NONE
-            && PendingHoverSocketIndex == INDEX_NONE)
+            && PendingHoverSocketIndex == INDEX_NONE && !PendingInventoryEntrySlot.IsValid())
         {
             bSocketFocusPending = false;
             FocusSocketList();

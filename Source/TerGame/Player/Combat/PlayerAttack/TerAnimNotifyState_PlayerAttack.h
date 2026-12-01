@@ -22,11 +22,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attack|VFX", meta=(ToolTip="무기 기본 DA, 오버라이드 DA, 직접 입력 중 효과 설정 방식을 선택합니다. 직접 입력한 묶음의 빈 필드는 DA에서 보충하지 않습니다."))
 	FTerHitVFXRequest HitVFX;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attack", meta=(ToolTip="공격 판정 형태입니다. WeaponTrace는 검의 이동 궤적을, Box와 Sphere는 캐릭터 기준의 범위를 사용합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attack", meta=(ToolTip="공격 판정 형태입니다. WeaponTrace는 검의 이동 궤적을, Box와 Sphere는 애니메이션 메시 기준의 범위를 사용합니다."))
 	ETerPlayerAttackShape Shape = ETerPlayerAttackShape::WeaponTrace;
 
-	/** 캐릭터 기준 범위 위치, 회전, 크기 배율입니다. 구간 동안 캐릭터를 따라갑니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attack|Area", meta=(ToolTip="캐릭터 기준 공격 범위의 위치, 회전, 크기 배율입니다. 판정 구간 동안 캐릭터를 따라갑니다.", EditCondition="Shape != ETerPlayerAttackShape::WeaponTrace", EditConditionHides))
+	/** 애니메이션 메시 기준 범위 위치, 회전, 크기 배율입니다. 구간 동안 메시를 따라갑니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attack|Area", meta=(ToolTip="애니메이션 메시 기준 공격 범위의 위치, 회전, 크기 배율입니다. 판정 구간 동안 메시를 따라갑니다.", EditCondition="Shape != ETerPlayerAttackShape::WeaponTrace", EditConditionHides))
 	FTransform AreaTransform = FTransform::Identity;
 
 	/** 박스의 전체 크기입니다. */

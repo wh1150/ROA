@@ -35,6 +35,7 @@ void UTerComboComponent::OnLanded(const FHitResult& Hit)
 {
 	if (bCurrentAttackAirborne)
 	{
+		bCurrentAttackAirborne = false;
 		EndAirCombo();
 	}
 }

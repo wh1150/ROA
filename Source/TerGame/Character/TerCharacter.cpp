@@ -34,6 +34,7 @@
 #include "AISystem.h"
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
+#include "Perception/AISense_Hearing.h"
 
 float TerCharacterFacing::GetVisibleFacingYaw(const ACharacter* Character)
 {
@@ -314,6 +315,19 @@ void ATerCharacter::OnRep_PlayerState()
 	InitializeAbilitySystem();
 }
 
+// 적 시야처리에 사용됨
+void ATerCharacter::Landed(const FHitResult& Hit)
+{
+	const bool bLandedFromJump = JumpCurrentCount > 0;
+	Super::Landed(Hit);
+
+	if (bLandedFromJump)
+	{
+		static const FName JumpLandNoiseTag(TEXT("PlayerJumpLand"));
+		UAISense_Hearing::ReportNoiseEvent(this, GetActorLocation(), 1.f, this, 0.f, JumpLandNoiseTag);
+	}
+}
+
 UAISense_Sight::EVisibilityResult ATerCharacter::CanBeSeenFrom(const FCanBeSeenFromContext& Context, FVector& OutSeenLocation, int32& OutNumberOfLoSChecksPerformed, int32& OutNumberOfAsyncLosCheckRequested, float& OutSightStrength, int32* UserData, const FOnPendingVisibilityQueryProcessedDelegate* Delegate)
 {
 	OutNumberOfLoSChecksPerformed = 0;
@@ -352,10 +366,18 @@ void ATerCharacter::BeginPlay()
 	Super::BeginPlay();
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
 	InitializeCameraPolicy();
+	
+	UTerCharacterMovementComponent* Movement = GetTerCharacterMovement();
+	SprintNoiseListener = Movement->OnSprintStateChanged.AddUObject(this, &ThisClass::HandleSprintNoiseStateChanged);
+	HandleSprintNoiseStateChanged(Movement->IsSprintStateActive());
 }
 
 void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetTerCharacterMovement()->OnSprintStateChanged.Remove(SprintNoiseListener);
+	SprintNoiseListener.Reset();
+	GetWorldTimerManager().ClearTimer(SprintNoiseTimerHandle);
+	
 	PlayerCombatStateComponent->bEndingPlay = true;
 	PlayerCombatStateComponent->UninitializeFromAbilitySystem();
 	UninitializeCameraPolicy();
@@ -420,4 +442,23 @@ void ATerCharacter::UninitializeAbilitySystem()
 	{
 		AbilitySystemComponent->ClearActorInfo();
 	}
+}
+
+// 적 청각 처리에 사용: 질주하는 동안 SprintNoiseInterval 마다 소리를 낸다.
+void ATerCharacter::HandleSprintNoiseStateChanged(bool bActive)
+{
+	FTimerManager& TimerManager = GetWorldTimerManager();
+	if (!bActive)
+	{
+		TimerManager.ClearTimer(SprintNoiseTimerHandle);
+		return;
+	}
+	ReportSprintNoise();
+	TimerManager.SetTimer(SprintNoiseTimerHandle, this, &ThisClass::ReportSprintNoise, SprintNoiseInterval, true);
+}
+
+void ATerCharacter::ReportSprintNoise()
+{
+	static const FName SprintNoiseTag(TEXT("PlayerSprint"));
+	UAISense_Hearing::ReportNoiseEvent(this, GetActorLocation(), 1.f, this, 0.f, SprintNoiseTag);
 }

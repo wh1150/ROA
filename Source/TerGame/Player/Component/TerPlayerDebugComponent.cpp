@@ -46,6 +46,26 @@ UTerPlayerDebugComponent::UTerPlayerDebugComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
+bool UTerPlayerDebugComponent::IsMenuAccessBypassed(const APawn* Pawn)
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	const UTerPlayerDebugComponent* Debug = Pawn ? Pawn->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+	return Debug && Debug->bBypassMenuAccess;
+#endif
+}
+
+bool UTerPlayerDebugComponent::AreTutorialsDisabled(const APawn* Pawn)
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	const UTerPlayerDebugComponent* Debug = Pawn ? Pawn->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+	return Debug && Debug->bDisableTutorials;
+#endif
+}
+
 void UTerPlayerDebugComponent::BeginPlay()
 {
 	Super::BeginPlay();

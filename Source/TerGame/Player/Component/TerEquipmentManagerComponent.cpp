@@ -117,8 +117,29 @@ UTerEquipmentManagerComponent::UTerEquipmentManagerComponent()
 	AddSlot(TerEquipmentSlotTags::CharacterModule_Leg, TerItemTags::Equipment_Equipped_CharacterModule_Leg, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Leg", "Leg"));
 	AddSlot(TerEquipmentSlotTags::BurstModule, TerItemTags::Equipment_Equipped_BurstModule, NSLOCTEXT("TerEquipmentSlots", "BurstModule", "버스트 모듈"));
 	SlotLayout.Last().SlotCount = 4;
-	// 외장 프레임(날개/꼬리) 모듈 칸, 인벤토리 플레이어 페이지 5번째 탭(2026-11-21). 기존 칸 순서를 바꾸지 않게 맨 뒤에 둔다.
-	AddSlot(TerEquipmentSlotTags::Frame, TerItemTags::Equipment_Equipped_Frame, NSLOCTEXT("TerEquipmentSlots", "Frame", "Frame"));
+	// 외형 칸(2026-11-25, 외형 화면의 스켈레탈/스태틱 탭). 기존 칸 순서를 바꾸지 않게 맨 뒤에 둔다.
+	// 이전 외장 프레임 칸(Slot.Frame)은 스태틱 Back(날개)/Tailbone(꼬리)으로 대체됐다. 옛 세이브의 Frame 항목은 로드 때 경고 후 건너뛴다.
+	AddSlot(TerEquipmentSlotTags::Skeletal_Head, TerItemTags::Equipment_Equipped_Skeletal_Head, NSLOCTEXT("TerEquipmentSlots", "Skeletal_Head", "머리"));
+	AddSlot(TerEquipmentSlotTags::Skeletal_Hair, TerItemTags::Equipment_Equipped_Skeletal_Hair, NSLOCTEXT("TerEquipmentSlots", "Skeletal_Hair", "헤어"));
+	AddSlot(TerEquipmentSlotTags::Skeletal_Torso, TerItemTags::Equipment_Equipped_Skeletal_Torso, NSLOCTEXT("TerEquipmentSlots", "Skeletal_Torso", "몸통"));
+	AddSlot(TerEquipmentSlotTags::Skeletal_Arm, TerItemTags::Equipment_Equipped_Skeletal_Arm, NSLOCTEXT("TerEquipmentSlots", "Skeletal_Arm", "팔"));
+	AddSlot(TerEquipmentSlotTags::Skeletal_Leg, TerItemTags::Equipment_Equipped_Skeletal_Leg, NSLOCTEXT("TerEquipmentSlots", "Skeletal_Leg", "다리"));
+	AddSlot(TerEquipmentSlotTags::Skeletal_Outfit, TerItemTags::Equipment_Equipped_Skeletal_Outfit, NSLOCTEXT("TerEquipmentSlots", "Skeletal_Outfit", "의상"));
+	// 머리/몸통/팔/다리는 엘리 몸 자체: 교체만 되고 해제는 거부한다(사용자 2026-11-25 "헤어·의상·스태틱만 해제").
+	for (FTerEquipmentSlotLayout& Entry : SlotLayout)
+	{
+		Entry.bSwapOnly |= Entry.SlotType == TerEquipmentSlotTags::Skeletal_Head || Entry.SlotType == TerEquipmentSlotTags::Skeletal_Torso
+			|| Entry.SlotType == TerEquipmentSlotTags::Skeletal_Arm || Entry.SlotType == TerEquipmentSlotTags::Skeletal_Leg;
+	}
+	AddSlot(TerEquipmentSlotTags::Static_HeadDeco, TerItemTags::Equipment_Equipped_Static_HeadDeco, NSLOCTEXT("TerEquipmentSlots", "Static_HeadDeco", "머리 장식"));
+	AddSlot(TerEquipmentSlotTags::Static_Shoulder, TerItemTags::Equipment_Equipped_Static_Shoulder, NSLOCTEXT("TerEquipmentSlots", "Static_Shoulder", "견갑"));
+	AddSlot(TerEquipmentSlotTags::Static_Back, TerItemTags::Equipment_Equipped_Static_Back, NSLOCTEXT("TerEquipmentSlots", "Static_Back", "등"));
+	AddSlot(TerEquipmentSlotTags::Static_Spine, TerItemTags::Equipment_Equipped_Static_Spine, NSLOCTEXT("TerEquipmentSlots", "Static_Spine", "척추"));
+	AddSlot(TerEquipmentSlotTags::Static_Tailbone, TerItemTags::Equipment_Equipped_Static_Tailbone, NSLOCTEXT("TerEquipmentSlots", "Static_Tailbone", "꼬리뼈"));
+	AddSlot(TerEquipmentSlotTags::Static_Elbow, TerItemTags::Equipment_Equipped_Static_Elbow, NSLOCTEXT("TerEquipmentSlots", "Static_Elbow", "팔꿈치"));
+	AddSlot(TerEquipmentSlotTags::Static_Hand, TerItemTags::Equipment_Equipped_Static_Hand, NSLOCTEXT("TerEquipmentSlots", "Static_Hand", "손"));
+	AddSlot(TerEquipmentSlotTags::Static_Knee, TerItemTags::Equipment_Equipped_Static_Knee, NSLOCTEXT("TerEquipmentSlots", "Static_Knee", "무릎"));
+	AddSlot(TerEquipmentSlotTags::Static_Foot, TerItemTags::Equipment_Equipped_Static_Foot, NSLOCTEXT("TerEquipmentSlots", "Static_Foot", "발"));
 }
 
 FTerItemInfoContext UTerEquipmentManagerComponent::GetItemInfoContext() const
@@ -214,6 +235,13 @@ bool UTerEquipmentManagerComponent::IsValidSlot(const FTerEquipmentSlot Equipmen
 		}
 	}
 	return false;
+}
+
+bool UTerEquipmentManagerComponent::IsSwapOnlySlot(const FGameplayTag SlotType) const
+{
+	const FTerEquipmentSlotLayout* Entry = SlotLayout.FindByPredicate(
+		[SlotType](const FTerEquipmentSlotLayout& Layout) { return Layout.SlotType == SlotType; });
+	return Entry && Entry->bSwapOnly;
 }
 
 float UTerEquipmentManagerComponent::GetUsedPower() const
@@ -353,6 +381,11 @@ bool UTerEquipmentManagerComponent::UnequipItem(UTerItemInstance* ItemInstance, 
 	const bool bCommitted = GetEquippedItem(EquipmentSlot) == ItemInstance;
 	if (!bPending && !bCommitted)
 	{
+		return false;
+	}
+	if (bCommitted && IsSwapOnlySlot(EquipmentSlot.SlotType))
+	{
+		UE_LOG(LogTer, Log, TEXT("Unequip refused: %s is swap only (replace it with another item)."), *EquipmentSlot.ToString());
 		return false;
 	}
 	// Only this item's requests are canceled; another item's replacement may still complete.
@@ -497,6 +530,11 @@ bool UTerEquipmentManagerComponent::ClearEquipment(const FTerEquipmentSlot Equip
 	}
 	if (!IsValidSlot(EquipmentSlot))
 	{
+		return false;
+	}
+	if (IsSwapOnlySlot(EquipmentSlot.SlotType) && GetEquippedItem(EquipmentSlot))
+	{
+		UE_LOG(LogTer, Log, TEXT("Clear refused: %s is swap only (replace it with another item)."), *EquipmentSlot.ToString());
 		return false;
 	}
 	return ClearEquipmentInternal(EquipmentSlot);

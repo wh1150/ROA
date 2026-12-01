@@ -101,6 +101,7 @@ protected:
 
 	virtual void UpdateView(float DeltaTime);
 	virtual void UpdateBlending(float DeltaTime);
+	virtual bool IsProfilePresentationComplete(FGameplayTag ProfileTag) const;
 
 	FTerCameraModeView View;
 
@@ -134,6 +135,7 @@ protected:
 	FTerCameraCollisionState CollisionState;
 
 private:
+	friend class UTerCameraComponent;
 	friend class UTerCameraModeStack;
 	friend class FTerExecutionRideShotTest;
 	float TransitionBlendTimeOverride = -1.0f;

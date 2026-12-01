@@ -13,6 +13,7 @@
 #include "Data/TerEnemyAttributeSet.h"
 #include "TerWalkerSquadConfig.h"
 #include "TerWalkerSquadSettings.h"
+#include "Patrol/TerWalkerPatrolZone.h"
 
 void UTerWalkerSquadSubsystem::JoinSquad(ATerWalkerCharacter* Walker, ATerCharacter* Player)
 {
@@ -41,6 +42,12 @@ void UTerWalkerSquadSubsystem::JoinSquad(ATerWalkerCharacter* Walker, ATerCharac
 		Message.DiscovererCharacter = Walker;
 		Message.TargetPlayer = Player;
 		UGameplayMessageSubsystem::Get(World).BroadcastMessage(TerCombatGameplayTags::Event_PlayerDetected, Message);
+
+		// 순찰 스쿼드는 한 명이 발견하면 전원이 인식한다.
+		if (ATerWalkerPatrolZone* Zone = Walker->GetPatrolZone())
+		{
+			Zone->NotifyMemberDetectedPlayer(Walker, Player);
+		}
 	}
 }
 

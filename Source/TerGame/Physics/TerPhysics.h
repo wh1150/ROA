@@ -17,6 +17,7 @@ namespace TerObjectType
 	inline constexpr ECollisionChannel Attack = ECC_GameTraceChannel7;
 	inline constexpr ECollisionChannel Interactable = ECC_GameTraceChannel8;
 	inline constexpr ECollisionChannel ArenaBarrier = ECC_GameTraceChannel9;
+	inline constexpr ECollisionChannel Breakable = ECC_GameTraceChannel10;
 }
 
 namespace TerCollisionProfile
@@ -24,4 +25,5 @@ namespace TerCollisionProfile
 	/** Pawn responses with Camera ignored, so companions never pull the player camera. */
 	inline const FName Companion(TEXT("Companion"));
 	inline const FName ArenaBarrier(TEXT("ArenaBarrier"));
+	inline const FName Breakable(TEXT("Breakable"));
 }
