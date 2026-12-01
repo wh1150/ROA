@@ -57,13 +57,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Guard", meta=(ToolTip="RifleShot을 가드하면 타이밍과 관계없이 퍼펙트 가드로 처리합니다. 끄면 일반 퍼펙트 가드 타이밍 판정을 사용합니다."))
 	bool bAlwaysPerfectGuardRangedAttacks = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Skill", meta=(DisplayName="Learn All Skill", ToolTip="게임 시작 시 TerSkillLearnAll과 같이 스킬 세트의 모든 스킬을 무료로 습득합니다. 세이브 런타임과 어트리뷰트가 준비될 때까지 최대 10초간 재시도합니다. Shipping 제외."))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Skill", meta=(DisplayName="Learn All Skill", ToolTip="게임 시작 시 TerSkillLearnAll과 같이 스킬 세트의 모든 스킬을 무료로 습득합니다. 세이브 런타임과 어트리뷰트가 준비될 때까지 최대 10초간 재시도합니다. 에디터 전용."))
 	bool bLearnAllSkillsOnStart = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Menu", meta=(DisplayName="Bypass Menu Access", ToolTip="인벤토리·스킬 화면을 기능 잠금·전투·일시정지 메뉴 출처와 관계없이 열고, 전투에 들어가도 닫지 않습니다. 휴식처 밖에서도 스킬을 습득할 수 있습니다. 가이드 진행 중 차단은 유지합니다. Shipping 제외."))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Menu", meta=(DisplayName="Bypass Menu Access", ToolTip="인벤토리·스킬 화면을 기능 잠금·전투·일시정지 메뉴 출처와 관계없이 열고, 전투에 들어가도 닫지 않습니다. 휴식처 밖에서도 스킬을 습득할 수 있습니다. 가이드 진행 중 차단은 유지합니다. 에디터 전용."))
 	bool bBypassMenuAccess = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Menu", meta=(DisplayName="Disable Tutorials", ToolTip="튜토리얼(팝업·화면 자동 열기·UI 가이드)을 시작하지 않습니다. 완료로 기록하지 않으므로 끄면 다시 나옵니다. 튜토리얼이 풀어 주는 기능 잠금은 그대로 남으므로 필요하면 Bypass Menu Access를 함께 켭니다. Shipping 제외."))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Menu", meta=(DisplayName="Disable Tutorials", ToolTip="튜토리얼(팝업·화면 자동 열기·UI 가이드)을 시작하지 않습니다. 완료로 기록하지 않으므로 끄면 다시 나옵니다. 튜토리얼이 풀어 주는 기능 잠금은 그대로 남으므로 필요하면 Bypass Menu Access를 함께 켭니다. 에디터 전용."))
 	bool bDisableTutorials = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode != ETerPlayerDebugMode::Off", EditConditionHides))
@@ -101,7 +101,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Root Motion", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::RootMotion", EditConditionHides, ClampMin="0.001", Units="s", ToolTip="피격 넉백 처리 후 대쉬 입력까지의 게임 시간입니다. 기본 0.03초는 0.1초 넉백과 겹치며, 0.1초보다 크게 설정하면 겹치지 않는 비교 시험을 할 수 있습니다."))
 	float RootMotionDebugDashDelay = 0.03f;
 
-	/** PIE/게임에서 잔상을 실제 시간 기준으로 계속 생성합니다. 노티파이·저스트 회피 잔상이 나오는 동안은 그쪽이 우선합니다. Shipping 제외. */
+	/** PIE에서 잔상을 실제 시간 기준으로 계속 생성합니다. 노티파이·저스트 회피 잔상이 나오는 동안은 그쪽이 우선합니다. 에디터 전용. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Afterimage", meta=(DisplayName="Always On"))
 	bool bAfterimageAlwaysOn = false;
 

@@ -44,6 +44,8 @@
 UTerPlayerDebugComponent::UTerPlayerDebugComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	// 에디터(PIE)에서만 생성됩니다. 쿠킹에서 제외되므로 사용처는 컴포넌트가 없는 경우를 기본 동작으로 처리합니다.
+	bIsEditorOnly = true;
 }
 
 bool UTerPlayerDebugComponent::IsMenuAccessBypassed(const APawn* Pawn)
