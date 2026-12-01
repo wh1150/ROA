@@ -322,7 +322,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="cm/s"))
 	float CorpseEjectSpeed = 900.0f;
 
-	/** 폭발 뒤 잔해가 남아 있는 시간. 끝나면 액터가 사라진다. */
+	/** 폭발 뒤 일반 잔해가 남아 있는 시간. 드랍 부착 조각은 더 오래 남을 수 있다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="s"))
 	float DebrisLifetime = 6.5f;
 
@@ -358,6 +358,8 @@ private:
 	void ClearDropHold();
 	void EndDropHold();
 	void ScheduleCorpseCleanup();
+	void FinishCorpseCleanup();
+	void ClearDebrisSmoke();
 
 	UFUNCTION()
 	void HandleDropDestroyed(AActor* Actor);
@@ -365,11 +367,14 @@ private:
 	void HandleDropCollected(ATerItemPickupActor* Pickup);
 
 	TWeakObjectPtr<ATerItemPickupActor> HeldDrop;
+	TWeakObjectPtr<UStaticMeshComponent> DropAnchor;
 	FDelegateHandle DropCollectedHandle;
 	FTimerHandle DropHoldTimer;
 	double ExplosionTime = 0.0;
 	double CorpseDissolveStartTime = 0.0;
+	double DropDissolveStartTime = 0.0;
 	float CorpseDissolveLeadIn = 0.0f;
+	bool bCorpseCleanupStarted = false;
 
 	friend class UTerGameFeatureAction_PreloadDroneAssets;
 	friend class FTerDroneDebrisLightningTest;
@@ -385,8 +390,11 @@ private:
 	float AppliedLightningWidth = -1.0f;
 	void BeginCorpseDissolve();
 	FTimerHandle CorpseDissolveTimer;
+	FTimerHandle CorpseCleanupTimer;
 	UPROPERTY(EditAnywhere, Category="Death|Dissolve")
 	FTerDroneCorpseDissolve CorpseDissolve;
+	UPROPERTY(Transient)
+	FTerDroneCorpseDissolve DropDissolve;
 	friend class FTerDroneCarrierArmorTest;
 	friend class FTerDroneCarrierWeakPointTest;
 	friend class FTerDroneRideFinisherTest;

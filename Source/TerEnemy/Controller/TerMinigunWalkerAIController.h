@@ -8,8 +8,8 @@ class ATerMinigunWalkerCharacter;
 
 /**
  * Minigun Walker AI 컨트롤러. 시야 감지 25m, 스쿼드 없음.
- * 미발견: 배치 위치 주변 무작위 순찰. 발견: 사격 위치(사격 거리 안 + 총구에서 보임)까지 접근 → 사격(GA) →
- * 열 80%·과열 뒤 플레이어 기준 옆으로 몇 m 이동(플레이어를 보며 낮춤 걸음) → 다시 사격. 사격 중에는 움직이지 않는다.
+ * 미발견: 배치 위치 주변 무작위 순찰. 발견: 총을 든 뒤 사격 위치(사격 거리 안 + 총구에서 보임)까지 접근 → 사격(GA, FireDuration) →
+ * 플레이어 기준 옆으로 몇 m 이동(총을 든 채 플레이어를 보며 걸음) → 다시 사격. 사격 중에는 움직이지 않는다.
  */
 UCLASS()
 class TERENEMY_API ATerMinigunWalkerAIController : public ATerWalkerAIController {
@@ -20,7 +20,7 @@ public:
 
 	ATerMinigunWalkerCharacter* GetMinigunEnemy() const;
 	virtual void CancelCombatMovement() override;
-	// 인식 중: 걸을 때는 몸이 플레이어를 향하고(초점 회전), 서 있을 때는 상체(낮춤 AO)만 돌다가 한계에서 Turn 몽타주.
+	// 인식 중: 걸을 때는 몸이 플레이어를 향하고(초점 회전), 서 있을 때는 상체(조준 AO)만 돌다가 한계에서 하체 Turn 몽타주.
 	virtual void UpdateControlRotation(float DeltaTime, bool bUpdatePawn = true) override;
 
 	// --------- 순찰(미발견) ---------
@@ -33,7 +33,7 @@ public:
 	void StopMoveToFirePosition();
 	bool IsFirePositionReached() const { return bFirePositionReached; }
 
-	// --------- 옆 이동(열 배출·과열 뒤) ---------
+	// --------- 옆 이동(사격 뒤) ---------
 	// 플레이어를 중심으로 현재 거리를 유지한 채 MinDistance~MaxDistance 만큼 옆으로 간다. 갈 곳이 없으면 제자리.
 	void StartReposition(float MinDistance, float MaxDistance);
 	void StopReposition();

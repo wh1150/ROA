@@ -31,7 +31,8 @@ private:
 	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 	void RestoreIntact();
 	void DestroyDebris();
-	void SpawnDebris(UWorld& World, const FTransform& MeshTransform, const FVector& AttackDirection);
+	void SpawnDebris(
+		UWorld& World, const FTransform& MeshTransform, const FVector& PushDirection, const FVector* SweepImpactPoint);
 
 	UPROPERTY(VisibleAnywhere, Category="Breakable")
 	TObjectPtr<UStaticMeshComponent> Mesh;
@@ -39,9 +40,13 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris")
 	TArray<TObjectPtr<UGeometryCollection>> FracturedVariants;
 
-	/** Outward speed of each piece, in cm/s. */
+	/** Base outward speed of the debris, in cm/s. */
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0"))
 	float BurstSpeed = 300.0f;
+
+	/** On a swept hit, the farthest piece gets an outward speed of BurstSpeed * (1 - BurstFalloff). */
+	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float BurstFalloff = 0.5f;
 
 	/** Speed added along the horizontal hit direction, in cm/s. */
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0"))
@@ -55,8 +60,13 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0"))
 	float SpinSpeed = 4.0f;
 
+	/**
+	 * At 0, debris persists until a world reset or this actor's EndPlay.
+	 * If positive, debris starts dissolving after that many seconds and is removed
+	 * DebrisDissolveDuration seconds after the dissolve starts.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0", Units="s"))
-	float DebrisLifetime = 4.0f;
+	float DebrisLifetime = 0.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Breakable|Debris", meta=(ClampMin="0.0", Units="s"))
 	float DebrisDissolveDuration = 1.0f;
