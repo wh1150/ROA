@@ -426,6 +426,7 @@ void UTerComboComponent::SetActionState(FGameplayTag State, const FGameplayTagCo
 {
 	if (ActionState == State && ActionWindows == Windows)
 	{
+		RefreshActionDetailTags();
 		return;
 	}
 	FTerPlayerActionStateMessage Message;
@@ -460,9 +461,42 @@ void UTerComboComponent::SetActionState(FGameplayTag State, const FGameplayTagCo
 		AbilitySystem->RemoveLooseGameplayTags(RemovedTags);
 		AbilitySystem->AddLooseGameplayTags(AddedTags);
 	}
+	RefreshActionDetailTags();
 	if (GetWorld() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Player_ActionStateChanged, Message);
+	}
+}
+
+void UTerComboComponent::GetActionDetailTags(FGameplayTagContainer& OutTags) const
+{
+	if (ActionState == TerPlayerTags::State_Action_Attack && CurrentAttackInput == ETerAttackInput::Strong)
+	{
+		OutTags.AddTag(TerPlayerTags::State_Action_Attack_Strong);
+	}
+}
+
+void UTerComboComponent::RefreshActionDetailTags()
+{
+	FGameplayTagContainer Desired;
+	GetActionDetailTags(Desired);
+	if (Desired == AppliedDetailTags)
+	{
+		return;
+	}
+	if (!StateAbilitySystem.IsValid())
+	{
+		StateAbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	}
+	if (UAbilitySystemComponent* AbilitySystem = StateAbilitySystem.Get())
+	{
+		FGameplayTagContainer Removed = AppliedDetailTags;
+		Removed.RemoveTags(Desired);
+		FGameplayTagContainer Added = Desired;
+		Added.RemoveTags(AppliedDetailTags);
+		AbilitySystem->RemoveLooseGameplayTags(Removed);
+		AbilitySystem->AddLooseGameplayTags(Added);
+		AppliedDetailTags = Desired;
 	}
 }
 

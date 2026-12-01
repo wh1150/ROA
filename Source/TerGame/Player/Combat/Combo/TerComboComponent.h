@@ -96,6 +96,9 @@ protected:
 	virtual void OnComboGraceExpired();
 	bool IsComboGraceActive() const;
 	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
+	// 행동 상태의 세부 태그(강공 등). 바뀌면 RefreshActionDetailTags로 ASC에 반영한다.
+	virtual void GetActionDetailTags(FGameplayTagContainer& OutTags) const;
+	void RefreshActionDetailTags();
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
 	bool bCurrentAttackAirborne = false;
@@ -116,6 +119,7 @@ private:
 	
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
+	FGameplayTagContainer AppliedDetailTags;
 	TSet<const UTerAnimNotifyState_PlayerCanDash*> ActiveDashWindows;
 	bool bDashAllowedUntilAttackEnd = false;
 };
