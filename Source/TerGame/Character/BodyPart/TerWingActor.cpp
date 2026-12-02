@@ -134,6 +134,8 @@ void ATerWingActor::BindTagEvents(const UTerWingMotionData& Data)
 	RuleVfxOn.Init(false, N);
 	RuleVfx.SetNum(N);
 	ActiveRule = INDEX_NONE;
+	HeldRule = INDEX_NONE;
+	MontageRule = INDEX_NONE;
 }
 
 void ATerWingActor::UnbindTagEvents()
@@ -185,8 +187,11 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 	}
 	// requests: the highest Priority first, then the rule that started matching most recently (same moment: array order), else Default
 	RuleStartStamps.SetNumZeroed(Data.Rules.Num());
+	RuleExact.SetNumZeroed(Data.Rules.Num());
 	++RuleStampCounter;
 	const int32 PreviousRule = ActiveRule;
+	// matched by its own tags last time (a rule already being held does not start a new hold)
+	const bool bPreviousMatched = RuleExact.IsValidIndex(PreviousRule) && RuleExact[PreviousRule] && PreviousRule != HeldRule;
 	ActiveRule = INDEX_NONE;
 	for (int32 I = 0; I < Data.Rules.Num(); ++I)
 	{
@@ -211,17 +216,46 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 			ActiveRule = I;
 		}
 	}
+
+	// hold: the winner whose tags just left stays for its target's hold time, but only toward a target with a shorter
+	// hold (closing) and against rules of no higher Priority; opening and higher-priority rules go through at once
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (Data.Rules.IsValidIndex(PreviousRule) && bPreviousMatched && !Leaf.HasAnyExact(Data.Rules[PreviousRule].Tags))
+	{
+		HeldRule = PreviousRule;
+		HeldUntil = Now + Data.GetHoldTime(Data.Rules[PreviousRule].Target);
+	}
+	if (Data.Rules.IsValidIndex(HeldRule) && Now < HeldUntil && HeldRule != ActiveRule && !Leaf.HasAnyExact(Data.Rules[HeldRule].Tags))
+	{
+		const FTerWingTagRule& Held = Data.Rules[HeldRule];
+		const FTerWingTagRule* Winner = Data.Rules.IsValidIndex(ActiveRule) ? &Data.Rules[ActiveRule] : nullptr;
+		const ETerWingPoseTarget NewTarget = Winner ? Winner->Target : Data.DefaultTarget;
+		if ((!Winner || Winner->Priority <= Held.Priority) && Data.GetHoldTime(NewTarget) < Data.GetHoldTime(Held.Target))
+		{
+			ActiveRule = HeldRule;
+		}
+		else
+		{
+			HeldRule = INDEX_NONE;
+		}
+	}
+	else
+	{
+		HeldRule = INDEX_NONE;
+	}
+
 	const FTerWingTagRule* Rule = Data.Rules.IsValidIndex(ActiveRule) ? &Data.Rules[ActiveRule] : nullptr;
 	RulePoseTarget = Rule ? Rule->Target : Data.DefaultTarget;
-	ActiveRuleTitle = Rule ? Rule->Title : FString();
+	ActiveRuleTitle = Rule ? (HeldRule == ActiveRule ? Rule->Title + TEXT(" (유지)") : Rule->Title) : FString();
 	bBodyClipsBlocked = Rule && Rule->bBlockBodyClips;
 	bRuleChanged |= ActiveRule != PreviousRule;
 
 	const int32 N = Data.Rules.Num();
-	RuleExact.SetNumZeroed(N);
 	for (int32 I = 0; I < N; ++I)
 	{
-		RuleExact[I] = Leaf.HasAnyExact(Data.Rules[I].Tags);
+		// a held rule still counts as on: its Loop VFX and state-bound notify VFX go on
+		RuleExact[I] = Leaf.HasAnyExact(Data.Rules[I].Tags) || I == HeldRule;
 	}
 }
 
@@ -234,7 +268,8 @@ void ATerWingActor::UpdateMontages(const UTerWingMotionData& Data, UAnimInstance
 	// an entry montage ends (with its own Blend Out) once the player has none of its rule's tags (a child counts:
 	// Charge.Complete keeps a Charge montage); any montage ends on a blocking rule (guard, hit, ...)
 	const UAbilitySystemComponent* ASC = BoundAbilitySystem.Get();
-	if (ActiveMontage && (bBodyClipsBlocked || !ASC || !ASC->HasAnyMatchingGameplayTags(MontageTags)))
+	const bool bMontageRuleHeld = MontageRule != INDEX_NONE && MontageRule == HeldRule;
+	if (ActiveMontage && (bBodyClipsBlocked || !ASC || (!ASC->HasAnyMatchingGameplayTags(MontageTags) && !bMontageRuleHeld)))
 	{
 		Anim.Montage_Stop(ActiveMontage->GetDefaultBlendOutTime(), ActiveMontage);
 		ActiveMontage = nullptr;
@@ -255,6 +290,7 @@ void ATerWingActor::UpdateMontages(const UTerWingMotionData& Data, UAnimInstance
 	{
 		ActiveMontage = Montage;
 		MontageTags = Data.Rules[ActiveRule].Tags;
+		MontageRule = ActiveRule;
 	}
 }
 
@@ -487,6 +523,11 @@ void ATerWingActor::UpdateStateMachine(const UTerWingMurielAnimInstance& Anim)
 	if (!BoundAbilitySystem.IsValid() || BoundData.Get() != &Data)
 	{
 		BindTagEvents(Data);
+	}
+	// a held rule's time ran out: judge again
+	if (HeldRule != INDEX_NONE && GetWorld() && GetWorld()->GetTimeSeconds() >= HeldUntil)
+	{
+		bTagsDirty = true;
 	}
 	if (bTagsDirty)
 	{

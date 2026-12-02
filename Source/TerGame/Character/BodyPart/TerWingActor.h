@@ -171,8 +171,12 @@ private:
 	// 규칙별: 태그가 정확히(가장 하위 태그로) 있는가 = VFX 기간.
 	TArray<bool> RuleExact;
 	TArray<bool> RuleVfxOn;
-	// 재생 중인 몽타주를 시작한 규칙의 태그. 플레이어에게 이 중 하나도(하위 태그 포함) 없으면 멈춘다.
+	// 재생 중인 몽타주를 시작한 규칙의 태그. 플레이어에게 이 중 하나도(하위 태그 포함) 없으면 멈춘다(그 규칙이 유지 중이면 둔다).
 	FGameplayTagContainer MontageTags;
+	int32 MontageRule = INDEX_NONE;
+	// 태그가 떨어졌지만 목표의 유지 시간(MotionData Half/Full Hold Time) 동안 남겨 둔 규칙과 그 끝 시각(월드 시간).
+	int32 HeldRule = INDEX_NONE;
+	double HeldUntil = 0.0;
 
 	// MotionData.Rules 순서의 몽타주(태그 이벤트를 걸 때 불러 둔다).
 	UPROPERTY(Transient)

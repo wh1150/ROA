@@ -84,6 +84,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(DisplayName="Default", ToolTip="걸린 규칙이 없을 때의 날개 기본 층 목표입니다."))
 	ETerWingPoseTarget DefaultTarget = ETerWingPoseTarget::Fold;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(ClampMin="0.0", ToolTip="Half 목표 규칙의 태그가 떨어진 뒤 그 규칙을 유지하는 시간(초)입니다. 유지 시간이 더 짧은 상태(Fold)로 내려갈 때만 기다리고, Priority가 더 높은 규칙이 걸리면 바로 넘어갑니다. 유지 중에는 그 규칙의 몽타주와 Loop VFX도 이어집니다."))
+	float HalfHoldTime = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(ClampMin="0.0", ToolTip="Full 목표 규칙의 태그가 떨어진 뒤 그 규칙을 유지하는 시간(초)입니다. 유지 시간이 더 짧은 상태(Half·Fold)로 내려갈 때만 기다리고, Priority가 더 높은 규칙이 걸리면 바로 넘어갑니다. Fold·Sprint는 유지하지 않습니다."))
+	float FullHoldTime = 0.4f;
+
+	/** 목표별 유지 시간(Fold·Sprint는 0). */
+	float GetHoldTime(ETerWingPoseTarget Target) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(TitleProperty="Title", ToolTip="태그별 목표 요청입니다. 여러 규칙이 함께 걸리면 Priority가 큰 규칙, 같으면 가장 최근에 걸린 규칙(같은 순간이면 배열 앞쪽)을 따르고, 없으면 Default를 따릅니다. 판정은 플레이어 태그가 바뀔 때 합니다."))
 	TArray<FTerWingTagRule> Rules;
 

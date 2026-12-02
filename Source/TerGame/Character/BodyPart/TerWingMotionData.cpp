@@ -96,6 +96,16 @@ void FTerWingVfx::UpdateTitle()
 	Title = FString::Printf(TEXT("%s → %s"), *Left, Keys.IsEmpty() ? TEXT("(효과 없음)") : *FString::Join(Keys, TEXT("·")));
 }
 
+float UTerWingMotionData::GetHoldTime(const ETerWingPoseTarget Target) const
+{
+	switch (Target)
+	{
+	case ETerWingPoseTarget::Half: return HalfHoldTime;
+	case ETerWingPoseTarget::Full: return FullHoldTime;
+	default: return 0.f;  // Fold, Sprint
+	}
+}
+
 void UTerWingMotionData::GetObservedTags(FGameplayTagContainer& OutTags) const
 {
 	for (const FTerWingTagRule& R : Rules)
