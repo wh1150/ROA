@@ -468,11 +468,29 @@ void UTerComboComponent::SetActionState(FGameplayTag State, const FGameplayTagCo
 	}
 }
 
+void UTerComboComponent::SetCurrentAttackTag(const FGameplayTag& AttackTag, const bool bFollowUp)
+{
+	CurrentAttackTag = AttackTag;
+	// e.g. Ter.Item.Equipment.GreatSword.Burst2.FollowUp: only when that tag is defined (no error otherwise)
+	CurrentFollowUpTag = bFollowUp && AttackTag.IsValid()
+		? FGameplayTag::RequestGameplayTag(FName(AttackTag.ToString() + TEXT(".FollowUp")), /*ErrorIfNotFound*/ false) : FGameplayTag();
+	RefreshActionDetailTags();
+}
+
 void UTerComboComponent::GetActionDetailTags(FGameplayTagContainer& OutTags) const
 {
 	if (ActionState == TerPlayerTags::State_Action_Attack && CurrentAttackInput == ETerAttackInput::Strong)
 	{
 		OutTags.AddTag(TerPlayerTags::State_Action_Attack_Strong);
+	}
+	// the attack being played (e.g. Ter.Item.Equipment.GreatSword.Burst1): lets tag rules (wing) react per attack
+	if (ActionState == TerPlayerTags::State_Action_Attack && CurrentAttackTag.IsValid())
+	{
+		OutTags.AddTag(CurrentAttackTag);
+	}
+	if (ActionState == TerPlayerTags::State_Action_Attack && CurrentFollowUpTag.IsValid())
+	{
+		OutTags.AddTag(CurrentFollowUpTag);
 	}
 }
 

@@ -70,6 +70,9 @@ public:
 	virtual void ResetCombo();
 
 	void BeginAttack(ETerAttackInput AttackInput, bool bAirAttack = false);
+	// 지금 공격의 태그(Ter.Item.Equipment.*, 공격 어빌리티가 정함). 공격 상태인 동안 세부 태그로 플레이어에게 붙는다.
+	// 버스트 추가타면 "<공격 태그>.FollowUp"(정의돼 있을 때)도 함께 붙는다.
+	void SetCurrentAttackTag(const FGameplayTag& AttackTag, bool bFollowUp = false);
 	void EndAirCombo();
 	virtual FGameplayAbilitySpecHandle FinishAttack(bool bWasCancelled);
 	void QueueAttack(FGameplayAbilitySpecHandle AbilityHandle);
@@ -101,6 +104,8 @@ protected:
 	void RefreshActionDetailTags();
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
+	FGameplayTag CurrentAttackTag;
+	FGameplayTag CurrentFollowUpTag;
 	bool bCurrentAttackAirborne = false;
 
 private:
