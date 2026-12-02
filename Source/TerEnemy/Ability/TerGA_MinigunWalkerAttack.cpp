@@ -622,6 +622,7 @@ void UTerGA_MinigunWalkerAttack::PlayShotTrail(ATerMinigunWalkerCharacter& Enemy
 	else
 	{
 		Enemy.PlayShotVFX(MuzzleStart, TraceEnd, ShotDirection, bHit ? Hit : FHitResult{});
+		Enemy.BreakBreakablesAlongShot(MuzzleStart, bHit ? Hit.ImpactPoint : TraceEnd);
 	}
 }
 
