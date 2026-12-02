@@ -18,111 +18,18 @@ const UTerWingMotionData& UTerWingMurielAnimInstance::GetMotionData() const
 
 void UTerWingMurielAnimInstance::OnSetupExtra()
 {
-	Openness = 0.f;
-	HalfProgress = 0.f;
-	HalfFullWeight = 1.f;
-	BaseState = ETerWingBaseState::Fold;
-	SprintWeight = 0.f;
-}
-
-void UTerWingMurielAnimInstance::UpdateBaseState(const float DeltaSeconds, const ETerWingPoseTarget Target)
-{
-	const UTerWingMotionData& Data = GetMotionData();
-	auto Toward = [DeltaSeconds](float& Value, const float Goal, const float Time)
-	{
-		Value = FMath::FInterpConstantTo(Value, Goal, DeltaSeconds, 1.f / FMath::Max(Time, KINDA_SMALL_NUMBER));
-	};
-
-	// follows the target at once, as the AnimBP state machine does (no close delay)
-	const bool bFolded = Openness <= 0.f && HalfProgress <= 0.f;
-	const ETerWingPoseTarget Effective = Target;
-
-	if (Effective == ETerWingPoseTarget::Half)
-	{
-		if (bFolded)
-		{
-			HalfFullWeight = 0.f;  // both sides are the fold pose: switch over freely
-		}
-		if (HalfFullWeight > 0.f)
-		{
-			// from the full side: the half loop at once under a crossfade
-			HalfProgress = 1.f;
-			Toward(HalfFullWeight, 0.f, Data.HalfFullBlendTime);
-			if (HalfFullWeight <= 0.f)
-			{
-				Openness = 0.f;
-			}
-		}
-		else
-		{
-			Toward(HalfProgress, 1.f, Data.HalfOpenTime);
-			Openness = 0.f;
-		}
-	}
-	else if (Effective != ETerWingPoseTarget::Fold)
-	{
-		if (bFolded)
-		{
-			HalfFullWeight = 1.f;
-		}
-		if (HalfFullWeight < 1.f)
-		{
-			// from the half side: the full loop at once under a crossfade
-			Openness = 1.f;
-			Toward(HalfFullWeight, 1.f, Data.HalfFullBlendTime);
-			if (HalfFullWeight >= 1.f)
-			{
-				HalfProgress = 0.f;
-			}
-		}
-		else
-		{
-			Toward(Openness, 1.f, Data.OpenTime);
-			HalfProgress = 0.f;
-		}
-	}
-	else
-	{
-		// fold: the full side folds back along Unfold, the half side along Transform (both, if mid-crossfade)
-		Toward(Openness, 0.f, Data.CloseTime);
-		Toward(HalfProgress, 0.f, Data.HalfCloseTime > 0.f ? Data.HalfCloseTime : Data.HalfOpenTime);
-	}
-	if (bDebugFreezeOpenness)
-	{
-		Openness = FMath::Clamp(DebugOpenness, 0.f, 1.f);
-	}
-
-	const bool bNowFolded = Openness <= 0.f && HalfProgress <= 0.f;
-	if (Effective == ETerWingPoseTarget::Fold)
-	{
-		BaseState = bNowFolded ? ETerWingBaseState::Fold : ETerWingBaseState::Closing;
-	}
-	else if (Effective == ETerWingPoseTarget::Half)
-	{
-		BaseState = HalfProgress >= 1.f && HalfFullWeight <= 0.f ? ETerWingBaseState::Half : ETerWingBaseState::HalfOpening;
-	}
-	else
-	{
-		BaseState = Openness >= 1.f && HalfFullWeight >= 1.f
-			? (Effective == ETerWingPoseTarget::Sprint ? ETerWingBaseState::Sprint : ETerWingBaseState::Full) : ETerWingBaseState::Opening;
-	}
-	bWantOpen = Effective != ETerWingPoseTarget::Fold;
-	if (bWantOpen)
-	{
-		const float SprintTarget = Effective == ETerWingPoseTarget::Sprint ? 1.f : 0.f;
-		// before the wing is open at all, jump to the target pose (nothing visible to blend from)
-		SprintWeight = Openness <= 0.f ? SprintTarget
-			: FMath::FInterpConstantTo(SprintWeight, SprintTarget, DeltaSeconds, 1.f / FMath::Max(Data.StateBlendTime, KINDA_SMALL_NUMBER));
-	}
-	MurielOpenness = Openness;
+	WingState = NAME_None;
 }
 
 void UTerWingMurielAnimInstance::UpdateWingPose(const float DeltaSeconds)
 {
-	// the pose is the AnimGraph's: here only the C++ timing state the weapon fade follows
+	// the pose is the AnimGraph's: here only the target it reads and the state the weapon fade follows
 	const ATerWingActor* Wing = GetWingActor();
 	PoseTarget = Wing ? Wing->PoseState : (bDebugForceState ? DebugState : ETerWingPoseTarget::Fold);
-	UpdateBaseState(DeltaSeconds, PoseTarget);
+	bWantOpen = PoseTarget != ETerWingPoseTarget::Fold;
+	static const FName MachineName(TEXT("Wing State Machine"));
+	const int32 Machine = GetStateMachineIndex(MachineName);
+	WingState = Machine != INDEX_NONE ? GetCurrentStateName(Machine) : NAME_None;
 	BodyWeight = GetSlotMontageGlobalWeight(TEXT("DefaultSlot"));
 }
 
@@ -147,8 +54,11 @@ void UTerWingMurielAnimInstance::SetWeaponVisibility(const float Visibility)
 
 void UTerWingMurielAnimInstance::UpdateWeaponFade(const float DeltaSeconds)
 {
-	// hidden while the wing is open at all (from the start of the opening until fully folded) or a body clip plays
-	const bool bHide = GetMotionData().bFadeWeapons && (bWantOpen || Openness > 0.01f || HalfProgress > 0.01f || BodyWeight > 0.f);
+	// hidden while the wing is open at all (from the open request until the state machine is back in Fold) or a montage plays;
+	// without the state machine only the target decides
+	static const FName FoldState(TEXT("Fold"));
+	const bool bFolded = WingState.IsNone() || WingState == FoldState;
+	const bool bHide = GetMotionData().bFadeWeapons && (bWantOpen || !bFolded || BodyWeight > 0.f);
 	WeaponVisibility = FMath::FInterpConstantTo(WeaponVisibility, bHide ? 0.f : 1.f, DeltaSeconds, 1.f / FMath::Max(GetMotionData().WeaponFadeTime, KINDA_SMALL_NUMBER));
 	if (WeaponVisibility < 1.f || bWeaponFadeApplied)
 	{

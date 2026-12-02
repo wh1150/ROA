@@ -68,9 +68,9 @@ struct FTerWingVfx
 };
 
 /**
- * 뮤리엘 날개의 상태 규칙과 상태별 연출 값(클립, 시간, VFX, 검 페이드). 뮤리엘 ABP의 Motion Data로 지정한다.
- * 자세는 뮤리엘 ABP 상태 머신(루프)과 규칙의 몽타주가 만들고, 여기 시간 값은 C++ 열림 정도(VFX·검 페이드 시점)에만 쓴다.
- * 클래스 기본값에는 규칙·시간만 있고 몽타주와 VFX는 에셋에서 지정한다.
+ * 뮤리엘 날개의 상태 규칙과 연출 값(규칙 유지 시간, VFX, 검 페이드). 뮤리엘 ABP의 Motion Data로 지정한다.
+ * 자세는 뮤리엘 ABP 상태 머신(루프)과 규칙의 몽타주가 만든다. 검은 상태 머신이 Fold 상태에 있을 때만 보인다.
+ * 클래스 기본값에는 규칙만 있고 몽타주와 VFX는 에셋에서 지정한다.
  * 수치는 매 프레임 읽어 PIE 중 수정이 바로 반영된다. 클립·VFX는 장착할 때 불러오므로 바꾸면 재장착해야 한다.
  */
 UCLASS(BlueprintType)
@@ -95,24 +95,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(TitleProperty="Title", ToolTip="태그별 목표 요청입니다. 여러 규칙이 함께 걸리면 Priority가 큰 규칙, 같으면 가장 최근에 걸린 규칙(같은 순간이면 배열 앞쪽)을 따르고, 없으면 Default를 따릅니다. 판정은 플레이어 태그가 바뀔 때 합니다."))
 	TArray<FTerWingTagRule> Rules;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="C++ 열림 정도가 펴지는 시간(초)입니다. 자세는 AnimBP 상태 머신이 만들고, 이 값은 VFX·검 페이드 시점에만 씁니다. Opening 클립 길이에 맞춥니다."))
-	float OpenTime = 0.633f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="C++ 열림 정도가 접히는 시간(초)입니다. VFX·검 페이드 시점에만 씁니다."))
-	float CloseTime = 0.8f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="C++ 상태가 Full과 질주 사이를 넘어가는 시간(초)입니다."))
-	float StateBlendTime = 0.25f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing|Half", meta=(ClampMin="0.01", ToolTip="C++ Half 진행도가 Fold에서 Half까지 가는 시간(초)입니다. VFX·검 페이드 시점에만 씁니다."))
-	float HalfOpenTime = 1.07f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing|Half", meta=(ClampMin="0.0", ToolTip="C++ Half 진행도가 Half에서 Fold로 가는 시간(초)입니다. 0이면 Half Open Time과 같습니다."))
-	float HalfCloseTime = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing|Half", meta=(ClampMin="0.01", ToolTip="C++ 상태가 Half와 Full(질주 포함) 사이를 넘어가는 시간(초)입니다."))
-	float HalfFullBlendTime = 0.4f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="날개 VFX를 켭니다. 끄면 규칙과 노티파이의 VFX를 모두 만들지 않습니다."))
 	bool bEnableVfx = true;

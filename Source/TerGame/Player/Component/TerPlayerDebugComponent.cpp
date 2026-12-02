@@ -292,8 +292,7 @@ void UTerPlayerDebugComponent::DrawWingDebug()
 			Wing->ActiveRuleTitle.IsEmpty() ? TEXT("Default") : *Wing->ActiveRuleTitle,
 			Wing->bBodyClipsBlocked ? TEXT("  BlockMontage") : TEXT(""));
 		Text += FString::Printf(TEXT("\nMontage %s  VFX %d active"), *GetNameSafe(Wing->ActiveMontage), Wing->ActiveVfxCount);
-		Text += FString::Printf(TEXT("\nAnim   Base: %s  Full open: %.2f  Half: %.2f  Half<->Full: %.2f  Sprint: %.2f"),
-			*Name(Muriel->BaseState), Muriel->MurielOpenness, Muriel->HalfProgress, Muriel->HalfFullWeight, Muriel->SprintWeight);
+		Text += FString::Printf(TEXT("\nAnim   State: %s"), Muriel->WingState.IsNone() ? TEXT("(no Wing State Machine)") : *Muriel->WingState.ToString());
 		Text += FString::Printf(TEXT("\nData   %s"), *GetNameSafe(&Muriel->GetMotionData()));
 	}
 	else if (Anim)
