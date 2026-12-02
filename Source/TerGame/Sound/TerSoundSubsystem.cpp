@@ -26,10 +26,12 @@ namespace TerSoundSubsystemPrivate
 	// AdjustVolume treats nearly-zero targets as a stop request.
 	constexpr float MinimumDuckFadeLevel = 0.001f;
 
+	// 월드 시간 느려짐(저스트 회피 슬로 등)에 맞춰 피치를 낮추는 소리: 보스·적(Walker 등)은 월드 시간으로 움직이므로 소리도 같이 느려진다.
 	bool IsBossSound(FGameplayTag SoundTag)
 	{
 		static const FGameplayTag BossSoundTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Sound.Boss"));
-		return SoundTag.MatchesTag(BossSoundTag);
+		static const FGameplayTag EnemySoundTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Sound.Enemy"), false);
+		return SoundTag.MatchesTag(BossSoundTag) || (EnemySoundTag.IsValid() && SoundTag.MatchesTag(EnemySoundTag));
 	}
 
 	float BossSoundPitch(const UWorld* World)

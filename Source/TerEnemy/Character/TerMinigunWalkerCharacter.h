@@ -7,9 +7,48 @@
 class UAnimMontage;
 class UAudioComponent;
 class UBoxComponent;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UNiagaraSystem;
 class UTerGA_MinigunWalkerAttack;
 
+// 사격 패턴 하나의 선택 조건. 사격을 시작할 때 플레이어까지 수평 거리가 MinDistance 이상인 패턴들이 후보가 되고,
+// 후보끼리 Weight 비율로 무작위로 고른다. 후보가 없으면 쏘지 않는다. 회전 사격만 반대로 최대 거리(FTerMinigunSpinPatternSelect).
+USTRUCT(BlueprintType)
+struct FTerMinigunFirePatternSelect
+{
+	GENERATED_BODY()
+
+	FTerMinigunFirePatternSelect() = default;
+	FTerMinigunFirePatternSelect(float InMinDistance, float InWeight) : MinDistance(InMinDistance), Weight(InWeight) {}
+
+	// 플레이어까지 수평 거리가 이 값 이상일 때만 후보
+	UPROPERTY(EditDefaultsOnly, Category = "Pattern", meta = (Units = "cm", ClampMin = "0.0"))
+	float MinDistance = 0.f;
+
+	// 후보끼리 고르는 비율(0 이면 나오지 않음)
+	UPROPERTY(EditDefaultsOnly, Category = "Pattern", meta = (ClampMin = "0.0"))
+	float Weight = 1.f;
+};
+
+// 회전 사격 선택 조건: 플레이어까지 수평 거리가 MaxDistance 이하일 때만 후보(다른 패턴과 같은 Weight 비율로 무작위).
+USTRUCT(BlueprintType)
+struct FTerMinigunSpinPatternSelect
+{
+	GENERATED_BODY()
+
+	FTerMinigunSpinPatternSelect() = default;
+	FTerMinigunSpinPatternSelect(float InMaxDistance, float InWeight) : MaxDistance(InMaxDistance), Weight(InWeight) {}
+
+	// 플레이어까지 수평 거리가 이 값 이하일 때만 후보
+	UPROPERTY(EditDefaultsOnly, Category = "Pattern", meta = (Units = "cm", ClampMin = "0.0"))
+	float MaxDistance = 200.f;
+
+	// 후보끼리 고르는 비율(0 이면 나오지 않음)
+	UPROPERTY(EditDefaultsOnly, Category = "Pattern", meta = (ClampMin = "0.0"))
+	float Weight = 1.f;
+};
 
 /**
  * 미니건 Walker. 엘리트 장갑형(장갑 부품은 BP 에서 추가), 느리고 화력이 강하다.
@@ -31,6 +70,7 @@ public:
 	virtual bool StartAttack() override;
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
+	// 회피하지 않는다(등 뒤 연속 피격은 회전 사격이 맡는다).
 	virtual bool CanDodge() const override { return false; }
 	// 순찰·배회는 미니건 전용 순찰을 쓴다.
 	virtual bool SupportsIdleMovement() const override { return false; }
@@ -74,7 +114,6 @@ public:
 	// 밀치기가 진행 중인 사격을 끊는 중(피격으로 끊김)
 	bool IsCancellingAttackForShove() const { return bCancellingAttackForShove; }
 	void StopBarrelSpinImmediately();
-	bool IsBarrelSpunUp() const { return BarrelSpin >= 0.99f; }
 
 	// --------- 총 사운드 ---------
 	// 총열 소리: SpinUp(SC_MinigunSpinUp = MinigunWindup → MinigunSpinLoop 루프)를 예열 시작부터 총열이 멈추기 시작할 때까지,
@@ -101,6 +140,45 @@ public:
 	bool IsReadyToFire() const;
 	// 조준 AO 목표를 플레이어로 정한다. AO 각도는 AimRaise 속도로 따라간다(사격 전·사격 사이·이동 중).
 	void TrackAimToPlayer();
+
+	// --------- 사격 전조(바닥 데칼) ---------
+	// 선: Apex(몸 높이, 발 높이로 내려 깐다)에서 Yaw 방향 띠를 Apex 중심 원호 InnerRadius~OuterRadius 로 잘라 바닥에 깐다
+	// (안쪽·바깥 끝이 부채꼴과 같은 원호). 사격 GA 가 매 틱 정한다. Player 는 플레이어 발 높이 차를 재는 데만 쓴다.
+	// LateralOffset: 띠 중심선을 Apex 를 지나는 Yaw 선에서 옆으로 옮기는 거리(cm, + = Yaw 기준 오른쪽). 원호 중심은 Apex 그대로.
+	void ShowFireWarningLine(const ACharacter& Player, const FVector& Apex, float Yaw, float InnerRadius, float OuterRadius, float Width, float LateralOffset = 0.f);
+	// 부채꼴 전조: Apex 에서 Yaw 방향, 반지름 Radius, 전체 각도 Angle, 안쪽 FireWarningFanInnerRadius 는 비운다.
+	// (원거리 = FireWarningFanRadius·FireWarningFanAngle, 휩쓸기 = SweepFanRadius·SweepFanAngle)
+	void ShowFireWarningFan(const FVector& Apex, float Yaw, float Radius, float Angle);
+	// 선·부채꼴 모두 끈다.
+	void HideFireWarning();
+	void HideFireWarningLine();
+	// 근거리 선: 총구 방향(수평) Yaw 와 몸 중심(원호 중심). 총구가 없으면 몸 정면.
+	void GetNearFireWarningRay(FVector& OutApex, float& OutYaw) const;
+	// 전조 진행도(0~1) → 선 길이 비율. 처음에 빠르게, 나중에 느리게 자란다(1 - (1 - p)^FireWarningGrowExponent).
+	float GetFireWarningGrowth(float Progress) const;
+	// Location(수평)이 Apex·Yaw 부채꼴(반지름·각도) 안인지
+	bool IsInFireWarningFan(const FVector& Apex, float Yaw, const FVector& Location) const;
+
+	// --------- 회전 사격(빨라지며 3바퀴 돌며 연사) ---------
+	// 피격 반응을 정하기 전에 전투 컴포넌트가 부른다. 등 뒤 연속 피격(SpinFireComboWindow 안)마다 확률이 오르고, 고르면
+	// 사격 중이면 그 사격을 바로 회전 사격으로 바꾸고, 아니면 다음 사격을 쉬는 시간 없이 회전 사격으로 요청한다. 골랐으면 true.
+	bool TryStartSpinFireForHit(const FTerCombatReactionResult& PendingReaction);
+	// 회전 사격 요청·전조·회전 중(약피격 반응 없음·밀치기 안 함)
+	bool IsSpinFireActive() const;
+	// 사격 GA 가 패턴을 고를 때 부른다(플레이어까지 수평 거리). 등 뒤 연속 피격 요청이 있고(쿨다운 지남)
+	// 거리가 SpinFirePattern.MaxDistance 이하이면 true. 요청은 소비한다.
+	bool ShouldStartSpinFire(float DistanceToPlayer2D);
+	// 회전 사격 하체 몽타주를 재생하고, 몽타주 루트 회전(3바퀴)대로 UpdateDrivenTurn 이 몸을 돌린다.
+	bool StartSpinFireTurn();
+	void StopSpinFireTurn();
+	// 회전 사격 몽타주가 몸을 돌리는 중
+	bool IsSpinFiring() const;
+	// 회전 진행도(0~1). 회전 사격 몽타주가 아니면(끝났거나 끊김) 1.
+	float GetSpinFireProgress() const;
+	// 바닥 원형 전조(몸 중심, 반지름 SpinFireWarningRadius 까지 꽉 찬 원)
+	void ShowSpinFireWarning();
+	// 총구 선이 발 높이 바닥에 닿는 곳의 몸 중심부터 수평 거리. 총구가 아래를 보지 않으면 false.
+	bool GetMuzzleGroundDistance(float& OutDistance) const;
 
 	UTerGA_MinigunWalkerAttack* GetActiveMinigunAttackGA() const;
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
@@ -245,7 +323,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (Units = "cm", ClampMin = "0.0"))
 	float ShoveHitRange = 250.f;
 
-	// 몽타주 시작부터 총이 닿는 시간(AS_Minigun_Shove 접촉 0.74s)
+	// 몽타주 시작부터 총이 닿는 애니 시간(1배속 기준, AS_Minigun_Shove 접촉 0.74s). 몽타주 RateScale 로 나눠 실제 시간이 된다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (Units = "s", ClampMin = "0.0"))
 	float ShoveContactTime = 0.74f;
 
@@ -255,27 +333,129 @@ public:
 
 	// 피해 = 테이블 약공격 피해 × 이 값, 포이즈 피해 = 테이블 강공격 포이즈 피해
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (ClampMin = "0.0"))
-	float ShoveDamageScale = 1.f;
+	float ShoveDamageScale = 20.f;
 
 	// 총이 닿는 순간(맞든 안 맞든) 총 중심에 나오는 충격파. 몸 정면(밀어내는 방향)을 바라보게 세운다(NS_MinigunShoveRing).
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove")
 	TObjectPtr<UNiagaraSystem> ShoveShockwaveVFX;
 
+	// --------- 회전 사격 ---------
+	// 플레이어가 몸 뒤쪽 이 각도(전체) 안에 있을 때의 피격을 등 뒤 피격으로 센다. 정면 쪽 연속 피격은 밀치기가 맡는다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "360.0"))
+	float SpinFireBackAngle = 120.f;
+
+	// 이전 등 뒤 피격에서 이 시간 안에 다시 맞으면 연속 피격(횟수가 쌓인다). 지나거나 정면 쪽에서 맞으면 처음부터.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (Units = "s", ClampMin = "0.0"))
+	float SpinFireComboWindow = 1.5f;
+
+	// 연속 등 뒤 피격 한 번마다 오르는 회전 사격 확률(2번째 피격 = 이 값, 3번째 = 2배 ...)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SpinFireChancePerComboHit = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float MaxSpinFireComboChance = 0.75f;
+
+	// 하체 회전 몽타주(AM_Minigun_SpinFire: 한 방향 3바퀴, 바퀴마다 빨라짐, LowerBody 슬롯). 비우면 회전 사격을 하지 않는다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire")
+	TObjectPtr<UAnimMontage> SpinFireMontage;
+
+	// 등 뒤 연속 피격으로 회전 사격을 한 뒤 다음 등 뒤 회전 사격까지 최소 시간(SpinFirePattern 무작위 선택에는 쓰지 않음)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (Units = "s", ClampMin = "0.0"))
+	float SpinFireCooldown = 12.f;
+
+	// 회전 전 전조 시간(원형 데칼). 끝나면 연사하며 돈다(회전 시간 = 몽타주, 3바퀴 약 3.4초).
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (Units = "s", ClampMin = "0.0"))
+	float SpinFireWarningDuration = 1.f;
+
+	// 원형 전조 데칼 머티리얼(M_MinigunSpinWarning). 비우면 데칼 없이 같은 시간만 기다린다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire")
+	TObjectPtr<UMaterialInterface> SpinFireWarningMaterial;
+
+	// 회전 사격 최대 범위(몸 중심부터, 월드 cm, 액터 스케일과 무관) = 원형 전조 반지름 = 나선이 끝나는 반지름.
+	// 회전하는 동안 탄이 바닥에 닿는 곳이 시작 반지름에서 이 반지름까지 나선으로 넓어진다(원형 전조는 이 반지름까지 꽉 찬 원).
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (Units = "cm", ClampMin = "100.0"))
+	float SpinFireWarningRadius = 500.f;
+
+	// 나선 사격 시작 반지름(몸 중심부터, 액터 스케일 1 기준 → 실제로는 액터 스케일을 곱함. 스케일 1.5 면 195cm).
+	// 총구가 몸 중심보다 1m 넘게 앞에 있어 조준 AO 아래 한계(-45°)로 약 120cm(스케일 1) 보다 안쪽은 맞히지 못한다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (Units = "cm", ClampMin = "0.0"))
+	float SpinFireSpiralStartRadius = 130.f;
+
+	// 회전 사격 탄착 원 반지름(월드 cm). 탄은 산탄처럼 나선 위 탄착 중심 둘레 이 원 안으로 퍼지고,
+	// 이 원이 나선을 따라 쓸고 지나가는 띠 안에 플레이어가 있으면 그 탄이 맞은 것으로 친다(총구와 사이가 벽에 막히면 제외).
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|SpinFire", meta = (Units = "cm", ClampMin = "1.0"))
+	float SpinFireHitRadius = 150.f;
+
 	// --------- 사격 ---------
 	// 사격을 시작하는 최대 거리(StateTree 가 판단)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "cm", ClampMin = "0.0"))
-	float FireRange = 2000.f;
+	float FireRange = 2500.f;
 
 	// 탄 판정 길이
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "cm", ClampMin = "0.0"))
-	float FireTraceLength = 5000.f;
+	float FireTraceLength = 2500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (ClampMin = "0.1"))
 	float ShotsPerSecond = 35.f;
 
-	// 한 번 사격하는 시간(첫 탄부터). 끝나면 쏘기를 멈추고 총을 든 채 옆으로 자리를 옮긴다.
+	// --------- 사격 패턴 선택(사격을 시작할 때, 원거리 전조 중 부채꼴 이탈로 다시 고를 때) ---------
+	// 플레이어까지 수평 거리가 MinDistance 이상인 패턴이 후보, 후보끼리 Weight 비율로 무작위. 후보가 없으면 쏘지 않는다.
+	// 근거리 사격: 총구 방향 선 전조(FireWarningDuration) → FireDuration 사격
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Pattern")
+	FTerMinigunFirePatternSelect NearFirePattern = FTerMinigunFirePatternSelect(400.f, 1.f);
+
+	// 원거리 사격: 부채꼴 + 플레이어 추적 선 전조(FarFireWarningDuration) → FarFireDuration 사격
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Pattern")
+	FTerMinigunFirePatternSelect FarFirePattern = FTerMinigunFirePatternSelect(500.f, 1.f);
+
+	// 휩쓸기 사격: SweepFanAngle·SweepFanRadius 부채꼴 전조 → SweepDuration 동안 부채꼴 끝↔끝을 SweepCount 번 왕복하며 사격(추적 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Pattern")
+	FTerMinigunFirePatternSelect SweepFirePattern = FTerMinigunFirePatternSelect(500.f, 1.f);
+
+	// 회전 사격: 원형 전조 → 3바퀴 돌며 나선 사격(Combat|SpinFire). 플레이어가 MaxDistance 안일 때만 후보,
+	// 등 뒤 연속 피격 회전 사격도 MaxDistance 안일 때만 나온다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Pattern")
+	FTerMinigunSpinPatternSelect SpinFirePattern = FTerMinigunSpinPatternSelect(500.f, 1.f);
+
+	// 근거리 사격 시간(첫 탄부터). 끝나면 쏘기를 멈추고 총을 든 채 옆으로 자리를 옮긴다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.1"))
 	float FireDuration = 1.5f;
+
+	// 원거리 사격 시간(첫 탄부터). 플레이어가 부채꼴을 벗어나면 더 일찍 멈춘다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.1"))
+	float FarFireDuration = 5.f;
+
+	// 원거리 사격 전조 중 플레이어가 부채꼴을 벗어나면 전조를 끄고 이 시간 뒤 원거리 사격을 뺀 패턴 중 다시 골라(거리 기준) 다시 시작한다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
+	float FarFireRetryDelay = 0.5f;
+
+	// 원거리 사격 중 플레이어가 부채꼴을 벗어나면 이 시간 동안 계속 쏜 뒤 멈춘다(그 안에 돌아오면 계속 쏜다).
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
+	float FarFireLeaveGraceTime = 1.f;
+
+	// --------- 휩쓸기 사격 ---------
+	// 부채꼴 전체 각도·반지름(몸 중심부터, 월드 cm). 총구가 SweepDuration 동안 한쪽 끝↔다른 쪽 끝을 SweepCount 번 일정한 속도로 돌며 쏜다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sweep", meta = (Units = "deg", ClampMin = "1.0", ClampMax = "180.0"))
+	float SweepFanAngle = 60.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sweep", meta = (Units = "cm", ClampMin = "100.0"))
+	float SweepFanRadius = 2500.f;
+
+	// 부채꼴 전조 시간(그동안 총구는 휩쓸기를 시작할 끝을 겨눈다)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sweep", meta = (Units = "s", ClampMin = "0.0"))
+	float SweepWarningDuration = 0.f;
+
+	// 휩쓸기 전체 시간(첫 탄부터). 한 번 휩쓰는 시간 = SweepDuration / SweepCount
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sweep", meta = (Units = "s", ClampMin = "0.1"))
+	float SweepDuration = 2.f;
+
+	// SweepDuration 동안 휩쓰는 횟수. 끝에 닿으면 방향을 바꿔 되돌아온다(3 = 좌→우, 우→좌, 좌→우. 시작 끝은 무작위).
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sweep", meta = (ClampMin = "1", UIMin = "1"))
+	int32 SweepCount = 3;
+
+	// 휩쓸기 사격 탄 하나의 피해 배율(공격 데이터 피해 × 이 값)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Sweep", meta = (ClampMin = "0.0"))
+	float SweepDamageScale = 10.f;
 
 	// 사격이 끝난 뒤 다음 사격까지 최소 쉬는 시간
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
@@ -310,20 +490,82 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
 	float FireStartFacingYaw = 15.f;
 
+	// 전조 선 데칼 머티리얼(M_MinigunFireWarningLine, 무늬 없는 빨간 선, Deferred Decal). 비우면 선 없이 같은 시간만 기다린다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning")
+	TObjectPtr<UMaterialInterface> FireWarningDecalMaterial;
+
+	// 근거리 전조 시간. 정면 맞추기 Turn 이 끝나면 총구 방향 선이 이 시간 동안 NearFireWarningLength 까지 자라며 총구를 따라 돌고, 끝나는 순간 첫 탄이 나간다(선은 꺼짐).
+	// 0 이면 전조 없이 예열 끝에 쏜다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "s", ClampMin = "0.0"))
+	float FireWarningDuration = 1.f;
+
+	// 원거리 전조 시간. 시작하자마자 부채꼴이 깔리고, 이 시간 동안 선이 부채꼴 끝까지 자란다. 사격 중에도 둘 다 남는다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "s", ClampMin = "0.0"))
+	float FarFireWarningDuration = 2.f;
+
+	// 근거리 전조 선 길이(안쪽 원호부터, 플레이어 거리와 무관하게 고정)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "cm", ClampMin = "1.0"))
+	float NearFireWarningLength = 2500.f;
+
+	// 근거리 전조 선 폭(전체)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "cm", ClampMin = "1.0"))
+	float NearFireWarningWidth = 80.f;
+
+	// 원거리 전조 선 폭(전체)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "cm", ClampMin = "1.0"))
+	float FireWarningWidth = 50.f;
+
+	// 근거리 선 안쪽 원호 반지름(몸 중심부터, 워커 다리에 묻지 않게). 원거리 선은 부채꼴 안쪽 원호(FireWarningFanInnerRadius)에서 시작한다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "cm", ClampMin = "0.0"))
+	float FireWarningStartOffset = 80.f;
+
+	// 선이 자라는 곡선(근거리·원거리). 1 = 일정한 속도, 클수록 처음에 빠르고 끝에서 느리다(1 - (1 - 진행도)^이 값).
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (ClampMin = "1.0"))
+	float FireWarningGrowExponent = 3.f;
+
+	// 선 위아래 투사 깊이(절반). 시작점·플레이어 발 높이 차이의 절반이 더해진다. 크면 다리·벽에도 묻는다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "cm", ClampMin = "1.0"))
+	float FireWarningProjectionDepth = 60.f;
+
+	// 원거리 사격 범위 부채꼴 머티리얼(M_MinigunFireWarningFan, 무늬 없는 어두운 빨강). 비우면 부채꼴은 안 보이고 범위 판정만 한다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning")
+	TObjectPtr<UMaterialInterface> FireWarningFanMaterial;
+
+	// 부채꼴 반지름(몸 중심부터). 원거리 전조 선도 이 끝까지 자란다. 플레이어가 이 밖으로 나가면 원거리 사격을 멈춘다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "cm", ClampMin = "100.0"))
+	float FireWarningFanRadius = 2500.f;
+
+	// 부채꼴 전체 각도. 플레이어가 이 각도 밖으로 나가면 원거리 사격을 멈춘다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "deg", ClampMin = "1.0", ClampMax = "180.0"))
+	float FireWarningFanAngle = 60.f;
+
+	// 부채꼴 안쪽 비우는 반지름(그림의 잘린 윗부분 = 부채꼴·원거리 선이 시작하는 원호). 표시만이고 판정에는 쓰지 않는다.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "cm", ClampMin = "0.0"))
+	float FireWarningFanInnerRadius = 300.f;
+
+	// 부채꼴 위아래 투사 깊이(절반). 넓은 바닥의 높낮이를 덮을 만큼.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|Warning", meta = (Units = "cm", ClampMin = "1.0"))
+	float FireWarningFanProjectionDepth = 150.f;
+
 	// 첫 조준점(사격 시작 순간 총구가 가리키는 곳)에서 플레이어까지 조준이 다가오는 시간
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun|WalkIn", meta = (Units = "s", ClampMin = "0.01"))
 	float WalkInDuration = 0.8f;
 
-	// 다가온 뒤 조준점이 플레이어를 따라가는 최대 각속도. 빠르게 옆으로 달리면 벗어날 수 있다.
+	// 근거리 사격: 다가온 뒤 조준점이 플레이어를 따라가는 최대 좌우 각속도. 빠르게 옆으로 달리면 벗어날 수 있다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0"))
-	float TrackYawSpeed = 30.f;
+	float TrackYawSpeed = 60.f;
+
+	// 원거리 사격: 다가온 뒤 조준점이 플레이어를 따라가는 최대 좌우 각속도
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0"))
+	float FarTrackYawSpeed = 60.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0"))
 	float TrackPitchSpeed = 40.f;
 
 	// 총을 든 동안(사격 중·사격 사이 정지 중)은 AO 로만 따라가다가 조준이 몸 정면에서 이 각도를 넘으면 하체 Turn 으로 몸을 조준 방향까지 돌린다.
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
-	float FiringTurnStartYaw = 75.f;
+	// AO 한계(MaxAimYaw)보다 조금 작게 둔다(돌기 시작할 때 상체가 아직 플레이어를 보고 있도록).
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "120.0"))
+	float FiringTurnStartYaw = 105.f;
 
 	// 플레이어가 가려진 채 이 시간이 지나면 사격을 멈춘다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Minigun", meta = (Units = "s", ClampMin = "0.0"))
@@ -357,15 +599,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "cm", ClampMin = "0.0"))
 	float MinAimDistance = 250.f;
 
-	// AO 범위(AO_Minigun_Idle_Aim: yaw ±90, pitch -30~45)
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
-	float MaxAimYaw = 90.f;
+	// AO 범위(AO_Minigun_Idle_Aim: yaw ±120, pitch -30~45)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "120.0"))
+	float MaxAimYaw = 120.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
 	float MaxAimPitch = 45.f;
 
+	// AO 아래 한계(AO_Minigun_Idle_Aim pitch -45, 회전 사격 나선에 씀)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Aim", meta = (Units = "deg", ClampMin = "0.0", ClampMax = "90.0"))
-	float MaxAimPitchDown = 30.f;
+	float MaxAimPitchDown = 45.f;
 
 	// AnimBP 로 넘기는 조준 방향(월드)의 최대 각속도. 목표 추적(TrackYawSpeed·LowTrackYawSpeed)보다 커서 평소엔 걸리지 않고,
 	// 단계가 바뀌며 목표가 한 번에 바뀔 때(사격 시작·보정값 변화)만 몇 프레임에 걸쳐 잇는다.
@@ -408,12 +651,16 @@ private:
 	bool bLowAimOffsetEnabled = false;
 	bool bTrackTurning = false;
 
-	// 총 들기: 낮춤 → 조준(뒷걸음 몽타주 또는 AnimBP LowToAim). 끝나면 지금 총열로 조준 기준점을 잡고 조준 AO 를 켠다.
+	// 총 들기: 낮춤 → 조준(뒷걸음 몽타주 또는 AnimBP LowToAim). 드는 동안 조준 AO 는 좌우만 플레이어를 따라가고, 끝나면 지금 총열로 조준 기준점을 잡는다.
 	void BeginWeaponRaise(bool bAllowBackStep);
 	void FinishWeaponRaise();
 	bool bRaisingWeapon = false;
 	bool bBackStepRaising = false;
 	bool bRaisedForTarget = false;   // 이번 인식에서 이미 한 번 들었음(뒷걸음은 처음 한 번만)
+	// 처음 인식: 인식한 순간 플레이어 위치로 낮춘 자세 Turn 을 마친 뒤 총을 든다(한 번만)
+	FVector InitialFacingLocation = FVector::ZeroVector;
+	bool bInitialFacingCaptured = false;
+	bool bInitialFacingTurnDone = false;
 	double RaiseEndTime = 0.0;
 
 	// 몸 기준 목표 조준 각도(±MaxAimYaw). 목표가 등 뒤 반대쪽이면 지금 상체 쪽 한계.
@@ -437,7 +684,21 @@ private:
 	void HandleShoveTurnBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 	void HandleShoveMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	bool IsTargetInFront(float MaxDistance, float MaxAngle) const;
-	
+	// 플레이어가 몸 뒤쪽 SpinFireBackAngle 안에 있는지
+	bool IsTargetBehind() const;
+	// 밀치기·회전 사격이 이번 피격 반응을 대신할 수 있는지: 이번 반응이 약피격·반응 없음이고, 진행 중인 반응도 약피격뿐일 때
+	bool CanReplaceWeakReaction(const FTerCombatReactionResult& PendingReaction) const;
+
+	int32 BackComboHits = 0;
+	double LastBackHitTime = -1000.0;
+
+	// 사격 중이 아닐 때 등 뒤 연속 피격이 고른 회전 사격: 다음 사격(쉬는 시간 무시)을 회전 사격으로. SpinFireRequestTimeout 이 지나면 버린다.
+	bool HasSpinFireRequest() const;
+	bool HasSpinFireMontages() const;
+	bool bSpinFireRequested = false;
+	double SpinFireRequestTime = -1000.0;
+	double LastSpinFireTime = -1000.0;
+
 	TWeakObjectPtr<UAnimMontage> ShoveTurnMontage;
 	FTimerHandle ShoveContactTimerHandle;
 	bool bShoveTurning = false;
@@ -464,6 +725,32 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> FireAudio;
 	void StopFireSound();
+
+	// 사격 전조 선·부채꼴 데칼. 처음 보일 때 한 번 만들고 사격마다 다시 쓴다(숨기기만 함).
+	UPROPERTY(Transient)
+	TObjectPtr<UDecalComponent> FireWarningDecal;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FireWarningMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDecalComponent> FireWarningFanDecal;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FireWarningFanMaterialInstance;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDecalComponent> SpinFireWarningDecal;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SpinFireWarningMaterialInstance;
+
+	// 처음 보일 때 Material 로 데칼을 만든다(DecalSize 1, 절대 트랜스폼, SortOrder 로 겹침 순서).
+	UDecalComponent* CreateFireWarningDecal(FName Name, UMaterialInterface* Material, int32 SortOrder, TObjectPtr<UMaterialInstanceDynamic>& OutMaterial);
+
+	FVector4f FireWarningLineParams = FVector4f(-1.f, -1.f, -1.f, -1.f);   // 머티리얼에 마지막으로 넘긴 길이·꼭짓점·안쪽·바깥(폭 단위)
+	float FireWarningLineWidth = -1.f;                   // 머티리얼에 마지막으로 넘긴 폭(cm)
+	float FireWarningLineApexLateral = -1000.f;          // 머티리얼에 마지막으로 넘긴 꼭짓점 옆 위치(폭 단위)
 
 	FVector AimReferenceOffset = FVector::ZeroVector;
 	FTransform LastAimFeedbackMuzzle = FTransform::Identity;
