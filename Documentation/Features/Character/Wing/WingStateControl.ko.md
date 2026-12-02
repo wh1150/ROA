@@ -1,5 +1,7 @@
 # 뮤리엘 날개 상태 제어
 
+> 현재 구조는 [뮤리엘 날개 (현재 구조)](MurielWing.ko.md)에 정리되어 있다. 이 문서는 이전 구조 기록이다.
+
 기준일: 2026-12-01 · `develop` · 상태: 소스 반영, 사용자 빌드·PIE 검증 대기.
 
 태그 구독 기반 상태 머신으로 바꾸는 후속 설계는 [날개 태그 기반 상태 머신](WingTagStateMachine.ko.md)에 정리한다. 그 1차 구현으로 이 문서의 이동 자세(`PoseState`의 Run·Air·Dash, `EvaluatePoseState` 규칙, `bOpenOnRun`·`MinRunSpeed`, 공격 입력 `bAttacking`·`bStrongAttack`, ABP의 클립·시간 속성) 설명은 더 이상 맞지 않는다. 현재 구조는 그 문서 9장을 따른다.

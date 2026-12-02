@@ -1,5 +1,7 @@
 # 날개 태그 기반 상태 머신 (설계 초안)
 
+> 현재 구조는 [뮤리엘 날개 (현재 구조)](MurielWing.ko.md)에 정리되어 있다. 이 문서는 설계와 변경 기록이다.
+
 기준일: 2026-12-01 · `develop` · 상태: 1차 구현 소스 반영, 사용자 빌드·PIE 검증 대기. 구현 내용은 9장.
 
 현재 동작은 [뮤리엘 날개 상태 제어](WingStateControl.ko.md)에 정리되어 있다. 이 문서는 그 구조를 "플레이어가 상태에 진입하면 날개도 대응 상태로 진입"하는 형태로 바꾸기 위한 설계다.
@@ -229,3 +231,5 @@
 - (12-02 후속) 붙일 곳 이름을 위치 기준으로 바꿨다: `큰 블레이드` → `위쪽 블레이드`, `작은 블레이드` → `아래쪽 블레이드`(표시 이름만, 저장값·C++ 이름 LargeBlades/SmallBlades·bLargeBlade 유지). 뮤리엘 날개 BP는 위쪽 = A 2곳, 아래쪽 = B·C·D 6곳(펼친 자세에서 위에서부터 A→B→C→D).
 - (12-02 후속) 규칙의 `즉시 접힘` 옵션과 DA `Close Delay`(C++ 접힘 대기·HoldOpen 상태)를 없앴다. 상태 머신이 원래 대기 없이 바로 접어서 자세에는 영향이 없었고, 검 페이드 시점만 늦추고 있었다. 이제 C++ 열림 정도도 목표를 바로 따른다.
 - (12-02 후속) `Ter.BodyParts.Wing.VFX.Off`(C++ 태그) 추가. `Ter Wing VFX` 노티파이(또는 `PlayVfx`)에 이 태그를 쓰면 날개 Fx Point에 붙은 효과를 Loop·Once, 이미 꺼져 사그라드는 중인 것까지 모두 파티클째 바로 없앤다(DeactivateImmediate. 다른 끄기는 Deactivate라 파티클이 수명만큼 남음. 태그가 먼저 떨어져 꺼진 효과는 추적 목록에서 빠지므로 목록이 아니라 액터의 나이아가라 컴포넌트를 훑는다. 출력 로그에 "VFX.Off cleared N"). 몽타주가 아닌 상태 머신 클립(예: 접힘 DoFold)에도 달 수 있어 접히는 타이밍에 맞춰 끈다. 규칙 Loop는 그 태그가 떨어졌다가 다시 붙어야 다시 켜진다. Vfx 표 행은 필요 없다. Once 효과도 이 때문에 추적한다(디버그 VFX 수에 포함). Persona 미리보기에서는 미리보기 메시에 붙은 나이아가라를 모두 끈다.
+- (12-02 후속, 시험용) 상태별 규칙 유지 시간: DA `Half Hold Time`(기본 0.25), `Full Hold Time`(기본 0.4). Fold·Sprint는 0. 이기던 규칙의 태그가 떨어지면 그 규칙을 목표의 유지 시간만큼 남겨 둔다. 남은 규칙은 새 승자의 Priority가 같거나 낮고, 새 목표의 유지 시간이 더 짧을 때(접는 방향)만 이긴다. 펼치는 방향과 Priority가 더 높은 규칙은 바로 넘어간다. 유지 중에는 그 규칙의 몽타주·Loop VFX·노티파이 Loop가 이어지고, 디버그 Rule 줄에 `(유지)`가 붙는다. 시간이 끝나면 다시 판정한다(`ATerWingActor::HeldRule`·`HeldUntil`). 제거할 수 있음.
+- (12-02 후속) DA `Timing` 값 6개(Open/Close/State Blend/Half Open/Half Close/Half Full Blend Time)와 뮤리엘 AnimInstance의 C++ 열림 추정(BaseState·MurielOpenness·HalfProgress·HalfFullWeight·SprintWeight, 디버그 열림 고정, `ETerWingBaseState`)을 없앴다. 자세에는 쓰이지 않고 검 페이드 시점과 디버그 표시에만 쓰이던 값이다. 이제 검 페이드는 ABP 상태 머신(`Wing State Machine`)의 지금 상태(`WingState`)를 읽어, 목표가 펼침이거나 상태가 `Fold`가 아니거나 몽타주가 재생되는 동안 숨긴다. 디버그 Anim 줄은 상태 이름을 보여 준다.
