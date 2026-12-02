@@ -49,6 +49,7 @@ struct FTerWingAnimInstanceProxy : public FAnimInstanceProxy
 	TArray<FTransform> Locals;  // 게임 스레드가 계산한 날개 뼈 로컬 변환(메시 뼈 순서)
 	FVector Offset[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	bool bEnableIK = true;
+	bool bUseAnimGraph = false;  // true: the AnimGraph makes the clip pose instead of Locals (sway still applied)
 	int32 FabrikIterations = 10;
 };
 
@@ -204,6 +205,8 @@ protected:
 	// 하위 클래스 훅(메카닉 날개, 2026-11-20): Setup 끝에 추가 표를 만들고, 매 프레임 ComposedLocals를 채운다.
 	// 기본 UpdateWingPose = 몸 층(UpdateBody) + 날개별 무기 열림(UpdateOpenClose) + ComposeLocals.
 	virtual void OnSetupExtra() {}
+	// true: the ABP AnimGraph makes the clip pose and the composed Locals are not used (sway is still applied on top)
+	virtual bool UsesAnimGraph() const { return false; }
 	virtual void UpdateWingPose(float DeltaSeconds);
 	// 뮤리엘 날개(2026-11-30 v004): 차지 클립 시작 시각(기본 0 = 처음부터), 몸 클립(Return/Dash)이 끝까지 재생됐을 때.
 	virtual float GetTransformStartTime() const { return 0.f; }

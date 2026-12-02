@@ -88,7 +88,7 @@ public class TerGame : ModuleRules
 		// Uncomment if you are using Slate UI
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage"});
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage", "AnimGraph", "BlueprintGraph"});
 		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		

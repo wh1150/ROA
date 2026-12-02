@@ -60,20 +60,27 @@ void FTerWingAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, const f
 
 bool FTerWingAnimInstanceProxy::Evaluate(FPoseContext& Output)
 {
-	Output.ResetToRefPose();
 	const FBoneContainer& Container = Output.Pose.GetBoneContainer();
 	auto Compact = [&Container](const int32 MeshIndex)
 	{
 		return MeshIndex == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Container.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex));
 	};
 
-	// 1) the clip pose (per-wing Open/Close + body clip) composed on the game thread
-	for (int32 MeshIndex = 0; MeshIndex < Locals.Num(); ++MeshIndex)
+	// 1) the clip pose: the ABP AnimGraph, or the per-wing Open/Close + body clip composed on the game thread
+	if (bUseAnimGraph)
 	{
-		const FCompactPoseBoneIndex Index = Compact(MeshIndex);
-		if (Index.IsValid())
+		EvaluateAnimationNode(Output);
+	}
+	else
+	{
+		Output.ResetToRefPose();
+		for (int32 MeshIndex = 0; MeshIndex < Locals.Num(); ++MeshIndex)
 		{
-			Output.Pose[Index] = Locals[MeshIndex];
+			const FCompactPoseBoneIndex Index = Compact(MeshIndex);
+			if (Index.IsValid())
+			{
+				Output.Pose[Index] = Locals[MeshIndex];
+			}
 		}
 	}
 	if (!bEnableIK)
@@ -679,6 +686,7 @@ void UTerWingAnimInstance::NativeUpdateAnimation(const float DeltaSeconds)
 	}
 	FTerWingAnimInstanceProxy& Proxy = GetProxyOnGameThread<FTerWingAnimInstanceProxy>();
 	Proxy.bEnableIK = bEnableIK;
+	Proxy.bUseAnimGraph = UsesAnimGraph();
 	Proxy.Locals = ComposedLocals;
 	for (int32 S = 0; S < 2; ++S)
 	{

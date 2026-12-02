@@ -1,14 +1,14 @@
 #include "Character/BodyPart/TerWingMotionData.h"
 
+#include "Animation/AnimMontage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Player/TerPlayerTags.h"
 
 namespace TerWingMotion
 {
-	FTerWingTagRule Rule(const TCHAR* Label, std::initializer_list<FGameplayTag> Tags, const ETerWingPoseTarget Target)
+	FTerWingTagRule Rule(std::initializer_list<FGameplayTag> Tags, const ETerWingPoseTarget Target)
 	{
 		FTerWingTagRule R;
-		R.Label = Label;
 		for (const FGameplayTag& Tag : Tags)
 		{
 			R.Tags.AddTag(Tag);
@@ -16,23 +16,33 @@ namespace TerWingMotion
 		R.Target = Target;
 		return R;
 	}
+
+	FString LeafName(const FGameplayTag& Tag)
+	{
+		FString Name = Tag.GetTagName().ToString();
+		int32 Dot = INDEX_NONE;
+		return Name.FindLastChar(TEXT('.'), Dot) ? Name.RightChop(Dot + 1) : Name;
+	}
+}
+
+void FTerWingTagRule::UpdateTitle()
+{
+	const TArray<FGameplayTag>& List = Tags.GetGameplayTagArray();
+	FString Left = List.IsEmpty() ? FString(TEXT("(태그 없음)")) : TerWingMotion::LeafName(List[0]);
+	if (List.Num() > 1)
+	{
+		Left += FString::Printf(TEXT(" 외 %d"), List.Num() - 1);
+	}
+	const FString Loop = StaticEnum<ETerWingPoseTarget>()->GetDisplayNameTextByValue(static_cast<int64>(Target)).ToString();
+	Title = Montage.IsNull() ? FString::Printf(TEXT("%s → %s"), *Left, *Loop)
+		: FString::Printf(TEXT("%s → %s → %s"), *Left, *Montage.GetAssetName(), *Loop);
 }
 
 UTerWingMotionData::UTerWingMotionData()
 {
 	Rules = MakeDefaultRules();
-	DashTag = TerPlayerTags::State_Action_Dash;
-	ChargeTag = TerPlayerTags::State_Action_Charge;
 	ChargeCompleteTag = TerPlayerTags::State_Action_Charge_Complete;
-	// clips and VFX are set on the DA asset (DA_Ellie_WingMurielMotion), not here
-	DashClip.FadeTime = 0.12f;
-	for (const TCHAR* SideName : {TEXT("l"), TEXT("r")})
-	{
-		LargeBlades.Add(FName(*FString::Printf(TEXT("wing_blade_A_%s"), SideName)));
-		LargeBlades.Add(FName(*FString::Printf(TEXT("wing_blade_D_%s"), SideName)));
-		SmallBlades.Add(FName(*FString::Printf(TEXT("wing_blade_B_%s"), SideName)));
-		SmallBlades.Add(FName(*FString::Printf(TEXT("wing_blade_C_%s"), SideName)));
-	}
+	// montages and VFX are set on the DA asset (DA_Ellie_WingMurielMotion), not here
 }
 
 TArray<FTerWingTagRule> UTerWingMotionData::MakeDefaultRules()
@@ -40,19 +50,24 @@ TArray<FTerWingTagRule> UTerWingMotionData::MakeDefaultRules()
 	using namespace TerWingMotion;
 	TArray<FTerWingTagRule> Out;
 	// 접힘 고정 그룹(사용자 2026-12-01 임시 결정): 상태별 동작이 정해지면 행을 나눈다.
-	FTerWingTagRule& Locked = Out.Add_GetRef(Rule(TEXT("접힘 고정"), {
+	FTerWingTagRule& Locked = Out.Add_GetRef(Rule({
 		TerPlayerTags::State_Action_Guard, TerCombatGameplayTags::State_Reacting, TerCombatGameplayTags::State_Staggered,
 		TerPlayerTags::State_Action_Execution, TerPlayerTags::State_Grabbed, TerPlayerTags::State_Action_Rest,
 		TerPlayerTags::State_Action_Interact, TerPlayerTags::State_Action_UseItem, TerPlayerTags::State_Action_Ride,
-		TerCombatGameplayTags::State_Dead}, ETerWingPoseTarget::Folded));
+		TerCombatGameplayTags::State_Dead}, ETerWingPoseTarget::Fold));
+	Locked.bAlwaysWin = true;
 	Locked.bCloseImmediately = true;
 	Locked.bBlockBodyClips = true;
-	Out.Add_GetRef(Rule(TEXT("대시"), {TerPlayerTags::State_Action_Dash}, ETerWingPoseTarget::Hover)).bFastOpen = true;
-	Out.Add_GetRef(Rule(TEXT("강공"), {TerPlayerTags::State_Action_Attack_Strong}, ETerWingPoseTarget::Hover)).bFireOnOpen = true;
-	Out.Add_GetRef(Rule(TEXT("약공"), {TerPlayerTags::State_Action_Attack}, ETerWingPoseTarget::Folded)).bCloseImmediately = true;
-	Out.Add(Rule(TEXT("공중"), {TerPlayerTags::State_Movement_InAir}, ETerWingPoseTarget::Hover));
-	Out.Add(Rule(TEXT("질주"), {TerPlayerTags::State_Locomotion_Sprint}, ETerWingPoseTarget::Sprint));
-	Out.Add(Rule(TEXT("달리기"), {TerPlayerTags::State_Locomotion_Run}, ETerWingPoseTarget::Folded));
+	Out.Add(Rule({TerPlayerTags::State_Action_Dash}, ETerWingPoseTarget::Full));
+	Out.Add_GetRef(Rule({TerPlayerTags::State_Action_Attack_Strong}, ETerWingPoseTarget::Full)).bFireOnOpen = true;
+	Out.Add_GetRef(Rule({TerPlayerTags::State_Action_Attack}, ETerWingPoseTarget::Fold)).bCloseImmediately = true;
+	Out.Add(Rule({TerPlayerTags::State_Movement_InAir}, ETerWingPoseTarget::Full));
+	Out.Add(Rule({TerPlayerTags::State_Locomotion_Sprint}, ETerWingPoseTarget::Sprint));
+	Out.Add(Rule({TerPlayerTags::State_Locomotion_Run}, ETerWingPoseTarget::Fold));
+	for (FTerWingTagRule& R : Out)
+	{
+		R.UpdateTitle();
+	}
 	return Out;
 }
 
@@ -62,16 +77,31 @@ void UTerWingMotionData::GetObservedTags(FGameplayTagContainer& OutTags) const
 	{
 		OutTags.AppendTags(R.Tags);
 	}
-	for (const FGameplayTag& Tag : {DashTag, ChargeTag, ChargeCompleteTag})
+	if (ChargeCompleteTag.IsValid())
 	{
-		if (Tag.IsValid())
-		{
-			OutTags.AddTag(Tag);
-		}
+		OutTags.AddTag(ChargeCompleteTag);
+	}
+}
+
+void UTerWingMotionData::PostLoad()
+{
+	Super::PostLoad();
+	for (FTerWingTagRule& R : Rules)
+	{
+		R.UpdateTitle();
 	}
 }
 
 #if WITH_EDITOR
+void UTerWingMotionData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	for (FTerWingTagRule& R : Rules)
+	{
+		R.UpdateTitle();
+	}
+}
+
 void UTerWingMotionData::ResetRulesToDefault()
 {
 	Modify();

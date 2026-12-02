@@ -106,7 +106,7 @@
 
 | 영역 | 필드 |
 |---|---|
-| 매핑 규칙 | 행 배열(순서 = 우선순위). 행마다 태그(하나라도 있으면 활성), 목표(Folded/Hover/Sprint), 즉시 접힘, 빠른 펼침, 몸 클립 차단 |
+| 매핑 규칙 | 행 배열(11장에서 요청 방식·정확 일치·Default로 변경). 행마다 태그(하나라도 있으면 활성), 목표(Folded/Hover/Sprint), 즉시 접힘, 빠른 펼침, 몸 클립 차단 |
 | 몸 동작 트리거 | Dash 태그, Charge 태그, Charge.Complete 태그 |
 | 기본 층 클립 | Fold·Hover·Sprint(각 클립과 재생 속도), Unfold 클립 |
 | 펼침·접힘 시간 | OpenTime, FastOpenTime, CloseTime, CloseDelay, StateBlendTime |
@@ -153,7 +153,7 @@
 - `bOpenOnRun`, `MinRunSpeed`, `HoverPlayRate`와 뮤리엘 ABP의 클립·시간 속성을 제거하고 DA로 옮겼다. ABP에 저장돼 있던 값은 모두 C++ 기본값과 같았다.
 - 기존 Run·Air·Dash 이동 자세는 기본 층 목표 Hover 하나로 합쳤다. 대시의 빠른 펼침은 규칙의 `bFastOpen`, 약공의 즉시 접힘은 `bCloseImmediately`, 강공 Fire VFX는 `bFireOnOpen`이다.
 - 디버그 입력 `bDebugAttack`, `bDebugStrongAttack`을 제거했다. 공격 연출은 태그 규칙으로만 확인한다. `DebugState`는 `ETerWingPoseTarget`.
-- `ATerWingActor`의 `RequestPoseState`·`OnPoseStateEntered/Exited`·`EvaluatePoseState`가 `ETerWingPoseTarget`을 쓴다. `bAttacking`·`bStrongAttack` 대신 `ActiveRule`·`ActiveRuleLabel`과 규칙 플래그를 노출한다.
+- `ATerWingActor`의 `RequestPoseState`·`OnPoseStateEntered/Exited`·`EvaluatePoseState`가 `ETerWingPoseTarget`을 쓴다. `bAttacking`·`bStrongAttack` 대신 `ActiveRule`·`ActiveRuleLabel`(11장에서 `ActiveRuleTitle`)과 규칙 플래그를 노출한다.
 - 접힘 고정 그룹이 활성이면 몸 클립을 Idle로 끝내고 새로 시작하지 않는다.
 
 ### 확인 항목
@@ -163,3 +163,46 @@
 3. 가드·피격 등 접힘 고정 그룹에서 즉시 접히고 차지 클립이 끝나는지.
 4. 피격 태그(`Ter.Combat.State.Reacting`, `Staggered`)가 플레이어에게 실제로 붙는지.
 5. PIE 중 DA 수치 변경이 바로 반영되는지.
+
+## 10. Half(반쯤 편) 상태와 Fold/Half/Full 이름 (2026-12-01, 빌드·검증 대기)
+
+- 기본 층 목표 이름을 `Fold`·`Half`·`Full`·`Sprint`로 바꿨다(이전 Folded·Hover). DA의 `HoverLoop`는 `FullLoop`, 새 `HalfLoop`를 추가했다. 애니메이션 에셋도 `A_Ellie_WingMuriel_Full`(이전 Hover)·`A_Ellie_WingMuriel_Half`(이전 Half_Loop)로 바꾼다.
+- Fold → Half: Transform 클립을 Half 진입 지점까지 재생하고 Half 루프로 넘어간다. 진입 지점은 Half 루프 첫 자세와 가장 가까운 Transform 프레임을 자동으로 찾는다(현재 클립 기준 약 32프레임, 1.07초에서 자세 차이 0). DA `Half Entry Time`으로 직접 지정할 수 있다.
+- Half → Fold: Transform 클립을 진입 지점에서 거꾸로 재생한다(`Half Close Time`).
+- Half ↔ Full·Sprint: 두 루프를 `Half Full Blend Time` 동안 크로스페이드한다(전용 클립 없음).
+- Half에서 차지하면 Transform 클립이 지금 자세(진입 지점)부터 이어서 재생된다.
+- Half를 쓰는 플레이어 상태는 정하지 않았다. DA Rules에서 원하는 행의 Target을 `Half`로 지정한다.
+- BaseState: Fold / Opening / Full / Sprint / HalfOpening / Half / HoldOpen / Closing. 디버그 Wing 모드에 Half 진행도와 Half↔Full 가중치, 진입 시각을 표시한다.
+
+## 11. 규칙 판정: 정확 일치 + 요청 방식 (2026-12-01, 빌드·검증 대기)
+
+- 규칙 태그는 **정확히 일치할 때만** 걸린다. 하위 태그는 포함하지 않는다.
+- 플레이어에게 어떤 태그의 하위 태그가 함께 붙어 있으면 그 상위 태그는 없는 것으로 본다. 강공 중에는 콤보가 `Attack`과 `Attack.Strong`을 둘 다 붙이지만, 날개는 `Attack.Strong`만 보고 강공 규칙만 건다. 콤보·어빌리티 쪽 태그는 바꾸지 않았다.
+- 여러 규칙이 함께 걸리면 `항상 우선` 규칙, 그다음 가장 최근에 걸리기 시작한 규칙을 따른다. 같은 판정에서 동시에 걸리면 배열 앞쪽 규칙이 이긴다. 그 외에는 배열 순서를 쓰지 않는다.
+- 걸린 규칙이 없으면 DA의 `Default`(기본 Fold)를 따른다.
+- 규칙 이름(Label)을 없애고 목록 제목을 `태그 → 목표`로 자동 표시한다(태그가 여러 개면 `Guard 외 9 → Fold`). 규칙 옵션은 한국어 이름(항상 우선·즉시 접힘·빠른 펼침·몸 클립 차단·펼칠 때 Fire)으로 표시한다.
+- 기본 규칙의 접힘 고정 그룹은 `항상 우선`을 켠다(이전에는 배열 맨 위라서 이겼다).
+- 하위 태그가 붙고 떨어지는 것도 감지하도록 관찰 태그 이벤트를 `AnyCountChange`로 바꿨다.
+- 디버그 Wing 모드 `Rule` 줄은 적용 중인 규칙 제목(없으면 `Default`)을 표시한다. Actor 속성 `ActiveRuleLabel`은 `ActiveRuleTitle`로 바꿨다.
+
+## 12. AnimBP 상태 머신으로 전환 1단계 (2026-12-02, 빌드·검증 대기)
+
+- 방향: 기본 자세는 `ABP_Ellie_WingMuriel`의 상태 머신(루프 + 전환)이, 1회성 동작은 몽타주(Slot)가 맡는다. 태그 → 목표 판정은 날개 Actor의 Rules가 그대로 한다.
+- 상태 머신 `New State Machine`: Fold·Half·Full·Sprint 루프, Opening(Unfold 정방향, 끝나면 Full), Closing(Unfold 역재생, 끝나면 Fold). 전환 조건은 부모 C++ 속성 `PoseTarget` 비교.
+- 전환 조건은 에디터 전용 `ATerWingActor::SetWingTransitionCondition`(AnimBP, 상태 머신, From, To, 값 목록)으로 채웠다. 값이 여러 개면 OR.
+- 뮤리엘 ABP `Muriel > Use Anim Graph`를 켜면 프록시가 AnimGraph 결과를 날개 자세로 쓰고, 끄면 기존 C++ 합성 자세를 쓴다. 흔들림(IK)은 둘 다 적용한다.
+- 1단계 한계: 켠 상태에서는 몸 클립(Transform·Return·Dash)이 보이지 않는다. VFX·검 페이드 시점은 아직 C++ 열림 정도(MurielOpenness)를 따르므로 그래프 전환과 조금 어긋날 수 있다. 2단계에서 몽타주 경로와 함께 정리한다.
+- (12-02 후속) 전환 조건은 ABP 블루프린트 변수 `WingPose`(ETerWingPoseTarget)를 본다. Event Graph의 `Blueprint Update Animation`에서 `Get Owning Actor → Cast To TerWingActor → PoseState`를 `WingPose`에 넣고, 캐스트가 실패하면(Persona 미리보기) 값을 그대로 둔다. 미리보기에서는 Anim Preview Editor에서 `WingPose`를 바꿔 전환을 확인한다. 도우미는 `SetWingTransitionCondition(..., Variable, Values)`로 비교할 변수 이름을 받는다.
+
+## 13. 규칙 몽타주 → 루프 (2026-12-02, 빌드·검증 대기)
+
+- 자세는 항상 ABP AnimGraph가 만든다(`Use Anim Graph` 옵션 제거). 뮤리엘 C++의 자세 합성(클립 표, `ComposeMuriel`, 몸 클립 재생)을 없앴다. C++ 기본 층 상태(`BaseState`·열림 정도)는 VFX·검 페이드 시점에만 남는다.
+- Rules 행에 `Montage`(1회 재생, 반복 없음)를 추가했다. 규칙이 새로 적용되면 그 몽타주를 Slot DefaultSlot에서 재생하고, 아래에서는 규칙의 Target 루프가 돈다. 몽타주가 끝나면 그 루프로 블렌드 아웃된다.
+  - 몽타주 재생 중 다른 규칙이 적용되면, 새 규칙에 몽타주가 있을 때만 교체한다. 없으면 몽타주를 시작한 규칙의 태그가 플레이어에게 남아 있는 동안 계속 재생한다(하위 태그 포함: Charge.Complete가 붙어도 Charge 몽타주는 이어짐).
+  - 그 태그가 모두 떨어지거나 몽타주 차단 규칙이 적용되면 몽타주의 Blend Out으로 멈추고, 이미 바뀌어 있는 아래 루프로 섞인다.
+  - 몽타주는 반복 구간을 두지 않는다(사용자 결정). 차지는 Charge 몽타주 1회 뒤 Half 루프를 유지한다.
+- `몸 클립 차단`은 `몽타주 차단`이 됐다(C++ 이름 `bBlockBodyClips` 유지). 적용 중이면 몽타주를 멈춘다.
+- Body Triggers·Body Clips 제거. 임시로 규칙마다 `VFX 몸 동작`을 두어 기존 VFX를 유지한다: 그 규칙이 적용되는 동안의 몸 동작(Transform = 차지, Dash = 대시). Transform 규칙이 끝나는 갱신 한 번은 Return이라 Fire가 나온다. 충전 완료는 `Charge Complete Tag`로만 판단한다(차지 완료 규칙도 VFX 몸 동작 Transform이어야 Charged로 이어짐).
+- `빠른 펼침`(규칙 옵션·FastOpenTime) 제거. 루프 클립·Unfold·Half 진입·Advanced 블렌드 항목 제거. `Open Time` 기본 0.633초, `Half Open Time` 기본 1.07초(C++ 시점 계산용).
+- `펼칠 때 Fire`는 VFX 작업 때 다른 형태로 바뀔 예정이다.
+- 디버그 Wing 모드 `Montage` 줄: 규칙이 재생 중인 몽타주와 충전 완료.

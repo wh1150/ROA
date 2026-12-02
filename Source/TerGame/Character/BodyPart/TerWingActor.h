@@ -6,6 +6,9 @@
 #include "TerWingActor.generated.h"
 
 class UAbilitySystemComponent;
+class UAnimInstance;
+class UAnimMontage;
+class UAnimBlueprint;
 class UBlueprint;
 class USkeletalMeshComponent;
 class UTerWingMotionData;
@@ -41,7 +44,7 @@ public:
 
 	// 기본 층 목표. 펴고 접는 진행 상태는 뮤리엘 AnimInstance의 BaseState.
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|State")
-	ETerWingPoseTarget PoseState = ETerWingPoseTarget::Folded;
+	ETerWingPoseTarget PoseState = ETerWingPoseTarget::Fold;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|State")
 	ETerWingBodyState BodyState = ETerWingBodyState::Idle;
@@ -49,18 +52,15 @@ public:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|State")
 	ETerWingChargePhase ChargePhase = ETerWingChargePhase::None;
 
-	// 지금 활성화된 태그 규칙(MotionData.Rules 순서, 없으면 -1)과 그 규칙의 연출 옵션.
+	// 지금 적용 중인 태그 규칙(MotionData.Rules 인덱스, 없으면 -1 = Default)과 그 규칙의 연출 옵션.
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
 	int32 ActiveRule = INDEX_NONE;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
-	FString ActiveRuleLabel;
+	FString ActiveRuleTitle;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
 	bool bCloseImmediately = false;
-
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
-	bool bFastOpen = false;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
 	bool bBodyClipsBlocked = false;
@@ -68,16 +68,11 @@ public:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
 	bool bFireOnOpen = false;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Input")
-	bool bCharging = false;
+	// 규칙이 재생한 몽타주(재생 중일 때만).
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
+	TObjectPtr<UAnimMontage> ActiveMontage;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Input")
-	bool bDashing = false;
-
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Input")
-	bool bDashStarted = false;
-
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Input")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
 	bool bChargeComplete = false;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|State")
@@ -85,9 +80,6 @@ public:
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|State")
 	bool bHasBodyRequest = false;
-
-	void NotifyBodyClipFinished(ETerWingBodyState State);
-	void NotifyChargeAnimationComplete();
 
 #if WITH_EDITOR
 	/**
@@ -97,6 +89,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Ter|Wing|Editor")
 	static bool AttachBlueprintComponentToBone(UBlueprint* Blueprint, FName ComponentName, FName BoneName, bool bFromMeshSpace);
+
+	/**
+	 * 에디터 전용: 날개 AnimBP 상태 머신의 From -> To 전환 조건을 "Variable이 Values 중 하나"로 만든다.
+	 * Variable은 AnimBP(또는 부모 C++)의 ETerWingPoseTarget 변수 이름. 비우면 PoseTarget.
+	 * 전환 그래프의 Result 외 노드는 지운다. BP를 수정 표시만 하고 컴파일·저장은 하지 않는다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Ter|Wing|Editor")
+	static bool SetWingTransitionCondition(UAnimBlueprint* AnimBlueprint, FName StateMachine, FName FromState, FName ToState,
+		FName Variable, const TArray<ETerWingPoseTarget>& Values);
 #endif
 
 protected:
@@ -107,6 +108,7 @@ protected:
 	ETerWingPoseTarget EvaluatePoseState() const;
 	virtual ETerWingPoseTarget EvaluatePoseState_Implementation() const;
 
+	// 기본: 활성 규칙의 VFX 몸 동작. Transform이 끝나는 갱신 한 번은 Return(Fire).
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|Wing|State")
 	ETerWingBodyState EvaluateBodyState() const;
 	virtual ETerWingBodyState EvaluateBodyState_Implementation() const;
@@ -131,9 +133,11 @@ private:
 	void BindTagEvents(const UTerWingMotionData& Data);
 	void UnbindTagEvents();
 	void OnObservedTagChanged(FGameplayTag Tag, int32 NewCount);
-	/** 태그가 바뀐 뒤에만 규칙과 몸 동작 입력을 다시 판정한다. */
+	/** 태그가 바뀐 뒤에만 규칙을 다시 판정한다. */
 	void EvaluateTags(const UTerWingMotionData& Data);
-	void UpdateStateMachine(const UTerWingMurielAnimInstance& Anim);
+	void UpdateStateMachine(const UTerWingMurielAnimInstance& Anim, float DeltaSeconds);
+	/** 새로 적용된 규칙의 몽타주를 재생하고, 몽타주 차단 규칙이면 멈춘다. */
+	void UpdateRuleMontage(UAnimInstance& Anim);
 	void SetPoseState(ETerWingPoseTarget State);
 	void SetBodyState(ETerWingBodyState State);
 	void UpdateChargePhase();
@@ -142,16 +146,23 @@ private:
 	TWeakObjectPtr<const UTerWingMotionData> BoundData;
 	TArray<TPair<FGameplayTag, FDelegateHandle>> TagHandles;
 	bool bTagsDirty = true;
-	ETerWingPoseTarget RulePoseTarget = ETerWingPoseTarget::Folded;
-	bool bChargeTag = false;
-	bool bDashTag = false;
+	// 규칙별로 마지막에 걸리기 시작한 평가 번호(걸려 있지 않으면 0). 가장 최근 요청을 고르는 데 쓴다.
+	TArray<uint64> RuleStartStamps;
+	uint64 RuleStampCounter = 0;
+	ETerWingPoseTarget RulePoseTarget = ETerWingPoseTarget::Fold;
 	bool bChargeCompleteTag = false;
-	bool bUseChargeCompleteTag = false;
+	ETerWingBodyState RuleBodyState = ETerWingBodyState::Idle;
+	// 규칙 판정에서 활성 규칙이 바뀌었는가(다음 갱신에서 그 규칙의 몽타주를 재생).
+	bool bRuleChanged = false;
+	// 재생 중인 몽타주를 시작한 규칙의 태그. 플레이어에게 이 중 하나도(하위 태그 포함) 없으면 몽타주를 멈춘다.
+	FGameplayTagContainer MontageTags;
 
-	ETerWingPoseTarget RequestedPoseState = ETerWingPoseTarget::Folded;
+	// MotionData.Rules 순서의 몽타주(태그 이벤트를 걸 때 불러 둔다).
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimMontage>> RuleMontages;
+
+	ETerWingPoseTarget RequestedPoseState = ETerWingPoseTarget::Fold;
 	ETerWingBodyState RequestedBodyState = ETerWingBodyState::Idle;
-	bool bPreviousDash = false;
-	bool bChargeAnimationComplete = false;
 	bool bRequestedChargeComplete = false;
 	bool bDebugChargeComplete = false;
 	bool bStateInitialized = false;

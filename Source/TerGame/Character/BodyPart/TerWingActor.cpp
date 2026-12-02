@@ -2,12 +2,26 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Character/BodyPart/TerWingMotionData.h"
 #include "Character/BodyPart/TerWingMurielAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #if WITH_EDITOR
 #include "AnimationRuntime.h"
+#include "AnimGraphNode_TransitionResult.h"
+#include "AnimStateNodeBase.h"
+#include "AnimStateTransitionNode.h"
+#include "AnimationStateMachineGraph.h"
+#include "AnimationTransitionGraph.h"
+#include "Animation/AnimBlueprint.h"
+#include "EdGraph/EdGraph.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_EnumEquality.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet/KismetMathLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
@@ -38,7 +52,7 @@ void ATerWingActor::Tick(const float DeltaSeconds)
 	}
 	if (const UTerWingMurielAnimInstance* Anim = Cast<UTerWingMurielAnimInstance>(WingMesh->GetAnimInstance()))
 	{
-		UpdateStateMachine(*Anim);
+		UpdateStateMachine(*Anim, DeltaSeconds);
 	}
 }
 
@@ -97,12 +111,19 @@ void ATerWingActor::BindTagEvents(const UTerWingMotionData& Data)
 	Data.GetObservedTags(Observed);
 	for (const FGameplayTag& Tag : Observed)
 	{
-		TagHandles.Emplace(Tag, ASC->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved)
+		TagHandles.Emplace(Tag, ASC->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::AnyCountChange)
 			.AddUObject(this, &ThisClass::OnObservedTagChanged));
 	}
 	BoundAbilitySystem = ASC;
 	BoundData = &Data;
 	bTagsDirty = true;
+	// equip time: the rule montages (small assets, loaded once per wing actor)
+	RuleMontages.Reset();
+	for (const FTerWingTagRule& R : Data.Rules)
+	{
+		RuleMontages.Add(R.Montage.IsNull() ? nullptr : R.Montage.LoadSynchronous());
+	}
+	ActiveRule = INDEX_NONE;
 }
 
 void ATerWingActor::UnbindTagEvents()
@@ -111,7 +132,7 @@ void ATerWingActor::UnbindTagEvents()
 	{
 		for (const TPair<FGameplayTag, FDelegateHandle>& Pair : TagHandles)
 		{
-			ASC->UnregisterGameplayTagEvent(Pair.Value, Pair.Key, EGameplayTagEventType::NewOrRemoved);
+			ASC->UnregisterGameplayTagEvent(Pair.Value, Pair.Key, EGameplayTagEventType::AnyCountChange);
 		}
 	}
 	TagHandles.Reset();
@@ -128,31 +149,106 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 {
 	bTagsDirty = false;
 	const UAbilitySystemComponent* ASC = BoundAbilitySystem.Get();
-	auto Has = [ASC](const FGameplayTag& Tag) { return ASC && Tag.IsValid() && ASC->HasMatchingGameplayTag(Tag); };
-	bChargeTag = Has(Data.ChargeTag);
-	bDashTag = Has(Data.DashTag);
-	bUseChargeCompleteTag = Data.ChargeCompleteTag.IsValid();
-	bChargeCompleteTag = Has(Data.ChargeCompleteTag);
+	bChargeCompleteTag = ASC && Data.ChargeCompleteTag.IsValid() && ASC->HasMatchingGameplayTag(Data.ChargeCompleteTag);
 
-	ActiveRule = INDEX_NONE;
-	for (int32 I = 0; ASC && I < Data.Rules.Num(); ++I)
+	// exact match against the most specific owned tags: a tag is dropped when a child of it is also owned
+	// (a strong attack owns Attack + Attack.Strong, so only Attack.Strong rules match)
+	FGameplayTagContainer Leaf;
+	if (ASC)
 	{
-		if (ASC->HasAnyMatchingGameplayTags(Data.Rules[I].Tags))
+		const FGameplayTagContainer Owned = ASC->GetOwnedGameplayTags();
+		for (const FGameplayTag& Tag : Owned)
+		{
+			bool bHasChild = false;
+			for (const FGameplayTag& Other : Owned)
+			{
+				if (Other != Tag && Other.MatchesTag(Tag))
+				{
+					bHasChild = true;
+					break;
+				}
+			}
+			if (!bHasChild)
+			{
+				Leaf.AddTagFast(Tag);
+			}
+		}
+	}
+	// requests: an "always wins" rule first, then the rule that started matching most recently, else Default
+	RuleStartStamps.SetNumZeroed(Data.Rules.Num());
+	++RuleStampCounter;
+	const int32 PreviousRule = ActiveRule;
+	ActiveRule = INDEX_NONE;
+	for (int32 I = 0; I < Data.Rules.Num(); ++I)
+	{
+		if (!Leaf.HasAnyExact(Data.Rules[I].Tags))
+		{
+			RuleStartStamps[I] = 0;
+			continue;
+		}
+		if (RuleStartStamps[I] == 0)
+		{
+			RuleStartStamps[I] = RuleStampCounter;
+		}
+		if (ActiveRule == INDEX_NONE)
 		{
 			ActiveRule = I;
-			break;
+			continue;
+		}
+		const FTerWingTagRule& Best = Data.Rules[ActiveRule];
+		const bool bAlways = Data.Rules[I].bAlwaysWin;
+		if (bAlways != Best.bAlwaysWin ? bAlways : RuleStartStamps[I] > RuleStartStamps[ActiveRule])
+		{
+			ActiveRule = I;
 		}
 	}
 	const FTerWingTagRule* Rule = Data.Rules.IsValidIndex(ActiveRule) ? &Data.Rules[ActiveRule] : nullptr;
-	RulePoseTarget = Rule ? Rule->Target : ETerWingPoseTarget::Folded;
-	ActiveRuleLabel = Rule ? Rule->Label : FString();
+	RulePoseTarget = Rule ? Rule->Target : Data.DefaultTarget;
+	ActiveRuleTitle = Rule ? Rule->Title : FString();
 	bCloseImmediately = Rule && Rule->bCloseImmediately;
-	bFastOpen = Rule && Rule->bFastOpen;
 	bBodyClipsBlocked = Rule && Rule->bBlockBodyClips;
 	bFireOnOpen = Rule && Rule->bFireOnOpen;
+	RuleBodyState = Rule ? Rule->VfxBody : ETerWingBodyState::Idle;
+	bRuleChanged |= ActiveRule != PreviousRule;
 }
 
-void ATerWingActor::UpdateStateMachine(const UTerWingMurielAnimInstance& Anim)
+void ATerWingActor::UpdateRuleMontage(UAnimInstance& Anim)
+{
+	if (ActiveMontage && !Anim.Montage_IsPlaying(ActiveMontage))
+	{
+		ActiveMontage = nullptr;
+	}
+	// the montage ends (with its own Blend Out) on a blocking rule (guard, hit, ...) or once the player no longer has any tag
+	// of the rule that started it (a child counts: Charge.Complete keeps a Charge montage); the loop below is already the
+	// new rule's
+	const UAbilitySystemComponent* ASC = BoundAbilitySystem.Get();
+	if (ActiveMontage && (bBodyClipsBlocked || !ASC || !ASC->HasAnyMatchingGameplayTags(MontageTags)))
+	{
+		Anim.Montage_Stop(ActiveMontage->GetDefaultBlendOutTime(), ActiveMontage);
+		ActiveMontage = nullptr;
+	}
+	if (bBodyClipsBlocked)
+	{
+		bRuleChanged = false;
+		return;
+	}
+	if (!bRuleChanged)
+	{
+		return;
+	}
+	bRuleChanged = false;
+	// a newly active rule with a montage plays it once over its loop; without one, a montage still playing goes on while
+	// its tags stay
+	UAnimMontage* Montage = RuleMontages.IsValidIndex(ActiveRule) ? RuleMontages[ActiveRule].Get() : nullptr;
+	const UTerWingMotionData* Data = BoundData.Get();
+	if (Montage && Data && Anim.Montage_Play(Montage) > 0.f)
+	{
+		ActiveMontage = Montage;
+		MontageTags = Data->Rules[ActiveRule].Tags;
+	}
+}
+
+void ATerWingActor::UpdateStateMachine(const UTerWingMurielAnimInstance& Anim, const float DeltaSeconds)
 {
 	const UTerWingMotionData& Data = Anim.GetMotionData();
 	if (!BoundAbilitySystem.IsValid() || BoundData.Get() != &Data)
@@ -163,11 +259,10 @@ void ATerWingActor::UpdateStateMachine(const UTerWingMurielAnimInstance& Anim)
 	{
 		EvaluateTags(Data);
 	}
-	// debug inputs (wing AnimInstance Wing|Debug) are OR'd with the tags
-	bCharging = Anim.bDebugCharge || bChargeTag;
-	bDashing = Anim.bDebugDash || bDashTag;
-	bDashStarted = bDashing && !bPreviousDash;
-	bPreviousDash = bDashing;
+	if (UAnimInstance* MeshAnim = WingMesh->GetAnimInstance())
+	{
+		UpdateRuleMontage(*MeshAnim);
+	}
 	bDebugChargeComplete = Anim.bDebugChargeComplete;
 
 	SetPoseState(bHasPoseRequest ? RequestedPoseState : (Anim.bDebugForceState ? Anim.DebugState : EvaluatePoseState()));
@@ -188,23 +283,12 @@ ETerWingPoseTarget ATerWingActor::EvaluatePoseState_Implementation() const
 
 ETerWingBodyState ATerWingActor::EvaluateBodyState_Implementation() const
 {
-	if (bBodyClipsBlocked)
-	{
-		return ETerWingBodyState::Idle;
-	}
-	if (bCharging)
-	{
-		return ETerWingBodyState::Transform;
-	}
-	if (BodyState == ETerWingBodyState::Transform)
+	// the charge rule ending: one update of Return so the release burst plays, then the next rule's body state
+	if (BodyState == ETerWingBodyState::Transform && RuleBodyState != ETerWingBodyState::Transform)
 	{
 		return ETerWingBodyState::Return;
 	}
-	if (bDashStarted && BodyState == ETerWingBodyState::Idle)
-	{
-		return ETerWingBodyState::Dash;
-	}
-	return BodyState;
+	return RuleBodyState;
 }
 
 void ATerWingActor::SetPoseState(const ETerWingPoseTarget State)
@@ -235,7 +319,6 @@ void ATerWingActor::SetBodyState(const ETerWingBodyState State)
 		OnBodyStateExited(BodyState);
 	}
 	BodyState = State;
-	bChargeAnimationComplete = false;
 	bRequestedChargeComplete = false;
 	if (bStateInitialized)
 	{
@@ -248,9 +331,8 @@ void ATerWingActor::UpdateChargePhase()
 	ETerWingChargePhase Phase = ETerWingChargePhase::None;
 	if (BodyState == ETerWingBodyState::Transform)
 	{
-		// the player's Charge.Complete tag; without one configured, the charge clip reaching its held end
-		bChargeComplete = bRequestedChargeComplete || bDebugChargeComplete ||
-			(bUseChargeCompleteTag ? bChargeCompleteTag : bChargeAnimationComplete);
+		// the player's Charge.Complete tag (or CompleteCharge / the wing AnimInstance debug toggle)
+		bChargeComplete = bRequestedChargeComplete || bDebugChargeComplete || bChargeCompleteTag;
 		Phase = bChargeComplete ? ETerWingChargePhase::Charged : ETerWingChargePhase::Charging;
 	}
 	else
@@ -262,29 +344,6 @@ void ATerWingActor::UpdateChargePhase()
 		const ETerWingChargePhase Previous = ChargePhase;
 		ChargePhase = Phase;
 		OnChargePhaseChanged(Previous, Phase);
-	}
-}
-
-void ATerWingActor::NotifyBodyClipFinished(const ETerWingBodyState State)
-{
-	if (BodyState != State)
-	{
-		return;
-	}
-	if (bHasBodyRequest && RequestedBodyState == State)
-	{
-		bHasBodyRequest = false;
-	}
-	SetBodyState(ETerWingBodyState::Idle);
-	UpdateChargePhase();
-}
-
-void ATerWingActor::NotifyChargeAnimationComplete()
-{
-	if (BodyState == ETerWingBodyState::Transform && !bChargeAnimationComplete)
-	{
-		bChargeAnimationComplete = true;
-		UpdateChargePhase();
 	}
 }
 
@@ -328,5 +387,104 @@ bool ATerWingActor::AttachBlueprintComponentToBone(UBlueprint* Blueprint, const 
 		Template->SetRelativeScale3D_Direct(BoneSpace.GetScale3D());
 	}
 	return true;
+}
+
+bool ATerWingActor::SetWingTransitionCondition(UAnimBlueprint* AnimBlueprint, const FName StateMachine, const FName FromState,
+	const FName ToState, const FName Variable, const TArray<ETerWingPoseTarget>& Values)
+{
+	if (!AnimBlueprint || Values.IsEmpty())
+	{
+		return false;
+	}
+	// the state machine graph is named after its state machine node
+	UAnimationStateMachineGraph* Machine = nullptr;
+	TArray<UEdGraph*> Graphs;
+	AnimBlueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* Graph : Graphs)
+	{
+		if (Graph && Graph->GetFName() == StateMachine && Graph->IsA<UAnimationStateMachineGraph>())
+		{
+			Machine = CastChecked<UAnimationStateMachineGraph>(Graph);
+			break;
+		}
+	}
+	UAnimStateTransitionNode* Transition = nullptr;
+	for (UEdGraphNode* Node : Machine ? Machine->Nodes : TArray<TObjectPtr<UEdGraphNode>>())
+	{
+		UAnimStateTransitionNode* T = Cast<UAnimStateTransitionNode>(Node);
+		if (T && T->GetPreviousState() && T->GetNextState() && T->GetPreviousState()->GetStateName() == FromState.ToString() &&
+			T->GetNextState()->GetStateName() == ToState.ToString())
+		{
+			Transition = T;
+			break;
+		}
+	}
+	UAnimationTransitionGraph* Graph = Transition ? Cast<UAnimationTransitionGraph>(Transition->BoundGraph) : nullptr;
+	UAnimGraphNode_TransitionResult* Result = Graph ? Graph->GetResultNode() : nullptr;
+	UEdGraphPin* ResultPin = Result ? Result->FindPin(TEXT("bCanEnterTransition")) : nullptr;
+	if (!ResultPin)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SetWingTransitionCondition: %s %s -> %s not found in %s"), *StateMachine.ToString(),
+			*FromState.ToString(), *ToState.ToString(), *GetNameSafe(AnimBlueprint));
+		return false;
+	}
+	AnimBlueprint->Modify();
+	Graph->Modify();
+	for (int32 I = Graph->Nodes.Num() - 1; I >= 0; --I)
+	{
+		if (Graph->Nodes[I] && Graph->Nodes[I] != Result)
+		{
+			FBlueprintEditorUtils::RemoveNode(AnimBlueprint, Graph->Nodes[I], /*bDontRecompile*/ true);
+		}
+	}
+	const UEdGraphSchema* Schema = Graph->GetSchema();
+	const UEnum* Enum = StaticEnum<ETerWingPoseTarget>();
+	const int32 X = Result->NodePosX;
+	const int32 Y = Result->NodePosY;
+
+	FGraphNodeCreator<UK2Node_VariableGet> GetCreator(*Graph);
+	UK2Node_VariableGet* Get = GetCreator.CreateNode();
+	const FName VariableName = Variable.IsNone() ? GET_MEMBER_NAME_CHECKED(UTerWingMurielAnimInstance, PoseTarget) : Variable;
+	Get->VariableReference.SetSelfMember(VariableName);
+	Get->NodePosX = X - 700;
+	Get->NodePosY = Y;
+	GetCreator.Finalize();
+	UEdGraphPin* PosePin = Get->FindPin(VariableName);
+	if (!PosePin)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SetWingTransitionCondition: variable %s not found on %s"), *VariableName.ToString(), *GetNameSafe(AnimBlueprint));
+		FBlueprintEditorUtils::RemoveNode(AnimBlueprint, Get, /*bDontRecompile*/ true);
+		return false;
+	}
+
+	// Variable == Values[0] OR Variable == Values[1] ...
+	UEdGraphPin* Condition = nullptr;
+	for (int32 I = 0; I < Values.Num(); ++I)
+	{
+		FGraphNodeCreator<UK2Node_EnumEquality> EqCreator(*Graph);
+		UK2Node_EnumEquality* Eq = EqCreator.CreateNode();
+		Eq->NodePosX = X - 450;
+		Eq->NodePosY = Y + I * 120;
+		EqCreator.Finalize();
+		Schema->TryCreateConnection(PosePin, Eq->GetInput1Pin());
+		Schema->TrySetDefaultValue(*Eq->GetInput2Pin(), Enum->GetNameStringByValue(static_cast<int64>(Values[I])));
+		if (!Condition)
+		{
+			Condition = Eq->GetReturnValuePin();
+			continue;
+		}
+		FGraphNodeCreator<UK2Node_CallFunction> OrCreator(*Graph);
+		UK2Node_CallFunction* Or = OrCreator.CreateNode();
+		Or->SetFromFunction(UKismetMathLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR)));
+		Or->NodePosX = X - 220;
+		Or->NodePosY = Y + I * 120;
+		OrCreator.Finalize();
+		Schema->TryCreateConnection(Condition, Or->FindPin(TEXT("A")));
+		Schema->TryCreateConnection(Eq->GetReturnValuePin(), Or->FindPin(TEXT("B")));
+		Condition = Or->GetReturnValuePin();
+	}
+	const bool bLinked = Schema->TryCreateConnection(Condition, ResultPin);
+	FBlueprintEditorUtils::MarkBlueprintAsModified(AnimBlueprint);
+	return bLinked;
 }
 #endif

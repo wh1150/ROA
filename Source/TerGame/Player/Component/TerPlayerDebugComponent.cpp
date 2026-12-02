@@ -290,15 +290,16 @@ void UTerPlayerDebugComponent::DrawWingDebug()
 		Text += FString::Printf(TEXT("\nActor  Pose: %s (%s)  Body: %s (%s)  Charge: %s"),
 			*Name(Wing->PoseState), Wing->bHasPoseRequest ? TEXT("request") : TEXT("auto"),
 			*Name(Wing->BodyState), Wing->bHasBodyRequest ? TEXT("request") : TEXT("auto"), *Name(Wing->ChargePhase));
-		Text += FString::Printf(TEXT("\nRule   [%d] %s%s%s%s%s"), Wing->ActiveRule,
-			Wing->ActiveRuleLabel.IsEmpty() ? TEXT("(none)") : *Wing->ActiveRuleLabel,
-			Wing->bCloseImmediately ? TEXT("  CloseNow") : TEXT(""), Wing->bFastOpen ? TEXT("  FastOpen") : TEXT(""),
-			Wing->bBodyClipsBlocked ? TEXT("  BlockBody") : TEXT(""), Wing->bFireOnOpen ? TEXT("  Fire") : TEXT(""));
-		Text += FString::Printf(TEXT("\nInput  Charge: %s (complete %s)  Dash: %s (start %s)"),
-			YesNo(Wing->bCharging), YesNo(Wing->bChargeComplete), YesNo(Wing->bDashing), YesNo(Wing->bDashStarted));
-		Text += FString::Printf(TEXT("\nAnim   Base: %s  Open: %.2f  Sprint: %.2f  Hold: %.2f  Data: %s"),
-			*Name(Muriel->BaseState), Muriel->MurielOpenness, Muriel->SprintWeight, Muriel->HoldTimeRemaining,
-			*GetNameSafe(&Muriel->GetMotionData()));
+		Text += FString::Printf(TEXT("\nRule   %s%s%s%s"),
+			Wing->ActiveRuleTitle.IsEmpty() ? TEXT("Default") : *Wing->ActiveRuleTitle,
+			Wing->bCloseImmediately ? TEXT("  CloseNow") : TEXT(""),
+			Wing->bBodyClipsBlocked ? TEXT("  BlockMontage") : TEXT(""), Wing->bFireOnOpen ? TEXT("  Fire") : TEXT(""));
+		Text += FString::Printf(TEXT("\nMontage %s  Charge complete: %s"), *GetNameSafe(Wing->ActiveMontage),
+			YesNo(Wing->bChargeComplete));
+		Text += FString::Printf(TEXT("\nAnim   Base: %s  Full open: %.2f  Half: %.2f  Half<->Full: %.2f  Sprint: %.2f  Hold: %.2f"),
+			*Name(Muriel->BaseState), Muriel->MurielOpenness, Muriel->HalfProgress, Muriel->HalfFullWeight, Muriel->SprintWeight,
+			Muriel->HoldTimeRemaining);
+		Text += FString::Printf(TEXT("\nData   %s"), *GetNameSafe(&Muriel->GetMotionData()));
 	}
 	else if (Anim)
 	{

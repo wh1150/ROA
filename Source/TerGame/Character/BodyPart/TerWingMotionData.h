@@ -5,67 +5,54 @@
 #include "Character/BodyPart/TerWingTypes.h"
 #include "TerWingMotionData.generated.h"
 
-class UAnimSequence;
-class UParticleSystem;
+class UAnimMontage;
+class UNiagaraSystem;
 
-/** 플레이어 태그 -> 날개 기본 층 목표. 배열 순서가 우선순위다. */
+/**
+ * 플레이어 태그 -> (몽타주 1회) -> 날개 기본 층 목표 루프 요청. 배열 순서는 판정에 쓰지 않는다.
+ * 태그는 정확히 일치할 때만 걸리고, 플레이어에게 더 하위 태그가 함께 있으면 상위 태그는 없는 것으로 본다
+ * (강공 중의 Attack + Attack.Strong은 Attack.Strong만 남는다).
+ */
 USTRUCT(BlueprintType)
 struct FTerWingTagRule
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="목록과 디버그 표시에 쓰는 규칙 이름입니다."))
-	FString Label;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="플레이어에게 이 태그 중 하나라도 있으면(하위 태그 포함) 규칙이 활성화됩니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="플레이어에게 이 태그 중 하나라도 정확히 있으면 규칙이 걸립니다. 하위 태그는 포함하지 않고, 더 하위 태그가 함께 붙어 있으면 이 태그는 없는 것으로 봅니다."))
 	FGameplayTagContainer Tags;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="규칙이 활성일 때 날개 기본 층의 목표입니다. Folded = 접힘, Hover = 펼친 호버, Sprint = 질주 자세."))
-	ETerWingPoseTarget Target = ETerWingPoseTarget::Folded;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="규칙이 걸렸을 때 요청하는 날개 기본 층 목표입니다. Fold = 접힘, Half = 반쯤 편 상태, Full = 완전히 편 상태, Sprint = 질주 자세."))
+	ETerWingPoseTarget Target = ETerWingPoseTarget::Fold;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="목표가 접힘일 때 접힘 대기(Close Delay) 없이 바로 접습니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="규칙이 새로 적용될 때 한 번 재생할 몽타주입니다(Slot DefaultSlot, 반복 없음). 끝나면 아래에서 돌던 Target 루프로 이어집니다. 이 규칙의 태그가 플레이어에게서 모두 떨어지면(하위 태그 포함) 몽타주의 Blend Out으로 멈춥니다. 비우면 루프만 바꿉니다. 바꾸면 날개를 다시 장착해야 적용됩니다."))
+	TSoftObjectPtr<UAnimMontage> Montage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(DisplayName="항상 우선", ToolTip="함께 걸린 다른 규칙보다 항상 먼저 적용합니다. 항상 우선 규칙끼리는 가장 최근에 걸린 규칙이 이깁니다."))
+	bool bAlwaysWin = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(DisplayName="즉시 접힘", ToolTip="목표가 접힘일 때 접힘 대기(Close Delay) 없이 바로 접습니다."))
 	bool bCloseImmediately = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="목표가 펼침일 때 Fast Open Time으로 빠르게 폅니다."))
-	bool bFastOpen = false;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="규칙이 활성인 동안 몸 클립(Transform·Return·Dash)을 끝내고 새로 시작하지 않습니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(DisplayName="몽타주 차단", ToolTip="규칙이 적용되는 동안 재생 중인 몽타주를 몽타주의 Blend Out으로 멈춥니다."))
 	bool bBlockBodyClips = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="규칙이 새로 활성화되면 날개가 충분히 펴진 뒤 Fire VFX를 1회 재생합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(DisplayName="펼칠 때 Fire", ToolTip="규칙이 새로 적용되면 날개가 충분히 펴진 뒤 Fire VFX를 1회 재생합니다. VFX 작업 때 다른 형태로 바뀔 예정입니다."))
 	bool bFireOnOpen = false;
-};
 
-USTRUCT(BlueprintType)
-struct FTerWingLoopClip
-{
-	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(DisplayName="VFX 몸 동작", ToolTip="임시: 기존 날개 VFX가 이 규칙이 적용되는 동안을 어떤 몸 동작으로 볼지입니다. Transform = 차지(끝날 때 Fire), Dash = 대시. VFX 작업 때 바뀔 예정입니다."))
+	ETerWingBodyState VfxBody = ETerWingBodyState::Idle;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="반복 재생할 애니메이션 시퀀스입니다. 바꾸면 날개를 다시 장착해야 적용됩니다."))
-	TSoftObjectPtr<UAnimSequence> Anim;
+	// 목록 제목("Guard 외 9 → Fold", 몽타주가 있으면 "Dash → AM_X → Half"). 태그·몽타주·목표에서 자동으로 만든다.
+	UPROPERTY(VisibleAnywhere, Transient, BlueprintReadOnly, Category="Wing", meta=(EditCondition="false", EditConditionHides))
+	FString Title;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ClampMin="0.05", ToolTip="재생 속도 배율입니다(1 = 원래 속도)."))
-	float PlayRate = 1.f;
-};
-
-USTRUCT(BlueprintType)
-struct FTerWingBodyClip
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="몸 동작 클립입니다. 바꾸면 날개를 다시 장착해야 적용됩니다."))
-	TSoftObjectPtr<UAnimSequence> Anim;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ClampMin="0.05", ToolTip="재생 속도 배율입니다(1 = 원래 속도)."))
-	float PlayRate = 1.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ClampMin="0.0", ToolTip="이 클립으로 넘어올 때와 끝나고 기본 층으로 돌아갈 때의 크로스페이드 시간(초)입니다."))
-	float FadeTime = 0.25f;
+	void UpdateTitle();
 };
 
 /**
  * 뮤리엘 날개의 상태 규칙과 상태별 연출 값(클립, 시간, VFX, 검 페이드). 뮤리엘 ABP의 Motion Data로 지정한다.
- * 클래스 기본값에는 규칙·시간·블레이드 이름만 있고 클립과 VFX는 에셋에서 지정한다.
+ * 자세는 뮤리엘 ABP 상태 머신(루프)과 규칙의 몽타주가 만들고, 여기 시간 값은 C++ 열림 정도(VFX·검 페이드 시점)에만 쓴다.
+ * 클래스 기본값에는 규칙·시간만 있고 몽타주와 VFX는 에셋에서 지정한다.
  * 수치는 매 프레임 읽어 PIE 중 수정이 바로 반영된다. 클립·VFX는 장착할 때 불러오므로 바꾸면 재장착해야 한다.
  */
 UCLASS(BlueprintType)
@@ -76,101 +63,68 @@ class TERGAME_API UTerWingMotionData : public UDataAsset
 public:
 	UTerWingMotionData();
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(TitleProperty="Label", ToolTip="위에서부터 처음 활성화된 규칙이 날개 기본 층 목표를 정합니다. 활성 규칙이 없으면 접힙니다. 판정은 플레이어 태그가 바뀔 때 합니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(DisplayName="Default", ToolTip="걸린 규칙이 없을 때의 날개 기본 층 목표입니다."))
+	ETerWingPoseTarget DefaultTarget = ETerWingPoseTarget::Fold;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(TitleProperty="Title", ToolTip="태그별 목표 요청입니다. 여러 규칙이 함께 걸리면 항상 우선 규칙, 그다음 가장 최근에 걸린 규칙을 따르고, 없으면 Default를 따릅니다. 배열 순서는 판정에 쓰지 않습니다. 판정은 플레이어 태그가 바뀔 때 합니다."))
 	TArray<FTerWingTagRule> Rules;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body Triggers", meta=(ToolTip="이 태그가 새로 붙으면(기본 상태일 때) Dash 몸 클립을 재생합니다."))
-	FGameplayTag DashTag;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body Triggers", meta=(ToolTip="이 태그가 있는 동안 Transform(차지) 클립을 유지하고, 떨어지면 Return(발사) 클립을 재생합니다."))
-	FGameplayTag ChargeTag;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body Triggers", meta=(ToolTip="이 태그가 붙으면 충전 완료로 봅니다. 비우면 Transform 클립이 끝에 도달했을 때를 충전 완료로 봅니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(ToolTip="이 태그가 붙으면 충전 완료로 봅니다(VFX 차지 단계 Charged, VFX 몸 동작이 Transform인 규칙이 적용 중일 때)."))
 	FGameplayTag ChargeCompleteTag;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Base Clips", meta=(ToolTip="접힘 상태의 반복 클립입니다."))
-	FTerWingLoopClip FoldLoop;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="C++ 열림 정도가 펴지는 시간(초)입니다. 자세는 AnimBP 상태 머신이 만들고, 이 값은 VFX·검 페이드 시점에만 씁니다. Opening 클립 길이에 맞춥니다."))
+	float OpenTime = 0.633f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Base Clips", meta=(ToolTip="펼친 호버 상태의 반복 클립입니다."))
-	FTerWingLoopClip HoverLoop;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Base Clips", meta=(ToolTip="질주 상태의 반복 클립입니다. 호버에서 State Blend Time 동안 블렌드합니다."))
-	FTerWingLoopClip SprintLoop;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Base Clips", meta=(ToolTip="접힘 -> 펼침 클립입니다. 열림 정도에 따라 정방향(펴기)·역방향(접기)으로 샘플링합니다."))
-	TSoftObjectPtr<UAnimSequence> UnfoldAnim;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.0", ToolTip="펴는 데 걸리는 시간(초)입니다. 0이면 Unfold 클립 길이를 씁니다."))
-	float OpenTime = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="규칙의 Fast Open이 켜져 있을 때 펴는 시간(초)입니다."))
-	float FastOpenTime = 0.3f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="접는 데 걸리는 시간(초)입니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="C++ 열림 정도가 접히는 시간(초)입니다. VFX·검 페이드 시점에만 씁니다."))
 	float CloseTime = 0.8f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.0", ToolTip="목표가 접힘이 된 뒤 접기 시작할 때까지 펼친 채 기다리는 시간(초)입니다. 규칙의 Close Immediately면 건너뜁니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.0", ToolTip="C++ 상태에서 목표가 접힘이 된 뒤 접기 시작할 때까지 기다리는 시간(초)입니다(HoldOpen). 규칙의 즉시 접힘이면 건너뜁니다. 그래프에는 접힘 대기가 없습니다."))
 	float CloseDelay = 0.4f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="호버와 질주 자세 사이를 전환하는 시간(초)입니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.01", ToolTip="C++ 상태가 Full과 질주 사이를 넘어가는 시간(초)입니다."))
 	float StateBlendTime = 0.25f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body Clips", meta=(ToolTip="차지 중 재생하는 클립입니다. 끝 프레임을 유지합니다."))
-	FTerWingBodyClip TransformClip;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing|Half", meta=(ClampMin="0.01", ToolTip="C++ Half 진행도가 Fold에서 Half까지 가는 시간(초)입니다. VFX·검 페이드 시점에만 씁니다."))
+	float HalfOpenTime = 1.07f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body Clips", meta=(ToolTip="차지를 풀 때(발사·취소) 재생하는 클립입니다. 끝나면 펼친 채로 기본 층이 이어받습니다."))
-	FTerWingBodyClip ReturnClip;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing|Half", meta=(ClampMin="0.0", ToolTip="C++ Half 진행도가 Half에서 Fold로 가는 시간(초)입니다. 0이면 Half Open Time과 같습니다."))
+	float HalfCloseTime = 0.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body Clips", meta=(ToolTip="대시를 시작할 때 재생하는 클립입니다. 날개가 절반 이상 펴진 뒤 넘겨받습니다."))
-	FTerWingBodyClip DashClip;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing|Half", meta=(ClampMin="0.01", ToolTip="C++ 상태가 Half와 Full(질주 포함) 사이를 넘어가는 시간(초)입니다."))
+	float HalfFullBlendTime = 0.4f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="날개 VFX를 켭니다. 끄면 차지·발사·대시·궤적 효과를 모두 만들지 않습니다."))
 	bool bEnableVfx = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ClampMin="0.0", ClampMax="1.0", ToolTip="이 열림 정도 이상일 때(또는 몸 클립이 절반 이상 덮을 때)만 대시·질주 VFX를 켭니다. 날개가 접히기 시작하면 모든 VFX를 즉시 끕니다."))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ClampMin="0.0", ClampMax="1.0", ToolTip="이 열림 정도 이상일 때(또는 몽타주가 절반 이상 덮을 때)만 대시·질주 VFX를 켭니다. 날개가 접히기 시작하면 모든 VFX를 즉시 끕니다."))
 	float VfxMinOpenness = 0.9f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="충전을 시작할 때 블레이드마다 1회 재생하는 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> ChargeUpFx;
+	TSoftObjectPtr<UNiagaraSystem> ChargeUpFx;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="충전 중(흡입) 블레이드마다 반복하는 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> ChargingFx;
+	TSoftObjectPtr<UNiagaraSystem> ChargingFx;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="충전 완료 후 큰 블레이드(A·D)에 반복하는 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> ChargedFx;
+	TSoftObjectPtr<UNiagaraSystem> ChargedFx;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="충전 완료 후 작은 블레이드(B·C)에 반복하는 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> ChargedSmallFx;
+	TSoftObjectPtr<UNiagaraSystem> ChargedSmallFx;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="발사(Return)와 강공 때 큰 블레이드에 1회 재생하는 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> FireFx;
+	TSoftObjectPtr<UNiagaraSystem> FireFx;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="발사(Return)와 강공 때 작은 블레이드에 1회 재생하는 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> FireSmallFx;
+	TSoftObjectPtr<UNiagaraSystem> FireSmallFx;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="대시 클립 동안 큰 블레이드에 반복하는 오라 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> TravelFx;
+	TSoftObjectPtr<UNiagaraSystem> TravelFx;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="대시 클립 동안 작은 블레이드에 반복하는 오라 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> TravelSmallFx;
+	TSoftObjectPtr<UNiagaraSystem> TravelSmallFx;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="대시·질주 동안 블레이드마다 그리는 궤적(AnimTrail) 효과입니다."))
-	TSoftObjectPtr<UParticleSystem> TrailFx;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX|Trails", meta=(ToolTip="궤적을 그릴 큰 블레이드 뼈 이름 목록입니다. 궤적 소켓 = 뼈 이름 + 시작·끝 접미사. 블레이드 VFX 위치는 날개 BP의 Wing Fx Point 컴포넌트에서 잡습니다."))
-	TArray<FName> LargeBlades;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX|Trails", meta=(ToolTip="궤적을 그릴 작은 블레이드 뼈 이름 목록입니다. 궤적 소켓 = 뼈 이름 + 시작·끝 접미사."))
-	TArray<FName> SmallBlades;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX|Trails", meta=(ToolTip="궤적 시작 소켓 접미사입니다(날개 메시 소켓)."))
-	FString TrailStartSuffix = TEXT("_start");
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX|Trails", meta=(ToolTip="궤적 끝 소켓 접미사입니다(날개 메시 소켓)."))
-	FString TrailTipSuffix = TEXT("_tip");
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX|Trails", meta=(ClampMin="0.0", ToolTip="궤적 폭 배율입니다."))
-	float TrailWidth = 1.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(ToolTip="대시·질주 동안 블레이드마다(Wing Fx Point) 따라가는 리본 궤적 효과입니다."))
+	TSoftObjectPtr<UNiagaraSystem> TrailFx;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Weapons", meta=(ToolTip="켜면 날개가 펴져 있는 동안(펴기 시작부터 다 접힐 때까지, 몸 클립 포함) 날개 좌석의 무기를 디졸브로 숨깁니다."))
 	bool bFadeWeapons = true;
@@ -178,21 +132,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Weapons", meta=(ClampMin="0.01", ToolTip="무기를 숨기고 다시 보이는 디졸브 시간(초)입니다."))
 	float WeaponFadeTime = 0.25f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Advanced", meta=(ClampMin="0.01", ClampMax="0.5", ToolTip="열림 정도 양 끝에서 접힘·펼침 루프로 섞는 구간(0~0.5)입니다."))
-	float EdgeBlend = 0.25f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Advanced", meta=(ClampMin="0.0", ToolTip="Unfold 클립 끝에서 호버로 섞이는 구간 길이(초)입니다. 블렌더 UNFOLD_BLEND와 같아야 합니다."))
-	float UnfoldBlendTime = 0.2f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Advanced", meta=(ClampMin="0.0", ToolTip="Unfold 클립이 없을 때 차지 클립을 시작하는 시각(초)입니다."))
-	float TransformOpenFallback = 0.433f;
-
-	/** 규칙과 몸 동작 트리거에 쓰인 모든 태그. */
+	/** 규칙에 쓰인 모든 태그. */
 	void GetObservedTags(FGameplayTagContainer& OutTags) const;
 
 	static TArray<FTerWingTagRule> MakeDefaultRules();
 
+	virtual void PostLoad() override;
+
 #if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
 	UFUNCTION(CallInEditor, Category="Rules", meta=(ToolTip="Rules를 기본 규칙(접힘 고정·대시·강공·약공·공중·질주·달리기)으로 되돌립니다."))
 	void ResetRulesToDefault();
 #endif

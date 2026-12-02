@@ -137,3 +137,10 @@ VFX를 켜고 끄는 로직은 뮤리엘 AnimInstance에 두고, 위치만 날�
 - 차지·충전 완료·발사·강공·대시 오라는 이 위치에 크기까지 맞춰 붙는다. 궤적(AnimTrail)은 메시 소켓 `<블레이드>_start/_tip`을 그대로 쓴다.
 - DA의 `Fx Socket Suffix`·`Fx On Blade Line`·`Blade Fx Along`을 제거했다. 첫 배치는 블레이드 선(시작·끝 소켓) 위 0.5 지점, 블레이드 방향(+Z), 원본 `_Socket` 크기로 옮긴다.
 - BP 컴포넌트의 뼈 소켓 지정은 에디터 전용 `ATerWingActor::AttachBlueprintComponentToBone`으로 한다(칼 좌석용 함수를 일반화).
+
+## 9. 뮤리엘 VFX Niagara 포팅 (2026-12-01, 빌드·검증 대기)
+
+- 파라곤 Cascade 이펙트 8종을 엔진 변환기(CascadeToNiagaraConverter)로 변환해 `/Game/Ter/Ellie/Wing/VFX`에 `NS_` 이름으로 두었다: ChargeUp, Charged(흡입), FortuneReverse_Charged_Wing(Small), Fire(_Small), TravelMode_Wing(_Small).
+- 변환기가 지원하지 않는 모듈은 빠졌다: `VectorFieldLocal`(GPU 불꽃의 벡터 필드), `AccelerationDragScaleOverLife`. 각 시스템의 변환 메시지는 Niagara 에디터에서 확인한다.
+- 궤적 `NS_Muriel_Ultimate_WingTrails`: Cascade AnimTrail(소켓 두 개 사이를 쓸어 그리는 면)은 Niagara 대응이 없어, 같은 재질·수명·색·크기 설정으로 블레이드 Fx Point를 따라가는 리본(화면 방향, 초당 60개)으로 바꿨다. 원본처럼 블레이드 길이만큼의 면이 아니라 폭을 가진 띠라서 모양이 다르다.
+- 코드: `UNiagaraFunctionLibrary::SpawnSystemAttached`로 Fx Point에 붙여 재생한다. DA의 궤적 전용 항목(블레이드 이름, 시작·끝 소켓 접미사, 폭)을 제거했다.
