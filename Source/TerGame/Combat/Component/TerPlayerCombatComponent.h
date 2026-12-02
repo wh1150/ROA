@@ -108,6 +108,8 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EnterDeath(const FVector& AttackDirection) override;
 	virtual void ClearOwnedStateTags() override;
+	virtual FTerCombatReactionResult ResolveHitReaction(const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution) const override;
 	virtual bool BeginReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr, bool bRestartSameReaction = false) override;
 	virtual bool PlayReactionAnimation(
@@ -155,6 +157,14 @@ protected:
 	float HeartbeatIntervalAtZero = 0.45f;
 
 private:
+	UPROPERTY()
+	TObjectPtr<UAnimMontage> MuleDiveMontage;
+	bool bResolvingMuleDive = false;
+	FTimerHandle MuleDiveAirTimer;
+	void HoldMuleDivePose();
+	UFUNCTION()
+	void LandMuleDive(const FHitResult& Hit);
+	void ClearMuleDiveLanding();
 	TWeakObjectPtr<const UTerGuardMotionData> GuardMotionData;
 	bool PlayPerfectGuardReaction(const FVector& AttackDirection);
 	void CapturePerfectGuardAfterimage(const ATerCharacter& Character, const UTerGuardMotionData& Data);

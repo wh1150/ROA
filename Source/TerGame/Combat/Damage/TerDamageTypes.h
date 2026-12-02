@@ -29,6 +29,15 @@ struct TERGAME_API FTerCombatSwingTargetState
 
 struct FTerDroneParryAttackState;
 
+/** Held by one multi-hit attack. A successful parry belongs to one defender and one guard press. */
+struct FTerHeldParryAttackState
+{
+	TWeakObjectPtr<const AActor> Defender;
+	uint32 GuardInputSerial = 0;
+	/** This press parried the previous phase. Even an overlapping timing window cannot start the next one. */
+	bool bRequiresNewPress = false;
+};
+
 /**
  * Synchronous, non-persistent specs that make up one confirmed combat hit.
  * Each spec carries the shared FTerGameplayEffectContext and its combat-hit payload.
@@ -45,6 +54,7 @@ struct TERGAME_API FTerCombatHitRequest
 	FGameplayEffectContextHandle ArmorHitContext;
 	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
 	FTerDroneParryAttackState* DroneParryAttack = nullptr;
+	FTerHeldParryAttackState* HeldParryAttack = nullptr;
 	double DroneBulletInterval = 0.0;
 
 	UPROPERTY(Transient)

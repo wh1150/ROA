@@ -2,6 +2,8 @@
 #include "Character/TerMuleExecutionComponent.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
+#include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
+#include "Animation/RigUnits/TerMuleSweep.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "AIController.h"
@@ -45,6 +47,7 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerMuleBodyBlockComponent.h"
+#include "Private/TerMuleDiveCollider.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -55,10 +58,13 @@
 
 namespace TerMulePrivate
 {
+	constexpr float MeleeStampRadiusScale = 1.35f;
+	constexpr double BulldozerSlamForwardReach = 60.0;
 	const FName LegIds[] = {TEXT("Leg_FL"), TEXT("Leg_FR"), TEXT("Leg_BL"), TEXT("Leg_BR")};
 	const FName BodyArmorId(TEXT("MuleArmor"));
 	const FName LegBones[] = {TEXT("Leg_FL_Lower05"), TEXT("Leg_FR_Lower05"), TEXT("Leg_BL_Lower05"), TEXT("Leg_BR_Lower05")};
 	const FName FrontToeBones[] = {TEXT("Leg_FL_Lower02"), TEXT("Leg_FR_Lower02")};
+	const FName SweepStampId(TEXT("MuleSweepStamp"));
 	/** 장갑이 66% 아래일 때 정강이(LegBones) 말고도 스파크가 튀는 앞다리 관절. */
 	const FName LegDamageJoints[2][4] = {
 		{TEXT("Leg_FL_Upper"), TEXT("Leg_FL_Mid"), TEXT("Leg_FL_Lower00"), TEXT("Leg_FL_Lower08")},
@@ -82,6 +88,16 @@ namespace TerMulePrivate
 		{TEXT("Leg_FR_Lower09"), TEXT("Leg_FR_Lower08"), TEXT("Leg_FR_Lower00")},
 		{TEXT("Leg_BL_Lower09"), TEXT("Leg_BL_Lower08"), TEXT("Leg_BL_Lower00")},
 		{TEXT("Leg_BR_Lower09"), TEXT("Leg_BR_Lower08"), TEXT("Leg_BR_Lower00")}};
+
+	void MovePastArmor(ACharacter& Character, AActor& Mule, const FVector& Push)
+	{
+		UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+		const bool bAlreadyIgnored = Capsule->GetMoveIgnoreActors().Contains(&Mule);
+		Capsule->IgnoreActorWhenMoving(&Mule, true);
+		FHitResult Wall;
+		Character.GetCharacterMovement()->MoveUpdatedComponent(Push, Capsule->GetComponentQuat(), true, &Wall);
+		if (!bAlreadyIgnored) Capsule->IgnoreActorWhenMoving(&Mule, false);
+	}
 }
 
 ATerMuleCarrier::ATerMuleCarrier()
@@ -89,6 +105,8 @@ ATerMuleCarrier::ATerMuleCarrier()
 	PrimaryActorTick.bCanEverTick = true;
 	ExecutionPresentation = CreateDefaultSubobject<UTerMuleExecutionComponent>(TEXT("ExecutionPresentation"));
 	BodyBlock = CreateDefaultSubobject<UTerMuleBodyBlockComponent>(TEXT("BodyBlock"));
+	DiveCollider = CreateDefaultSubobject<UTerMuleDiveCollider>(TEXT("DiveCollider"));
+	DiveCollider->SetupAttachment(GetCapsuleComponent());
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	AIControllerClass = AAIController::StaticClass();
 	bUseControllerRotationYaw = false;
@@ -190,6 +208,7 @@ ATerMuleCarrier::ATerMuleCarrier()
 	ProceduralRig->PrimaryComponentTick.bTickEvenWhenPaused = false;
 	ProceduralRig->OnPreInitializeDelegate.AddUniqueDynamic(this, &ThisClass::MapRig);
 	ProceduralRig->OnPreForwardsSolveDelegate.AddUniqueDynamic(this, &ThisClass::UpdateRigPresentation);
+	ProceduralRig->OnPostForwardsSolveDelegate.AddUniqueDynamic(this, &ThisClass::CheckSweepContacts);
 	ProceduralRig->AddTickPrerequisiteComponent(GetCharacterMovement());
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
@@ -272,6 +291,11 @@ void ATerMuleCarrier::UpdateRigBrokenLegs()
 	}
 }
 
+bool ATerMuleCarrier::IsBulldozerPhase() const
+{
+	return SlamPhase >= ETerMuleSlamPhase::BulldozerGather && SlamPhase <= ETerMuleSlamPhase::BulldozerPush;
+}
+
 void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 {
 	if (UControlRig* Rig = Component->GetControlRig())
@@ -290,8 +314,14 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 		Rig->SetPublicVariableValue<double>(StompClosureVariable, RigStompClosure);
 		static const FName BulldozerVariable(TEXT("CarrierBulldozerPose"));
 		Rig->SetPublicVariableValue<FVector>(BulldozerVariable, RigBulldozerPose);
+		static const FName ComboTime(TEXT("CarrierComboStompTime"));
+		Rig->SetPublicVariableValue<double>(ComboTime, SlamPhase == ETerMuleSlamPhase::ComboStomp ? SlamElapsed : -1.0);
+		static const FName SweepTime(TEXT("CarrierStompSweepTime"));
+		const bool bSweeping = SlamPhase == ETerMuleSlamPhase::StompSweep;
+		Rig->SetPublicVariableValue<double>(SweepTime, bSweeping ? SlamElapsed : -1.0);
 		static const FName ResetGaitVariable(TEXT("CarrierBulldozerActive"));
-		Rig->SetPublicVariableValue<bool>(ResetGaitVariable, SlamPhase >= ETerMuleSlamPhase::BulldozerGather);
+		Rig->SetPublicVariableValue<bool>(ResetGaitVariable, IsBulldozerPhase()
+			|| (bSweeping && (bMeleeLoopForCheat || SlamElapsed >= Ter::MuleRig::Sweep::Launch)));
 		// 공중에서는 지면 IK가 발과 몸을 땅으로 끌어내리지 않게 끈다.
 		static const FName GroundTraceVariable(TEXT("ShouldDoIKTrace"));
 		Rig->SetPublicVariableValue<bool>(GroundTraceVariable, RigLeapTuck < 0.0 && RigBulldozerPose.X <= 0.0 && RigBulldozerPose.Y <= 0.0);
@@ -301,6 +331,7 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 void ATerMuleCarrier::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
+	DiveCollider->EndDive(*this);
 	FinishBulldozerSoil();
 	GetWorldTimerManager().ClearTimer(FirstMineImpactTimer);
 	// 사후 연쇄 폭발이 끝나기 전에 사라지면 남은 지뢰를 바로 터뜨린다(남겨 두지 않는다).
@@ -1590,7 +1621,7 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!HasAuthority()) return;
-	if (bBulldozerLoopForCheat && GetWorld()->IsPaused()) return;
+	if (bMeleeLoopForCheat && GetWorld()->IsPaused()) return;
 	if (bDestroyed)
 	{
 		UpdateCorpse(DeltaSeconds);
@@ -1604,7 +1635,7 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 		UpdateBodyPresentation(DeltaSeconds);
 		return;
 	}
-	if (bBulldozerLoopForCheat && !bExecutionActive)
+	if (bMeleeLoopForCheat && !bExecutionActive)
 	{
 		StopNavigationFollow();
 		bTurningWithLegs = false;
@@ -1617,10 +1648,12 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 				if (BulldozerLoopTarget.IsValid())
 				{
 					SetActorTransform(BulldozerLoopStart, false, nullptr, ETeleportType::TeleportPhysics);
-					BeginBulldozer(BulldozerLoopTarget.Get());
+					if (PreviewMeleeAttack == ETerMuleSlamPhase::StompSweep) BeginStompSweep(BulldozerLoopTarget.Get());
+					else if (PreviewMeleeAttack == ETerMuleSlamPhase::ComboStomp) BeginComboStomp(BulldozerLoopTarget.Get());
+					else BeginBulldozer(BulldozerLoopTarget.Get());
 				}
 			}
-			if (SlamPhase >= ETerMuleSlamPhase::BulldozerGather)
+			if (IsBulldozerPhase() || SlamPhase == ETerMuleSlamPhase::ComboStomp || SlamPhase == ETerMuleSlamPhase::StompSweep)
 			{
 				UpdateSlam(DeltaSeconds);
 				if (SlamPhase == ETerMuleSlamPhase::None) NextBulldozerLoopTime = GetWorld()->GetTimeSeconds() + 1.0;
@@ -1705,8 +1738,17 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 		&& FVector::DotProduct(GetActorForwardVector(), Direction) > 0.9)
 	{
 		const bool bInStompReach = IsInStompReach(Player->GetActorLocation());
-		if (Now >= NextStompTime && Now >= NextBulldozerTime && IsInBulldozerReach(Player->GetActorLocation())) BeginBulldozer(Player);
-		else if (Now >= NextStompTime && bInStompReach) BeginStomp(Player);
+		const bool bCanBulldoze = Now >= NextStompTime && Now >= NextBulldozerTime
+			&& IsInBulldozerReach(Player->GetActorLocation() - GetActorForwardVector().GetSafeNormal2D() * Ter::MuleRig::BulldozerSlamTravel);
+		if (Now >= NextStompTime && (bInStompReach || bCanBulldoze))
+		{
+			if (bInStompReach && LastMeleeAttack == ETerMuleSlamPhase::ComboStomp) BeginStompSweep(Player);
+			else if (bInStompReach && LastMeleeAttack == ETerMuleSlamPhase::StompSweep) BeginStomp(Player);
+			else if (bInStompReach && (LastMeleeAttack == ETerMuleSlamPhase::BulldozerWindup ||
+				(LastMeleeAttack == ETerMuleSlamPhase::StompRaise && !bCanBulldoze))) BeginComboStomp(Player);
+			else if (bCanBulldoze && (!bInStompReach || LastMeleeAttack != ETerMuleSlamPhase::ComboStomp)) BeginBulldozer(Player);
+			else if (bInStompReach) BeginStomp(Player);
+		}
 		else if (Now >= NextSlamTime && !bInStompReach && Distance >= SlamMinDistance && Distance <= SlamMaxDistance) BeginSlam(Player);
 	}
 }
@@ -2118,12 +2160,14 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 	UpdateSteam(DeltaSeconds);
 	BodyPresentation = FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(BodyAimYaw))
 		* FQuat(FVector::ForwardVector, Pitch) * FQuat(FVector::RightVector, Roll), FVector(0, -Back, Height));
-	if (SlamPhase >= ETerMuleSlamPhase::BulldozerGather)
+	if (IsBulldozerPhase())
 	{
 		if (SlamPhase == ETerMuleSlamPhase::BulldozerWindup)
 			BodyPresentation = Ter::MuleRig::GetBulldozerPreparationBody(SlamElapsed / FMath::Max(BulldozerWindupTime, 0.05f));
 		else BodyPresentation = Ter::MuleRig::GetBulldozerBodyPose(RigBulldozerPose);
 	}
+	else if (SlamPhase == ETerMuleSlamPhase::ComboStomp) BodyPresentation = Ter::MuleRig::ComboStomp::BodyPose(SlamElapsed);
+	else if (SlamPhase == ETerMuleSlamPhase::StompSweep) BodyPresentation = Ter::MuleRig::Sweep::BodyPose(SlamElapsed);
 	if ((BrokenLegMask & 3) == 3)
 	{
 		// 두 앞다리를 잃은 채 다시 섰다: 그루터기에 맞춰 앞으로 숙이고 몸을 낮춘다(일어서기의 끝 자세와 같다).
@@ -2275,12 +2319,54 @@ void ATerMuleCarrier::BeginSlam(AActor* Target)
 
 void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 {
-	if (SlamPhase >= ETerMuleSlamPhase::BulldozerGather)
+	if (IsBulldozerPhase())
 	{
 		UpdateBulldozer(DeltaSeconds);
 		return;
 	}
+	const float Previous = SlamElapsed;
 	SlamElapsed += DeltaSeconds;
+	if (SlamPhase == ETerMuleSlamPhase::StompSweep)
+	{
+		using namespace Ter::MuleRig::Sweep;
+		UpdateAttackWarning(DeltaSeconds);
+		if (SlamElapsed >= Launch && Previous < Launch) DiveCollider->BeginDive(*this);
+		if (Previous >= SlideEnd || SlamElapsed >= End) DiveCollider->EndDive(*this);
+		if (SlamElapsed > Launch && Previous < SlideEnd)
+		{
+			FRotator Facing = SweepStartRotation;
+			Facing.Yaw += Turn(SlamElapsed);
+			const FVector Forward = SweepStartRotation.Vector().GetSafeNormal2D();
+			SetActorLocationAndRotation(GetActorLocation() + Forward * (Travel(SlamElapsed) - Travel(Previous)), Facing, true);
+		}
+		if (SlamElapsed >= End)
+		{
+			StopAttackWarning();
+			SlamPhase = ETerMuleSlamPhase::None;
+			NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
+		}
+		return;
+	}
+	if (SlamPhase == ETerMuleSlamPhase::ComboStomp)
+	{
+		using namespace Ter::MuleRig::ComboStomp;
+		UpdateAttackWarning(DeltaSeconds);
+		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(ImpactTimes); ++Beat)
+		{
+			if (Previous < ImpactTimes[Beat] && SlamElapsed >= ImpactTimes[Beat])
+			{
+				ComboStompImpact(Beat);
+				if (SlamPhase != ETerMuleSlamPhase::ComboStomp) return;
+			}
+		}
+		if (SlamElapsed >= End)
+		{
+			StopAttackWarning();
+			SlamPhase = ETerMuleSlamPhase::None;
+			NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
+		}
+		return;
+	}
 	AActor* Target = SlamTarget.Get();
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (SlamPhase == ETerMuleSlamPhase::StompRaise)
@@ -2467,7 +2553,7 @@ bool ATerMuleCarrier::TryCrushPrimedBetty(ATerSilkTrapBouncingBetty* Betty, cons
 		if (bFrontFeetOnly)
 		{
 			FVector StompFeet[2];
-			if (SlamPhase >= ETerMuleSlamPhase::BulldozerGather) GetBulldozerFootprint(StompFeet);
+			if (IsBulldozerPhase()) GetBulldozerFootprint(StompFeet);
 			else GetStompFootprint(StompFeet);
 			Feet[0] = StompFeet[0];
 			Feet[1] = StompFeet[1];
@@ -2586,6 +2672,7 @@ void ATerMuleCarrier::CancelAttackForArmorBreak()
 
 void ATerMuleCarrier::CancelSlam()
 {
+	DiveCollider->EndDive(*this);
 	FinishBulldozerSoil();
 	bStompFollowUpPending = false;
 	bBulldozerDashHit = false;
@@ -2611,8 +2698,259 @@ void ATerMuleCarrier::CancelSlam()
 	if (!bWasStomp) NextSlamTime = GetWorld()->GetTimeSeconds() + FMath::Max(SlamCooldown, 0.0f);
 }
 
+void ATerMuleCarrier::BeginStompSweep(AActor* Target)
+{
+	StopNavigationFollow();
+	SlamTarget = Target;
+	LastMeleeAttack = SlamPhase = ETerMuleSlamPhase::StompSweep;
+	SlamElapsed = 0.0f;
+	SweepSampleTime = 0.0;
+	SweepStartRotation = GetActorRotation();
+	bHasSweepArmSample = false;
+	bSweepArmHit = false;
+	SweepParry = {};
+	StartAttackWarning();
+}
+
+void ATerMuleCarrier::SweepGroundImpact(FVector Contact, bool bHull, const FVector* PerimeterContact)
+{
+	FVector Floor;
+	if (FindLandingLocation(Contact, Floor)) Contact.Z = Floor.Z - 37.0;
+	const float Scale = bHull ? 1.18f : 0.70f;
+	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * Scale);
+	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * Scale);
+	AActor* Target = SlamTarget.Get();
+	if (!IsValid(Target)) return;
+	const FVector At = Target->GetActorLocation();
+	// A pawn can be pushed to the hull's rim just before touchdown. Test the
+	// falling hull against the pawn's near edge, as we do for the sweeping arm.
+	const bool bHit = bHull
+		? FVector::DistSquared2D(At, Contact) <= FMath::Square(StompRadius + 65.0f + Target->GetSimpleCollisionRadius())
+			&& FMath::Abs(At.Z - Contact.Z) < 230.0
+		: IsInStompFootReach(At, Contact, StompRadius * TerMulePrivate::MeleeStampRadiusScale);
+	if (!bHit && !PerimeterContact) return;
+	static const FName HullId(TEXT("MuleSweepHull"));
+	DispatchSweepHit(Target, bHit ? Contact : *PerimeterContact, bHull ? HullId : TerMulePrivate::SweepStampId, !bHull);
+}
+
+void ATerMuleCarrier::DispatchSweepHit(AActor* Target, const FVector& Contact, FName HitId, bool bWeak)
+{
+	FTerCombatHitDispatchParams Hit = MakeStompHit(Target, Contact);
+	Hit.HitId = HitId;
+	if (HitId != TerMulePrivate::SweepStampId) Hit.HeldParryAttack = &SweepParry;
+	Hit.AttackDirection = SweepStartRotation.Vector().GetSafeNormal2D();
+	Hit.bUseAttackDirectionForGuard = true;
+	Hit.HitResult.ImpactNormal = -Hit.AttackDirection;
+	Hit.AttackType = bWeak ? ETerAttackType::Weak : ETerAttackType::Strong;
+	if (bWeak)
+	{
+		Hit.FixedDamage *= 0.5f;
+		Hit.PoiseDamage *= 0.5f;
+		Hit.ReactionStage = TerCombatGameplayTags::Reaction_Light;
+	}
+	FTerCombatHitDispatcher::Dispatch(Hit);
+}
+
+// Sweep overlapping spheres down each rigid link against the target capsule in target-relative space.
+// Clip the motion in time first so a long frame cannot turn an earlier brush into a strike.
+static bool SweepLeftArmAgainstCapsule(TConstArrayView<FSphere> Arm, TConstArrayView<FVector> Previous,
+	const FVector& Center, double Radius, double HalfHeight, double StartAlpha, double EndAlpha, FVector& HitPoint)
+{
+	const FVector Axis = FVector::UpVector * FMath::Max(0.0, HalfHeight - Radius);
+	for (int32 Link = 1; Link < Arm.Num(); ++Link)
+	{
+		const FSphere& A = Arm[Link - 1];
+		const FSphere& B = Arm[Link];
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Distance(A.Center, B.Center) / FMath::Min(A.W, B.W)));
+		for (int32 I = (Link == 1 ? 0 : 1); I <= Steps; ++I)
+		{
+			const double U = double(I) / Steps;
+			const double Reach = FMath::Lerp(A.W, B.W, U) + Radius;
+			const FVector Now = FMath::Lerp(A.Center, B.Center, U) - Center;
+			const FVector Before = Previous.IsEmpty() ? Now : FMath::Lerp(Previous[Link - 1], Previous[Link], U);
+			FVector OnArm, OnAxis;
+			FMath::SegmentDistToSegmentSafe(FMath::Lerp(Before, Now, StartAlpha), FMath::Lerp(Before, Now, EndAlpha),
+				-Axis, Axis, OnArm, OnAxis);
+			if (FVector::DistSquared(OnArm, OnAxis) <= FMath::Square(Reach))
+			{
+				HitPoint = Center + OnAxis + (OnArm - OnAxis).GetSafeNormal() * Radius;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void ATerMuleCarrier::CheckSweepContacts(UControlRigComponent* Component)
+{
+	using namespace Ter::MuleRig::Sweep;
+	if (SlamPhase != ETerMuleSlamPhase::StompSweep || !HasAuthority() || SlamElapsed <= SweepSampleTime || SweepSampleTime >= SlideEnd) return;
+	const FTransform& World = Component->GetComponentTransform();
+	auto Toe = [&](FName Bone, int32 Index)
+	{
+		const FVector Local = Component->GetInitialBoneTransform(Bone).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(Index));
+		return World.TransformPosition(Component->GetBoneTransform(Bone).TransformPosition(Local));
+	};
+	static const FName RightToe(TEXT("Leg_FR_Lower01")), LeftToe(TEXT("Leg_FL_Lower01")), LeftAnkle(TEXT("Leg_FL_Lower08")),
+		LeftElbow(TEXT("Leg_FL_Lower00"));
+	if (SweepSampleTime < Stomp && SlamElapsed >= Stomp)
+	{
+		SweepGroundImpact(Toe(RightToe, 1), false);
+		if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
+	}
+	if (SlamElapsed < Launch)
+	{
+		SweepSampleTime = SlamElapsed;
+		return;
+	}
+	auto Joint = [&](FName Bone) { return World.TransformPosition(Component->GetBoneTransform(Bone).GetLocation()); };
+	static const FName HeadBone(TEXT("Head")), BodyBone(TEXT("Body_008")), RightElbow(TEXT("Leg_FR_Lower00")),
+		RightAnkle(TEXT("Leg_FR_Lower08")), RearLeftHip(TEXT("Leg_BL_Upper")), RearRightHip(TEXT("Leg_BR_Upper"));
+	const FVector Head = Joint(HeadBone);
+	static const FName LeftShoulder(TEXT("Leg_FL_Mid"));
+	const FSphere LeftArm[] = {
+		FSphere(Joint(LeftShoulder), 44), FSphere(Joint(LeftElbow), 65), FSphere(Joint(LeftAnkle), 50),
+		FSphere(Joint(LeftToe), 34), FSphere(Toe(LeftToe, 0), 32)
+	};
+	static_assert(UE_ARRAY_COUNT(LeftArm) == UE_ARRAY_COUNT(SweepPreviousArmRelative));
+	// Front armor and rear hip mounts define the footprint. The trailing hind feet stay outside it.
+	const FSphere ArmorBounds[] = {
+		FSphere(Joint(BodyBone), 100), FSphere(Head, 85), FSphere(Joint(RearLeftHip), 48), FSphere(Joint(RearRightHip), 48),
+		LeftArm[1], LeftArm[2], LeftArm[4],
+		FSphere(Joint(RightElbow), 65), FSphere(Joint(RightAnkle), 50), FSphere(Toe(RightToe, 1), 32)
+	};
+	const double Expansion = FMath::SmoothStep(Launch, StrikeEnd, double(SlamElapsed));
+	DiveCollider->FitPose(ArmorBounds, GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),
+		GetCapsuleComponent()->GetScaledCapsuleRadius(), Expansion);
+	AActor* Target = SlamTarget.Get();
+	ACharacter* Character = Cast<ACharacter>(Target);
+	double Enter = 0.0, Leave = 0.0;
+	FVector Push = FVector::ZeroVector;
+	FVector Contact = FVector::ZeroVector;
+	bool bTouches = false;
+	const bool bTargetCollidable = IsValid(Target) && (!Character || (!Character->GetAttachParentActor() && Character->GetCapsuleComponent()->IsQueryCollisionEnabled()));
+	const double Dt = SlamElapsed - SweepSampleTime;
+	if (bTargetCollidable)
+	{
+		float Radius, HalfHeight;
+		Target->GetSimpleCollisionCylinder(Radius, HalfHeight);
+		const FVector Center = Target->GetActorLocation();
+		bTouches = DiveCollider->ClipContact(Center, Radius, HalfHeight, Enter, Leave, Push);
+		Contact = Center - (Push.IsNearlyZero() ? SweepStartRotation.Vector() : Push.GetSafeNormal()) * Radius;
+		if (!bSweepArmHit && SlamElapsed >= StrikeContactStart && SweepSampleTime < Crash)
+		{
+			const double StartAlpha = FMath::Max(0.0, (StrikeContactStart - SweepSampleTime) / Dt);
+			const double EndAlpha = FMath::Min(1.0, (Crash - SweepSampleTime) / Dt);
+			const TConstArrayView<FVector> Previous(SweepPreviousArmRelative, bHasSweepArmSample ? UE_ARRAY_COUNT(LeftArm) : 0);
+			FVector ArmContact;
+			if (SweepLeftArmAgainstCapsule(LeftArm, Previous, Center, Radius, HalfHeight, StartAlpha, EndAlpha, ArmContact))
+			{
+				bSweepArmHit = true;
+				static const FName SweepId(TEXT("MuleSweepArm"));
+				DispatchSweepHit(Target, ArmContact, SweepId, false);
+				if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
+				// Landing starts a separate parry sequence, even when both contacts resolve this frame.
+				SweepParry.bRequiresNewPress = SweepParry.Defender.IsValid();
+			}
+		}
+	}
+	const double FirstContact = FMath::Lerp(SweepSampleTime, static_cast<double>(SlamElapsed), Enter);
+	const double LastContact = FMath::Lerp(SweepSampleTime, static_cast<double>(SlamElapsed), Leave);
+	if (SweepSampleTime < Crash && SlamElapsed >= Crash)
+	{
+		const FVector AtHead = SweepSampleTime < Launch ? Head : FMath::Lerp(SweepPreviousHead, Head, (Crash - SweepSampleTime) / Dt);
+		const bool bContactAtLanding = bTouches && FirstContact <= Crash && LastContact >= Crash;
+		SweepGroundImpact(AtHead, true, bContactAtLanding ? &Contact : nullptr);
+		if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
+	}
+	if (bTouches && SlamElapsed >= Crash)
+	{
+		static const FName SlideId(TEXT("MuleSweepSlide"));
+		for (double Beat = Crash + 0.10; Beat < SlideEnd && Beat <= SlamElapsed; Beat += 1.0 / 3.0)
+		{
+			if (Beat <= SweepSampleTime || Beat < FirstContact || Beat > LastContact) continue;
+			DispatchSweepHit(Target, Contact, SlideId, true);
+			if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
+		}
+	}
+	// Resolve once, horizontally, even when the player was inside the arms at takeoff.
+	if (bTouches && !Push.IsNearlyZero() && IsValid(Character))
+		TerMulePrivate::MovePastArmor(*Character, *this, Push);
+	SweepPreviousHead = Head;
+	bHasSweepArmSample = !bSweepArmHit && SlamElapsed < Crash && bTargetCollidable && IsValid(Target);
+	if (bHasSweepArmSample)
+	{
+		const FVector CenterAfterPush = Target->GetActorLocation();
+		for (int32 I = 0; I < UE_ARRAY_COUNT(LeftArm); ++I)
+			SweepPreviousArmRelative[I] = LeftArm[I].Center - CenterAfterPush;
+	}
+	if (SlamElapsed >= SlideEnd) DiveCollider->EndDive(*this);
+	SweepSampleTime = SlamElapsed;
+}
+
+void ATerMuleCarrier::BeginComboStomp(AActor* Target)
+{
+	LastMeleeAttack = ETerMuleSlamPhase::ComboStomp;
+	bStompFollowUpPending = false;
+	SlamTarget = Target;
+	SlamPhase = ETerMuleSlamPhase::ComboStomp;
+	SlamElapsed = 0.0f;
+	StopNavigationFollow();
+	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
+	GetStompFootprint(ComboContacts);
+	const FTransform& ToWorld = ProceduralRig->GetComponentTransform();
+	static const FName ContactVariables[] = {TEXT("CarrierComboContactFL"), TEXT("CarrierComboContactFR")};
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		FVector Floor;
+		if (FindLandingLocation(ComboContacts[Side], Floor)) ComboContacts[Side].Z = Floor.Z - 37.0;
+		if (UControlRig* Rig = ProceduralRig->GetControlRig())
+			Rig->SetPublicVariableValue<FVector>(ContactVariables[Side], ToWorld.InverseTransformPosition(ComboContacts[Side]));
+	}
+	StartAttackWarning();
+}
+
+void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
+{
+	using namespace Ter::MuleRig::ComboStomp;
+	const bool bHeavy = Beat == Finisher;
+	const int32 Side = IsRight(Beat) ? 1 : 0;
+	const FVector& Contact = ComboContacts[Side];
+	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * (bHeavy ? 1.2f : 0.42f));
+	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * (bHeavy ? 1.0f : 0.4f));
+	const float Radius = StompRadius * (bHeavy ? 1.0f : 0.85f);
+	if (AActor* Target = SlamTarget.Get())
+	{
+		const FVector Location = Target->GetActorLocation();
+		if (IsInStompFootReach(Location, Contact, Radius * TerMulePrivate::MeleeStampRadiusScale))
+		{
+			static const FName HitIds[] = {TEXT("MuleComboRight"), TEXT("MuleComboLeft"), TEXT("MuleComboFinisher")};
+			static_assert(UE_ARRAY_COUNT(HitIds) == UE_ARRAY_COUNT(ImpactTimes));
+			FTerCombatHitDispatchParams Hit = MakeStompHit(Target, Contact);
+			Hit.HitId = HitIds[Beat];
+			Hit.AttackType = bHeavy ? ETerAttackType::Strong : ETerAttackType::Weak;
+			Hit.ReactionStage = bHeavy ? TerCombatGameplayTags::Reaction_Falldown : TerCombatGameplayTags::Reaction_Light;
+			if (!bHeavy)
+			{
+				Hit.FixedDamage *= 0.5f;
+				Hit.PoiseDamage *= 0.5f;
+			}
+			FTerCombatHitDispatcher::Dispatch(Hit);
+		}
+	}
+	for (TActorIterator<ATerSilkTrapBouncingBetty> It(GetWorld()); It && SlamPhase == ETerMuleSlamPhase::ComboStomp; ++It)
+	{
+		if (!It->IsPrimedForCarrier()) continue;
+		const FVector Mine = It->GetPrimedLocation();
+		const float MineRadius = It->GetPrimedContactRadius();
+		if (FVector::DistSquared2D(Mine, Contact) <= FMath::Square(Radius + MineRadius) && FMath::Abs(Mine.Z - Contact.Z) <= MineRadius)
+			It->DetonateIntoCarrier(this, Side);
+	}
+}
+
 void ATerMuleCarrier::BeginStomp(AActor* Target)
 {
+	LastMeleeAttack = ETerMuleSlamPhase::StompRaise;
 	bStompFollowUpPending = false;
 	SlamTarget = Target;
 	SlamPhase = ETerMuleSlamPhase::StompRaise;
@@ -2626,6 +2964,7 @@ void ATerMuleCarrier::BeginStomp(AActor* Target)
 
 void ATerMuleCarrier::BeginBulldozer(AActor* Target)
 {
+	LastMeleeAttack = ETerMuleSlamPhase::BulldozerWindup;
 	SlamTarget = Target;
 	SlamPhase = ETerMuleSlamPhase::BulldozerWindup;
 	SlamElapsed = 0.0f;
@@ -2656,8 +2995,19 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 		const float PushTime = FMath::Max(BulldozerPushTime, 0.05f);
 		const float GatherEnd = PushTime + FMath::Max(BulldozerGatherTime, 0.05f);
 		const float ImpactTime = GatherEnd + FMath::Max(BulldozerStrikeTime, 0.05f);
+		// The crossed arms reach the top of the authored ballistic arc at about 57%.
+		const double Expansion = FMath::SmoothStep(0.57, 1.0, double(SlamElapsed / ImpactTime));
+		if (Expansion > 0.0) DiveCollider->BeginDive(*this);
+		// The planted push supplies horizontal momentum; the closed bar then travels with the capsule.
+		const double Travel = Ter::MuleRig::GetBulldozerSlamTravel(SlamElapsed / ImpactTime)
+			- Ter::MuleRig::GetBulldozerSlamTravel((SlamElapsed - DeltaSeconds) / ImpactTime);
+		if (Travel > 0.0)
+		{
+			SetActorLocation(GetActorLocation() + BulldozerDirection * Travel, true);
+		}
 		// One clock preserves momentum through phase boundaries, including frame overshoot.
 		RigBulldozerPose = Ter::MuleRig::GetBulldozerReboundPose(SlamElapsed / ImpactTime, BulldozerFootReleaseDelay / ImpactTime);
+		if (Expansion > 0.0) UpdateBulldozerBlock(Expansion);
 		if (SlamElapsed >= ImpactTime)
 		{
 			RigBulldozerPose = Ter::MuleRig::GetBulldozerImpactPose(0.0);
@@ -2679,6 +3029,7 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 	}
 	else if (SlamPhase == ETerMuleSlamPhase::BulldozerHold)
 	{
+		UpdateBulldozerBlock(1.0);
 		RigBulldozerPose = Ter::MuleRig::GetBulldozerImpactPose(SlamElapsed);
 		if (SlamElapsed >= FMath::Max(BulldozerHoldTime, 0.05f))
 		{
@@ -2704,6 +3055,36 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 	}
 }
 
+void ATerMuleCarrier::UpdateBulldozerBlock(const double Expansion)
+{
+	const UCapsuleComponent* Body = GetCapsuleComponent();
+	const double CoreRadius = Body->GetScaledCapsuleRadius();
+	const double FloorZ = GetActorLocation().Z - Body->GetScaledCapsuleHalfHeight();
+	// Only the metal blocks movement. The extra reach of the ground shock is damage-only.
+	static const FName RearHips[] = { TEXT("Leg_BL_Upper"), TEXT("Leg_BR_Upper") };
+	FSphere ArmorBounds[9];
+	ArmorBounds[0] = FSphere(GetActorLocation(), CoreRadius);
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		ArmorBounds[1 + Side * 4] = FSphere(GetMesh()->GetSocketLocation(RearHips[Side]), 48.0);
+		ArmorBounds[2 + Side * 4] = FSphere(GetMesh()->GetSocketLocation(TerMulePrivate::SteamBones[Side][2]), 42.0);
+		ArmorBounds[3 + Side * 4] = FSphere(GetMesh()->GetSocketLocation(TerMulePrivate::SteamBones[Side][1]), 45.0);
+		ArmorBounds[4 + Side * 4] = FSphere(GetMesh()->GetSocketLocation(TerMulePrivate::FrontToeBones[Side]), 24.0);
+	}
+	DiveCollider->FitPose(ArmorBounds, FloorZ, CoreRadius, Expansion);
+
+	ACharacter* Character = Cast<ACharacter>(SlamTarget.Get());
+	if (!IsValid(Character) || Character->GetAttachParentActor() || !Character->GetCapsuleComponent()->IsQueryCollisionEnabled()) return;
+	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+	const FVector Center = Capsule->GetComponentLocation();
+	const bool bUnderArms = FVector::DotProduct(Center - GetActorLocation(), BulldozerDirection) >= 0.0;
+	FVector Push;
+	double Enter, Leave;
+	if (DiveCollider->ClipContact(Center, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight(),
+		Enter, Leave, Push, bUnderArms ? BulldozerDirection : FVector::ZeroVector) && !Push.IsNearlyZero())
+		TerMulePrivate::MovePastArmor(*Character, *this, Push);
+}
+
 void ATerMuleCarrier::GetBulldozerFootprint(FVector (&Feet)[2]) const
 {
 	for (int32 Index = 0; Index < 2; ++Index)
@@ -2719,7 +3100,11 @@ bool ATerMuleCarrier::IsInBulldozerReach(const FVector& Location) const
 	FVector Feet[2];
 	GetBulldozerFootprint(Feet);
 	const FVector Closest = FMath::ClosestPointOnSegment(FVector(Location.X, Location.Y, Feet[0].Z), Feet[0], Feet[1]);
-	return FVector::DistSquared2D(Location, Closest) <= FMath::Square(BulldozerRadius)
+	// The first impact carries beyond the crossed arms in the direction of the strike.
+	const FVector2D Offset(Location - Closest);
+	const FVector2D Forward(GetActorForwardVector().GetSafeNormal2D());
+	const double Extension = FMath::Clamp(FVector2D::DotProduct(Offset, Forward), 0.0, TerMulePrivate::BulldozerSlamForwardReach);
+	return (Offset - Forward * Extension).SizeSquared() <= FMath::Square(BulldozerRadius)
 		&& FMath::Abs(Location.Z - Closest.Z) < 250.0;
 }
 
@@ -2808,7 +3193,7 @@ void ATerMuleCarrier::UpdateBulldozerSoil(double Before, double After, bool bLan
 			if (Effect)
 			{
 				Effect->SetVariableFloat(TEXT("User.General Scale"), bBurst ? 2.8f : 1.9f);
-				Effect->SetVariableFloat(TEXT("User.Velocity Multiplier"), bBurst ? 1.5f : 3.5f);
+				Effect->SetVariableFloat(TEXT("User.Velocity Multiplier"), bBurst ? 1.5f : 2.4f);
 				Effect->SetVariableInt(TEXT("User.Mud Spawn Multiplier"), bBurst ? 7 : 4);
 				Effect->Activate();
 			}
@@ -2896,8 +3281,11 @@ void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
 			if (SlamPhase != ETerMuleSlamPhase::BulldozerDash) return;
 		}
 	}
+	// Keep the same blocking surface as the planted arms start moving. Resolve the dash hit before separation.
+	UpdateBulldozerBlock(1.0);
 	if (Block.bBlockingHit || SlamElapsed >= Duration)
 	{
+		DiveCollider->EndDive(*this);
 		FinishBulldozerSoil();
 		SlamPhase = ETerMuleSlamPhase::BulldozerRecover;
 		SlamElapsed = 0.0f;
@@ -2981,18 +3369,18 @@ void ATerMuleCarrier::GetStompFootprint(FVector (&Feet)[2]) const
 		Feet[Index] = RigTransform.TransformPosition(Ter::MuleRig::GetStompToeTip(Index));
 }
 
+bool ATerMuleCarrier::IsInStompFootReach(const FVector& Location, const FVector& Foot, const double Radius) const
+{
+	// The contact extends back from the toe, so a target hugging the chest can be hit too.
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const FVector ToTarget(Location.X - Foot.X, Location.Y - Foot.Y, 0.0);
+	const double Back = FMath::Clamp(-FVector::DotProduct(ToTarget, Forward), 0.0, static_cast<double>(StompBodyReach));
+	return (ToTarget + Forward * Back).SizeSquared() <= FMath::Square(Radius) && FMath::Abs(Location.Z - Foot.Z) < 250.0;
+}
+
 bool ATerMuleCarrier::IsInStompFootprint(const FVector& Location, const FVector (&Feet)[2]) const
 {
-	// Each foot's impact is a capsule from the toe back toward the body, so a target hugging the chest is hit too.
-	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
-	for (const FVector& Foot : Feet)
-	{
-		const FVector ToTarget(Location.X - Foot.X, Location.Y - Foot.Y, 0.0);
-		const double Back = FMath::Clamp(-FVector::DotProduct(ToTarget, Forward), 0.0, static_cast<double>(StompBodyReach));
-		if ((ToTarget + Forward * Back).SizeSquared() <= FMath::Square(StompRadius)
-			&& FMath::Abs(Location.Z - Foot.Z) < 250.0) return true;
-	}
-	return false;
+	return IsInStompFootReach(Location, Feet[0], StompRadius) || IsInStompFootReach(Location, Feet[1], StompRadius);
 }
 
 bool ATerMuleCarrier::IsInStompReach(const FVector& Location) const
@@ -3084,10 +3472,11 @@ void ATerMuleCarrier::BulldozerForCheat(AActor* Target)
 	BeginBulldozer(Target);
 }
 
-void ATerMuleCarrier::SetBulldozerLoopForCheat(AActor* Target, const bool bEnable)
+void ATerMuleCarrier::SetMeleeLoopForCheat(AActor* Target, const bool bEnable, const ETerMuleSlamPhase Pattern)
 {
 	if (!HasAuthority() || bDestroyed || bExecutionActive) return;
-	bBulldozerLoopForCheat = bEnable;
+	bMeleeLoopForCheat = bEnable;
+	PreviewMeleeAttack = Pattern;
 	BulldozerLoopTarget = bEnable ? Target : nullptr;
 	if (!bEnable) return;
 	CancelSlam();

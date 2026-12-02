@@ -2,6 +2,7 @@
 
 #include "Character/TerMuleCarrier.h"
 #include "Character/TerMuleBodyBlockComponent.h"
+#include "Private/TerMuleDiveCollider.h"
 #include "Physics/TerPhysics.h"
 #include "AIController.h"
 #include "Character/TerCharacter.h"
@@ -400,6 +401,16 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		const FVector SavedLocation = Mule->GetActorLocation();
 		Mule->SetActorLocation(FVector(20000, 20000, 180));
 		Mule->GetBulldozerFootprint(StompFeet);
+		const FVector BarCenter = (StompFeet[0] + StompFeet[1]) * 0.5;
+		const FVector Facing = Mule->GetActorForwardVector();
+		TestTrue(TEXT("The slam catches a target beyond the front of the grounded arms"),
+			Mule->IsInBulldozerReach(BarCenter + Facing * (Mule->BulldozerRadius + 50.0)));
+		TestFalse(TEXT("The slam shock stops past its forward edge"),
+			Mule->IsInBulldozerReach(BarCenter + Facing * (Mule->BulldozerRadius + 70.0)));
+		TestFalse(TEXT("The slam shock does not extend behind the bar"),
+			Mule->IsInBulldozerReach(BarCenter - Facing * (Mule->BulldozerRadius + 20.0)));
+		TestFalse(TEXT("The slam shock does not widen the outer side of the bar"),
+			Mule->IsInBulldozerReach(StompFeet[1] + (StompFeet[1] - StompFeet[0]).GetSafeNormal2D() * (Mule->BulldozerRadius + 20.0)));
 		StompDummy->SetActorLocation((StompFeet[0] + StompFeet[1]) * 0.5 + FVector(0, 0, 90));
 		Mule->BeginBulldozer(StompDummy);
 		TestTrue(TEXT("Bulldozer begins with a planted loading pose"), Mule->SlamPhase == ETerMuleSlamPhase::BulldozerWindup && Mule->RigBulldozerPose.X == 0.0 && Mule->RigBulldozerPose.Y == 0.0);
@@ -418,17 +429,20 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Mule->UpdateSlam(Mule->BulldozerPushTime * 0.75f);
 		TestTrue(TEXT("The feet release and gather while the chest is still rising"), Mule->RigBulldozerPose.X > 0.0 && Mule->SlamPhase == ETerMuleSlamPhase::BulldozerGather && Mule->SlamElapsed > 0.0f);
 		Mule->UpdateSlam(Mule->BulldozerGatherTime);
+		TestTrue(TEXT("The slam perimeter opens during descent"), Mule->DiveCollider->IsQueryCollisionEnabled());
 		Mule->UpdateSlam(Mule->BulldozerStrikeTime + 0.001f);
 		TestTrue(TEXT("The bulldozer holds its closed feet down after the first impact instead of recovering or jumping"),
 			Mule->SlamPhase == ETerMuleSlamPhase::BulldozerHold && Mule->RigBulldozerPose.X == 1.0 && Mule->RigStompClosure == 0.0
 			&& Mule->RigFrontLift == 0.0 && Mule->RigLeapTuck < 0.0 && !Mule->bStompFollowUpPending);
 		Mule->UpdateSlam(Mule->BulldozerHoldTime);
+		TestTrue(TEXT("The grounded arms keep their blocking surface as the dash begins"), Mule->DiveCollider->IsQueryCollisionEnabled());
 		const FVector DashFrom = Mule->GetActorLocation();
 		const FRotator DashFacing = Mule->GetActorRotation();
 		StompDummy->SetActorLocation((StompFeet[0] + StompFeet[1]) * 0.5
 			+ Mule->BulldozerDirection * (Mule->BulldozerDashDistance * 0.5) + FVector(0, 0, 90));
 		Mule->UpdateSlam(Mule->BulldozerDashTime);
 		TestTrue(TEXT("A fast dash sweeps its front bar across the target even in one long frame"), Mule->bBulldozerDashHit);
+		TestFalse(TEXT("The bar releases its perimeter when recovery begins"), Mule->DiveCollider->IsQueryCollisionEnabled());
 		TestTrue(TEXT("The one-shot dash keeps its facing, travels the requested distance and finishes in recovery"),
 			Mule->GetActorRotation().Equals(DashFacing, 0.01)
 			&& FMath::IsNearlyEqual(FVector::Dist2D(DashFrom, Mule->GetActorLocation()), static_cast<double>(Mule->BulldozerDashDistance), 1.0)
@@ -475,7 +489,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The next preview take restores the same position/facing and restarts loading"),
 			Mule->GetActorTransform().Equals(LoopStart, 0.01) && Mule->SlamPhase == ETerMuleSlamPhase::BulldozerWindup);
 		Mule->SetBulldozerLoopForCheat(StompDummy, false);
-		TestFalse(TEXT("Loop preview can be disabled independently of attack tuning"), Mule->bBulldozerLoopForCheat);
+		TestFalse(TEXT("Loop preview can be disabled independently of attack tuning"), Mule->bMeleeLoopForCheat);
 		Mule->CancelSlam();
 		Mule->WakeProgress = SavedWake;
 		Mule->WakeElapsed = SavedWakeElapsed;
@@ -2384,6 +2398,28 @@ static FAutoConsoleCommandWithWorldAndArgs GMuleBulldozerLoopPIE(
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
 	const bool bEnable = Args.IsEmpty() || Args[0] != TEXT("0");
 	for (TActorIterator<ATerMuleCarrier> It(World); It; ++It) It->SetBulldozerLoopForCheat(Player, bEnable);
+}));
+
+static FAutoConsoleCommandWithWorldAndArgs GMuleComboStompLoopPIE(
+	TEXT("Ter.Test.MuleComboStompLoop"), TEXT("1: repeat right and left stomps followed by the heavy right finisher in place, with a one-second inspection interval; 0: resume normal AI. PIE only."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE) return;
+	const APlayerController* PC = World->GetFirstPlayerController();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	const bool bEnable = Args.IsEmpty() || Args[0] != TEXT("0");
+	for (TActorIterator<ATerMuleCarrier> It(World); It; ++It) It->SetMeleeLoopForCheat(Player, bEnable, ETerMuleSlamPhase::ComboStomp);
+}));
+
+static FAutoConsoleCommandWithWorldAndArgs GMuleStompSweepLoopPIE(
+	TEXT("Ter.Test.MuleStompSweepLoop"), TEXT("1: loop the right stamp, left sweep and hull landing. 0: resume AI. PIE only."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE) return;
+	const APlayerController* PC = World->GetFirstPlayerController();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	const bool bEnable = Args.IsEmpty() || Args[0] != TEXT("0");
+	for (TActorIterator<ATerMuleCarrier> It(World); It; ++It) It->SetMeleeLoopForCheat(Player, bEnable, ETerMuleSlamPhase::StompSweep);
 }));
 
 static FAutoConsoleCommandWithWorld GPlayerJumpAttackPIE(

@@ -66,6 +66,7 @@ bool UTerMuleBodyBlockComponent::PushOut(ACharacter* Character)
 	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
 	// 처형 중(캡슐 충돌 꺼짐)이거나 무엇인가에 붙어 있으면 건드리지 않는다.
 	if (!bBlocking || !Mesh || !Capsule || !Movement || Capsule->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+		|| Mesh->GetCollisionResponseToChannel(TerObjectType::Player) != ECR_Block
 		|| Character->GetAttachParentActor() || Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision) return false;
 	const FVector Location = Capsule->GetComponentLocation();
 	const float Radius = Capsule->GetScaledCapsuleRadius();

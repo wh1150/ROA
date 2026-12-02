@@ -387,8 +387,8 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 	double SideAcross[2] = {};
 	int32 Samples = 0;
 	auto ReboundHeight = [](const double T) { return Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T)).GetLocation().Z; };
-	TestTrue(TEXT("The rebound rises before the apex and descends immediately afterward"),
-		ReboundHeight(0.6) < ReboundHeight(0.616) && ReboundHeight(0.616) > ReboundHeight(0.63) && ReboundHeight(0.63) > ReboundHeight(0.7));
+	TestTrue(TEXT("The gathered bar reaches its apex before entering the accelerating descent"),
+		ReboundHeight(0.5) < ReboundHeight(0.57) && ReboundHeight(0.57) > ReboundHeight(0.65));
 	constexpr double Release = 1.0 / 3.0, Epsilon = 0.00001;
 	const double PushSpeed = (ReboundHeight(Release) - ReboundHeight(Release - Epsilon)) / Epsilon;
 	const double LaunchSpeed = (ReboundHeight(Release + Epsilon) - ReboundHeight(Release)) / Epsilon;
@@ -403,7 +403,8 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 				Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T, 2.0 / 3.0))));
 	const FTransform ImpactRest = Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, -1));
 	TestTrue(TEXT("The chest rises early before locking into the slam pose"),
-		Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(0.38)).GetRotation().RotateVector(FVector::YAxisVector).Z > FMath::Sin(FMath::DegreesToRadians(15.0)));
+		Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(0.38)).GetRotation().RotateVector(FVector::YAxisVector).Z
+		> Ter::MuleRig::GetBulldozerPreparationBody(1.0).GetRotation().RotateVector(FVector::YAxisVector).Z);
 	TestTrue(TEXT("Impact rebounds once as a locked heavy object and settles into the authored pose"),
 		Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerImpactPose(0.25 / 1.3)).GetLocation().Z > ImpactRest.GetLocation().Z + 9.0
 		&& Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerImpactPose(0.5 / 1.3)).Equals(ImpactRest));
@@ -423,7 +424,7 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The slide finishes in the user's prone Blender body pose"), SlideRest.GetRotation().AngularDistance(SlideRotation) < 0.000001);
 	TestTrue(TEXT("One launch begins from the unchanged slam and lands into a low slide"),
 		Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, 0)).Equals(ImpactRest)
-		&& Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, 0.165)).GetLocation().Z < ImpactRest.GetLocation().Z
+		&& SlideRest.GetLocation().Z < ImpactRest.GetLocation().Z
 		&& Ter::MuleRig::GetBulldozerSlideWeight(0.55) == 1.0);
 	TestTrue(TEXT("The grounded slide carries drag vibration after its landing"), !Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, 0.70)).Equals(SlideRest));
 	TestTrue(TEXT("A single impulse covers most distance early and decelerates into the slide"),
@@ -440,9 +441,12 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 	const FVector HipStart = RecoveryPelvis + RightSupport.TransformPosition(RightHip - RecoveryPelvis);
 	const FTransform HipRise = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerRecoveryPose((1.0 + Ter::MuleRig::LeftRelease) * 0.5));
 	TestTrue(TEXT("The standing rotation pivots at the extending right hip"), FVector::Distance(RecoveryPelvis + HipRise.TransformPosition(RightHip - RecoveryPelvis), FMath::Lerp(HipStart, RightHip, 0.5)) < 0.001);
-	TestTrue(TEXT("The chest pitches forward after gathering, rather than dropping with a constant angle"),
-		Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(0.6)).GetRotation().RotateVector(FVector::YAxisVector).Z
-		> Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(0.85)).GetRotation().RotateVector(FVector::YAxisVector).Z);
+	for (double T : {0.5, 0.65, 0.85, 1.0})
+	{
+		const FTransform Falling = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T));
+		TestTrue(TEXT("The gathered chassis keeps its impact orientation throughout the drop"),
+			Falling.GetRotation().AngularDistance(ImpactRest.GetRotation()) < 0.00001);
+	}
 	for (int32 SampleFrame = 0; SampleFrame < 682; ++SampleFrame)
 	{
 		const int32 Frame = SampleFrame % 341;
@@ -463,7 +467,9 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 			if (Frame >= 149 && Frame <= 280) AttackPose = Ter::MuleRig::GetBulldozerRecoveryPose((Frame - 149) / 131.0);
 			Body = Ter::MuleRig::GetBulldozerBodyPose(AttackPose);
 		}
-		const double Distance = (SampleFrame / 341) * 650.0 + (Frame < 116 ? 0.0 : Ter::MuleRig::GetBulldozerDashDistanceAlpha((Frame - 116) / 32.0) * 650.0);
+		const double Distance = (SampleFrame / 341) * (650.0 + Ter::MuleRig::BulldozerSlamTravel)
+			+ Ter::MuleRig::GetBulldozerSlamTravel((Frame - 36) / 54.0)
+			+ (Frame < 116 ? 0.0 : Ter::MuleRig::GetBulldozerDashDistanceAlpha((Frame - 116) / 32.0) * 650.0);
 		Context.SetToWorldSpaceTransform(FTransform(FVector(0, Distance, 0)));
 		FTransform PreviousContacts[4];
 		for (int32 Index = 0; Index < 4; ++Index) PreviousContacts[Index] = Hierarchy->GetGlobalTransform(FRigElementKey(ContactControls[Index], ERigElementType::Control), false);
@@ -560,7 +566,7 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 		if (Frame >= 63 && Frame <= 90)
 		{
 			TestTrue(TEXT("The bar is already closed before the apex and remains fixed throughout descent"), Attack.FrontBarWeight == 1.0 && Attack.FrontLiftWeight == 0.0);
-			if (Frame == 63) TestTrue(TEXT("The legs finish gathering against a raised chest before the forward slam rotation"), Body.GetRotation().RotateVector(FVector::YAxisVector).Z > FMath::Sin(FMath::DegreesToRadians(15.0)));
+			if (Frame == 63) TestTrue(TEXT("Both arms close while the chassis is still rising"), ReboundHeight(0.51) > ReboundHeight(0.5));
 		}
 		if (Frame >= 113 && Frame < 116)
 		{
@@ -580,11 +586,14 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 		if (Frame == 114)
 		{
 			const int32 Knee = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FL_Lower00"), ERigElementType::Bone));
-			TestTrue(TEXT("The planted arm matches the captured Blender elbow and body angle"),
-				FVector::Distance(Hierarchy->GetGlobalTransformByIndex(Knee, false).GetLocation(), FVector(169.048309, 91.402374, 82.449665)) < 0.1);
+			const FVector LeftTip = Ter::MuleRig::GetBulldozerToeTip(0);
+			const FQuat Lift((Ter::MuleRig::GetBulldozerToeTip(1) - LeftTip).GetSafeNormal(), FMath::DegreesToRadians(25.0));
+			const auto PlantedElbow = [&](const FVector& Captured) { return LeftTip + Lift.RotateVector(Captured - LeftTip); };
+			TestTrue(TEXT("The planted arm keeps the captured elbow angle on the lifted chassis"),
+				FVector::Distance(Hierarchy->GetGlobalTransformByIndex(Knee, false).GetLocation(), PlantedElbow(FVector(169.048309, 91.402374, 82.449665))) < 0.1);
 			const int32 RightKnee = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FR_Lower00"), ERigElementType::Bone));
 			TestTrue(FString::Printf(TEXT("The right arm preserves the user's asymmetric Blender pose: %s"), *Hierarchy->GetGlobalTransformByIndex(RightKnee, false).GetLocation().ToString()),
-				FVector::Distance(Hierarchy->GetGlobalTransformByIndex(RightKnee, false).GetLocation(), FVector(-153.891922, 101.280876, 112.597854)) < 0.1);
+				FVector::Distance(Hierarchy->GetGlobalTransformByIndex(RightKnee, false).GetLocation(), PlantedElbow(FVector(-153.891922, 101.280876, 112.597854))) < 0.1);
 		}
 		if (Frame >= 149 && Frame <= 280)
 			for (int32 Side = 0; Side < 4; ++Side)

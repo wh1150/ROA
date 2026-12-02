@@ -53,6 +53,9 @@ struct FTerMuleLegPoseState
 	UPROPERTY() double PassiveAnkleAngle = 0.0;
 	UPROPERTY() FVector4 ReturnAngles = FVector4(0, 0, 0, 0);
 	UPROPERTY() FVector RearPushAnchorWorld = FVector::ZeroVector;
+	UPROPERTY() FVector SweepAnchorWorld = FVector::ZeroVector;
+	UPROPERTY() bool bHasSweepAnchor = false;
+	UPROPERTY() bool bDrivingSweepArm = false;
 	UPROPERTY() FQuat RearSlideStartRotation = FQuat::Identity;
 	UPROPERTY() FVector4 LiftAngles = FVector4(0, 0, 0, 0);
 	UPROPERTY() double ReturnAnkleOffset = 0.0;
@@ -131,6 +134,10 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	UPROPERTY(meta = (Input)) double FrontRecoveryProgress = -1.0;
 	/** Authored prone slide on both hind legs; decreases as they replant for standing. */
 	UPROPERTY(meta = (Input)) double RearSlidePose = 0.0;
+	/** Seconds into the stomp combo. Drives the embedded right arm's physical hinges. */
+	UPROPERTY(meta = (Input)) double ComboStompTime = -1.0;
+	/** Seconds into the stomp, airborne left sweep and hull landing. */
+	UPROPERTY(meta = (Input)) double SweepTime = -1.0;
 
 	/** Resting legs may extend the ankle instead of retaining an upright shin. */
 	UPROPERTY(meta = (Input))

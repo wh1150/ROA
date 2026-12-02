@@ -11,6 +11,20 @@ namespace Ter::MuleRig
 		return FTransform(FQuat(-0.246355355, -0.008147055, 0.010439090, 0.969089210).GetNormalized(), FVector(-1.250991, 1.566566, -41.548645));
 	}
 
+	static const FTransform& TouchdownBody()
+	{
+		// Lift the chassis about the closed bar. Both asymmetric contact points stay on their bearings.
+		static const FTransform Pose = []()
+		{
+			const FVector Left = GetBulldozerToeTip(0);
+			const FVector Pivot = Left - FVector(0, -78.300017, 326.685997);
+			const FQuat Lift((GetBulldozerToeTip(1) - Left).GetSafeNormal(), FMath::DegreesToRadians(25.0));
+			const FTransform Body = ReferenceBody();
+			return FTransform(Lift * Body.GetRotation(), Pivot + Lift.RotateVector(Body.GetLocation() - Pivot));
+		}();
+		return Pose;
+	}
+
 	static double RecoveryEase(const double T)
 	{
 		const double A = FMath::Clamp(T, 0.0, 1.0);
@@ -121,12 +135,9 @@ namespace Ter::MuleRig
 		{
 			const double T = FMath::Clamp(-Pose.Z - 2.0, 0.0, 1.0);
 			const FTransform Loaded = GetBulldozerPreparationBody(1.0);
-			const FTransform Impact = ReferenceBody();
-			const FQuat Raised(FVector::XAxisVector, FMath::DegreesToRadians(18.0));
-			Result.Blend(Loaded, Impact, FMath::SmoothStep(0.55, 1.0, T));
-			// Gather against an upright chest first; only then pitch the whole locked bar forward into impact.
-			Result.SetRotation(T < 0.55 ? FQuat::Slerp(Loaded.GetRotation(), Raised, FMath::SmoothStep(0.045, 0.38, T)).GetNormalized()
-				: FQuat::Slerp(Raised, Impact.GetRotation(), FMath::Square(FMath::Clamp((T - 0.55) / 0.45, 0.0, 1.0))).GetNormalized());
+			const FTransform& Impact = TouchdownBody();
+			// Finish setting the shoulders during the lift. From closure to contact only translation changes.
+			Result.Blend(Loaded, Impact, FMath::SmoothStep(0.045, 0.50, T));
 			// One ballistic arc preserves the peak/landing height with constant downward acceleration.
 			// Match the planted push's exit speed to the launch so release has no velocity discontinuity.
 			constexpr double ReleaseHeight = 12.0;
@@ -148,7 +159,7 @@ namespace Ter::MuleRig
 			Location.Z = Height;
 			Result.SetLocation(Location);
 		}
-		else Result.Blend(FTransform::Identity, ReferenceBody(), FMath::Clamp(Pose.X, 0.0, 1.0));
+		else Result.Blend(FTransform::Identity, TouchdownBody(), FMath::Clamp(Pose.X, 0.0, 1.0));
 		if (Pose.Z <= -4.0)
 		{
 			const double T = FMath::Clamp(-Pose.Z - 4.0, 0.0, 1.0);
@@ -166,7 +177,7 @@ namespace Ter::MuleRig
 		}
 		else if (Pose.Z >= 0.0 && Pose.X >= 1.0)
 		{
-			Result.Blend(ReferenceBody(), SlideBody(), GetBulldozerSlideWeight(Pose.Z));
+			Result.Blend(TouchdownBody(), SlideBody(), GetBulldozerSlideWeight(Pose.Z));
 			// Each shoe catches on a different ridge. Drive the catches by distance so the
 			// last one releases slowly as friction brings the machine to rest.
 			const double Travel = GetBulldozerDashDistanceAlpha(Pose.Z);
@@ -235,10 +246,15 @@ FRigUnit_MuleBulldozer_Execute()
 		GoalDelta.SetScale3D(FVector::OneVector);
 	}
 	// Keep the completed bar locked to the chest through descent, rebound and ground drag.
-	const FTransform ContactBody = Pose.Z <= -4.0 && Pose.Z > -6.0 ? Ter::MuleRig::ReferenceBody() : BodyPresentation;
+	const FTransform ContactBody = Pose.Z <= -4.0 && Pose.Z > -6.0 ? Ter::MuleRig::TouchdownBody() : BodyPresentation;
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
 		FVector Contact = Index < 2 ? Ter::MuleRig::GetBulldozerPoseContact(Index, ContactBody) : Ter::MuleRig::GetToeTipRest(Index);
+		if (Index >= 2 && RecoveryProgress < 0.0 && (Pose.Z <= -2.0 || FrontBarWeight >= 1.0))
+		{
+			// Leave the rear supports behind the advancing pelvis until they drive the slide.
+			Contact.Y -= Pose.Z <= -2.0 ? Ter::MuleRig::GetBulldozerSlamTravel(-Pose.Z - 2.0) : Ter::MuleRig::BulldozerSlamTravel;
+		}
 		if (Index < 2 && Pose.Z < -4.0 && Pose.Z > -5.0)
 		{
 			// The plate catches first. The shoulder takes the blow and recoils once;

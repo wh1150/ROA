@@ -9,6 +9,12 @@ namespace Ter::MuleRig
 	inline constexpr double LeftBraceAngle = -18.0 * UE_DOUBLE_PI / 180.0;
 	inline constexpr double RightPlant = 0.8 / 2.2;
 	inline constexpr double LeftRelease = RightPlant;
+	inline constexpr double BulldozerSlamTravel = 95.0;
+	/** Horizontal throw starts at the end of the planted third of the rebound. */
+	inline double GetBulldozerSlamTravel(double Progress)
+	{
+		return BulldozerSlamTravel * FMath::Clamp((Progress * 3.0 - 1.0) * 0.5, 0.0, 1.0);
+	}
 	/** A single rebound arc, from pushing off to impact; no held apex. */
 	TERENEMY_API FVector GetBulldozerReboundPose(double Progress, double FrontReleaseProgress = 0.0);
 	/** Brief grounded recoil after impact, settled before the dash. */

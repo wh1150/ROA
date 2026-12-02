@@ -65,7 +65,9 @@ enum class ETerMuleSlamPhase : uint8
 	BulldozerDash,
 	BulldozerRecover,
 	BulldozerWindup,
-	BulldozerPush
+	BulldozerPush,
+	ComboStomp,
+	StompSweep
 };
 
 /** Baked polygons and the visibility slot selected for each leg's break. */
@@ -167,7 +169,8 @@ public:
 	void StompForCheat(AActor* Target);
 	void BulldozerForCheat(AActor* Target);
 	/** Development preview: repeat only the bulldozer, returning to the starting transform between takes. */
-	void SetBulldozerLoopForCheat(AActor* Target, bool bEnable);
+	void SetBulldozerLoopForCheat(AActor* Target, bool bEnable) { SetMeleeLoopForCheat(Target, bEnable, ETerMuleSlamPhase::BulldozerWindup); }
+	void SetMeleeLoopForCheat(AActor* Target, bool bEnable, ETerMuleSlamPhase Pattern);
 
 	UFUNCTION(BlueprintCallable, Category="MULE|Deployment")
 	void DeployTraps();
@@ -203,6 +206,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UPointLightComponent> EmergencyLight;
 	/** 몸 전체(피직스 에셋 바디)가 플레이어를 막고, 겹치면 수평으로 밀어낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<class UTerMuleBodyBlockComponent> BodyBlock;
+	UPROPERTY(VisibleAnywhere, Category="MULE") TObjectPtr<class UTerMuleDiveCollider> DiveCollider;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TArray<TObjectPtr<UAIHurtboxComponent>> LegHurtboxes;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UControlRigComponent> ProceduralRig;
 	UPROPERTY(EditDefaultsOnly, Category="MULE") TSubclassOf<UControlRig> ProceduralRigClass;
@@ -524,8 +528,16 @@ private:
 	/** 기준 포즈의 네 발끝(앞왼, 앞오, 뒤오, 뒤왼: 사각형 순서) 월드 위치. 메시가 없으면 false. */
 	bool GetLandingFootprint(FVector (&OutFeet)[4]) const;
 	void BeginStomp(AActor* Target);
+	void BeginComboStomp(AActor* Target);
+	void ComboStompImpact(int32 Beat);
+	void BeginStompSweep(AActor* Target);
+	UFUNCTION() void CheckSweepContacts(UControlRigComponent* Component);
+	void SweepGroundImpact(FVector Contact, bool bHull, const FVector* PerimeterContact = nullptr);
+	void DispatchSweepHit(AActor* Target, const FVector& Contact, FName HitId, bool bWeak);
+	bool IsBulldozerPhase() const;
 	void BeginBulldozer(AActor* Target);
 	void UpdateBulldozer(float DeltaSeconds);
+	void UpdateBulldozerBlock(double Expansion);
 	void BulldozerImpact();
 	void UpdateBulldozerSoil(double Before, double After, bool bLanding);
 	void FinishBulldozerSoil();
@@ -546,6 +558,7 @@ private:
 	void StompImpact();
 	/** The two front toe contacts in the fully closed stomp stance. */
 	void GetStompFootprint(FVector (&Feet)[2]) const;
+	bool IsInStompFootReach(const FVector& Location, const FVector& Foot, double Radius) const;
 	bool IsInStompFootprint(const FVector& Location, const FVector (&Feet)[2]) const;
 	bool IsInStompReach(const FVector& Location) const;
 	FTerCombatHitDispatchParams MakeStompHit(AActor* Target, const FVector& Ground) const;
@@ -679,7 +692,17 @@ private:
 	FVector RigBulldozerPose = FVector(0, 0, -1);
 	double NextBulldozerTime = 0.0;
 	FVector BulldozerDirection = FVector::ForwardVector;
-	bool bBulldozerLoopForCheat = false;
+	bool bMeleeLoopForCheat = false;
+	ETerMuleSlamPhase PreviewMeleeAttack = ETerMuleSlamPhase::BulldozerWindup;
+	FRotator SweepStartRotation = FRotator::ZeroRotator;
+	double SweepSampleTime = 0.0;
+	FVector SweepPreviousHead = FVector::ZeroVector;
+	FVector SweepPreviousArmRelative[5] = {};
+	bool bHasSweepArmSample = false;
+	bool bSweepArmHit = false;
+	FTerHeldParryAttackState SweepParry;
+	ETerMuleSlamPhase LastMeleeAttack = ETerMuleSlamPhase::None;
+	FVector ComboContacts[2] = {};
 	TWeakObjectPtr<AActor> BulldozerLoopTarget;
 	FTransform BulldozerLoopStart = FTransform::Identity;
 	double NextBulldozerLoopTime = 0.0;

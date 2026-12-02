@@ -2,6 +2,8 @@
 
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
+#include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
+#include "Animation/RigUnits/TerMuleSweep.h"
 
 #include "Rigs/RigHierarchy.h"
 
@@ -1231,7 +1233,16 @@ FRigUnit_MuleMechanism_Execute()
 			}
 			const bool bReturningBar = !bRecovery && Pose.RecoveryStep < 0.0 && (BarWeight < Pose.FrontBarWeight || LiftWeight < Pose.FrontLiftWeight);
 			const double RecoveryTravel = bRecovery ? 1.0 - FMath::SmoothStep(LeftRelease, 1.0, FrontRecoveryProgress) : BarWeight;
-			const double DesiredRollTravel = LegTravel[2] + (SideIndex < 2 ? FMath::DegreesToRadians(90.0) * RecoveryTravel : 0.0);
+			const bool bDriveSweep = SideIndex == 0 && bHasSteering && !bBroken && SweepTime >= Sweep::RaiseLeft && SweepTime < Sweep::LeftReplant;
+			if (bDriveSweep && !Pose.bDrivingSweepArm)
+			{
+				Pose.ReturnAngles = CurrentAngles;
+				Pose.ReturnAnkleOffset = Pose.AnkleOffset;
+				Pose.ReturnShinOffset = Pose.ShinOffset;
+			}
+			Pose.bDrivingSweepArm = bDriveSweep;
+			const double SweepTravel = SideIndex == 0 && SweepTime >= Sweep::RaiseLeft ? 1.0 - FMath::SmoothStep(Sweep::LeftReplant, Sweep::LeftPlanted, SweepTime) : 0.0;
+			const double DesiredRollTravel = LegTravel[2] + (SideIndex < 2 ? FMath::DegreesToRadians(90.0) * FMath::Max(RecoveryTravel, SweepTravel) : 0.0);
 			// Cancellation/recovery returns an extended attack bearing within the same per-frame budget.
 			const FLegMotionLimits MotionLimits{CurrentAngles, JointStep, FMath::Max(DesiredRollTravel, FMath::Abs(CurrentAngles[2]) - JointStep)};
 			// A zero-time editor pose evaluation still has to respond to edited foot controls.
@@ -1264,6 +1275,33 @@ FRigUnit_MuleMechanism_Execute()
 			if (bUseLocomotorTargets)
 			{
 				TargetTransform = InputTargets[SideIndex];
+				if (SweepTime >= 0.0 && bTargetsAreFootTips && !bBroken)
+				{
+					FVector Tip = Sweep::Foot(SideIndex, SweepTime, TargetTransform.GetLocation());
+					if (SideIndex != 0)
+					{
+						const FTransform ToWorld = ExecuteContext.GetToWorldSpaceTransform();
+						if (SweepTime <= Sweep::Launch || !Pose.bHasSweepAnchor)
+						{
+							Pose.SweepAnchorWorld = ToWorld.TransformPosition(Tip);
+							Pose.bHasSweepAnchor = true;
+						}
+						else if (SweepTime < Sweep::Launch + 0.19)
+						{
+							const double Free = FMath::SmoothStep(Sweep::Launch + 0.055, Sweep::Launch + 0.19, SweepTime);
+							Tip = FMath::Lerp(ToWorld.InverseTransformPosition(Pose.SweepAnchorWorld), Tip, Free);
+						}
+					}
+					else if (Pose.bHasSweepAnchor && SweepTime >= Sweep::LeftReplant)
+					{
+						const double Step = FMath::SmoothStep(Sweep::LeftReplant, Sweep::LeftPlanted, SweepTime);
+						const FTransform ToWorld = ExecuteContext.GetToWorldSpaceTransform();
+						Tip = FMath::Lerp(ToWorld.InverseTransformPosition(Pose.SweepAnchorWorld), Tip, Step)
+							+ FVector::UpVector * (60.0 * 4.0 * Step * (1.0 - Step));
+					}
+					TargetTransform.SetLocation(Tip);
+				}
+				else Pose.bHasSweepAnchor = false;
 				if (bHasFootControl)
 				{
 					Hierarchy->SetGlobalTransformByIndex(FootControlElement, TargetTransform, false, true);
@@ -1343,7 +1381,9 @@ FRigUnit_MuleMechanism_Execute()
 			double Angle05 = InputAngle(SideIndex, Lower05);
 			double Angle04 = InputAngle(SideIndex, Lower04);
 			double Angle03 = InputAngle(SideIndex, Lower03);
-			const double Angle01 = InputAngle(SideIndex, Lower01);
+			double Angle01 = InputAngle(SideIndex, Lower01);
+			if (SideIndex == 0 && SweepTime >= Sweep::LeftReplant && SweepTime < Sweep::LeftPlanted)
+				Angle01 = FMath::Lerp(Sweep::LeftWristAngles(Sweep::LeftReplant).Z, Angle01, FMath::SmoothStep(Sweep::LeftReplant, Sweep::LeftPlanted, SweepTime));
 			auto ApplyFootAngles = [&]()
 			{
 				SetLocalAxisAngle(Hierarchy, Lower08Bone, LocalX, FMath::Clamp(Angle08, Lower08Min, Lower08Max));
@@ -1495,6 +1535,30 @@ FRigUnit_MuleMechanism_Execute()
 				}
 				MaxLegError = FMath::Max(MaxLegError, FVector::Distance(CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)), TargetTransform.GetLocation()));
 			}
+			else if (bDriveSweep)
+			{
+				const double W = FMath::SmoothStep(Sweep::RaiseLeft, Sweep::Launch - 0.02, SweepTime);
+				FVector4d Angles = FMath::Lerp(FVector4d(Pose.ReturnAngles), Sweep::LeftArmAngles(SweepTime), W);
+				// Unweight the toe before the inward shoulder pitch takes up its load.
+				Angles[0] += FMath::DegreesToRadians(15.0) * (4.0 * W * (1.0 - W));
+				if (Motion)
+					for (int32 Joint = 0; Joint < 4; ++Joint)
+						Angles[Joint] = FMath::Clamp(Angles[Joint], CurrentAngles[Joint] - JointStep, CurrentAngles[Joint] + JointStep);
+				ApplyLegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone, Angles);
+				const FVector Wrist = Sweep::LeftWristAngles(SweepTime);
+				Angle08 = Pose.AnkleOffset = FMath::Lerp(Pose.ReturnAnkleOffset, Wrist.X, W);
+				Angle03 = Pose.ShinOffset = FMath::Lerp(Pose.ReturnShinOffset, Wrist.Y, W);
+				ApplyFootAngles();
+				SetLocalAxisAngle(Hierarchy, Lower01Bone, LocalX, FMath::Lerp(Angle01, Wrist.Z, W));
+				const FVector Hand = CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex));
+				Pose.SweepAnchorWorld = ExecuteContext.GetToWorldSpaceTransform().TransformPosition(Hand);
+				Pose.bHasSweepAnchor = true;
+				if (bHasFootControl)
+				{
+					TargetTransform.SetLocation(Hand);
+					Hierarchy->SetGlobalTransformByIndex(FootControlElement, TargetTransform, false, true);
+				}
+			}
 			else if (bHasSteering && !bRecoveryStanding && (BarWeight > 0.0 || LiftWeight > 0.0 || bReturningBar))
 			{
 				// Rotate inward directly from the planted starting pose; do not re-solve a Cartesian
@@ -1553,7 +1617,9 @@ FRigUnit_MuleMechanism_Execute()
 				const double RestWeight = 1.0 - FMath::SmoothStep(0.0, 1.0, FMath::Clamp(WakeProgress, 0.0, 1.0));
 				const double RecoveryUpright = SideIndex >= 2 && FrontRecoveryProgress >= 0.0 ? FMath::SmoothStep(0.3, 0.6, FrontRecoveryProgress)
 					: bRecoveryStanding ? FMath::SmoothStep(0.6, 1.0, FrontRecoveryProgress) : 1.0;
-				const double Upright = RecoveryUpright * FMath::Lerp((1.0 - RestWeight) * (ShinUprightWeights.IsValidIndex(SideIndex)
+				const double SweepStand = SideIndex == 0 && SweepTime >= Sweep::LeftReplant
+					? FMath::SmoothStep(Sweep::LeftReplant, Sweep::LeftPlanted, SweepTime) : 1.0;
+				const double Upright = SweepStand * RecoveryUpright * FMath::Lerp((1.0 - RestWeight) * (ShinUprightWeights.IsValidIndex(SideIndex)
 					? FMath::Clamp(ShinUprightWeights[SideIndex], 0.0, 1.0)
 					: 1.0), 1.0, Bar);
 				const double Compression = AnkleCompressions.IsValidIndex(SideIndex)
@@ -1562,7 +1628,13 @@ FRigUnit_MuleMechanism_Execute()
 
 				// (a) Foot shape. Lower04 folds by the full angle, Lower05/brk_Lower03 by half each,
 				// so their alternating bends roughly cancel and the fold changes shape, not shin direction.
-				const double FoldRadians = FMath::DegreesToRadians(FootFoldAngle) * Fold;
+				const double ArmLoad = SideIndex == 1 && ComboStompTime >= 0.0 ? ComboStomp::RightArmLoad(ComboStompTime) : 0.0;
+				const bool bLeftFrontDiagonal = SideIndex == 0 || SideIndex == 3;
+				const double SupportFold = FMath::Max(0.0, ComboStomp::SupportLoad(ComboStompTime) * (bLeftFrontDiagonal ? 1.0 : -1.0));
+				const double ReturnToStance = SideIndex == 1
+					? FMath::SmoothStep(ComboStomp::HeavyImpact + 1.85, ComboStomp::HeavyImpact + 2.40, ComboStompTime) : 0.0;
+				const double SweepFold = SweepTime >= 0.0 ? Sweep::HingeFold(SideIndex, SweepTime) : 0.0;
+				const double FoldRadians = FMath::DegreesToRadians(FootFoldAngle * Fold + 31.0 * ArmLoad + 16.0 * SupportFold + SweepFold);
 				Angle05 += RestBendSign(Hierarchy, Lower08Bone, Lower05Bone, Lower04Bone) * 0.5 * FoldRadians;
 				Angle04 += RestBendSign(Hierarchy, Lower05Bone, Lower04Bone, Lower03Bone) * FoldRadians;
 				Angle03 += RestBendSign(Hierarchy, Lower04Bone, Lower03Bone, Lower01Bone) * 0.5 * FoldRadians;
@@ -1634,6 +1706,15 @@ FRigUnit_MuleMechanism_Execute()
 						const FVector2D FootAngles = GetBulldozerFootAngles(SideIndex);
 						Angle08 = Base08 + FootAngles.X * Bar;
 						Angle03 = Base03 + FootAngles.Y * Bar;
+					}
+					if (ArmLoad > 0.0)
+						Angle08 = FMath::Lerp(Angle08, Lower08Max, ArmLoad);
+					// Unwind the extraction posture as the foot takes weight again. Otherwise
+					// the minimum-motion contact solver can keep the ankle at its loaded stop.
+					if (ReturnToStance > 0.0)
+					{
+						Angle08 = FMath::Lerp(Angle08, Base08, ReturnToStance);
+						Angle03 = FMath::Lerp(Angle03, Base03, ReturnToStance);
 					}
 					Angle08 = FMath::Clamp(Angle08, AnkleMin, AnkleMax);
 					Angle03 = FMath::Clamp(Angle03, ShinMin, ShinMax);
