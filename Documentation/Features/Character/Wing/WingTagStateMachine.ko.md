@@ -206,3 +206,15 @@
 - `빠른 펼침`(규칙 옵션·FastOpenTime) 제거. 루프 클립·Unfold·Half 진입·Advanced 블렌드 항목 제거. `Open Time` 기본 0.633초, `Half Open Time` 기본 1.07초(C++ 시점 계산용).
 - `펼칠 때 Fire`는 VFX 작업 때 다른 형태로 바뀔 예정이다.
 - 디버그 Wing 모드 `Montage` 줄: 규칙이 재생 중인 몽타주와 충전 완료.
+
+## 14. 태그 기반 날개 VFX (2026-12-02, 빌드·검증 대기)
+
+- VFX 이름은 게임플레이 태그 `Ter.BodyParts.Wing.VFX.*`(C++ 네이티브: Charge.Up / Charge.Loop / Charge.Done / Fire / Dash / Trail). DA `Vfx` 표에서 태그마다 붙일 곳별 효과(맵: 전체 / 큰 블레이드 / 작은 블레이드, 키 중복 불가)를 연결한다. 블레이드 위치 하나에는 효과 하나: 그 크기의 효과가 있으면 그것, 없으면 전체 효과.
+- 효과의 시간은 태그 안으로 한정한다(사용자 결정).
+  - 규칙의 `Vfx` 칸: 그 규칙의 태그가 **정확히**(가장 하위 태그로) 있는 동안 켜 두고, 떨어지거나 더 하위 태그가 붙으면 끈다(Deactivate). 그래서 Charge → Charge.Complete로 넘어가면 Charge 행의 효과가 꺼지고 Complete 행의 효과가 켜진다. 활성 규칙(목표를 정하는 규칙)이 아니어도 태그가 있으면 켜진다.
+  - 노티파이 `Ter Wing VFX`(VFX 태그 선택, 트랙에 `Wing VFX: Fire`로 표시): 몽타주 안에서 쓰면 그 몽타주가 끝나거나 끊길 때 끈다. 몽타주가 아닌 클립에서는 1회성 효과만 쓴다.
+  - 몽타주 차단 규칙이 적용되면 모든 규칙 VFX를 끄고 노티파이 VFX도 새로 만들지 않는다.
+  - 열림 정도 조건(VfxMinOpenness)과 접힐 때 전부 끄기는 없앴다.
+- 차지 해제 시 Fire는 내지 않는다(종료 몽타주는 만들었다가 빼기로 함, 사용자 2026-12-02).
+- VFX 처리는 뮤리엘 AnimInstance에서 날개 액터로 옮겼다. `VFX 몸 동작`, `펼칠 때 Fire`, 충전 단계(ChargePhase·Charge Complete Tag·CompleteCharge), 몸 상태(BodyState·RequestBodyState·OnBodyState*·OnChargePhaseChanged), VFX 개별 칸 9개와 VfxMinOpenness를 없앴다(블루프린트 사용처 없음 확인).
+- 디버그 Wing 모드 `Montage` 줄에 살아 있는 VFX 수를 표시한다.

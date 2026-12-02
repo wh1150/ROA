@@ -4,10 +4,15 @@
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Character/BodyPart/TerWingFxPointComponent.h"
 #include "Character/BodyPart/TerWingMotionData.h"
 #include "Character/BodyPart/TerWingMurielAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/World.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #if WITH_EDITOR
 #include "AnimationRuntime.h"
 #include "AnimGraphNode_TransitionResult.h"
@@ -27,6 +32,8 @@
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SkeletalMesh.h"
 #endif
+
+DEFINE_LOG_CATEGORY_STATIC(LogTerWingActor, Log, All);
 
 ATerWingActor::ATerWingActor()
 {
@@ -52,7 +59,7 @@ void ATerWingActor::Tick(const float DeltaSeconds)
 	}
 	if (const UTerWingMurielAnimInstance* Anim = Cast<UTerWingMurielAnimInstance>(WingMesh->GetAnimInstance()))
 	{
-		UpdateStateMachine(*Anim, DeltaSeconds);
+		UpdateStateMachine(*Anim);
 	}
 }
 
@@ -62,41 +69,21 @@ void ATerWingActor::RequestPoseState(const ETerWingPoseTarget State)
 	bHasPoseRequest = true;
 }
 
-void ATerWingActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
-{
-	UnbindTagEvents();
-	if (bStateInitialized)
-	{
-		OnPoseStateExited(PoseState);
-		OnBodyStateExited(BodyState);
-		bStateInitialized = false;
-	}
-	Super::EndPlay(EndPlayReason);
-}
-
 void ATerWingActor::ClearPoseStateRequest()
 {
 	bHasPoseRequest = false;
 }
 
-void ATerWingActor::RequestBodyState(const ETerWingBodyState State)
+void ATerWingActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	RequestedBodyState = State;
-	bHasBodyRequest = true;
-}
-
-void ATerWingActor::ClearBodyStateRequest()
-{
-	bHasBodyRequest = false;
-}
-
-void ATerWingActor::CompleteCharge()
-{
-	if (BodyState == ETerWingBodyState::Transform)
+	UnbindTagEvents();
+	DestroyAllVfx();
+	if (bStateInitialized)
 	{
-		bRequestedChargeComplete = true;
-		UpdateChargePhase();
+		OnPoseStateExited(PoseState);
+		bStateInitialized = false;
 	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATerWingActor::BindTagEvents(const UTerWingMotionData& Data)
@@ -117,12 +104,35 @@ void ATerWingActor::BindTagEvents(const UTerWingMotionData& Data)
 	BoundAbilitySystem = ASC;
 	BoundData = &Data;
 	bTagsDirty = true;
-	// equip time: the rule montages (small assets, loaded once per wing actor)
+
+	// equip time: the rule montages and the VFX systems (small assets, loaded once per wing actor)
+	DestroyAllVfx();
 	RuleMontages.Reset();
 	for (const FTerWingTagRule& R : Data.Rules)
 	{
 		RuleMontages.Add(R.Montage.IsNull() ? nullptr : R.Montage.LoadSynchronous());
 	}
+	LoadedVfx.Reset();
+	for (const FTerWingVfx& V : Data.Vfx)
+	{
+		if (!V.Tag.IsValid())
+		{
+			continue;
+		}
+		auto Load = [&V](const ETerWingVfxTarget Target) -> UNiagaraSystem*
+		{
+			const TSoftObjectPtr<UNiagaraSystem>* System = V.Effects.Find(Target);
+			return System && !System->IsNull() ? System->LoadSynchronous() : nullptr;
+		};
+		FTerWingLoadedVfx& Loaded = LoadedVfx.FindOrAdd(V.Tag);
+		Loaded.All = Load(ETerWingVfxTarget::All);
+		Loaded.Large = Load(ETerWingVfxTarget::LargeBlades);
+		Loaded.Small = Load(ETerWingVfxTarget::SmallBlades);
+	}
+	const int32 N = Data.Rules.Num();
+	RuleExact.Init(false, N);
+	RuleVfxOn.Init(false, N);
+	RuleVfx.SetNum(N);
 	ActiveRule = INDEX_NONE;
 }
 
@@ -149,7 +159,6 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 {
 	bTagsDirty = false;
 	const UAbilitySystemComponent* ASC = BoundAbilitySystem.Get();
-	bChargeCompleteTag = ASC && Data.ChargeCompleteTag.IsValid() && ASC->HasMatchingGameplayTag(Data.ChargeCompleteTag);
 
 	// exact match against the most specific owned tags: a tag is dropped when a child of it is also owned
 	// (a strong attack owns Attack + Attack.Strong, so only Attack.Strong rules match)
@@ -207,20 +216,24 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 	ActiveRuleTitle = Rule ? Rule->Title : FString();
 	bCloseImmediately = Rule && Rule->bCloseImmediately;
 	bBodyClipsBlocked = Rule && Rule->bBlockBodyClips;
-	bFireOnOpen = Rule && Rule->bFireOnOpen;
-	RuleBodyState = Rule ? Rule->VfxBody : ETerWingBodyState::Idle;
 	bRuleChanged |= ActiveRule != PreviousRule;
+
+	const int32 N = Data.Rules.Num();
+	RuleExact.SetNumZeroed(N);
+	for (int32 I = 0; I < N; ++I)
+	{
+		RuleExact[I] = Leaf.HasAnyExact(Data.Rules[I].Tags);
+	}
 }
 
-void ATerWingActor::UpdateRuleMontage(UAnimInstance& Anim)
+void ATerWingActor::UpdateMontages(const UTerWingMotionData& Data, UAnimInstance& Anim)
 {
 	if (ActiveMontage && !Anim.Montage_IsPlaying(ActiveMontage))
 	{
 		ActiveMontage = nullptr;
 	}
-	// the montage ends (with its own Blend Out) on a blocking rule (guard, hit, ...) or once the player no longer has any tag
-	// of the rule that started it (a child counts: Charge.Complete keeps a Charge montage); the loop below is already the
-	// new rule's
+	// an entry montage ends (with its own Blend Out) once the player has none of its rule's tags (a child counts:
+	// Charge.Complete keeps a Charge montage); any montage ends on a blocking rule (guard, hit, ...)
 	const UAbilitySystemComponent* ASC = BoundAbilitySystem.Get();
 	if (ActiveMontage && (bBodyClipsBlocked || !ASC || !ASC->HasAnyMatchingGameplayTags(MontageTags)))
 	{
@@ -237,18 +250,183 @@ void ATerWingActor::UpdateRuleMontage(UAnimInstance& Anim)
 		return;
 	}
 	bRuleChanged = false;
-	// a newly active rule with a montage plays it once over its loop; without one, a montage still playing goes on while
-	// its tags stay
+	// a newly active rule with a montage plays it once over its loop; without one, a montage still playing goes on
 	UAnimMontage* Montage = RuleMontages.IsValidIndex(ActiveRule) ? RuleMontages[ActiveRule].Get() : nullptr;
-	const UTerWingMotionData* Data = BoundData.Get();
-	if (Montage && Data && Anim.Montage_Play(Montage) > 0.f)
+	if (Montage && Anim.Montage_Play(Montage) > 0.f)
 	{
 		ActiveMontage = Montage;
-		MontageTags = Data->Rules[ActiveRule].Tags;
+		MontageTags = Data.Rules[ActiveRule].Tags;
 	}
 }
 
-void ATerWingActor::UpdateStateMachine(const UTerWingMurielAnimInstance& Anim, const float DeltaSeconds)
+bool ATerWingActor::CanSpawnVfx() const
+{
+	const UTerWingMotionData* Data = BoundData.Get();
+	const UWorld* World = GetWorld();
+	return Data && Data->bEnableVfx && World && World->IsGameWorld() && World->GetNetMode() != NM_DedicatedServer;
+}
+
+void ATerWingActor::GatherFxPoints()
+{
+	// the points are construction-script components of this actor
+	FxPoints.Reset();
+	TArray<UTerWingFxPointComponent*> Points;
+	GetComponents(Points);
+	for (UTerWingFxPointComponent* Point : Points)
+	{
+		FxPoints.Add(Point);
+	}
+	if (FxPoints.IsEmpty() && !bWarnedNoFxPoints)
+	{
+		UE_LOG(LogTerWingActor, Warning, TEXT("%s: no UTerWingFxPointComponent: wing VFX have nowhere to play"), *GetName());
+		bWarnedNoFxPoints = true;
+	}
+}
+
+void ATerWingActor::SpawnVfx(const FGameplayTag VfxTag, TArray<TWeakObjectPtr<UNiagaraComponent>>& Out)
+{
+	const FTerWingLoadedVfx* Loaded = LoadedVfx.Find(VfxTag);
+	if (!Loaded || (!Loaded->All && !Loaded->Large && !Loaded->Small))
+	{
+		return;
+	}
+	if (FxPoints.IsEmpty() || !FxPoints[0].IsValid())
+	{
+		GatherFxPoints();
+	}
+	for (const TWeakObjectPtr<UTerWingFxPointComponent>& Weak : FxPoints)
+	{
+		UTerWingFxPointComponent* Point = Weak.Get();
+		// one effect per point: the blade size's own effect, else the one for all blades
+		UNiagaraSystem* Specific = Point ? (Point->bLargeBlade ? Loaded->Large : Loaded->Small) : nullptr;
+		UNiagaraSystem* Template = Specific ? Specific : (Point ? Loaded->All.Get() : nullptr);
+		if (!Template)
+		{
+			continue;
+		}
+		// the point carries the blade's place, direction and size; one-shot systems destroy themselves when done
+		if (UNiagaraComponent* P = UNiagaraFunctionLibrary::SpawnSystemAttached(Template, Point, NAME_None, FVector::ZeroVector,
+			FRotator::ZeroRotator, FVector(1.f), EAttachLocation::SnapToTargetIncludingScale, /*bAutoDestroy*/ true, ENCPoolMethod::None))
+		{
+			Out.Add(P);
+		}
+	}
+}
+
+void ATerWingActor::StopVfx(TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps)
+{
+	for (const TWeakObjectPtr<UNiagaraComponent>& Weak : Comps)
+	{
+		if (UNiagaraComponent* P = Weak.Get(); IsValid(P))
+		{
+			P->Deactivate();  // bAutoDestroy: the component goes once its particles are gone
+		}
+	}
+	Comps.Reset();
+}
+
+void ATerWingActor::DestroyAllVfx()
+{
+	auto Destroy = [](TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps)
+	{
+		for (const TWeakObjectPtr<UNiagaraComponent>& Weak : Comps)
+		{
+			if (UNiagaraComponent* P = Weak.Get(); IsValid(P))
+			{
+				P->DestroyComponent();
+			}
+		}
+		Comps.Reset();
+	};
+	for (TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps : RuleVfx)
+	{
+		Destroy(Comps);
+	}
+	for (FMontageVfx& M : MontageVfx)
+	{
+		Destroy(M.Comps);
+	}
+	MontageVfx.Reset();
+	for (bool& bOn : RuleVfxOn)
+	{
+		bOn = false;
+	}
+	ActiveVfxCount = 0;
+}
+
+void ATerWingActor::PlayVfx(const FGameplayTag VfxTag, UAnimMontage* OwnerMontage)
+{
+	if (!CanSpawnVfx() || bBodyClipsBlocked)
+	{
+		return;
+	}
+	TArray<TWeakObjectPtr<UNiagaraComponent>> Spawned;
+	SpawnVfx(VfxTag, Spawned);
+	if (!OwnerMontage || Spawned.IsEmpty())
+	{
+		return;
+	}
+	FMontageVfx* Entry = MontageVfx.FindByPredicate([OwnerMontage](const FMontageVfx& M) { return M.Montage.Get() == OwnerMontage; });
+	if (!Entry)
+	{
+		Entry = &MontageVfx.AddDefaulted_GetRef();
+		Entry->Montage = OwnerMontage;
+	}
+	Entry->Comps.Append(Spawned);
+}
+
+void ATerWingActor::UpdateVfx(const UTerWingMotionData& Data, const UAnimInstance& Anim)
+{
+	// rule VFX live while the rule's tag is exactly on the player (not under a child tag) and no rule blocks
+	const bool bSpawn = CanSpawnVfx();
+	const int32 N = Data.Rules.Num();
+	RuleVfxOn.SetNumZeroed(N);
+	RuleExact.SetNumZeroed(N);
+	RuleVfx.SetNum(N);
+	for (int32 I = 0; I < N; ++I)
+	{
+		const bool bOn = RuleExact[I] && !bBodyClipsBlocked && !Data.Rules[I].Vfx.IsEmpty();
+		if (bOn && !RuleVfxOn[I] && bSpawn)
+		{
+			for (const FGameplayTag& Tag : Data.Rules[I].Vfx)
+			{
+				SpawnVfx(Tag, RuleVfx[I]);
+			}
+		}
+		else if (!bOn && RuleVfxOn[I])
+		{
+			StopVfx(RuleVfx[I]);
+		}
+		RuleVfxOn[I] = bOn;
+	}
+	// notify VFX live while their montage plays
+	for (int32 I = MontageVfx.Num() - 1; I >= 0; --I)
+	{
+		const UAnimMontage* M = MontageVfx[I].Montage.Get();
+		if (!M || !Anim.Montage_IsPlaying(M))
+		{
+			StopVfx(MontageVfx[I].Comps);
+			MontageVfx.RemoveAtSwap(I);
+		}
+	}
+	int32 Alive = 0;
+	auto Count = [&Alive](TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps)
+	{
+		Comps.RemoveAll([](const TWeakObjectPtr<UNiagaraComponent>& Weak) { return !IsValid(Weak.Get()); });
+		Alive += Comps.Num();
+	};
+	for (TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps : RuleVfx)
+	{
+		Count(Comps);
+	}
+	for (FMontageVfx& M : MontageVfx)
+	{
+		Count(M.Comps);
+	}
+	ActiveVfxCount = Alive;
+}
+
+void ATerWingActor::UpdateStateMachine(const UTerWingMurielAnimInstance& Anim)
 {
 	const UTerWingMotionData& Data = Anim.GetMotionData();
 	if (!BoundAbilitySystem.IsValid() || BoundData.Get() != &Data)
@@ -261,34 +439,20 @@ void ATerWingActor::UpdateStateMachine(const UTerWingMurielAnimInstance& Anim, c
 	}
 	if (UAnimInstance* MeshAnim = WingMesh->GetAnimInstance())
 	{
-		UpdateRuleMontage(*MeshAnim);
+		UpdateMontages(Data, *MeshAnim);
+		UpdateVfx(Data, *MeshAnim);
 	}
-	bDebugChargeComplete = Anim.bDebugChargeComplete;
-
 	SetPoseState(bHasPoseRequest ? RequestedPoseState : (Anim.bDebugForceState ? Anim.DebugState : EvaluatePoseState()));
-	SetBodyState(bHasBodyRequest ? RequestedBodyState : EvaluateBodyState());
-	UpdateChargePhase();
 	if (!bStateInitialized)
 	{
 		bStateInitialized = true;
 		OnPoseStateEntered(PoseState);
-		OnBodyStateEntered(BodyState);
 	}
 }
 
 ETerWingPoseTarget ATerWingActor::EvaluatePoseState_Implementation() const
 {
 	return RulePoseTarget;
-}
-
-ETerWingBodyState ATerWingActor::EvaluateBodyState_Implementation() const
-{
-	// the charge rule ending: one update of Return so the release burst plays, then the next rule's body state
-	if (BodyState == ETerWingBodyState::Transform && RuleBodyState != ETerWingBodyState::Transform)
-	{
-		return ETerWingBodyState::Return;
-	}
-	return RuleBodyState;
 }
 
 void ATerWingActor::SetPoseState(const ETerWingPoseTarget State)
@@ -305,45 +469,6 @@ void ATerWingActor::SetPoseState(const ETerWingPoseTarget State)
 	if (bStateInitialized)
 	{
 		OnPoseStateEntered(PoseState);
-	}
-}
-
-void ATerWingActor::SetBodyState(const ETerWingBodyState State)
-{
-	if (BodyState == State)
-	{
-		return;
-	}
-	if (bStateInitialized)
-	{
-		OnBodyStateExited(BodyState);
-	}
-	BodyState = State;
-	bRequestedChargeComplete = false;
-	if (bStateInitialized)
-	{
-		OnBodyStateEntered(BodyState);
-	}
-}
-
-void ATerWingActor::UpdateChargePhase()
-{
-	ETerWingChargePhase Phase = ETerWingChargePhase::None;
-	if (BodyState == ETerWingBodyState::Transform)
-	{
-		// the player's Charge.Complete tag (or CompleteCharge / the wing AnimInstance debug toggle)
-		bChargeComplete = bRequestedChargeComplete || bDebugChargeComplete || bChargeCompleteTag;
-		Phase = bChargeComplete ? ETerWingChargePhase::Charged : ETerWingChargePhase::Charging;
-	}
-	else
-	{
-		bChargeComplete = false;
-	}
-	if (Phase != ChargePhase)
-	{
-		const ETerWingChargePhase Previous = ChargePhase;
-		ChargePhase = Phase;
-		OnChargePhaseChanged(Previous, Phase);
 	}
 }
 

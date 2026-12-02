@@ -271,7 +271,6 @@ void UTerPlayerDebugComponent::DrawWingDebug()
 		}
 	}
 	auto Name = [](auto Value) { return StaticEnum<decltype(Value)>()->GetNameStringByValue(static_cast<int64>(Value)); };
-	auto YesNo = [](const bool bValue) { return bValue ? TEXT("Y") : TEXT("N"); };
 
 	FString Text = TEXT("Wing Debug");
 	const UTerWingAnimInstance* Anim = Wing && Wing->GetWingMesh()
@@ -287,15 +286,13 @@ void UTerPlayerDebugComponent::DrawWingDebug()
 	const UTerWingMurielAnimInstance* Muriel = Cast<UTerWingMurielAnimInstance>(Anim);
 	if (Muriel)
 	{
-		Text += FString::Printf(TEXT("\nActor  Pose: %s (%s)  Body: %s (%s)  Charge: %s"),
-			*Name(Wing->PoseState), Wing->bHasPoseRequest ? TEXT("request") : TEXT("auto"),
-			*Name(Wing->BodyState), Wing->bHasBodyRequest ? TEXT("request") : TEXT("auto"), *Name(Wing->ChargePhase));
-		Text += FString::Printf(TEXT("\nRule   %s%s%s%s"),
+		Text += FString::Printf(TEXT("\nActor  Pose: %s (%s)"),
+			*Name(Wing->PoseState), Wing->bHasPoseRequest ? TEXT("request") : TEXT("auto"));
+		Text += FString::Printf(TEXT("\nRule   %s%s%s"),
 			Wing->ActiveRuleTitle.IsEmpty() ? TEXT("Default") : *Wing->ActiveRuleTitle,
 			Wing->bCloseImmediately ? TEXT("  CloseNow") : TEXT(""),
-			Wing->bBodyClipsBlocked ? TEXT("  BlockMontage") : TEXT(""), Wing->bFireOnOpen ? TEXT("  Fire") : TEXT(""));
-		Text += FString::Printf(TEXT("\nMontage %s  Charge complete: %s"), *GetNameSafe(Wing->ActiveMontage),
-			YesNo(Wing->bChargeComplete));
+			Wing->bBodyClipsBlocked ? TEXT("  BlockMontage") : TEXT(""));
+		Text += FString::Printf(TEXT("\nMontage %s  VFX %d active"), *GetNameSafe(Wing->ActiveMontage), Wing->ActiveVfxCount);
 		Text += FString::Printf(TEXT("\nAnim   Base: %s  Full open: %.2f  Half: %.2f  Half<->Full: %.2f  Sprint: %.2f  Hold: %.2f"),
 			*Name(Muriel->BaseState), Muriel->MurielOpenness, Muriel->HalfProgress, Muriel->HalfFullWeight, Muriel->SprintWeight,
 			Muriel->HoldTimeRemaining);
@@ -312,8 +309,7 @@ void UTerPlayerDebugComponent::DrawWingDebug()
 	}
 	if (Muriel)
 	{
-		Text += FString::Printf(TEXT("\nWeapon %.2f  VFX %d active  Trails: %s"),
-			Muriel->WeaponVisibility, Muriel->ActiveFxCount, Muriel->bTrailsActive ? TEXT("On") : TEXT("Off"));
+		Text += FString::Printf(TEXT("\nWeapon %.2f"), Muriel->WeaponVisibility);
 	}
 	DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
 #endif

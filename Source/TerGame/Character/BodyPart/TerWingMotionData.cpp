@@ -1,8 +1,20 @@
 #include "Character/BodyPart/TerWingMotionData.h"
 
 #include "Animation/AnimMontage.h"
+#include "NiagaraSystem.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Player/TerPlayerTags.h"
+
+namespace TerWingTags
+{
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(VFX, "Ter.BodyParts.Wing.VFX", "Wing VFX names (UTerWingMotionData::Vfx maps them to Niagara systems).");
+	UE_DEFINE_GAMEPLAY_TAG(VFX_Charge_Up, "Ter.BodyParts.Wing.VFX.Charge.Up");
+	UE_DEFINE_GAMEPLAY_TAG(VFX_Charge_Loop, "Ter.BodyParts.Wing.VFX.Charge.Loop");
+	UE_DEFINE_GAMEPLAY_TAG(VFX_Charge_Done, "Ter.BodyParts.Wing.VFX.Charge.Done");
+	UE_DEFINE_GAMEPLAY_TAG(VFX_Fire, "Ter.BodyParts.Wing.VFX.Fire");
+	UE_DEFINE_GAMEPLAY_TAG(VFX_Dash, "Ter.BodyParts.Wing.VFX.Dash");
+	UE_DEFINE_GAMEPLAY_TAG(VFX_Trail, "Ter.BodyParts.Wing.VFX.Trail");
+}
 
 namespace TerWingMotion
 {
@@ -41,7 +53,6 @@ void FTerWingTagRule::UpdateTitle()
 UTerWingMotionData::UTerWingMotionData()
 {
 	Rules = MakeDefaultRules();
-	ChargeCompleteTag = TerPlayerTags::State_Action_Charge_Complete;
 	// montages and VFX are set on the DA asset (DA_Ellie_WingMurielMotion), not here
 }
 
@@ -59,7 +70,7 @@ TArray<FTerWingTagRule> UTerWingMotionData::MakeDefaultRules()
 	Locked.bCloseImmediately = true;
 	Locked.bBlockBodyClips = true;
 	Out.Add(Rule({TerPlayerTags::State_Action_Dash}, ETerWingPoseTarget::Full));
-	Out.Add_GetRef(Rule({TerPlayerTags::State_Action_Attack_Strong}, ETerWingPoseTarget::Full)).bFireOnOpen = true;
+	Out.Add_GetRef(Rule({TerPlayerTags::State_Action_Attack_Strong}, ETerWingPoseTarget::Full)).Vfx.AddTag(TerWingTags::VFX_Fire);
 	Out.Add_GetRef(Rule({TerPlayerTags::State_Action_Attack}, ETerWingPoseTarget::Fold)).bCloseImmediately = true;
 	Out.Add(Rule({TerPlayerTags::State_Movement_InAir}, ETerWingPoseTarget::Full));
 	Out.Add(Rule({TerPlayerTags::State_Locomotion_Sprint}, ETerWingPoseTarget::Sprint));
@@ -71,15 +82,25 @@ TArray<FTerWingTagRule> UTerWingMotionData::MakeDefaultRules()
 	return Out;
 }
 
+void FTerWingVfx::UpdateTitle()
+{
+	const FString Left = Tag.IsValid() ? Tag.GetTagName().ToString().RightChop(FString(TEXT("Ter.BodyParts.Wing.VFX.")).Len()) : FString(TEXT("(태그 없음)"));
+	TArray<FString> Keys;
+	for (const ETerWingVfxTarget Target : {ETerWingVfxTarget::All, ETerWingVfxTarget::LargeBlades, ETerWingVfxTarget::SmallBlades})
+	{
+		if (const TSoftObjectPtr<UNiagaraSystem>* System = Effects.Find(Target); System && !System->IsNull())
+		{
+			Keys.Add(Target == ETerWingVfxTarget::All ? TEXT("전체") : Target == ETerWingVfxTarget::LargeBlades ? TEXT("큰") : TEXT("작은"));
+		}
+	}
+	Title = FString::Printf(TEXT("%s → %s"), *Left, Keys.IsEmpty() ? TEXT("(효과 없음)") : *FString::Join(Keys, TEXT("·")));
+}
+
 void UTerWingMotionData::GetObservedTags(FGameplayTagContainer& OutTags) const
 {
 	for (const FTerWingTagRule& R : Rules)
 	{
 		OutTags.AppendTags(R.Tags);
-	}
-	if (ChargeCompleteTag.IsValid())
-	{
-		OutTags.AddTag(ChargeCompleteTag);
 	}
 }
 
@@ -90,6 +111,10 @@ void UTerWingMotionData::PostLoad()
 	{
 		R.UpdateTitle();
 	}
+	for (FTerWingVfx& V : Vfx)
+	{
+		V.UpdateTitle();
+	}
 }
 
 #if WITH_EDITOR
@@ -99,6 +124,10 @@ void UTerWingMotionData::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	for (FTerWingTagRule& R : Rules)
 	{
 		R.UpdateTitle();
+	}
+	for (FTerWingVfx& V : Vfx)
+	{
+		V.UpdateTitle();
 	}
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "NativeGameplayTags.h"
 #include "TerWingTypes.generated.h"
 
 UENUM(BlueprintType)
@@ -20,14 +21,6 @@ enum class ETerWingBodyState : uint8
 	Transform,
 	Return,
 	Dash
-};
-
-UENUM(BlueprintType)
-enum class ETerWingChargePhase : uint8
-{
-	None,
-	Charging,
-	Charged
 };
 
 /** 뮤리엘 날개 기본 층 목표(태그 규칙이 고른다). */
@@ -53,3 +46,24 @@ enum class ETerWingBaseState : uint8
 	HoldOpen UMETA(ToolTip="목표가 접힘이 된 뒤 접기 전 대기(Close Delay)"),
 	Closing
 };
+
+/** 날개 VFX 효과를 붙일 블레이드 위치(Wing Fx Point). */
+UENUM(BlueprintType)
+enum class ETerWingVfxTarget : uint8
+{
+	All UMETA(DisplayName="전체", ToolTip="모든 블레이드 위치"),
+	LargeBlades UMETA(DisplayName="큰 블레이드", ToolTip="Large Blade가 켜진 위치(A·D)"),
+	SmallBlades UMETA(DisplayName="작은 블레이드", ToolTip="Large Blade가 꺼진 위치(B·C)"),
+};
+
+/** 날개 VFX 이름(사용자 2026-12-02). 실제 나이아가라는 UTerWingMotionData::Vfx 표에서 연결한다. */
+namespace TerWingTags
+{
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VFX);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VFX_Charge_Up);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VFX_Charge_Loop);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VFX_Charge_Done);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VFX_Fire);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VFX_Dash);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VFX_Trail);
+}
