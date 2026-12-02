@@ -5,6 +5,7 @@
 
 class USceneComponent;
 class USkeletalMeshComponent;
+enum class ETerWingWeaponStowMode : uint8;
 
 /**
  * 날개 칼 거치. 몸 파츠 "Back" 슬롯에 붙은 날개 액터의 칼 좌석(UTerWingSeatComponent)을 칼 앵커로 쓴다.
@@ -20,6 +21,7 @@ public:
 	UTerWingMountComponent();
 
 	static USceneComponent* FindAnchor(const AActor* Owner, FName AnchorName);
+	static ETerWingWeaponStowMode GetWeaponStowMode(const AActor* Owner);
 
 	UFUNCTION(BlueprintPure, Category="Ter|WingMount")
 	USceneComponent* GetAnchor(FName AnchorName) const;

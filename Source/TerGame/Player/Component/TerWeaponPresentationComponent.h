@@ -151,6 +151,7 @@ struct FTerPresentedMeshEntry
 	bool bSheathed = false;
 	/** The tail sheath dissolve (SetSheathVisibility) last wrote this weapon's dissolve parameter. */
 	bool bSheathDissolveApplied = false;
+	bool bStowedHidden = false;
 };
 
 /** Character-owned runtime presentation for equipped weapons. */
@@ -212,7 +213,7 @@ public:
 	/** True while a weapon whose stowed target is this socket name is drawn (Action state). The wings open per weapon. */
 	bool IsStowedTargetDrawn(FName StowedTargetSocketName) const;
 
-	/** Seat anchor for a stowed socket name: a wing mount seat first, then a tail sheath seat (null: float as before). */
+	/** WingMount uses a wing seat first, then a tail sheath seat. Hidden and Floating bypass both. */
 	static USceneComponent* FindStowAnchor(const AActor* Owner, FName StowedTargetSocketName);
 
 	/** Only one weapon may be in Action state. Transitioning one stows the previous Action weapon. */
@@ -354,6 +355,7 @@ private:
 	 * while the Stowed weapon actually sits on the anchor, not while a unit still carries it there.
 	 */
 	void RefreshStowedAnchorMotion(FTerPresentedMeshEntry& Entry) const;
+	void RefreshStowedVisibility(FTerPresentedMeshEntry& Entry) const;
 	/** Seats Floating on a tail sheath anchor (no follow, no float). */
 	void SeatOnSheath(FTerPresentedMeshEntry& Entry, USceneComponent* SheathAnchor) const;
 	/** The weapon actually rests on the sheath anchor (stowed, transition attached to Floating, Floating on the sheath). */

@@ -51,6 +51,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Wing")
 	USkeletalMeshComponent* GetWingMesh() const { return WingMesh; }
 
+	/** 평상시 무기 표현. Action 상태의 손 부착에는 영향을 주지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Weapon")
+	ETerWingWeaponStowMode WeaponStowMode = ETerWingWeaponStowMode::WingMount;
+
 	// Requests take effect on the next actor update. Clear to resume automatic control.
 	UFUNCTION(BlueprintCallable, Category="Ter|Wing|State")
 	void RequestPoseState(ETerWingPoseTarget State);

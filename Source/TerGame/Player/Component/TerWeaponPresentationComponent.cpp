@@ -7,6 +7,7 @@
 #include "Character/TerPresentationMesh.h"
 #include "Character/BodyPart/TerTailSheathComponent.h"
 #include "Character/BodyPart/TerWingMountComponent.h"
+#include "Character/BodyPart/TerWingTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -511,9 +512,10 @@ void UTerWeaponPresentationComponent::ReceiveWeaponPresentationStateChanged_Impl
 	(void)PresentationState;
 	if (UMeshComponent* MeshComponent = GetPresentedMesh(EquipmentSlot))
 	{
+		const FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
 		// The mesh only: children such as the avoidance shape keep their own visibility.
 		MeshComponent->SetVisibility(true);
-		MeshComponent->SetHiddenInGame(false);
+		MeshComponent->SetHiddenInGame(Entry && Entry->bStowedHidden);
 	}
 }
 
@@ -806,6 +808,7 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		if (auto* Sheath = Entry->PresentationActor->FindComponentByClass<UTerChargedSheathComponent>()) Sheath->OnWeaponStowed();
 	}
 	Entry->PresentationState = PresentationState;
+	RefreshStowedVisibility(*Entry);
 	RefreshStowedAnchorMotion(*Entry);
 	return true;
 }
@@ -848,7 +851,8 @@ bool UTerWeaponPresentationComponent::StartTransitionEffects(
 	});
 
 	// A weapon drawn out of a dissolved tail sheath leaves no visible ghost there (SetSheathVisibility).
-	const float GhostVisibility = InitialEntry.bSheathDissolveApplied ? FMath::Min(RealVisibility, SheathVisibility) : RealVisibility;
+	const float GhostVisibility = InitialEntry.bStowedHidden ? 0.0f :
+		(InitialEntry.bSheathDissolveApplied ? FMath::Min(RealVisibility, SheathVisibility) : RealVisibility);
 	if (bHasGhostUnit && GhostVisibility > UE_KINDA_SMALL_NUMBER)
 	{
 		ATerPresentationActor* Ghost = SpawnGhost(InitialEntry, GhostTransform, GhostAnchor, GhostAnchorSocketName);
@@ -914,6 +918,11 @@ bool UTerWeaponPresentationComponent::StartTransitionEffects(
 	{
 		if (Template && Template->GetEffectTarget() == ETerPresentationEffectTarget::Real)
 		{
+			// Hidden weapons appear in the hand instead of flying in from an unused floating anchor.
+			if (Entry->bStowedHidden && BaseContext.ToState == ETerWeaponPresentationState::Action && Template->DrivesRealTransform())
+			{
+				continue;
+			}
 			if (UTerPresentationTransitionEffect* Effect = AcquireEffect(*Entry, Template))
 			{
 				RealEffects.Emplace(Effect, Effect->ExecutionSerial);
@@ -1207,7 +1216,7 @@ void UTerWeaponPresentationComponent::HandleFollowTeleported(
 	{
 		Entry->PresentationActor->GetTrailComponent()->RestartTrails();
 	}
-	if (!Entry || Entry->bRemoving || !TransitionComponent || Entry->PresentationState != ETerWeaponPresentationState::Stowed ||
+	if (!Entry || Entry->bRemoving || Entry->bStowedHidden || !TransitionComponent || Entry->PresentationState != ETerWeaponPresentationState::Stowed ||
 		TransitionComponent->GetAttachParent() != Entry->FloatingMotionComponent)
 	{
 		return;
@@ -1668,6 +1677,10 @@ bool UTerWeaponPresentationComponent::GetSheathDissolveTimes(float& OutShortest,
 
 USceneComponent* UTerWeaponPresentationComponent::FindStowAnchor(const AActor* Owner, const FName StowedTargetSocketName)
 {
+	if (UTerWingMountComponent::GetWeaponStowMode(Owner) != ETerWingWeaponStowMode::WingMount)
+	{
+		return nullptr;
+	}
 	if (USceneComponent* WingAnchor = UTerWingMountComponent::FindAnchor(Owner, StowedTargetSocketName))
 	{
 		return WingAnchor;
@@ -1704,17 +1717,33 @@ void UTerWeaponPresentationComponent::RefreshStowedTargets()
 		{
 			SeatOnSheath(Entry, SheathAnchor);
 		}
-		else if (!SheathAnchor && Entry.bSheathed)
+		else if (!SheathAnchor && (Entry.bSheathed || Entry.bStowedHidden))
 		{
-			// The sheath is going away: snap Follow to the floating spot first so nothing is left at a dead anchor.
+			// Leaving a seat or hidden mode starts at the current floating spot.
 			ReturnToFloatingAnchor(Entry, true);
 		}
-		else
-		{
-			continue;
-		}
 		// Transitions in flight target FloatingMotionComponent, so moving its parent also redirects them.
+		RefreshStowedVisibility(Entry);
 		RefreshStowedAnchorMotion(Entry);
+	}
+}
+
+void UTerWeaponPresentationComponent::RefreshStowedVisibility(FTerPresentedMeshEntry& Entry) const
+{
+	const bool bHidden = Entry.PresentationState == ETerWeaponPresentationState::Stowed &&
+		UTerWingMountComponent::GetWeaponStowMode(GetOwner()) == ETerWingWeaponStowMode::Hidden;
+	if (Entry.bStowedHidden == bHidden)
+	{
+		return;
+	}
+	Entry.bStowedHidden = bHidden;
+	if (Entry.PresentationActor)
+	{
+		Entry.PresentationActor->SetActorHiddenInGame(bHidden);
+	}
+	if (Entry.MeshComponent)
+	{
+		Entry.MeshComponent->SetHiddenInGame(bHidden);
 	}
 }
 
@@ -1734,7 +1763,7 @@ void UTerWeaponPresentationComponent::RefreshStowedAnchorMotion(FTerPresentedMes
 		return;
 	}
 	const bool bStowed = Entry.PresentationState == ETerWeaponPresentationState::Stowed;
-	const bool bAnchorInUse = bStowed ||
+	const bool bAnchorInUse = (bStowed && !Entry.bStowedHidden) ||
 		Entry.GhostRuns.ContainsByPredicate([](const FTerPresentationGhostRun& Run) { return Run.bOnStowedAnchor; });
 	const bool bCarried = Entry.ActiveRealEffects.ContainsByPredicate([](const UTerPresentationTransitionEffect* Effect)
 	{
@@ -1743,7 +1772,7 @@ void UTerWeaponPresentationComponent::RefreshStowedAnchorMotion(FTerPresentedMes
 	if (Entry.FollowComponent)
 	{
 		Entry.FollowComponent->SetFollowEnabled(bAnchorInUse);
-		Entry.FollowComponent->SetAvoidanceActive(bStowed && !bCarried);
+		Entry.FollowComponent->SetAvoidanceActive(bStowed && !Entry.bStowedHidden && !bCarried);
 	}
 	if (Entry.FloatingMotionComponent)
 	{

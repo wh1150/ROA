@@ -5,6 +5,14 @@
 #include "TerWingTypes.generated.h"
 
 UENUM(BlueprintType)
+enum class ETerWingWeaponStowMode : uint8
+{
+	WingMount UMETA(DisplayName="날개 거치"),
+	Hidden UMETA(DisplayName="숨김"),
+	Floating UMETA(DisplayName="부유")
+};
+
+UENUM(BlueprintType)
 enum class ETerWingMechState : uint8
 {
 	Folded,

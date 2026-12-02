@@ -1,6 +1,7 @@
 #include "Character/BodyPart/TerWingMountComponent.h"
 
 #include "Character/BodyPart/TerBodyPartComponent.h"
+#include "Character/BodyPart/TerWingActor.h"
 #include "Character/BodyPart/TerWingSeatComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -35,6 +36,14 @@ USceneComponent* UTerWingMountComponent::GetAnchor(const FName AnchorName) const
 	return nullptr;
 }
 
+ETerWingWeaponStowMode UTerWingMountComponent::GetWeaponStowMode(const AActor* Owner)
+{
+	const UTerWingMountComponent* Mount = Owner ? Owner->FindComponentByClass<UTerWingMountComponent>() : nullptr;
+	const USkeletalMeshComponent* Wing = Mount ? Mount->FindWing() : nullptr;
+	const ATerWingActor* WingActor = Wing ? Cast<ATerWingActor>(Wing->GetOwner()) : nullptr;
+	return WingActor ? WingActor->WeaponStowMode : ETerWingWeaponStowMode::WingMount;
+}
+
 USkeletalMeshComponent* UTerWingMountComponent::FindWing() const
 {
 	const AActor* Owner = GetOwner();
@@ -53,8 +62,12 @@ void UTerWingMountComponent::BuildAnchors(USkeletalMeshComponent* Wing)
 	}
 	if (Seats.IsEmpty())
 	{
-		UE_LOG(LogTerWingMount, Warning, TEXT("%s: the wing %s has no UTerWingSeatComponent: weapons stay floating"),
-			*GetNameSafe(GetOwner()), *GetNameSafe(Wing->GetOwner()));
+		if (GetWeaponStowMode(GetOwner()) == ETerWingWeaponStowMode::WingMount)
+		{
+			UE_LOG(LogTerWingMount, Warning, TEXT("%s: the wing %s has no UTerWingSeatComponent: weapons stay floating"),
+				*GetNameSafe(GetOwner()), *GetNameSafe(Wing->GetOwner()));
+		}
+		NotifyPresentation();
 		return;
 	}
 	for (UTerWingSeatComponent* Seat : Seats)
@@ -73,10 +86,6 @@ void UTerWingMountComponent::DestroyAnchors(const bool bNotify)
 		RemoveTickPrerequisiteComponent(Wing);
 	}
 	WingMesh.Reset();
-	if (Anchors.IsEmpty())
-	{
-		return;
-	}
 	// forget the seats first and tell the presentation: the weapons move back to floating (the seats belong to the wing actor)
 	Anchors.Reset();
 	if (bNotify)
@@ -106,7 +115,7 @@ void UTerWingMountComponent::TickComponent(const float DeltaTime, const ELevelTi
 	}
 	// the wing part loads async and is destroyed on swap (no event): check every tick
 	USkeletalMeshComponent* Wing = FindWing();
-	if (!Anchors.IsEmpty() && (!WingMesh.IsValid() || WingMesh.Get() != Wing))
+	if (WingMesh.IsStale() || (WingMesh.IsValid() && WingMesh.Get() != Wing))
 	{
 		DestroyAnchors();
 	}
