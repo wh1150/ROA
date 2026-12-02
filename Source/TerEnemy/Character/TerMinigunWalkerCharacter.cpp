@@ -10,7 +10,9 @@
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -91,6 +93,7 @@ void ATerMinigunWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	GetWorldTimerManager().ClearTimer(ShoveContactTimerHandle);
 	StopSpinSound(0.f);
 	StopFireSound();
+	HideFireWarning();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -322,6 +325,75 @@ bool ATerMinigunWalkerCharacter::StartDrivenTurn(float TargetYaw)
 	return true;
 }
 
+bool ATerMinigunWalkerCharacter::HasSpinFireMontages() const
+{
+	return IsValid(SpinFireMontage);
+}
+
+bool ATerMinigunWalkerCharacter::ShouldStartSpinFire(float DistanceToPlayer2D)
+{
+	const bool bRequested = HasSpinFireRequest();
+	bSpinFireRequested = false;
+	if (!bRequested || !HasSpinFireMontages() || DistanceToPlayer2D > SpinFirePattern.MaxDistance) return false;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastSpinFireTime < SpinFireCooldown) return false;
+	LastSpinFireTime = Now;
+	return true;
+}
+
+// StartDrivenTurn 과 같은 방식: 몽타주 루트모션은 끄고, 루트 회전 곡선(3바퀴) 비율대로 UpdateDrivenTurn 이 몸을 돌린다.
+bool ATerMinigunWalkerCharacter::StartSpinFireTurn()
+{
+	UAnimMontage* Montage = SpinFireMontage.Get();
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!IsValid(Montage) || !AnimInstance || CombatComponent->IsDead()) return false;
+	if (AnimInstance->Montage_Play(Montage) <= 0.f) return false;
+	FAnimMontageInstance* Instance = AnimInstance->GetActiveInstanceForMontage(Montage);
+	if (!Instance) return false;
+
+	BuildDrivenTurnYawCurve(*Montage);
+	const float RootYaw = DrivenTurnYawCurve.Last();
+	if (FMath::Abs(RootYaw) < 1.f)
+	{
+		AnimInstance->Montage_Stop(0.f, Montage);
+		return false;
+	}
+	Instance->PushDisableRootMotion();
+	DrivenTurnMontage = Montage;
+	DrivenTurnInstanceID = Instance->GetInstanceID();
+	DrivenTurnStartYaw = GetActorRotation().Yaw;
+	DrivenTurnDeltaYaw = RootYaw;
+	DrivenTurnRootYaw = RootYaw;
+	bTrackTurning = false;
+	return true;
+}
+
+void ATerMinigunWalkerCharacter::StopSpinFireTurn()
+{
+	if (!IsSpinFiring()) return;
+	if (UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		AnimInstance->Montage_Stop(0.25f, DrivenTurnMontage.Get());
+	}
+	DrivenTurnMontage.Reset();
+	DrivenTurnInstanceID = INDEX_NONE;
+}
+
+bool ATerMinigunWalkerCharacter::IsSpinFiring() const
+{
+	const UAnimMontage* Montage = DrivenTurnMontage.Get();
+	return Montage && Montage == SpinFireMontage.Get();
+}
+
+float ATerMinigunWalkerCharacter::GetSpinFireProgress() const
+{
+	if (!IsSpinFiring() || FMath::Abs(DrivenTurnRootYaw) < 1.f) return 1.f;
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(DrivenTurnInstanceID) : nullptr;
+	if (!Instance) return 1.f;
+	return FMath::Clamp(SampleDrivenTurnYaw(Instance->GetPosition()) / DrivenTurnRootYaw, 0.f, 1.f);
+}
+
 void ATerMinigunWalkerCharacter::UpdateDrivenTurn(float DeltaTime)
 {
 	UAnimMontage* Montage = DrivenTurnMontage.Get();
@@ -441,6 +513,202 @@ bool ATerMinigunWalkerCharacter::IsAimBlockedByWorld(const FVector& Start, const
 	return false;
 }
 
+// ---------------------------------------------------------------- 사격 전조
+
+// 데칼은 아래(-Z)로 투사하도록 눕히고(Pitch -90), 로컬 Z(= 머티리얼 U)가 앞(Yaw 방향), 로컬 Y(= V)가 폭이 되게 돌린다.
+// 크기는 DecalSize(1,1,1) × 월드 스케일(절반 깊이, 절반 폭, 절반 길이)로 잡아 매 틱 갱신이 렌더 상태 재생성 없이 트랜스폼만 바꾸게 한다.
+UDecalComponent* ATerMinigunWalkerCharacter::CreateFireWarningDecal(FName Name, UMaterialInterface* Material, int32 SortOrder, TObjectPtr<UMaterialInstanceDynamic>& OutMaterial)
+{
+	UDecalComponent* Decal = NewObject<UDecalComponent>(this, Name);
+	Decal->SetUsingAbsoluteLocation(true);
+	Decal->SetUsingAbsoluteRotation(true);
+	Decal->SetUsingAbsoluteScale(true);
+	Decal->DecalSize = FVector::OneVector;
+	Decal->SortOrder = SortOrder;
+	OutMaterial = UMaterialInstanceDynamic::Create(Material, this);
+	Decal->SetDecalMaterial(OutMaterial);
+	Decal->RegisterComponent();
+	return Decal;
+}
+
+void ATerMinigunWalkerCharacter::GetNearFireWarningRay(FVector& OutApex, float& OutYaw) const
+{
+	const FVector Center = GetActorLocation();
+	FVector MuzzleStart;
+	FVector MuzzleDirection;
+	FVector Direction = GetMuzzleRay(MuzzleStart, MuzzleDirection) ? MuzzleDirection.GetSafeNormal2D() : FVector::ZeroVector;
+	if (Direction.IsNearlyZero()) Direction = GetActorForwardVector().GetSafeNormal2D();
+	OutYaw = static_cast<float>(Direction.Rotation().Yaw);
+	// 선의 중심은 몸 중심(원거리 선·부채꼴과 같음), 방향만 총구를 따른다. 총은 몸 왼쪽에 들려 있어 실제 탄 길은 선과 옆으로 평행하게 조금 비켜 있다.
+	OutApex = Center;
+}
+
+float ATerMinigunWalkerCharacter::GetFireWarningGrowth(float Progress) const
+{
+	return 1.f - FMath::Pow(1.f - FMath::Clamp(Progress, 0.f, 1.f), FMath::Max(FireWarningGrowExponent, 1.f));
+}
+
+// 상자는 안쪽 원호의 양옆 끝(가장 안쪽, Apex 에서 Rin² - (폭/2)² 의 제곱근)부터 바깥 원호(OuterRadius)까지. 원호 모양은 머티리얼이 자른다.
+void ATerMinigunWalkerCharacter::ShowFireWarningLine(const ACharacter& Player, const FVector& Apex, float Yaw, float InnerRadius, float OuterRadius, float Width, float LateralOffset)
+{
+	if (!FireWarningDecalMaterial || GetNetMode() == NM_DedicatedServer) return;
+
+	const UCapsuleComponent* PlayerCapsule = Player.GetCapsuleComponent();
+	const FVector PlayerFoot = Player.GetActorLocation() - FVector(0.f, 0.f, PlayerCapsule ? PlayerCapsule->GetScaledCapsuleHalfHeight() : 0.f);
+	const FVector Foot = Apex - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const FVector Direction = FRotator(0.f, Yaw, 0.f).Vector();
+	const float LineWidth = FMath::Max(Width, 1.f);
+	const float HalfWidth = LineWidth * 0.5f;
+	const float Inner = FMath::Max(InnerRadius, 0.f);
+	const float Outer = FMath::Max(OuterRadius, Inner + 1.f);
+	// 띠 안에서 꼭짓점에서 옆으로 가장 먼 곳이 안쪽 원호와 만나는 지점이 상자 시작.
+	const float FarSide = FMath::Abs(LateralOffset) + HalfWidth;
+	const float BoxStart = Inner > FarSide ? FMath::Sqrt(FMath::Square(Inner) - FMath::Square(FarSide)) : 0.f;
+	const float LineLength = FMath::Max(Outer - BoxStart, 1.f);
+	const FVector Right = FRotator(0.f, Yaw, 0.f).RotateVector(FVector::RightVector);
+	const FVector Start = Foot + Direction * BoxStart + Right * LateralOffset;
+
+	// 높이는 플레이어 발까지 기울이고(그 너머는 같은 높이), 투사 깊이로 높낮이를 덮는다.
+	const float Along = FMath::Max(static_cast<float>(FVector::DotProduct(PlayerFoot - Start, Direction)), 1.f);
+	const float HeightDelta = static_cast<float>(PlayerFoot.Z - Start.Z) * FMath::Min(LineLength / Along, 1.f);
+	FVector Center = Start + Direction * (LineLength * 0.5f);
+	Center.Z = Start.Z + HeightDelta * 0.5f;
+
+	if (!FireWarningDecal)
+	{
+		FireWarningDecal = CreateFireWarningDecal(TEXT("FireWarningDecal"), FireWarningDecalMaterial, 1, FireWarningMaterial);
+		FireWarningLineParams = FVector4f(-1.f, -1.f, -1.f, -1.f);
+		FireWarningLineWidth = -1.f;
+		FireWarningLineApexLateral = -1000.f;
+	}
+
+	FireWarningDecal->SetWorldLocationAndRotation(Center, FRotator(-90.f, Yaw, 0.f));
+	FireWarningDecal->SetWorldScale3D(FVector(FireWarningProjectionDepth + FMath::Abs(HeightDelta) * 0.5f, HalfWidth, LineLength * 0.5f));
+
+	// 원호·가장자리 두께가 늘어나지 않게 길이·꼭짓점·안쪽·바깥을 폭 단위로 넘긴다(바뀐 값만).
+	if (FireWarningMaterial)
+	{
+		static const FName ParamNames[4] = { TEXT("LengthRatio"), TEXT("ApexOffset"), TEXT("InnerRatio"), TEXT("OuterRatio") };
+		static const FName UnitName(TEXT("UnitCm"));
+		const FVector4f Params(LineLength / LineWidth, BoxStart / LineWidth, Inner / LineWidth, Outer / LineWidth);
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			if (!FMath::IsNearlyEqual(Params[Index], FireWarningLineParams[Index], 0.002f))
+			{
+				FireWarningMaterial->SetScalarParameterValue(ParamNames[Index], Params[Index]);
+				FireWarningLineParams[Index] = Params[Index];
+			}
+		}
+		if (LineWidth != FireWarningLineWidth)
+		{
+			FireWarningMaterial->SetScalarParameterValue(UnitName, LineWidth);
+			FireWarningLineWidth = LineWidth;
+		}
+		// 머티리얼 V(폭) 는 데칼 로컬 +Y(= Yaw 기준 오른쪽)로 커진다. 띠가 오른쪽으로 옮겨지면 꼭짓점은 띠 기준 왼쪽.
+		static const FName ApexLateralName(TEXT("ApexLateral"));
+		const float ApexLateral = LateralOffset / LineWidth;
+		if (!FMath::IsNearlyEqual(ApexLateral, FireWarningLineApexLateral, 0.002f))
+		{
+			FireWarningMaterial->SetScalarParameterValue(ApexLateralName, ApexLateral);
+			FireWarningLineApexLateral = ApexLateral;
+		}
+	}
+
+	if (!FireWarningDecal->IsVisible()) FireWarningDecal->SetVisibility(true);
+}
+
+// 부채꼴을 감싸는 상자: Apex 에서 앞으로 반지름까지, 폭 = 양쪽 끝 각도의 좌우 폭. 모양(원호·각도·안쪽 비우기)은 머티리얼이 자른다.
+void ATerMinigunWalkerCharacter::ShowFireWarningFan(const FVector& Apex, float Yaw, float InRadius, float InAngle)
+{
+	if (!FireWarningFanMaterial || GetNetMode() == NM_DedicatedServer) return;
+
+	const float HalfAngle = FMath::Clamp(InAngle * 0.5f, 0.5f, 90.f);
+	const float Radius = FMath::Max(InRadius, 1.f);
+	const float Width = 2.f * Radius * FMath::Sin(FMath::DegreesToRadians(HalfAngle));
+	const FVector Foot = Apex - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const FVector Center = Foot + FRotator(0.f, Yaw, 0.f).Vector() * (Radius * 0.5f);
+
+	if (!FireWarningFanDecal)
+	{
+		FireWarningFanDecal = CreateFireWarningDecal(TEXT("FireWarningFanDecal"), FireWarningFanMaterial, 0, FireWarningFanMaterialInstance);
+	}
+
+	FireWarningFanDecal->SetWorldLocationAndRotation(Center, FRotator(-90.f, Yaw, 0.f));
+	FireWarningFanDecal->SetWorldScale3D(FVector(FireWarningFanProjectionDepth, Width * 0.5f, Radius * 0.5f));
+	if (FireWarningFanMaterialInstance)
+	{
+		static const FName WidthRatioName(TEXT("FanWidthRatio"));
+		static const FName InnerRatioName(TEXT("FanInnerRatio"));
+		static const FName HalfAngleName(TEXT("FanHalfAngle"));
+		static const FName UnitName(TEXT("UnitCm"));
+		FireWarningFanMaterialInstance->SetScalarParameterValue(UnitName, Radius);
+		FireWarningFanMaterialInstance->SetScalarParameterValue(WidthRatioName, Width / Radius);
+		FireWarningFanMaterialInstance->SetScalarParameterValue(InnerRatioName, FMath::Clamp(FireWarningFanInnerRadius / Radius, 0.f, 1.f));
+		FireWarningFanMaterialInstance->SetScalarParameterValue(HalfAngleName, HalfAngle);
+	}
+
+	if (!FireWarningFanDecal->IsVisible()) FireWarningFanDecal->SetVisibility(true);
+}
+
+bool ATerMinigunWalkerCharacter::IsInFireWarningFan(const FVector& Apex, float Yaw, const FVector& Location) const
+{
+	const FVector ToLocation = (Location - Apex) * FVector(1.f, 1.f, 0.f);
+	if (ToLocation.SizeSquared() > FMath::Square(FireWarningFanRadius)) return false;
+	if (ToLocation.SizeSquared() < 1.f) return true;
+	const float CosHalf = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(FireWarningFanAngle * 0.5f, 0.f, 90.f)));
+	return FVector::DotProduct(ToLocation.GetSafeNormal(), FRotator(0.f, Yaw, 0.f).Vector()) >= CosHalf;
+}
+
+void ATerMinigunWalkerCharacter::HideFireWarningLine()
+{
+	if (FireWarningDecal && FireWarningDecal->IsVisible()) FireWarningDecal->SetVisibility(false);
+}
+
+void ATerMinigunWalkerCharacter::HideFireWarning()
+{
+	HideFireWarningLine();
+	if (FireWarningFanDecal && FireWarningFanDecal->IsVisible()) FireWarningFanDecal->SetVisibility(false);
+	if (SpinFireWarningDecal && SpinFireWarningDecal->IsVisible()) SpinFireWarningDecal->SetVisibility(false);
+}
+
+// 몸 중심을 가운데로 한 정사각 상자(한 변 = 지름). 원·안쪽 비우기는 머티리얼(M_MinigunSpinWarning)이 자른다. 회전 중에도 제자리에 둔다.
+void ATerMinigunWalkerCharacter::ShowSpinFireWarning()
+{
+	if (!SpinFireWarningMaterial || GetNetMode() == NM_DedicatedServer) return;
+
+	// 반지름 = 회전 사격 최대 범위(나선이 끝나는 거리, 월드 cm. 액터 스케일과 무관)
+	const float Radius = FMath::Max(SpinFireWarningRadius, 1.f);
+	const FVector Foot = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	if (!SpinFireWarningDecal)
+	{
+		SpinFireWarningDecal = CreateFireWarningDecal(TEXT("SpinFireWarningDecal"), SpinFireWarningMaterial, 0, SpinFireWarningMaterialInstance);
+	}
+
+	SpinFireWarningDecal->SetWorldLocationAndRotation(Foot, FRotator(-90.f, GetActorRotation().Yaw, 0.f));
+	SpinFireWarningDecal->SetWorldScale3D(FVector(FireWarningFanProjectionDepth, Radius, Radius));
+	if (SpinFireWarningMaterialInstance)
+	{
+		static const FName UnitName(TEXT("UnitCm"));
+		static const FName InnerRatioName(TEXT("InnerRatio"));
+		SpinFireWarningMaterialInstance->SetScalarParameterValue(UnitName, Radius);
+		// 안쪽을 비우지 않고 반지름(= 탄이 닿는 최대 거리)까지 꽉 찬 원(안쪽 가장자리 발광이 없게 -1)
+		SpinFireWarningMaterialInstance->SetScalarParameterValue(InnerRatioName, -1.f);
+	}
+
+	if (!SpinFireWarningDecal->IsVisible()) SpinFireWarningDecal->SetVisibility(true);
+}
+
+bool ATerMinigunWalkerCharacter::GetMuzzleGroundDistance(float& OutDistance) const
+{
+	FVector MuzzleStart;
+	FVector MuzzleDirection;
+	if (!GetMuzzleRay(MuzzleStart, MuzzleDirection) || MuzzleDirection.Z > -0.02) return false;
+	const double FootZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Hit = MuzzleStart + MuzzleDirection * ((FootZ - MuzzleStart.Z) / MuzzleDirection.Z);
+	OutDistance = static_cast<float>(FVector::Dist2D(Hit, GetActorLocation()));
+	return true;
+}
+
 // ---------------------------------------------------------------- 총열 회전
 
 float ATerMinigunWalkerCharacter::GetBarrelLength() const
@@ -517,7 +785,8 @@ void ATerMinigunWalkerCharacter::StopBarrelSpinImmediately()
 
 bool ATerMinigunWalkerCharacter::IsReadyToFire() const
 {
-	return GetWorld()->GetTimeSeconds() - LastAttackEndTime >= FireRestTime;
+	// 회전 사격 요청(등 뒤 연속 피격)은 쉬는 시간을 기다리지 않는다.
+	return HasSpinFireRequest() || GetWorld()->GetTimeSeconds() - LastAttackEndTime >= FireRestTime;
 }
 
 // 조준 목표를 플레이어 조준점으로. 근접 시 조준점은 기준점에서 MinAimDistance 앞으로 민다(사격 GA 의 ApplyAim 과 같은 방식).
@@ -616,6 +885,8 @@ void ATerMinigunWalkerCharacter::UpdateTargetTracking(float DeltaTime, bool bAll
 	if (!IsValid(TargetPlayer) || bPlayerDead || CombatComponent->IsDead())
 	{
 		bRaisedForTarget = false;
+		bInitialFacingCaptured = false;
+		bInitialFacingTurnDone = false;
 		bRaisingWeapon = false;
 		bBackStepRaising = false;
 
@@ -672,18 +943,46 @@ void ATerMinigunWalkerCharacter::UpdateTargetTracking(float DeltaTime, bool bAll
 		return;
 	}
 
-	// 인식 중에는 총을 든다. 인식 후 처음 들 때는 멈춘 뒤에 들고, 뒤에 공간이 있으면 뒷걸음으로 든다
-	// (사격 위치로 걷기는 총을 다 든 뒤에 시작한다). 밀치기 뒤 다시 들 때는 제자리에서 든다. 피격 반응 중에는 기다린다.
+	// 인식 중에는 총을 든다. 인식 후 처음 들 때는 멈춘 뒤, 인식한 순간의 플레이어 위치로 낮춘 자세 Turn 을 마치고 나서 들고,
+	// 뒤에 공간이 있으면 뒷걸음으로 든다(사격 위치로 걷기는 총을 다 든 뒤에 시작한다). 밀치기 뒤 다시 들 때는 제자리에서 든다.
+	// 피격 반응 중에는 기다린다.
 	if (!bAimStance)
 	{
+		if (!bRaisedForTarget && !bInitialFacingCaptured)
+		{
+			InitialFacingLocation = TargetPlayer->GetActorLocation();
+			bInitialFacingCaptured = true;
+		}
+		if (!bRaisedForTarget && bTrackTurning)
+		{
+			// 처음 Turn 중: 상체는 몸 정면(낮춤 AO 가 플레이어 쪽으로 비틀지 않음)
+			AimTargetRotation = FRotator(0.f, ActorYaw, 0.f);
+			return;
+		}
 		if (CombatComponent->IsReacting() || (!bRaisedForTarget && !bAllowTurn)) return;
+		if (!bRaisedForTarget && !bInitialFacingTurnDone)
+		{
+			// 정면에서 FireStartFacingYaw 를 넘으면 낮춘 자세 Turn(LowTurnMontageData)으로 돈다. 끝나면(끊겨도) 다음 프레임에 든다.
+			bInitialFacingTurnDone = true;
+			const float TargetYaw = (InitialFacingLocation - GetActorLocation()).Rotation().Yaw;
+			if (FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, TargetYaw)) > FireStartFacingYaw && StartDrivenTurn(TargetYaw))
+			{
+				bTrackTurning = true;
+				AimTargetRotation = FRotator(0.f, ActorYaw, 0.f);
+				return;
+			}
+		}
 		BeginWeaponRaise(!bRaisedForTarget);
 		return;
 	}
 	if (bRaisingWeapon)
 	{
-		// 드는 동안은 AO 없이 몸 정면. 피격 반응이 끼면 조준 idle 로 돌아올 때까지 조준 기준점을 잡지 않는다.
-		AimTargetRotation = FRotator(0.f, ActorYaw, 0.f);
+		// 드는 동안 상체(조준 AO)는 좌우만 플레이어 쪽으로 AimRaise 속도로 돈다(높이 0, 몸 기준 ±MaxAimYaw 안).
+		// 피격 반응이 끼면 조준 idle 로 돌아올 때까지 조준 기준점을 잡지 않는다.
+		FVector AimLocation;
+		if (!GetPlayerAimLocation(AimLocation)) AimLocation = TargetPlayer->GetActorLocation();
+		AimTargetRotation = FRotator(0.f, (AimLocation - GetActorLocation()).Rotation().Yaw, 0.f);
+		bAimSettling = true;
 		const double Now = GetWorld()->GetTimeSeconds();
 		if (CombatComponent->IsReacting()) RaiseEndTime = FMath::Max(RaiseEndTime, Now + TerMinigunWalkerPrivate::RaiseResumeTime);
 		if (Now >= RaiseEndTime) FinishWeaponRaise();
@@ -710,7 +1009,8 @@ void ATerMinigunWalkerCharacter::UpdateTargetTracking(float DeltaTime, bool bAll
 	if (StartDrivenTurn(ActorYaw + TurnRelative)) bTrackTurning = true;
 }
 
-// 낮춤 → 조준. 뒷걸음이면 몽타주(루트모션)로, 아니면 AnimBP LowToAim 으로 든다. 드는 동안 AO 는 끈다.
+// 낮춤 → 조준. 뒷걸음이면 몽타주(루트모션)로, 아니면 AnimBP LowToAim 으로 든다.
+// 드는 동안에도 조준 AO 를 켜 상체가 좌우로만 플레이어를 따라간다(UpdateTargetTracking). 사격·이동은 다 든 뒤(IsWeaponReady).
 void ATerMinigunWalkerCharacter::BeginWeaponRaise(bool bAllowBackStep)
 {
 	bRaisedForTarget = true;
@@ -731,13 +1031,14 @@ void ATerMinigunWalkerCharacter::BeginWeaponRaise(bool bAllowBackStep)
 	// 몽타주 아래에서 AnimBP 가 미리 조준 자세로 넘어가 있게 한다.
 	SetAimStance(true);
 	bRaisingWeapon = true;
-	bAimOffsetEnabled = false;
-	bAimSettling = false;
+	bAimOffsetEnabled = true;
+	BeginAimSettle(false);   // 지금 AO 각도(낮춤 자세 상체 각도)에서 이어서 돈다
 	RaiseEndTime = GetWorld()->GetTimeSeconds() + Duration;
 }
 
-// 다 든 순간(조준 idle, AO 0) 총열로 조준 기준점을 잡고 조준 AO 를 켠다.
-// 인식하는 동안 다시 잡지 않는다(AO 가 틀어진 자세에서 잡으면 기준점이 어긋난다).
+// 다 든 순간(조준 idle) 총열로 조준 기준점을 잡는다. 드는 동안 상체가 좌우로 돌아 있으면 그 자세에서 잡는다
+// (좌우 회전은 몸 중심 근처를 축으로 돌아 오차가 작고, 남는 오차는 사격 중 총열 오차 보정이 메운다). 높이는 0 이라 어긋나지 않는다.
+// 인식하는 동안 다시 잡지 않는다(높이까지 틀어진 자세에서 잡으면 기준점이 어긋난다).
 void ATerMinigunWalkerCharacter::FinishWeaponRaise()
 {
 	bRaisingWeapon = false;
@@ -745,8 +1046,9 @@ void ATerMinigunWalkerCharacter::FinishWeaponRaise()
 	FVector MuzzleStart;
 	FVector MuzzleDirection;
 	if (GetMuzzleRay(MuzzleStart, MuzzleDirection)) InitializeAimReference(MuzzleStart, MuzzleDirection);
+	// AO 가 꺼져 있던 경우만 몸 정면(AO 0)에서 시작하고, 드는 동안 켜져 있었으면 지금 각도에서 이어 간다.
+	BeginAimSettle(!bAimOffsetEnabled);
 	bAimOffsetEnabled = true;
-	BeginAimSettle(true);
 }
 
 void ATerMinigunWalkerCharacter::CancelTrackTurnForMove()
@@ -771,6 +1073,80 @@ bool ATerMinigunWalkerCharacter::IsTargetInFront(float MaxDistance, float MaxAng
 	if (ToPlayer.SizeSquared2D() > FMath::Square(MaxDistance)) return false;
 	const float CosAngle = FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(), ToPlayer.GetSafeNormal2D());
 	return CosAngle >= FMath::Cos(FMath::DegreesToRadians(MaxAngle));
+}
+
+bool ATerMinigunWalkerCharacter::IsTargetBehind() const
+{
+	if (!IsValid(TargetPlayer)) return false;
+	const FVector ToPlayer = (TargetPlayer->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	const float CosAngle = FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(), ToPlayer);
+	// 뒤쪽 SpinFireBackAngle 안 = 정면에서 (180 - SpinFireBackAngle/2) 보다 벌어짐
+	return CosAngle <= FMath::Cos(FMath::DegreesToRadians(180.f - FMath::Clamp(SpinFireBackAngle, 0.f, 360.f) * 0.5f));
+}
+
+bool ATerMinigunWalkerCharacter::CanReplaceWeakReaction(const FTerCombatReactionResult& PendingReaction) const
+{
+	auto IsLightPoise = [](const FTerCombatReactionResult& Result)
+	{
+		return Result.Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_Light;
+	};
+	if (PendingReaction.Reaction != ETerCombatReaction::None && !IsLightPoise(PendingReaction)) return false;
+	return !CombatComponent->IsReacting() || IsLightPoise(CombatComponent->GetActiveReactionResult());
+}
+
+// ---------------------------------------------------------------- 회전 사격(등 뒤 연속 피격)
+
+// 등 뒤 연속 피격(SpinFireComboWindow 안)마다 회전 사격 확률이 오른다. 고르면 진행 중인 사격을 바로 회전 사격으로 바꾸고
+// (전조부터), 사격 중이 아니면 다음 사격을 쉬는 시간 없이 회전 사격으로 요청한다. 고른 뒤부터는 약피격 반응이 없다.
+bool ATerMinigunWalkerCharacter::TryStartSpinFireForHit(const FTerCombatReactionResult& PendingReaction)
+{
+	if (!IsValid(TargetPlayer) || CombatComponent->IsDead()) return false;
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!IsTargetBehind())
+	{
+		BackComboHits = 0;
+		return false;
+	}
+	BackComboHits = Now - LastBackHitTime <= SpinFireComboWindow ? BackComboHits + 1 : 1;
+	LastBackHitTime = Now;
+
+	if (bShoving || IsSpinFireActive() || bBackStepRaising || !IsWeaponReady() || !HasSpinFireMontages()) return false;
+	if (Now - LastSpinFireTime < SpinFireCooldown) return false;
+	if (FVector::Dist2D(GetActorLocation(), TargetPlayer->GetActorLocation()) > SpinFirePattern.MaxDistance) return false;
+
+	// 이번 피격이 약피격이거나 반응 없음일 때만 대신한다. 이미 큰 반응 중이면 끊지 않는다(밀치기와 같은 조건).
+	if (!CanReplaceWeakReaction(PendingReaction)) return false;
+
+	const float Chance = FMath::Min((BackComboHits - 1) * SpinFireChancePerComboHit, MaxSpinFireComboChance);
+	if (Chance <= 0.f || FMath::FRand() >= Chance) return false;
+
+	UTerGA_MinigunWalkerAttack* AttackGA = GetActiveMinigunAttackGA();
+	if (AttackGA && AttackGA->SwitchToSpinFire())
+	{
+		LastSpinFireTime = Now;
+	}
+	else
+	{
+		bSpinFireRequested = true;
+		SpinFireRequestTime = Now;
+	}
+	BackComboHits = 0;
+	return true;
+}
+
+bool ATerMinigunWalkerCharacter::IsSpinFireActive() const
+{
+	if (HasSpinFireRequest() || IsSpinFiring()) return true;
+	const UTerGA_MinigunWalkerAttack* AttackGA = GetActiveMinigunAttackGA();
+	return AttackGA && AttackGA->IsSpinMode();
+}
+
+bool ATerMinigunWalkerCharacter::HasSpinFireRequest() const
+{
+	// 요청한 뒤 이 시간 안에 사격이 시작되지 않으면(이동·큰 경직 등) 버린다.
+	constexpr double SpinFireRequestTimeout = 3.0;
+	return bSpinFireRequested && GetWorld()->GetTimeSeconds() - SpinFireRequestTime <= SpinFireRequestTimeout;
 }
 
 bool ATerMinigunWalkerCharacter::ShouldBackStep() const
@@ -799,22 +1175,13 @@ bool ATerMinigunWalkerCharacter::TryStartShoveForHit(const FTerCombatReactionRes
 	LastHitTime = Now;
 
 	if (bShoving || !bComboHit || !IsValid(ShoveMontage) || CombatComponent->IsDead()) return false;
-	if (Now - LastShoveTime < ShoveCooldown || bBackStepRaising) return false;
+	if (Now - LastShoveTime < ShoveCooldown || bBackStepRaising || IsSpinFireActive()) return false;
 
-	// 이번 피격이 약피격이거나 반응 없음일 때만 대신한다.
-	const bool bWeakOrNone = PendingReaction.Reaction == ETerCombatReaction::None
-		|| (PendingReaction.Reaction == ETerCombatReaction::PoiseBroken && PendingReaction.ReactionStage == TerCombatGameplayTags::Reaction_Light);
-	if (!bWeakOrNone) return false;
+	// 이번 피격이 약피격이거나 반응 없음일 때만 대신한다. 이미 큰 반응 중이면 끊지 않는다.
+	if (!CanReplaceWeakReaction(PendingReaction)) return false;
 
-	// 이미 큰 반응 중이면 끊지 않는다.
-	if (CombatComponent->IsReacting())
-	{
-		const FTerCombatReactionResult Active = CombatComponent->GetActiveReactionResult();
-		if (Active.Reaction != ETerCombatReaction::PoiseBroken || Active.ReactionStage != TerCombatGameplayTags::Reaction_Light) return false;
-	}
-
-	// 방향은 보지 않는다. 정면에서 벌어져 있으면 아래에서 1회 Turn 한 뒤 밀친다.
-	if (!IsTargetInFront(ShoveTriggerDistance, 180.f)) return false;
+	// 등 뒤(SpinFireBackAngle) 피격은 회전 사격이 맡는다. 그 밖에서 정면에서 벌어져 있으면 아래에서 1회 Turn 한 뒤 밀친다.
+	if (IsTargetBehind() || !IsTargetInFront(ShoveTriggerDistance, 180.f)) return false;
 	
 	if (FMath::FRand() >= ShoveChance) return false;
 
@@ -919,7 +1286,9 @@ bool ATerMinigunWalkerCharacter::BeginShoveMontage()
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::HandleShoveMontageEnded);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, ShoveMontage);
-	GetWorldTimerManager().SetTimer(ShoveContactTimerHandle, this, &ThisClass::ShoveImpact, FMath::Max(0.01f, ShoveContactTime), false);
+	// ShoveContactTime 은 애니 시간(1배속 기준)이라 몽타주 재생 속도(RateScale)로 나눠 실제 시간으로 바꾼다.
+	const float PlayRate = FMath::Max(ShoveMontage->RateScale, 0.01f);
+	GetWorldTimerManager().SetTimer(ShoveContactTimerHandle, this, &ThisClass::ShoveImpact, FMath::Max(0.01f, ShoveContactTime / PlayRate), false);
 	return true;
 }
 

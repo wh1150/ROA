@@ -62,4 +62,60 @@ bool FTerBlueprintLevelPasteToolTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerBlueprintLevelPasteRoundTripTest, "Ter.MapImport.BlueprintLevelPaste.T3DRoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerBlueprintLevelPasteRoundTripTest::RunTest(const FString& Parameters)
+{
+	const TArray<FTerImportedMeshPiece> EmptyPieces;
+	TestTrue(TEXT("Empty input yields empty T3D"), FTerBlueprintLevelPasteTool::BuildLevelClipboardT3D(EmptyPieces).IsEmpty());
+
+	TArray<FTerImportedMeshPiece> InputPieces;
+	{
+		FTerImportedMeshPiece& First = InputPieces.AddDefaulted_GetRef();
+		First.Label = TEXT("WallPiece_A");
+		First.MeshPath = FSoftObjectPath(TEXT("/Game/FutureSlums/Meshes/SM_Wall_Basic_01.SM_Wall_Basic_01"));
+		First.WorldTransform = FTransform(FRotator(10.0, 90.0, -5.0), FVector(1250.5, -420.25, 300.0), FVector(1.0, 2.5, 1.25));
+		First.OverrideMaterials.Add(FSoftObjectPath(TEXT("/Game/FutureSlums/Materials/MI_Wall_01.MI_Wall_01")));
+		First.OverrideMaterials.Add(FSoftObjectPath());
+		First.OverrideMaterials.Add(FSoftObjectPath(TEXT("/Game/FutureSlums/Materials/MI_Trim_02.MI_Trim_02")));
+	}
+	{
+		FTerImportedMeshPiece& Second = InputPieces.AddDefaulted_GetRef();
+		Second.Label = TEXT("RoofPiece_B");
+		Second.MeshPath = FSoftObjectPath(TEXT("/Game/FutureSlums/Meshes/SM_Metal_6.SM_Metal_6"));
+		Second.WorldTransform = FTransform(FRotator(0.0, -45.0, 15.0), FVector(-100.0, 880.0, 620.0), FVector(0.75, 0.75, 1.5));
+	}
+
+	const FString GeneratedT3D = FTerBlueprintLevelPasteTool::BuildLevelClipboardT3D(InputPieces);
+	TestFalse(TEXT("Generated T3D is not empty"), GeneratedT3D.IsEmpty());
+
+	TArray<FTerImportedMeshPiece> ParsedPieces;
+	TestTrue(TEXT("Round-trip T3D parses back"), FTerBlueprintLevelPasteTool::ParseLevelClipboardT3D(GeneratedT3D, ParsedPieces));
+	TestEqual(TEXT("Round-trip piece count matches"), ParsedPieces.Num(), InputPieces.Num());
+	if (ParsedPieces.Num() != InputPieces.Num())
+	{
+		return false;
+	}
+
+	for (int32 Idx = 0; Idx < InputPieces.Num(); ++Idx)
+	{
+		const FTerImportedMeshPiece& Expected = InputPieces[Idx];
+		const FTerImportedMeshPiece& Actual = ParsedPieces[Idx];
+
+		TestEqual(TEXT("Round-trip label"), Actual.Label, Expected.Label);
+		TestEqual(TEXT("Round-trip mesh path"), Actual.MeshPath.ToString(), Expected.MeshPath.ToString());
+		TestTrue(TEXT("Round-trip location"), Actual.WorldTransform.GetLocation().Equals(Expected.WorldTransform.GetLocation(), 0.01));
+		TestTrue(TEXT("Round-trip rotation"), Actual.WorldTransform.GetRotation().Rotator().Equals(Expected.WorldTransform.GetRotation().Rotator(), 0.01));
+		TestTrue(TEXT("Round-trip scale"), Actual.WorldTransform.GetScale3D().Equals(Expected.WorldTransform.GetScale3D(), 0.01));
+		TestEqual(TEXT("Round-trip override slot count"), Actual.OverrideMaterials.Num(), Expected.OverrideMaterials.Num());
+		for (int32 SlotIdx = 0; SlotIdx < FMath::Min(Actual.OverrideMaterials.Num(), Expected.OverrideMaterials.Num()); ++SlotIdx)
+		{
+			TestEqual(TEXT("Round-trip override material"), Actual.OverrideMaterials[SlotIdx].ToString(), Expected.OverrideMaterials[SlotIdx].ToString());
+		}
+	}
+
+	return true;
+}
+
 #endif

@@ -1,6 +1,7 @@
 #include "Map/PCGTerSlumCorridor.h"
 #include "Map/TerShantyHouse.h"
 #include "Map/TerSlumRoadGround.h"
+#include "Map/TerSlumRoadWidthVolume.h"
 #include "Misc/Paths.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPolyLineData.h"
@@ -130,6 +131,12 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 			FMath::Abs(Front.X) * Size.X + FMath::Abs(Front.Y) * Size.Y, true});
 		++NumCombines;
 	}
+	UObject* Target = Context->GetExecutionTarget();
+	UWorld* World = Target ? Target->GetWorld() : nullptr;
+	// Road width per centerline point: the node's RoadWidth, overridden by ATerSlumRoadWidthVolume.
+	TerSlumRoadWidth::FField WidthField;
+	WidthField.Gather(World);
+	auto RoadWidthAt = [&](const FVector2D& Point) { return WidthField.Width(Point, Settings->RoadWidth); };
 	TArray<const UPCGPolyLineData*> Lines;
 	TArray<FRect> Roads;
 	TArray<FPCGTaggedData> RoadInputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
@@ -146,11 +153,9 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 			const FVector2D A(Position(Line, Line->GetLength() * I / Steps));
 			const FVector2D B(Position(Line, Line->GetLength() * (I + 1) / Steps));
 			const FVector2D Axis = (B - A).GetSafeNormal();
-			if (!Axis.IsNearlyZero()) { Roads.Add({(A + B) / 2, Axis, FVector2D(-Axis.Y, Axis.X), FVector2D((B - A).Size() / 2 + 5, Settings->RoadWidth / 2 + Settings->RoadSetback)}); }
+			if (!Axis.IsNearlyZero()) { Roads.Add({(A + B) / 2, Axis, FVector2D(-Axis.Y, Axis.X), FVector2D((B - A).Size() / 2 + 5, RoadWidthAt((A + B) / 2) / 2 + Settings->RoadSetback)}); }
 		}
 	}
-	UObject* Target = Context->GetExecutionTarget();
-	UWorld* World = Target ? Target->GetWorld() : nullptr;
 	FString RoadReport;
 #if WITH_EDITOR
 	if (Settings->bApplyRoadGround && World && !World->IsGameWorld() && Lines.Num())
@@ -162,6 +167,7 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 		Road.OwnerName = Owner ? Owner->GetActorLabel() : TEXT("Corridor");
 		Road.StartOffset = Settings->RoadStampStartOffset;
 		Road.DepthScale = Settings->RoadDepthScale;
+		if (!WidthField.IsEmpty()) { Road.WidthScale = [&](const FVector2D& Point) { return RoadWidthAt(Point) / Settings->RoadWidth; }; }
 		RoadReport = TerSlumRoadGround::Apply(World, Lines, Road);
 		UE_LOG(LogTemp, Log, TEXT("%s"), *RoadReport);
 	}
@@ -215,16 +221,18 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 		return false;
 	};
 	TArray<FPlaced> Placed;
-	FRandomStream Random(Context->GetSeed());
 	int32 CurveRejected = 0, RoadRejected = 0, OccupiedRejected = 0, CombineCurveRejected = 0;
 	int32 GapFilled = 0, RepeatRejected = 0;
 	// Preserve the authored block pass, then revisit skipped intervals with the smallest houses.
 	for (int32 Pass = 0; Pass < 2; ++Pass)
 	{
-		for (const auto* Line : Lines)
+		for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
 		{
+			const UPCGPolyLineData* Line = Lines[LineIndex];
 			for (int Side : {-1, 1})
 			{
+				// One stream per road side: a local change (e.g. a width volume) does not reshuffle the other roads.
+				FRandomStream Random((int32)HashCombine(HashCombine(GetTypeHash(Context->GetSeed()), GetTypeHash(LineIndex)), GetTypeHash(Side * 2 + Pass)));
 				// Track final road order, including houses inserted by the gap-filling pass.
 				TArray<int32> AlongSide;
 				for (int32 I = 0; I < Placed.Num(); ++I)
@@ -286,11 +294,18 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 						const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(-Out.Y, -Out.X) - FMath::Atan2(H.Front.Y, H.Front.X));
 						const FQuat Rotation = FRotator(0, Yaw, 0).Quaternion();
 						const FVector P = Position(Line, Mid);
+						// The widest road along the frontage sets the setback, so a width change under the house cannot push it onto the road.
+						double SpanRoadWidth = Settings->RoadWidth;
+						if (!WidthField.IsEmpty())
+						{
+							SpanRoadWidth = 0;
+							for (double D = Cursor; D < Cursor + H.Width + 100; D += 100) { SpanRoadWidth = FMath::Max(SpanRoadWidth, RoadWidthAt(FVector2D(Position(Line, FMath::Min(D, Cursor + H.Width))))); }
+						}
 						// A rotated footprint can clip a bend even when its front center clears the road.
 						// Retry up to 2 m outward; every trial still checks all roads and buildings.
 						for (double Outset = 0; Outset <= 200 && !Accepted; Outset += 50)
 						{
-							const FVector2D Center = FVector2D(P) + Out * (Settings->RoadWidth / 2 + Settings->RoadSetback + H.Depth / 2 + Outset);
+							const FVector2D Center = FVector2D(P) + Out * (SpanRoadWidth / 2 + Settings->RoadSetback + H.Depth / 2 + Outset);
 							const FVector2D Axis(Rotation.RotateVector(FVector::ForwardVector));
 							const FRect Rect{Center, Axis, FVector2D(-Axis.Y, Axis.X), FVector2D(H.Bounds.GetExtent())};
 							bool Blocked = HitsRoad(Rect);
@@ -343,20 +358,26 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 		const double TileLength = FMath::Max(1.0, LengthProperty->GetFloatingPointPropertyValue(LengthProperty->ContainerPtrToValuePtr<void>(FenceClass->GetDefaultObject())));
 		// A finer, inflated centerline test covers the corner wedges missed by 1 m road rectangles.
 		TArray<FVector2D> FenceRoadSamples;
+		TArray<double> FenceRoadRadii;
 		constexpr double FenceRoadStep = 25;
-		const double FenceRoadRadius = Settings->RoadWidth / 2 + Settings->RoadSetback + FenceRoadStep / 2;
 		for (const FPCGTaggedData& Input : RoadInputs)
 		{
 			const auto* Line = Cast<UPCGPolyLineData>(Input.Data);
 			if (!Line || Line->GetLength() < 100) { continue; }
 			const int32 Steps = FMath::CeilToInt(Line->GetLength() / FenceRoadStep);
-			for (int32 I = 0; I <= Steps; ++I) { FenceRoadSamples.Add(FVector2D(Position(Line, FMath::Min(I * FenceRoadStep, Line->GetLength())))); }
+			for (int32 I = 0; I <= Steps; ++I)
+			{
+				const FVector2D P(Position(Line, FMath::Min(I * FenceRoadStep, Line->GetLength())));
+				FenceRoadSamples.Add(P);
+				FenceRoadRadii.Add(RoadWidthAt(P) / 2 + Settings->RoadSetback + FenceRoadStep / 2);
+			}
 		}
 		auto FenceHitsRoad = [&](const FRect& Rect)
 		{
-			for (const FVector2D& P : FenceRoadSamples)
+			for (int32 I = 0; I < FenceRoadSamples.Num(); ++I)
 			{
-				const FVector2D D = P - Rect.Center;
+				const double FenceRoadRadius = FenceRoadRadii[I];
+				const FVector2D D = FenceRoadSamples[I] - Rect.Center;
 				if (D.SizeSquared() > FMath::Square(Rect.Extent.Size() + FenceRoadRadius)) { continue; }
 				const double X = FMath::Max(0.0, FMath::Abs(D | Rect.X) - Rect.Extent.X);
 				const double Y = FMath::Max(0.0, FMath::Abs(D | Rect.Y) - Rect.Extent.Y);
@@ -473,6 +494,7 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 			Row->SetNumberField(TEXT("side"), P.Side);
 			Row->SetNumberField(TEXT("roadIndex"), Lines.IndexOfByKey(P.Line));
 			Row->SetNumberField(TEXT("distance"), P.Distance);
+			Row->SetNumberField(TEXT("roadWidth"), RoadWidthAt(FVector2D(Position(P.Line, P.Distance))));
 			Row->SetNumberField(TEXT("x"), P.Rect.Center.X); Row->SetNumberField(TEXT("y"), P.Rect.Center.Y);
 			Row->SetNumberField(TEXT("extentX"), P.Rect.Extent.X); Row->SetNumberField(TEXT("extentY"), P.Rect.Extent.Y);
 			Row->SetNumberField(TEXT("yaw"), P.Transform.Rotator().Yaw);
@@ -490,6 +512,7 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 		Root->SetArrayField(TEXT("fences"), FenceReport);
 		Root->SetNumberField(TEXT("candidateClasses"), Houses.Num());
 		Root->SetNumberField(TEXT("existingBuildings"), ExistingBuildings.Num());
+		Root->SetNumberField(TEXT("roadWidthVolumes"), WidthField.Volumes.Num());
 		Root->SetNumberField(TEXT("curveRejected"), CurveRejected);
 		Root->SetNumberField(TEXT("roadRejected"), RoadRejected);
 		Root->SetNumberField(TEXT("occupiedRejected"), OccupiedRejected);

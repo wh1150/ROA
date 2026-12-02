@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Marquee Deselect",
-	"Description": "Ctrl + left-drag in a perspective level viewport removes the selected actors inside the dragged rectangle from the selection.",
+	"Description": "Ctrl + Win + left-drag removes selected actors or Blueprint mesh components inside the dragged rectangle.",
 	"Category": "Editor",
 	"CreatedBy": "",
 	"CreatedByURL": "",

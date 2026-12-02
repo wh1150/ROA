@@ -28,6 +28,7 @@ public:
 	void BeginFireWarning(ATerCharacter* Player);
 	bool EndFireWarning(const ATerCharacter* ShotTarget = nullptr);
 	bool TraceCombatLine(const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor = nullptr) const;
+	void BreakBreakablesAlongShot(const FVector& Start, const FVector& End) const;
 	void PlayShotVFX(const FVector& ShotStart, const FVector& TraceEnd, const FVector& ShotDirection, const FHitResult& ShotVFXHit);
 	
 protected:

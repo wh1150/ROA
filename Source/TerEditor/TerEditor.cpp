@@ -18,7 +18,16 @@
 #include "VFX/TerFluidTrailAuthor.h"
 #include "VFX/TerFluidTrailPath.h"
 #include "World/TerRestCatalogDetails.h"
+#include "World/TerDecalComponentVisualizer.h"
+#include "World/TerDecalComponentDetails.h"
+#include "World/TerCutoutComponentVisualizer.h"
+#include "Map/TerCutoutComponent.h"
+#include "Map/TerDecalComponent.h"
+#include "Editor/UnrealEdEngine.h"
+#include "UnrealEdGlobals.h"
+#include "Misc/CoreDelegates.h"
 #include "MapImport/TerBlueprintLevelPasteTool.h"
+#include "Rendering/TerMeshBlendEditorMenu.h"
 #include "MessageLogModule.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
@@ -48,6 +57,8 @@ public:
 			FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		Properties.RegisterCustomClassLayout(TEXT("TerRestCatalog"),
 			FOnGetDetailCustomizationInstance::CreateStatic(&FTerRestCatalogDetails::MakeInstance));
+		Properties.RegisterCustomClassLayout(TEXT("TerDecalComponent"),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FTerDecalComponentDetails::MakeInstance));
 		FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"))
 			.RegisterLogListing(TEXT("TerRestCatalog"), NSLOCTEXT("TerRestCatalog", "LogLabel", "Rest Catalog"));
 		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTimeValue"),
@@ -67,10 +78,24 @@ public:
 			.SetDisplayName(FText::FromString(TEXT("Suget Face Editor")));
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(
 			this, &FTerEditorModule::RegisterFaceMenu));
+		if (GUnrealEd)
+		{
+			RegisterVisualizers();
+		}
+		else
+		{
+			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FTerEditorModule::RegisterVisualizers);
+		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+		if (GUnrealEd)
+		{
+			GUnrealEd->UnregisterComponentVisualizer(UTerDecalComponent::StaticClass()->GetFName());
+			GUnrealEd->UnregisterComponentVisualizer(UTerCutoutComponent::StaticClass()->GetFName());
+		}
 		UnregisterSugetFaceSequencer();
 		if (FMessageLogModule* MessageLog = FModuleManager::GetModulePtr<FMessageLogModule>(TEXT("MessageLog")))
 		{
@@ -80,6 +105,7 @@ public:
 			FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
 			Properties->UnregisterCustomClassLayout(TEXT("TerRestCatalog"));
+			Properties->UnregisterCustomClassLayout(TEXT("TerDecalComponent"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTimeValue"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerHitVFXEntry"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerDodgeWorldScanSettings"));
@@ -87,12 +113,27 @@ public:
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetInfoPresentation"));
 		}
 		FEditorDelegates::BeginPIE.RemoveAll(this);
+		FTerMeshBlendEditorMenu::UnregisterMenus();
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FName("TerSugetFaceEditor"));
 	}
 
 private:
+	void RegisterVisualizers()
+	{
+		if (!GUnrealEd)
+		{
+			return;
+		}
+		const TSharedPtr<FComponentVisualizer> DecalVisualizer = MakeShared<FTerDecalComponentVisualizer>();
+		GUnrealEd->RegisterComponentVisualizer(UTerDecalComponent::StaticClass()->GetFName(), DecalVisualizer);
+		DecalVisualizer->OnRegister();
+		const TSharedPtr<FComponentVisualizer> CutoutVisualizer = MakeShared<FTerCutoutComponentVisualizer>();
+		GUnrealEd->RegisterComponentVisualizer(UTerCutoutComponent::StaticClass()->GetFName(), CutoutVisualizer);
+		CutoutVisualizer->OnRegister();
+	}
+
 	void OpenFluidTrailAuthor()
 	{
 		if (!GEditor || GEditor->PlayWorld) { return; }
@@ -122,6 +163,7 @@ private:
 			FText::FromString(TEXT("주먹 궤도를 추출하고 안개 반응 범위와 복구를 미리 봅니다.")), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateRaw(this, &FTerEditorModule::OpenFluidTrailAuthor)));
 		FTerBlueprintLevelPasteTool::RegisterMenus();
+		FTerMeshBlendEditorMenu::RegisterMenus();
 	}
 
 	void OnBeginPIE(const bool bIsSimulating)

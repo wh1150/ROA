@@ -4,7 +4,9 @@
 #include "CoreMinimal.h"
 #include "UObject/SoftObjectPath.h"
 
+class AStaticMeshActor;
 class UBlueprint;
+class UWorld;
 
 /** Parsed static mesh entry extracted from level clipboard T3D or selected level actors. */
 struct TEREDITOR_API FTerImportedMeshPiece
@@ -30,4 +32,16 @@ public:
 
 	static void ExecutePasteFromClipboard(UBlueprint* Blueprint);
 	static void ExecuteImportFromLevelSelection(UBlueprint* Blueprint);
+
+	/** Gathers StaticMesh / InstancedStaticMesh pieces selected in the Blueprint Editor's Components panel (Relative transform preserved). */
+	static bool GatherSelectedBlueprintMeshes(UBlueprint* Blueprint, TArray<FTerImportedMeshPiece>& OutPieces);
+	/** Serializes mesh pieces into Unreal Level Editor clipboard T3D text (pasteable via Ctrl+V / Paste Here). */
+	static FString BuildLevelClipboardT3D(const TArray<FTerImportedMeshPiece>& Pieces);
+	/** Spawns individual StaticMeshActors in World for each piece, preserving transform and override materials. */
+	static int32 SpawnPiecesInLevel(UWorld* World, const TArray<FTerImportedMeshPiece>& Pieces,
+		const FTransform& BaseTransform = FTransform::Identity, FName FolderPath = NAME_None,
+		TArray<AStaticMeshActor*>* OutSpawnedActors = nullptr);
+
+	static void ExecutePasteToLevel(UBlueprint* Blueprint);
+	static void ExecuteCopyToClipboard(UBlueprint* Blueprint);
 };

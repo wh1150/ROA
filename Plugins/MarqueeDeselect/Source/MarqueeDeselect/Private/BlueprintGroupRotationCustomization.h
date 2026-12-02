@@ -14,6 +14,12 @@ class FBlueprintGroupRotationCustomization : public ISCSEditorCustomization,
 {
 public:
 	static TSharedRef<ISCSEditorCustomization> MakeInstance(TSharedRef<IBlueprintEditor> Editor);
+
+	/**
+	 * Component classes that rotate as one group, by exact class name (the Blueprint editor looks customizations up that way).
+	 * Named rather than referenced so the plugin does not depend on the game module (TerDecalComponent lives in TerGame).
+	 */
+	static TConstArrayView<FName> GetGroupRotationClassNames();
 	virtual ~FBlueprintGroupRotationCustomization() override;
 
 	virtual bool HandleViewportClick(const TSharedRef<FEditorViewportClient>&, FSceneView&, HHitProxy*, FKey, EInputEvent, uint32, uint32) override { return false; }

@@ -39,10 +39,11 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!Enemy || IsDead()) return;
 
-	// Minigun Walker 는 연속 피격 시 약피격 반응 대신 밀치기를 시작할 수 있다(시작하면 아래 반응이 None 이 된다).
+	// Minigun Walker 는 연속 피격 시 약피격 반응 대신 등 뒤면 회전 사격, 정면 쪽이면 밀치기를 시작할 수 있다(시작하면 아래 반응이 None 이 된다).
 	if (ATerMinigunWalkerCharacter* Minigun = Cast<ATerMinigunWalkerCharacter>(Enemy); Minigun && !Resolution.bKilled)
 	{
-		Minigun->TryStartShoveForHit(ResolveHitReaction(CombatHitData, Resolution));
+		const FTerCombatReactionResult PendingReaction = ResolveHitReaction(CombatHitData, Resolution);
+		if (!Minigun->TryStartSpinFireForHit(PendingReaction)) Minigun->TryStartShoveForHit(PendingReaction);
 	}
 
 	const bool bShouldApplyKnockback = ResolveHitReaction(CombatHitData, Resolution).Reaction != ETerCombatReaction::None;
@@ -296,5 +297,9 @@ FTerCombatReactionResult UTerEnemyCombatComponent::ResolveHitReaction(const FTer
 	const ATerMinigunWalkerCharacter* Minigun = Cast<ATerMinigunWalkerCharacter>(Enemy);
 	if (IsValid(Minigun) && Minigun->IsShoving()) return {};
 
-	return Super::ResolveHitReaction(CombatHitData, Resolution);
+	// 회전 사격(요청·전조·회전) 중에는 약피격 반응 없이 이어 간다(강피격 등 큰 반응만 끊는다).
+	const FTerCombatReactionResult Result = Super::ResolveHitReaction(CombatHitData, Resolution);
+	if (IsValid(Minigun) && Minigun->IsSpinFireActive() && Result.Reaction == ETerCombatReaction::PoiseBroken
+		&& Result.ReactionStage == TerCombatGameplayTags::Reaction_Light) return {};
+	return Result;
 }

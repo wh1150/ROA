@@ -11,7 +11,7 @@ public:
 	virtual void StartupModule() override
 	{
 		FBlueprintEditorModule& BlueprintModule = FModuleManager::LoadModuleChecked<FBlueprintEditorModule>(TEXT("Kismet"));
-		for (const FName Type : { FName(TEXT("StaticMeshComponent")), FName(TEXT("SceneComponent")) })
+		for (const FName Type : FBlueprintGroupRotationCustomization::GetGroupRotationClassNames())
 		{
 			BlueprintModule.RegisterSCSEditorCustomization(Type, FSCSEditorCustomizationBuilder::CreateStatic(&FBlueprintGroupRotationCustomization::MakeInstance));
 		}
@@ -29,8 +29,10 @@ public:
 	{
 		if (FBlueprintEditorModule* BlueprintModule = FModuleManager::GetModulePtr<FBlueprintEditorModule>(TEXT("Kismet")))
 		{
-			BlueprintModule->UnregisterSCSEditorCustomization(TEXT("StaticMeshComponent"));
-			BlueprintModule->UnregisterSCSEditorCustomization(TEXT("SceneComponent"));
+			for (const FName Type : FBlueprintGroupRotationCustomization::GetGroupRotationClassNames())
+			{
+				BlueprintModule->UnregisterSCSEditorCustomization(Type);
+			}
 		}
 		if (BlueprintInputProcessor.IsValid())
 		{

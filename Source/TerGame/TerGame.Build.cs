@@ -76,7 +76,9 @@ public class TerGame : ModuleRules
 				"ModularGameplayActors",
 				"Niagara",
 				"RenderCore",
+				"Renderer",
 				"RHI",
+				"TerPaintShaders",
 				"GeometryCore",
 				"GeometryFramework",
 				"GeometryCollectionEngine",
@@ -88,7 +90,8 @@ public class TerGame : ModuleRules
 		// Uncomment if you are using Slate UI
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage", "AnimGraph", "BlueprintGraph", "NiagaraEditor"});
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage", "AssetRegistry", "MeshConversion", "MeshDescription", "StaticMeshDescription", 
+				"AnimGraph", "BlueprintGraph", "NiagaraEditor"});
 		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		

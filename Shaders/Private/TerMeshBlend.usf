@@ -1,0 +1,307 @@
+#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/SceneTexturesCommon.ush"
+
+#define TER_MAX_BLEND_VOLUMES 16
+
+Texture2D InputSceneColor;
+RWTexture2D<float4> OutputSceneColor;
+
+int4 ViewRectMinSize;     // xy = min, zw = size
+int4 ActiveRectMinMax;    // xy = min, zw = max
+float4 BlendWidthsCm;     // Small, Medium, Large, ExtraLarge
+float4 Params0;           // x = SampleCount, y = MaxScreenRadiusPx, z = NoiseStrength, w = SlopeAttenuation
+float4 Params1;           // x = DepthOcclusionScale, y = bTemporalDither, z = DebugView, w = bIgnoreVolumes
+uint VolumeCount;
+float4x4 VolumeTranslatedWorldToLocal[TER_MAX_BLEND_VOLUMES];
+float4 VolumeExtentAndFade[TER_MAX_BLEND_VOLUMES]; // xyz = half extent, w = fade distance
+
+groupshared uint GroupHasBlendPixel;
+
+float ComputeVolumeMask(float3 TranslatedWorldPos)
+{
+	if (Params1.w > 0.5)
+	{
+		return 1.0;
+	}
+
+	float MaxMask = 0.0;
+	uint Count = min(VolumeCount, (uint)TER_MAX_BLEND_VOLUMES);
+	for (uint Index = 0; Index < Count; ++Index)
+	{
+		float3 LocalPos = mul(float4(TranslatedWorldPos, 1.0), VolumeTranslatedWorldToLocal[Index]).xyz;
+		float3 HalfExtent = VolumeExtentAndFade[Index].xyz;
+		float3 DistToFace = HalfExtent - abs(LocalPos);
+		float MinDistInside = min(DistToFace.x, min(DistToFace.y, DistToFace.z));
+
+		float FadeDist = VolumeExtentAndFade[Index].w;
+		float Mask = (FadeDist > 0.001) ? saturate(MinDistInside / FadeDist) : ((MinDistInside >= 0.0) ? 1.0 : 0.0);
+		MaxMask = max(MaxMask, Mask);
+	}
+	return MaxMask;
+}
+
+float3 ReconstructTranslatedWorld(int2 PixelCoord, float DeviceZ)
+{
+	return SvPositionToTranslatedWorld(float4(float2(PixelCoord) + 0.5, DeviceZ, 1.0));
+}
+
+[numthreads(8, 8, 1)]
+void MainCS(
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint GroupIndex : SV_GroupIndex)
+{
+	int2 ViewMin = ViewRectMinSize.xy;
+	int2 ViewMax = ViewMin + ViewRectMinSize.zw;
+	int2 PixelCoord = ViewMin + int2(DispatchThreadId.xy);
+	bool bInView = all(PixelCoord >= ViewMin) && all(PixelCoord < ViewMax);
+
+	float4 CenterColor = bInView ? InputSceneColor.Load(int3(PixelCoord, 0)) : float4(0.0, 0.0, 0.0, 1.0);
+	uint DebugView = (uint)round(Params1.z);
+
+#if !SHADING_PATH_DEFERRED
+	if (bInView)
+	{
+		OutputSceneColor[PixelCoord] = CenterColor;
+	}
+	return;
+#else
+	bool bInsideActiveRect = bInView
+		&& all(PixelCoord >= ActiveRectMinMax.xy)
+		&& all(PixelCoord < ActiveRectMinMax.zw);
+
+	float CenterDeviceZ = 0.0;
+	float CustomDeviceZ = 0.0;
+	float CenterDepth = 0.0;
+	uint Stencil = 0;
+	uint MeshId = 0;
+	bool bCandidate = false;
+
+	if (bInsideActiveRect || (bInView && DebugView == 4u))
+	{
+		CenterDeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(int3(PixelCoord, 0)).r;
+		CenterDepth = ConvertFromDeviceZ(CenterDeviceZ);
+	}
+
+	if (bInsideActiveRect)
+	{
+		Stencil = CalcSceneCustomStencil(uint2(PixelCoord));
+		MeshId = Stencil & 31u;
+		if (Stencil >= 1u && Stencil <= 127u && MeshId != 0u)
+		{
+			CustomDeviceZ = SceneTexturesStruct.CustomDepthTexture.Load(int3(PixelCoord, 0)).r;
+			if (CustomDeviceZ > 0.0)
+			{
+				float CenterCustomDepth = ConvertFromDeviceZ(CustomDeviceZ);
+				float DepthTol = max(1.0, CenterDepth * max(Params1.x, 0.0001));
+				bCandidate = (abs(CenterCustomDepth - CenterDepth) <= DepthTol);
+			}
+		}
+	}
+
+	if (GroupIndex == 0)
+	{
+		GroupHasBlendPixel = 0;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	if (bCandidate || (bInView && DebugView == 4u))
+	{
+		InterlockedOr(GroupHasBlendPixel, 1u);
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	if (!bInView)
+	{
+		return;
+	}
+
+	if (GroupHasBlendPixel == 0)
+	{
+		OutputSceneColor[PixelCoord] = CenterColor;
+		return;
+	}
+
+	if (DebugView == 4u)
+	{
+		float3 WorldPos = ReconstructTranslatedWorld(PixelCoord, CenterDeviceZ);
+		float Mask = (CenterDeviceZ > 0.0) ? ComputeVolumeMask(WorldPos) : 0.0;
+		float3 Tint = lerp(CenterColor.rgb * 0.35, CenterColor.rgb * 0.55 + float3(0.10, 0.45, 0.15), Mask);
+		if (bCandidate)
+		{
+			Tint = lerp(Tint, float3(0.2, 0.95, 0.4), 0.35 * Mask);
+		}
+		OutputSceneColor[PixelCoord] = float4(Tint, CenterColor.a);
+		return;
+	}
+
+	if (!bCandidate)
+	{
+		OutputSceneColor[PixelCoord] = CenterColor;
+		return;
+	}
+
+	float3 CenterWorld = ReconstructTranslatedWorld(PixelCoord, CenterDeviceZ);
+	float VolumeMask = ComputeVolumeMask(CenterWorld);
+	if (VolumeMask <= 0.001)
+	{
+		OutputSceneColor[PixelCoord] = CenterColor;
+		return;
+	}
+
+	uint SizeIdx = (Stencil >> 5u) & 3u;
+
+	if (DebugView == 1u)
+	{
+		float3 Palette = frac(float3(0.37, 0.71, 0.19) * float(MeshId) + float3(0.13, 0.29, 0.53));
+		OutputSceneColor[PixelCoord] = float4((Palette * 0.85 + 0.1) * VolumeMask + CenterColor.rgb * (1.0 - VolumeMask), CenterColor.a);
+		return;
+	}
+
+	if (DebugView == 2u)
+	{
+		float3 SizeColors[4] = {
+			float3(0.15, 0.45, 0.95),
+			float3(0.15, 0.85, 0.35),
+			float3(0.95, 0.82, 0.15),
+			float3(0.95, 0.20, 0.15)
+		};
+		OutputSceneColor[PixelCoord] = float4(SizeColors[SizeIdx] * VolumeMask + CenterColor.rgb * (1.0 - VolumeMask), CenterColor.a);
+		return;
+	}
+
+	float Widths[4] = {
+		max(BlendWidthsCm.x, 0.5),
+		max(BlendWidthsCm.y, 0.5),
+		max(BlendWidthsCm.z, 0.5),
+		max(BlendWidthsCm.w, 0.5)
+	};
+	float CenterWidth = Widths[SizeIdx];
+
+	float ProjScaleY = max(abs(View.ViewToClip[1][1]), 1e-4);
+	float WorldPerPixel = max((2.0 * CenterDepth) / max(ProjScaleY * float(ViewRectMinSize.w), 1.0), 0.01);
+	float ScreenRadiusPx = clamp(CenterWidth / WorldPerPixel, 1.0, max(Params0.y, 1.0));
+
+	float2 PixelPos = float2(PixelCoord - ViewMin);
+	float TemporalShift = (Params1.y > 0.5) ? float(View.StateFrameIndexMod8) * 5.588238 : 0.0;
+	float Ign = frac(52.9829189 * frac(dot(PixelPos + TemporalShift, float2(0.06711056, 0.00583715))));
+	float BaseAngle = Ign * 6.2831853;
+
+	int SampleCount = clamp((int)round(Params0.x), 4, 16);
+	const float GoldenAngle = 2.39996323;
+	float NoiseStrength = saturate(Params0.z);
+	float DepthOccScale = max(Params1.x, 0.0001);
+
+	bool bSlopeComputed = false;
+	float SlopeFactor = 1.0;
+
+	float3 AccumColor = float3(0.0, 0.0, 0.0);
+	float AccumWeight = 0.0;
+	float MaxWeight = 0.0;
+
+	[loop]
+	for (int i = 0; i < SampleCount; ++i)
+	{
+		float FracIdx = (float(i) + 0.5) / float(SampleCount);
+		float R = sqrt(FracIdx) * ScreenRadiusPx;
+		float Theta = float(i) * GoldenAngle + BaseAngle;
+		int2 OffsetPx = int2(round(float2(cos(Theta), sin(Theta)) * R));
+
+		int2 NCoord = clamp(PixelCoord + OffsetPx, ViewMin, ViewMax - 1);
+		uint NStencil = CalcSceneCustomStencil(uint2(NCoord));
+		uint NMeshId = NStencil & 31u;
+		if (NStencil < 1u || NStencil > 127u || NMeshId == 0u || NStencil == Stencil)
+		{
+			continue;
+		}
+
+		float NCustomDevZ = SceneTexturesStruct.CustomDepthTexture.Load(int3(NCoord, 0)).r;
+		if (NCustomDevZ <= 0.0)
+		{
+			continue;
+		}
+
+		float NDevZ = SceneTexturesStruct.SceneDepthTexture.Load(int3(NCoord, 0)).r;
+		float NDepth = ConvertFromDeviceZ(NDevZ);
+		float NCustomDepth = ConvertFromDeviceZ(NCustomDevZ);
+		if (abs(NCustomDepth - NDepth) > max(1.0, NDepth * DepthOccScale))
+		{
+			continue;
+		}
+
+		if (!bSlopeComputed)
+		{
+			bSlopeComputed = true;
+			// Reconstruct geometric normal from minimum-depth-jump neighbors (Substrate-independent).
+			int2 CoordR = min(PixelCoord + int2(1, 0), ViewMax - 1);
+			int2 CoordL = max(PixelCoord - int2(1, 0), ViewMin);
+			int2 CoordD = min(PixelCoord + int2(0, 1), ViewMax - 1);
+			int2 CoordU = max(PixelCoord - int2(0, 1), ViewMin);
+
+			float DevR = SceneTexturesStruct.SceneDepthTexture.Load(int3(CoordR, 0)).r;
+			float DevL = SceneTexturesStruct.SceneDepthTexture.Load(int3(CoordL, 0)).r;
+			float DevD = SceneTexturesStruct.SceneDepthTexture.Load(int3(CoordD, 0)).r;
+			float DevU = SceneTexturesStruct.SceneDepthTexture.Load(int3(CoordU, 0)).r;
+
+			float DepthR = ConvertFromDeviceZ(DevR);
+			float DepthL = ConvertFromDeviceZ(DevL);
+			float DepthD = ConvertFromDeviceZ(DevD);
+			float DepthU = ConvertFromDeviceZ(DevU);
+
+			bool bUseR = abs(DepthR - CenterDepth) < abs(DepthL - CenterDepth);
+			bool bUseD = abs(DepthD - CenterDepth) < abs(DepthU - CenterDepth);
+
+			float3 WorldX = ReconstructTranslatedWorld(bUseR ? CoordR : CoordL, bUseR ? DevR : DevL);
+			float3 WorldY = ReconstructTranslatedWorld(bUseD ? CoordD : CoordU, bUseD ? DevD : DevU);
+
+			float3 dPdx = (WorldX - CenterWorld) * (bUseR ? 1.0 : -1.0);
+			float3 dPdy = (WorldY - CenterWorld) * (bUseD ? 1.0 : -1.0);
+			float3 GeoNormal = cross(dPdy, dPdx);
+			float NormalLen = length(GeoNormal);
+			GeoNormal = (NormalLen > 1e-5) ? (GeoNormal / NormalLen) : float3(0.0, 0.0, 1.0);
+
+			float3 ViewDir = normalize(View.TranslatedWorldCameraOrigin - CenterWorld);
+			float NdotV = abs(dot(GeoNormal, ViewDir));
+			SlopeFactor = lerp(1.0, saturate(NdotV * 1.5), saturate(Params0.w));
+		}
+
+		uint NSizeIdx = (NStencil >> 5u) & 3u;
+		float PairWidth = min(CenterWidth, Widths[NSizeIdx]) * SlopeFactor;
+
+		float3 NWorld = ReconstructTranslatedWorld(NCoord, NDevZ);
+		float WorldDist = length(NWorld - CenterWorld);
+		if (WorldDist >= PairWidth)
+		{
+			continue;
+		}
+
+		float NoisyDist = WorldDist + (Ign - 0.5) * PairWidth * NoiseStrength;
+		float W = 0.5 * (1.0 - smoothstep(0.0, PairWidth, max(NoisyDist, 0.0)));
+		if (W > 0.001)
+		{
+			float3 NColor = InputSceneColor.Load(int3(NCoord, 0)).rgb;
+			AccumColor += NColor * W;
+			AccumWeight += W;
+			MaxWeight = max(MaxWeight, W);
+		}
+	}
+
+	if (DebugView == 3u)
+	{
+		float Heat = saturate(MaxWeight * 2.0) * VolumeMask;
+		float3 HeatColor = float3(Heat, Heat * (1.0 - Heat) * 2.0, 1.0 - Heat) * step(0.001, Heat);
+		OutputSceneColor[PixelCoord] = float4(HeatColor, CenterColor.a);
+		return;
+	}
+
+	if (AccumWeight <= 1e-4)
+	{
+		OutputSceneColor[PixelCoord] = CenterColor;
+		return;
+	}
+
+	float3 AvgNeighbor = AccumColor / AccumWeight;
+	float FinalAlpha = saturate(MaxWeight) * VolumeMask;
+	OutputSceneColor[PixelCoord] = float4(lerp(CenterColor.rgb, AvgNeighbor, FinalAlpha), CenterColor.a);
+#endif
+}
