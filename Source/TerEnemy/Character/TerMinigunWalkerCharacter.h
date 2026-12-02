@@ -149,6 +149,9 @@ public:
 	// 부채꼴 전조: Apex 에서 Yaw 방향, 반지름 Radius, 전체 각도 Angle, 안쪽 FireWarningFanInnerRadius 는 비운다.
 	// (원거리 = FireWarningFanRadius·FireWarningFanAngle, 휩쓸기 = SweepFanRadius·SweepFanAngle)
 	void ShowFireWarningFan(const FVector& Apex, float Yaw, float Radius, float Angle);
+	// 휩쓸기 사격 중 부채꼴 위 레이더 선: RelativeYaw = 부채꼴 가운데 기준 총구 각도(+ = 오른쪽), Direction = 지금 휩쓰는 방향(+1 오른쪽).
+	// ShowFireWarningFan 이 끈다.
+	void SetFireWarningFanSweep(float RelativeYaw, float Direction);
 	// 선·부채꼴 모두 끈다.
 	void HideFireWarning();
 	void HideFireWarningLine();
