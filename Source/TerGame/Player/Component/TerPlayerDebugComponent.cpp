@@ -288,14 +288,12 @@ void UTerPlayerDebugComponent::DrawWingDebug()
 	{
 		Text += FString::Printf(TEXT("\nActor  Pose: %s (%s)"),
 			*Name(Wing->PoseState), Wing->bHasPoseRequest ? TEXT("request") : TEXT("auto"));
-		Text += FString::Printf(TEXT("\nRule   %s%s%s"),
+		Text += FString::Printf(TEXT("\nRule   %s%s"),
 			Wing->ActiveRuleTitle.IsEmpty() ? TEXT("Default") : *Wing->ActiveRuleTitle,
-			Wing->bCloseImmediately ? TEXT("  CloseNow") : TEXT(""),
 			Wing->bBodyClipsBlocked ? TEXT("  BlockMontage") : TEXT(""));
 		Text += FString::Printf(TEXT("\nMontage %s  VFX %d active"), *GetNameSafe(Wing->ActiveMontage), Wing->ActiveVfxCount);
-		Text += FString::Printf(TEXT("\nAnim   Base: %s  Full open: %.2f  Half: %.2f  Half<->Full: %.2f  Sprint: %.2f  Hold: %.2f"),
-			*Name(Muriel->BaseState), Muriel->MurielOpenness, Muriel->HalfProgress, Muriel->HalfFullWeight, Muriel->SprintWeight,
-			Muriel->HoldTimeRemaining);
+		Text += FString::Printf(TEXT("\nAnim   Base: %s  Full open: %.2f  Half: %.2f  Half<->Full: %.2f  Sprint: %.2f"),
+			*Name(Muriel->BaseState), Muriel->MurielOpenness, Muriel->HalfProgress, Muriel->HalfFullWeight, Muriel->SprintWeight);
 		Text += FString::Printf(TEXT("\nData   %s"), *GetNameSafe(&Muriel->GetMotionData()));
 	}
 	else if (Anim)

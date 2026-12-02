@@ -183,7 +183,7 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 			}
 		}
 	}
-	// requests: an "always wins" rule first, then the rule that started matching most recently, else Default
+	// requests: the highest Priority first, then the rule that started matching most recently (same moment: array order), else Default
 	RuleStartStamps.SetNumZeroed(Data.Rules.Num());
 	++RuleStampCounter;
 	const int32 PreviousRule = ActiveRule;
@@ -205,8 +205,8 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 			continue;
 		}
 		const FTerWingTagRule& Best = Data.Rules[ActiveRule];
-		const bool bAlways = Data.Rules[I].bAlwaysWin;
-		if (bAlways != Best.bAlwaysWin ? bAlways : RuleStartStamps[I] > RuleStartStamps[ActiveRule])
+		const int32 Priority = Data.Rules[I].Priority;
+		if (Priority != Best.Priority ? Priority > Best.Priority : RuleStartStamps[I] > RuleStartStamps[ActiveRule])
 		{
 			ActiveRule = I;
 		}
@@ -214,7 +214,6 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 	const FTerWingTagRule* Rule = Data.Rules.IsValidIndex(ActiveRule) ? &Data.Rules[ActiveRule] : nullptr;
 	RulePoseTarget = Rule ? Rule->Target : Data.DefaultTarget;
 	ActiveRuleTitle = Rule ? Rule->Title : FString();
-	bCloseImmediately = Rule && Rule->bCloseImmediately;
 	bBodyClipsBlocked = Rule && Rule->bBlockBodyClips;
 	bRuleChanged |= ActiveRule != PreviousRule;
 
@@ -325,6 +324,29 @@ void ATerWingActor::StopVfx(TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps)
 	Comps.Reset();
 }
 
+void ATerWingActor::StopAllVfx()
+{
+	// rule Loop entries stay marked on, so they come back only after their tag leaves and returns
+	for (TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps : RuleVfx)
+	{
+		Comps.Reset();
+	}
+	NotifyVfx.Reset();
+	OnceVfx.Reset();
+	// every wing effect, also the ones already stopped and still fading out (no longer tracked)
+	TInlineComponentArray<UNiagaraComponent*> Effects(this);
+	int32 Cleared = 0;
+	for (UNiagaraComponent* P : Effects)
+	{
+		if (IsValid(P) && Cast<UTerWingFxPointComponent>(P->GetAttachParent()))
+		{
+			P->DeactivateImmediate();
+			++Cleared;
+		}
+	}
+	UE_LOG(LogTerWingActor, Log, TEXT("%s: VFX.Off cleared %d wing effects"), *GetName(), Cleared);
+}
+
 void ATerWingActor::DestroyAllVfx()
 {
 	auto Destroy = [](TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps)
@@ -342,11 +364,12 @@ void ATerWingActor::DestroyAllVfx()
 	{
 		Destroy(Comps);
 	}
-	for (FMontageVfx& M : MontageVfx)
+	for (FNotifyVfx& V : NotifyVfx)
 	{
-		Destroy(M.Comps);
+		Destroy(V.Comps);
 	}
-	MontageVfx.Reset();
+	NotifyVfx.Reset();
+	Destroy(OnceVfx);
 	for (bool& bOn : RuleVfxOn)
 	{
 		bOn = false;
@@ -354,30 +377,58 @@ void ATerWingActor::DestroyAllVfx()
 	ActiveVfxCount = 0;
 }
 
-void ATerWingActor::PlayVfx(const FGameplayTag VfxTag, UAnimMontage* OwnerMontage)
+bool ATerWingActor::IsLoopVfx(const FGameplayTag& VfxTag)
 {
+	return VfxTag.MatchesTag(TerWingTags::VFX_Loop);
+}
+
+void ATerWingActor::PlayVfx(const FGameplayTag VfxTag)
+{
+	if (VfxTag == TerWingTags::VFX_Off)
+	{
+		StopAllVfx();
+		return;
+	}
+	if (IsLoopVfx(VfxTag))
+	{
+		UE_LOG(LogTerWingActor, Warning, TEXT("%s: PlayVfx(%s) is for Once VFX; a Loop VFX needs something to end it (rule Vfx or Ter Wing VFX notify)"), *GetName(), *VfxTag.ToString());
+		return;
+	}
 	if (!CanSpawnVfx() || bBodyClipsBlocked)
 	{
 		return;
 	}
-	TArray<TWeakObjectPtr<UNiagaraComponent>> Spawned;
-	SpawnVfx(VfxTag, Spawned);
-	if (!OwnerMontage || Spawned.IsEmpty())
+	SpawnVfx(VfxTag, OnceVfx);  // one-shots end by themselves; kept only so VFX.Off can cut them
+}
+
+void ATerWingActor::PlayNotifyVfx(const FGameplayTag VfxTag, UAnimMontage* Montage, const bool bStopWithMontage)
+{
+	if (!IsLoopVfx(VfxTag))
+	{
+		PlayVfx(VfxTag);  // Once, or Off
+		return;
+	}
+	if (!CanSpawnVfx() || bBodyClipsBlocked)
 	{
 		return;
 	}
-	FMontageVfx* Entry = MontageVfx.FindByPredicate([OwnerMontage](const FMontageVfx& M) { return M.Montage.Get() == OwnerMontage; });
-	if (!Entry)
+	if (ActiveRule == INDEX_NONE && !Montage)
 	{
-		Entry = &MontageVfx.AddDefaulted_GetRef();
-		Entry->Montage = OwnerMontage;
+		UE_LOG(LogTerWingActor, Warning, TEXT("%s: Loop VFX %s from a non-montage clip with no active rule has nothing to end it: skipped"),
+			*GetName(), *VfxTag.ToString());
+		return;
 	}
-	Entry->Comps.Append(Spawned);
+	FNotifyVfx& Entry = NotifyVfx.AddDefaulted_GetRef();
+	Entry.Rule = ActiveRule;
+	Entry.Montage = Montage;
+	Entry.bStopWithMontage = bStopWithMontage || ActiveRule == INDEX_NONE;  // no state to end it: the montage does
+	SpawnVfx(VfxTag, Entry.Comps);
 }
 
 void ATerWingActor::UpdateVfx(const UTerWingMotionData& Data, const UAnimInstance& Anim)
 {
-	// rule VFX live while the rule's tag is exactly on the player (not under a child tag) and no rule blocks
+	// rule VFX start when the rule's tag is exactly on the player (not under a child tag) and no rule blocks; the Loop ones
+	// stay while it does, the Once ones are left to finish
 	const bool bSpawn = CanSpawnVfx();
 	const int32 N = Data.Rules.Num();
 	RuleVfxOn.SetNumZeroed(N);
@@ -390,7 +441,7 @@ void ATerWingActor::UpdateVfx(const UTerWingMotionData& Data, const UAnimInstanc
 		{
 			for (const FGameplayTag& Tag : Data.Rules[I].Vfx)
 			{
-				SpawnVfx(Tag, RuleVfx[I]);
+				SpawnVfx(Tag, IsLoopVfx(Tag) ? RuleVfx[I] : OnceVfx);
 			}
 		}
 		else if (!bOn && RuleVfxOn[I])
@@ -399,14 +450,17 @@ void ATerWingActor::UpdateVfx(const UTerWingMotionData& Data, const UAnimInstanc
 		}
 		RuleVfxOn[I] = bOn;
 	}
-	// notify VFX live while their montage plays
-	for (int32 I = MontageVfx.Num() - 1; I >= 0; --I)
+	// notify Loop VFX: off when their state's tag is gone, when their montage ends (if asked), or on a blocking rule
+	for (int32 I = NotifyVfx.Num() - 1; I >= 0; --I)
 	{
-		const UAnimMontage* M = MontageVfx[I].Montage.Get();
-		if (!M || !Anim.Montage_IsPlaying(M))
+		FNotifyVfx& V = NotifyVfx[I];
+		const UAnimMontage* Montage = V.Montage.Get();
+		const bool bStateLeft = V.Rule != INDEX_NONE && !(RuleExact.IsValidIndex(V.Rule) && RuleExact[V.Rule]);
+		const bool bMontageEnded = V.bStopWithMontage && (!Montage || !Anim.Montage_IsPlaying(Montage));
+		if (bBodyClipsBlocked || bStateLeft || bMontageEnded)
 		{
-			StopVfx(MontageVfx[I].Comps);
-			MontageVfx.RemoveAtSwap(I);
+			StopVfx(V.Comps);
+			NotifyVfx.RemoveAtSwap(I);
 		}
 	}
 	int32 Alive = 0;
@@ -419,10 +473,11 @@ void ATerWingActor::UpdateVfx(const UTerWingMotionData& Data, const UAnimInstanc
 	{
 		Count(Comps);
 	}
-	for (FMontageVfx& M : MontageVfx)
+	for (FNotifyVfx& V : NotifyVfx)
 	{
-		Count(M.Comps);
+		Count(V.Comps);
 	}
+	Count(OnceVfx);
 	ActiveVfxCount = Alive;
 }
 

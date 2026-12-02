@@ -8,12 +8,9 @@
 namespace TerWingTags
 {
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(VFX, "Ter.BodyParts.Wing.VFX", "Wing VFX names (UTerWingMotionData::Vfx maps them to Niagara systems).");
-	UE_DEFINE_GAMEPLAY_TAG(VFX_Charge_Up, "Ter.BodyParts.Wing.VFX.Charge.Up");
-	UE_DEFINE_GAMEPLAY_TAG(VFX_Charge_Loop, "Ter.BodyParts.Wing.VFX.Charge.Loop");
-	UE_DEFINE_GAMEPLAY_TAG(VFX_Charge_Done, "Ter.BodyParts.Wing.VFX.Charge.Done");
-	UE_DEFINE_GAMEPLAY_TAG(VFX_Fire, "Ter.BodyParts.Wing.VFX.Fire");
-	UE_DEFINE_GAMEPLAY_TAG(VFX_Dash, "Ter.BodyParts.Wing.VFX.Dash");
-	UE_DEFINE_GAMEPLAY_TAG(VFX_Trail, "Ter.BodyParts.Wing.VFX.Trail");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(VFX_Loop, "Ter.BodyParts.Wing.VFX.Loop", "Wing VFX kept on until turned off (rule tag duration, VFX notify state window).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(VFX_Once, "Ter.BodyParts.Wing.VFX.Once", "Wing VFX played once; never cut off.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(VFX_Off, "Ter.BodyParts.Wing.VFX.Off", "Wing VFX notify tag that turns every wing VFX off (e.g. at the fold timing).");
 }
 
 namespace TerWingMotion
@@ -48,6 +45,10 @@ void FTerWingTagRule::UpdateTitle()
 	const FString Loop = StaticEnum<ETerWingPoseTarget>()->GetDisplayNameTextByValue(static_cast<int64>(Target)).ToString();
 	Title = Montage.IsNull() ? FString::Printf(TEXT("%s → %s"), *Left, *Loop)
 		: FString::Printf(TEXT("%s → %s → %s"), *Left, *Montage.GetAssetName(), *Loop);
+	if (Priority != 0)
+	{
+		Title += FString::Printf(TEXT(" [%d]"), Priority);
+	}
 }
 
 UTerWingMotionData::UTerWingMotionData()
@@ -66,12 +67,11 @@ TArray<FTerWingTagRule> UTerWingMotionData::MakeDefaultRules()
 		TerPlayerTags::State_Action_Execution, TerPlayerTags::State_Grabbed, TerPlayerTags::State_Action_Rest,
 		TerPlayerTags::State_Action_Interact, TerPlayerTags::State_Action_UseItem, TerPlayerTags::State_Action_Ride,
 		TerCombatGameplayTags::State_Dead}, ETerWingPoseTarget::Fold));
-	Locked.bAlwaysWin = true;
-	Locked.bCloseImmediately = true;
+	Locked.Priority = 100;
 	Locked.bBlockBodyClips = true;
 	Out.Add(Rule({TerPlayerTags::State_Action_Dash}, ETerWingPoseTarget::Full));
-	Out.Add_GetRef(Rule({TerPlayerTags::State_Action_Attack_Strong}, ETerWingPoseTarget::Full)).Vfx.AddTag(TerWingTags::VFX_Fire);
-	Out.Add_GetRef(Rule({TerPlayerTags::State_Action_Attack}, ETerWingPoseTarget::Fold)).bCloseImmediately = true;
+	Out.Add(Rule({TerPlayerTags::State_Action_Attack_Strong}, ETerWingPoseTarget::Full));
+	Out.Add(Rule({TerPlayerTags::State_Action_Attack}, ETerWingPoseTarget::Fold));
 	Out.Add(Rule({TerPlayerTags::State_Movement_InAir}, ETerWingPoseTarget::Full));
 	Out.Add(Rule({TerPlayerTags::State_Locomotion_Sprint}, ETerWingPoseTarget::Sprint));
 	Out.Add(Rule({TerPlayerTags::State_Locomotion_Run}, ETerWingPoseTarget::Fold));
@@ -90,7 +90,7 @@ void FTerWingVfx::UpdateTitle()
 	{
 		if (const TSoftObjectPtr<UNiagaraSystem>* System = Effects.Find(Target); System && !System->IsNull())
 		{
-			Keys.Add(Target == ETerWingVfxTarget::All ? TEXT("전체") : Target == ETerWingVfxTarget::LargeBlades ? TEXT("큰") : TEXT("작은"));
+			Keys.Add(Target == ETerWingVfxTarget::All ? TEXT("전체") : Target == ETerWingVfxTarget::LargeBlades ? TEXT("위쪽") : TEXT("아래쪽"));
 		}
 	}
 	Title = FString::Printf(TEXT("%s → %s"), *Left, Keys.IsEmpty() ? TEXT("(효과 없음)") : *FString::Join(Keys, TEXT("·")));
@@ -109,6 +109,11 @@ void UTerWingMotionData::PostLoad()
 	Super::PostLoad();
 	for (FTerWingTagRule& R : Rules)
 	{
+		if (R.bAlwaysWin_DEPRECATED)
+		{
+			R.Priority = FMath::Max(R.Priority, 50);
+			R.bAlwaysWin_DEPRECATED = false;
+		}
 		R.UpdateTitle();
 	}
 	for (FTerWingVfx& V : Vfx)

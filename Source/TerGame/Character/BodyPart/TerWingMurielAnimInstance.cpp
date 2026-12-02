@@ -22,14 +22,10 @@ void UTerWingMurielAnimInstance::OnSetupExtra()
 	HalfProgress = 0.f;
 	HalfFullWeight = 1.f;
 	BaseState = ETerWingBaseState::Fold;
-	LastOpenTarget = ETerWingPoseTarget::Full;
-	bWasTargetOpen = false;
-	HoldTimeRemaining = 0.f;
 	SprintWeight = 0.f;
 }
 
-void UTerWingMurielAnimInstance::UpdateBaseState(const float DeltaSeconds, const ETerWingPoseTarget Target,
-	const bool bCloseImmediately)
+void UTerWingMurielAnimInstance::UpdateBaseState(const float DeltaSeconds, const ETerWingPoseTarget Target)
 {
 	const UTerWingMotionData& Data = GetMotionData();
 	auto Toward = [DeltaSeconds](float& Value, const float Goal, const float Time)
@@ -37,29 +33,9 @@ void UTerWingMurielAnimInstance::UpdateBaseState(const float DeltaSeconds, const
 		Value = FMath::FInterpConstantTo(Value, Goal, DeltaSeconds, 1.f / FMath::Max(Time, KINDA_SMALL_NUMBER));
 	};
 
-	// close delay: a fold target keeps the last open target for CloseDelay (an interrupted opening finishes first)
-	const bool bTargetOpen = Target != ETerWingPoseTarget::Fold;
-	if (bTargetOpen)
-	{
-		LastOpenTarget = Target;
-		HoldTimeRemaining = 0.f;
-	}
-	else if (bWasTargetOpen)
-	{
-		HoldTimeRemaining = Data.CloseDelay;
-	}
-	else
-	{
-		HoldTimeRemaining = FMath::Max(0.f, HoldTimeRemaining - DeltaSeconds);
-	}
-	if (bCloseImmediately && !bTargetOpen)
-	{
-		HoldTimeRemaining = 0.f;
-	}
-	bWasTargetOpen = bTargetOpen;
+	// follows the target at once, as the AnimBP state machine does (no close delay)
 	const bool bFolded = Openness <= 0.f && HalfProgress <= 0.f;
-	const bool bHolding = !bTargetOpen && HoldTimeRemaining > 0.f && !bFolded;
-	const ETerWingPoseTarget Effective = bTargetOpen ? Target : (bHolding ? LastOpenTarget : ETerWingPoseTarget::Fold);
+	const ETerWingPoseTarget Effective = Target;
 
 	if (Effective == ETerWingPoseTarget::Half)
 	{
@@ -117,11 +93,7 @@ void UTerWingMurielAnimInstance::UpdateBaseState(const float DeltaSeconds, const
 	}
 
 	const bool bNowFolded = Openness <= 0.f && HalfProgress <= 0.f;
-	if (bHolding)
-	{
-		BaseState = ETerWingBaseState::HoldOpen;
-	}
-	else if (Effective == ETerWingPoseTarget::Fold)
+	if (Effective == ETerWingPoseTarget::Fold)
 	{
 		BaseState = bNowFolded ? ETerWingBaseState::Fold : ETerWingBaseState::Closing;
 	}
@@ -150,7 +122,7 @@ void UTerWingMurielAnimInstance::UpdateWingPose(const float DeltaSeconds)
 	// the pose is the AnimGraph's: here only the C++ timing state the weapon fade follows
 	const ATerWingActor* Wing = GetWingActor();
 	PoseTarget = Wing ? Wing->PoseState : (bDebugForceState ? DebugState : ETerWingPoseTarget::Fold);
-	UpdateBaseState(DeltaSeconds, PoseTarget, Wing && Wing->bCloseImmediately);
+	UpdateBaseState(DeltaSeconds, PoseTarget);
 	BodyWeight = GetSlotMontageGlobalWeight(TEXT("DefaultSlot"));
 }
 

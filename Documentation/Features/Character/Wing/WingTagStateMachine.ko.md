@@ -218,3 +218,14 @@
 - 차지 해제 시 Fire는 내지 않는다(종료 몽타주는 만들었다가 빼기로 함, 사용자 2026-12-02).
 - VFX 처리는 뮤리엘 AnimInstance에서 날개 액터로 옮겼다. `VFX 몸 동작`, `펼칠 때 Fire`, 충전 단계(ChargePhase·Charge Complete Tag·CompleteCharge), 몸 상태(BodyState·RequestBodyState·OnBodyState*·OnChargePhaseChanged), VFX 개별 칸 9개와 VfxMinOpenness를 없앴다(블루프린트 사용처 없음 확인).
 - 디버그 Wing 모드 `Montage` 줄에 살아 있는 VFX 수를 표시한다.
+
+- (12-02 후속) 콤보가 지금 공격의 태그(`Ter.Item.Equipment.*`, 예: `GreatSword.Burst1`)를 공격 상태인 동안 세부 태그로 플레이어에게 붙인다(`UTerComboComponent::SetCurrentAttackTag`, 공격 어빌리티의 `SetActiveAttack`에서 설정). 그래서 Rules에 공격 태그를 넣어 공격별로 날개를 다르게 할 수 있다.
+- (12-02 후속) `항상 우선` 체크를 `Priority`(정수, 기본 0)로 바꿨다. 판정: Priority 큰 규칙 → 같으면 가장 최근에 걸린 규칙 → 같은 순간이면 배열 앞쪽. 기존에 항상 우선이던 규칙은 불러올 때 Priority 50으로 옮긴다(`bAlwaysWin_DEPRECATED`). 행 제목에 0이 아닌 Priority를 `[N]`으로 표시한다.
+- (12-02 후속) 버스트 추가타 동안에는 `<공격 태그>.FollowUp`도 붙는다(그 태그가 정의된 경우만, 지금은 `GreatSword.Burst2.FollowUp`). 가장 하위 태그 판정 때문에 추가타 동안 `Burst2` 규칙은 꺼지고(VFX도 꺼짐, 몽타주는 이어짐) `Burst2.FollowUp` 규칙이 이긴다. 그래서 추가타가 있는 버스트는 FollowUp 규칙도 함께 둔다. 추가타가 여러 번 이어져도 같은 태그라 다시 반응하지 않는다(필요하면 단계 번호 태그를 추가).
+- (12-02 후속) `Ter Wing VFX` 노티파이 미리보기: Persona처럼 날개 액터가 없는 에디터 미리보기에서는 DA `Preview Wing Actor`(날개 BP)의 Fx Point(붙은 뼈·오프셋·큰/작은)를 읽어 미리보기 메시에 직접 효과를 만들고, 애니메이션이 끝나는 시점에 끈다. DA는 미리보기 메시의 뮤리엘 ABP에서, 없으면 Preview Wing Actor가 지정된 첫 TerWingMotionData에서 찾는다.
+- (12-02 후속) VFX 태그를 `Loop.*`(꺼 줄 때까지 유지)과 `Once.*`(한 번, 끊지 않음)로 나누고 이름을 모양 기준으로 바꿨다: Once.Flare(기존 Charge.Up), Loop.Absorb(Charge.Loop), Loop.Glow(Charge.Done), Once.Burst(Fire), Loop.Aura(Dash), Loop.Trail(Trail). C++에는 상위 태그(VFX, VFX.Loop, VFX.Once)만 두고 하위 태그와 기존 이름 리다이렉트는 DefaultGameplayTags.ini에 둔다.
+  - 규칙 VFX: Loop은 규칙 태그가 정확히 있는 동안 유지, Once는 걸릴 때 한 번(규칙이 끝나도 끊지 않음). 몽타주 차단 규칙은 Loop만 끈다.
+  - 노티파이 `Ter Wing VFX` 하나로 Loop·Once를 모두 쓴다. Once는 한 번(끊지 않음). Loop는 노티파이 때의 적용 규칙(상태) 태그가 떨어지면 끄고, `몽타주 끝나면 끄기`(기본 켬)면 몽타주가 블렌드 아웃·끊길 때도 끈다(적용 규칙이 없으면 항상 몽타주와 함께). 몽타주 차단 규칙이면 끈다. Persona 미리보기의 Loop는 애니메이션 끝에서 끈다. (구간 노티파이는 만들었다가 뺐다.)
+- (12-02 후속) 붙일 곳 이름을 위치 기준으로 바꿨다: `큰 블레이드` → `위쪽 블레이드`, `작은 블레이드` → `아래쪽 블레이드`(표시 이름만, 저장값·C++ 이름 LargeBlades/SmallBlades·bLargeBlade 유지). 뮤리엘 날개 BP는 위쪽 = A 2곳, 아래쪽 = B·C·D 6곳(펼친 자세에서 위에서부터 A→B→C→D).
+- (12-02 후속) 규칙의 `즉시 접힘` 옵션과 DA `Close Delay`(C++ 접힘 대기·HoldOpen 상태)를 없앴다. 상태 머신이 원래 대기 없이 바로 접어서 자세에는 영향이 없었고, 검 페이드 시점만 늦추고 있었다. 이제 C++ 열림 정도도 목표를 바로 따른다.
+- (12-02 후속) `Ter.BodyParts.Wing.VFX.Off`(C++ 태그) 추가. `Ter Wing VFX` 노티파이(또는 `PlayVfx`)에 이 태그를 쓰면 날개 Fx Point에 붙은 효과를 Loop·Once, 이미 꺼져 사그라드는 중인 것까지 모두 파티클째 바로 없앤다(DeactivateImmediate. 다른 끄기는 Deactivate라 파티클이 수명만큼 남음. 태그가 먼저 떨어져 꺼진 효과는 추적 목록에서 빠지므로 목록이 아니라 액터의 나이아가라 컴포넌트를 훑는다. 출력 로그에 "VFX.Off cleared N"). 몽타주가 아닌 상태 머신 클립(예: 접힘 DoFold)에도 달 수 있어 접히는 타이밍에 맞춰 끈다. 규칙 Loop는 그 태그가 떨어졌다가 다시 붙어야 다시 켜진다. Vfx 표 행은 필요 없다. Once 효과도 이 때문에 추적한다(디버그 VFX 수에 포함). Persona 미리보기에서는 미리보기 메시에 붙은 나이아가라를 모두 끈다.

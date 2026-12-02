@@ -62,12 +62,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Wing|State")
 	void ClearPoseStateRequest();
 
-	/**
-	 * VFX 태그의 효과를 블레이드(Wing Fx Point)마다 만든다. OwnerMontage가 있으면 그 몽타주가 끝나거나 끊길 때 함께 끈다
-	 * (노티파이용). 없으면 1회성 효과만 쓴다(반복 효과는 꺼 줄 곳이 없다).
-	 */
+	/** Once VFX 태그의 효과를 블레이드(Wing Fx Point)마다 한 번 만든다(스스로 끝남). Loop 태그는 꺼 줄 곳이 없어 무시한다. VFX.Off면 모두 끈다. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Wing|VFX")
-	void PlayVfx(FGameplayTag VfxTag, UAnimMontage* OwnerMontage);
+	void PlayVfx(FGameplayTag VfxTag);
+
+	/**
+	 * 노티파이용: VFX 태그의 효과를 만든다. Once는 한 번(끊지 않음). Loop는 지금 적용 중인 규칙(상태)의 태그가 떨어지면 끄고,
+	 * bStopWithMontage면 Montage가 끝나거나 끊길 때도 끈다(적용 규칙이 없으면 항상 몽타주와 함께 끔). 몽타주 차단 규칙이면 끈다.
+	 * VFX.Off 태그면 지금 켜진 날개 VFX(Loop·Once)를 모두 끈다(어느 애니메이션에서든, 예: 접힘 클립).
+	 */
+	void PlayNotifyVfx(FGameplayTag VfxTag, UAnimMontage* Montage, bool bStopWithMontage);
+
+	static bool IsLoopVfx(const FGameplayTag& VfxTag);
 
 	// 기본 층 목표. 펴고 접는 루프는 뮤리엘 ABP 상태 머신.
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|State")
@@ -79,9 +85,6 @@ public:
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
 	FString ActiveRuleTitle;
-
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
-	bool bCloseImmediately = false;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Wing|Rule")
 	bool bBodyClipsBlocked = false;
@@ -140,7 +143,7 @@ private:
 	void UpdateStateMachine(const UTerWingMurielAnimInstance& Anim);
 	/** 새로 적용된 규칙의 몽타주를 재생하고, 그 태그가 떨어지거나 차단되면 멈춘다. */
 	void UpdateMontages(const UTerWingMotionData& Data, UAnimInstance& Anim);
-	/** 규칙 VFX를 그 태그 기간에 맞춰 켜고 끄고, 끝난 몽타주의 노티파이 VFX를 끈다. */
+	/** 규칙 VFX를 그 태그 기간에 맞춰 켜고 끄고(Loop만 끔), 노티파이 Loop를 그 상태·몽타주에 맞춰 끈다. 몽타주 차단이면 Loop를 모두 끈다. */
 	void UpdateVfx(const UTerWingMotionData& Data, const UAnimInstance& Anim);
 	void SetPoseState(ETerWingPoseTarget State);
 
@@ -148,6 +151,11 @@ private:
 	void GatherFxPoints();
 	void SpawnVfx(FGameplayTag VfxTag, TArray<TWeakObjectPtr<UNiagaraComponent>>& Out);
 	static void StopVfx(TArray<TWeakObjectPtr<UNiagaraComponent>>& Comps);
+	/**
+	 * VFX.Off: Fx Point에 붙은 날개 효과를 파티클까지 바로 모두 없앤다(이미 꺼져 사그라드는 중인 효과 포함).
+	 * 규칙 Loop는 그 태그가 떨어졌다가 다시 붙어야 다시 켠다.
+	 */
+	void StopAllVfx();
 	void DestroyAllVfx();
 
 	TWeakObjectPtr<UAbilitySystemComponent> BoundAbilitySystem;
@@ -173,13 +181,16 @@ private:
 	UPROPERTY(Transient)
 	TMap<FGameplayTag, FTerWingLoadedVfx> LoadedVfx;
 
-	struct FMontageVfx
+	struct FNotifyVfx
 	{
+		int32 Rule = INDEX_NONE;  // 켤 때 적용 중이던 규칙(상태): 그 태그가 떨어지면 끈다
 		TWeakObjectPtr<UAnimMontage> Montage;
+		bool bStopWithMontage = true;
 		TArray<TWeakObjectPtr<UNiagaraComponent>> Comps;
 	};
-	TArray<TArray<TWeakObjectPtr<UNiagaraComponent>>> RuleVfx;  // MotionData.Rules 순서
-	TArray<FMontageVfx> MontageVfx;
+	TArray<TArray<TWeakObjectPtr<UNiagaraComponent>>> RuleVfx;  // MotionData.Rules 순서, Loop 효과만
+	TArray<FNotifyVfx> NotifyVfx;  // 노티파이가 켠 Loop 효과
+	TArray<TWeakObjectPtr<UNiagaraComponent>> OnceVfx;  // Once 효과(스스로 끝남, VFX.Off로만 끔)
 	TArray<TWeakObjectPtr<UTerWingFxPointComponent>> FxPoints;  // 블레이드 VFX 위치(처음 쓸 때 모음)
 	bool bWarnedNoFxPoints = false;
 

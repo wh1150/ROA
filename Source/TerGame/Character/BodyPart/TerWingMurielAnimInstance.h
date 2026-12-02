@@ -41,11 +41,8 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="Muriel|Status", meta=(ToolTip="날개 Actor가 정한 기본 층 목표입니다."))
 	ETerWingPoseTarget PoseTarget = ETerWingPoseTarget::Fold;
 
-	UPROPERTY(BlueprintReadOnly, Category="Muriel|Status", meta=(ToolTip="C++ 기본 층 상태입니다(Fold/Opening/Full/Sprint/HalfOpening/Half/HoldOpen/Closing). 검 페이드 시점용입니다."))
+	UPROPERTY(BlueprintReadOnly, Category="Muriel|Status", meta=(ToolTip="C++ 기본 층 상태입니다(Fold/Opening/Full/Sprint/HalfOpening/Half/Closing). 검 페이드 시점용입니다."))
 	ETerWingBaseState BaseState = ETerWingBaseState::Fold;
-
-	UPROPERTY(BlueprintReadOnly, Category="Muriel|Status", meta=(ToolTip="HoldOpen에서 접기 시작까지 남은 시간(초)입니다."))
-	float HoldTimeRemaining = 0.f;
 
 	UPROPERTY(BlueprintReadOnly, Category="Muriel|Status", meta=(ToolTip="C++ 열림 정도입니다(0 = 접힘, 1 = 펼침). 검 페이드 시점용입니다."))
 	float MurielOpenness = 0.f;
@@ -72,13 +69,11 @@ protected:
 	virtual void NativeUninitializeAnimation() override;
 
 private:
-	void UpdateBaseState(float DeltaSeconds, ETerWingPoseTarget Target, bool bCloseImmediately);
+	void UpdateBaseState(float DeltaSeconds, ETerWingPoseTarget Target);
 	void UpdateWeaponFade(float DeltaSeconds);
 	void SetWeaponVisibility(float Visibility);
 
 	float Openness = 0.f;
-	ETerWingPoseTarget LastOpenTarget = ETerWingPoseTarget::Full;  // the open target a close delay keeps
-	bool bWasTargetOpen = false;
 	bool bWantOpen = false;  // base layer heading open (any open target, or holding before a fold)
 	bool bWeaponFadeApplied = false;
 };
