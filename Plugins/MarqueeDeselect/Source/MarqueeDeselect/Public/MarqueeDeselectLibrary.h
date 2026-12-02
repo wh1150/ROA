@@ -14,7 +14,7 @@ class MARQUEEDESELECT_API UMarqueeDeselectLibrary : public UBlueprintFunctionLib
 public:
 	/**
 	 * Removes the selected actors inside a pixel rectangle of the active perspective level viewport from the selection,
-	 * using the same rules as the Ctrl + drag gesture. Returns the number of actors deselected (-1 if no viewport).
+	 * using the same rules as the Ctrl + Win + drag gesture. Returns the number of actors deselected (-1 if no viewport).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Marquee Deselect")
 	static int32 DeselectSelectedActorsInViewportRect(int32 X0, int32 Y0, int32 X1, int32 Y1);

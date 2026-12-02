@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "TerSoundCatalogComponent.generated.h"
 
+class UTerFootstepVFXData;
 class UTerSoundCatalog;
 class UTerSoundSubsystem;
 
@@ -19,6 +20,10 @@ public:
 	/** Hard references load the catalog and sounds with the owning actor's class. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sound")
 	TObjectPtr<UTerSoundCatalog> Catalog;
+
+	/** Foley-event footstep effects. Null disables them for this actor. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sound")
+	TObjectPtr<UTerFootstepVFXData> FootstepVFX;
 
 protected:
 	virtual void BeginPlay() override;
