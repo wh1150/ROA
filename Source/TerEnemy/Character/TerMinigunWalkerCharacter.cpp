@@ -645,9 +645,22 @@ void ATerMinigunWalkerCharacter::ShowFireWarningFan(const FVector& Apex, float Y
 		FireWarningFanMaterialInstance->SetScalarParameterValue(WidthRatioName, Width / Radius);
 		FireWarningFanMaterialInstance->SetScalarParameterValue(InnerRatioName, FMath::Clamp(FireWarningFanInnerRadius / Radius, 0.f, 1.f));
 		FireWarningFanMaterialInstance->SetScalarParameterValue(HalfAngleName, HalfAngle);
+		static const FName SweepOnName(TEXT("SweepOn"));
+		FireWarningFanMaterialInstance->SetScalarParameterValue(SweepOnName, 0.f);
 	}
 
 	if (!FireWarningFanDecal->IsVisible()) FireWarningFanDecal->SetVisibility(true);
+}
+
+void ATerMinigunWalkerCharacter::SetFireWarningFanSweep(float RelativeYaw, float Direction)
+{
+	if (!FireWarningFanMaterialInstance) return;
+	static const FName SweepOnName(TEXT("SweepOn"));
+	static const FName SweepAngleName(TEXT("SweepAngle"));
+	static const FName SweepDirName(TEXT("SweepDir"));
+	FireWarningFanMaterialInstance->SetScalarParameterValue(SweepOnName, 1.f);
+	FireWarningFanMaterialInstance->SetScalarParameterValue(SweepAngleName, RelativeYaw);
+	FireWarningFanMaterialInstance->SetScalarParameterValue(SweepDirName, Direction >= 0.f ? 1.f : -1.f);
 }
 
 bool ATerMinigunWalkerCharacter::IsInFireWarningFan(const FVector& Apex, float Yaw, const FVector& Location) const

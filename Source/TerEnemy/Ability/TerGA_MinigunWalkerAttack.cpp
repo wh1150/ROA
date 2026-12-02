@@ -347,6 +347,11 @@ void UTerGA_MinigunWalkerAttack::TickAttack()
 		const double Elapsed = Now - FiringStartTime;
 		const float Yaw = GetAreaYaw(*Enemy, Elapsed);
 		AimAreaYaw(*Enemy, Yaw);
+		// 부채꼴 위 레이더 선을 총구 방향에 둔다. 방향 = 지금 몇 번째 휩쓸기인지(짝수 = 첫 방향, 홀수 = 되돌아옴).
+		const int32 Count = FMath::Max(Enemy->SweepCount, 1);
+		const float Progress = FMath::Clamp(static_cast<float>(Elapsed / FMath::Max(Enemy->SweepDuration, 0.1f)), 0.f, 1.f);
+		const int32 Leg = FMath::Min(FMath::FloorToInt(Progress * Count), Count - 1);
+		Enemy->SetFireWarningFanSweep(FMath::FindDeltaAngleDegrees(FanYaw, Yaw), Leg % 2 == 0 ? SweepDirection : -SweepDirection);
 		ShotAccumulator += DeltaTime * Enemy->ShotsPerSecond;
 		while (ShotAccumulator >= 1.f)
 		{
