@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Character/TerMuleCarrier.h"
+#include "Animation/RigUnits/TerMuleHeavyPlant.h"
 #include "Character/TerMuleBodyBlockComponent.h"
 #include "Private/TerMuleDiveCollider.h"
 #include "Physics/TerPhysics.h"
@@ -47,6 +48,7 @@
 #include "TimerManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopedCVar.h"
 #include "UObject/Package.h"
 #include "UObject/Script.h"
 
@@ -319,6 +321,15 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			FVector::Dist2D(StompFeet[0], StompFeet[1]) < FVector::Dist2D(Feet[0], Feet[1]) * 0.5);
 		const FVector Forward = Mule->GetActorForwardVector().GetSafeNormal2D();
 		const FVector Origin = Mule->GetActorLocation();
+		FVector HeavyFeet[2];
+		Mule->GetStompFootprint(HeavyFeet, true);
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const FVector NewOuterEdge = HeavyFeet[Side] + Forward * (Mule->StompRadius - 1.0);
+			TestTrue(TEXT("The heavy plant reaches beyond the legacy strike on each side"),
+				(HeavyFeet[Side] - StompFeet[Side]).Equals(Forward * 25.0, 0.1)
+				&& Mule->IsInStompReach(NewOuterEdge, true) && !Mule->IsInStompReach(NewOuterEdge));
+		}
 		const double GroundZ = Origin.Z - Mule->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		const double ToeAhead = FVector::DotProduct((StompFeet[0] + StompFeet[1]) * 0.5 - Origin, Forward);
 		auto Ahead = [&](const double Distance) { const FVector At = Origin + Forward * Distance; return FVector(At.X, At.Y, GroundZ + 90.0); };
@@ -342,7 +353,12 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestNotNull(TEXT("The MULE has a pre-attack warning effect"), Mule->AttackWarningFX.Get());
 		TestEqual(TEXT("Eight warning points across the head front"), Mule->AttackWarningPoints.Num(), 8);
 		Mule->BeginStomp(StompDummy);
-		Mule->UpdateSlam(Mule->AttackWarningDelay * 0.5f);
+		const float BraceTime = FMath::Min(Mule->StompRaiseTime * 0.16f, Mule->AttackWarningDelay * 0.5f);
+		Mule->UpdateSlam(BraceTime);
+		Mule->UpdateBodyPresentation(0.0f);
+		TestTrue(TEXT("The chassis loads the rear legs before either front foot lifts or moves inward"),
+			Mule->RigFrontLift == 0.0 && Mule->RigStompClosure > 0.0 && Mule->RigStompClosure <= UE_KINDA_SMALL_NUMBER
+			&& Mule->BodyPresentation.GetLocation().Y < 0.0 && Mule->BodyPresentation.GetLocation().Z < 0.0);
 		{
 			bool bAnyLitEarly = false;
 			for (const UNiagaraComponent* Warning : Mule->AttackWarningComponents) bAnyLitEarly |= Warning && Warning->IsActive();
@@ -354,7 +370,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The whole warning cascade fits inside the stomp windup"),
 			Mule->AttackWarningDelay + (Mule->AttackWarningPoints.Num() - 1) * Mule->AttackWarningInterval + FlashTime < Mule->StompRaiseTime);
 		// 프레임처럼 나눠 진행한다: 1번이 켜진 직후, 그다음 확인 시점까지.
-		Mule->UpdateSlam(Mule->AttackWarningDelay * 0.5f + 0.01f);
+		Mule->UpdateSlam(Mule->AttackWarningDelay + 0.01f - BraceTime);
 		Mule->UpdateSlam(SampleTime - Mule->AttackWarningDelay - 0.01f);
 		Mule->UpdateBodyPresentation(0.0f);
 		{
@@ -382,9 +398,21 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The strike plants the front feet and recovers"),
 			Mule->SlamPhase == ETerMuleSlamPhase::StompRecover && Mule->RigFrontLift == 0.0
 			&& Mule->RigLeapTuck < 0.0 && Mule->RigStompClosure == 1.0);
+		Mule->UpdateBodyPresentation(0.0f);
+		const double ContactHeight = Mule->BodyPresentation.GetLocation().Z;
+		Mule->UpdateSlam(Mule->StompRecoverTime * 0.14f);
+		Mule->UpdateBodyPresentation(0.0f);
+		const double LoadedHeight = Mule->BodyPresentation.GetLocation().Z;
+		TestTrue(TEXT("The chassis compresses after the feet contact the ground"),
+			LoadedHeight < ContactHeight - 10.0 && Mule->RigFrontLift == 0.0 && Mule->RigStompClosure == 1.0);
+		Mule->UpdateSlam(Mule->StompRecoverTime * 0.24f);
+		Mule->UpdateBodyPresentation(0.0f);
+		TestTrue(TEXT("The chassis rebounds while the front feet still hold the impact footprint"),
+			Mule->BodyPresentation.GetLocation().Z > LoadedHeight + 10.0 && Mule->RigFrontLift == 0.0 && Mule->RigStompClosure == 1.0);
 		Mule->UpdateSlam(Mule->StompRecoverTime);
 		TestTrue(TEXT("The stomp ends and waits for its cooldown"),
 			Mule->SlamPhase == ETerMuleSlamPhase::None && Mule->RigStompClosure == 0.0 && Mule->NextStompTime > World->GetTimeSeconds());
+		TestTrue(TEXT("The stationary stomp finishes at its starting position"), Mule->GetActorLocation().Equals(Origin, 0.01));
 		TestFalse(TEXT("A stomp without a guarded contact queues no follow-up"), Mule->bStompFollowUpPending);
 		Mule->BeginStomp(StompDummy);
 		Mule->UpdateSlam(Mule->StompRaiseTime);
@@ -1796,9 +1824,43 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The carrier holds position inside the distance band"), Launcher->ConsumeMovementInputVector().IsNearlyZero());
 	Launcher->NextStompTime = World->GetTimeSeconds();
 	Launcher->NextBulldozerTime = World->GetTimeSeconds() + 100;
-	Launcher->Tick(0.1f);
-	TestTrue(TEXT("A facing player too close to jump at gets the front-leg stomp"), Launcher->SlamPhase == ETerMuleSlamPhase::StompRaise);
+	{
+		FScopedCVar<int32> LegacyAttacks(TEXT("Ter.Mule.LegacyAttacks"), 1);
+		Launcher->Tick(0.1f);
+		TestTrue(TEXT("Enabling legacy attacks restores the stationary two-foot stomp"), Launcher->SlamPhase == ETerMuleSlamPhase::StompRaise);
+	}
 	Launcher->CancelSlam();
+	FScopedCVar<int32> NoLegacyAttacks(TEXT("Ter.Mule.LegacyAttacks"), 0);
+	Launcher->LastMeleeAttack = ETerMuleSlamPhase::None;
+	Launcher->NextStompTime = World->GetTimeSeconds();
+	Launcher->Tick(0.1f);
+	TestTrue(TEXT("With the bulldozer cooling down the first close attack is the combo"), Launcher->SlamPhase == ETerMuleSlamPhase::ComboStomp);
+	Launcher->CancelSlam();
+	Launcher->NextStompTime = World->GetTimeSeconds();
+	Launcher->Tick(0.1f);
+	TestTrue(TEXT("The combo leads into the sweep"), Launcher->SlamPhase == ETerMuleSlamPhase::StompSweep);
+	Launcher->CancelSlam();
+	Launcher->NextStompTime = World->GetTimeSeconds();
+	Launcher->Tick(0.1f);
+	TestTrue(TEXT("The next close attack uses the independent heavy plant"), Launcher->SlamPhase == ETerMuleSlamPhase::HeavyPlant);
+	const FVector HeavyPlantOrigin = Launcher->GetActorLocation();
+	namespace HeavyPlant = Ter::MuleRig::HeavyPlant;
+	TestTrue(TEXT("The first head light is on when the heavy plant starts bracing"),
+		Launcher->AttackWarningLit == 1 && Launcher->AttackWarningComponents.IsValidIndex(0)
+		&& Launcher->AttackWarningComponents[0]->IsActive());
+	const float BeforeLift = static_cast<float>(HeavyPlant::Loaded / HeavyPlant::PlayRate) - 0.01f;
+	Launcher->UpdateSlam(BeforeLift);
+	TestEqual(TEXT("The head lights have all flashed before the chassis starts rising"),
+		Launcher->AttackWarningLit, Launcher->AttackWarningPoints.Num());
+	Launcher->UpdateSlam(static_cast<float>(HeavyPlant::ApexPlayback / HeavyPlant::PlayRate) - BeforeLift);
+	Launcher->UpdateBodyPresentation(0.0f);
+	TestEqual(TEXT("The heavy plant reaches its authored apex at the scaled game time"),
+		HeavyPlant::MotionTime(Launcher->SlamElapsed), HeavyPlant::Apex, 0.00001);
+	TestTrue(TEXT("The heavy plant rears over its rear support without using the legacy foot lift"),
+		Launcher->BodyPresentation.GetLocation().Y < -40.0 && Launcher->RigFrontLift == 0.0 && Launcher->RigStompClosure == 0.0);
+	Launcher->UpdateSlam(static_cast<float>((HeavyPlant::End - HeavyPlant::Apex + HeavyPlant::ApexExtension) / HeavyPlant::PlayRate) + 0.01f);
+	TestTrue(TEXT("The heavy plant ends in place even when a tick spans touchdown and recovery"),
+		Launcher->SlamPhase == ETerMuleSlamPhase::None && Launcher->GetActorLocation().Equals(HeavyPlantOrigin));
 	Launcher->NextStompTime = Launcher->NextBulldozerTime = World->GetTimeSeconds();
 	FVector BulldozerFeet[2];
 	Launcher->GetBulldozerFootprint(BulldozerFeet);
@@ -1816,6 +1878,9 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Launcher->ConsumeMovementInputVector();
 	Launcher->SetActorRotation(FRotator::ZeroRotator);
 	Player->SetActorLocation(FVector(1500, 0, 100));
+	Launcher->NextSlamTime = World->GetTimeSeconds();
+	Launcher->Tick(0.1f);
+	TestTrue(TEXT("A facing player in jump range does not trigger an automatic jump"), Launcher->SlamPhase == ETerMuleSlamPhase::None);
 	Launcher->UpdateBodyPresentation(0.3f);
 	TestFalse(TEXT("Idle supplies a living body pose"), Launcher->BodyPresentation.Equals(FTransform::Identity));
 	Launcher->NextDeploymentTime = World->GetTimeSeconds();
@@ -2409,6 +2474,17 @@ static FAutoConsoleCommandWithWorldAndArgs GMuleComboStompLoopPIE(
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
 	const bool bEnable = Args.IsEmpty() || Args[0] != TEXT("0");
 	for (TActorIterator<ATerMuleCarrier> It(World); It; ++It) It->SetMeleeLoopForCheat(Player, bEnable, ETerMuleSlamPhase::ComboStomp);
+}));
+
+static FAutoConsoleCommandWithWorldAndArgs GMuleHeavyPlantLoopPIE(
+	TEXT("Ter.Test.MuleHeavyPlantLoop"), TEXT("1: loop the new stationary two-foot stomp. 0: resume AI. PIE only."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE) return;
+	const APlayerController* PC = World->GetFirstPlayerController();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	const bool bEnable = Args.IsEmpty() || Args[0] != TEXT("0");
+	for (TActorIterator<ATerMuleCarrier> It(World); It; ++It) It->SetMeleeLoopForCheat(Player, bEnable, ETerMuleSlamPhase::HeavyPlant);
 }));
 
 static FAutoConsoleCommandWithWorldAndArgs GMuleStompSweepLoopPIE(

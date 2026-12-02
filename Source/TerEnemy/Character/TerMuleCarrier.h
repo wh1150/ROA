@@ -67,7 +67,8 @@ enum class ETerMuleSlamPhase : uint8
 	BulldozerWindup,
 	BulldozerPush,
 	ComboStomp,
-	StompSweep
+	StompSweep,
+	HeavyPlant
 };
 
 /** Baked polygons and the visibility slot selected for each leg's break. */
@@ -441,6 +442,7 @@ protected:
 	/** 착지할 때 네 발이 닿은 자리마다 터지는 흙폭발(지면 파괴 GroundImpactFX와 함께 재생)과 각각의 크기. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="MULE|Slam") TObjectPtr<UNiagaraSystem> SlamFootDustFX;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0")) float SlamFootImpactScale = 1.6f;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Stomp") TSubclassOf<UCameraShakeBase> HeavyPlantImpactShake;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0")) float SlamFootDustScale = 1.0f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerLandingDust;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerSoilLoop;
@@ -528,6 +530,7 @@ private:
 	/** 기준 포즈의 네 발끝(앞왼, 앞오, 뒤오, 뒤왼: 사각형 순서) 월드 위치. 메시가 없으면 false. */
 	bool GetLandingFootprint(FVector (&OutFeet)[4]) const;
 	void BeginStomp(AActor* Target);
+	void BeginHeavyPlant(AActor* Target);
 	void BeginComboStomp(AActor* Target);
 	void ComboStompImpact(int32 Beat);
 	void BeginStompSweep(AActor* Target);
@@ -557,10 +560,10 @@ private:
 	/** 앞발이 땅을 찍은 순간: 두 앞발 자리의 흙폭발, 대상 피격, 앞발 아래 지뢰. */
 	void StompImpact();
 	/** The two front toe contacts in the fully closed stomp stance. */
-	void GetStompFootprint(FVector (&Feet)[2]) const;
+	void GetStompFootprint(FVector (&Feet)[2], bool bHeavyPlant = false) const;
 	bool IsInStompFootReach(const FVector& Location, const FVector& Foot, double Radius) const;
 	bool IsInStompFootprint(const FVector& Location, const FVector (&Feet)[2]) const;
-	bool IsInStompReach(const FVector& Location) const;
+	bool IsInStompReach(const FVector& Location, bool bHeavyPlant = false) const;
 	FTerCombatHitDispatchParams MakeStompHit(AActor* Target, const FVector& Ground) const;
 	void UpdateRigBrokenLegs();
 	bool FindLandingLocation(const FVector& Desired, FVector& OutLocation) const;

@@ -136,8 +136,12 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	UPROPERTY(meta = (Input)) double RearSlidePose = 0.0;
 	/** Seconds into the stomp combo. Drives the embedded right arm's physical hinges. */
 	UPROPERTY(meta = (Input)) double ComboStompTime = -1.0;
+	/** Gait stomp input. Values at or below -1 encode the stationary heavy plant leg clock. */
+	UPROPERTY(meta = (Input)) double StompClosure = 0.0;
 	/** Seconds into the stomp, airborne left sweep and hull landing. */
 	UPROPERTY(meta = (Input)) double SweepTime = -1.0;
+	/** Component-space toe offset. Signed height selects left (+) or right (-). */
+	UPROPERTY(meta = (Input)) FVector RearKickOffset = FVector::ZeroVector;
 
 	/** Resting legs may extend the ankle instead of retaining an upright shin. */
 	UPROPERTY(meta = (Input))

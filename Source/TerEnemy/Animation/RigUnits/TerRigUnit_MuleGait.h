@@ -38,6 +38,18 @@ struct TERENEMY_API FMuleGaitFootState
 	UPROPERTY() bool bCapturePlantOnResume = false;
 };
 
+USTRUCT()
+struct FMuleGaitAttackState
+{
+	GENERATED_BODY()
+
+	UPROPERTY() bool bWasLeaping = false;
+	UPROPERTY() bool bWasHeavyPlant = false;
+	UPROPERTY() bool bSettlingHeavyPlant = false;
+	/** Seconds since entering the stationary stomp, or negative during ordinary gait. */
+	UPROPERTY() double StationaryStompTime = -1.0;
+};
+
 /**
  * Heavy sequential four-leg gait for the MULE, replacing Epic's Locomotor.
  *
@@ -94,8 +106,8 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input))
 	double FrontLift = 0.0;
 
-	/** Blends the two front toes toward their common stomp stance. */
-	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	/** Existing carrier pin: 0 for ordinary gait, (0,1] for the original stomp, -(1 + elapsed seconds) for HeavyPlant. */
+	UPROPERTY(meta = (Input, ClampMax = "1.0"))
 	double StompClosure = 0.0;
 
 	/** Maximum distance in centimeters the body travels per gait cycle. */
@@ -294,5 +306,5 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY()
 	double PreviousDownedTime = -1.0;
 	UPROPERTY()
-	bool bWasLeaping = false;
+	FMuleGaitAttackState AttackState;
 };

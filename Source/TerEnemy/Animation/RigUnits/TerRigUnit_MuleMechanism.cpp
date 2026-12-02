@@ -4,6 +4,7 @@
 #include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
 #include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerMuleSweep.h"
+#include "Animation/RigUnits/TerMuleHeavyPlant.h"
 
 #include "Rigs/RigHierarchy.h"
 
@@ -287,6 +288,13 @@ namespace Ter::MuleRig
 		FVector4d Angles;
 		double Step;
 		double RollTravel = 45.0 * UE_DOUBLE_PI / 180.0;
+		double HingeAllowance = 0.0;
+		double SideStep = UE_DOUBLE_PI;
+
+		double JointStep(int32 Index) const
+		{
+			return Index == 1 || Index == 2 ? FMath::Min(Step, SideStep) : Step;
+		}
 	};
 
 	// Reference-relative travel: shoulder axle, rear steering yaw, housing roll, knee bend.
@@ -294,6 +302,9 @@ namespace Ter::MuleRig
 	// A valid axle alone does not prevent the redundant chain from folding upside down.
 	static constexpr double LegTravel[] = {85.0 * UE_DOUBLE_PI / 180.0, 85.0 * UE_DOUBLE_PI / 180.0,
 		45.0 * UE_DOUBLE_PI / 180.0, 135.0 * UE_DOUBLE_PI / 180.0};
+	static constexpr double PlantHingeAllowance = 30.0 * UE_DOUBLE_PI / 180.0;
+	static constexpr double FrontTravelEnvelope[] = {LegTravel[0] + PlantHingeAllowance, LegTravel[1],
+		135.0 * UE_DOUBLE_PI / 180.0, LegTravel[3] + PlantHingeAllowance};
 
 	static FVector4d LegAngles(const URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee)
 	{
@@ -364,16 +375,14 @@ namespace Ter::MuleRig
 	}
 
 	static void ConstrainLegPose(URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee,
-		const bool bResetInvalid = false)
+		const double (&Travel)[4], const bool bResetInvalid = false)
 	{
 		FVector4d Angles = LegAngles(Hierarchy, Upper, Mid, Knee);
 		bool bOutside = false;
 		for (int32 Index = 0; Index < 4; ++Index)
 		{
-			const double Travel = Index == 2 && FrontShoulderIndex(Hierarchy, Upper) != INDEX_NONE
-				? FMath::DegreesToRadians(135.0) : LegTravel[Index];
-			bOutside |= FMath::Abs(Angles[Index]) > Travel + UE_DOUBLE_SMALL_NUMBER;
-			Angles[Index] = FMath::Clamp(Angles[Index], -Travel, Travel);
+			bOutside |= FMath::Abs(Angles[Index]) > Travel[Index] + UE_DOUBLE_SMALL_NUMBER;
+			Angles[Index] = FMath::Clamp(Angles[Index], -Travel[Index], Travel[Index]);
 		}
 		if (!bOutside && FrontShoulderIndex(Hierarchy, Upper) == INDEX_NONE) return;
 		// An old invalid cached fold is not a valid starting point for the bounded solver.
@@ -397,6 +406,8 @@ namespace Ter::MuleRig
 		const int32 Front = FrontShoulderIndex(Hierarchy, Upper);
 		const int32 SteeringBone = FrontSteeringBone(Hierarchy, Upper, Mid);
 		const double RollTravel = Motion ? Motion->RollTravel : (Front != INDEX_NONE && PostureBone != INDEX_NONE ? FMath::DegreesToRadians(135.0) : LegTravel[2]);
+		const double Extra = Motion ? Motion->HingeAllowance : 0.0;
+		const double Travel[] = {LegTravel[0] + Extra, LegTravel[1], RollTravel, LegTravel[3] + Extra};
 		const FTransform RestSteering = Front != INDEX_NONE ? Hierarchy->GetGlobalTransformByIndex(SteeringBone, true) : FTransform::Identity;
 		const FVector YawInSteering = Front != INDEX_NONE ? RestSteering.GetRotation().UnrotateVector(GetFrontSteeringAxisRest(Front)) : LocalZ;
 		const FVector SteeringPivot = Front != INDEX_NONE ? RestSteering.InverseTransformPosition(GetFrontSteeringPivotRest(Front)) : FVector::ZeroVector;
@@ -460,14 +471,15 @@ namespace Ter::MuleRig
 				MaxStep[Index] = UE_DOUBLE_PI;
 				if (Index < 4)
 				{
-					const double JointTravel = Index == 2 ? RollTravel : LegTravel[Index];
+					const double JointTravel = Travel[Index];
 					MinStep[Index] = -JointTravel - Angles[Index];
 					MaxStep[Index] = JointTravel - Angles[Index];
 					if (Motion)
 					{
-						const double Travel = FMath::UnwindRadians(Angles[Index] - Motion->Angles[Index]);
-						MinStep[Index] = FMath::Max(MinStep[Index], -Motion->Step - Travel);
-						MaxStep[Index] = FMath::Min(MaxStep[Index], Motion->Step - Travel);
+						const double FrameDelta = FMath::UnwindRadians(Angles[Index] - Motion->Angles[Index]);
+						const double Step = Motion->JointStep(Index);
+						MinStep[Index] = FMath::Max(MinStep[Index], -Step - FrameDelta);
+						MaxStep[Index] = FMath::Min(MaxStep[Index], Step - FrameDelta);
 					}
 					if (bLockSideAxes && (Index == 1 || Index == 2)) MinStep[Index] = MaxStep[Index] = 0.0;
 				}
@@ -591,7 +603,7 @@ namespace Ter::MuleRig
 				Joint.SetRotation((Rotation * Joint.GetRotation()).GetNormalized());
 				Hierarchy->SetGlobalTransformByIndex(Joints[Index], Joint, false, true);
 			}
-			ConstrainLegPose(Hierarchy, Upper, Mid, Knee);
+			ConstrainLegPose(Hierarchy, Upper, Mid, Knee, Travel);
 			Angles = LegAngles(Hierarchy, Upper, Mid, Knee);
 			if (Foot)
 			{
@@ -613,16 +625,20 @@ namespace Ter::MuleRig
 			FTransform LocalPose[6];
 			for (int32 Index = 0; Index < BoneCount; ++Index) LocalPose[Index] = Hierarchy->GetLocalTransformByIndex(Bones[Index], false);
 			ApplyLegAngles(Hierarchy, Upper, Mid, Knee, FVector4d(0.0, 0.0, 0.0, 0.0));
+			const FLegMotionLimits FreeHinges{FVector4d(0, 0, 0, 0), UE_DOUBLE_PI, RollTravel, Extra};
 			const double ReferenceError = SolveLegToPoint(Hierarchy, Upper, Mid, Knee, EffectorBone, EffectorRest,
-				Target, Iterations, Precision, Up, SupportAlpha, Foot, nullptr, false, PostureBone);
+				Target, Iterations, Precision, Up, SupportAlpha, Foot, Extra > 0.0 ? &FreeHinges : nullptr, false, PostureBone);
 			FVector4d ReferenceAngles = LegAngles(Hierarchy, Upper, Mid, Knee);
 			for (int32 Index = 0; Index < BoneCount; ++Index) Hierarchy->SetLocalTransformByIndex(Bones[Index], LocalPose[Index], false, true);
 			if (ReferenceError < 0.5 * ContactError)
 			{
 				for (int32 Index = 0; Index < 4; ++Index)
+				{
+					const double Step = Motion->JointStep(Index);
 					ReferenceAngles[Index] = FMath::Clamp(ReferenceAngles[Index],
-						FMath::Max(-(Index == 2 ? RollTravel : LegTravel[Index]), Motion->Angles[Index] - Motion->Step),
-						FMath::Min(Index == 2 ? RollTravel : LegTravel[Index], Motion->Angles[Index] + Motion->Step));
+						FMath::Max(-Travel[Index], Motion->Angles[Index] - Step),
+						FMath::Min(Travel[Index], Motion->Angles[Index] + Step));
+				}
 				ApplyLegAngles(Hierarchy, Upper, Mid, Knee, ReferenceAngles);
 				ContactError = SolveLegToPoint(Hierarchy, Upper, Mid, Knee, EffectorBone, EffectorRest,
 					Target, Iterations, Precision, Up, SupportAlpha, Foot, Motion, false, PostureBone);
@@ -1204,7 +1220,7 @@ FRigUnit_MuleMechanism_Execute()
 			// Cached rotations also need the matching offset around the physical wheel center.
 			SetPelvisPitchAngle(Hierarchy, UpperBone, ExtractTwistAngle(Hierarchy, UpperBone, PelvisPitchAxis(Hierarchy, UpperBone)));
 			// Solve inside this angular budget; interpolating completed transforms would break axes/contact.
-			ConstrainLegPose(Hierarchy, UpperBone, MidBone, Lower00Bone, true);
+			ConstrainLegPose(Hierarchy, UpperBone, MidBone, Lower00Bone, bHasSteering ? FrontTravelEnvelope : LegTravel, true);
 			const FVector4d CurrentAngles = LegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone);
 			const bool bRecovery = bHasSteering && !bBroken && FrontRecoveryProgress >= 0.0;
 			const double RearStep = SideIndex == 2 ? FrontRecoveryProgress / RightPlant : (FrontRecoveryProgress - LeftRelease) / (0.90 - LeftRelease);
@@ -1244,9 +1260,18 @@ FRigUnit_MuleMechanism_Execute()
 			const double SweepTravel = SideIndex == 0 && SweepTime >= Sweep::RaiseLeft ? 1.0 - FMath::SmoothStep(Sweep::LeftReplant, Sweep::LeftPlanted, SweepTime) : 0.0;
 			const double DesiredRollTravel = LegTravel[2] + (SideIndex < 2 ? FMath::DegreesToRadians(90.0) * FMath::Max(RecoveryTravel, SweepTravel) : 0.0);
 			// Cancellation/recovery returns an extended attack bearing within the same per-frame budget.
-			const FLegMotionLimits MotionLimits{CurrentAngles, JointStep, FMath::Max(DesiredRollTravel, FMath::Abs(CurrentAngles[2]) - JointStep)};
+			const bool bPlantFront = bHasSteering && !bBroken && StompClosure <= -1.0;
+			const double Overtravel = FMath::Max(FMath::Abs(CurrentAngles[0]) - LegTravel[0], FMath::Abs(CurrentAngles[3]) - LegTravel[3]);
+			const double Allowance = bPlantFront ? PlantHingeAllowance : FMath::Clamp(Overtravel - JointStep, 0.0, PlantHingeAllowance);
+			const bool bLimitSpeed = bHasPose && ExecuteContext.GetDeltaTime() > 0.0;
+			// Drive through the pitch hinges. At full extension a fast lateral swivel can change fold branches.
+			const bool bDriveThroughSole = bPlantFront && -1.0 - StompClosure < HeavyPlant::Apex;
+			const double SideStep = bDriveThroughSole && bLimitSpeed ? JointStep * (450.0 / 720.0) : UE_DOUBLE_PI;
+			const double HingeStep = bDriveThroughSole ? 2.0 * JointStep : JointStep;
+			const FLegMotionLimits MotionLimits{CurrentAngles, bLimitSpeed ? HingeStep : UE_DOUBLE_PI,
+				FMath::Max(DesiredRollTravel, FMath::Abs(CurrentAngles[2]) - JointStep), Allowance, SideStep};
 			// A zero-time editor pose evaluation still has to respond to edited foot controls.
-			const FLegMotionLimits* Motion = bHasPose && ExecuteContext.GetDeltaTime() > 0.0 ? &MotionLimits : nullptr;
+			const FLegMotionLimits* Motion = bLimitSpeed ? &MotionLimits : nullptr;
 			auto SavePose = [&]()
 			{
 				Pose.UpperRotation = Hierarchy->GetLocalTransformByIndex(UpperBone, false).GetRotation();
@@ -1302,6 +1327,15 @@ FRigUnit_MuleMechanism_Execute()
 					TargetTransform.SetLocation(Tip);
 				}
 				else Pose.bHasSweepAnchor = false;
+				if ((SideIndex == 2 && RearKickOffset.Z > 0.0) || (SideIndex == 3 && RearKickOffset.Z < 0.0))
+				{
+					const double Lift = FMath::Abs(RearKickOffset.Z);
+					const FVector WalkingToe = TargetTransform.GetLocation();
+					FVector Neutral = GetToeTipRest(SideIndex);
+					Neutral.Z = WalkingToe.Z;
+					TargetTransform.SetLocation(FMath::Lerp(WalkingToe, Neutral, FMath::SmoothStep(0.0, 76.0, Lift))
+						+ FVector(RearKickOffset.X, RearKickOffset.Y, Lift));
+				}
 				if (bHasFootControl)
 				{
 					Hierarchy->SetGlobalTransformByIndex(FootControlElement, TargetTransform, false, true);
@@ -1611,6 +1645,7 @@ FRigUnit_MuleMechanism_Execute()
 			else
 			{
 				const double Bar = SideIndex < 2 ? BarWeight : 0.0;
+				const FLegMotionLimits* ContactLimits = bPlantFront ? &MotionLimits : Motion;
 				const FVector SupportAxis = Bar > 0.0
 					? TargetTransform.GetRotation().RotateVector(FVector(SideIndex == 0 ? 1.0 : -1.0, 0, 0)) : FVector::UpVector;
 				const double Fold = (1.0 - Bar) * (FootFolds.IsValidIndex(SideIndex) ? FMath::Clamp(FootFolds[SideIndex], -1.0, 1.0) : 0.0);
@@ -1631,8 +1666,9 @@ FRigUnit_MuleMechanism_Execute()
 				const double ArmLoad = SideIndex == 1 && ComboStompTime >= 0.0 ? ComboStomp::RightArmLoad(ComboStompTime) : 0.0;
 				const bool bLeftFrontDiagonal = SideIndex == 0 || SideIndex == 3;
 				const double SupportFold = FMath::Max(0.0, ComboStomp::SupportLoad(ComboStompTime) * (bLeftFrontDiagonal ? 1.0 : -1.0));
-				const double ReturnToStance = SideIndex == 1
-					? FMath::SmoothStep(ComboStomp::HeavyImpact + 1.85, ComboStomp::HeavyImpact + 2.40, ComboStompTime) : 0.0;
+				const double PlantReturn = SideIndex < 2 && StompClosure <= -1.0 ? HeavyPlant::Replant(SideIndex, -1.0 - StompClosure) : 0.0;
+				const double ReturnToStance = SideIndex == 1 && ComboStompTime >= 0.0
+					? FMath::SmoothStep(ComboStomp::HeavyImpact + 1.85, ComboStomp::HeavyImpact + 2.40, ComboStompTime) : PlantReturn;
 				const double SweepFold = SweepTime >= 0.0 ? Sweep::HingeFold(SideIndex, SweepTime) : 0.0;
 				const double FoldRadians = FMath::DegreesToRadians(FootFoldAngle * Fold + 31.0 * ArmLoad + 16.0 * SupportFold + SweepFold);
 				Angle05 += RestBendSign(Hierarchy, Lower08Bone, Lower05Bone, Lower04Bone) * 0.5 * FoldRadians;
@@ -1649,6 +1685,9 @@ FRigUnit_MuleMechanism_Execute()
 				const double ShinCenter = FMath::Clamp(Pose.ShinOffset, -MaxShin03, MaxShin03);
 				const double ShinMin = Base03 + (bHasFootPose && Motion ? FMath::Max(-MaxShin03, ShinCenter - JointStep) : -MaxShin03);
 				const double ShinMax = Base03 + (bHasFootPose && Motion ? FMath::Min(MaxShin03, ShinCenter + JointStep) : MaxShin03);
+				const FFootContactLimits Limits{Lower08Bone, Lower03Bone,
+					FMath::Lerp(AnkleMin, Base08, PlantReturn), FMath::Lerp(AnkleMax, Base08, PlantReturn),
+					FMath::Lerp(ShinMin, Base03, PlantReturn), FMath::Lerp(ShinMax, Base03, PlantReturn)};
 
 				const FVector ToeTarget = TargetTransform.GetLocation();
 				const FVector ToeRest = GetToeTipRest(SideIndex);
@@ -1721,7 +1760,9 @@ FRigUnit_MuleMechanism_Execute()
 					ApplyFootAngles();
 
 					// (b, c) leg solve with the posed foot carried along: the toe tip is the constrained IK effector.
-					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, ToeRest, ToeTarget, Iterations, Precision, SupportAxis, Bar, nullptr, Motion, true, Bar > 0.0 ? Lower08Bone : INDEX_NONE);
+					// Roll through the ankle as the arm straightens, starting from the last planted pose.
+					const FFootContactLimits* DriveFoot = bDriveThroughSole && Pass == 0 ? &Limits : nullptr;
+					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, ToeRest, ToeTarget, Iterations, Precision, SupportAxis, Bar, DriveFoot, ContactLimits, true, Bar > 0.0 ? Lower08Bone : INDEX_NONE);
 					const double Error = FMath::Max(Precision, FVector::Distance(CurrentRestPoint(Hierarchy, Lower01Bone, ToeRest), ToeTarget));
 					const double CandidateMotion = PoseMotion();
 					if (PreferPose(Error, CandidateMotion))
@@ -1752,9 +1793,9 @@ FRigUnit_MuleMechanism_Execute()
 				{
 					// A tucked foot can make a close target unreachable with a rigid foot shape.
 					// Spend the existing ankle/shin range before asking the pelvis to violate its axle.
-					const FFootContactLimits Limits{Lower08Bone, Lower03Bone, AnkleMin, AnkleMax, ShinMin, ShinMax};
+					// Keep the idle hinge angles as the returning foot finishes taking weight.
 					const double Error = SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, ToeRest, ToeTarget,
-						Iterations, Precision, SupportAxis, Bar, &Limits, Motion, true, Bar > 0.0 ? Lower08Bone : INDEX_NONE);
+						Iterations, Precision, SupportAxis, Bar, &Limits, ContactLimits, true, Bar > 0.0 ? Lower08Bone : INDEX_NONE);
 					if (!PreferPose(FMath::Max(Precision, Error), PoseMotion()))
 					{
 						for (int32 Index = 0; Index < UE_ARRAY_COUNT(PoseBones); ++Index)

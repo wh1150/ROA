@@ -4,6 +4,7 @@
 #include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
 #include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerMuleSweep.h"
+#include "Animation/RigUnits/TerMuleHeavyPlant.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "AIController.h"
@@ -58,6 +59,8 @@
 
 namespace TerMulePrivate
 {
+	static TAutoConsoleVariable<int32> CVarLegacyAttacks(TEXT("Ter.Mule.LegacyAttacks"), UE_BUILD_SHIPPING ? 1 : 0,
+		TEXT("Include the jump slam and the stationary two-foot stomp in the MULE's automatic attack selection."), ECVF_Cheat);
 	constexpr float MeleeStampRadiusScale = 1.35f;
 	constexpr double BulldozerSlamForwardReach = 60.0;
 	const FName LegIds[] = {TEXT("Leg_FL"), TEXT("Leg_FR"), TEXT("Leg_BL"), TEXT("Leg_BR")};
@@ -311,7 +314,9 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 		static const FName FrontLiftVariable(TEXT("CarrierFrontLift"));
 		Rig->SetPublicVariableValue<double>(FrontLiftVariable, RigFrontLift);
 		static const FName StompClosureVariable(TEXT("CarrierStompClosure"));
-		Rig->SetPublicVariableValue<double>(StompClosureVariable, RigStompClosure);
+		// The gait wire carries legacy closure above zero and the independent heavy plant clock at or below -1.
+		Rig->SetPublicVariableValue<double>(StompClosureVariable, SlamPhase == ETerMuleSlamPhase::HeavyPlant
+			? -1.0 - Ter::MuleRig::HeavyPlant::LegPoseTime(Ter::MuleRig::HeavyPlant::MotionTime(SlamElapsed)) : RigStompClosure);
 		static const FName BulldozerVariable(TEXT("CarrierBulldozerPose"));
 		Rig->SetPublicVariableValue<FVector>(BulldozerVariable, RigBulldozerPose);
 		static const FName ComboTime(TEXT("CarrierComboStompTime"));
@@ -324,7 +329,8 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 			|| (bSweeping && (bMeleeLoopForCheat || SlamElapsed >= Ter::MuleRig::Sweep::Launch)));
 		// 공중에서는 지면 IK가 발과 몸을 땅으로 끌어내리지 않게 끈다.
 		static const FName GroundTraceVariable(TEXT("ShouldDoIKTrace"));
-		Rig->SetPublicVariableValue<bool>(GroundTraceVariable, RigLeapTuck < 0.0 && RigBulldozerPose.X <= 0.0 && RigBulldozerPose.Y <= 0.0);
+		Rig->SetPublicVariableValue<bool>(GroundTraceVariable, (RigLeapTuck < 0.0 || RigStompClosure > 0.0)
+			&& RigBulldozerPose.X <= 0.0 && RigBulldozerPose.Y <= 0.0);
 	}
 }
 
@@ -1650,10 +1656,12 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 					SetActorTransform(BulldozerLoopStart, false, nullptr, ETeleportType::TeleportPhysics);
 					if (PreviewMeleeAttack == ETerMuleSlamPhase::StompSweep) BeginStompSweep(BulldozerLoopTarget.Get());
 					else if (PreviewMeleeAttack == ETerMuleSlamPhase::ComboStomp) BeginComboStomp(BulldozerLoopTarget.Get());
+					else if (PreviewMeleeAttack == ETerMuleSlamPhase::HeavyPlant) BeginHeavyPlant(BulldozerLoopTarget.Get());
 					else BeginBulldozer(BulldozerLoopTarget.Get());
 				}
 			}
-			if (IsBulldozerPhase() || SlamPhase == ETerMuleSlamPhase::ComboStomp || SlamPhase == ETerMuleSlamPhase::StompSweep)
+			if (IsBulldozerPhase() || SlamPhase == ETerMuleSlamPhase::ComboStomp
+				|| SlamPhase == ETerMuleSlamPhase::StompSweep || SlamPhase == ETerMuleSlamPhase::HeavyPlant)
 			{
 				UpdateSlam(DeltaSeconds);
 				if (SlamPhase == ETerMuleSlamPhase::None) NextBulldozerLoopTime = GetWorld()->GetTimeSeconds() + 1.0;
@@ -1737,19 +1745,22 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 	else if (WakeProgress >= 1.0f && (BrokenLegMask & 3) == 0
 		&& FVector::DotProduct(GetActorForwardVector(), Direction) > 0.9)
 	{
-		const bool bInStompReach = IsInStompReach(Player->GetActorLocation());
+		const bool bUseLegacyAttacks = TerMulePrivate::CVarLegacyAttacks.GetValueOnGameThread() != 0;
+		const bool bInStompReach = IsInStompReach(Player->GetActorLocation(), LastMeleeAttack == ETerMuleSlamPhase::StompSweep);
 		const bool bCanBulldoze = Now >= NextStompTime && Now >= NextBulldozerTime
 			&& IsInBulldozerReach(Player->GetActorLocation() - GetActorForwardVector().GetSafeNormal2D() * Ter::MuleRig::BulldozerSlamTravel);
 		if (Now >= NextStompTime && (bInStompReach || bCanBulldoze))
 		{
 			if (bInStompReach && LastMeleeAttack == ETerMuleSlamPhase::ComboStomp) BeginStompSweep(Player);
-			else if (bInStompReach && LastMeleeAttack == ETerMuleSlamPhase::StompSweep) BeginStomp(Player);
+			else if (bInStompReach && LastMeleeAttack == ETerMuleSlamPhase::StompSweep) BeginHeavyPlant(Player);
+			else if (bUseLegacyAttacks && bInStompReach && LastMeleeAttack == ETerMuleSlamPhase::HeavyPlant) BeginStomp(Player);
 			else if (bInStompReach && (LastMeleeAttack == ETerMuleSlamPhase::BulldozerWindup ||
 				(LastMeleeAttack == ETerMuleSlamPhase::StompRaise && !bCanBulldoze))) BeginComboStomp(Player);
-			else if (bCanBulldoze && (!bInStompReach || LastMeleeAttack != ETerMuleSlamPhase::ComboStomp)) BeginBulldozer(Player);
-			else if (bInStompReach) BeginStomp(Player);
+			else if (bCanBulldoze) BeginBulldozer(Player);
+			else if (bUseLegacyAttacks) BeginStomp(Player);
+			else BeginComboStomp(Player);
 		}
-		else if (Now >= NextSlamTime && !bInStompReach && Distance >= SlamMinDistance && Distance <= SlamMaxDistance) BeginSlam(Player);
+		else if (bUseLegacyAttacks && Now >= NextSlamTime && !bInStompReach && Distance >= SlamMinDistance && Distance <= SlamMaxDistance) BeginSlam(Player);
 	}
 }
 
@@ -1879,7 +1890,7 @@ double ATerMuleCarrier::GetStompApproachDistance() const
 {
 	// Leave the 75cm stop band plus 25cm inside both the actual strike and the jump boundary.
 	FVector Feet[2];
-	GetStompFootprint(Feet);
+	GetStompFootprint(Feet, LastMeleeAttack == ETerMuleSlamPhase::StompSweep);
 	const FVector Front = (Feet[0] + Feet[1]) * 0.5;
 	const double HalfGapSq = FVector::DistSquared2D(Feet[0], Front);
 	const double CenterlineReach = FMath::Sqrt(FMath::Max(0.0, FMath::Square(static_cast<double>(StompRadius)) - HalfGapSq));
@@ -2100,30 +2111,37 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 	}
 	else if (SlamPhase == ETerMuleSlamPhase::StompRaise)
 	{
-		// 가슴을 들고 몸을 조금 뒤로 빼며 두 앞발을 들어 올린다. 끝으로 갈수록 힘을 모으듯 떨린다.
-		const double Alpha = FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp(SlamElapsed / FMath::Max(StompRaiseTime, 0.05f), 0.0f, 1.0f));
-		const double Shake = Alpha * Alpha;
-		Height = 15.0 * Alpha + 2.0 * Shake * FMath::Sin(SlamElapsed * 47.0);
-		Pitch = FMath::DegreesToRadians(StompRaisePitch * Alpha + 0.6 * Shake * FMath::Sin(SlamElapsed * 41.0));
-		Roll = 0.0;
-		Back = 30.0 * Alpha;
+		// 네 발로 눌러 뒷다리에 하중을 옮긴 뒤, 앞발보다 가슴이 조금 먼저 들린다.
+		const double Time = SlamElapsed / FMath::Max(StompRaiseTime, 0.05f);
+		const double Brace = FMath::SmoothStep(0.0, 0.20, Time);
+		const double Rise = FMath::SmoothStep(0.16, 0.94, Time);
+		Height = FMath::Lerp(Height, -14.0, Brace) + 38.0 * Rise;
+		Pitch = FMath::Lerp(Pitch, FMath::DegreesToRadians(-2.5), Brace) + FMath::DegreesToRadians((StompRaisePitch + 2.5) * Rise);
+		Roll *= 1.0 - Brace;
+		Back = 19.0 * Brace + 16.0 * Rise;
 	}
 	else if (SlamPhase == ETerMuleSlamPhase::StompStrike)
 	{
-		// 가속하며 앞으로 숙여 내리찍는다.
+		// 발끝이 닿을 때도 차체는 하강 중이다. 앞 관절이 충격을 받은 뒤에 최저점에 도달한다.
 		const double Strike = FMath::Square(FMath::Clamp(SlamElapsed / FMath::Max(StompStrikeTime, 0.05f), 0.0f, 1.0f));
-		Height = FMath::Lerp(15.0, -30.0, Strike);
-		Pitch = FMath::DegreesToRadians(FMath::Lerp(static_cast<double>(StompRaisePitch), -5.0, Strike));
+		Height = FMath::Lerp(24.0, -6.0, Strike);
+		Pitch = FMath::DegreesToRadians(FMath::Lerp(static_cast<double>(StompRaisePitch), -2.0, Strike));
 		Roll = 0.0;
-		Back = 30.0 * (1.0 - Strike);
+		Back = FMath::Lerp(35.0, -9.0, Strike);
 	}
 	else if (SlamPhase == ETerMuleSlamPhase::StompRecover)
 	{
-		// 찍은 자세에서 천천히 원래 자세로 돌아온다.
-		const double Settle = FMath::SmoothStep(0.0f, FMath::Max(StompRecoverTime, 0.05f), SlamElapsed);
-		Height = -30.0 * (1.0 - Settle);
-		Pitch = FMath::DegreesToRadians(-5.0 * (1.0 - Settle));
-		Roll = 0.0;
+		const double Time = SlamElapsed / FMath::Max(StompRecoverTime, 0.05f);
+		const double Compress = 1.0 - FMath::Square(1.0 - FMath::Clamp(Time / 0.14, 0.0, 1.0));
+		const double Rebound = FMath::SmoothStep(0.14, 0.38, Time);
+		const double Settle = FMath::SmoothStep(0.38, 0.52, Time);
+		const double Stand = FMath::SmoothStep(0.52, 1.0, Time);
+		Height = FMath::Lerp(-6.0 - 28.0 * Compress + 26.0 * Rebound - 4.0 * Settle, Height, Stand);
+		// 발목이 충격을 받은 뒤에 어깨와 전면 장갑의 무게가 두 앞발 위로 넘어간다.
+		const double Shoulder = FMath::SmoothStep(0.025, 0.21, Time) * (1.0 - FMath::SmoothStep(0.21, 0.48, Time));
+		Pitch = FMath::Lerp(FMath::DegreesToRadians(-2.0 - 4.0 * Compress - 4.5 * Shoulder + 5.0 * Rebound - 1.5 * Settle), Pitch, Stand);
+		Back = (-9.0 - 10.0 * Compress - 9.0 * Shoulder + 12.0 * Rebound - 2.0 * Settle) * (1.0 - Stand);
+		Roll *= Stand;
 	}
 	if (bEngaged && WakeProgress < 1.0f)
 	{
@@ -2168,6 +2186,11 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 	}
 	else if (SlamPhase == ETerMuleSlamPhase::ComboStomp) BodyPresentation = Ter::MuleRig::ComboStomp::BodyPose(SlamElapsed);
 	else if (SlamPhase == ETerMuleSlamPhase::StompSweep) BodyPresentation = Ter::MuleRig::Sweep::BodyPose(SlamElapsed);
+	else if (SlamPhase == ETerMuleSlamPhase::HeavyPlant)
+	{
+		using namespace Ter::MuleRig::HeavyPlant;
+		BodyPresentation = BodyPose(MotionTime(SlamElapsed));
+	}
 	if ((BrokenLegMask & 3) == 3)
 	{
 		// 두 앞다리를 잃은 채 다시 섰다: 그루터기에 맞춰 앞으로 숙이고 몸을 낮춘다(일어서기의 끝 자세와 같다).
@@ -2325,6 +2348,26 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		return;
 	}
 	const float Previous = SlamElapsed;
+	if (SlamPhase == ETerMuleSlamPhase::HeavyPlant)
+	{
+		using namespace Ter::MuleRig::HeavyPlant;
+		SlamElapsed += DeltaSeconds * PlayRate;
+		const double Time = MotionTime(SlamElapsed);
+		const double PreviousTime = MotionTime(Previous);
+		if (Time < Apex) UpdateAttackWarning(DeltaSeconds);
+		else if (PreviousTime < Apex) StopAttackWarning();
+		if (PreviousTime < Impact && Time >= Impact)
+		{
+			StompImpact();
+			if (SlamPhase != ETerMuleSlamPhase::HeavyPlant) return;
+		}
+		if (Time >= End)
+		{
+			SlamPhase = ETerMuleSlamPhase::None;
+			SlamElapsed = 0.0f;
+		}
+		return;
+	}
 	SlamElapsed += DeltaSeconds;
 	if (SlamPhase == ETerMuleSlamPhase::StompSweep)
 	{
@@ -2371,11 +2414,14 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (SlamPhase == ETerMuleSlamPhase::StompRaise)
 	{
-		// 대상을 향해 돌면서 두 앞발을 들어 올린다(뒷발은 디딘 채).
-		if (IsValid(Target)) UpdateFacing((Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), DeltaSeconds, true);
-		RigLeapTuck = 0.0;
-		RigFrontLift = FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp(SlamElapsed / FMath::Max(StompRaiseTime, 0.05f), 0.0f, 1.0f));
-		RigStompClosure = FMath::SmoothStep(0.12, 0.9, RigFrontLift);
+		const float RaiseTime = FMath::Max(StompRaiseTime, 0.05f);
+		const double Time = SlamElapsed / RaiseTime;
+		// 들기 중반에 조준을 마쳐, 뒷발을 버팀점으로 삼은 뒤에는 타점이 돌지 않는다.
+		const float AimTime = FMath::Clamp(0.55f * RaiseTime - Previous, 0.0f, DeltaSeconds);
+		if (IsValid(Target) && AimTime > 0.0f)
+			UpdateFacing((Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), AimTime, true);
+		RigFrontLift = FMath::SmoothStep(0.20, 0.92, Time);
+		RigStompClosure = FMath::Max(static_cast<double>(UE_KINDA_SMALL_NUMBER), FMath::SmoothStep(0.30, 0.88, Time));
 		UpdateAttackWarning(DeltaSeconds);
 		if (SlamElapsed >= StompRaiseTime)
 		{
@@ -2402,8 +2448,8 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 	}
 	if (SlamPhase == ETerMuleSlamPhase::StompRecover)
 	{
-		RigStompClosure = 1.0 - FMath::SmoothStep(0.2, 1.0,
-			static_cast<double>(SlamElapsed / FMath::Max(StompRecoverTime, 0.05f)));
+		RigStompClosure = FMath::Max(static_cast<double>(UE_KINDA_SMALL_NUMBER),
+			1.0 - FMath::SmoothStep(0.40, 1.0, static_cast<double>(SlamElapsed / FMath::Max(StompRecoverTime, 0.05f))));
 		if (SlamElapsed >= StompRecoverTime)
 		{
 			RigStompClosure = 0.0;
@@ -2554,7 +2600,7 @@ bool ATerMuleCarrier::TryCrushPrimedBetty(ATerSilkTrapBouncingBetty* Betty, cons
 		{
 			FVector StompFeet[2];
 			if (IsBulldozerPhase()) GetBulldozerFootprint(StompFeet);
-			else GetStompFootprint(StompFeet);
+			else GetStompFootprint(StompFeet, SlamPhase == ETerMuleSlamPhase::HeavyPlant);
 			Feet[0] = StompFeet[0];
 			Feet[1] = StompFeet[1];
 			const double Radius = StompRadius + Betty->GetPrimedContactRadius();
@@ -2948,6 +2994,17 @@ void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
 	}
 }
 
+void ATerMuleCarrier::BeginHeavyPlant(AActor* Target)
+{
+	LastMeleeAttack = SlamPhase = ETerMuleSlamPhase::HeavyPlant;
+	SlamTarget = Target;
+	SlamElapsed = 0.0f;
+	bStompFollowUpPending = false;
+	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
+	StopNavigationFollow();
+	StartAttackWarning();
+}
+
 void ATerMuleCarrier::BeginStomp(AActor* Target)
 {
 	LastMeleeAttack = ETerMuleSlamPhase::StompRaise;
@@ -2955,6 +3012,10 @@ void ATerMuleCarrier::BeginStomp(AActor* Target)
 	SlamTarget = Target;
 	SlamPhase = ETerMuleSlamPhase::StompRaise;
 	SlamElapsed = 0.0f;
+	RigLeapTuck = 0.0;
+	RigFrontLift = 0.0;
+	// 양수이면 리그가 제자리 찍기의 디딘 위치를 잡는다. 처음에는 앞발 간격을 그대로 둔다.
+	RigStompClosure = UE_KINDA_SMALL_NUMBER;
 	StartAttackWarning();
 	bSlamPendingDown = false;
 	SlamSettleEndTime = 0.0;
@@ -3331,8 +3392,9 @@ void ATerMuleCarrier::UpdateAttackWarning(const float DeltaSeconds)
 {
 	if (AttackWarningLit < 0) return;
 	AttackWarningElapsed += DeltaSeconds;
-	// AttackWarningDelay 뒤 1번부터 AttackWarningInterval마다 하나씩 켜고, 각각 한 번만 번쩍이고 꺼진다(쭈루룩 켜지며 꺼지는 한 줄기).
-	const float CascadeTime = AttackWarningElapsed - FMath::Max(AttackWarningDelay, 0.0f);
+	// Start the heavy plant's head lights on the first bracing frame, while the player can still see them.
+	const float Delay = SlamPhase == ETerMuleSlamPhase::HeavyPlant ? 0.0f : FMath::Max(AttackWarningDelay, 0.0f);
+	const float CascadeTime = AttackWarningElapsed - Delay;
 	// NS_DroneStrafeWarning은 재생 속도 1에서 약 0.95초 뒤 다시 나오므로 그 직전에 끈다(지뢰 거미와 같은 방식).
 	const float FlashTime = 0.95f / FMath::Max(AttackWarningPlayRate, KINDA_SMALL_NUMBER);
 	for (int32 Index = 0; Index < AttackWarningLit; ++Index)
@@ -3362,11 +3424,11 @@ void ATerMuleCarrier::StopAttackWarning()
 		if (Warning) Warning->DeactivateImmediate();
 }
 
-void ATerMuleCarrier::GetStompFootprint(FVector (&Feet)[2]) const
+void ATerMuleCarrier::GetStompFootprint(FVector (&Feet)[2], const bool bHeavyPlant) const
 {
 	const FTransform& RigTransform = ProceduralRig->GetComponentTransform();
 	for (int32 Index = 0; Index < 2; ++Index)
-		Feet[Index] = RigTransform.TransformPosition(Ter::MuleRig::GetStompToeTip(Index));
+		Feet[Index] = RigTransform.TransformPosition(bHeavyPlant ? Ter::MuleRig::HeavyPlant::ImpactTip(Index) : Ter::MuleRig::GetStompToeTip(Index));
 }
 
 bool ATerMuleCarrier::IsInStompFootReach(const FVector& Location, const FVector& Foot, const double Radius) const
@@ -3383,10 +3445,10 @@ bool ATerMuleCarrier::IsInStompFootprint(const FVector& Location, const FVector 
 	return IsInStompFootReach(Location, Feet[0], StompRadius) || IsInStompFootReach(Location, Feet[1], StompRadius);
 }
 
-bool ATerMuleCarrier::IsInStompReach(const FVector& Location) const
+bool ATerMuleCarrier::IsInStompReach(const FVector& Location, const bool bHeavyPlant) const
 {
 	FVector Feet[2];
-	GetStompFootprint(Feet);
+	GetStompFootprint(Feet, bHeavyPlant);
 	return IsInStompFootprint(Location, Feet);
 }
 
@@ -3421,7 +3483,7 @@ FTerCombatHitDispatchParams ATerMuleCarrier::MakeStompHit(AActor* Target, const 
 void ATerMuleCarrier::StompImpact()
 {
 	FVector Feet[2];
-	GetStompFootprint(Feet);
+	GetStompFootprint(Feet, SlamPhase == ETerMuleSlamPhase::HeavyPlant);
 	// 두 앞발이 찍은 자리마다 지면이 부서지고 흙이 터진다.
 	const double GroundZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	for (FVector& Foot : Feet)
@@ -3431,6 +3493,8 @@ void ATerMuleCarrier::StompImpact()
 		SpawnExecutionFX(GroundImpactFX, Foot, SlamFootImpactScale);
 		SpawnExecutionFX(SlamFootDustFX, Foot, SlamFootDustScale);
 	}
+	if (SlamPhase == ETerMuleSlamPhase::HeavyPlant && HeavyPlantImpactShake)
+		UGameplayStatics::PlayWorldCameraShake(this, HeavyPlantImpactShake, (Feet[0] + Feet[1]) * 0.5, 480.0f, 1800.0f, 1.5f);
 	AActor* Target = SlamTarget.Get();
 	const bool bHitTarget = IsValid(Target) && IsInStompFootprint(Target->GetActorLocation(), Feet);
 	bool bGuarded = false;

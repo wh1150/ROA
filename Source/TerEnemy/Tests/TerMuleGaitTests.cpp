@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/RigUnits/TerMuleHeavyPlant.h"
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Misc/AutomationTest.h"
@@ -205,6 +206,244 @@ bool FTerMuleGaitTurnStrideTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Stationary turning takes shorter front steps"), MeanSteps[1][0] < 0.9 * MeanSteps[0][0]);
 		TestTrue(TEXT("Stationary turning takes shorter rear steps"), MeanSteps[1][1] < 0.9 * MeanSteps[0][1]);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerMuleStationaryStompGaitTest, "Ter.SilkTrap.MuleStationaryStompGait",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerMuleStationaryStompGaitTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<URigHierarchy> Hierarchy(NewObject<URigHierarchy>());
+	PopulateMuleGaitTestHierarchy(Hierarchy.Get());
+	FControlRigExecuteContext Context;
+	Context.Hierarchy = Hierarchy.Get();
+	Context.SetDeltaTime(1.0 / 60.0);
+	FRigUnit_MuleGait Unit;
+	Unit.MaxBodySpeed = 0.0;
+	Unit.BodyFollowHalfLife = 0.0;
+	auto Evaluate = [&]()
+	{
+		Hierarchy->ResetPoseToInitial();
+		Unit.Execute(Context);
+	};
+	Evaluate();
+	const FVector RearPlant = Ter::MuleRig::GetToeTipRest(2) + FVector(6, -25, 0);
+	const FVector RearSwing = RearPlant + FVector(-8, 3, 35);
+	const FVector FrontPlant = Ter::MuleRig::GetToeTipRest(0) + FVector(8, -12, 0);
+	Unit.Feet[0].bSwinging = false;
+	Unit.Feet[0].PlantWorld = FrontPlant;
+	Unit.Feet[2].bSwinging = true;
+	Unit.Feet[2].PlantWorld = RearPlant;
+	Unit.FootTargets[2].SetLocation(RearSwing);
+	Unit.DipOffset = -5.0;
+	Unit.RollAngle = FMath::DegreesToRadians(2.0);
+	Unit.LeapTuck = 0.0;
+	Unit.StompClosure = UE_KINDA_SMALL_NUMBER;
+	Evaluate();
+	TestTrue(TEXT("Preload starts from the existing front contact and the visible rear swing"),
+		Unit.FootTargets[0].GetLocation().Equals(FrontPlant, 0.03) && Unit.FootTargets[2].GetLocation().Equals(RearSwing, 0.001));
+	const FRigElementKey PelvisKey(TEXT("Body_008"), ERigElementType::Bone);
+	TestTrue(TEXT("The first anticipation frame inherits the dip of the last walking step"),
+		FMath::IsNearlyEqual(Hierarchy->GetGlobalTransform(PelvisKey, false).GetLocation().Z, 245.0));
+	const FTransform Turn(FQuat(FVector::UpVector, FMath::DegreesToRadians(9.0)));
+	Context.SetToWorldSpaceTransform(Turn);
+	for (int32 Frame = 0; Frame < 12; ++Frame) Evaluate();
+	FVector RearSupport = RearSwing;
+	RearSupport.Z = RearPlant.Z;
+	TestTrue(TEXT("The rear finishes its step without sliding as the torso aims"),
+		Turn.TransformPosition(Unit.FootTargets[2].GetLocation()).Equals(RearSupport, 0.001));
+	TestTrue(TEXT("The walking suspension settles before liftoff"), Unit.DipOffset == 0.0 && Unit.RollAngle == 0.0);
+	Unit.StompClosure = 1.0;
+	Unit.FrontLift = 1.0;
+	Evaluate();
+	TestTrue(TEXT("A raised front transfers compression to the ground-locked rear ankle"),
+		Unit.AnkleCompressions[2] > 0.3 && Turn.TransformPosition(Unit.FootTargets[2].GetLocation()).Equals(RearSupport, 0.001));
+	Unit.LeapTuck = -1.0;
+	Unit.FrontLift = 0.0;
+	for (int32 Frame = 0; Frame < 5; ++Frame) Evaluate();
+	TestTrue(TEXT("Both toes absorb impact at the gameplay footprint"),
+		Unit.FootTargets[0].GetLocation().Equals(Ter::MuleRig::GetStompToeTip(0), 0.001)
+		&& Unit.FootTargets[1].GetLocation().Equals(Ter::MuleRig::GetStompToeTip(1), 0.001)
+		&& Unit.AnkleCompressions[0] > 0.8 && Unit.FootFolds[0] > 0.4);
+	Unit.StompClosure = 0.75;
+	Evaluate();
+	TestTrue(TEXT("Right toe opens while left holds the impact point"),
+		Unit.FootTargets[1].GetLocation().Z > Ter::MuleRig::GetToeTipRest(1).Z + 30.0
+		&& Unit.FootTargets[0].GetLocation().Equals(Ter::MuleRig::GetStompToeTip(0), 0.001));
+	Unit.StompClosure = 0.25;
+	Evaluate();
+	TestTrue(TEXT("Left toe opens after right has planted"),
+		Unit.FootTargets[0].GetLocation().Z > Ter::MuleRig::GetToeTipRest(0).Z + 30.0
+		&& Unit.FootTargets[1].GetLocation().Equals(Ter::MuleRig::GetToeTipRest(1), 0.001));
+	Unit.StompClosure = UE_KINDA_SMALL_NUMBER;
+	Evaluate();
+	Unit.StompClosure = 0.0;
+	Evaluate();
+	TestTrue(TEXT("The normal gait resumes from the stomp's rear contact"),
+		Turn.TransformPosition(Unit.FootTargets[2].GetLocation()).Equals(RearSupport, 0.001));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerMuleHeavyPlantGaitTest, "Ter.SilkTrap.MuleHeavyPlantGait",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerMuleHeavyPlantGaitTest::RunTest(const FString& Parameters)
+{
+	using namespace Ter::MuleRig::HeavyPlant;
+	TStrongObjectPtr<URigHierarchy> Hierarchy(NewObject<URigHierarchy>());
+	PopulateMuleGaitTestHierarchy(Hierarchy.Get());
+	FControlRigExecuteContext Context;
+	Context.Hierarchy = Hierarchy.Get();
+	Context.SetDeltaTime(1.0 / 60.0);
+	FRigUnit_MuleGait Unit;
+	Unit.MaxBodySpeed = Unit.BodyFollowHalfLife = 0.0;
+	auto Sample = [&](double Time)
+	{
+		Unit.StompClosure = Time < 0.0 ? 0.0 : -1.0 - LegPoseTime(Time);
+		Unit.BodyPresentation = Time < 0.0 ? FTransform::Identity : BodyPose(Time);
+		Hierarchy->ResetPoseToInitial();
+		Unit.Execute(Context);
+	};
+	Sample(-1.0);
+	const FVector RearGround = Ter::MuleRig::GetToeTipRest(2) + FVector(6, -25, 0);
+	const FVector RearSwing = RearGround + FVector(0, 0, 40);
+	Unit.Feet[2].PlantWorld = RearGround;
+	Unit.Feet[2].bSwinging = true;
+	Unit.FootTargets[2].SetLocation(RearSwing);
+	Sample(0.0);
+	TestTrue(TEXT("The brace catches the visible walking foot"), Unit.FootTargets[2].GetLocation().Equals(RearSwing, 0.001));
+	const FTransform Turn(FQuat(FVector::UpVector, FMath::DegreesToRadians(8.0)));
+	Context.SetToWorldSpaceTransform(Turn);
+	auto PitchDegrees = [](double Time)
+	{
+		const FVector Nose = Ter::MuleRig::HeavyPlant::BodyPose(Time).GetRotation().RotateVector(FVector::RightVector);
+		return FMath::RadiansToDegrees(FMath::Atan2(Nose.Z, Nose.Y));
+	};
+	const double PushSpeed = (PitchDegrees(ToeOff) - PitchDegrees(ToeOff - 0.001)) / 0.001;
+	const double CoastSpeed = (PitchDegrees(ToeOff + 0.001) - PitchDegrees(ToeOff)) / 0.001;
+	TestTrue(TEXT("Planted forelegs accelerate the chest and carry that momentum through release"),
+		PitchDegrees(ToeOff) > 30.0 && PushSpeed > 100.0 && FMath::IsNearlyEqual(PushSpeed, CoastSpeed, 3.0));
+	TestTrue(TEXT("The chassis passes through a sixty degree apex without hovering"),
+		FMath::IsNearlyEqual(PitchDegrees(Apex), 60.0, 0.1)
+		&& PitchDegrees(Apex - 0.05) < 59.5 && PitchDegrees(Apex + 0.05) < 59.5);
+	auto Height = [](double Time) { return BodyPose(Time).GetTranslation().Z; };
+	const double FastRelease = Loaded + 0.5 * (ToeOff - Loaded);
+	double PreviousForward = BodyPose(0.0).GetTranslation().Y;
+	for (double Time = 0.01; LegPoseTime(Time) <= Release + 0.035; Time += 0.01)
+	{
+		const double Forward = BodyPose(Time).GetTranslation().Y;
+		TestTrue(TEXT("The chassis moves over its planted forefeet from the first crouch through the push"), Forward >= PreviousForward);
+		PreviousForward = Forward;
+	}
+	TestTrue(TEXT("The body visibly shifts ahead of its entry stance before toe-off"), PreviousForward > 80.0);
+	TestTrue(TEXT("The braced chassis moves forward and completes the same drive in half the time"),
+		FMath::IsNearlyEqual(MotionTime(FastRelease), ToeOff, 0.00001)
+		&& FMath::IsNearlyEqual(Height(MotionTime(Loaded + 0.06)), Height(Loaded + 0.12), 0.001)
+		&& BodyPose(ToeOff).GetTranslation().Y > BodyPose(Loaded).GetTranslation().Y + 20.0);
+	const double BeforeCrest = MotionTime(ApexPlayback - 0.08);
+	const double AfterCrest = MotionTime(ApexPlayback + 0.08);
+	TestTrue(TEXT("The chest travels slowly through its full height and returns to strike speed"),
+		FMath::IsNearlyEqual(Height(MotionTime(ApexPlayback)), Height(Apex), 0.001)
+		&& BeforeCrest < Apex && AfterCrest > Apex
+		&& Height(BeforeCrest) > Height(Apex) - 5.0 && Height(AfterCrest) > Height(Apex) - 5.0
+		&& FMath::IsNearlyEqual(MotionTime(ApexPlayback + 0.32) - MotionTime(ApexPlayback + 0.30), 0.02, 0.00001));
+	auto VerticalSpeed = [&](double Time) { return (Height(Time + 0.001) - Height(Time - 0.001)) / 0.002; };
+	const double Takeoff = VerticalSpeed(ToeOff + 0.001);
+	const double PlantedDriveSpeed = (Height(0.445) - Height(0.440)) / 0.005;
+	TestTrue(TEXT("The faster push develops launch speed against the floor before the forelegs release"),
+		LegPoseTime(0.445) < Release && LegPoseTime(0.46) > Release && PlantedDriveSpeed > 0.90 * Takeoff
+		&& AnkleLoad(LegPoseTime(0.31), 0) > 0.8 && LegPoseTime(ArmApex) == ArmApex && LegPoseTime(Impact) == Impact);
+	TestTrue(TEXT("The final grounded push reaches takeoff speed without a second impulse in the air"),
+		Takeoff > VerticalSpeed(ToeOff - 0.06) && FMath::IsNearlyEqual(Takeoff, VerticalSpeed(ToeOff - 0.001), 12.0));
+	TestTrue(TEXT("The chassis loses upward speed continuously, turns at the apex and gains speed into contact"),
+		Takeoff > VerticalSpeed(Apex - 0.1) && VerticalSpeed(Apex - 0.1) > 0.0
+		&& FMath::Abs(VerticalSpeed(Apex)) < 1.0
+		&& FMath::IsNearlyEqual(VerticalSpeed(Apex - 0.05), -VerticalSpeed(Apex + 0.05), 1.0)
+		&& VerticalSpeed(Impact - 0.002) < VerticalSpeed(Impact - 0.08));
+	auto Acceleration = [&](double Time) { return (VerticalSpeed(Time + 0.005) - VerticalSpeed(Time - 0.005)) / 0.01; };
+	const double FlightAcceleration = Acceleration(Apex);
+	for (double Time = ToeOff + 0.01; Time < Impact - 0.01; Time += 0.02)
+	{
+		TestTrue(TEXT("Vertical velocity changes at a constant rate throughout flight"),
+			FlightAcceleration < 0.0 && FMath::IsNearlyEqual(Acceleration(Time), FlightAcceleration, 0.01));
+	}
+	const FVector FrontRest = Ter::MuleRig::GetToeTipRest(0);
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const FVector Rest = Ter::MuleRig::GetToeTipRest(Side);
+		const FVector Entry = Rest + FVector(9.0, -12.0, 0.0);
+		TestTrue(TEXT("Both soles keep their original ground anchor through the extended push and lift off low"),
+			ToeTarget(Side, Release + 0.035, Entry, Rest).Equals(Entry, 0.001)
+			&& ToeTarget(Side, Release + 0.06, Entry, Rest).Z > Entry.Z
+			&& ToeTarget(Side, Release + 0.06, Entry, Rest).Z < Entry.Z + 30.0);
+	}
+	auto ArmSpeed = [&](double Time)
+	{
+		return (ToeTarget(0, Time + 0.001, FrontRest, FrontRest).Z - ToeTarget(0, Time - 0.001, FrontRest, FrontRest).Z) / 0.002;
+	};
+	const double LateSwing = ArmApex + 0.08;
+	TestTrue(TEXT("The arms overtake the falling chassis after their own apex"),
+		ArmSpeed(ArmApex) > VerticalSpeed(ArmApex) && ArmSpeed(LateSwing) < VerticalSpeed(LateSwing));
+	Sample(ToeOff);
+	TestTrue(TEXT("The rear foot settles straight down, and both forefeet hold until release"),
+		Turn.TransformPosition(Unit.FootTargets[2].GetLocation()).Equals(RearGround, 0.001)
+		&& Turn.TransformPosition(Unit.FootTargets[0].GetLocation()).Equals(Ter::MuleRig::GetToeTipRest(0), 0.01)
+		&& Turn.TransformPosition(Unit.FootTargets[1].GetLocation()).Equals(Ter::MuleRig::GetToeTipRest(1), 0.01));
+	Sample(Apex);
+	const double ChassisRise = Unit.BodyPresentation.GetTranslation().Z;
+	const double ToeAtBodyApex = Unit.FootTargets[0].GetLocation().Z;
+	Sample(ArmApex);
+	const FVector High = Unit.FootTargets[0].GetLocation();
+	TestTrue(TEXT("The arms continue rising as the chassis begins coming down"),
+		High.Z > ToeAtBodyApex + 40.0 && Unit.BodyPresentation.GetTranslation().Z < ChassisRise - 10.0);
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const FVector Reach = Unit.FootTargets[Side].GetLocation() - Ter::MuleRig::GetToeTipRest(Side);
+		TestTrue(TEXT("Both forearms reach overhead after the chassis has finished extending"),
+			ChassisRise > 200.0 && Reach.Z - ChassisRise > 450.0);
+		TestTrue(TEXT("The raised forearms reach forward and clear the sides of the chassis"),
+			Reach.Y > 65.0 && (Side == 0 ? Reach.X : -Reach.X) > 15.0);
+	}
+	TestTrue(TEXT("The apex keeps the forearms wide and loads the planted hind suspension"),
+		High.X > Ter::MuleRig::GetToeTipRest(0).X && High.Z > Ter::MuleRig::GetToeTipRest(0).Z + 100.0
+		&& Unit.AnkleCompressions[2] > 0.5 && Turn.TransformPosition(Unit.FootTargets[2].GetLocation()).Equals(RearGround, 0.001));
+	Sample((ArmApex + Impact) * 0.5);
+	const double MidHeight = Unit.FootTargets[0].GetLocation().Z;
+	TestTrue(TEXT("The forearms are dropping at mid-swing with most of the strike still to come"),
+		MidHeight < High.Z && MidHeight > FMath::Lerp(Ter::MuleRig::GetStompToeTip(0).Z, High.Z, 0.8));
+	Sample(FMath::Lerp(ArmApex, Impact, 0.6));
+	TestTrue(TEXT("The delayed downswing carries the forearms forward before contact"),
+		Unit.FootTargets[0].GetLocation().Y > High.Y + 30.0 && Unit.FootTargets[0].GetLocation().Z < MidHeight);
+	Sample(FMath::Lerp(ArmApex, Impact, 0.9));
+	TestTrue(TEXT("The forearms deliver over thirty percent of their stroke in its final tenth"),
+		Unit.FootTargets[0].GetLocation().Z > FMath::Lerp(ImpactTip(0).Z, High.Z, 0.30));
+	Sample(Impact);
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		TestTrue(TEXT("Each toe meets its attack footprint 25 cm ahead of the legacy contact"),
+			Unit.FootTargets[Side].GetLocation().Equals(ImpactTip(Side), 0.001)
+			&& (ImpactTip(Side) - Ter::MuleRig::GetStompToeTip(Side)).Equals(FVector(0, 25, 0), 0.001));
+	}
+	Sample(Impact + 0.065);
+	TestTrue(TEXT("Front hinges take load while both tips stay down"),
+		Unit.AnkleCompressions[0] > 0.8 && Unit.FootFolds[1] > 0.4
+		&& Unit.FootTargets[0].GetLocation().Equals(ImpactTip(0), 0.001));
+	Sample(End);
+	Sample(-1.0);
+	TestTrue(TEXT("The released gait inherits the rear support"), Turn.TransformPosition(Unit.FootTargets[2].GetLocation()).Equals(RearGround, 0.001));
+	Sample(0.0);
+	Sample(ArmApex);
+	Sample(-1.0);
+	TestTrue(TEXT("Cancelling above ground begins lowering both toes"), Unit.FootTargets[0].GetLocation().Z < High.Z);
+	bool bBothLanded = false;
+	for (int32 Frame = 0; Frame < 30 && !bBothLanded; ++Frame)
+	{
+		Sample(-1.0);
+		bBothLanded = FMath::IsNearlyEqual(Unit.FootTargets[0].GetLocation().Z, Ter::MuleRig::GetToeTipRest(0).Z, 0.01)
+			&& FMath::IsNearlyEqual(Unit.FootTargets[1].GetLocation().Z, Ter::MuleRig::GetToeTipRest(1).Z, 0.01);
+	}
+	TestTrue(TEXT("Both interrupted forelegs reach the ground before the next idle step"), bBothLanded);
 	return true;
 }
 
