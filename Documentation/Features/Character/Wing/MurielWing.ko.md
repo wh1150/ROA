@@ -71,7 +71,7 @@ DA `Rules`의 각 규칙은 태그 목록, 목표(Target), 몽타주, VFX 태그
 | 태그 | 목표 | Priority | 차단 | 몽타주 | VFX |
 |---|---|---|---|---|---|
 | Guard, Reacting, Staggered, Execution, Grabbed, Rest, Interact, UseItem, Ride, Dead | Fold | 100 | 켬 | - | - |
-| `Player.State.Action.Dash` | Full | 0 | | - | - |
+| `Player.State.Action.Dash` | Full | 0 | | Half_Dash | - |
 | `Player.State.Locomotion.Sprint` | Half | 50 | 켬 | - | Trail.Thick, Trail.Faint |
 | `Player.State.Locomotion.Run` | Fold | 0 | | - | - |
 | `Player.State.Action.Charge` | Half | 0 | | Open | - |
@@ -121,12 +121,18 @@ DA `Rules`의 각 규칙은 태그 목록, 목표(Target), 몽타주, VFX 태그
 | `AM_Ellie_WingMuriel_Small_Flap` | Small_Flap | 1.7초 / 1.3 | Loop.Trail.Faint, Once.Burst | Big_Flap 진폭 50%, 1.3배 빠름 |
 | `AM_Ellie_WingMuriel_Half_Flap` | Half_Flap | 1.7초 / 1.0 | Loop.Aura | Half 기준 펄럭임 |
 | `AM_Ellie_WingMuriel_Half_Guard` | Half_Flap | 1.7초 / 1.0 | Once.Burst | 가드 넉백용 |
+| `AM_Ellie_WingMuriel_Half_Dash` | Half_Dash | 1.7초 / 1.0 | Loop.Aura | 대쉬용. 몸 기울기를 상쇄해 날개 수평 유지 |
 
 파생 클립 제작 방식(에디터 Python으로 구움):
 - `A_Ellie_WingMuriel_Small_Flap`: Dash 클립의 매 프레임 뼈 회전·위치를 첫 프레임(Full 포즈) 쪽으로 50% 당김.
 - `A_Ellie_WingMuriel_Half_Flap`: Dash 클립이 Full 포즈에서 벗어나는 변화(델타)를 Half 첫 포즈 위에 얹음(UE 로컬 additive 방식). 진폭은 Big_Flap 대비 0.49, 날개 팔 뼈(`wing_main`, `wing_ext`)는 0.25로 Half 윤곽을 유지.
   - 진폭 1.0이면 `wing_blade_track`이 날개 뿌리보다 15cm 몸 쪽(엉덩이 옆)까지 들어간다. 0.7 이하에서 뿌리 선을 넘지 않는다.
   - 몸 쪽 침범 검사는 메시 공간 +Y(뿌리 Y=10) 기준이다. 블레이드 메시와 캐릭터 몸의 실제 접촉은 Persona·PIE에서 확인한다.
+- `A_Ellie_WingMuriel_Half_Dash`: Half_Flap을 복제하고 `wing_root` 회전만 바꿈. 대쉬 중 몸(모션 매칭)이 옆으로 기울어 `spine_03`에 붙은 날개가 같이 기우는 것을 상쇄한다.
+  - 2026-12-04 PIE 정면 대쉬 2회 측정값(몽타주 시간 기준)을 그대로 반대로 넣음. 0.2초부터 왼쪽이 내려가기 시작해 0.42초에 -41°(왼쪽 낮음), 0.65초 0°, 0.87초 +17°, 1.3초 이후 0.
+  - 회전축은 월드 수평 전방축이다. 몸이 앞으로 크게 숙여지므로(날개 전방축 최대 -67°) 프레임마다 측정한 숙임으로 메시 공간 축 (0, cos p, sin p)를 만들어 쓴다.
+  - 정면 대쉬만 측정했다. 몸 기울기는 모션 매칭 결과라서 대쉬마다 ±5° 정도 다르고, 이동 중 대쉬나 측면 대쉬는 다를 수 있다.
+  - 오른쪽 블레이드가 앞으로 오지만 메시 공간 Y 최대 +1(뿌리 선 Y=10 안쪽으로 들어가지 않음).
 
 ## 8. VFX
 
@@ -145,9 +151,11 @@ DA `Rules`의 각 규칙은 태그 목록, 목표(Target), 몽타주, VFX 태그
 | Loop.Absorb | Charge.Loop |
 | Loop.Glow | Charge.Done |
 | Loop.Aura | Dash |
+| Loop.WeakAura | - (weak_aura, 아래쪽 블레이드용 약한 오라) |
 | Loop.Trail.Thick | Trail |
 | Loop.Trail.Faint | - |
 | Once.Flare | Charge.Up |
+| Once.WeakFlare | - (weak_flare, 아래쪽 블레이드용 약한 일회성 섬광) |
 | Once.Burst | Fire |
 
 `Loop.Trail`은 Thick·Faint의 상위라서 규칙에 쓰지 않는다. 태그 선택창은 하위 태그를 고르면 상위 태그를 해제하기 때문에, 함께 쓸 태그는 형제로 둔다.
@@ -167,6 +175,10 @@ DA `Rules`의 각 규칙은 태그 목록, 목표(Target), 몽타주, VFX 태그
 | Loop.Trail.Faint | | NS_Muriel_Ultimate_WingTrails_Faint | |
 
 VFX 표를 바꾸면 날개를 다시 장착해야 적용된다.
+
+`Loop.WeakAura`는 2026-12-03 추가한 `weak_aura`용 태그다. 아래쪽 블레이드(B·C·D)에만 쓰려면 DA `Vfx`에 이 태그의 행을 만들고 `아래쪽 블레이드` 효과만 지정한다. `전체`와 `위쪽 블레이드`는 비워 둔다. 현재는 태그만 추가했으며 Niagara 제작·DA 효과 연결·규칙/노티파이 적용은 아직 하지 않았다. 태그 자체가 부착 위치를 제한하지는 않는다.
+
+`Once.WeakFlare`도 같은 아래쪽 블레이드용 약한 일회성 섬광 태그로 추가했다. 부착 위치 설정 방식은 WeakAura와 같으며 현재는 태그만 추가했다.
 
 ### 켜고 끄는 시점
 
