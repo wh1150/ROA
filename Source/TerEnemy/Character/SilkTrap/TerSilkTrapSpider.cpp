@@ -187,6 +187,12 @@ void ATerSilkTrapSpider::CrawlDownCarrier(const TArray<FVector>& Path, const flo
 	else PlayAnim(MoveAnim, true);
 }
 
+void ATerSilkTrapSpider::UnfoldFromSidePort(const float FlightSeconds)
+{
+	if (FlightFoldAnim)
+		PlayAnim(FlightFoldAnim, false, -FlightFoldAnim->GetPlayLength() / FlightSeconds);
+}
+
 void ATerSilkTrapSpider::HoldInCarrierArmor()
 {
 	bCrawling = true;

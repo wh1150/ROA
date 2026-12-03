@@ -49,6 +49,9 @@
 #include "Camera/TerCameraTags.h"
 #include "Character/TerMuleBodyBlockComponent.h"
 #include "Private/TerMuleDiveCollider.h"
+#include "Private/TerMuleNuxDrop.h"
+#include "Sound/SoundWave.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -61,6 +64,8 @@ namespace TerMulePrivate
 {
 	static TAutoConsoleVariable<int32> CVarLegacyAttacks(TEXT("Ter.Mule.LegacyAttacks"), UE_BUILD_SHIPPING ? 1 : 0,
 		TEXT("Include the jump slam and the stationary two-foot stomp in the MULE's automatic attack selection."), ECVF_Cheat);
+	constexpr float EscapeSpiderFlightTime = 0.68f;
+	constexpr int32 EscapeDurationSeconds = 20;
 	constexpr float MeleeStampRadiusScale = 1.35f;
 	constexpr double BulldozerSlamForwardReach = 60.0;
 	const FName LegIds[] = {TEXT("Leg_FL"), TEXT("Leg_FR"), TEXT("Leg_BL"), TEXT("Leg_BR")};
@@ -106,6 +111,8 @@ namespace TerMulePrivate
 ATerMuleCarrier::ATerMuleCarrier()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	static ConstructorHelpers::FObjectFinder<USoundWave> Vent(TEXT("/Game/Ter/Boss/Crunch/Sound/SW/SW_Steam01"));
+	EscapeVentSound = Vent.Object;
 	ExecutionPresentation = CreateDefaultSubobject<UTerMuleExecutionComponent>(TEXT("ExecutionPresentation"));
 	BodyBlock = CreateDefaultSubobject<UTerMuleBodyBlockComponent>(TEXT("BodyBlock"));
 	DiveCollider = CreateDefaultSubobject<UTerMuleDiveCollider>(TEXT("DiveCollider"));
@@ -319,6 +326,8 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 			? -1.0 - Ter::MuleRig::HeavyPlant::LegPoseTime(Ter::MuleRig::HeavyPlant::MotionTime(SlamElapsed)) : RigStompClosure);
 		static const FName BulldozerVariable(TEXT("CarrierBulldozerPose"));
 		Rig->SetPublicVariableValue<FVector>(BulldozerVariable, RigBulldozerPose);
+		static const FName KickOffset(TEXT("CarrierRearKickOffset"));
+		Rig->SetPublicVariableValue<FVector>(KickOffset, RearKickOffset);
 		static const FName ComboTime(TEXT("CarrierComboStompTime"));
 		Rig->SetPublicVariableValue<double>(ComboTime, SlamPhase == ETerMuleSlamPhase::ComboStomp ? SlamElapsed : -1.0);
 		static const FName SweepTime(TEXT("CarrierStompSweepTime"));
@@ -449,6 +458,11 @@ bool ATerMuleCarrier::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
 	// 처형 연출 중에는 다른 피해로 죽어 연출이 끊기지 않는다.
 	if (bDestroyed || bExecutionActive) return false;
+	if (HasAuthority() && EscapeDeadline >= 0.0 && AdvanceEscapeClock())
+	{
+		DestroyMule();
+		return false;
+	}
 	// 처형할 수 있을 때 점프 공격이 맞으면 피해 대신 처형으로 들어간다. 공격 판정 처리 중에 공격 어빌리티가 끊기지 않게
 	// 다음 틱에 시작하고, 그때까지 오는 타격은 피해 없이 받는다.
 	if (PendingJumpExecutor.IsValid()) return true;
@@ -491,7 +505,17 @@ bool ATerMuleCarrier::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 			: Request.ArmorHitContext.GetHitResult();
 		BeginEngagement();
 		CheckBrokenLegs(Hit);
-		if (Attributes->GetHealth() <= 0) DestroyMule();
+		if (Attributes->GetHealth() <= 0)
+		{
+			const FGameplayEffectContextHandle& Context = Request.DamageSpec.IsValid() ? Request.DamageSpec.Data->GetContext() : Request.ArmorHitContext;
+			const FTerGameplayEffectContext* TerContext = FTerGameplayEffectContext::Extract(Context);
+			const UAbilitySystemComponent* SourceASC = Context.GetOriginalInstigatorAbilitySystemComponent();
+			const APawn* InstigatorPawn = SourceASC ? Cast<APawn>(SourceASC->GetAvatarActor()) : Cast<APawn>(Context.GetInstigator());
+			const bool bPlayerHit = (TerContext && TerContext->GetCombatHitData()
+				&& TerContext->GetCombatHitData()->GetAttackSource() == TerCombatGameplayTags::AttackSource_Player)
+				|| (InstigatorPawn && InstigatorPawn->IsPlayerControlled());
+			DestroyMule(false, bPlayerHit);
+		}
 	}
 	return bHandled;
 }
@@ -580,25 +604,34 @@ void ATerMuleCarrier::ApplyMineLandingDamage(const int32 ContactLeg)
 
 void ATerMuleCarrier::BreakFrontLegForCheat(const int32 LegIndex)
 {
-	if (bDestroyed || !HasAuthority() || LegIndex < 0 || LegIndex > 1) return;
+	if (bDestroyed || !HasAuthority() || LegIndex < 0 || LegIndex > 1 || GetBrokenLegCount() == 2) return;
 	FBossArmorEntryState State;
 	if (Armor->GetArmorEntryState(TerMulePrivate::BodyArmorId, State)) Armor->ResolveArmorHit(LegHurtboxes[LegIndex], State.MaxArmor);
 	CheckBrokenLegs(nullptr);
+	ApplyArmorBreakCheatHealth();
 }
 
 void ATerMuleCarrier::BreakFrontLegArmorForCheat()
 {
-	if (bDestroyed || !HasAuthority()) return;
+	if (bDestroyed || !HasAuthority() || GetBrokenLegCount() == 2) return;
 	ApplyMineLandingDamage();
 	ApplyMineLandingDamage();
 	ApplyMineLandingDamage();
+	ApplyArmorBreakCheatHealth();
+}
+
+void ATerMuleCarrier::ApplyArmorBreakCheatHealth()
+{
+	const float TargetHealth = Attributes->GetMaxHealth() * 0.4f;
+	if (GetBrokenLegCount() == 2 && Attributes->GetHealth() > TargetHealth)
+		AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), TargetHealth);
 }
 
 void ATerMuleCarrier::KillForCheat()
 {
 	// 처형 중에는 처형 어빌리티가 끝을 맡는다(여기서 죽이면 피날레에 닿지 못한다).
 	if (bDestroyed || bExecutionActive || !HasAuthority()) return;
-	DestroyMule();
+	DestroyMule(false, true);
 }
 
 void ATerMuleCarrier::CheckBrokenLegs(const FHitResult* Hit)
@@ -693,7 +726,8 @@ void ATerMuleCarrier::EnterDownedState()
 bool ATerMuleCarrier::IsInExecutionWindow(const bool bJumpEntry) const
 {
 	// 상호작용 키·점프 공격·처형 어빌리티 시작 확인이 모두 이 창을 거친다.
-	if (!bExecutionEnabled || bDestroyed || bExecutionActive) return false;
+	if (!bExecutionEnabled || bDestroyed || bExecutionActive
+		|| (EscapeDeadline >= 0.0 && GetWorld()->GetTimeSeconds() >= EscapeDeadline)) return false;
 	// 그로기에서 다시 일어난 뒤(두 앞다리 없이 선 상태)에도 처형할 수 있다.
 	if (!bDowned) return bCollapsedOnce && (BrokenLegMask & 3) == 3;
 	// 점프 공격은 엎드리기 시작하자마자, F는 다 엎드린 뒤(1.1초)부터. 다시 일어나는 중에도 된다.
@@ -780,6 +814,14 @@ bool ATerMuleCarrier::CanBeExecuted(const AActor* Executor) const
 
 void ATerMuleCarrier::BeginExecution(AActor* Executor)
 {
+	if (EscapeDeadline >= 0.0 && AdvanceEscapeClock())
+	{
+		DestroyMule();
+		return;
+	}
+	bExecutionCaughtEscape = IsInEmergency() && EscapeDeadline >= 0.0;
+	RearKickLeg = INDEX_NONE;
+	RearKickOffset = FVector::ZeroVector;
 	ExecutionPresentation->Begin(Executor);
 	PrepareExecutionCollapse();
 	ExecutionBlendFrom = BodyPresentation;
@@ -887,7 +929,7 @@ void ATerMuleCarrier::NotifyExecutionEnded(const bool bCompleted)
 	bExecutionActive = false;
 	// 이미 터졌거나 레벨에서 빠지는 중이면 아무것도 하지 않는다. 중단이면 처형 연출 없이 바로 전원이 꺼지며 죽는다.
 	if (bDestroyed || bEndingPlay || IsActorBeingDestroyed() || !HasAuthority() || GetWorld()->bIsTearingDown) return;
-	DestroyMule();
+	DestroyMule(false, bCompleted);
 }
 
 UTerMuleShockwaveComponent* ATerMuleCarrier::SpawnBlastShockwave(const FVector& Location, const float Scale)
@@ -976,7 +1018,7 @@ void ATerMuleCarrier::ApplyExecutionPose(double& Pitch, double& Roll, FVector& O
 
 void ATerMuleCarrier::FinishExecution()
 {
-	if (HasAuthority() && bDowned && !bDestroyed) DestroyMule();
+	if (HasAuthority() && bDowned && !bDestroyed) DestroyMule(false, bExecutionCaughtEscape);
 }
 
 void ATerMuleCarrier::UpdateLegDamageFX(const float DeltaSeconds)
@@ -1126,14 +1168,20 @@ void ATerMuleCarrier::SpawnPartDebris(const FTerMuleLegDebris& Part, const FVect
 	Presentation->SpawnDebris(Pieces, GetMesh(), Origin, Velocity, true);
 }
 
-void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale)
+void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlayerKill)
 {
 	if (bDestroyed) return;
+	const bool bWasFleeing = EscapeDeadline >= 0.0 && !bExecutionActive;
+	if (bWasFleeing && !bEscapeTimedOut && !bExecutionCaughtEscape) AdvanceEscapeClock();
+	const bool bDropBounty = (bWasFleeing && bPlayerKill && !bEscapeTimedOut) || (bExecutionCaughtEscape && (bExecutionFinale || bPlayerKill));
+	RearKickLeg = INDEX_NONE;
+	if (!bEscapeTimedOut) RearKickOffset = FVector::ZeroVector;
 	StopNavigationFollow();
 	CancelSlam();
 	StopArmorSpiderDeployment();
 	LegDamageFlinchElapsed = -1.0f;
 	bDestroyed = true;
+	if (bDropBounty) DropEscapeNux(100);
 	AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 0);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Dead, 1);
 	FTerDamageResolution Resolution;
@@ -1230,14 +1278,26 @@ void ATerMuleCarrier::UpdateCorpse(const float DeltaSeconds)
 		// 몸체 곳곳이 연달아 터지며 동력이 빠진다(가장 큰 폭발은 바닥에 닿을 때).
 		static constexpr float BurstTimes[] = {0.0f, 0.3f, 0.6f, 0.9f};
 		constexpr int32 BurstCount = UE_ARRAY_COUNT(BurstTimes);
-		while (PowerDownBursts < BurstCount && CorpseElapsed >= BurstTimes[PowerDownBursts])
+		while (!bEscapeTimedOut && PowerDownBursts < BurstCount && CorpseElapsed >= BurstTimes[PowerDownBursts])
 		{
 			SpawnExecutionFX(LegBreakFX, GetDefaultLockOnPivotLocation() + FMath::VRand() * FMath::FRandRange(20.0f, 90.0f), 1.1f);
 			++PowerDownBursts;
 		}
 		FTransform Pose = PowerDownFromPose;
 		double Fall;
-		if (bDiedWhileDown)
+		if (bEscapeTimedOut)
+		{
+			const double Slack = FMath::SmoothStep(0.0, 0.23, static_cast<double>(CorpseElapsed));
+			Fall = FMath::Square(FMath::Clamp(CorpseElapsed / ImpactTime, 0.f, 1.f));
+			const double Rebound = 6.0 * FMath::Sin(UE_DOUBLE_PI * FMath::Clamp((CorpseElapsed - ImpactTime) / 0.28f, 0.f, 1.f));
+			// Let planted IK fold the supports as the hull descends. Rewinding wake would lower the pelvis a second time.
+			RearKickOffset *= FMath::Exp(-9.0 * DeltaSeconds);
+			if (Fall >= 0.6) RearKickOffset = FVector::ZeroVector;
+			Pose.AddToTranslation(FVector(14.0 * Fall, 48.0 * (1.0 - FMath::Square(1.0 - Slack)), -SlumpDrop * Fall + Rebound));
+			Pose.SetRotation((FQuat(FVector::RightVector, FMath::DegreesToRadians(10.0 * Fall))
+				* FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-9.0 * Slack)) * Pose.GetRotation()).GetNormalized());
+		}
+		else if (bDiedWhileDown)
 		{
 			// 다리 실린더 힘이 빠진다: 리그가 다리를 벌려 펴고(WakeProgress 1→0) 받쳐 주지 못한 몸체가 앞을 내린 채 바닥에 내려앉는다.
 			Fall = FMath::Square(FMath::Clamp(CorpseElapsed / ImpactTime, 0.0f, 1.0f));
@@ -1260,7 +1320,7 @@ void ATerMuleCarrier::UpdateCorpse(const float DeltaSeconds)
 			Pose.SetRotation((Tilt * PowerDownFromPose.GetRotation()).GetNormalized());
 			Pose.AddToTranslation(FVector(SlumpShift * Fall, 0.0, Bounce - SlumpDrop * Fall - Embed) * Weight);
 		}
-		const double Twitch = (1.0 - Fall) * FMath::Sin(CorpseElapsed * 23.0) * (FMath::Sin(CorpseElapsed * 5.0) > 0.3 ? 1.0 : 0.0);
+		const double Twitch = (bEscapeTimedOut ? 0.0 : 1.0 - Fall) * FMath::Sin(CorpseElapsed * 23.0) * (FMath::Sin(CorpseElapsed * 5.0) > 0.3 ? 1.0 : 0.0);
 		Pose.AddToTranslation(FVector(0, 0, 4.0 * Twitch));
 		Pose.SetRotation((FQuat(FVector::RightVector, FMath::DegreesToRadians(1.5 * Twitch)) * Pose.GetRotation()).GetNormalized());
 		BodyPresentation = Pose;
@@ -1277,9 +1337,9 @@ void ATerMuleCarrier::UpdateCorpse(const float DeltaSeconds)
 		bCorpseImpactDone = true;
 		// 무거운 몸체가 닿은 자리(서서 사망은 왼쪽 옆구리 아래, 그로기 사망은 머리 아래)에서 흙이 터진다.
 		const FVector Ground = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())
-			+ (bDiedWhileDown ? GetActorForwardVector() * 150.0f : GetActorRightVector() * -130.0f);
+			+ (bEscapeTimedOut || bDiedWhileDown ? GetActorForwardVector() * 150.0f : GetActorRightVector() * -130.0f);
 		SpawnExecutionFX(GroundImpactFX, Ground, 1.6f);
-		if (!bDiedWhileDown)
+		if (!bDiedWhileDown && !bEscapeTimedOut)
 		{
 			SpawnExecutionFX(ExplosionFX, GetDefaultLockOnPivotLocation(), 2.0f);
 			SpawnBlastShockwave(GetDefaultLockOnPivotLocation(), DeathShockwaveScale);
@@ -1295,10 +1355,10 @@ void ATerMuleCarrier::UpdateCorpse(const float DeltaSeconds)
 		GetMesh()->HideBoneByName(ExecutionSlashBone, PBO_None);
 	}
 	const float SpiderDelay = bDiedWhileDown ? GroggySpiderDelay : CorpseSpiderDelay;
-	while (CorpseSpidersSpawned < CorpseSpiderCount && (!bDiedWhileDown || bCorpseHeadBroken)
+	while (!bEscapeTimedOut && CorpseSpidersSpawned < CorpseSpiderCount && (!bDiedWhileDown || bCorpseHeadBroken)
 		&& CorpseElapsed >= SpiderDelay + CorpseSpidersSpawned * CorpseSpiderInterval)
 		SpawnCorpseSpider(CorpseSpidersSpawned++);
-	if (!bPoweringDown && CorpseSpidersSpawned >= CorpseSpiderCount) SetActorTickEnabled(false);
+	if (!bPoweringDown && (bEscapeTimedOut || CorpseSpidersSpawned >= CorpseSpiderCount)) SetActorTickEnabled(false);
 }
 
 void ATerMuleCarrier::SpawnCorpseSpider(const int32 Index)
@@ -1636,6 +1696,13 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 	UpdateLegDamageFX(DeltaSeconds);
 	// 두 앞다리를 잃고 그로기에서 다시 서면 비상 상태: 사이렌 불과 비상 거미.
 	UpdateEmergency(DeltaSeconds);
+	if (bDestroyed) return;
+	if (IsInEmergency())
+	{
+		if (APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0)) UpdateEscapeMovement(*Player, DeltaSeconds);
+		UpdateBodyPresentation(DeltaSeconds);
+		return;
+	}
 	if (bDowned)
 	{
 		UpdateBodyPresentation(DeltaSeconds);
@@ -1783,6 +1850,12 @@ void ATerMuleCarrier::UpdateEmergency(const float DeltaSeconds)
 		}
 		return;
 	}
+	if (EscapeDeadline < 0.0) BeginEscape();
+	if (AdvanceEscapeClock())
+	{
+		DestroyMule();
+		return;
+	}
 	// 사이렌처럼 천천히 밝아졌다 꺼진다.
 	EmergencyElapsed += DeltaSeconds;
 	if (!bEmergencyLightOn)
@@ -1795,8 +1868,10 @@ void ATerMuleCarrier::UpdateEmergency(const float DeltaSeconds)
 		EmergencyLight->SetVisibility(true);
 	}
 	const float Pulse = 0.5f * (1.0f - FMath::Cos(2.0f * UE_PI * EmergencyElapsed / FMath::Max(EmergencyLightPeriod, 0.1f)));
-	EmergencyLight->SetIntensity(EmergencyLightIntensity * Pulse);
-	// 다시 선 순간부터 간격을 재고, 비상 거미를 뮬의 앞쪽과 양옆으로 쏜다.
+	const float LastSecond = FMath::Clamp(static_cast<float>(GetWorld()->GetTimeSeconds() - EscapeDeadline + 1.0), 0.f, 1.f);
+	const float Signal = EscapeDropCount == TerMulePrivate::EscapeDurationSeconds - 1 ? 1.0f - FMath::SmoothStep(0.35f, 1.0f, LastSecond) : Pulse;
+	EmergencyLight->SetIntensity(EmergencyLightIntensity * Signal);
+	// 다시 선 순간부터 간격을 재고, 양옆의 낮은 사출구를 연다.
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (NextEmergencySpiderTime <= 0.0)
 	{
@@ -1808,9 +1883,172 @@ void ATerMuleCarrier::UpdateEmergency(const float DeltaSeconds)
 	LaunchEmergencySpiders();
 }
 
+void ATerMuleCarrier::BeginEscape()
+{
+	EscapeDeadline = GetWorld()->GetTimeSeconds() + TerMulePrivate::EscapeDurationSeconds;
+	NextRearKickTime = GetWorld()->GetTimeSeconds() + 0.6;
+	StopNavigationFollow();
+	// The physical hull resolves contact with Ellie. The locomotion capsule must not step onto her while the kick is braced.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Ignore);
+	GetCharacterMovement()->MaxWalkSpeed = FMath::Max(FollowSpeed, 330.f);
+}
+
+bool ATerMuleCarrier::AdvanceEscapeClock()
+{
+	constexpr int32 TotalDrops = TerMulePrivate::EscapeDurationSeconds; // One drop per elapsed second.
+	const int32 Due = FMath::Clamp(TotalDrops - FMath::CeilToInt(EscapeDeadline - GetWorld()->GetTimeSeconds()), 0, TotalDrops);
+	bEscapeTimedOut = Due == TotalDrops;
+	while (EscapeDropCount < Due)
+	{
+		++EscapeDropCount;
+		DropEscapeNux(5);
+	}
+	return bEscapeTimedOut;
+}
+
+void ATerMuleCarrier::DropEscapeNux(const int32 Amount)
+{
+	const double Side = EscapeDropCount % 2 == 0 ? 1.0 : -1.0;
+	const FVector Rear = -GetActorForwardVector();
+	const FVector Out = GetActorRightVector() * Side;
+	const FVector Origin = GetActorLocation() + Rear * 170.0 + Out * 82.0;
+	const FTransform Transform(GetActorRotation(), Origin);
+	if (ATerMuleNuxDrop* Chip = GetWorld()->SpawnActorDeferred<ATerMuleNuxDrop>(ATerMuleNuxDrop::StaticClass(),
+		Transform, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+	{
+		Chip->Launch(Amount, Rear * 150.0 + Out * 85.0 + FVector::UpVector * 60.0);
+		UGameplayStatics::FinishSpawningActor(Chip, Transform);
+	}
+}
+
+void ATerMuleCarrier::PickEscapeGoal(const APawn& Player)
+{
+	const FVector Feet = GetCharacterMovement()->GetActorFeetLocation();
+	const FVector Away = (Feet - Player.GetActorLocation()).GetSafeNormal2D();
+	const FVector Heading = Away.IsNearlyZero() ? GetActorForwardVector() : Away;
+	const double Side = FVector::DotProduct(Player.GetActorLocation() - Feet, GetActorRightVector()) > 0.0 ? -1.0 : 1.0;
+	const bool bChangingLane = NextEscapeGoalTime > 0.0;
+	NextEscapeGoalTime = GetWorld()->GetTimeSeconds() + 0.5;
+	EscapeGoal = Feet;
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	const FNavAgentProperties& Agent = GetNavAgentPropertiesRef();
+	FNavLocation Start;
+	if (!Nav || !Nav->ProjectPointToNavigation(Feet, Start, FVector(65, 65, 220), &Agent)) return;
+	const double Angles[] = {bChangingLane ? 32.0 : 0.0, -40.0, 65.0, -80.0, 110.0, -125.0};
+	for (const double Angle : Angles)
+	{
+		const FVector Direction = Heading.RotateAngleAxis(Side * Angle, FVector::UpVector);
+		const FVector End = Start.Location + Direction * 1150.0;
+		FVector Edge;
+		const bool bBlocked = UNavigationSystemV1::NavigationRaycast(this, Start.Location, End, Edge, nullptr, GetController());
+		const FVector Candidate = bBlocked ? Edge - Direction * 110.0 : End;
+		FNavLocation Goal;
+		if (FVector::DotProduct(Candidate - Start.Location, Direction) < 300.0 ||
+			!Nav->ProjectPointToNavigation(Candidate, Goal, FVector(80, 80, 260), &Agent)) continue;
+		EscapeGoal = Goal.Location;
+		NextEscapeGoalTime = GetWorld()->GetTimeSeconds() + 1.8;
+		return;
+	}
+}
+
+namespace
+{
+	constexpr double RearKickStarts[] = {0.36, 0.94};
+	constexpr double RearKickPlant = 1.42;
+	constexpr double RearKickEnd = 1.78;
+}
+
+void ATerMuleCarrier::UpdateEscapeMovement(APawn& Player, float DeltaSeconds)
+{
+	const FVector Relative = GetActorTransform().InverseTransformPositionNoScale(Player.GetActorLocation());
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (RearKickLeg == INDEX_NONE && Now >= NextRearKickTime && Relative.X < -115.0 && Relative.X > -535.0
+		&& FMath::Abs(Relative.Y) < 335.0 && FMath::Abs(Relative.Z) < 245.0)
+	{
+		RearKickLeg = Relative.Y <= 0.0 ? 2 : 3;
+		RearKickLateral = FMath::Clamp(-Relative.Y - Ter::MuleRig::GetToeTipRest(RearKickLeg).X, -140.0, 140.0);
+		RearKickElapsed = RearKickSampleTime = 0.0;
+		LastRearKickHit = INDEX_NONE;
+		bHasRearToe = false;
+	}
+	if (RearKickLeg != INDEX_NONE)
+	{
+		RearKickElapsed += DeltaSeconds;
+		const double T = RearKickElapsed;
+		const double Lift = FMath::SmoothStep(0.12, RearKickStarts[0], T) * (1.0 - FMath::SmoothStep(RearKickPlant, RearKickEnd, T));
+		const double First = T - RearKickStarts[0], Second = T - RearKickStarts[1];
+		const double FlickOut = FMath::SmoothStep(0.0, 0.19, First) * (1.0 - FMath::SmoothStep(0.19, 0.54, First));
+		const double FlickIn = FMath::SmoothStep(0.0, 0.22, Second) * (1.0 - FMath::SmoothStep(0.22, 0.54, Second));
+		// Fold back along the outside of the first arc, then whip the raised sole back across the rear quarter.
+		const double Outside = FMath::SmoothStep(0.03, 0.30, First) * (1.0 - FMath::SmoothStep(-0.04, 0.22, Second));
+		const double Tuck = FMath::SmoothStep(0.23, 0.49, First) * (1.0 - FMath::SmoothStep(0.0, 0.20, Second));
+		const double Side = RearKickLeg == 2 ? 1.0 : -1.0;
+		const double Lateral = RearKickLateral * (FlickOut + FlickIn) + Side * (74.0 * Outside - 34.0 * FlickIn);
+		const double Z = 73.0 * Lift + 28.0 * FlickOut + 48.0 * Tuck + 48.0 * FlickIn;
+		RearKickOffset = FVector(Lateral, 33.0 * Lift - 219.0 * FlickOut - 245.0 * FlickIn, Side * Z);
+		if (T < RearKickEnd) return;
+		RearKickOffset = FVector::ZeroVector;
+		RearKickLeg = INDEX_NONE;
+		NextRearKickTime = Now + 1.6;
+		NextEscapeGoalTime = Now;
+	}
+	const bool bAtGoal = FVector::DistSquared2D(GetActorLocation(), EscapeGoal) < FMath::Square(180.0);
+	if (NextEscapeGoalTime <= 0.0 || (Now >= NextEscapeGoalTime && (bAtGoal || Relative.X > -100.0
+		|| Relative.SizeSquared2D() < FMath::Square(800.0) || GetVelocity().SizeSquared2D() < 100.0)))
+		PickEscapeGoal(Player);
+	const FVector ToGoal = EscapeGoal - GetActorLocation();
+	if (ToGoal.SizeSquared2D() < FMath::Square(100.0)) return;
+	const FVector Direction = ToGoal.GetSafeNormal2D();
+	SetActorRotation(FMath::RInterpConstantTo(GetActorRotation(), FRotator(0.0, Direction.Rotation().Yaw, 0.0), DeltaSeconds, 108.f));
+	BodyAimYaw = FMath::FInterpConstantTo(BodyAimYaw, 0.f, DeltaSeconds, 75.f);
+	const double Alignment = FVector::DotProduct(Direction, GetActorForwardVector());
+	AddMovementInput(Direction, FMath::SmoothStep(0.58, 0.95, Alignment));
+}
+
+void ATerMuleCarrier::CheckRearKickContact(UControlRigComponent& Component)
+{
+	const int32 Leg = RearKickLeg;
+	static const FName SoleBones[] = {TEXT("Leg_BL_Lower01"), TEXT("Leg_BR_Lower01")};
+	const FName Sole = SoleBones[Leg - 2];
+	const FVector Local = Component.GetInitialBoneTransform(Sole).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(Leg));
+	const FVector Toe = Component.GetComponentTransform().TransformPosition(Component.GetBoneTransform(Sole).TransformPosition(Local));
+	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (bHasRearToe && Player && RearKickElapsed > RearKickSampleTime)
+	{
+		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(RearKickStarts); ++Beat)
+		{
+			const double Start = RearKickStarts[Beat], End = Start + 0.23;
+			if (LastRearKickHit == Beat || RearKickElapsed < Start || RearKickSampleTime >= End) continue;
+			const double Dt = RearKickElapsed - RearKickSampleTime;
+			const FVector From = FMath::Lerp(PreviousRearToe, Toe, FMath::Clamp((Start - RearKickSampleTime) / Dt, 0.0, 1.0));
+			const FVector To = FMath::Lerp(PreviousRearToe, Toe, FMath::Clamp((End - RearKickSampleTime) / Dt, 0.0, 1.0));
+			const double Radius = Player->GetSimpleCollisionRadius();
+			const FVector Axis(0, 0, FMath::Max(0.0, Player->GetSimpleCollisionHalfHeight() - Radius));
+			FVector FootContact, PawnContact;
+			FMath::SegmentDistToSegmentSafe(From, To, Player->GetActorLocation() - Axis, Player->GetActorLocation() + Axis, FootContact, PawnContact);
+			if (FVector::DistSquared(FootContact, PawnContact) > FMath::Square(70.0 + Radius)) continue;
+			LastRearKickHit = Beat;
+			FTerCombatHitDispatchParams Hit = MakeStompHit(Player, FootContact);
+			static const FName Ids[] = {TEXT("MuleRearKick1"), TEXT("MuleRearKick2")};
+			static_assert(UE_ARRAY_COUNT(Ids) == UE_ARRAY_COUNT(RearKickStarts));
+			Hit.HitId = Ids[Beat];
+			Hit.AttackDirection = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			Hit.HitResult.ImpactNormal = -Hit.AttackDirection;
+			Hit.FixedDamage *= 0.5f;
+			Hit.AttackType = ETerAttackType::Strong;
+			Hit.ReactionStage = TerCombatGameplayTags::Reaction_Falldown;
+			FTerCombatHitDispatcher::Dispatch(Hit);
+		}
+	}
+	bHasRearToe = true;
+	PreviousRearToe = Toe;
+	RearKickSampleTime = RearKickElapsed;
+}
+
 void ATerMuleCarrier::LaunchEmergencySpiders()
 {
 	if (!SpiderClass) return;
+	HasLiveTraps();
 	EmergencySpiders.RemoveAll([](const TWeakObjectPtr<ATerSilkTrapSpider>& Spider)
 	{
 		return !Spider.IsValid() || Spider->GetTrapState() == ETerSilkTrapState::Dead;
@@ -1823,20 +2061,20 @@ void ATerMuleCarrier::LaunchEmergencySpiders()
 	const FVector Right = GetActorRightVector().GetSafeNormal2D();
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		// 앞다리 앞쪽(붙어 있는 엘리의 등 뒤) 하나를 먼저, 그다음 옆쪽 하나를 쏜다. 한 번에 하나만 쏠 수 있으면 앞쪽이다.
-		// 앞쪽 거미와 옆쪽 거미는 서로 반대편에 떨어지고, 다음 웨이브는 좌우를 바꾼다(Index/2는 한 번에 넷 이상 쏠 때 짝마다 바꾼다).
-		const bool bFront = Index % 2 == 0;
-		const double Side = (EmergencyWaveCount + Index / 2) % 2 == 0 ? -1.0 : 1.0;
-		const FVector Desired = bFront
-			? Center + Forward * (EmergencyFrontDistance + FMath::FRandRange(-40.0f, 40.0f))
-				+ Right * (Side * EmergencyFrontSpread + FMath::FRandRange(-40.0f, 40.0f))
-			: Center + Right * (-Side * (EmergencySideDistance + FMath::FRandRange(-50.0f, 50.0f)))
-				+ Forward * FMath::FRandRange(-50.0f, 100.0f);
+		const int32 Side = (EmergencyWaveCount + Index) % 2 == 0 ? -1 : 1;
+		const FVector Desired = Center + Right * (Side * FMath::Max(210.0f, EmergencySideDistance + FMath::FRandRange(-45.0f, 45.0f)))
+			- Forward * FMath::FRandRange(60.0f, 180.0f);
 		FVector Landing;
 		if (!FindLandingLocation(Desired, Landing))
 			Landing = FVector(Desired.X, Desired.Y, Center.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		if (ATerSilkTrapSpider* Spider = Cast<ATerSilkTrapSpider>(SpawnTrap(SpiderClass, Landing)))
+		if (ATerSilkTrapSpider* Spider = Cast<ATerSilkTrapSpider>(SpawnTrap(SpiderClass, Landing, false, Side)))
 		{
+			const FVector Port = Spider->GetActorLocation();
+			Spider->SetActorRotation((Landing - Port).GetSafeNormal2D().Rotation());
+			Spider->UnfoldFromSidePort(TerMulePrivate::EscapeSpiderFlightTime);
+			if (RiseSteamFX) UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, RiseSteamFX, Port,
+				FRotationMatrix::MakeFromZ(Right * Side - FVector::UpVector * 0.3).Rotator(), FVector(0.65), true, true, ENCPoolMethod::AutoRelease);
+			if (Index == 0 && EscapeVentSound) UGameplayStatics::PlaySoundAtLocation(this, EscapeVentSound, Port, 0.55f, 1.15f);
 			Spider->SetAttackGroup(SpiderGroup);
 			EmergencySpiders.Add(Spider);
 		}
@@ -2042,6 +2280,7 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 				bDowned = false;
 				RigDownedTime = -1.0;
 				GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+				if (IsInEmergency()) BeginEscape();
 			}
 		}
 		else RigDownedTime = CollapseTime;
@@ -2206,6 +2445,15 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 			BodyPresentation.SetRotation((FQuat(FVector::RightVector, FMath::DegreesToRadians(LimpRollDegrees * Step * Walk))
 				* BodyPresentation.GetRotation()).GetNormalized());
 			BodyPresentation.AddToTranslation(FVector(0, 0, -LimpDip * FMath::Max(Step, 0.0) * Walk));
+		}
+		if (RearKickLeg != INDEX_NONE)
+		{
+			const double Brace = FMath::SmoothStep(0.0, 0.25, RearKickElapsed) * (1.0 - FMath::SmoothStep(RearKickPlant, RearKickEnd, RearKickElapsed));
+			const double Side = RearKickLeg == 2 ? 1.0 : -1.0;
+			const double Recoil = FMath::Clamp(-RearKickOffset.Y / 190.0, 0.0, 1.0);
+			BodyPresentation.AddToTranslation(FVector(-19.0 * Side * Brace, 14.0 * Recoil, -9.0 * Brace + 6.0 * Recoil));
+			BodyPresentation.SetRotation((FQuat(FVector::RightVector, FMath::DegreesToRadians(-6.0 * Side * Brace))
+				* FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-4.0 * Recoil)) * BodyPresentation.GetRotation()).GetNormalized());
 		}
 		// 발 목표는 유지하고, 기울어진 몸통의 위쪽으로 들어 올려 접힌 앞다리와의 간격을 벌린다.
 		BodyPresentation.AddToTranslation(BodyPresentation.GetRotation().RotateVector(FVector::UpVector) * EmergencyBodyLift);
@@ -2829,6 +3077,7 @@ static bool SweepLeftArmAgainstCapsule(TConstArrayView<FSphere> Arm, TConstArray
 
 void ATerMuleCarrier::CheckSweepContacts(UControlRigComponent* Component)
 {
+	if (RearKickLeg != INDEX_NONE && HasAuthority()) CheckRearKickContact(*Component);
 	using namespace Ter::MuleRig::Sweep;
 	if (SlamPhase != ETerMuleSlamPhase::StompSweep || !HasAuthority() || SlamElapsed <= SweepSampleTime || SweepSampleTime >= SlideEnd) return;
 	const FTransform& World = Component->GetComponentTransform();
@@ -3588,10 +3837,11 @@ bool ATerMuleCarrier::FindLandingLocation(const FVector& Desired, FVector& OutLo
 	return false;
 }
 
-ATerSilkTrap* ATerMuleCarrier::SpawnTrap(const TSubclassOf<ATerSilkTrap> Class, const FVector& LandingLocation, const bool bFoldAndSpin)
+ATerSilkTrap* ATerMuleCarrier::SpawnTrap(const TSubclassOf<ATerSilkTrap> Class, const FVector& LandingLocation, const bool bFoldAndSpin, const int32 EscapePortSide)
 {
 	if (!Class) return nullptr;
-	const FVector Origin = GetMesh()->GetSocketLocation(LaunchBone) + GetActorTransform().TransformVectorNoScale(LaunchOffset);
+	const FVector Offset = EscapePortSide ? FVector(-18.0, EscapePortSide * 115.0, 6.0) : LaunchOffset;
+	const FVector Origin = GetMesh()->GetSocketLocation(LaunchBone) + GetActorTransform().TransformVectorNoScale(Offset);
 	const FTransform Transform(GetActorRotation(), Origin);
 	ATerSilkTrap* Trap = GetWorld()->SpawnActorDeferred<ATerSilkTrap>(Class, Transform, this, this,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -3606,7 +3856,9 @@ ATerSilkTrap* ATerMuleCarrier::SpawnTrap(const TSubclassOf<ATerSilkTrap> Class, 
 		(FVector::Dist2D(Origin, LandingLocation) / FMath::Tan(FMath::DegreesToRadians(25.0))
 			- (LandingLocation.Z - Origin.Z)) * 0.25)) : LaunchArcHeight;
 	const float Duration = bFoldAndSpin ? LaunchDuration * FMath::FRandRange(0.8f, 1.2f) : LaunchDuration;
-	Trap->LaunchFromCarrier(LandingLocation, Duration, ArcHeight, bFoldAndSpin);
+	// The side vent throws outwards with a small hop, then gravity carries the spider down beside the hull.
+	const float SideArc = FMath::Max(0.0f, static_cast<float>((Origin.Z - LandingLocation.Z) * 0.25 + 14.0));
+	Trap->LaunchFromCarrier(LandingLocation, EscapePortSide ? TerMulePrivate::EscapeSpiderFlightTime : Duration, EscapePortSide ? SideArc : ArcHeight, bFoldAndSpin);
 	LiveTraps.Add(Trap);
 	return Trap;
 }

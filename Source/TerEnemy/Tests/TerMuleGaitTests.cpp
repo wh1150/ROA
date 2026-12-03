@@ -72,6 +72,36 @@ bool FTerMuleGaitTurnTest::RunTest(const FString& Parameters)
 		Unit.Execute(Context);
 		TestTrue(TEXT("An active rear step finishes before the front correction begins"), Unit.Feet[3].bSwinging && !Unit.Feet[0].bSwinging);
 	}
+	{
+		FRigUnit_MuleGait Unit = MakeUnit(3);
+		Unit.StrideLength = 360.0;
+		Unit.MaxFootOffset = 200.0;
+		double RearSupportTravel[2] = {};
+		int32 RearLifts[2] = {};
+		for (int32 Frame = 1; Frame <= 600; ++Frame)
+		{
+			constexpr double TravelPerFrame = 330.0 / 60.0;
+			Context.SetToWorldSpaceTransform(FTransform(FVector(0, Frame * TravelPerFrame, 0)));
+			Hierarchy->ResetPoseToInitial();
+			Unit.Execute(Context);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				if (!Unit.Feet[2 + Side].bSwinging)
+					RearSupportTravel[Side] += TravelPerFrame;
+				else if (RearSupportTravel[Side] > 0.0)
+				{
+					if (Frame > 120)
+					{
+						TestTrue(TEXT("A fleeing MULE lifts its rear foot before the hull passes its reach budget"),
+							RearSupportTravel[Side] <= Unit.MaxFootOffset);
+						++RearLifts[Side];
+					}
+					RearSupportTravel[Side] = 0.0;
+				}
+			}
+		}
+		TestTrue(TEXT("Both rear feet replant throughout the escape"), RearLifts[0] >= 8 && RearLifts[1] >= 8);
+	}
 	for (const int32 BrokenMask : {0, 3})
 	{
 		FRigUnit_MuleGait Unit = MakeUnit(BrokenMask);

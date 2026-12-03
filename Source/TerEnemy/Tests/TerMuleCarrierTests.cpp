@@ -4,6 +4,7 @@
 #include "Animation/RigUnits/TerMuleHeavyPlant.h"
 #include "Character/TerMuleBodyBlockComponent.h"
 #include "Private/TerMuleDiveCollider.h"
+#include "Private/TerMuleNuxDrop.h"
 #include "Physics/TerPhysics.h"
 #include "AIController.h"
 #include "Character/TerCharacter.h"
@@ -845,7 +846,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	WeakPointProbe->Combat->InitializeWithAbilitySystem(WeakPointProbe->AbilitySystem);
 	WeakPointProbe->DamageReceiver->InitializeWithAbilitySystem(WeakPointProbe->AbilitySystem);
 	WeakPointProbe->Armor->RestoreArmor();
-	TestEqual(TEXT("Authored body health"), WeakPointProbe->InitialHealth, 21667.0f);
+	TestEqual(TEXT("Authored body health"), WeakPointProbe->InitialHealth, 18056.0f);
 	TestEqual(TEXT("Both front legs share a single armor entry"), WeakPointProbe->Armor->ArmorEntries.Num(), 1);
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
@@ -866,7 +867,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			Betty->SetActorLocation(Feet[0] - (Betty->GetPrimedLocation() - Betty->GetActorLocation()));
 			return Betty;
 		};
-		// Crushing a Betty now costs HP as well; use the authored health so three crushes leave the carrier alive (about half).
+		// Use the authored health so three crushes leave the carrier at about 40%.
 		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxHealthAttribute(), WeakPointProbe->InitialHealth);
 		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), WeakPointProbe->InitialHealth);
 		auto* Buried = SpawnAtToe();
@@ -942,8 +943,8 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("The third Betty breaks both shared front legs and causes groggy"), WeakPointProbe->GetBrokenLegCount() == 2 && WeakPointProbe->IsDowned());
 		const float CrushedLeft = WeakPointProbe->Attributes->GetHealth() / WeakPointProbe->InitialHealth;
-		TestTrue(FString::Printf(TEXT("Three crushed Bettys leave about half of the HP (%.3f)"), CrushedLeft),
-			!WeakPointProbe->IsDestroyed() && CrushedLeft >= 0.47f && CrushedLeft <= 0.53f);
+		TestTrue(FString::Printf(TEXT("Three crushed Bettys leave about 40 percent HP (%.3f)"), CrushedLeft),
+			!WeakPointProbe->IsDestroyed() && FMath::IsNearlyEqual(CrushedLeft, 0.4f, 0.001f));
 		// Later independent hit tests use a fresh carrier.
 		WeakPointProbe->Destroy();
 		WeakPointProbe = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(0, 5000, 180), FRotator::ZeroRotator);
@@ -1572,7 +1573,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 10000);
 	}
 	{
-		// Balance: breaking the whole armor with normal hits alone, or with three Betty impacts alone, leaves about half of the HP.
+		// Check both combat routes and the cheats against the same armor-break health target.
 		auto SpawnBalanceProbe = [&](const FVector& At)
 		{
 			ATerMuleCarrier* Probe = World->SpawnActor<ATerMuleCarrier>(MuleBP, At, FRotator::ZeroRotator);
@@ -1594,8 +1595,8 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		FBossArmorEntryState BalanceArmor;
 		BettyOnly->Armor->GetArmorEntryState(TEXT("MuleArmor"), BalanceArmor);
 		const float BettyLeft = BettyOnly->Attributes->GetHealth() / BettyOnly->InitialHealth;
-		TestTrue(FString::Printf(TEXT("Three Betty impacts alone break the armor and leave about half of the HP (%.3f)"), BettyLeft),
-			BalanceArmor.CurrentArmor <= 0.0f && BettyLeft >= 0.47f && BettyLeft <= 0.53f);
+		TestTrue(FString::Printf(TEXT("Three Betty impacts alone break the armor and leave about 40 percent HP (%.3f)"), BettyLeft),
+			BalanceArmor.CurrentArmor <= 0.0f && FMath::IsNearlyEqual(BettyLeft, 0.4f, 0.001f));
 		ATerMuleCarrier* SwordOnly = SpawnBalanceProbe(FVector(0, -22000, 180));
 		FTerCombatHitDispatchParams Swing = SwordHit;
 		Swing.Target = SwordOnly;
@@ -1608,8 +1609,22 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			FTerCombatHitDispatcher::Dispatch(Swing);
 		}
 		const float SwordLeft = SwordOnly->Attributes->GetHealth() / SwordOnly->InitialHealth;
-		TestTrue(FString::Printf(TEXT("Normal hits alone leave about half of the HP when the armor breaks (%.3f after %d hits)"), SwordLeft, Swings),
-			BalanceArmor.CurrentArmor <= 0.0f && SwordLeft >= 0.47f && SwordLeft <= 0.53f);
+		TestTrue(FString::Printf(TEXT("Normal hits alone leave about 40 percent HP when the armor breaks (%.3f after %d hits)"), SwordLeft, Swings),
+			BalanceArmor.CurrentArmor <= 0.0f && FMath::IsNearlyEqual(SwordLeft, 0.4f, 0.01f));
+		for (const bool bFullHealth : {true, false})
+		{
+			for (const bool bBothLegsCheat : {true, false})
+			{
+				ATerMuleCarrier* Cheat = SpawnBalanceProbe(FVector(0, -26000, 180));
+				if (!bFullHealth) Cheat->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 1000.f);
+				if (bBothLegsCheat) Cheat->BreakFrontLegArmorForCheat();
+				else Cheat->BreakFrontLegForCheat(1);
+				TestTrue(TEXT("Both armor cheats collapse the MULE and cap health at 40 percent without healing"),
+					Cheat->IsDowned() && FMath::IsNearlyEqual(Cheat->Attributes->GetHealth(),
+						bFullHealth ? Cheat->InitialHealth * 0.4f : 1000.f, 0.01f));
+				Cheat->Destroy();
+			}
+		}
 		{
 			// The MULE stepping on an overturned Betty itself takes the same impact: HP (reduced by the armor before the hit) and a third of the gauge.
 			ATerMuleCarrier* Crusher = SpawnBalanceProbe(FVector(0, -24000, 180));
@@ -2191,36 +2206,20 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			&& FMath::IsNearlyEqual(Launcher->NextEmergencySpiderTime - World->GetTimeSeconds(), static_cast<double>(Launcher->EmergencySpiderInterval), 0.01));
 		TestTrue(TEXT("Emergency spiders launch two at a time every second, at most six alive"),
 			Launcher->EmergencySpiderCount == 2 && FMath::IsNearlyEqual(Launcher->EmergencySpiderInterval, 1.0f) && Launcher->EmergencySpiderMaxAlive == 6);
-		// Landing spots in the MULE's frame: in front of the front legs (behind an Elly hugging the MULE), or out to one side.
-		auto Classify = [&](const int32 From, int32& Front, int32& Left, int32& Right, bool& bAllLaunched)
+		auto CheckPort = [&](int32 Index, int32 Side)
 		{
-			Front = Left = Right = 0;
-			bAllLaunched = true;
-			const FTransform Frame(FRotator(0.0, Launcher->GetActorRotation().Yaw, 0.0), Launcher->GetActorLocation());
-			for (int32 Index = From; Index < Launcher->EmergencySpiders.Num(); ++Index)
-			{
-				const ATerSilkTrapSpider* Spider = Launcher->EmergencySpiders[Index].Get();
-				if (!Spider) continue;
-				bAllLaunched &= Spider->IsDeployingFromCarrier();
-				const FVector Local = Frame.InverseTransformPositionNoScale(Spider->GetDeploymentEnd());
-				if (Local.X > 400.0 && FMath::Abs(Local.Y) < 250.0) ++Front;
-				else if (Local.Y < -350.0) ++Left;
-				else if (Local.Y > 350.0) ++Right;
-			}
+			if (!Launcher->EmergencySpiders.IsValidIndex(Index)) return false;
+			const ATerSilkTrapSpider* Spider = Launcher->EmergencySpiders[Index].Get();
+			if (!Spider || !Spider->IsDeployingFromCarrier()) return false;
+			const FVector Local = Launcher->GetActorTransform().InverseTransformPositionNoScale(Spider->GetDeploymentEnd());
+			return Local.Y * Side > 340.0 && Local.X < 0.0;
 		};
-		int32 Front = 0, Left = 0, Right = 0;
-		bool bAllLaunched = false;
 		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
 		Launcher->Tick(0.1f);
-		Classify(0, Front, Left, Right, bAllLaunched);
-		TestTrue(FString::Printf(TEXT("A wave launches one spider in front of the MULE's legs and one to a side (front %d, left %d, right %d)"), Front, Left, Right),
-			CountSpiders() - SpidersBefore == 2 && Front == 1 && Left + Right == 1 && bAllLaunched);
-		const bool bFirstSideLeft = Left == 1;
+		TestTrue(TEXT("Both side vents release spiders into the pursuer's view"), CountSpiders() == 2 && CheckPort(0, -1) && CheckPort(1, 1));
 		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
 		Launcher->Tick(0.1f);
-		Classify(2, Front, Left, Right, bAllLaunched);
-		TestTrue(FString::Printf(TEXT("The next wave puts its side spider on the other side (front %d, left %d, right %d)"), Front, Left, Right),
-			CountSpiders() - SpidersBefore == 4 && Front == 1 && Left + Right == 1 && (Left == 1) != bFirstSideLeft);
+		TestTrue(TEXT("The other side leads the next wave"), CountSpiders() == 4 && CheckPort(2, 1) && CheckPort(3, -1));
 		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
 		Launcher->Tick(0.1f);
 		TestEqual(TEXT("Three waves fill up to six"), CountSpiders() - SpidersBefore, 6);
@@ -2230,9 +2229,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Launcher->EmergencySpiders[0]->Destroy();
 		Launcher->NextEmergencySpiderTime = World->GetTimeSeconds();
 		Launcher->Tick(0.1f);
-		Classify(5, Front, Left, Right, bAllLaunched);
-		TestTrue(FString::Printf(TEXT("A short wave fills the front first (front %d, sides %d)"), Front, Left + Right),
-			CountSpiders() - SpidersBefore == 6 && Launcher->EmergencySpiders.Num() == 6 && Front == 1 && Left + Right == 0);
+		TestTrue(TEXT("One empty slot refills from the next vent"), CountSpiders() == 6 && CheckPort(5, 1));
 		const float LightBefore = Launcher->EmergencyLight->Intensity;
 		Launcher->Tick(Launcher->EmergencyLightPeriod * 0.3f);
 		TestTrue(TEXT("The siren light pulses"), !FMath::IsNearlyEqual(Launcher->EmergencyLight->Intensity, LightBefore, 1.0f));
@@ -2266,10 +2263,52 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("It limps while walking on the stumps and stands steady otherwise"),
 				Walking.Equals(Launcher->BodyPresentation.GetRotation(), 1e-4));
 		}
+		auto GroundNux = [&](ATerMuleCarrier* Owner)
+		{
+			int32 Total = 0;
+			for (TActorIterator<ATerMuleNuxDrop> It(World); It; ++It)
+				if (It->GetOwner() == Owner) Total += It->GetAmount();
+			return Total;
+		};
+		const double Now = World->GetTimeSeconds();
+		TestEqual(TEXT("The escape starts with twenty seconds and no immediate drop"), Launcher->EscapeDeadline - Now, 20.0, 0.001);
+		TestEqual(TEXT("No NUX is dropped at escape start"), GroundNux(Launcher), 0);
+		Launcher->EscapeDeadline = Now + 19;
+		Launcher->UpdateEmergency(0.0f);
+		TestEqual(TEXT("The first second drops five NUX"), GroundNux(Launcher), 5);
+		Launcher->EscapeDeadline = Now + 10;
+		Launcher->UpdateEmergency(0.0f);
+		TestTrue(TEXT("After ten seconds the MULE still flees with fifty NUX dropped"),
+			!Launcher->IsDestroyed() && GroundNux(Launcher) == 50);
+		Launcher->EscapeDeadline = Now + 0.01;
+		Launcher->UpdateEmergency(0.0f);
+		TestEqual(TEXT("Nineteen seconds leaves 95 NUX before the bounty"), GroundNux(Launcher), 95);
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ATerMuleCarrier* TimedOut = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(1600, 200, 180), FRotator::ZeroRotator, Spawn);
+		TimedOut->EscapeDeadline = Now;
+		TimedOut->DestroyMule(false, true);
+		TimedOut->KillForCheat();
+		TestTrue(TEXT("A hit on the deadline shuts down once with twenty drops and no bounty"),
+			TimedOut->bEscapeTimedOut && TimedOut->bPoweringDown && GroundNux(TimedOut) == 100);
 		const int32 AfterSecond = Launcher->LiveTraps.Num();
 		// Death: the mines go off one by one, alternating across the MULE, instead of vanishing together.
 		TArray<TWeakObjectPtr<ATerSilkTrap>> Laid = Launcher->LiveTraps;
+		// This isolated world does not call BeginPlay. Wire the receiver as the normal carrier does before dispatching a real hit.
+		Launcher->AbilitySystem->AddAttributeSetSubobject(Launcher->Attributes.Get());
+		Launcher->AbilitySystem->InitAbilityActorInfo(Launcher, Launcher);
+		Launcher->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxHealthAttribute(), 1000.f);
+		Launcher->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 1000.f);
+		Launcher->Combat->InitializeWithAbilitySystem(Launcher->AbilitySystem);
+		Launcher->DamageReceiver->InitializeWithAbilitySystem(Launcher->AbilitySystem);
+		FTerCombatHitDispatchParams PursuitHit = FinishHit;
+		PursuitHit.Target = Launcher;
+		PursuitHit.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+		PursuitHit.HitId = TEXT("PlayerPursuitFinisher");
+		PursuitHit.HitResult.Component = Launcher->BodyHurtbox;
+		TestTrue(TEXT("Player combat damage finishes the fleeing carrier"), FTerCombatHitDispatcher::Dispatch(PursuitHit) && Launcher->IsDestroyed());
 		Launcher->KillForCheat();
+		TestEqual(TEXT("A last-second kill drops its fixed bounty exactly once"), GroundNux(Launcher), 195);
 		int32 StillAlive = 0;
 		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Laid) StillAlive += Trap.IsValid() && Trap->GetTrapState() != ETerSilkTrapState::Dead;
 		TestTrue(FString::Printf(TEXT("Death starts a staggered chain instead of clearing every mine and spider at once (%d still armed)"), StillAlive),
@@ -2286,16 +2325,13 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			for (const TWeakObjectPtr<ATerSilkTrap>& Mine : Launcher->CorpseMinesToDetonate) if (Mine.IsValid()) Order.Add(Bearing(Mine.Get()));
 			TArray<double> Sorted = Order;
 			Sorted.Sort();
-			TArray<double> Adjacent;
-			for (int32 Index = 0; Index < Sorted.Num(); ++Index)
-				Adjacent.Add(FMath::Abs(FMath::FindDeltaAngleRadians(Sorted[Index], Sorted[(Index + 1) % Sorted.Num()])));
-			Adjacent.Sort();
-			double MinConsecutive = UE_BIG_NUMBER;
-			for (int32 Index = 1; Index < Order.Num(); ++Index)
-				MinConsecutive = FMath::Min(MinConsecutive, FMath::Abs(FMath::FindDeltaAngleRadians(Order[Index - 1], Order[Index])));
-			const double MedianAdjacent = Adjacent.IsEmpty() ? 0.0 : Adjacent[Adjacent.Num() / 2];
-			TestTrue(FString::Printf(TEXT("Consecutive blasts alternate across the MULE (closest %.0f deg vs %.0f deg between neighbours)"),
-				FMath::RadiansToDegrees(MinConsecutive), FMath::RadiansToDegrees(MedianAdjacent)), Order.Num() > 2 && MinConsecutive > MedianAdjacent);
+			// One side vent can refill a lone slot. Bearings may cluster; alternation is by angular rank.
+			const int32 Half = Order.Num() / 2;
+			for (int32 Index = 0; Index < Order.Num(); ++Index)
+			{
+				const int32 Rank = Index % 2 == 0 ? Half + Index / 2 : Index / 2;
+				TestEqual(TEXT("The remaining fuses alternate between the two halves of the ring"), Order[Index], Sorted[Rank]);
+			}
 		}
 		for (int32 Guard = 0; Guard < 200 && !Launcher->CorpseMinesToDetonate.IsEmpty(); ++Guard) Launcher->DetonateNextCorpseMine();
 		int32 Remaining = 0;

@@ -31,6 +31,7 @@ public:
 	 */
 	static FVector ComputeSurroundGoal(const FVector& From, const FVector& TargetLocation, float SlotAngle, float Radius, float ArcStepDegrees);
 	void HoldInCarrierArmor();
+	void UnfoldFromSidePort(float FlightSeconds);
 	/** 모체에서 기어 나온다. 경로를 따라가는 동안에는 공격하거나 피해를 받지 않는다. */
 	void CrawlDownCarrier(const TArray<FVector>& Path, float Speed, float AttackDelay = 0.0f);
 	void FinishCarrierCrawl();

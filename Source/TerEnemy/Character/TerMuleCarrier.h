@@ -215,9 +215,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="MULE|LockOn") TArray<FTerLockOnPointDefinition> LockOnPoints;
 	/**
 	 * 평타만으로 장갑(5000, 장갑 피해 배수 0.3, 장갑이 남아 있는 동안 HP 피해 0.65배)을 다 깨는 동안 HP는 약 0.65×5000/0.3 = 10833 줄어든다.
-	 * 그 시점에 절반이 남도록 그 양(10833)의 두 배로 잡는다.
+	 * 그 시점에 40%가 남도록 초기 체력을 10833 / 0.6으로 잡는다.
 	 */
-	UPROPERTY(EditAnywhere, Category="MULE|Combat", meta=(ClampMin="1")) float InitialHealth = 21667.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Combat", meta=(ClampMin="1")) float InitialHealth = 18056.0f;
 	/**
 	 * 장갑이 조금이라도 남아 있으면 HP 피해에 늘 이 배수를 곱한다(장갑 양에 비례해 줄지 않는다). 장갑이 다 깨지면 그대로 받는다.
 	 * 공용 장갑의 비례 감소(MaxDamageReduction)는 뮬이 피격을 처리하는 동안만 끈다.
@@ -225,7 +225,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Combat", meta=(ClampMin="0.01", ClampMax="1")) float ArmoredHealthDamageMultiplier = 0.65f;
 	/**
 	 * 베티가 뮬에 부딪혀(쳐낸 폭발·미끄러진 오류 베티·밟은 베티) 주는 HP 피해. 워커 등은 베티 쪽 값(2000)을 그대로 받는다.
-	 * 세 번 모두 장갑이 남은 채 맞으므로 0.65배씩(합 1.95배) HP의 절반을 깎도록 정한 값이다.
+	 * 세 번 모두 장갑이 남은 채 맞으면 0.65배씩(합 1.95배) 적용되어 초기 체력의 약 60%가 깎인다.
 	 */
 	UPROPERTY(EditAnywhere, Category="MULE|Combat", meta=(ClampMin="0")) float BettyImpactDamage = 5556.0f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Combat") FName BodyLockOnBone = TEXT("Body_001");
@@ -254,15 +254,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment", meta=(ClampMin="0", Units="cm")) float MineScatterInnerRadius = 650.0f;
 	/** 첫 조우 살포에서 오류 베티(처음부터 붉게 달아 있고, 쳐내면 오래 버티며 밀 수 있는 기믹 지뢰)로 만들 수. 나머지는 정상 베티. */
 	UPROPERTY(EditAnywhere, Category="MULE|Deployment|ErrorBetty", meta=(ClampMin="0")) int32 ErrorBettyCount = 3;
-	/** 비상 상태(두 앞다리 없이 그로기에서 다시 선 뒤): 이 간격마다 근접 거미를 앞다리 앞쪽 하나, 옆쪽 하나씩 쏜다(웨이브마다 좌우를 바꾼다). 일반 지뢰 살포는 쉰다. */
+	/** 비상 상태(두 앞다리 없이 그로기에서 다시 선 뒤): 이 간격마다 근접 거미를 머리 양옆에서 낮게 쏜다(웨이브마다 좌우를 바꾼다). 일반 지뢰 살포는 쉰다. */
 	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0.1", Units="s")) float EmergencySpiderInterval = 1.0f;
-	/** 한 번에 쏘는 최대 수(짝수 번째는 앞쪽, 홀수 번째는 옆쪽). 살아 있는 비상 거미가 EmergencySpiderMaxAlive를 넘지 않게 모자란 만큼만 쏘고, 앞쪽 자리가 우선이다. */
+	/** 한 번에 쏘는 최대 수(좌우 사출구를 번갈아 사용). 살아 있는 비상 거미가 EmergencySpiderMaxAlive를 넘지 않게 모자란 만큼만 쏜다. */
 	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", ClampMax="32")) int32 EmergencySpiderCount = 2;
 	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", ClampMax="32")) int32 EmergencySpiderMaxAlive = 6;
-	/** 앞쪽 거미가 떨어지는 거리(몸 중심에서 앞으로). 앞발끝(약 325cm)보다 멀어 뮬에 붙은 엘리의 등 뒤에 떨어진다. */
-	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float EmergencyFrontDistance = 550.0f;
-	/** 앞쪽 거미가 중심선에서 좌우로 벗어나는 거리(웨이브마다 좌우를 바꾼다). */
-	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float EmergencyFrontSpread = 130.0f;
 	/** 옆쪽 거미가 떨어지는 거리(몸 중심에서 옆으로). */
 	UPROPERTY(EditAnywhere, Category="MULE|Emergency", meta=(ClampMin="0", Units="cm")) float EmergencySideDistance = 450.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Emergency") FLinearColor EmergencyLightColor = FLinearColor(1.0f, 0.04f, 0.02f);
@@ -499,7 +495,7 @@ protected:
 
 private:
 	/** bExecutionFinale: 처형 마무리. 메시를 머리·다리 넷·몸체 여섯 덩어리로 나눠 날린다. */
-	void DestroyMule(bool bExecutionFinale = false);
+	void DestroyMule(bool bExecutionFinale = false, bool bPlayerKill = false);
 	/** ExecutionDebris 덩어리를 지금 자세 그대로 용접 덩어리로 날린다. OnlyEntry가 있으면 그 덩어리만.
 	 *  bLaunchFlyingParts: 작은 부품 FlyingParts.Count개를 떼어 연기 꼬리와 함께 따로 멀리 날린다. */
 	void SpawnWreckChunks(FName OnlyEntry = NAME_None, bool bLaunchFlyingParts = false);
@@ -510,6 +506,12 @@ private:
 	bool IsInEmergency() const;
 	void UpdateEmergency(float DeltaSeconds);
 	void LaunchEmergencySpiders();
+	void BeginEscape();
+	bool AdvanceEscapeClock();
+	void UpdateEscapeMovement(APawn& Player, float DeltaSeconds);
+	void PickEscapeGoal(const APawn& Player);
+	void CheckRearKickContact(UControlRigComponent& Component);
+	void DropEscapeNux(int32 Amount);
 	void DetonateNextCorpseMine();
 
 	void SpawnPartDebris(const FTerMuleLegDebris& Part, const FVector& Origin, const FVector& Away, const FVector& Velocity) const;
@@ -517,6 +519,7 @@ private:
 	void ApplyExecutionPose(double& Pitch, double& Roll, FVector& Offset, float DeltaSeconds);
 	void EnterDownedState();
 	void CheckBrokenLegs(const FHitResult* Hit);
+	void ApplyArmorBreakCheatHealth();
 	/** bDamageStage: 장갑 탈락(LegDamageDebris), 아니면 다리 파괴(LegDebris)의 파편과 반응. */
 	void PresentLegBreak(int32 LegIndex, const FHitResult* Hit, bool bDamageStage = false);
 	void UpdateLegDamageFX(float DeltaSeconds);
@@ -567,7 +570,7 @@ private:
 	FTerCombatHitDispatchParams MakeStompHit(AActor* Target, const FVector& Ground) const;
 	void UpdateRigBrokenLegs();
 	bool FindLandingLocation(const FVector& Desired, FVector& OutLocation) const;
-	ATerSilkTrap* SpawnTrap(TSubclassOf<ATerSilkTrap> Class, const FVector& LandingLocation, bool bFoldAndSpin = false);
+	ATerSilkTrap* SpawnTrap(TSubclassOf<ATerSilkTrap> Class, const FVector& LandingLocation, bool bFoldAndSpin = false, int32 EscapePortSide = 0);
 	void LaunchMines();
 	void ReleasePendingMines(float Elapsed);
 	/** 첫 살포의 착지점에서 오류 베티와 구르는 베티를 고르고, 구르는 베티의 착지점을 튕긴 궤적으로 바꾼다. */
@@ -672,12 +675,28 @@ private:
 	TArray<TWeakObjectPtr<ATerSilkTrapSpider>, TInlineAllocator<3>> ArmorSpidersDescending;
 	bool bFirstMineImpactRecorded = false;
 	FTimerHandle FirstMineImpactTimer;
+	double EscapeDeadline = -1.0;
+	int32 EscapeDropCount = 0;
+	bool bEscapeTimedOut = false;
+	bool bExecutionCaughtEscape = false;
+	FVector EscapeGoal = FVector::ZeroVector;
+	double NextEscapeGoalTime = 0.0;
+	double NextRearKickTime = 0.0;
+	int32 RearKickLeg = INDEX_NONE;
+	double RearKickElapsed = 0.0;
+	double RearKickLateral = 0.0;
+	double RearKickSampleTime = 0.0;
+	int32 LastRearKickHit = INDEX_NONE;
+	FVector PreviousRearToe = FVector::ZeroVector;
+	bool bHasRearToe = false;
+	FVector RearKickOffset = FVector::ZeroVector;
+	UPROPERTY() TObjectPtr<class USoundBase> EscapeVentSound;
 	double NextEmergencySpiderTime = 0.0;
 	float EmergencyElapsed = 0.0f;
 	bool bEmergencyLightOn = false;
 	double LimpPhase = 0.0;
 	TArray<TWeakObjectPtr<ATerSilkTrapSpider>> EmergencySpiders;
-	/** 이번 비상 상태에서 쏜 웨이브 수. 앞·옆 거미의 좌우를 웨이브마다 바꾸는 데 쓴다. */
+	/** 이번 비상 상태에서 쏜 웨이브 수. 먼저 열리는 사출구를 웨이브마다 바꾼다. */
 	int32 EmergencyWaveCount = 0;
 	TArray<TWeakObjectPtr<ATerSilkTrap>> CorpseMinesToDetonate;
 	FTimerHandle CorpseMineTimer;

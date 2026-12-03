@@ -473,8 +473,10 @@ FTerCombatReactionResult UTerPlayerCombatComponent::ResolveHitReaction(const FTe
 		return Super::ResolveHitReaction(CombatHitData, Resolution);
 	}
 	static const FName MuleFinisher(TEXT("MuleComboFinisher"));
+	static const FName MuleRearKick1(TEXT("MuleRearKick1")), MuleRearKick2(TEXT("MuleRearKick2"));
 	const FName HitId = CombatHitData.GetHitId();
-	if (HitId == MuleFinisher || HitId == TerPlayerCombatComponentPrivate::MuleBulldozerDash)
+	if (HitId == MuleFinisher || HitId == TerPlayerCombatComponentPrivate::MuleBulldozerDash
+		|| HitId == MuleRearKick1 || HitId == MuleRearKick2)
 	{
 		return { ETerCombatReaction::PoiseBroken, CombatHitData.GetReactionStage() };
 	}

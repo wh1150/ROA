@@ -552,7 +552,11 @@ FRigUnit_MuleGait_Execute()
 	};
 	const FVector PreviousPivot = BodyWorld.TransformPosition(FootCentroid);
 	const FQuat PreviousRotation = BodyWorld.GetRotation();
-	if (MaxBodySpeed > 0.0)
+	// Once the front armor is gone the carrier drives its own escape speed and turn.
+	// Follow that component using the existing half-life; a second speed cap leaves the rendered hull metres behind its capsule.
+	const bool bEscaping = (BrokenLegMask & 3) == 3;
+	const bool bSeekBody = MaxBodySpeed > 0.0 && !bEscaping;
+	if (bSeekBody)
 	{
 		// Seek: walk the foot centroid toward the goal's at a capped speed and acceleration, braking to
 		// stop on it, and turn toward the goal heading (or the travel direction) at a capped rate.
@@ -606,7 +610,7 @@ FRigUnit_MuleGait_Execute()
 		BodyWorld.SetScale3D(GoalWorld.GetScale3D());
 	}
 	const FVector Pivot = BodyWorld.TransformPosition(FootCentroid);
-	if (MaxBodySpeed <= 0.0 && DeltaTime > 0.0)
+	if (!bSeekBody && DeltaTime > 0.0)
 	{
 		const double SmoothAlpha = HalfLifeAlpha(DeltaTime, VelocitySmoothingHalfLife);
 		BodyVelocity = FMath::Lerp(BodyVelocity, (Pivot - PreviousPivot) / DeltaTime, SmoothAlpha);
@@ -719,14 +723,21 @@ FRigUnit_MuleGait_Execute()
 		? FMath::Clamp(FMath::Abs(BodyYawRate) * FootRadius / EffectiveSpeed, 0.0, 1.0) : 0.0;
 	const double FrontScale = FMath::Lerp(1.0, FMath::Clamp(TurnStrideScales.X, 0.1, 2.0), TurnWeight);
 	const double RearScale = FMath::Lerp(1.0, FMath::Clamp(TurnStrideScales.Y, 0.1, 2.0), TurnWeight);
-	const double CycleTime = FMath::Max(BaseCycleTime * FrontScale, 0.5 * MinCycle);
 	const double Duty = FMath::Clamp(DutyFactor, 0.75, 0.95);
+	double CycleTime = FMath::Max(BaseCycleTime * FrontScale, 0.5 * MinCycle);
+	if (bEscaping && bMoving)
+	{
+		// The outside leg travels farther during a turn. Limit how far the hull can carry a planted leg.
+		const double OutsideSpeed = Speed + FMath::Abs(BodyYawRate) * FootRadius;
+		const double SupportTravel = FMath::Max(1.0, FMath::Min(MaxFootOffset, 0.45 * StrideLength));
+		CycleTime = FMath::Min(CycleTime, FMath::Max(0.5, SupportTravel / (Duty * OutsideSpeed)));
+	}
 	const double SwingFraction = 1.0 - Duty;
 	const double StanceTime = Duty * CycleTime;
 	auto PredictLanding = [&](const int32 FootIndex, const double RemainingTime)
 	{
 		const double Scale = FootIndex < 2 ? FrontScale : RearScale;
-		const double SupportTime = FootIndex < 2 ? StanceTime : Duty * BaseCycleTime * RearScale;
+		const double SupportTime = bEscaping || FootIndex < 2 ? StanceTime : Duty * BaseCycleTime * RearScale;
 		const FVector Tip = WalkingRestTip(FootIndex);
 		const FVector Neutral = PredictFoothold(Tip, RemainingTime);
 		const FVector Lead = Planar(PredictFoothold(Tip, RemainingTime + 0.5 * SupportTime) - Neutral)
@@ -802,7 +813,7 @@ FRigUnit_MuleGait_Execute()
 			// Rear feet need not shuffle every time the shorter front cycle reaches their phase.
 			// Keep a planted contact fixed until the next foothold is far enough away; an overstretched
 			// foot still replants immediately, and recovery contacts are never delayed.
-			const bool bShortRearStep = FootIndex >= 2 && RearScale > 1.0 && bMoving && !Foot.bNeedsPlant
+			const bool bShortRearStep = !bEscaping && FootIndex >= 2 && RearScale > 1.0 && bMoving && !Foot.bNeedsPlant
 				&& Drift[FootIndex] < MaxFootOffset
 				&& Planar(PredictLanding(FootIndex, (SwingFraction - FootPhase) * CycleTime) - Foot.PlantWorld).Size()
 					< 0.75 * EffectiveSpeed * BaseCycleTime * RearScale;
