@@ -4,6 +4,7 @@
 #include "BlueprintEditor.h"
 #include "BlueprintEditorContext.h"
 #include "Components/BoxComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
@@ -12,6 +13,8 @@
 #include "Engine/Selection.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -20,6 +23,7 @@
 #include "Map/TerShantyHouse.h"
 #include "Materials/MaterialInterface.h"
 #include "ScopedTransaction.h"
+#include "SSubobjectEditor.h"
 #include "Styling/AppStyle.h"
 #include "SubobjectData.h"
 #include "SubobjectDataSubsystem.h"
@@ -188,6 +192,50 @@ namespace TerLevelPasteImpl
 		return nullptr;
 	}
 
+	static void AppendOverrideMaterialsFromComponent(const UStaticMeshComponent* SMC, TArray<FSoftObjectPath>& OutOverrides)
+	{
+		if (!SMC)
+		{
+			return;
+		}
+		OutOverrides.Reserve(OutOverrides.Num() + SMC->OverrideMaterials.Num());
+		for (const TObjectPtr<UMaterialInterface>& Mat : SMC->OverrideMaterials)
+		{
+			OutOverrides.Add(Mat ? FSoftObjectPath(Mat.Get()) : FSoftObjectPath());
+		}
+	}
+
+	static FString MakeUniqueActorLabel(const FString& BaseLabel, TSet<FString>& UsedLabels)
+	{
+		const FString CleanBase = BaseLabel.IsEmpty() ? TEXT("StaticMeshActor") : BaseLabel;
+		FString Candidate = CleanBase;
+		int32 Suffix = 1;
+		while (UsedLabels.Contains(Candidate))
+		{
+			Candidate = FString::Printf(TEXT("%s_%d"), *CleanBase, Suffix++);
+		}
+		UsedLabels.Add(Candidate);
+		return Candidate;
+	}
+
+	static void SelectActorsInLevel(const TArray<AStaticMeshActor*>& Actors)
+	{
+		if (!GEditor || Actors.Num() == 0)
+		{
+			return;
+		}
+		GEditor->SelectNone(false, true);
+		for (AStaticMeshActor* Actor : Actors)
+		{
+			if (IsValid(Actor))
+			{
+				GEditor->SelectActor(Actor, true, false);
+			}
+		}
+		GEditor->NoteSelectionChange();
+		GEditor->RedrawLevelEditingViewports(true);
+	}
+
 	static void FillLevelPasteSubmenu(UToolMenu* Menu)
 	{
 		const UBlueprintEditorToolMenuContext* Context = Menu ? Menu->FindContext<UBlueprintEditorToolMenuContext>() : nullptr;
@@ -214,6 +262,30 @@ namespace TerLevelPasteImpl
 			FUIAction(FExecuteAction::CreateLambda([WeakBP]()
 			{
 				FTerBlueprintLevelPasteTool::ExecuteImportFromLevelSelection(WeakBP.Get());
+			}))
+		);
+
+		FToolMenuSection& ExportSection = Menu->AddSection(TEXT("TerLevelExportActions"), LOCTEXT("LevelExportActionsHeading", "Level Mesh Export (Selected -> Level)"));
+
+		ExportSection.AddMenuEntry(
+			TEXT("PasteSelectedBlueprintMeshesToLevel"),
+			LOCTEXT("PasteToLevelLabel", "Paste Selected Meshes to Level"),
+			LOCTEXT("PasteToLevelTooltip", "블루프린트 Components 패널에서 선택한 StaticMesh 컴포넌트들을 Relative Location/Rotation/Scale·머티리얼 그대로 현재 레벨에 StaticMeshActor로 붙여넣습니다."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.Tabs.Modes")),
+			FUIAction(FExecuteAction::CreateLambda([WeakBP]()
+			{
+				FTerBlueprintLevelPasteTool::ExecutePasteToLevel(WeakBP.Get());
+			}))
+		);
+
+		ExportSection.AddMenuEntry(
+			TEXT("CopySelectedBlueprintMeshesClipboard"),
+			LOCTEXT("CopyToClipboardLabel", "Copy Selected Meshes (Clipboard)"),
+			LOCTEXT("CopyToClipboardTooltip", "블루프린트 Components 패널에서 선택한 StaticMesh 컴포넌트들을 Relative Location/Rotation/Scale·머티리얼 그대로 클립보드에 복사합니다. (레벨에서 Ctrl+V 또는 Paste Here)"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("GenericCommands.Copy")),
+			FUIAction(FExecuteAction::CreateLambda([WeakBP]()
+			{
+				FTerBlueprintLevelPasteTool::ExecuteCopyToClipboard(WeakBP.Get());
 			}))
 		);
 	}
@@ -249,7 +321,7 @@ void FTerBlueprintLevelPasteTool::RegisterMenus()
 			FUIAction(),
 			FNewToolMenuDelegate::CreateStatic(&TerLevelPasteImpl::FillLevelPasteSubmenu),
 			LOCTEXT("LevelPasteButton", "Level Paste"),
-			LOCTEXT("LevelPasteTooltip", "레벨에서 복사하거나 선택한 StaticMeshActor들을 블루프린트에 추가(Append)합니다."),
+			LOCTEXT("LevelPasteTooltip", "레벨 StaticMeshActor를 블루프린트에 추가하거나, 블루프린트에서 선택한 StaticMesh 컴포넌트들을 Relative 트랜스폼 그대로 레벨에 복사·붙여넣기합니다."),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("GenericCommands.Paste"))
 		);
 		Entry.StyleNameOverride = TEXT("CalloutToolbar");
@@ -526,11 +598,7 @@ bool FTerBlueprintLevelPasteTool::GatherSelectedLevelMeshes(TArray<FTerImportedM
 			Piece.Label = Actor->GetActorLabel();
 			Piece.MeshPath = FSoftObjectPath(Mesh);
 			Piece.WorldTransform = SMC->GetComponentTransform();
-			Piece.OverrideMaterials.Reserve(SMC->OverrideMaterials.Num());
-			for (const TObjectPtr<UMaterialInterface>& Mat : SMC->OverrideMaterials)
-			{
-				Piece.OverrideMaterials.Add(Mat ? FSoftObjectPath(Mat.Get()) : FSoftObjectPath());
-			}
+			TerLevelPasteImpl::AppendOverrideMaterialsFromComponent(SMC, Piece.OverrideMaterials);
 		}
 	}
 
@@ -866,6 +934,355 @@ void FTerBlueprintLevelPasteTool::ExecuteImportFromLevelSelection(UBlueprint* Bl
 			LOCTEXT("ImportFailedToast", "선택한 액터의 StaticMesh를 블루프린트에 추가하지 못했습니다."),
 			SNotificationItem::CS_Fail);
 	}
+}
+
+bool FTerBlueprintLevelPasteTool::GatherSelectedBlueprintMeshes(UBlueprint* Blueprint, TArray<FTerImportedMeshPiece>& OutPieces)
+{
+	OutPieces.Reset();
+	if (!Blueprint || !GEditor)
+	{
+		return false;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	USubobjectDataSubsystem* SubobjectSubsystem = USubobjectDataSubsystem::Get();
+	if (!AssetEditorSubsystem || !SubobjectSubsystem)
+	{
+		return false;
+	}
+
+	IAssetEditorInstance* EditorInst = AssetEditorSubsystem->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false);
+	if (!EditorInst || EditorInst->GetEditorName() != FName(TEXT("BlueprintEditor")))
+	{
+		return false;
+	}
+
+	FBlueprintEditor* BPEditor = static_cast<FBlueprintEditor*>(EditorInst);
+	const TArray<FSubobjectEditorTreeNodePtrType> SelectedNodes = BPEditor->GetSelectedSubobjectEditorTreeNodes();
+	if (SelectedNodes.IsEmpty())
+	{
+		return false;
+	}
+
+	TArray<FSubobjectDataHandle> SelectedHandles;
+	TFunction<void(const FSubobjectEditorTreeNodePtrType&)> CollectHandles = [&](const FSubobjectEditorTreeNodePtrType& Node)
+	{
+		if (!Node.IsValid() || Node->IsSeperator())
+		{
+			return;
+		}
+		const FSubobjectDataHandle Handle = Node->GetDataHandle();
+		if (Handle.IsValid())
+		{
+			SelectedHandles.Add(Handle);
+		}
+		for (const FSubobjectEditorTreeNodePtrType& Child : Node->GetChildren())
+		{
+			CollectHandles(Child);
+		}
+	};
+	for (const FSubobjectEditorTreeNodePtrType& Node : SelectedNodes)
+	{
+		CollectHandles(Node);
+	}
+
+	TSet<const UObject*> VisitedTemplates;
+	for (const FSubobjectDataHandle& Handle : SelectedHandles)
+	{
+		FSubobjectData Data;
+		if (!SubobjectSubsystem->K2_FindSubobjectDataFromHandle(Handle, Data))
+		{
+			continue;
+		}
+		const UStaticMeshComponent* SMC = Data.GetObjectForBlueprint<UStaticMeshComponent>(Blueprint);
+		if (!SMC || VisitedTemplates.Contains(SMC))
+		{
+			continue;
+		}
+		VisitedTemplates.Add(SMC);
+
+		if (SMC->IsVisualizationComponent() || SMC->bIsEditorOnly)
+		{
+			continue;
+		}
+		UStaticMesh* Mesh = SMC->GetStaticMesh();
+		if (!Mesh)
+		{
+			continue;
+		}
+
+		// Accumulate parent SceneComponent transforms up to the root so RelativeLocation/Rotation/Scale reflect BP space.
+		FTransform CompTransform = Data.IsRootComponent() ? FTransform::Identity : SMC->GetRelativeTransform();
+		FSubobjectData CurrentData = Data;
+		for (int32 Depth = 0; Depth < 64 && CurrentData.HasParent(); ++Depth)
+		{
+			FSubobjectData ParentData;
+			if (!SubobjectSubsystem->K2_FindSubobjectDataFromHandle(CurrentData.GetParentHandle(), ParentData))
+			{
+				break;
+			}
+			if (!ParentData.IsRootComponent())
+			{
+				if (const USceneComponent* ParentComp = ParentData.GetObjectForBlueprint<USceneComponent>(Blueprint))
+				{
+					CompTransform *= ParentComp->GetRelativeTransform();
+				}
+			}
+			CurrentData = ParentData;
+		}
+
+		const FName VarName = Data.GetVariableName();
+		const FString BaseLabel = (VarName != NAME_None) ? VarName.ToString() : Mesh->GetName();
+
+		if (const UInstancedStaticMeshComponent* ISMC = Cast<UInstancedStaticMeshComponent>(SMC))
+		{
+			const int32 InstanceCount = ISMC->GetInstanceCount();
+			if (InstanceCount > 0)
+			{
+				for (int32 Idx = 0; Idx < InstanceCount; ++Idx)
+				{
+					FTransform InstTr = FTransform::Identity;
+					if (ISMC->GetInstanceTransform(Idx, InstTr, /*bWorldSpace=*/false))
+					{
+						FTerImportedMeshPiece& Piece = OutPieces.AddDefaulted_GetRef();
+						Piece.Label = FString::Printf(TEXT("%s_%d"), *BaseLabel, Idx);
+						Piece.MeshPath = FSoftObjectPath(Mesh);
+						Piece.WorldTransform = InstTr * CompTransform;
+						TerLevelPasteImpl::AppendOverrideMaterialsFromComponent(ISMC, Piece.OverrideMaterials);
+					}
+				}
+				continue;
+			}
+		}
+
+		FTerImportedMeshPiece& Piece = OutPieces.AddDefaulted_GetRef();
+		Piece.Label = BaseLabel;
+		Piece.MeshPath = FSoftObjectPath(Mesh);
+		Piece.WorldTransform = CompTransform;
+		TerLevelPasteImpl::AppendOverrideMaterialsFromComponent(SMC, Piece.OverrideMaterials);
+	}
+
+	return OutPieces.Num() > 0;
+}
+
+FString FTerBlueprintLevelPasteTool::BuildLevelClipboardT3D(const TArray<FTerImportedMeshPiece>& Pieces)
+{
+	if (Pieces.IsEmpty())
+	{
+		return FString();
+	}
+
+	FString Out;
+	Out.Reserve(Pieces.Num() * 640);
+	Out += TEXT("Begin Map\n");
+	Out += TEXT("   Begin Level\n");
+
+	TSet<FName> UsedNames;
+	for (const FTerImportedMeshPiece& Piece : Pieces)
+	{
+		if (!Piece.MeshPath.IsValid())
+		{
+			continue;
+		}
+
+		const FString RawBaseName = !Piece.Label.IsEmpty() ? Piece.Label : Piece.MeshPath.GetAssetName();
+		const FString UniqueActorName = TerLevelPasteImpl::MakeUniqueComponentName(RawBaseName, UsedNames);
+		const FString LabelText = !Piece.Label.IsEmpty() ? Piece.Label : UniqueActorName;
+		const FString EscapedLabel = LabelText.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\""));
+
+		const FVector Loc = Piece.WorldTransform.GetLocation();
+		const FRotator Rot = Piece.WorldTransform.GetRotation().Rotator();
+		const FVector Scale = Piece.WorldTransform.GetScale3D();
+
+		Out += FString::Printf(
+			TEXT("      Begin Actor Class=/Script/Engine.StaticMeshActor Name=%s Archetype=\"/Script/Engine.StaticMeshActor'/Script/Engine.Default__StaticMeshActor'\"\n"),
+			*UniqueActorName);
+		Out += TEXT("         Begin Object Class=/Script/Engine.StaticMeshComponent Name=\"StaticMeshComponent0\" Archetype=\"/Script/Engine.StaticMeshComponent'/Script/Engine.Default__StaticMeshActor:StaticMeshComponent0'\"\n");
+		Out += TEXT("         End Object\n");
+		Out += TEXT("         Begin Object Name=\"StaticMeshComponent0\"\n");
+		Out += FString::Printf(TEXT("            StaticMesh=\"/Script/Engine.StaticMesh'%s'\"\n"), *Piece.MeshPath.ToString());
+
+		for (int32 SlotIdx = 0; SlotIdx < Piece.OverrideMaterials.Num(); ++SlotIdx)
+		{
+			const FSoftObjectPath& MatPath = Piece.OverrideMaterials[SlotIdx];
+			if (MatPath.IsValid())
+			{
+				const UObject* MatObj = MatPath.ResolveObject();
+				if (!MatObj)
+				{
+					MatObj = MatPath.TryLoad();
+				}
+				const FString MatClassPath = MatObj ? MatObj->GetClass()->GetPathName() : TEXT("/Script/Engine.MaterialInterface");
+				Out += FString::Printf(TEXT("            OverrideMaterials(%d)=\"%s'%s'\"\n"), SlotIdx, *MatClassPath, *MatPath.ToString());
+			}
+			else
+			{
+				Out += FString::Printf(TEXT("            OverrideMaterials(%d)=None\n"), SlotIdx);
+			}
+		}
+
+		Out += FString::Printf(TEXT("            RelativeLocation=(X=%.6f,Y=%.6f,Z=%.6f)\n"), Loc.X, Loc.Y, Loc.Z);
+		Out += FString::Printf(TEXT("            RelativeRotation=(Pitch=%.6f,Yaw=%.6f,Roll=%.6f)\n"), Rot.Pitch, Rot.Yaw, Rot.Roll);
+		Out += FString::Printf(TEXT("            RelativeScale3D=(X=%.6f,Y=%.6f,Z=%.6f)\n"), Scale.X, Scale.Y, Scale.Z);
+		Out += TEXT("         End Object\n");
+		Out += TEXT("         RootComponent=\"StaticMeshComponent0\"\n");
+		Out += FString::Printf(TEXT("         ActorLabel=\"%s\"\n"), *EscapedLabel);
+		Out += TEXT("      End Actor\n");
+	}
+
+	Out += TEXT("   End Level\n");
+	Out += TEXT("End Map\n");
+	return Out;
+}
+
+int32 FTerBlueprintLevelPasteTool::SpawnPiecesInLevel(UWorld* World, const TArray<FTerImportedMeshPiece>& Pieces,
+	const FTransform& BaseTransform, FName FolderPath, TArray<AStaticMeshActor*>* OutSpawnedActors)
+{
+	if (!World || Pieces.Num() == 0)
+	{
+		return 0;
+	}
+
+	TSet<FString> UsedLabels;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (IsValid(*It))
+		{
+			UsedLabels.Add(It->GetActorLabel());
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("PasteBlueprintMeshesToLevelTx", "Paste Blueprint Static Meshes to Level"));
+	int32 SpawnedCount = 0;
+
+	for (const FTerImportedMeshPiece& Piece : Pieces)
+	{
+		UStaticMesh* Mesh = Cast<UStaticMesh>(Piece.MeshPath.TryLoad());
+		if (!Mesh)
+		{
+			continue;
+		}
+
+		const FTransform SpawnTransform = Piece.WorldTransform * BaseTransform;
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+		AStaticMeshActor* Spawned = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), SpawnTransform, SpawnParams);
+		if (!Spawned)
+		{
+			continue;
+		}
+
+		Spawned->Modify();
+		if (UStaticMeshComponent* SMC = Spawned->GetStaticMeshComponent())
+		{
+			SMC->Modify();
+			SMC->SetStaticMesh(Mesh);
+			SMC->SetMobility(EComponentMobility::Static);
+
+			for (int32 SlotIdx = 0; SlotIdx < Piece.OverrideMaterials.Num(); ++SlotIdx)
+			{
+				if (!Piece.OverrideMaterials[SlotIdx].IsValid())
+				{
+					continue;
+				}
+				if (UMaterialInterface* Mat = Cast<UMaterialInterface>(Piece.OverrideMaterials[SlotIdx].TryLoad()))
+				{
+					SMC->SetMaterial(SlotIdx, Mat);
+				}
+			}
+		}
+
+		const FString BaseLabel = !Piece.Label.IsEmpty() ? Piece.Label : Mesh->GetName();
+		Spawned->SetActorLabel(TerLevelPasteImpl::MakeUniqueActorLabel(BaseLabel, UsedLabels));
+		if (!FolderPath.IsNone())
+		{
+			Spawned->SetFolderPath(FolderPath);
+		}
+		Spawned->MarkPackageDirty();
+
+		if (OutSpawnedActors)
+		{
+			OutSpawnedActors->Add(Spawned);
+		}
+		++SpawnedCount;
+	}
+
+	return SpawnedCount;
+}
+
+void FTerBlueprintLevelPasteTool::ExecutePasteToLevel(UBlueprint* Blueprint)
+{
+	if (!Blueprint || !GEditor)
+	{
+		return;
+	}
+
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World)
+	{
+		TerLevelPasteImpl::ShowToast(
+			LOCTEXT("NoEditorWorldToast", "현재 열린 에디터 월드를 찾을 수 없습니다."),
+			SNotificationItem::CS_Fail);
+		return;
+	}
+
+	TArray<FTerImportedMeshPiece> Pieces;
+	if (!GatherSelectedBlueprintMeshes(Blueprint, Pieces))
+	{
+		TerLevelPasteImpl::ShowToast(
+			LOCTEXT("NoSelectedBlueprintMeshesToast", "블루프린트 Components 패널에서 붙여넣을 StaticMesh 컴포넌트를 선택하세요."),
+			SNotificationItem::CS_Fail);
+		return;
+	}
+
+	const FName FolderPath(*FString::Printf(TEXT("BPExport/%s"), *Blueprint->GetName()));
+	TArray<AStaticMeshActor*> SpawnedActors;
+	const int32 SpawnedCount = SpawnPiecesInLevel(World, Pieces, FTransform::Identity, FolderPath, &SpawnedActors);
+	if (SpawnedCount > 0)
+	{
+		TerLevelPasteImpl::SelectActorsInLevel(SpawnedActors);
+		TerLevelPasteImpl::ShowToast(
+			FText::Format(LOCTEXT("PasteToLevelSuccessToast", "선택한 StaticMesh {0}개를 Relative 트랜스폼 그대로 레벨에 붙여넣었습니다."), FText::AsNumber(SpawnedCount)),
+			SNotificationItem::CS_Success);
+	}
+	else
+	{
+		TerLevelPasteImpl::ShowToast(
+			LOCTEXT("PasteToLevelFailedToast", "StaticMeshActor를 레벨에 붙여넣지 못했습니다."),
+			SNotificationItem::CS_Fail);
+	}
+}
+
+void FTerBlueprintLevelPasteTool::ExecuteCopyToClipboard(UBlueprint* Blueprint)
+{
+	if (!Blueprint)
+	{
+		return;
+	}
+
+	TArray<FTerImportedMeshPiece> Pieces;
+	if (!GatherSelectedBlueprintMeshes(Blueprint, Pieces))
+	{
+		TerLevelPasteImpl::ShowToast(
+			LOCTEXT("NoSelectedBlueprintMeshesCopyToast", "블루프린트 Components 패널에서 복사할 StaticMesh 컴포넌트를 선택하세요."),
+			SNotificationItem::CS_Fail);
+		return;
+	}
+
+	const FString T3DText = BuildLevelClipboardT3D(Pieces);
+	if (T3DText.IsEmpty())
+	{
+		TerLevelPasteImpl::ShowToast(
+			LOCTEXT("CopyToClipboardFailedToast", "클립보드용 레벨 액터 텍스트를 생성하지 못했습니다."),
+			SNotificationItem::CS_Fail);
+		return;
+	}
+
+	FPlatformApplicationMisc::ClipboardCopy(*T3DText);
+	TerLevelPasteImpl::ShowToast(
+		FText::Format(LOCTEXT("CopyToClipboardSuccessToast", "선택한 StaticMesh {0}개를 Relative 트랜스폼 그대로 클립보드에 복사했습니다. (레벨에서 Ctrl+V로 붙여넣기)"), FText::AsNumber(Pieces.Num())),
+		SNotificationItem::CS_Success);
 }
 
 #undef LOCTEXT_NAMESPACE

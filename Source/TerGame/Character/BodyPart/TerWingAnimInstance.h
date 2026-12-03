@@ -2,9 +2,11 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Character/BodyPart/TerWingTypes.h"
 #include "TerWingAnimInstance.generated.h"
 
 class UAnimSequence;
+class ATerWingActor;
 
 /** 날개 클립(블렌더 Wing_Block_<이름> / Wing_Mech_<이름> 액션). */
 UENUM(BlueprintType)
@@ -16,27 +18,6 @@ enum class ETerWingClip : uint8
 	Return,
 	Dash,
 	Count UMETA(Hidden)
-};
-
-/** 메카닉 날개 이동 상태(우선순위 Dash > Air > Sprint > Run > Folded). */
-UENUM(BlueprintType)
-enum class ETerWingMechState : uint8
-{
-	Folded,
-	Run,
-	Air,
-	Dash,
-	Sprint
-};
-
-/** 몸 전체 클립 상태(양쪽 날개). */
-UENUM(BlueprintType)
-enum class ETerWingBodyState : uint8
-{
-	Idle,
-	Transform,
-	Return,
-	Dash
 };
 
 /** 애님 시퀀스 하나를 일정 간격으로 뽑은 날개 뼈 로컬 변환(IK가 구워진 값). */
@@ -68,6 +49,7 @@ struct FTerWingAnimInstanceProxy : public FAnimInstanceProxy
 	TArray<FTransform> Locals;  // 게임 스레드가 계산한 날개 뼈 로컬 변환(메시 뼈 순서)
 	FVector Offset[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	bool bEnableIK = true;
+	bool bUseAnimGraph = false;  // true: the AnimGraph makes the clip pose instead of Locals (sway still applied)
 	int32 FabrikIterations = 10;
 };
 
@@ -91,19 +73,19 @@ class TERGAME_API UTerWingAnimInstance : public UAnimInstance
 public:
 	// 리그 루프가 임포트하는 경로가 기본값(ABP 클래스 기본값에서 바꿀 수 있다).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing")
-	TSoftObjectPtr<UAnimSequence> OpenAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_Wing_Open.A_Ellie_Wing_Open")));
+	TSoftObjectPtr<UAnimSequence> OpenAnim;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing")
-	TSoftObjectPtr<UAnimSequence> CloseAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_Wing_Close.A_Ellie_Wing_Close")));
+	TSoftObjectPtr<UAnimSequence> CloseAnim;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing")
-	TSoftObjectPtr<UAnimSequence> TransformAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_Wing_Transform.A_Ellie_Wing_Transform")));
+	TSoftObjectPtr<UAnimSequence> TransformAnim;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing")
-	TSoftObjectPtr<UAnimSequence> ReturnAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_Wing_ReturnTransform.A_Ellie_Wing_ReturnTransform")));
+	TSoftObjectPtr<UAnimSequence> ReturnAnim;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing")
-	TSoftObjectPtr<UAnimSequence> DashAnim = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_Wing_Dash.A_Ellie_Wing_Dash")));
+	TSoftObjectPtr<UAnimSequence> DashAnim;
 
 	// 무기 표현 컴포넌트의 Stowed 소켓 이름: 이 무기를 뽑으면 그쪽 날개가 열린다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing")
@@ -211,6 +193,10 @@ public:
 	TArray<int32> ClipAffectedBones;
 
 protected:
+	AActor* GetWingCharacter() const;
+	ATerWingActor* GetWingActor() const;
+	virtual void ReadControlState();
+
 	virtual void NativeInitializeAnimation() override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
@@ -219,10 +205,15 @@ protected:
 	// 하위 클래스 훅(메카닉 날개, 2026-11-20): Setup 끝에 추가 표를 만들고, 매 프레임 ComposedLocals를 채운다.
 	// 기본 UpdateWingPose = 몸 층(UpdateBody) + 날개별 무기 열림(UpdateOpenClose) + ComposeLocals.
 	virtual void OnSetupExtra() {}
+	// true: the ABP AnimGraph makes the clip pose and the composed Locals are not used (sway is still applied on top)
+	virtual bool UsesAnimGraph() const { return false; }
 	virtual void UpdateWingPose(float DeltaSeconds);
 	// 뮤리엘 날개(2026-11-30 v004): 차지 클립 시작 시각(기본 0 = 처음부터), 몸 클립(Return/Dash)이 끝까지 재생됐을 때.
 	virtual float GetTransformStartTime() const { return 0.f; }
 	virtual void OnBodyClipFinished(ETerWingBodyState State) {}
+	// 몸 클립별 재생 속도와 크로스페이드 시간(기본: BodyPlayRate, Dash = DashFadeTime, 그 외 BodyFadeTime).
+	virtual float GetBodyPlayRate(ETerWingClip Clip) const { return BodyPlayRate; }
+	virtual float GetBodyFadeTime(ETerWingClip Clip) const { return Clip == ETerWingClip::Dash ? DashFadeTime : BodyFadeTime; }
 
 	friend struct FTerWingAnimInstanceProxy;
 
@@ -254,6 +245,7 @@ protected:
 	float TimeForOpenness(const FTerWingClipTable& Table, int32 Side, float Openness) const;
 	void UpdateOpenClose(int32 Side, float DeltaSeconds);
 	void UpdateBody(float DeltaSeconds, bool bChargeTag, bool bDashTag);
+	void AdvanceBody(float DeltaSeconds);
 	void EnterBody(ETerWingBodyState State, float StartTime, bool bFadeFromCurrent);
 	void UpdateSway(int32 Side, float DeltaSeconds, const FTransform& ComponentToWorld);
 	void ComposeLocals();
@@ -302,22 +294,20 @@ class TERGAME_API UTerWingMechAnimInstance : public UTerWingAnimInstance
 	GENERATED_BODY()
 
 public:
-	UTerWingMechAnimInstance();
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Mech")
+	TSoftObjectPtr<UAnimSequence> GlidePose;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Mech")
-	TSoftObjectPtr<UAnimSequence> GlidePose = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_Glide.A_Ellie_WingMech_Glide")));
+	TSoftObjectPtr<UAnimSequence> RunPose;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Mech")
-	TSoftObjectPtr<UAnimSequence> RunPose = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_Run.A_Ellie_WingMech_Run")));
+	TSoftObjectPtr<UAnimSequence> DashPose;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Mech")
-	TSoftObjectPtr<UAnimSequence> DashPose = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_Dash.A_Ellie_WingMech_Dash")));
+	TSoftObjectPtr<UAnimSequence> TurnInPose;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Mech")
-	TSoftObjectPtr<UAnimSequence> TurnInPose = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_TurnIn.A_Ellie_WingMech_TurnIn")));
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Mech")
-	TSoftObjectPtr<UAnimSequence> TurnOutPose = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/Ter/Ellie/Wing/A_Ellie_WingMech_TurnOut.A_Ellie_WingMech_TurnOut")));
+	TSoftObjectPtr<UAnimSequence> TurnOutPose;
 
 	// 달리기로 보는 지면 속도(cm/s). 걸음이 Walk이면 펴지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Mech", meta=(ClampMin="0.0"))

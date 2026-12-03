@@ -17,6 +17,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Physics/TerPhysics.h"
+#include "Rendering/TerCustomStencil.h"
 
 struct UTerScanComponent::FMaterialParameters
 {
@@ -281,7 +282,7 @@ void UTerScanComponent::CollectRenderWarmup(AActor* WarmupOwner,
 		Component->SetStaticMesh(Mesh);
 		Component->SetMaterial(0, Material);
 		Component->SetRenderCustomDepth(bCustomDepth);
-		Component->SetCustomDepthStencilValue(255);
+		Component->SetCustomDepthStencilValue(TerCustomStencil::ScanOrbit);
 		Component->RegisterComponent();
 		OutComponents.Add(Component);
 	};
@@ -378,7 +379,7 @@ void UTerScanComponent::CreateOrbitVisualization()
 				ActiveOrbitMesh->SetOnlyOwnerSee(true);
 				// 255 is reserved for orbit lines, outside the target outline style range.
 				ActiveOrbitMesh->SetRenderCustomDepth(true);
-				ActiveOrbitMesh->SetCustomDepthStencilValue(255);
+				ActiveOrbitMesh->SetCustomDepthStencilValue(TerCustomStencil::ScanOrbit);
 				if (!ActiveOrbitMesh->IsRegistered())
 				{
 					ActiveOrbitMesh->SetupAttachment(Suget->GetSugetMesh(), TEXT("Body"));
@@ -542,7 +543,7 @@ void UTerScanComponent::AddAmbientVisualization(int32 PoolIndex, EAmbientMode Mo
 		? FLinearColor(1.2f, 1.1f, 0.48f) : FLinearColor(0.12f, 1.4f, 2.4f));
 	Mesh->SetOnlyOwnerSee(true);
 	Mesh->SetRenderCustomDepth(true);
-	Mesh->SetCustomDepthStencilValue(255);
+	Mesh->SetCustomDepthStencilValue(TerCustomStencil::ScanOrbit);
 	if (!Mesh->IsRegistered())
 	{
 		Mesh->RegisterComponent();

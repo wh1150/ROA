@@ -6,18 +6,16 @@
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
+#include "MarqueeDeselectChord.h"
 #include "MarqueeDeselectLibrary.h"
 #include "MarqueeDeselectSettings.h"
 #include "Modules/ModuleManager.h"
-#include "ScopedTransaction.h"
 #include "Slate/SceneViewport.h"
 #include "SLevelViewport.h"
 #include "Styling/AppStyle.h"
 #include "UnrealWidget.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SCanvas.h"
-
-#define LOCTEXT_NAMESPACE "MarqueeDeselect"
 
 namespace MarqueeDeselect
 {
@@ -75,7 +73,7 @@ bool FMarqueeDeselectInputProcessor::HandleMouseButtonDownEvent(FSlateApplicatio
 	const UMarqueeDeselectSettings* Settings = GetDefault<UMarqueeDeselectSettings>();
 	const FModifierKeysState Mods = MouseEvent.GetModifierKeys();
 	if (!Settings->bEnabled || MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton
-		|| !Mods.IsControlDown() || Mods.IsAltDown() || Mods.IsShiftDown()
+		|| !MarqueeDeselect::IsDeselectChord(Mods)
 		|| !GEditor || GEditor->PlayWorld || SlateApp.AnyMenusVisible())
 	{
 		return false;
@@ -133,40 +131,16 @@ bool FMarqueeDeselectInputProcessor::HandleMouseButtonUpEvent(FSlateApplication&
 		return false;
 	}
 	CurrentScreen = MouseEvent.GetScreenSpacePosition();
-	if (TSharedPtr<SLevelViewport> Pinned = Viewport.Pin())
+	if (bDragging)
 	{
-		if (bDragging)
+		if (TSharedPtr<SLevelViewport> Pinned = Viewport.Pin())
 		{
 			UMarqueeDeselectLibrary::DeselectInRect(Pinned->GetLevelViewportClient(), ToPixel(StartScreen), ToPixel(CurrentScreen));
+			Pinned->GetLevelViewportClient().Invalidate();
 		}
-		else
-		{
-			ToggleActorUnderCursor();
-		}
-		Pinned->GetLevelViewportClient().Invalidate();
 	}
 	Cancel();
 	return true;
-}
-
-void FMarqueeDeselectInputProcessor::ToggleActorUnderCursor() const
-{
-	TSharedPtr<SLevelViewport> Pinned = Viewport.Pin();
-	TSharedPtr<FSceneViewport> SceneViewport = Pinned.IsValid() ? Pinned->GetSceneViewport() : nullptr;
-	if (!SceneViewport.IsValid())
-	{
-		return;
-	}
-	const FIntPoint Pixel = ToPixel(StartScreen);
-	HHitProxy* HitProxy = SceneViewport->GetHitProxy(Pixel.X, Pixel.Y);
-	if (HitProxy && HitProxy->IsA(HActor::StaticGetType()))
-	{
-		if (AActor* Actor = static_cast<HActor*>(HitProxy)->Actor)
-		{
-			const FScopedTransaction Transaction(LOCTEXT("ClickingOnActors", "Clicking on Actors"));
-			GEditor->SelectActor(Actor, !Actor->IsSelected(), /*bNotify*/ true);
-		}
-	}
 }
 
 void FMarqueeDeselectInputProcessor::ShowOverlay()
@@ -208,5 +182,3 @@ void FMarqueeDeselectInputProcessor::Cancel()
 	bDragging = false;
 	Viewport.Reset();
 }
-
-#undef LOCTEXT_NAMESPACE

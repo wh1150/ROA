@@ -28,6 +28,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Placement", meta = (PCG_Overridable, ClampMin = "0", ClampMax = "45"))
 	double MaxCombineTurnDegrees = 10;
 
+	/** Default road width; ATerSlumRoadWidthVolume overrides it where road centerlines pass through a volume. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Placement", meta = (PCG_Overridable, ClampMin = "100", Units = "cm"))
 	double RoadWidth = 1400;
 

@@ -7,9 +7,7 @@ class SLevelViewport;
 class SWidget;
 
 /**
- * Ctrl + left-drag in a perspective level viewport -> removes the selected actors inside the rectangle from the selection.
- * The engine hard-codes Ctrl + left-drag as "move the selection" (MouseDeltaTracker), so the gesture is taken over here,
- * before the viewport sees it. A Ctrl + left click (no drag) still toggles the actor under the cursor.
+ * Ctrl + Win + left-drag removes selected actors inside the rectangle in a perspective level viewport.
  */
 class FMarqueeDeselectInputProcessor : public IInputProcessor
 {
@@ -27,7 +25,6 @@ private:
 	FVector2D ToLocal(const FVector2D& ScreenPos) const;
 	void ShowOverlay();
 	void HideOverlay();
-	void ToggleActorUnderCursor() const;
 
 	TWeakPtr<SLevelViewport> Viewport;
 	TSharedPtr<SWidget> Overlay;

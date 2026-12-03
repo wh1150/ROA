@@ -411,6 +411,8 @@ void UTerGA_SniperWalkerAttack::FireOnce(bool bWarningDodged)
 	}
 
 	Enemy->PlayShotVFX(MuzzleStart, TraceEnd, ShotDirection, bHit ? Hit : FHitResult{});
+	Enemy->BreakBreakablesAlongShot(MuzzleStart, bHit ? Hit.ImpactPoint : TraceEnd);
+	
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(Enemy))
 	{
 		Sound->PlayAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_SniperWalker_Fire, MuzzleStart, Enemy);

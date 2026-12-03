@@ -101,6 +101,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Attack1, "Ter.Item.Equipment.GreatSword.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst1, "Ter.Item.Equipment.GreatSword.Burst1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst2, "Ter.Item.Equipment.GreatSword.Burst2");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst2_FollowUp, "Ter.Item.Equipment.GreatSword.Burst2.FollowUp");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst3, "Ter.Item.Equipment.GreatSword.Burst3");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst4, "Ter.Item.Equipment.GreatSword.Burst4");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Attack2, "Ter.Item.Equipment.GreatSword.Attack2");

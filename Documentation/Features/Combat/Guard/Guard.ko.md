@@ -143,7 +143,7 @@ Niagara 지정은 가드 DA의 `Guard | Effects`에서 관리한다: `GuardHitEf
 
 ### 원거리 상시 퍼펙트 가드 디버그
 
-Player Debug 컴포넌트의 `Ter | Debug | Guard` → `Always Perfect Guard Ranged Attacks` (`bAlwaysPerfectGuardRangedAttacks`)로 조절한다. 기본값은 `true`다.
+Player Debug 컴포넌트의 `Ter | Debug | Guard` → `Always Perfect Guard Ranged Attacks` (`bAlwaysPerfectGuardRangedAttacks`)로 조절한다. 기본값은 `true`다. Player Debug 컴포넌트는 에디터 전용이라 패키지 빌드에는 없으며, 컴포넌트가 없으면 켜짐으로 동작한다.
 
 - 켜짐: 가드 중 들어온 `RifleShot`을 타이밍과 무관하게 퍼펙트 가드로 처리한다. 가드 가능 여부와 방어 범위 검사는 유지한다.
 - 꺼짐: `RifleShot`도 일반 퍼펙트 가드 타이밍 판정을 사용한다. 타이밍 밖이면 일반 가드로 처리한다.

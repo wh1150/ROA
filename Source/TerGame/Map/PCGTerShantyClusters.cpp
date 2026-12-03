@@ -2,6 +2,7 @@
 #include "Map/PCGTerShantyClusters.h"
 
 #include "Map/TerShantyDebugDraw.h"
+#include "Map/TerShantyAreaInfrastructure.h"
 #include "Map/TerShantyLayout.h"
 #include "Map/TerSplineActor.h"
 #include "Map/TerShantyHouse.h"
@@ -214,15 +215,27 @@ bool FPCGTerShantyClustersElement::ExecuteInternal(FPCGContext* Context) const
 	}
 #endif
 
-	// Resolve the footprint and anchors in DataTable row order to preserve seeded placement.
+	if (Settings->bGenerateAreaInfrastructure && World)
+    {
+        for (TActorIterator<ATerShantyHouse> It(World); It; ++It)
+        {
+            if (It->GetOwner() == Owner) continue;
+            FBox Local(ForceInit); FVector2D Front; FVector Door,Wire;
+            if (!ATerShantyHouse::GetBlueprintLayout(It->GetClass(),Local,Front,Door,Wire)) continue;
+            const FBox Bounds=Local.TransformBy(It->GetActorTransform());
+            FBox2D XY(FVector2D(Bounds.Min),FVector2D(Bounds.Max));
+            if (XY.Intersect(ZoneBox)) In.Occupied.Add(XY);
+        }
+    }
+
+    // Resolve the footprint and anchors in DataTable row order to preserve seeded placement.
 	struct FRowInfo { FString ActorClass; FString HouseType; bool bActor = false; FBox Bounds; };
-	TArray<FRowInfo> Rows;
+	TArray<FRowInfo> Rows; TArray<UClass*> Classes;
 	if (Settings->bPlaceHouses)
 	{
-		if (const UDataTable* Table = Settings->HouseTable.LoadSynchronous())
 		{
 			int32 Index = 0;
-			Table->ForeachRow<FTerPCGBuildingRow>(TEXT("TerShantyClusters"), [&](const FName&, const FTerPCGBuildingRow& Row)
+			auto AddRow = [&](const FName&, const FTerPCGBuildingRow& Row)
 			{
 				UClass* Cls = Row.ActorClass.TryLoadClass<ATerShantyHouse>();
 				const ATerShantyHouse* Cdo = Cls ? Cls->GetDefaultObject<ATerShantyHouse>() : nullptr;
@@ -242,8 +255,20 @@ bool FPCGTerShantyClustersElement::ExecuteInternal(FPCGContext* Context) const
 				Info.Footprint = FBox2D(FVector2D(Bounds.Min), FVector2D(Bounds.Max));
 				Info.Front = Front; Info.Door = Door; Info.DropWire = Wire; Info.Weight = Row.Weight;
 				In.HouseTypes.Add(Info);
-				Rows.Add({ Row.ActorClass.ToString(), Type ? FSoftObjectPath(Type).ToString() : FString(), Row.bSpawnAsActor, Bounds });
-			});
+				Classes.Add(Cls);
+                Rows.Add({ Row.ActorClass.ToString(), Type ? FSoftObjectPath(Type).ToString() : FString(), Row.bSpawnAsActor, Bounds });
+            };
+            if (!Settings->AreaHouses.IsEmpty())
+            {
+                for (const auto& Class : Settings->AreaHouses)
+                {
+                    FTerPCGBuildingRow Row;
+                    Row.ActorClass = FSoftClassPath(Class.Get()); Row.Weight = 1; Row.bSpawnAsActor=true;
+                    AddRow(NAME_None,Row);
+                }
+            }
+            else if (const UDataTable* Table = Settings->HouseTable.LoadSynchronous())
+                Table->ForeachRow<FTerPCGBuildingRow>(TEXT("TerShantyClusters"),AddRow);
 		}
 		if (World)
 		{
@@ -263,6 +288,7 @@ bool FPCGTerShantyClustersElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	TerShanty::FLayoutParams P;
+	P.bGenerateAreaInfrastructure = Settings->bGenerateAreaInfrastructure;
 	P.Seed = Settings->LayoutSeed;
 	P.CellSize = Settings->CellSize;
 	P.ClusterSpacing = Settings->ClusterSpacing;
@@ -287,7 +313,8 @@ bool FPCGTerShantyClustersElement::ExecuteInternal(FPCGContext* Context) const
 
 	const int32 Debug = Settings->DebugDrawMode;
 	const TerShanty::FLayoutResult R = TerShanty::BuildLayout(In, P, (Debug & (int32)ETerShantyDebug::Mask) != 0);
-	const double Z = In.ZoneZ;
+	if (Settings->bGenerateAreaInfrastructure && PCGComp && World) TerShanty::SpawnAreaInfrastructure(*PCGComp, *Settings, In, R, Classes);
+    const double Z = In.ZoneZ;
 
 	// ---- Blocks
 	{

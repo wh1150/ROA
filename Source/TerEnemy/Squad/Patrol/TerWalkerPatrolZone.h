@@ -6,6 +6,7 @@
 
 class ATerCharacter;
 class ATerWalkerCharacter;
+class ATerEnemySpawner;
 
 USTRUCT(BlueprintType)
 struct FTerWalkerPatrolSquad
@@ -15,6 +16,10 @@ struct FTerWalkerPatrolSquad
 	// 이 스쿼드에 속한 walker. 레벨에 배치된 walker를 지정한다. 게임 중에는 AddMember / RemoveMember 로 바뀐다.
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
 	TArray<TObjectPtr<ATerWalkerCharacter>> Members;
+
+	// 이 스쿼드로 적을 보내는 스포너. 적이 전투 준비를 마칠 때마다(리셋 후 재스폰 포함) 스쿼드에 넣는다. walker 가 아닌 적은 넣지 않는다.
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
+	TArray<TObjectPtr<ATerEnemySpawner>> Spawners;
 };
 
 /**
@@ -79,6 +84,7 @@ private:
 	bool RegisterMember(ATerWalkerCharacter* Walker, int32 SquadIndex);
 	void RemoveMemberInternal(ATerWalkerCharacter* Walker, bool bRestartIdleMovement);
 	static void RestartIdleMovement(ATerWalkerCharacter* Walker);
+	void HandleSpawnerStateChanged(ATerEnemySpawner* Spawner);
 
 	bool bPropagatingDetection = false;
 };

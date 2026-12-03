@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Prologue.Prologue_GameStart",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 480,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.GDF5D2FAF43EAF11C0B47079287CD17CA",
+			"x": 160,
+			"y": 112
+		}
+	]
+}

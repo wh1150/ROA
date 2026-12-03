@@ -1169,6 +1169,12 @@ void UTerGameplayAbility_Attack::SetActiveAttack(const FGameplayTag& AttackTag, 
 {
 	AttackContext.AttackTag = AttackTag;
 	AttackContext.AttackData = AttackData;
+	if (UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(GetAvatarActorFromActorInfo()))
+	{
+		// on the player while the attack state lasts (a detail tag); a burst follow-up (PlayFollowUpAttack advanced the list) also
+		// carries "<attack tag>.FollowUp"
+		Combo->SetCurrentAttackTag(AttackTag, FollowUpState.NextIndex > 0);
+	}
 	const UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	const float ImpactPower = AbilitySystem ? AbilitySystem->GetNumericAttribute(
 		UTerPlayerAttributeSet::GetImpactPowerAttribute()) : 0.0f;
