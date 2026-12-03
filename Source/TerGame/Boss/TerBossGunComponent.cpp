@@ -30,6 +30,8 @@ namespace BossGunPrivate
 	// bTurretOverride면 포탑 목표 각도(몸 기준, +오른쪽)를 TurretYawOverride로 바꾼다.
 	static const FName AnimTurretOverrideVariable(TEXT("bTurretOverride"));
 	static const FName AnimTurretYawVariable(TEXT("TurretYawOverride"));
+	// 지금 실제로 적용 중인 포탑 각도(turrete 뼈 가산 회전).
+	static const FName AnimTurretAppliedYawVariable(TEXT("TurretYaw"));
 }
 
 UBossGunComponent::UBossGunComponent()
@@ -57,6 +59,7 @@ void UBossGunComponent::StartFiring(const FBossGunFireSettings& Settings, float 
 	FireSource = Source;
 	const bool bWasShooting = bFiring && !FireSettings.bHoldFire;
 	const bool bWasStitching = bFiring && FireSettings.Aim == EBossGunAim::Stitch;
+	const bool bWasFocusing = bFiring && FireSettings.Aim == EBossGunAim::Focus;
 	FireSettings = Settings;
 	FireDuration = FMath::Max(0.0f, Duration);
 	FireElapsed = 0.0f;
@@ -67,6 +70,7 @@ void UBossGunComponent::StartFiring(const FBossGunFireSettings& Settings, float 
 		bNextLeft = Settings.Guns != EBossGunSide::Right;
 	}
 	if (Settings.Aim == EBossGunAim::Sweep) { SweepYaw = Settings.SweepFromYaw * SweepSign; }
+	if (!bWasFocusing) { bHasTurretTwist = false; }
 	if (Settings.Aim == EBossGunAim::Stitch)
 	{
 		const AActor* Target = GetAimTarget();
@@ -143,6 +147,50 @@ void UBossGunComponent::UpdateSweep(float DeltaTime)
 {
 	FireElapsed += DeltaTime;
 	if (!IsTurretOverridden()) { return; }
+	if (FireSettings.Aim == EBossGunAim::Focus)
+	{
+		// 포탑 뼈에서 잰 각도: 몸 중심에서 재면 바로 옆의 타겟을 지나쳐 돌아 한쪽 총구만 타겟을 본다.
+		const AActor* Target = GetAimTarget();
+		const ACharacter* Owner = Cast<ACharacter>(GetOwner());
+		if (Target && Owner)
+		{
+			USkeletalMeshComponent* Mesh = Owner->GetMesh();
+			const FVector Pivot = Mesh && Mesh->GetBoneIndex(TurretBone) != INDEX_NONE
+				? Mesh->GetBoneLocation(TurretBone) : Owner->GetActorLocation();
+			SweepYaw = FMath::FindDeltaAngleDegrees(Owner->GetActorRotation().Yaw, (Target->GetActorLocation() - Pivot).Rotation().Yaw);
+			// 애니(그랩 등)가 몸통을 액터와 다르게 틀면 몸 기준 각도만큼 돌려도 포탑이 비뚤다(user 2026-12-02).
+			// 실제 두 총열의 가운데 선이 타겟을 지나도록, 지금 포탑 각도에 남은 오차를 더한다.
+			const FProperty* Applied = Mesh && Mesh->GetAnimInstance()
+				? Mesh->GetAnimInstance()->GetClass()->FindPropertyByName(BossGunPrivate::AnimTurretAppliedYawVariable) : nullptr;
+			if (Applied && Mesh->GetBoneIndex(LeftBreechBone) != INDEX_NONE && Mesh->GetBoneIndex(RightBreechBone) != INDEX_NONE
+				&& Mesh->GetBoneIndex(LeftMuzzleBone) != INDEX_NONE && Mesh->GetBoneIndex(RightMuzzleBone) != INDEX_NONE)
+			{
+				const UAnimInstance* Anim = Mesh->GetAnimInstance();
+				double TurretYaw = 0.0;
+				if (const FDoubleProperty* D = CastField<FDoubleProperty>(Applied)) { TurretYaw = D->GetPropertyValue_InContainer(Anim); }
+				else if (const FFloatProperty* F = CastField<FFloatProperty>(Applied)) { TurretYaw = F->GetPropertyValue_InContainer(Anim); }
+				// 총구(weapon_2)는 사격 중 돌아서 위치가 흔들린다: 돌지 않는 두 개머리 사이 선에 수직인 방향을 포탑 정면으로 쓴다.
+				const FVector BreechL = Mesh->GetBoneLocation(LeftBreechBone);
+				const FVector BreechR = Mesh->GetBoneLocation(RightBreechBone);
+				const FVector Breech = (BreechL + BreechR) * 0.5;
+				const FVector Muzzle = (Mesh->GetBoneLocation(LeftMuzzleBone) + Mesh->GetBoneLocation(RightMuzzleBone)) * 0.5;
+				FVector Forward = FVector::CrossProduct(FVector::UpVector, BreechR - BreechL).GetSafeNormal2D();
+				if (FVector::DotProduct(Forward, Muzzle - Breech) < 0.0) { Forward = -Forward; }
+				if (!Forward.IsNearlyZero())
+				{
+					const float Closed = FRotator::NormalizeAxis(static_cast<float>(TurretYaw) + FMath::FindDeltaAngleDegrees(
+						Forward.Rotation().Yaw, (Target->GetActorLocation() - Breech).Rotation().Yaw));
+					// 뼈 위치는 지난 프레임 자세라 바로 쓰면 떨린다: 몸 비틀림 보정값만 부드럽게 따라간다.
+					const float Twist = FMath::FindDeltaAngleDegrees(SweepYaw, Closed);
+					TurretTwistYaw = bHasTurretTwist && DeltaTime > 0.0f
+						? FMath::FInterpTo(TurretTwistYaw, Twist, DeltaTime, 4.0f) : Twist;
+					bHasTurretTwist = true;
+					SweepYaw = FRotator::NormalizeAxis(SweepYaw + TurretTwistYaw);
+				}
+			}
+		}
+		return;
+	}
 	if (FireSettings.Aim == EBossGunAim::Stitch)
 	{
 		// 타겟이 탄이 날아가는 동안 갈 곳을 노린다. 옆으로 비켜도 탄착선이 따라온다(포탑은 ABP 회전 속도로 따라간다).
@@ -323,6 +371,11 @@ void UBossGunComponent::FireShot(bool bLeft)
 	FRotator Aim = Barrel.Rotation();
 	Aim.Pitch = AimPitch;
 	Aim.Roll = 0.0f;
+	if (FireSettings.Aim == EBossGunAim::Focus)
+	{
+		// 두 총구가 나란히 붙어 있어 가까운 타겟은 총열 방향으로는 빗나간다: 각 총구에서 타겟으로 모은다.
+		if (const AActor* Target = GetAimTarget()) { Aim = (Target->GetActorLocation() - Muzzle).Rotation(); }
+	}
 	FBullet& Bullet = Bullets.AddDefaulted_GetRef();
 	Bullet.Location = Muzzle;
 	Bullet.Direction = FMath::VRandCone(Aim.Vector(), FMath::DegreesToRadians(FireSettings.Spread));

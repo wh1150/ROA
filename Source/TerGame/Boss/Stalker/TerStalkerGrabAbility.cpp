@@ -25,9 +25,15 @@
 
 bool UStalkerGrabAbility::ShouldProcessAttackTraceHit(const FHitResult& Hit, FName HitId)
 {
+	if (AttackPhase == EBossAttackPhase::Active) { CapturePlayer(Cast<ATerCharacter>(Hit.GetActor())); }
+	// The shared attack path would dispatch normal damage and BP hit logic; a grab never uses it.
+	return false;
+}
+
+bool UStalkerGrabAbility::CapturePlayer(ATerCharacter* Player)
+{
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
-	ATerCharacter* Player = Cast<ATerCharacter>(Hit.GetActor());
-	if (bEndingGrab || AttackPhase != EBossAttackPhase::Active || Hold || !Boss || !Player) { return false; }
+	if (bEndingGrab || Hold || !Boss || !Player) { return false; }
 	static const FName SuccessSection(TEXT("GrabSuccess"));
 	UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance();
 	if (!Anim || !AttackMontage || !AttackMontage->IsValidSectionName(SuccessSection)
@@ -58,13 +64,13 @@ bool UStalkerGrabAbility::ShouldProcessAttackTraceHit(const FHitResult& Hit, FNa
 	{
 		FBossGunFireSettings Settings;
 		Settings.bHoldFire = true;
+		Settings.Aim = EBossGunAim::Focus;   // turret centred on the captive (symmetrical), user 2026-12-02
 		Gun->StartFiring(Settings, 0.0f, this);
 	}
 	HeldPlayer = Player;
 	if (CaptiveMontage) { Player->PlayAnimMontage(CaptiveMontage); }
 	OnPlayerCaptured(Player);
-	// The shared attack path would dispatch normal damage and BP hit logic; a grab never uses it.
-	return false;
+	return true;
 }
 
 bool UStalkerGrabAbility::IsGrabQTEActive() const
@@ -196,6 +202,7 @@ void UStalkerGrabAbility::StartGunFire()
 	FBossGunFireSettings Settings;
 	Settings.Spread = 1.0f;
 	Settings.FireInterval = GunFireInterval;
+	Settings.Aim = EBossGunAim::Focus;
 	Gun->StartFiring(Settings, 0.0f, this);
 	if (Gun->IsFiring())
 	{

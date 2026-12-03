@@ -123,6 +123,9 @@ public:
 protected:
 	virtual bool ShouldProcessAttackTraceHit(const FHitResult& Hit, FName HitId) override;
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
+	// Locks the player in the claw and jumps the attack montage to GrabSuccess (the mash QTE follows from there).
+	bool CapturePlayer(class ATerCharacter* Player);
+	bool JumpToSection(FName Section) const;
 
 private:
 	enum class EGrabPresentationPhase : uint8
@@ -148,7 +151,6 @@ private:
 	void ClearQTEInput();
 	void StartThrow();
 	void ReleaseWithLaunch();
-	bool JumpToSection(FName Section) const;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerQTEGate> QTEGate;
 	FTimerHandle QTEDeadline;

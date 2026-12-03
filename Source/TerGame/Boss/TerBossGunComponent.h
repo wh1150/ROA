@@ -19,7 +19,9 @@ enum class EBossGunAim : uint8
 	Sweep,
 	// 박음질: 포탑은 타겟을 따라 돌고, 총구는 바닥의 한 점을 노린다. 그 점의 거리가 구간 동안
 	// (시작 때 타겟 거리 + StitchFromOffset) -> (+ StitchToOffset)로 늘어나 탄착이 바닥을 따라 타겟에게 걸어온다.
-	Stitch
+	Stitch,
+	// 집중: 포탑 가운데(포탑 뼈 기준)가 타겟을 보고, 양쪽 총구의 탄이 타겟으로 모인다(그랩 포로처럼 가까운 타겟).
+	Focus
 };
 
 // 사격 구간 하나의 설정. 노티파이 스테이트(Boss Gun Fire)가 넘긴다.
@@ -237,6 +239,9 @@ private:
 	float FireElapsed = 0.0f;
 	float SweepYaw = 0.0f;
 	float SweepSign = 1.0f;
+	// Focus: smoothed offset between the body-relative aim and the measured barrel line (the anim twists the body).
+	float TurretTwistYaw = 0.0f;
+	bool bHasTurretTwist = false;
 	float StitchBaseDistance = 0.0f;
 	FVector SmoothedLeadVelocity = FVector::ZeroVector;
 	bool bSnapStitchYaw = false;
