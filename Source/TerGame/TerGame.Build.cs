@@ -84,14 +84,16 @@ public class TerGame : ModuleRules
 				"GeometryCollectionEngine",
 				"CableComponent",
 				"Landscape",
+				"ControlRig",          // VR mocap pawn (Cinematic/VRMocap)
+				"HeadMountedDisplay",  // VR mocap pawn: motion controllers, HMD pose
 			}
 		);
 
 		// Uncomment if you are using Slate UI
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage", "AssetRegistry", "MeshConversion", "MeshDescription", "StaticMeshDescription", 
-				"AnimGraph", "BlueprintGraph", "NiagaraEditor"});
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage", "AssetRegistry", "MeshConversion", "MeshDescription", "StaticMeshDescription"});
+			PrivateDependencyModuleNames.AddRange(new string[] { "TakeRecorder", "TakesCore" }); // VR mocap pawn: record toggle
 		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		
