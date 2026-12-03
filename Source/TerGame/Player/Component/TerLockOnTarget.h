@@ -48,4 +48,10 @@ public:
 
 	/** Resolve a non-None authored point; false means it is currently unavailable. */
 	virtual bool TryGetLockOnPointLocation(FName PointId, FVector& OutLocation) const { return false; }
+
+	/** Optional melee auto-aim point for this attacker. False keeps the lock-on pivot; must not change state. */
+	virtual bool TryGetAttackAimLocation(const AActor* Attacker, FVector& OutLocation) const { return false; }
+
+	/** Called once when an attack commits to aiming at this target. */
+	virtual void CommitAttackAim(const AActor* Attacker) {}
 };

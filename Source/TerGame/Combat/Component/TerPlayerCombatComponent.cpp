@@ -41,10 +41,19 @@
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace TerPlayerCombatComponentPrivate
 {
 	const FName ScreenEffectFocusSocket(TEXT("ScreenEffectFocus"));
+	const FName MuleBulldozerDash(TEXT("MuleBulldozerDash"));
+	// Contact is frame 36 at 60 fps, played at 1.5x in the first montage segment.
+	constexpr float DiveContactTime = 0.4f;
+
+	bool IsMuleLaunchHit(const FTerCombatHitData& Hit)
+	{
+		return Hit.GetHitId() == MuleBulldozerDash || Hit.AttackTag == TerCombatGameplayTags::Attack_MuleJumpSlam;
+	}
 
 	bool TryGetScreenEffectBodyCenter(const FHitResult& Hit, FVector& OutLocation)
 	{
@@ -82,6 +91,9 @@ namespace TerPlayerCombatComponentPrivate
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> DiveMontage(
+		TEXT("/Game/Ter/Player/TestAnims/Hits/Katana_Animations/Hit/AM_MuleDive_FallAndSkid"));
+	MuleDiveMontage = DiveMontage.Object;
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 	OnAbilitySystemInitialized.AddUObject(this, &ThisClass::HandleAbilitySystemReady);
@@ -368,6 +380,7 @@ void UTerPlayerCombatComponent::ResetRegenerativeArmorRecovery()
 
 void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
+	ClearMuleDiveLanding();
 	ResetPerfectGuardSequence();
 	StopLightReaction();
 #if !UE_BUILD_SHIPPING
@@ -454,6 +467,32 @@ bool UTerPlayerCombatComponent::DoesReactionBlockMovement() const
 	return GetActiveReaction() == ETerCombatReaction::PoiseBroken &&
 		(Stage == TerCombatGameplayTags::Reaction_Medium || Stage == TerCombatGameplayTags::Reaction_Large ||
 			Stage == TerCombatGameplayTags::Reaction_Falldown);
+}
+
+FTerCombatReactionResult UTerPlayerCombatComponent::ResolveHitReaction(const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution) const
+{
+	if (Resolution.DefenseResult != ETerDamageDefenseResult::None
+		|| (Resolution.HealthDamage <= 0.0f && Resolution.RegenerativeArmorDamage <= 0.0f))
+	{
+		return Super::ResolveHitReaction(CombatHitData, Resolution);
+	}
+	static const FName MuleFinisher(TEXT("MuleComboFinisher"));
+	static const FName MuleRearKick1(TEXT("MuleRearKick1")), MuleRearKick2(TEXT("MuleRearKick2"));
+	const FName HitId = CombatHitData.GetHitId();
+	if (HitId == MuleFinisher || TerPlayerCombatComponentPrivate::IsMuleLaunchHit(CombatHitData)
+		|| HitId == MuleRearKick1 || HitId == MuleRearKick2)
+	{
+		return { ETerCombatReaction::PoiseBroken, CombatHitData.GetReactionStage() };
+	}
+	const FTerCombatReactionResult Result = Super::ResolveHitReaction(CombatHitData, Resolution);
+	static const FName MuleRightStomp(TEXT("MuleComboRight")), MuleLeftStomp(TEXT("MuleComboLeft"));
+	if ((HitId == MuleRightStomp || HitId == MuleLeftStomp)
+		&& (Result.Reaction == ETerCombatReaction::None || Result.Reaction == ETerCombatReaction::PoiseBroken))
+	{
+		return { ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Medium };
+	}
+	return Result;
 }
 
 bool UTerPlayerCombatComponent::BeginReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection,
@@ -552,6 +591,12 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 		if (!DirectionToAttacker.IsNearlyZero())
 		{
 			Owner->SetActorRotation(DirectionToAttacker.Rotation());
+		}
+		if (bResolvingMuleDive && MuleDiveMontage)
+		{
+			FTerCombatReactionMontages Dive;
+			Dive.Fallback = MuleDiveMontage;
+			return Super::PlayReactionAnimation(Result, AttackDirection, &Dive);
 		}
 	}
 	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
@@ -944,7 +989,10 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		&& (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded
 			|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard);
 	TGuardValue<bool> ResolvingDirectionalGuard(bResolvingDirectionalGuard, bDirectionalGuard);
-	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	{
+		TGuardValue<bool> Dive(bResolvingMuleDive, TerPlayerCombatComponentPrivate::IsMuleLaunchHit(CombatHitData));
+		Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	}
 	if (bDirectionalGuard)
 	{
 		APawn* Defender = Cast<APawn>(GetOwner());
@@ -1074,6 +1122,7 @@ void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EntryTag, c
 
 void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
+	ClearMuleDiveLanding();
 	StopLightReaction();
 	if (!IsDead())
 	{
@@ -1324,9 +1373,31 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	const FName HitId = CombatHitData.GetHitId();
 	const bool bChargeHit = HitId == TEXT("ChargeLoop") || HitId == TEXT("ChargeRepeat");
 	const bool bDroneHit = HitId == TEXT("DroneMinigun") || HitId == TEXT("DroneAimedBurst");
+	// 실크트랩 근접 거미: 휘청거리며 뒤로 밀린다.
+	const bool bSpiderHit = HitId == TEXT("SilkTrapSpiderMelee");
 	const bool bDamageApplied = Resolution.HealthDamage > 0.f || Resolution.RegenerativeArmorDamage > 0.f;
 	const bool bUnguardedHit = Resolution.DefenseResult == ETerDamageDefenseResult::None && bDamageApplied;
-	if ((!bChargeHit && !bDroneHit) || !bUnguardedHit || Resolution.bKilled || IsDead()) return;
+	if (!bUnguardedHit || Resolution.bKilled) return;
+	if (TerPlayerCombatComponentPrivate::IsMuleLaunchHit(CombatHitData))
+	{
+		// Let CharacterMovement carry the capsule through the knockdown montage's airborne beat.
+		constexpr float FlightTime = 0.68f;
+		constexpr float HorizontalSpeed = 1250.0f;
+		const FVector Direction = CombatHitData.GetAttackDirection().GetSafeNormal2D();
+		const float RiseSpeed = -0.5f * Character->GetCharacterMovement()->GetGravityZ() * FlightTime;
+		StopChargePush();
+		UAnimInstance* Anim = Character->GetMesh()->GetAnimInstance();
+		if (FAnimMontageInstance* Instance = Anim && MuleDiveMontage ? Anim->GetActiveInstanceForMontage(MuleDiveMontage) : nullptr)
+		{
+			Instance->PushDisableRootMotion();
+			Anim->Montage_SetPlayRate(MuleDiveMontage, TerPlayerCombatComponentPrivate::DiveContactTime / FlightTime);
+			Character->LandedDelegate.AddUniqueDynamic(this, &ThisClass::LandMuleDive);
+			GetWorld()->GetTimerManager().SetTimer(MuleDiveAirTimer, this, &ThisClass::HoldMuleDivePose, FlightTime, false);
+		}
+		Character->LaunchCharacter(Direction * HorizontalSpeed + FVector::UpVector * RiseSpeed, true, true);
+		return;
+	}
+	if (!bChargeHit && !bDroneHit && !bSpiderHit) return;
 	
 	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
 	const ACharacter* Attacker = SourceASC ? Cast<ACharacter>(SourceASC->GetAvatarActor()) : nullptr;
@@ -1334,11 +1405,13 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	if (bChargeHit && !AttackerMovement) return;
 	
 	const FVector AttackDirection = CombatHitData.GetAttackDirection();
-	const float PushSpeed = bDroneHit ? 900.0f : AttackerMovement->MaxWalkSpeed / 2.f;
-	const float PushDuration = bDroneHit ? 0.25f : 0.1f;
+	const float PushSpeed = bDroneHit ? 900.0f : bSpiderHit ? 700.0f : AttackerMovement->MaxWalkSpeed / 2.f;
+	const float PushDuration = bDroneHit || bSpiderHit ? 0.25f : 0.1f;
 
 	const FGameplayTag ReactionStage = CombatHitData.GetReactionStage();
 	if (bChargeHit) BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
+	// 거미에게 맞으면 경직 게이지와 상관없이 휘청이며 하던 공격이 끊긴다. 휘청이는 중에 또 맞아도 처음부터 다시 하지는 않는다.
+	if (bSpiderHit) BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, false);
 
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	const FVector Direction = AttackDirection.GetSafeNormal2D();
@@ -1361,6 +1434,39 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	
 	// 후속 피격마다 종료 시간이 갱신됨
 	GetWorld()->GetTimerManager().SetTimer(ChargePushEndTimerHandle, this, &ThisClass::StopChargePush, PushDuration, false);
+}
+
+void UTerPlayerCombatComponent::HoldMuleDivePose()
+{
+	if (auto* Character = Cast<ACharacter>(GetOwner()))
+	{
+		if (auto* Anim = Character->GetMesh()->GetAnimInstance(); Anim && Anim->Montage_IsActive(MuleDiveMontage))
+		{
+			Anim->Montage_SetPosition(MuleDiveMontage, TerPlayerCombatComponentPrivate::DiveContactTime);
+			Anim->Montage_Pause(MuleDiveMontage);
+		}
+	}
+}
+
+void UTerPlayerCombatComponent::LandMuleDive(const FHitResult& Hit)
+{
+	ClearMuleDiveLanding();
+	auto* Character = CastChecked<ACharacter>(GetOwner());
+	UAnimInstance* Anim = Character->GetMesh()->GetAnimInstance();
+	if (FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(MuleDiveMontage) : nullptr)
+	{
+		Instance->PopDisableRootMotion();
+		Anim->Montage_SetPosition(MuleDiveMontage, TerPlayerCombatComponentPrivate::DiveContactTime);
+		Anim->Montage_SetPlayRate(MuleDiveMontage, 1.0f);
+		Anim->Montage_Resume(MuleDiveMontage);
+	}
+}
+
+void UTerPlayerCombatComponent::ClearMuleDiveLanding()
+{
+	if (auto* Character = Cast<ACharacter>(GetOwner()))
+		Character->LandedDelegate.RemoveDynamic(this, &ThisClass::LandMuleDive);
+	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(MuleDiveAirTimer);
 }
 
 void UTerPlayerCombatComponent::SetRootMotionSuppressed(ETerPlayerRootMotionSuppression Reason, bool bSuppressed)

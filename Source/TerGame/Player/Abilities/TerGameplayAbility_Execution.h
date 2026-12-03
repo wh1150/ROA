@@ -111,12 +111,14 @@ protected:
 private:
 	friend class FTerExecutionAbilityTest;
 	friend class FTerMuleHackingExecutionTest;
-	enum class EEvent : uint8 { Beat, Release, End };
+	enum class EEvent : uint8 { Beat, Release, End, Camera };
 	struct FTimelineEvent
 	{
 		double Time = 0.0;
 		EEvent Kind = EEvent::Beat;
 		ETerExecutionBeat Beat = ETerExecutionBeat::Climb;
+		/** Camera 이벤트의 CameraCues 인덱스. */
+		int32 Cue = INDEX_NONE;
 	};
 
 	bool IsSessionCurrent() const;
@@ -137,7 +139,10 @@ private:
 	void BeginLeap();
 	void ReleaseLeap();
 	void PushCamera(FGameplayTag ProfileTag);
-	void PlayShake(bool bHeavy) const;
+	/** 대상 큐가 없을 때만 비트가 정한 기본 샷으로 바꾼다. */
+	void PushBeatCamera(FGameplayTag ProfileTag);
+	void FireCameraCue(int32 CueIndex);
+	void PlayShake(bool bHeavy, bool bFinale = false, float Scale = 1.0f) const;
 	void StartSlowMotion(float Dilation, float GameDuration);
 	void ResetTimeDilation();
 	void StowSword();
@@ -161,6 +166,8 @@ private:
 	FDelegateHandle GuardStunHandle;
 	FTerCameraRequestHandle CameraRequest;
 	TArray<FTimelineEvent> Timeline;
+	/** 대상이 준 카메라 컷·셰이크 큐(처형 시작 때 복사). */
+	TArray<FTerExecutionCameraCue> CameraCues;
 	int32 NextEvent = 0;
 	int32 SlashHitIndex = 0;
 	double StartTime = 0.0;
@@ -202,6 +209,8 @@ private:
 	float PreviousTimeDilation = 1;
 	UPROPERTY(Transient) TSubclassOf<class UAnimInstance> PreviousAnimClass;
 	bool bCompleted = false;
+	/** 복귀 큐로 이미 평소 카메라에 넘겼다(이후 컷 없음, EndAbility는 요청을 다시 지우지 않는다). */
+	bool bCameraReturned = false;
 	TEnumAsByte<ECollisionEnabled::Type> PreviousCapsuleCollision = ECollisionEnabled::QueryAndPhysics;
 	bool bCapsuleLocked = false;
 	bool bPreviousControllerYaw = false;

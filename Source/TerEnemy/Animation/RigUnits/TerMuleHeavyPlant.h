@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+namespace Ter::MuleRig::HeavyPlant
+{
+	inline constexpr float PlayRate = 0.68f;
+	inline constexpr double Release = 0.55;
+	inline constexpr double Loaded = 0.19;
+	inline constexpr double GroundDriveRate = 1.40;
+	inline constexpr double ToeOff = Loaded + (Release - Loaded) / GroundDriveRate;
+	inline constexpr double Apex = 0.82;
+	// Extra playback seconds on each side of the chassis apex.
+	inline constexpr double ApexExtension = 0.065;
+	inline constexpr double ApexPlayback = Loaded + (ToeOff - Loaded) * 0.5 + (Apex - ToeOff) / 1.5 + ApexExtension;
+	inline constexpr double ArmApex = Apex + 0.11;
+	inline constexpr double Impact = 1.23;
+	inline constexpr double End = 2.27;
+
+	/** Convert scaled playback seconds to authored seconds for pose and contact events. */
+	double MotionTime(double Playback);
+	double LegPoseTime(double AttackTime);
+	double Replant(int32 Index, double Time);
+	FTransform BodyPose(double Time);
+	FVector ImpactTip(int32 Index);
+	/** Absolute toe position in goal space. Entry is the current ground anchor in that space. */
+	FVector ToeTarget(int32 Index, double Time, const FVector& Entry, const FVector& Rest);
+	double AnkleLoad(double Time, int32 Index);
+	double FootFold(double Time, int32 Index);
+}

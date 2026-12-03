@@ -22,6 +22,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Armor")
 	bool bHitsConsumeArmor = true;
 
+	/** 전투 피격이 장갑을 깎는 양에만 곱한다. 체력 피해와 장갑 피해 감소율은 그대로다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Armor", meta=(ClampMin="0.0"))
+	float HitArmorDamageMultiplier = 1.0f;
+
 protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Guard", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float GuardDamageMultiplier = 0.5f;

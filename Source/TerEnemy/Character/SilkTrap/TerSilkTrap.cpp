@@ -79,7 +79,8 @@ void ATerSilkTrap::Tick(const float DeltaSeconds)
 	if (bDeployingFromCarrier)
 	{
 		DeploymentElapsed += DeltaSeconds;
-		if (bDeploymentFolded)
+		if (bDeploymentTumble) GetMesh()->SetRelativeTransform(EvaluateTumbleMesh(DeploymentElapsed));
+		else if (bDeploymentFolded)
 		{
 			const FQuat Spin(FVector::UpVector, FMath::DegreesToRadians(FlightSpinSpeed * DeploymentElapsed));
 			const FQuat Tilt(FVector::ForwardVector, FMath::DegreesToRadians(10.0f + 4.0f * FMath::Sin(DeploymentElapsed * 7.0f)));
@@ -142,12 +143,59 @@ void ATerSilkTrap::LaunchFromCarrier(const FVector& LandingLocation, const float
 	else PlayAnim(IdleAnim, true);
 }
 
+float ATerSilkTrap::TumbleRawAngle(const float Time, const float SteadySpeed, const float Kick, const float KickTime)
+{
+	// 각속도 = 정속 × (1 + Kick·e^(−t/τ)) 의 적분.
+	const float Tau = FMath::Max(KickTime, 0.001f);
+	return SteadySpeed * (Time + Kick * Tau * (1.0f - FMath::Exp(-Time / Tau)));
+}
+
+void ATerSilkTrap::SetTumbleFlight(const float SteadySpeed, const float Kick, const float KickTime, const float ArcScale, const float DurationScale)
+{
+	if (!bDeployingFromCarrier) return;
+	FVector Direction = (DeploymentEnd - DeploymentStart).GetSafeNormal2D();
+	if (Direction.IsNearlyZero()) Direction = GetActorForwardVector().GetSafeNormal2D();
+	// 넉 착지와 같이 뒤로 넘어진 방향(사출구 쪽)을 보고 날아간다. 자세 계산 전에 요를 정해야 한다.
+	SetActorRotation(FRotator(0.0, (-Direction).Rotation().Yaw, 0.0));
+	DeploymentArcHeight *= FMath::Max(ArcScale, 0.0f);
+	DeploymentDuration = FMath::Max(DeploymentDuration * DurationScale, 0.05f);
+	if (!PrepareTumblePose(TumbleFinalMesh, TumblePivot)) return;
+	bDeploymentFolded = false;
+	bDeploymentTumble = true;
+	// 진행 방향의 가로축: 이 축으로 +회전하면 진행 방향 앞쪽이 위로 들린다(테스트로 확인).
+	TumbleAxis = GetActorQuat().UnrotateVector(FVector::CrossProduct(Direction, FVector::UpVector)).GetSafeNormal();
+	TumbleSteadySpeed = FMath::Max(SteadySpeed, 0.0f);
+	TumbleKick = FMath::Max(Kick, 0.0f);
+	TumbleKickTime = KickTime;
+	TumbleRawTotal = FMath::Max(TumbleRawAngle(DeploymentDuration, TumbleSteadySpeed, TumbleKick, TumbleKickTime), 1.0f);
+	// 예정 착지 순간 뒤집힌 자세(180° + 정수 바퀴)에 닿도록 비율만 조금 보정한다.
+	TumbleTotal = 360.0f * FMath::Max(FMath::RoundToFloat((TumbleRawTotal - 180.0f) / 360.0f), 0.0f) + 180.0f;
+	GetMesh()->SetRelativeTransform(EvaluateTumbleMesh(0.0f));
+}
+
+FTransform ATerSilkTrap::EvaluateTumbleMesh(const float Time) const
+{
+	const float Clamped = FMath::Clamp(Time, 0.0f, DeploymentDuration);
+	const float Angle = TumbleRawAngle(Clamped, TumbleSteadySpeed, TumbleKick, TumbleKickTime) * (TumbleTotal / TumbleRawTotal);
+	const FQuat Turn(TumbleAxis, FMath::DegreesToRadians(Angle - TumbleTotal));
+	return TumbleFinalMesh * FTransform(-TumblePivot) * FTransform(Turn) * FTransform(TumblePivot);
+}
+
 void ATerSilkTrap::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
 	if (!bDeployingFromCarrier) return;
 	bDeployingFromCarrier = false;
 	bFollowingDeploymentArc = false;
+	if (bDeploymentTumble)
+	{
+		// 구르기는 예정 비행 시간에 뒤집힌 자세로 끝나 있다(늦게 닿아도 더 돌지 않는다). 자세는 그대로 두고 상태만 바꾼다.
+		bDeploymentTumble = false;
+		bDeploymentFolded = false;
+		GetMesh()->SetRelativeTransform(TumbleFinalMesh);
+		LandTumbled();
+		return;
+	}
 	if (bDeploymentFolded) GetMesh()->SetRelativeRotation(DeploymentMeshRotation);
 	bDeploymentFolded = false;
 	if (State == ETerSilkTrapState::Buried) EnterBuried();
@@ -337,7 +385,7 @@ float ATerSilkTrap::GetPlayerShield(const AActor* Victim, float* OutMaxShield) c
 void ATerSilkTrap::StartKnockFuse()
 {
 	if (State == ETerSilkTrapState::Dead || GetWorldTimerManager().IsTimerActive(KnockFuseTimer)) return;
-	const float FuseTime = FMath::Max(KnockFuseTime, 0.01f);
+	const float FuseTime = FMath::Max(GetKnockFuseTime(), 0.01f);
 	const float HeatTime = FMath::Clamp(GetKnockHeatDuration(), 0.01f, FuseTime);
 	if (HeatOverlayMaterial)
 	{

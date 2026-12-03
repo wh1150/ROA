@@ -108,8 +108,13 @@ void UTerCurrencyComponent::OnRep_Nux(const int32 OldNux)
 
 void UTerCurrencyComponent::HandleEnemyDeath(FGameplayTag Channel, const FTerEnemyDeathMessage& Message)
 {
+	GrantNuxPickup(FMath::RoundToInt(Message.NUX));
+}
+
+void UTerCurrencyComponent::GrantNuxPickup(const int32 Amount)
+{
 	const int32 PreviousNux = Nux;
-	AddNux(FMath::RoundToInt(Message.NUX));
+	AddNux(Amount);
 
 	const int32 GrantedNux = Nux - PreviousNux;
 	if (GrantedNux <= 0)

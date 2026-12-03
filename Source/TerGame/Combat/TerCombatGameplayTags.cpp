@@ -10,6 +10,7 @@ namespace TerCombatGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerLost, "Ter.Event.PlayerLost");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_EquipmentPassive, "Ter.Ability.Type.EquipmentPassive");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardCounter, "Ter.Combat.Attack.PerfectGuardCounter");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_MuleJumpSlam, "Ter.Combat.Attack.MuleJumpSlam");
 
 	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Normal, "Ter.Character.Type.Enemy.Normal");
 	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Elite, "Ter.Character.Type.Enemy.Elite");

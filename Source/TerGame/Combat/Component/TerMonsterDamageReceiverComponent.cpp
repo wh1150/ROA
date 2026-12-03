@@ -97,7 +97,9 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 		const FBossArmorHitResult ArmorResult = MonsterArmor->ResolveArmorHit(
 			HitResult ? HitResult->GetComponent() : nullptr,
 			ArmorDamage,
-			Request.SwingTargetState.IsValid() ? &Request.SwingTargetState->AppliedArmorEntries : nullptr);
+			Request.SwingTargetState.IsValid() ? &Request.SwingTargetState->AppliedArmorEntries : nullptr,
+			true,
+			HitArmorDamageMultiplier);
 		FinalDamage = ArmorResult.Damage;
 		bHadApplicableArmor = ArmorResult.bHadApplicableArmor;
 		Resolution.ArmorHitVFXProfile = ArmorResult.HitVFXOverrideProfile;
@@ -164,7 +166,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 		? FMath::Max(0.0f, IncomingArmorDamage) : 0.0f;
 	const int32 PreviousAppliedEntryCount = Request.SwingTargetState->AppliedArmorEntries.Num();
 	const FBossArmorHitResult ArmorResult = Armor->ResolveArmorHit(Hit->GetComponent(),
-		ArmorDamage, &Request.SwingTargetState->AppliedArmorEntries, false);
+		ArmorDamage, &Request.SwingTargetState->AppliedArmorEntries, false, HitArmorDamageMultiplier);
 
 	FTerDamageResolution Resolution;
 	Resolution.bArmorOnly = true;
