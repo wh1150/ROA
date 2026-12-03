@@ -4,6 +4,7 @@
 #include "AnimationRuntime.h"
 #include "Character/BodyPart/TerBodyPartDefinition.h"
 #include "Character/BodyPart/TerTailAnimInstance.h"
+#include "Character/BodyPart/TerWingActor.h"
 #include "Character/TerPresentationMesh.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -12,6 +13,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Net/UnrealNetwork.h"
 
@@ -224,8 +226,9 @@ void UTerBodyPartComponent::RequestEquip(const FTerBodyPartSlot& Part)
 			// keep the definition in this handle too: the first handle is released below, and a GC before the
 			// second stage completes would otherwise unload it (Equip would then see a null definition)
 			Assets.Add(Part.Definition.ToSoftObjectPath());
-			// a skeletal part has Mesh (+AnimClass), a static part has StaticMesh; leave empty paths out
-			for (const FSoftObjectPath& Path : {Def->Mesh.ToSoftObjectPath(), Def->AnimClass.ToSoftObjectPath(), Def->StaticMesh.ToSoftObjectPath()})
+			// a skeletal part has Mesh (+AnimClass), a static part has StaticMesh, a wing its actor class; leave empty paths out
+			for (const FSoftObjectPath& Path : {Def->Mesh.ToSoftObjectPath(), Def->AnimClass.ToSoftObjectPath(),
+				Def->StaticMesh.ToSoftObjectPath(), Def->WingActorClass.ToSoftObjectPath()})
 			{
 				if (!Path.IsNull())
 				{
@@ -274,22 +277,51 @@ void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
 	const UTerBodyPartDefinition* Def = Part.Definition.Get();
 	AActor* Owner = GetOwner();
 	USkeletalMeshComponent* Body = FindBodyMesh(Def);
-	if (Def && Def->Mesh.IsNull() && !Def->StaticMesh.IsNull())
+	// a wing part spawns its actor BP, which carries its own mesh and ABP
+	UClass* WingClass = Def ? Def->WingActorClass.Get() : nullptr;
+	if (Def && !WingClass && Def->Mesh.IsNull() && !Def->StaticMesh.IsNull())
 	{
 		EquipStatic(Part, Def, Body);
 		return;
 	}
 	USkeletalMesh* Mesh = Def ? Def->Mesh.Get() : nullptr;
 	UClass* AnimClass = Def ? Def->AnimClass.Get() : nullptr;
-	if (!Owner || !Body || !Mesh)
+	if (!Owner || !Body || (!Mesh && !WingClass))
 	{
 		UE_LOG(LogTerBodyPart, Warning, TEXT("BodyPart %s: cannot equip %s (body %s, mesh %s)"), *Part.Slot.ToString(),
 			*Part.Definition.ToString(), Body ? *Body->GetName() : TEXT("none"), Mesh ? *Mesh->GetName() : TEXT("none"));
 		return;
 	}
-	const FName Name = MakeUniqueObjectName(Owner, USkeletalMeshComponent::StaticClass(),
-		*FString::Printf(TEXT("BodyPart_%s"), *Part.Slot.ToString()));
-	USkeletalMeshComponent* Comp = NewObject<USkeletalMeshComponent>(Owner, Name, RF_Transient);
+	ATerWingActor* WingActor = nullptr;
+	USkeletalMeshComponent* Comp = nullptr;
+	if (WingClass)
+	{
+		FActorSpawnParameters Params;
+		Params.Owner = Owner;
+		Params.ObjectFlags |= RF_Transient;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		WingActor = GetWorld()->SpawnActor<ATerWingActor>(WingClass, Params);
+		if (!WingActor)
+		{
+			return;
+		}
+		Comp = WingActor->GetWingMesh();
+		if (!Mesh && !Comp->GetSkeletalMeshAsset())
+		{
+			UE_LOG(LogTerBodyPart, Warning, TEXT("BodyPart %s: wing actor %s has no mesh"), *Part.Slot.ToString(), *WingClass->GetName());
+			WingActor->Destroy();
+			return;
+		}
+		WingActor->CustomTimeDilation = Owner->CustomTimeDilation;
+		WingActor->SetActorHiddenInGame(Owner->IsHidden());
+		WingActor->AddTickPrerequisiteComponent(Body);
+	}
+	else
+	{
+		const FName Name = MakeUniqueObjectName(Owner, USkeletalMeshComponent::StaticClass(),
+			*FString::Printf(TEXT("BodyPart_%s"), *Part.Slot.ToString()));
+		Comp = NewObject<USkeletalMeshComponent>(Owner, Name, RF_Transient);
+	}
 	FName AttachBone = NAME_None;
 	FTransform Relative = FTransform::Identity;
 	if (!Def->AttachBoneName.IsNone())
@@ -307,9 +339,19 @@ void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
 				*Part.Slot.ToString(), *Def->AttachBoneName.ToString(), *Body->GetName());
 		}
 	}
-	Comp->SetupAttachment(Body, AttachBone);
+	if (WingActor)
+	{
+		Comp->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, AttachBone);
+	}
+	else
+	{
+		Comp->SetupAttachment(Body, AttachBone);
+	}
 	Comp->SetRelativeTransform(Relative);
-	Comp->SetSkeletalMeshAsset(Mesh);
+	if (Mesh)  // a wing actor BP keeps its own mesh and ABP unless the definition overrides them
+	{
+		Comp->SetSkeletalMeshAsset(Mesh);
+	}
 	if (AnimClass)
 	{
 		Comp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -327,8 +369,15 @@ void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
 	Comp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
 	Comp->bSyncAttachParentLOD = true;
 	Comp->AddTickPrerequisiteComponent(Body);  // same-frame body pose: no one-frame lag
-	Comp->RegisterComponent();
-	Owner->AddInstanceComponent(Comp);
+	if (WingActor)
+	{
+		SpawnedWings.Add(Part.Slot, WingActor);
+	}
+	else
+	{
+		Comp->RegisterComponent();
+		Owner->AddInstanceComponent(Comp);
+	}
 	if (UTerTailAnimInstance* Tail = Cast<UTerTailAnimInstance>(Comp->GetAnimInstance()))
 	{
 		Tail->InitFromDefinition(Def, Body);
@@ -337,7 +386,8 @@ void UTerBodyPartComponent::Equip(const FTerBodyPartSlot& Part)
 	SpawnedDefinitions.Add(Part.Slot, Part.Definition);
 	Pending.Remove(Part.Slot);
 	PendingDefinitions.Remove(Part.Slot);
-	UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: equipped %s on %s"), *Part.Slot.ToString(), *Mesh->GetName(), *Body->GetName());
+	UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: equipped %s on %s"), *Part.Slot.ToString(),
+		*GetNameSafe(Comp->GetSkeletalMeshAsset()), *Body->GetName());
 }
 
 void UTerBodyPartComponent::EquipStatic(const FTerBodyPartSlot& Part, const UTerBodyPartDefinition* Def, USkeletalMeshComponent* Body)
@@ -391,15 +441,24 @@ void UTerBodyPartComponent::EquipStatic(const FTerBodyPartSlot& Part, const UTer
 void UTerBodyPartComponent::Unequip(const FName Slot)
 {
 	AActor* Owner = GetOwner();
+	TObjectPtr<ATerWingActor> WingActor;
+	SpawnedWings.RemoveAndCopyValue(Slot, WingActor);
 	TObjectPtr<USkeletalMeshComponent> Comp;
 	if (Spawned.RemoveAndCopyValue(Slot, Comp) && Comp)
 	{
-		if (Owner)
+		if (Owner && !WingActor)
 		{
 			Owner->RemoveInstanceComponent(Comp);
 		}
-		Comp->DestroyComponent();
+		if (!WingActor)
+		{
+			Comp->DestroyComponent();
+		}
 		UE_LOG(LogTerBodyPart, Log, TEXT("BodyPart %s: unequipped"), *Slot.ToString());
+	}
+	if (WingActor)
+	{
+		WingActor->Destroy();
 	}
 	TObjectPtr<UStaticMeshComponent> StaticComp;
 	if (SpawnedStatic.RemoveAndCopyValue(Slot, StaticComp) && StaticComp)

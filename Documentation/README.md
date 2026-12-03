@@ -27,6 +27,9 @@
 - [GASP 모션 매칭·이동 속도](Features/Animation/MotionMatching/GASP_MotionMatching_RunSpeed.ko.md)
 - [시선 처리](Features/Animation/LookAt/README.md)
 - [캐릭터 벽 관통 보정](Features/Animation/WallCorrection/Character_Wall_Correction.ko.md)
+- [날개 Actor 전환 (빌드·PIE 검증 대기)](Features/Character/Wing/WingActorMigration.ko.md)
+- [뮤리엘 날개 상태 제어·BP 수정·외부 요청](Features/Character/Wing/WingStateControl.ko.md)
+- [날개 태그 기반 상태 머신 (설계 초안)](Features/Character/Wing/WingTagStateMachine.ko.md)
 
 ## 이펙트·카메라
 

@@ -1,9 +1,9 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
-#include "Character/BodyPart/TerWingSeat.h"
 #include "TerBodyPartDefinition.generated.h"
 
+class ATerWingActor;
 class UAnimInstance;
 class USkeletalMesh;
 class UStaticMesh;
@@ -156,13 +156,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
 	bool bCopyBodyLightingChannels = false;
 
-	// 체인 본 접두사(예: tailA_), 부모 본, 앞부분 kinematic 본 수. 변형마다 고정한다.
-	// 이 날개에서 칼 거치를 캐릭터 기본값(UTerWingMountComponent::Seats) 대신 이 값으로(사용자 2026-11-30 "날개마다 검 수납 각").
-	// AnchorName(Stowed_Weapon1 = 카타나, Stowed_Weapon2 = 대검)으로 맞추고, 없는 칼은 기본값. PIE 중에 고쳐도 다음 틱에 반영된다
-	// (BoneName·bLeft를 바꾸면 앵커가 그 뼈로 옮겨 붙음). 이 구조체의 BackOffset 기본값은 3이니 0이 필요하면 직접 넣을 것.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing")
-	TArray<FTerWingSeat> WingSeats;
+	// 날개 칼 좌석은 이 BP의 UTerWingSeatComponent에서 잡는다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="날개 액터 BP입니다. 지정하면 장착할 때 이 BP를 생성해 붙이고, BP의 WingMesh에 설정된 메시와 ABP를 그대로 씁니다. 이때 Mesh·AnimClass는 비워 둡니다(채우면 BP 설정을 덮어씁니다)."))
+	TSoftClassPtr<ATerWingActor> WingActorClass;
 
+	// 체인 본 접두사(예: tailA_), 부모 본, 앞부분 kinematic 본 수. 변형마다 고정한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")
 	FString ChainPrefix = TEXT("tailA_");
 

@@ -104,6 +104,8 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Attack1);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Burst1);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Burst2);
+	// 버스트 추가타 동안 플레이어에게 붙는 세부 태그(콤보). 다른 버스트도 "<공격 태그>.FollowUp"을 정의하면 붙는다.
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Burst2_FollowUp);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Burst3);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Burst4);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Attack2);

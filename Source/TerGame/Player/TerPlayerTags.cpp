@@ -47,8 +47,10 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(State_InCombat, "Ter.Player.State.InCombat");
 	
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Attack, "Ter.Player.State.Action.Attack");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_Attack_Strong, "Ter.Player.State.Action.Attack.Strong");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_ChargeInput, "Ter.Player.State.Action.ChargeInput");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Charge, "Ter.Player.State.Action.Charge");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_Charge_Complete, "Ter.Player.State.Action.Charge.Complete");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Dash, "Ter.Player.State.Action.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Guard, "Ter.Player.State.Action.Guard");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Interact, "Ter.Player.State.Action.Interact");
