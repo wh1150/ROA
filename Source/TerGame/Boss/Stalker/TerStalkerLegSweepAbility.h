@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Boss/Stalker/TerStalkerAttackAbility.h"
+#include "Boss/TerBossMontageSectionLoop.h"
 #include "TerStalkerLegSweepAbility.generated.h"
 
 // 스토커 앞다리 쓸기. 선딜 추적 구간(Tracking.Begin ~ Commit) 동안 타겟이 StrikePoint(다리가 내려찍는 지점)에
@@ -54,6 +55,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="s"))
 	float SidePredictTime = 1.0f;
 
+	// 몽타주에 이 이름의 섹션이 있으면 HoldLoopCount번 반복한 뒤 다음 섹션으로 넘어간다(발악 StompFrenzy: 부서진 앞다리가
+	// 박힌 채 버둥대는 구간. 한 번이 약 3초라 4면 약 12초). 섹션이 없는 몽타주는 그대로 재생한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep")
+	FName HoldLoopSection = TEXT("Struggle");
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="1"))
+	int32 HoldLoopCount = 4;
+
 protected:
 	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const override;
 
@@ -68,4 +77,6 @@ private:
 	bool bMirror = false;
 	bool bWasTracking = false;
 	float AlignPastCommitLeft = 0.0f;
+	FBossMontageSectionLoop HoldLoop;
+	bool bHoldLoopStarted = false;
 };

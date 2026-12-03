@@ -96,6 +96,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Boss|Gun")
 	void SetOverheated(bool bOverheated);
 
+	// 다른 원인(다리 파괴로 넘어짐 등)이 올리는 약점 배율. 과열 배율과 겹치면 큰 쪽을 쓴다. 1이면 끈다.
+	void SetWeakPointBonus(float Multiplier);
+
+	// 지금 약점 HurtBox(WeakPointHurtBox)에 걸린 피해 배율(과열/보너스 중 큰 쪽, 꺼져 있으면 1).
+	float GetWeakPointMultiplier() const { return FMath::Max(bOverheatedNow ? OverheatWeakPointMultiplier : 1.0f, WeakPointBonus); }
+
+	// 켜 있는 동안 포탑이 타겟을 따라 돌지 않고 몽타주에 구운 자세(가산 회전 0)로 돌아가 고정된다(다리 파괴로 넘어짐 등).
+	void SetTurretLocked(bool bLocked);
+
+	// 잠글 때 돌아 있던 포탑이 애니메이션 자세로 돌아가는 보간 속도(FInterpTo).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun", meta=(ClampMin="0"))
+	float TurretLockReturnSpeed = 6.0f;
+
 	UFUNCTION(BlueprintCallable, Category="Boss|Gun")
 	void StopFiring();
 
@@ -232,6 +245,8 @@ private:
 	void ClearLasers();
 	// Sweep(정해진 각도)과 Stitch(타겟 예측 위치)는 포탑 각도를 컴포넌트가 정한다.
 	bool IsTurretOverridden() const { return bFiring && FireSettings.Aim != EBossGunAim::Track; }
+	void UpdateTurretLock(float DeltaTime) const;
+	bool bTurretLocked = false;
 
 	TArray<FBullet> Bullets;
 	FBossGunFireSettings FireSettings;
@@ -249,6 +264,9 @@ private:
 	TWeakObjectPtr<const UObject> FireSource;
 	TWeakObjectPtr<UNiagaraComponent> Lasers[2];
 	TWeakObjectPtr<UNiagaraComponent> OverheatSmoke[2];
+	bool bOverheatedNow = false;
+	float WeakPointBonus = 1.0f;
+	void ApplyWeakPointMultiplier();
 	float AimPitch = 0.0f;
 	float ShotTimer = 0.0f;
 	float DamageOverride = -1.0f;
