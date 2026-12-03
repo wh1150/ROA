@@ -10,22 +10,31 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/ITransaction.h"
+#include "Map/TerBrokenCableComponent.h"
 #include "Map/TerPoleActor.h"
 #include "Map/TerShantyHouse.h"
 #include "Map/TerSlumUtilities.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "TimerManager.h"
 #include "UObject/UObjectIterator.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
-#include "TimerManager.h"
 #endif
 
 namespace TerSpline
 {
 	static const FName GeneratedTag(TEXT("TerSplineGenerated"));
+	static const FName CableEndSocket(TEXT("CableEnd"));
+	static constexpr float CableSparkInterval = 3.0f;
+	static constexpr double CableSparkRange = 2800.0;
+	static constexpr float CableGroundRetryInterval = 0.5f;
+	static constexpr double CableClearanceSampleSpacing = 6.25;
 
 	static bool IsUsableCable(const FTerCableVariant& V)
 	{
@@ -40,6 +49,140 @@ namespace TerSpline
 	static bool IsUsableNode(const FTerNodeVariant& V)
 	{
 		return V.Weight > 0.f && V.ActorClass != nullptr;
+	}
+
+	/** Sockets this far apart in height above their pole foot are on the same level (cross arm). */
+	static constexpr double SocketLevelTolerance = 50.0;
+
+	static bool HasDuplicateIndex(const TArray<int32>& Indices)
+	{
+		TSet<int32> Seen;
+		for (const int32 I : Indices)
+		{
+			bool bAlready = false;
+			Seen.Add(I, &bAlready);
+			if (bAlready)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** A socket tagged FrontN or BackN reports FrontTagBase + N or BackTagBase + N instead of its SocketIndex. */
+	static constexpr int32 FrontTagBase = 1 << 24;
+	static constexpr int32 BackTagBase = 2 << 24;
+
+	static int32 GetTaggedSocketIndex(const UTerCableSocketComponent& Socket)
+	{
+		for (const FName& Tag : Socket.ComponentTags)
+		{
+			const FString Text = Tag.ToString();
+			for (const int32 Base : {FrontTagBase, BackTagBase})
+			{
+				const FString Prefix = Base == FrontTagBase ? TEXT("Front") : TEXT("Back");
+				const FString Number = Text.RightChop(Prefix.Len());
+				bool bDigits = Text.StartsWith(Prefix) && !Number.IsEmpty();
+				for (const TCHAR C : Number)
+				{
+					bDigits &= FChar::IsDigit(C);
+				}
+				if (bDigits)
+				{
+					return Base + FCString::Atoi(*Number);
+				}
+			}
+		}
+		return Socket.SocketIndex;
+	}
+
+	/**
+	 * Pairs the sockets of two poles whose socket indices do not tell them apart (a pole Blueprint with every socket
+	 * left at 0). A socket only joins one at the same height above its pole foot, and on that level the one at the same
+	 * place relative to the line (side and front/back), so a pole turned the other way does not cross its cables.
+	 */
+	static void PairSocketsByLevel(const TArray<FVector>& From, const FVector& OriginA, const TArray<FVector>& To,
+		const FVector& OriginB, TArray<TPair<FVector, FVector>>& OutWires)
+	{
+		FVector Along = OriginB - OriginA;
+		Along.Z = 0.0;
+		Along = Along.GetSafeNormal(UE_SMALL_NUMBER, FVector::XAxisVector);
+		const FVector Side(-Along.Y, Along.X, 0.0);
+		auto Local = [&](const FVector& P, const FVector& Origin)
+		{
+			const FVector D = P - Origin;
+			return FVector(D | Along, D | Side, D.Z);
+		};
+		struct FCandidate
+		{
+			int32 A;
+			int32 B;
+			double Cost;
+		};
+		TArray<FCandidate> Candidates;
+		for (int32 a = 0; a < From.Num(); ++a)
+		{
+			const FVector LA = Local(From[a], OriginA);
+			for (int32 b = 0; b < To.Num(); ++b)
+			{
+				const FVector LB = Local(To[b], OriginB);
+				const double DZ = FMath::Abs(LA.Z - LB.Z);
+				if (DZ <= SocketLevelTolerance)
+				{
+					Candidates.Add({a, b, FMath::Abs(LA.X - LB.X) + FMath::Abs(LA.Y - LB.Y) + DZ});
+				}
+			}
+		}
+		Candidates.Sort([](const FCandidate& L, const FCandidate& R) { return L.Cost < R.Cost; });
+		TBitArray<> UsedA(false, From.Num());
+		TBitArray<> UsedB(false, To.Num());
+		TArray<TPair<int32, int32>> Pairs;
+		for (const FCandidate& C : Candidates)
+		{
+			if (!UsedA[C.A] && !UsedB[C.B])
+			{
+				UsedA[C.A] = true;
+				UsedB[C.B] = true;
+				Pairs.Emplace(C.A, C.B);
+			}
+		}
+		// a pole turned against the line skews that match: untangle it by the shorter pair (squared, so front/back on one
+		// side, whose plain lengths tie, never swap into wires lying on top of each other)
+		auto SameLevel = [&](int32 a, int32 b)
+		{
+			return FMath::Abs((From[a].Z - OriginA.Z) - (To[b].Z - OriginB.Z)) <= SocketLevelTolerance;
+		};
+		for (int32 Pass = 0; Pass < 8; ++Pass)
+		{
+			bool bSwapped = false;
+			for (int32 i = 0; i < Pairs.Num(); ++i)
+			{
+				for (int32 j = i + 1; j < Pairs.Num(); ++j)
+				{
+					TPair<int32, int32>& P = Pairs[i];
+					TPair<int32, int32>& Q = Pairs[j];
+					if (!SameLevel(P.Key, Q.Value) || !SameLevel(Q.Key, P.Value))
+					{
+						continue;
+					}
+					const double Now = FVector::DistSquared(From[P.Key], To[P.Value]) + FVector::DistSquared(From[Q.Key], To[Q.Value]);
+					const double Swapped = FVector::DistSquared(From[P.Key], To[Q.Value]) + FVector::DistSquared(From[Q.Key], To[P.Value]);
+					if (Swapped < Now - 0.1)
+					{
+						Swap(P.Value, Q.Value);
+						bSwapped = true;
+					}
+				}
+			}
+			if (!bSwapped)
+			{
+				break;
+			}
+		}
+		for (const TPair<int32, int32>& P : Pairs)
+		{
+			OutWires.Emplace(From[P.Key], To[P.Value]);
+		}
 	}
 
 	/** Weighted pick among the usable items; INDEX_NONE if there is none. */
@@ -109,6 +252,7 @@ namespace TerSpline
 		TArray<USplineMeshComponent*> SplineMeshes;
 		TArray<UStaticMeshComponent*> StaticMeshes;
 		TArray<UChildActorComponent*> ChildActors;
+		TArray<UNiagaraComponent*> CableSparks;
 	};
 
 	static TMap<const ATerSplineActor*, FBuildPool>& BuildPools()
@@ -200,7 +344,9 @@ namespace TerSpline
 		return HitActor->IsA<ATerPoleActor>() || HitActor->IsA<ATerSplineActor>() || HitActor->IsA<AWorldPartitionHLOD>();
 	}
 
-	static bool TraceGroundImpact(const ATerSplineActor* Self, const UWorld* World, const FVector& Start, const FVector& End, FCollisionQueryParams Params, FVector& OutImpactPoint)
+	static bool TraceGroundImpact(const ATerSplineActor* Self, const UWorld* World, const FVector& Start, const FVector& End,
+		FCollisionQueryParams Params, FVector& OutImpactPoint, ECollisionChannel Channel = ECC_WorldStatic,
+		const FCollisionResponseParams& Responses = FCollisionResponseParams::DefaultResponseParam)
 	{
 		if (!World)
 		{
@@ -210,7 +356,7 @@ namespace TerSpline
 		for (int32 Attempt = 0; Attempt < 16; ++Attempt)
 		{
 			Hits.Reset();
-			World->LineTraceMultiByChannel(Hits, Start, End, ECC_WorldStatic, Params);
+			World->LineTraceMultiByChannel(Hits, Start, End, Channel, Params, Responses);
 			bool bIgnoredBlocker = false;
 			for (const FHitResult& Hit : Hits)
 			{
@@ -219,7 +365,9 @@ namespace TerSpline
 					continue;
 				}
 				AActor* HitActor = Hit.GetActor();
-				if (ShouldIgnoreForGroundTrace(Self, HitActor))
+				const UPrimitiveComponent* HitComponent = Hit.GetComponent();
+				if (ShouldIgnoreForGroundTrace(Self, HitActor)
+					|| (Channel != ECC_WorldStatic && HitComponent && HitComponent->GetCollisionObjectType() != ECC_WorldStatic))
 				{
 					if (HitActor)
 					{
@@ -237,6 +385,14 @@ namespace TerSpline
 			}
 		}
 		return false;
+	}
+
+	static bool TraceBrokenCableGround(const ATerSplineActor* Self, const UWorld* World, const FVector& Probe,
+		const FCollisionQueryParams& Params, FVector& OutImpactPoint, ECollisionChannel Channel = ECC_WorldStatic,
+		const FCollisionResponseParams& Responses = FCollisionResponseParams::DefaultResponseParam)
+	{
+		return TraceGroundImpact(Self, World, Probe + FVector(0, 0, 2000), Probe - FVector(0, 0, 30000),
+			Params, OutImpactPoint, Channel, Responses);
 	}
 
 #if WITH_EDITOR
@@ -287,6 +443,73 @@ ATerSplineActor::ATerSplineActor()
 	SetRootComponent(Spline);
 }
 
+bool UTerBrokenCableComponent::IsWaitingForGround() const
+{
+	return GetWorld() && GetWorld()->IsGameWorld() && !bGroundReady;
+}
+
+void UTerBrokenCableComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (IsWaitingForGround())
+	{
+		SetComponentTickEnabled(false);
+		GetWorld()->GetTimerManager().SetTimer(GroundReadyTimer, this, &ThisClass::StartWhenGroundIsReady,
+			TerSpline::CableGroundRetryInterval, true, 0.01f);
+	}
+}
+
+void UTerBrokenCableComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorld()->GetTimerManager().ClearTimer(GroundReadyTimer);
+	bGroundReady = false;
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerBrokenCableComponent::StartWhenGroundIsReady()
+{
+	const ATerSplineActor* SplineOwner = Cast<ATerSplineActor>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!SplineOwner || !World || !IsRegistered())
+	{
+		return;
+	}
+	const FTransform& Transform = GetComponentTransform();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(TerBrokenCableSupport), false, SplineOwner);
+	const FCollisionResponseParams Responses(GetCollisionResponseToChannels());
+	for (const FVector& Local : {FVector::ZeroVector, GroundProbeEnd * 0.5, GroundProbeEnd, EndLocation})
+	{
+		FVector Impact;
+		if (!TerSpline::TraceBrokenCableGround(SplineOwner, World, Transform.TransformPosition(Local),
+			Params, Impact, GetCollisionObjectType(), Responses))
+		{
+			return;
+		}
+	}
+	World->GetTimerManager().ClearTimer(GroundReadyTimer);
+	bGroundReady = true;
+	// Registering the cable initializes both position and velocity of every particle at the current anchor.
+	// The timer runs outside the component tick, so registration never interrupts the solver.
+	ReregisterComponent();
+	SetComponentTickEnabled(true);
+}
+
+void UTerBrokenCableComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	if (IsWaitingForGround())
+	{
+		return;
+	}
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	for (USceneComponent* Child : GetAttachChildren())
+	{
+		if (Child && Child->IsActive())
+		{
+			Child->UpdateComponentToWorld();
+		}
+	}
+}
+
 void ATerSplineActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
@@ -303,6 +526,20 @@ void ATerSplineActor::OnConstruction(const FTransform& Transform)
 	{
 		RebuildDependents();
 	}
+}
+
+void ATerSplineActor::BeginPlay()
+{
+	Super::BeginPlay();
+	UpdateBrokenLineGroundTimer();
+	UpdateBrokenCableSparkTimer();
+}
+
+void ATerSplineActor::EndPlay(const EEndPlayReason::Type Reason)
+{
+	GetWorldTimerManager().ClearTimer(BrokenLineGroundTimer);
+	GetWorldTimerManager().ClearTimer(BrokenCableSparkTimer);
+	Super::EndPlay(Reason);
 }
 
 int32 ATerSplineActor::NumSegments() const
@@ -365,7 +602,7 @@ TArray<FVector> ATerSplineActor::GetNodeAttachPoints(int32 PointIndex) const
 	return Points;
 }
 
-void ATerSplineActor::GetNodeSockets(int32 PointIndex, TArray<int32>& OutIndices, TArray<FVector>& OutPoints) const
+void ATerSplineActor::GetNodeSockets(int32 PointIndex, TArray<int32>& OutIndices, TArray<FVector>& OutPoints, FVector* OutOrigin) const
 {
 	OutIndices.Reset();
 	OutPoints.Reset();
@@ -376,13 +613,17 @@ void ATerSplineActor::GetNodeSockets(int32 PointIndex, TArray<int32>& OutIndices
 		if (Depth < 4)
 		{
 			++Depth;
-			Source->GetNodeSockets(SourcePoint, OutIndices, OutPoints);
+			Source->GetNodeSockets(SourcePoint, OutIndices, OutPoints, OutOrigin);
 			--Depth;
 			const FTransform& From = Source->GetActorTransform();
 			const FTransform& Mine = GetActorTransform();
 			for (FVector& P : OutPoints)
 			{
 				P = Mine.InverseTransformPosition(From.TransformPosition(P));
+			}
+			if (OutOrigin)
+			{
+				*OutOrigin = Mine.InverseTransformPosition(From.TransformPosition(*OutOrigin));
 			}
 			return;
 		}
@@ -400,9 +641,13 @@ void ATerSplineActor::GetNodeSockets(int32 PointIndex, TArray<int32>& OutIndices
 			Child->GetComponents(Sockets);
 		}
 		const FTransform& Mine = GetActorTransform();
+		if (OutOrigin)
+		{
+			*OutOrigin = Mine.InverseTransformPosition(Child->GetActorLocation());
+		}
 		for (const UTerCableSocketComponent* S : Sockets)
 		{
-			OutIndices.Add(S->SocketIndex);
+			OutIndices.Add(TerSpline::GetTaggedSocketIndex(*S));
 			OutPoints.Add(Mine.InverseTransformPosition(S->GetComponentLocation()));
 		}
 		if (OutPoints.Num() == 0)
@@ -414,6 +659,10 @@ void ATerSplineActor::GetNodeSockets(int32 PointIndex, TArray<int32>& OutIndices
 	}
 	const FTerSplineNodeStyle Style = GetNodeStyle(PointIndex);
 	const FTransform T = GetNodeTransform(PointIndex);
+	if (OutOrigin)
+	{
+		*OutOrigin = T.GetLocation();
+	}
 	if (Style.AttachPoints.Num() == 0)
 	{
 		OutIndices.Add(0);
@@ -665,6 +914,8 @@ void ATerSplineActor::Rebuild()
 	// components saved by older versions) are destroyed: those are rebuilt from scratch.
 	TerSpline::FBuildPool& Pool = TerSpline::BuildPools().Add(this);
 	Pool = TerSpline::FBuildPool();
+	PendingBrokenLineGroundProbes.Reset();
+	BrokenCableSparkComponents.Reset();
 	TArray<UActorComponent*> Old;
 	GetComponents(Old);
 	for (UActorComponent* C : Old)
@@ -686,6 +937,10 @@ void ATerSplineActor::Rebuild()
 		{
 			Pool.ChildActors.Add(CA);
 		}
+		else if (UNiagaraComponent* Spark = Cast<UNiagaraComponent>(C); Spark && bReusable)
+		{
+			Pool.CableSparks.Add(Spark);
+		}
 		else
 		{
 			C->DestroyComponent();
@@ -695,6 +950,7 @@ void ATerSplineActor::Rebuild()
 	Algo::Reverse(Pool.SplineMeshes);
 	Algo::Reverse(Pool.StaticMeshes);
 	Algo::Reverse(Pool.ChildActors);
+	Algo::Reverse(Pool.CableSparks);
 	if (bSnapPointsToGround)
 	{
 		SnapPointsToGround();
@@ -707,8 +963,14 @@ void ATerSplineActor::Rebuild()
 		for (UActorComponent* C : Left->SplineMeshes) { if (IsValid(C)) { RemoveInstanceComponent(C); C->DestroyComponent(); } }
 		for (UActorComponent* C : Left->StaticMeshes) { if (IsValid(C)) { RemoveInstanceComponent(C); C->DestroyComponent(); } }
 		for (UActorComponent* C : Left->ChildActors) { if (IsValid(C)) { RemoveInstanceComponent(C); C->DestroyComponent(); } }
+		for (UActorComponent* C : Left->CableSparks) { if (IsValid(C)) { RemoveInstanceComponent(C); C->DestroyComponent(); } }
 	}
 	TerSpline::BuildPools().Remove(this);
+	if (HasActorBegunPlay())
+	{
+		UpdateBrokenLineGroundTimer();
+		UpdateBrokenCableSparkTimer();
+	}
 }
 
 void ATerSplineActor::BuildFromSpline_Implementation()
@@ -834,12 +1096,33 @@ void ATerSplineActor::BuildSegment(int32 SegmentIndex, int32 EndPoint)
 		const int32 Next = (SegmentIndex + 1) % N;
 		TArray<int32> IA, IB;
 		TArray<FVector> From, To;
-		GetNodeSockets(SegmentIndex, IA, From);
-		GetNodeSockets(Next, IB, To);
+		FVector OriginA = FVector::ZeroVector;
+		FVector OriginB = FVector::ZeroVector;
+		GetNodeSockets(SegmentIndex, IA, From, &OriginA);
+		GetNodeSockets(Next, IB, To, &OriginB);
 		// between two actor nodes socket k joins socket k; otherwise (mesh nodes) the attach points pair in order as before
 		TArray<TPair<FVector, FVector>> Wires;
 		const bool bActors = HasSocketNode(SegmentIndex) && HasSocketNode(Next);
+		// tagged sockets: FrontN of this pole joins BackN of the next
 		for (int32 a = 0; bActors && a < IA.Num(); ++a)
+		{
+			if (IA[a] >= TerSpline::FrontTagBase && IA[a] < TerSpline::BackTagBase)
+			{
+				const int32 b = IB.Find(IA[a] - TerSpline::FrontTagBase + TerSpline::BackTagBase);
+				if (b != INDEX_NONE)
+				{
+					Wires.Emplace(From[a], To[b]);
+				}
+			}
+		}
+		const bool bTagged = Wires.Num() > 0;
+		// sockets left unnumbered (shared indices) pair by height instead: same level, same place on it
+		const bool bByLevel = bActors && !bTagged && (TerSpline::HasDuplicateIndex(IA) || TerSpline::HasDuplicateIndex(IB));
+		if (bByLevel)
+		{
+			TerSpline::PairSocketsByLevel(From, OriginA, To, OriginB, Wires);
+		}
+		for (int32 a = 0; bActors && !bTagged && !bByLevel && a < IA.Num(); ++a)
 		{
 			const int32 b = IB.Find(IA[a]);
 			if (b != INDEX_NONE)
@@ -1012,7 +1295,7 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 	if (Cable.Kind == ETerCableKind::CableComponent)
 	{
 		// free end: the engine's rope solver drops it and lets it rest on the ground
-		UCableComponent* C = NewObject<UCableComponent>(this, NAME_None, RF_Transactional);
+		UTerBrokenCableComponent* C = NewObject<UTerBrokenCableComponent>(this, NAME_None, RF_Transactional);
 		C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
 		C->ComponentTags.Add(TerSpline::GeneratedTag);
 		C->SetupAttachment(Spline);
@@ -1022,11 +1305,13 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 		C->NumSegments = FMath::Clamp(FMath::RoundToInt(RopeLength / 50.f), 4, 40);
 		C->CableWidth = Cable.CableWidth;
 		C->bEnableCollision = true;
+		C->GroundProbeEnd = Span * T;
 		if (Cable.Material)
 		{
 			C->SetMaterial(0, Cable.Material);
 		}
 		C->RegisterComponent();
+		AddBrokenCableSpark(C, FTransform::Identity, TerSpline::CableEndSocket);
 		return;
 	}
 	if (!Cable.Mesh)
@@ -1052,6 +1337,7 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 		// a little sideways start velocity, so it does not land on a perfect line
 		Prev[i] = P[i] - Side * (Nudge * 1.5f * i / N);
 	}
+	const TArray<FVector> InitialShape = P;
 
 	UWorld* World = GetWorld();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerSplineRope), true, this);
@@ -1063,16 +1349,27 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 		}
 	}
 	const FTransform& Mine = GetActorTransform();
+	const bool bInteractive = TerSpline::IsInteractiveEdit();
+	bool bGroundReady = !bInteractive;
 	auto GroundAt = [&](const FVector& Local) -> float
 	{
 		FVector ImpactPoint;
 		const FVector W = Mine.TransformPosition(Local);
-		if (TerSpline::TraceGroundImpact(this, World, W + FVector(0, 0, 2000), W - FVector(0, 0, 30000), Params, ImpactPoint))
+		if (TerSpline::TraceBrokenCableGround(this, World, W, Params, ImpactPoint))
 		{
 			return Mine.InverseTransformPosition(ImpactPoint).Z;
 		}
+		PendingBrokenLineGroundProbes.AddUnique(Local);
+		bGroundReady = false;
 		return -UE_BIG_NUMBER;
 	};
+	if (!bInteractive)
+	{
+		for (const int32 Index : {0, N / 2, N - 1})
+		{
+			GroundAt(P[Index]);
+		}
+	}
 
 	// half the mesh's thickness keeps it above the ground
 	const FVector Ext = Cable.Mesh->GetBounds().BoxExtent;
@@ -1092,18 +1389,23 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 	CacheKey = HashCombine(CacheKey, GetTypeHash(FMath::RoundToInt(Radius * 10.f)));
 	TMap<uint32, TArray<FVector>>& Cache = TerSpline::BrokenLineCache();
 	const TArray<FVector>* Cached = Cache.Find(CacheKey);
-	const bool bSimulate = !Cached && !TerSpline::IsInteractiveEdit();
-	if (Cached && Cached->Num() == N)
+	const bool bValidCache = Cached && Cached->Num() == N;
+	const bool bSimulate = bGroundReady && !bValidCache;
+	if (bGroundReady && bValidCache)
 	{
 		P = *Cached;
 	}
-	for (int32 Step = 0; bSimulate && Step < 260; ++Step)
+	for (int32 Step = 0; bSimulate && bGroundReady && Step < 260; ++Step)
 	{
 		if (Step % 20 == 0)
 		{
 			for (int32 i = 1; i < N; ++i)
 			{
 				Ground[i] = GroundAt(P[i]);
+			}
+			if (!bGroundReady)
+			{
+				break;
 			}
 		}
 		for (int32 i = 1; i < N; ++i)
@@ -1163,7 +1465,67 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 		}
 	}
 
-	if (bSimulate)
+	// Lay it: every Stride-th particle, Catmull-Rom tangents so a few pieces still follow the curve.
+	// pieces of at most 1.5 m: one long piece cannot follow the bend where the rope meets the ground
+	const int32 Stride = FMath::Clamp(FMath::RoundToInt(FMath::Min(Cable.TargetPieceLength, 150.f) / Seg), 1, N - 1);
+	auto Tangent = [&](int32 i) { return (P[FMath::Min(i + 1, N - 1)] - P[FMath::Max(i - 1, 0)]) / float(FMath::Min(i + 1, N - 1) - FMath::Max(i - 1, 0)); };
+	struct FCablePiece
+	{
+		FVector Start;
+		FVector StartTangent;
+		FVector End;
+		FVector EndTangent;
+	};
+	TArray<FCablePiece, TInlineAllocator<32>> Pieces;
+	if (bGroundReady)
+	{
+		for (int32 Index = 1; Index < N && bGroundReady; ++Index)
+		{
+			P[Index].Z = FMath::Max(P[Index].Z, GroundAt(P[Index]) + Radius);
+		}
+	}
+	auto AddGroundFittedPiece = [&](auto&& FitPiece, FCablePiece Piece, int32 Depth) -> void
+	{
+		const double Length = FMath::Max3(FVector::Distance(Piece.Start, Piece.End), Piece.StartTangent.Size(), Piece.EndTangent.Size());
+		const int32 Steps = FMath::Clamp(FMath::CeilToInt(Length / TerSpline::CableClearanceSampleSpacing), 2, 64);
+		double Lift = 0.0;
+		for (int32 Step = 1; Step < Steps && bGroundReady; ++Step)
+		{
+			const double Alpha = double(Step) / Steps;
+			const FVector Sample = FMath::CubicInterp(Piece.Start, Piece.StartTangent, Piece.End, Piece.EndTangent, Alpha);
+			const double Deficit = GroundAt(Sample) + Radius - Sample.Z;
+			if (Deficit > 0.1)
+			{
+				Lift = FMath::Max(Lift, (Deficit + 0.35) / (4.0 * Alpha * (1.0 - Alpha)));
+			}
+		}
+		if (!bGroundReady)
+		{
+			return;
+		}
+		if (Lift > FMath::Clamp(Length * 0.1, 4.0, 25.0) && Depth < 3 && Length > 12.5)
+		{
+			FVector Midpoint = FMath::CubicInterp(Piece.Start, Piece.StartTangent, Piece.End, Piece.EndTangent, 0.5);
+			const FVector MidTangent = FMath::CubicInterpDerivative(Piece.Start, Piece.StartTangent, Piece.End, Piece.EndTangent, 0.5) * 0.5;
+			Midpoint.Z = FMath::Max(Midpoint.Z, GroundAt(Midpoint) + Radius);
+			if (bGroundReady)
+			{
+				FitPiece(FitPiece, {Piece.Start, Piece.StartTangent * 0.5, Midpoint, MidTangent}, Depth + 1);
+				FitPiece(FitPiece, {Midpoint, MidTangent, Piece.End, Piece.EndTangent * 0.5}, Depth + 1);
+			}
+			return;
+		}
+		// These Hermite tangent changes add 4 * Lift * Alpha * (1 - Alpha) in Z, preserving both endpoints and XY.
+		Piece.StartTangent.Z += 4.0 * Lift;
+		Piece.EndTangent.Z -= 4.0 * Lift;
+		Pieces.Add(Piece);
+	};
+	for (int32 A = 0; A < N - 1 && bGroundReady; A += Stride)
+	{
+		const int32 B = FMath::Min(A + Stride, N - 1);
+		AddGroundFittedPiece(AddGroundFittedPiece, {P[A], Tangent(A) * (B - A), P[B], Tangent(B) * (B - A)}, 0);
+	}
+	if (bGroundReady && bSimulate)
 	{
 		if (Cache.Num() > 512)
 		{
@@ -1171,19 +1533,136 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 		}
 		Cache.Add(CacheKey, P);
 	}
-
-	// Lay it: every Stride-th particle, Catmull-Rom tangents so a few pieces still follow the curve.
-	// pieces of at most 1.5 m: one long piece cannot follow the bend where the rope meets the ground
-	const int32 Stride = FMath::Clamp(FMath::RoundToInt(FMath::Min(Cable.TargetPieceLength, 150.f) / Seg), 1, N - 1);
-	auto Tangent = [&](int32 i) { return (P[FMath::Min(i + 1, N - 1)] - P[FMath::Max(i - 1, 0)]) / float(FMath::Min(i + 1, N - 1) - FMath::Max(i - 1, 0)); };
-	int32 A = 0;
-	while (A < N - 1)
+	if (!bGroundReady)
 	{
-		const int32 B = FMath::Min(A + Stride, N - 1);
-		const float Gap = float(B - A);
-		AddGeneratedSplineMesh(Cable.Mesh, P[A], Tangent(A) * Gap, P[B], Tangent(B) * Gap,
+		if (!bInteractive)
+		{
+			Cache.Remove(CacheKey);
+		}
+		P = InitialShape;
+		Pieces.Reset();
+		for (int32 A = 0; A < N - 1; A += Stride)
+		{
+			const int32 B = FMath::Min(A + Stride, N - 1);
+			Pieces.Add({P[A], Tangent(A) * (B - A), P[B], Tangent(B) * (B - A)});
+		}
+	}
+	for (const FCablePiece& Piece : Pieces)
+	{
+		AddGeneratedSplineMesh(Cable.Mesh, Piece.Start, Piece.StartTangent, Piece.End, Piece.EndTangent,
 			Cable.CrossScale, Cable.ForwardAxis, ECollisionEnabled::NoCollision, Cable.Material);
-		A = B;
+	}
+}
+
+void ATerSplineActor::AddBrokenCableSpark(USceneComponent* Parent, const FTransform& RelativeTransform, FName SocketName)
+{
+	if (!BrokenCableSparks)
+	{
+		return;
+	}
+	UNiagaraComponent* Spark = TerSpline::TakeFromPool(this, &TerSpline::FBuildPool::CableSparks);
+	const bool bNew = !Spark;
+	if (bNew)
+	{
+		Spark = TerSpline::NewGenerated<UNiagaraComponent>(this, Parent);
+		Spark->SetupAttachment(Parent, SocketName);
+		Spark->SetAutoActivate(false);
+		Spark->SetAutoDestroy(false);
+	}
+	else if (Spark->GetAttachParent() != Parent || Spark->GetAttachSocketName() != SocketName)
+	{
+		Spark->AttachToComponent(Parent, FAttachmentTransformRules::KeepRelativeTransform, SocketName);
+	}
+	Spark->SetRelativeTransform(RelativeTransform);
+	if (Spark->GetAsset() != BrokenCableSparks)
+	{
+		Spark->SetAsset(BrokenCableSparks);
+	}
+	if (bNew)
+	{
+		Spark->RegisterComponent();
+		if (GetWorld() && !GetWorld()->IsGameWorld())
+		{
+			Spark->Activate(true);
+		}
+	}
+	BrokenCableSparkComponents.Add(Spark);
+}
+
+void ATerSplineActor::UpdateBrokenLineGroundTimer()
+{
+	FTimerManager& Timers = GetWorldTimerManager();
+	if (PendingBrokenLineGroundProbes.IsEmpty())
+	{
+		Timers.ClearTimer(BrokenLineGroundTimer);
+	}
+	else if (!Timers.IsTimerActive(BrokenLineGroundTimer))
+	{
+		Timers.SetTimer(BrokenLineGroundTimer, this, &ThisClass::RetryBrokenLinesWhenGroundIsReady,
+			TerSpline::CableGroundRetryInterval, true);
+	}
+}
+
+void ATerSplineActor::RetryBrokenLinesWhenGroundIsReady()
+{
+	const FTransform& Transform = GetActorTransform();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(TerSplineRope), true, this);
+	for (const FVector& Local : PendingBrokenLineGroundProbes)
+	{
+		FVector Impact;
+		if (!TerSpline::TraceBrokenCableGround(this, GetWorld(), Transform.TransformPosition(Local), Params, Impact))
+		{
+			return;
+		}
+	}
+	Rebuild();
+}
+
+void ATerSplineActor::UpdateBrokenCableSparkTimer()
+{
+	// Older maps can still contain saved effects at fixed spline endpoints until they are rebuilt.
+	BrokenCableSparkComponents.RemoveAll([](const UNiagaraComponent* Spark)
+	{
+		return !IsValid(Spark) || !Cast<UTerBrokenCableComponent>(Spark->GetAttachParent());
+	});
+	FTimerManager& Timers = GetWorldTimerManager();
+	if (BrokenCableSparkComponents.IsEmpty() || GetNetMode() == NM_DedicatedServer)
+	{
+		Timers.ClearTimer(BrokenCableSparkTimer);
+	}
+	else if (!Timers.IsTimerActive(BrokenCableSparkTimer))
+	{
+		const FRandomStream Stagger(GetUniqueID());
+		Timers.SetTimer(BrokenCableSparkTimer, this, &ThisClass::PlayNearbyBrokenCableSparks,
+			TerSpline::CableSparkInterval, true, Stagger.FRandRange(0.15f, TerSpline::CableSparkInterval));
+	}
+}
+
+void ATerSplineActor::PlayNearbyBrokenCableSparks()
+{
+	const APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+	if (!Controller)
+	{
+		return;
+	}
+	FVector ViewLocation;
+	FRotator ViewRotation;
+	Controller->GetPlayerViewPoint(ViewLocation, ViewRotation);
+	for (UNiagaraComponent* Spark : BrokenCableSparkComponents)
+	{
+		if (IsValid(Spark) && !Spark->IsActive())
+		{
+			const UTerBrokenCableComponent* Cable = Cast<UTerBrokenCableComponent>(Spark->GetAttachParent());
+			if (!Cable || Cable->IsWaitingForGround())
+			{
+				continue;
+			}
+			Spark->UpdateComponentToWorld();
+			if (FVector::DistSquared(ViewLocation, Spark->GetComponentLocation()) <= FMath::Square(TerSpline::CableSparkRange))
+			{
+				Spark->Activate(true);
+			}
+		}
 	}
 }
 

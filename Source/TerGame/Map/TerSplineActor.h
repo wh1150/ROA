@@ -9,6 +9,8 @@
 class USplineComponent;
 class UStaticMesh;
 class UMaterialInterface;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class ATerSplineActor;
 
 /** How the stretch between two spline points is filled. */
@@ -273,6 +275,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Random")
 	FVector2D BrokenAt = FVector2D(0.3f, 0.7f);
 
+	/** Optional burst played at the free end of each broken wire. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Random|Broken Cable")
+	TObjectPtr<UNiagaraSystem> BrokenCableSparks;
+
 	/** New random picks (changes RandomSeed). */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Random")
 	void Reroll();
@@ -315,8 +321,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Spline|Build")
 	void AddSagLine(FVector A, FVector B, const FTerSplineSegmentStyle& Style);
 
-	/** Attach points of a node in actor space, with their socket indices (0..N-1 for mesh nodes). */
-	void GetNodeSockets(int32 PointIndex, TArray<int32>& OutIndices, TArray<FVector>& OutPoints) const;
+	/** Attach points of a node in actor space, with their socket indices (0..N-1 for mesh nodes). OutOrigin: the pole foot. */
+	void GetNodeSockets(int32 PointIndex, TArray<int32>& OutIndices, TArray<FVector>& OutPoints, FVector* OutOrigin = nullptr) const;
 
 	/** true when an actor (pole) was built at the point. */
 	bool HasNodeActor(int32 PointIndex) const;
@@ -325,6 +331,9 @@ public:
 	void AddBrokenLine(FVector Anchor, FVector Toward, const FTerCableVariant& Cable, FRandomStream& Stream);
 
 protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
 	/** The actor class for a point: NodeOverrides, then NodeVariants, then DefaultNode. */
 	TSubclassOf<AActor> ResolveNodeClass(int32 PointIndex) const;
 	FRandomStream PointStream(int32 PointIndex, int32 Salt) const;
@@ -348,4 +357,20 @@ protected:
 	void SnapPointsToGround();
 	int32 NumSegments() const;
 	float DistanceAtPoint(int32 PointIndex) const;
+
+private:
+	void AddBrokenCableSpark(USceneComponent* Parent, const FTransform& RelativeTransform, FName SocketName = NAME_None);
+	void UpdateBrokenLineGroundTimer();
+	void RetryBrokenLinesWhenGroundIsReady();
+	void UpdateBrokenCableSparkTimer();
+	void PlayNearbyBrokenCableSparks();
+
+	UPROPERTY()
+	TArray<TObjectPtr<UNiagaraComponent>> BrokenCableSparkComponents;
+
+	UPROPERTY()
+	TArray<FVector> PendingBrokenLineGroundProbes;
+
+	FTimerHandle BrokenLineGroundTimer;
+	FTimerHandle BrokenCableSparkTimer;
 };

@@ -1,4 +1,5 @@
 #include "Map/TerSlumUtilities.h"
+#include "Map/TerPoleActor.h"
 #include "Map/TerShantyHouse.h"
 #include "Map/TerSplineActor.h"
 #include "Components/SplineComponent.h"
@@ -46,6 +47,17 @@ namespace TerSlumUtilities
 		FVector End = FVector::ZeroVector;
 		double Best = TNumericLimits<double>::Max();
 		int32 NearestNode = 0;
+		// Poles tagged NoServiceDrop (transmission towers) carry no house drops: their sockets are never a drop end.
+		static const FName NoDropTag(TEXT("NoServiceDrop"));
+		TArray<FVector> NoDropSockets;
+		for (TActorIterator<ATerPoleActor> It(House->GetWorld()); It; ++It)
+		{
+			if (It->ActorHasTag(NoDropTag))
+			{
+				for (const UTerCableSocketComponent* S : It->GetCableSockets()) { NoDropSockets.Add(S->GetComponentLocation()); }
+				NoDropSockets.Add(It->GetActorLocation());
+			}
+		}
 		for (TActorIterator<ATerSplineActor> It(House->GetWorld()); It; ++It)
 		{
 			ATerSplineActor* Line = *It;
@@ -64,6 +76,7 @@ namespace TerSlumUtilities
 				for (const FVector& Local : Points)
 				{
 					const FVector World = Line->GetActorTransform().TransformPosition(Local);
+					if (NoDropSockets.ContainsByPredicate([&World](const FVector& P) { return FVector::DistSquared(P, World) < 1.0; })) { continue; }
 					const double Distance = FVector::DistSquared(Start, World);
 					if (Distance < Best) { Best = Distance; End = World; Nearest = Line; NearestNode = Node; }
 				}
