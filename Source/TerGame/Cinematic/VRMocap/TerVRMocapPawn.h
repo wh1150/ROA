@@ -4,6 +4,7 @@
 #include "InputCoreTypes.h"
 #include "TerVRMocapPawn.generated.h"
 
+struct FAnimExtractContext;
 struct FInputActionValue;
 class UAnimSequence;
 class UCameraComponent;
@@ -255,20 +256,7 @@ private:
 	/** Component-space transform of a bone at time 0 of an animation (falls back to the reference pose). */
 	FTransform AnimBoneComponentSpace(const UAnimSequence* Anim, FName Bone) const;
 	/** Local base-pose transform of a mesh bone from an animation: its rotation, this mesh's bone length. */
-	FTransform SampleBaseBone(const UAnimSequence* Anim, int32 MeshIndex, int32 SkeletonIndex, const struct FAnimExtractContext& Context) const;
-
-	URigHierarchy* CachedHierarchy = nullptr;
-	int32 HeadIndex = INDEX_NONE;
-	TArray<int32> HeadChain;
-	TArray<int32> RigBoneIndices;
-	TArray<int32> SkeletonBoneIndices;
-	FArm LeftArm;
-	FArm RightArm;
-	double StandTime = 0.0;
-	double SitTime = 0.0;
-	float HipScale = 1.f;
-	float StandHeadHeight = 0.f;
-	float SitHeadHeight = 0.f;
+	FTransform SampleBaseBone(const UAnimSequence* Anim, int32 MeshIndex, int32 SkeletonIndex, const FAnimExtractContext& Context) const;
 
 	/** Places Body under the HMD facing its yaw and rebinds the head; keeps hand offsets. */
 	bool CalibrateBody();
@@ -287,6 +275,20 @@ private:
 	void Move(const FInputActionValue& Value);
 	void Turn(const FInputActionValue& Value);
 	void ArmTurn() { bTurnArmed = true; }
+
+	/** Rig the caches below were built for (rebuilt when the Control Rig recreates its hierarchy). */
+	TWeakObjectPtr<URigHierarchy> CachedHierarchy;
+	int32 HeadIndex = INDEX_NONE;
+	TArray<int32> HeadChain;
+	TArray<int32> RigBoneIndices;
+	TArray<int32> SkeletonBoneIndices;
+	FArm LeftArm;
+	FArm RightArm;
+	double StandTime = 0.0;
+	double SitTime = 0.0;
+	float HipScale = 1.f;
+	float StandHeadHeight = 0.f;
+	float SitHeadHeight = 0.f;
 
 	bool bTurnArmed = true;
 
