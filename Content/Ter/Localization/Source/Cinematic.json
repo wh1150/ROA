@@ -1,0 +1,194 @@
+{
+	"schemaVersion": 1,
+	"target": "TerText",
+	"nativeCulture": "ko",
+	"tables": [
+		{
+			"id": "Ter.Cinematic",
+			"assetPath": "/Game/Ter/Localization/StringTables/ST_Ter_Cinematic",
+			"entries": [
+				{
+					"key": "Prologue.Credit1.Names1",
+					"source": "팀장  신희성",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names2"
+					}
+				},
+				{
+					"key": "Prologue.Credit1.Names2",
+					"source": "부팀장  송용수",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag2"
+					}
+				},
+				{
+					"key": "Prologue.Credit1.Tag1",
+					"source": "UI / 시네마틱",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names1"
+					}
+				},
+				{
+					"key": "Prologue.Credit1.Tag2",
+					"source": "모델링",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag1"
+					}
+				},
+				{
+					"key": "Prologue.Credit2.Names1",
+					"source": "이승재",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names2"
+					}
+				},
+				{
+					"key": "Prologue.Credit2.Names2",
+					"source": "안재관",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag2"
+					}
+				},
+				{
+					"key": "Prologue.Credit2.Tag1",
+					"source": "월드",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names1"
+					}
+				},
+				{
+					"key": "Prologue.Credit2.Tag2",
+					"source": "VFX",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag1"
+					}
+				},
+				{
+					"key": "Prologue.Credit3.Names1",
+					"source": "최배성",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names2"
+					}
+				},
+				{
+					"key": "Prologue.Credit3.Names2",
+					"source": "황원혁",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag2"
+					}
+				},
+				{
+					"key": "Prologue.Credit3.Tag1",
+					"source": "캐릭터",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names1"
+					}
+				},
+				{
+					"key": "Prologue.Credit3.Tag2",
+					"source": "캐릭터 / 엘리트 몬스터",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag1"
+					}
+				},
+				{
+					"key": "Prologue.Credit4.Names1",
+					"source": "김인우",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names2"
+					}
+				},
+				{
+					"key": "Prologue.Credit4.Names2",
+					"source": "오진민",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag2"
+					}
+				},
+				{
+					"key": "Prologue.Credit4.Tag1",
+					"source": "AI 일반 몬스터",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names1"
+					}
+				},
+				{
+					"key": "Prologue.Credit4.Tag2",
+					"source": "AI 보스 몬스터",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag1"
+					}
+				},
+				{
+					"key": "Prologue.Credit5.Names1",
+					"source": "신다인",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Tag1"
+					}
+				},
+				{
+					"key": "Prologue.Credit5.Tag1",
+					"source": "시스템 통합",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Names1"
+					}
+				},
+				{
+					"key": "Prologue.Present",
+					"source": "메카공룡절단괴이소녀 제공",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Present"
+					}
+				},
+				{
+					"key": "Prologue.Title",
+					"source": "Rebellion of Ark",
+					"metadata":
+					{
+						"Sequence": "LS_Ch0_Scene1_Prologue",
+						"Target": "Title"
+					}
+				}
+			]
+		}
+	],
+	"redirects": []
+}
