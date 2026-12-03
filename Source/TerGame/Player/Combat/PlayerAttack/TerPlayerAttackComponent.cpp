@@ -27,6 +27,8 @@
 #include "TimerManager.h"
 #include "VFX/BulletTime/TerBulletTimeNiagaraComponent.h"
 #include "VFX/Hit/TerHitVFXComponent.h"
+#include "VFX/Hit/TerAttackVFXProfile.h"
+#include "GameFramework/Pawn.h"
 
 namespace TerPlayerAttackComponentPrivate
 {
@@ -287,6 +289,7 @@ void UTerPlayerAttackComponent::SweepBlade(const FVector& Base, const FVector& T
 	SweepHits.Reset();
 	ScratchHitSampleIndices.Reset();
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerPlayerAttack), false, GetOwner());
+	QueryParams.bReturnPhysicalMaterial = true;
 	QueryParams.AddIgnoredActor(WeaponMesh->GetOwner());
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(TraceData->TraceRadius);
 	for (int32 Index = 0; Index < CurrentPointsBuffer.Num(); ++Index)
@@ -480,6 +483,27 @@ void UTerPlayerAttackComponent::ProcessHits(const TArray<FHitResult>& Hits)
 		if (IsValid(Actor) && !HitComponents.Contains(Actor))
 		{
 			HitComponents.Add(Actor).Add(Hit.GetComponent());
+			// Reuse the blade sweep and its per-attack deduplication for environment impacts.
+			// Enemy reactions keep their existing damage receiver route.
+			if (AttackShape == ETerPlayerAttackShape::WeaponTrace && !Cast<APawn>(Actor) &&
+				Hit.PhysMaterial.IsValid() && ActiveHitVFX.DefaultProfile && ActiveHitVFX.DefaultProfile->SurfaceHitProfile &&
+				!ActiveHitVFX.EffectTag.MatchesTagExact(TerCombatGameplayTags::VFX_Hit_None))
+			{
+				if (const FTerHitVFXSettings* Effect = ActiveHitVFX.DefaultProfile->SurfaceHitProfile->FindEffect(
+					Hit.PhysMaterial.Get(), ActiveHitVFX.DefaultProfile->SurfaceHitWeapon))
+				{
+					const FVector Normal = Hit.ImpactNormal.GetSafeNormal();
+					FVector Tangent = FVector::VectorPlaneProject(ActiveHitVFX.WeaponTraceDirection, Normal).GetSafeNormal();
+					if (Tangent.IsNearlyZero())
+					{
+						FVector Other;
+						Normal.FindBestAxisVectors(Tangent, Other);
+					}
+					const FTransform Impact(FRotationMatrix::MakeFromZX(Normal, Tangent).ToQuat(),
+						Hit.ImpactPoint + Normal * 1.0f);
+					UTerHitVFXComponent::PlayEffect(*Effect, GetOwner(), Hit, Impact);
+				}
+			}
 			NewHits.Emplace(Hit, false);
 		}
 		else if (IsValid(Actor) && !HitComponents.FindChecked(Actor).Contains(Hit.GetComponent()))

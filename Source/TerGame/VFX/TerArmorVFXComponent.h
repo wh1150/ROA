@@ -110,6 +110,7 @@ private:
 	/** Coalesced to the next tick so spawn-time MaxHealth/Health initialization never flashes smoke. */
 	void HandleHealthChanged(const FOnAttributeChangeData& Data);
 	void RefreshHealthParts();
+	void RefreshCriticalEmbers();
 	/** Combat clears reaction overrides on every ability system initialization, so this runs after each one. */
 	void ApplyDeathMontageOverride();
 	void UpdatePart(int32 Index, bool bBroken, bool bAllowBreakBurst);
@@ -146,6 +147,8 @@ private:
 	/** Kept remains stop smoking once the corpse has settled. */
 	bool bRemainsSettled = false;
 	bool bDamageBudgetGranted = false;
+	bool bCriticalHealth = false;
+	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> CriticalEmbers;
 	bool bInitialActorCollision = true;
 	bool bInitialBlendPhysics = false;
 	/** Attack direction of the killing blow; a rigor body topples along it. */
@@ -194,7 +197,7 @@ private:
 	TArray<TWeakObjectPtr<USkeletalMeshComponent>> DissolveMeshes;
 
 	UPROPERTY(Transient) TObjectPtr<UBossArmorComponent> Armor;
-	/** Set instead of Armor for health-driven profiles. */
+	/** Also observes health on armored walkers when critical embers are configured. */
 	UPROPERTY(Transient) TObjectPtr<UAbilitySystemComponent> HealthSource;
 	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> Mesh;
 	UPROPERTY(Transient) TObjectPtr<UTerCombatComponent> Combat;

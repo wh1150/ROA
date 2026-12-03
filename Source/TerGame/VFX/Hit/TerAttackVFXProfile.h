@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "VFX/Hit/TerSurfaceHitProfile.h"
 #include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerAttackVFXProfile.generated.h"
 
@@ -18,6 +19,12 @@ public:
 	/** 정확히 일치하는 태그의 효과 묶음을 사용합니다. 빈 항목을 등록하면 해당 태그의 효과를 생성하지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(Categories="Ter.VFX.Hit"))
 	TMap<FGameplayTag, FTerHitVFXEntry> Effects;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX|Environment")
+	TObjectPtr<UTerSurfaceHitProfile> SurfaceHitProfile;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX|Environment")
+	ETerSurfaceHitWeapon SurfaceHitWeapon = ETerSurfaceHitWeapon::Katana;
 
 	static const FTerHitVFXEntry* ResolveEffect(FGameplayTag EffectTag,
 		const UTerAttackVFXProfile* DefaultProfile, const UTerAttackVFXProfile* OverrideProfile = nullptr);

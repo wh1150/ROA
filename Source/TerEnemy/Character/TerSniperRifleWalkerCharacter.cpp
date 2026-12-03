@@ -9,6 +9,7 @@
 #include "MontageData/TerRifleEnemyMontageData.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/ShapeComponent.h"
 #include "Controller/TerWalkerAIController.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "NiagaraComponent.h"
@@ -22,6 +23,7 @@ namespace TerSniperWalkerPrivate
 	const FName BeamStartName(TEXT("User.BeamStart"));
 	const FName BeamEndName(TEXT("User.BeamEnd"));
 	const FName WarningProgressName(TEXT("User.WarningProgress"));
+	const FName LaserHitVisibleName(TEXT("User.LaserHitVisible"));
 	constexpr float MaxAimOffsetYaw = 180.f; // AO 에셋 yaw 축 범위
 	constexpr float MaxTurnStepYaw = 179.f;  // Turn 애니·모션 워핑은 최단 방향으로 돌므로 한 번에 180 미만만 돈다
 	constexpr float AimYawHandoverSpeed = 360.f; // 짧은 쪽 Turn 동안 AO 를 넘기는 속도(도/초)
@@ -55,6 +57,7 @@ void ATerSniperRifleWalkerCharacter::BeginPlay()
 	{
 		// 레이저 파라미터는 TG_PostUpdateWork 에서 넣으므로 Niagara 는 그 뒤에 틱해야 같은 프레임에 반영된다.
 		LaserComponent->SetTickBehavior(ENiagaraTickBehavior::ForceTickLast);
+		LaserComponent->SetVariableFloat(TerSniperWalkerPrivate::LaserHitVisibleName, 0.f);
 		SetLaserWarningProgress(0.f);
 		RequestLaserUpdate();
 		LaserComponent->Activate(true);
@@ -446,6 +449,14 @@ void ATerSniperRifleWalkerCharacter::UpdateLaser()
 
 	LaserComponent->SetVariablePosition(TerSniperWalkerPrivate::BeamStartName, MuzzleStart);
 	LaserComponent->SetVariablePosition(TerSniperWalkerPrivate::BeamEndName, MuzzleStart + MuzzleDirection * Length);
+
+	// 보이는 표면에만 접촉점을 표시한다. 전투 트레이스가 막히는 숨겨진 활성화 볼륨은 제외한다.
+	const UPrimitiveComponent* HitComponent = Hit.GetComponent();
+	const AActor* HitActor = Hit.GetActor();
+	const bool bSurfaceHit = bHit && IsValid(HitActor) && !HitActor->IsHidden()
+		&& !Cast<ATerCharacter>(HitActor) && IsValid(HitComponent)
+		&& !HitComponent->IsA<UShapeComponent>() && HitComponent->IsVisible() && !HitComponent->bHiddenInGame;
+	LaserComponent->SetVariableFloat(TerSniperWalkerPrivate::LaserHitVisibleName, bSurfaceHit ? 1.f : 0.f);
 }
 
 void ATerSniperRifleWalkerCharacter::DestroyLaser()

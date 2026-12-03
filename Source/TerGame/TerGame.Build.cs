@@ -19,6 +19,7 @@ public class TerGame : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"PhysicsCore",
 				"GameplayTags",
 				"GameplayAbilities",
 				"GameplayTasks",

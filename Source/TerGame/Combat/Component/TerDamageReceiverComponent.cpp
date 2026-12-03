@@ -14,6 +14,8 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Event/TerPlayerBurstEvents.h"
 #include "Player/Event/TerPlayerEventTags.h"
@@ -318,7 +320,42 @@ void UTerDamageReceiverComponent::PlayHitVFX(
 	{
 		FTransform ReceiveTransform = ImpactTransform;
 		ResolveHitEffectTransform(EffectContext, CombatHitData, Resolution, ReceiveTransform);
-		UTerHitVFXComponent::PlayEffect(*ReceivedEffect, Source, *Hit, ReceiveTransform);
+		FVector WeaponTraceDirection = VFXRequest &&
+			VFXRequest->HitVFX.bAlignAttackEffectToWeaponTrace
+			? VFXRequest->HitVFX.WeaponTraceDirection : FVector::ZeroVector;
+		// Use the blade sample that actually contacted this target for unarmored sparks.
+		if (!Resolution.ArmorHitVFXProfile && VFXRequest && VFXRequest->HitVFX.bAlignAttackEffectToWeaponTrace)
+		{
+			const FVector ContactDirection = Hit->TraceEnd - Hit->TraceStart;
+			if (!ContactDirection.ContainsNaN() && !ContactDirection.IsNearlyZero())
+			{
+				WeaponTraceDirection = ContactDirection;
+			}
+		}
+		if (!WeaponTraceDirection.ContainsNaN() && !WeaponTraceDirection.IsNearlyZero())
+		{
+			// Project the slash onto the viewer's impact plane instead of firing through the target.
+			FVector PlaneNormal = Hit->ImpactNormal.GetSafeNormal();
+			FVector OutwardDirection = PlaneNormal;
+			if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(GetOwner(), 0))
+			{
+				PlaneNormal = Camera->GetCameraRotation().Vector();
+				OutwardDirection = -PlaneNormal;
+			}
+			if (!PlaneNormal.IsNearlyZero())
+			{
+				const FVector Tangent = FVector::VectorPlaneProject(WeaponTraceDirection.GetSafeNormal(), PlaneNormal);
+				// A head-on thrust has no visible slash direction; use the outward normal in that case.
+				WeaponTraceDirection = Tangent.SizeSquared() > 0.0025f
+					? Tangent.GetSafeNormal() : OutwardDirection;
+				if (!Resolution.ArmorHitVFXProfile && Tangent.SizeSquared() > 0.0025f)
+				{
+					// Keep the on-screen slash direction, with a small bias out toward the viewer.
+					WeaponTraceDirection = (WeaponTraceDirection + OutwardDirection * 0.3f).GetSafeNormal();
+				}
+			}
+		}
+		UTerHitVFXComponent::PlayEffect(*ReceivedEffect, Source, *Hit, ReceiveTransform, WeaponTraceDirection);
 	}
 }
 

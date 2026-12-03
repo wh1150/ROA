@@ -71,11 +71,11 @@ void UTerArmorVFXComponent::BeginPlay()
 		return;
 	}
 	Mesh = ResolveMesh();
-	if (Profile->bHealthDriven)
+	if (Profile->bHealthDriven || (Profile->Effects && Profile->Effects->CriticalEmbersEffect.System))
 	{
 		HealthSource = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
 	}
-	else
+	if (!Profile->bHealthDriven)
 	{
 		Armor = GetOwner()->FindComponentByClass<UBossArmorComponent>();
 	}
@@ -119,8 +119,8 @@ void UTerArmorVFXComponent::BeginPlay()
 		MaxHealthChangedHandle = HealthSource->GetGameplayAttributeValueChangeDelegate(
 			UTerCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthChanged);
 		HandleHealthChanged(FOnAttributeChangeData());
-		return;
 	}
+	if (Profile->bHealthDriven || !Armor) return;
 	Armor->OnArmorEntryChanged.AddUniqueDynamic(this, &ThisClass::HandleArmorChanged);
 	// Armor may have initialized before this component's BeginPlay. Do not replay old explosions.
 	for (int32 Index = 0; Index < Profile->Parts.Num(); ++Index)
@@ -176,6 +176,14 @@ void UTerArmorVFXComponent::RefreshHealthParts()
 	const float MaxHealth = HealthSource->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute());
 	const float Ratio = MaxHealth > 0.0f
 		? HealthSource->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) / MaxHealth : 1.0f;
+	const bool bCritical = Ratio > 0.0f && Ratio <= 0.2f && DeathPhase == EDeathPhase::Alive;
+	if (bCriticalHealth != bCritical)
+	{
+		bCriticalHealth = bCritical;
+		RefreshDamageRegistration();
+		RefreshCriticalEmbers();
+	}
+	if (!Profile->bHealthDriven) return;
 	for (int32 Index = 0; Index < Profile->Parts.Num() && RuntimeParts.IsValidIndex(Index); ++Index)
 	{
 		const float Threshold = Profile->Parts[Index].HealthThreshold;
@@ -243,7 +251,7 @@ void UTerArmorVFXComponent::RefreshDamageRegistration()
 	{
 		return;
 	}
-	const bool bWanted = !bRemainsSettled && (bDeathDamage || bShowDamageWhileIntact
+	const bool bWanted = !bRemainsSettled && (bDeathDamage || bShowDamageWhileIntact || bCriticalHealth
 		|| RuntimeParts.ContainsByPredicate([](const FTerArmorVFXRuntimePart& Part) { return Part.bBroken; }));
 	Presentation->UpdateDamageSource(this, bWanted);
 }
@@ -251,9 +259,34 @@ void UTerArmorVFXComponent::RefreshDamageRegistration()
 void UTerArmorVFXComponent::SetDamageBudgetGranted(bool bGranted)
 {
 	bDamageBudgetGranted = bGranted;
+	RefreshCriticalEmbers();
 	for (int32 Index = 0; Index < RuntimeParts.Num(); ++Index)
 	{
 		SetDamageShown(Index, bGranted && (RuntimeParts[Index].bBroken || bShowDamageWhileIntact || bDeathDamage));
+	}
+}
+
+void UTerArmorVFXComponent::RefreshCriticalEmbers()
+{
+	const bool bShow = bCriticalHealth && bDamageBudgetGranted && DeathPhase == EDeathPhase::Alive
+		&& Profile && Profile->Effects && Profile->Effects->CriticalEmbersEffect.System;
+	if (!bShow)
+	{
+		ReleaseDamageComponent(CriticalEmbers, !bDamageBudgetGranted);
+		return;
+	}
+	if (!IsValid(CriticalEmbers))
+	{
+		static const FName BodyEntry(TEXT("Body"));
+		const FTerArmorVFXPart* Body = Profile->Parts.FindByPredicate(
+			[](const FTerArmorVFXPart& Part) { return Part.EntryId == BodyEntry; });
+		if (Body)
+		{
+			FTerArmorVFXAttachment Attachment = Body->Sparks;
+			// The spark attachment's +Z points out of the torso; start embers at its surface.
+			Attachment.Offset.AddToTranslation(Attachment.Offset.GetRotation().GetAxisZ() * 12.0f);
+			CriticalEmbers = SpawnAttached(Profile->Effects->CriticalEmbersEffect, Attachment);
+		}
 	}
 }
 
@@ -449,6 +482,7 @@ void UTerArmorVFXComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		GetWorld()->GetTimerManager().ClearTimer(Part.TwitchTimer);
 	}
 	RuntimeParts.Reset();
+	ReleaseDamageComponent(CriticalEmbers, true);
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -511,6 +545,7 @@ void UTerArmorVFXComponent::HandleCombatReaction(FTerCombatReactionResult Result
 		return;
 	}
 	DeathPhase = EDeathPhase::Malfunction;
+	RefreshCriticalEmbers();
 	DeathDirection = AttackDirection;
 	bRigorDeath = Profile->Death.bRigor && FMath::FRand() < Profile->Death.RigorChance;
 	bDeathDamage = true;
@@ -969,6 +1004,8 @@ void UTerArmorVFXComponent::ResetPresentationForReuse()
 		Presentation->Unregister(this);
 	}
 	DeathPhase = EDeathPhase::Alive;
+	ReleaseDamageComponent(CriticalEmbers, true);
+	bCriticalHealth = false;
 	bDeathDamage = false;
 	bRigorDeath = false;
 	bRemainsSettled = false;
@@ -1024,8 +1061,8 @@ void UTerArmorVFXComponent::ResetPresentationForReuse()
 	if (HealthSource)
 	{
 		RefreshHealthParts();
-		return;
 	}
+	if (Profile->bHealthDriven || !Armor) return;
 	for (int32 Index = 0; Index < Profile->Parts.Num(); ++Index)
 	{
 		FBossArmorEntryState State;
