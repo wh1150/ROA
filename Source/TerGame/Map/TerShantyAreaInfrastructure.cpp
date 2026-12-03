@@ -37,20 +37,29 @@ void TerShanty::SpawnAreaInfrastructure(UPCGComponent &Component, const UPCGTerS
 {
 	AActor *Owner = Component.GetOwner();
 	UWorld *World = Owner->GetWorld();
-	auto *Managed = NewObject<UPCGManagedActors>(&Component);
-	Component.AddToManagedResources(Managed);
+#if WITH_EDITOR
+	FName FolderPath;
+	if (!World->IsGameWorld() && Owner)
+	{
+		const FString OwnerFolder = Owner->GetFolderPath().IsNone() ? FString() : Owner->GetFolderPath().ToString();
+		FolderPath = FName(*(OwnerFolder.IsEmpty()
+			? (Owner->GetActorLabel() + TEXT("_Generated"))
+			: (OwnerFolder / (Owner->GetActorLabel() + TEXT("_Generated")))));
+	}
+#endif
 	auto Spawn = [&](UClass *Class, const FTransform &Transform) -> AActor *
 	{
 		if (!Class)
 			return nullptr;
 		FActorSpawnParameters Params;
-		Params.Owner = Owner;
+		Params.Owner = nullptr;
 		Params.bDeferConstruction = true;
+		Params.ObjectFlags = RF_Transactional;
+#if WITH_EDITOR
+		Params.bCreateActorPackage = !World->IsGameWorld();
+#endif
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AActor *Actor = World->SpawnActor(Class, &Transform, Params);
-		if (Actor)
-			Managed->GetMutableGeneratedActors().Add(Actor);
-		return Actor;
+		return World->SpawnActor(Class, &Transform, Params);
 	};
 	auto Ground = [&](FVector2D Point) -> TOptional<FVector>
 	{
@@ -86,6 +95,12 @@ void TerShanty::SpawnAreaInfrastructure(UPCGComponent &Component, const UPCGTerS
 				    FMath::Max(Settings.AlleyWidth, Settings.MinimumAlleyWidth) / Width;
 		}
 		Actor->FinishSpawning(Origin);
+#if WITH_EDITOR
+		if (!World->IsGameWorld() && !FolderPath.IsNone())
+		{
+			Actor->SetFolderPath(FolderPath);
+		}
+#endif
 	};
 	const double HalfWidth = FMath::Max(Settings.AlleyWidth, Settings.MinimumAlleyWidth) * .5;
 	TArray<FVector2D> PolePositions;
@@ -292,48 +307,6 @@ void TerShanty::SpawnAreaInfrastructure(UPCGComponent &Component, const UPCGTerS
 	if (!bStamped)
 		for (const auto &Road : Roads)
 			AddSpline(Settings.AlleyRoadClass, Road, true);
-	UClass *Fence = Settings.FenceClass.Get();
-	auto *LengthProperty = Fence ? FindFProperty<FNumericProperty>(Fence, TEXT("Length")) : nullptr;
-	if (LengthProperty && LengthProperty->IsFloatingPoint())
-	{
-		const double Tile =
-		    FMath::Max(25., LengthProperty->GetFloatingPointPropertyValue(
-		                        LengthProperty->ContainerPtrToValuePtr<void>(Fence->GetDefaultObject())));
-		for (const auto &Gap : Layout.FrontageGaps)
-		{
-			const int32 Count = FMath::Max(1, FMath::CeilToInt((Gap.Value - Gap.Key).Size() / Tile));
-			for (int32 I = 0; I < Count; ++I)
-			{
-				FVector2D A = FMath::Lerp(Gap.Key, Gap.Value, double(I) / Count),
-				          B = FMath::Lerp(Gap.Key, Gap.Value, double(I + 1) / Count);
-				const int32 Samples = FMath::Max(1, FMath::CeilToInt((B - A).Size() / 25.));
-				bool Fits = true;
-				for (int32 K = 0; K <= Samples && Fits; ++K)
-				{
-					const auto P = FMath::Lerp(A, B, double(K) / Samples);
-					Fits = Clear(P, 28) &&
-					       !PolePositions.ContainsByPredicate([&](FVector2D Q) { return (P - Q).Size() < 70; });
-					for (const auto &Path : Layout.AlleyPaths)
-						for (int32 J = 1; Fits && J < Path.Num(); ++J)
-							Fits =
-							    FMath::PointDistToSegmentSquared(FVector(P, 0), FVector(Path[J - 1], 0),
-							                                     FVector(Path[J], 0)) > FMath::Square(HalfWidth + 28);
-				}
-				if (!Fits)
-					continue;
-				auto V = Ground((A + B) * .5);
-				if (!V.IsSet())
-					continue;
-				const FTransform T(FVector(B - A, 0).Rotation(), V.GetValue());
-				if (AActor *F = Spawn(Fence, T))
-				{
-					LengthProperty->SetFloatingPointPropertyValue(LengthProperty->ContainerPtrToValuePtr<void>(F),
-					                                              (B - A).Size());
-					F->FinishSpawning(T);
-				}
-			}
-		}
-	}
 	for (const auto &H : Layout.Houses)
 	{
 		if (!Classes.IsValidIndex(H.TypeIndex))
@@ -343,6 +316,12 @@ void TerShanty::SpawnAreaInfrastructure(UPCGComponent &Component, const UPCGTerS
 		{
 			House->FoundationDepth = H.Foundation;
 			House->FinishSpawning(T);
+#if WITH_EDITOR
+			if (!World->IsGameWorld() && !FolderPath.IsNone())
+			{
+				House->SetFolderPath(FolderPath);
+			}
+#endif
 		}
 	}
 }
