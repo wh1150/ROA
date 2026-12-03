@@ -84,6 +84,7 @@ public class TerGame : ModuleRules
 				"GeometryCollectionEngine",
 				"CableComponent",
 				"Landscape",
+				"ImageCore",           // wet-zone footstep puddle noise (texture CPU copy)
 				"ControlRig",          // VR mocap pawn (Cinematic/VRMocap)
 				"HeadMountedDisplay",  // VR mocap pawn: motion controllers, HMD pose
 			}

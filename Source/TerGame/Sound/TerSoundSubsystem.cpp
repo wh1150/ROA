@@ -22,6 +22,7 @@
 #include "Sound/TerSoundCatalog.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Sound/TerSoundTags.h"
+#include "Sound/TerWetZonePhysicalMaterial.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerSound, Log, All);
@@ -363,9 +364,13 @@ bool UTerSoundSubsystem::TryPlayFoleyEvent(AActor* SourceActor, FGameplayTag Fol
 	FHitResult GroundHit;
 	const bool bHitGround = (bNeedsSurfaceParameter || Scope->FootstepVFX)
 		&& TerSoundSubsystemPrivate::TraceFootstepGround(*World, *SourceActor, FootSocket, GroundHit);
-	const EPhysicalSurface SurfaceType = bHitGround
+	EPhysicalSurface SurfaceType = bHitGround
 		? UPhysicalMaterial::DetermineSurfaceType(GroundHit.PhysMaterial.Get())
 		: SurfaceType_Default;
+	if (const UTerWetZonePhysicalMaterial* WetZone = bHitGround ? Cast<UTerWetZonePhysicalMaterial>(GroundHit.PhysMaterial.Get()) : nullptr)
+	{
+		SurfaceType = WetZone->ResolveSurface(*World, GroundHit);
+	}
 
 	if (bHitGround && Scope->FootstepVFX)
 	{
