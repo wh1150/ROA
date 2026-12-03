@@ -22,11 +22,16 @@ namespace Ter::MuleRig::Sweep
 		constexpr double AirDistance = 442.0;
 		constexpr double Speed = AirDistance / ((Crash - Launch) * (1.0 - 0.5 * Push));
 		const double V = Phase(T, Crash, SlideEnd);
-		// Constant ground deceleration carries the landing velocity into a visible skid.
-		return AirDistance * Distance / (1.0 - 0.5 * Push) + Speed * (SlideEnd - Crash) * V * (1.0 - 0.5 * V);
+		// Enter the skid at flight speed; friction on the folded arm and belly consumes it early.
+		const double Skid = V * (1.0 - V + V * V / 3.0);
+		return AirDistance * Distance / (1.0 - 0.5 * Push) + Speed * (SlideEnd - Crash) * Skid;
 	}
 
-	double Turn(double T) { return 30.0 * Ease(T, StrikeStart + 0.045, Crash); }
+	double Turn(double T)
+	{
+		return 23.0 * Ease(T, StrikeStart + 0.045, Crash)
+			+ 7.0 * Ease(T, StrikeFront, Crash + 0.23);
+	}
 
 	FVector4d LeftArmAngles(double T)
 	{
@@ -40,9 +45,13 @@ namespace Ter::MuleRig::Sweep
 		const double Fall = Phase(T, StrikeEnd, Crash);
 		FVector4d Angles = Open + (Across - Open) * Swing + (Crossed - Across) * Wrap
 			+ (Landed - Crossed) * (Fall * (0.65 + 0.35 * Fall));
+		// The hull launches first. Leave the arm wide, then pull the inner forearm across the chest line.
+		const double Trail = Ease(T, Launch, Launch + 0.15) * (1.0 - Swing);
+		Angles.Y += 7.0 * Trail;
+		Angles.W -= 9.0 * Trail;
 		// Yield at the shoulder as the hull compresses and rebounds over the flat arm.
 		Angles.X += 8.0 * Pulse(T, Crash, Crash + 0.055, Crash + 0.16)
-			- 10.0 * Pulse(T, Crash + 0.055, Crash + 0.20, Crash + 0.40) - 28.0 * Ease(T, SlideEnd + 0.08, LeftReplant + 0.015);
+			- 3.0 * Pulse(T, Crash + 0.055, Crash + 0.20, Crash + 0.40) - 28.0 * Ease(T, SlideEnd + 0.08, LeftReplant + 0.015);
 		return Angles * (UE_DOUBLE_PI / 180.0);
 	}
 
@@ -69,15 +78,15 @@ namespace Ter::MuleRig::Sweep
 		const double Catch = Pulse(T, Crash, Crash + 0.055, Crash + 0.16);
 		const double Bounce = Pulse(T, Crash + 0.045, Crash + 0.20, Crash + 0.45);
 		const double Brace = Pulse(T, SlideEnd - 0.02, SlideEnd + 0.32, SlideEnd + 1.05);
-		const double Pitch = 13.0 * Lift - 6.0 * Stamp + 4.0 * RockBack + 7.0 * Flight - 26.0 * Drop - 3.0 * Catch + 5.0 * Bounce;
-		const double Roll = 6.0 * Load - 8.0 * Coil - 10.0 * Drop + 3.0 * Bounce - 4.0 * Brace;
+		const double Pitch = 13.0 * Lift - 6.0 * Stamp + 4.0 * RockBack + 7.0 * Flight - 26.0 * Drop - 3.0 * Catch + 1.5 * Bounce;
+		const double Roll = 6.0 * Load - 8.0 * Coil - 10.0 * Drop + 0.8 * Bounce - 4.0 * Brace;
 		const double Recoil = Pulse(T, StrikeStart, StrikeStart + 0.09, StrikeEnd + 0.10);
 		return FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(-9.0 * Coil + 5.0 * Flight - 5.0 * Recoil))
 			* FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Pitch))
 			* FQuat(FVector::RightVector, FMath::DegreesToRadians(Roll)),
 			FVector(16.0 * Load - 18.0 * Coil - 15.0 * Drop - 11.0 * Brace,
 				-10.0 * Coil - 62.0 * RockBack + 32.0 * Drop, -14.0 * Load + 21.0 * Lift - 22.0 * Stamp - 25.0 * Coil - 10.0 * RockBack
-				+ 88.0 * Flight - 179.0 * Drop - 12.0 * Catch + 25.0 * Bounce));
+				+ 88.0 * Flight - 179.0 * Drop - 12.0 * Catch + 6.0 * Bounce));
 	}
 
 	FVector Foot(int32 Side, double T, const FVector& Ground)
@@ -112,7 +121,8 @@ namespace Ter::MuleRig::Sweep
 	{
 		const double Preload = (Side == 0 || Side == 3) ? 15.0 * Pulse(T, 0.0, 0.105, 0.35) : 0.0;
 		const double Drive = Side == 0 ? 0.0 : 13.0 * LaunchLoad(T, Stomp);
+		const double LastPush = Side == 1 ? 9.0 * Pulse(T, Launch - 0.055, Launch + 0.065, Launch + 0.18) : 0.0;
 		const double Impact = (Side < 2 ? 16.0 : 8.0) * Pulse(T, Crash - 0.01, Crash + 0.07, Crash + 0.32);
-		return Preload + Drive + Impact;
+		return Preload + Drive + LastPush + Impact;
 	}
 }

@@ -400,7 +400,7 @@ namespace Ter::MuleRig
 		const int32 Iterations, const double Precision,
 		const FVector& Up = FVector::UpVector, const double SupportAlpha = 0.0,
 		const FFootContactLimits* Foot = nullptr, const FLegMotionLimits* Motion = nullptr, const bool bTryReference = true,
-		const int32 PostureBone = INDEX_NONE, const bool bLockSideAxes = false)
+		const int32 PostureBone = INDEX_NONE, const bool bLockSideAxes = false, const FVector4d& RestAngles = FVector4d(0, 0, 0, 0))
 	{
 		const FVector PitchLocal = PelvisPitchAxis(Hierarchy, Upper);
 		const int32 Front = FrontShoulderIndex(Hierarchy, Upper);
@@ -578,7 +578,7 @@ namespace Ter::MuleRig
 						Gradient += Null[Index] * FVector::DotProduct(FVector::CrossProduct(Axes[Index], Shin), Up);
 					}
 					double RestGradient = 0.0;
-					for (int32 Index = 0; Index < 4; ++Index) RestGradient -= Null[Index] * Angles[Index];
+					for (int32 Index = 0; Index < 4; ++Index) RestGradient += Null[Index] * (RestAngles[Index] - Angles[Index]);
 					const double Posture = SupportAlpha > UE_DOUBLE_SMALL_NUMBER && DistSquared < 25.0
 						? FMath::Clamp((DesiredShinUp - FVector::DotProduct(Shin, Up)) * Gradient
 							/ (Gradient * Gradient + 1.0), -0.035, 0.035) * FMath::Clamp(SupportAlpha, 0.0, 1.0)
@@ -1311,9 +1311,12 @@ FRigUnit_MuleMechanism_Execute()
 							Pose.SweepAnchorWorld = ToWorld.TransformPosition(Tip);
 							Pose.bHasSweepAnchor = true;
 						}
-						else if (SweepTime < Sweep::Launch + 0.19)
+						else if (SweepTime < Sweep::Launch + 0.23)
 						{
-							const double Free = FMath::SmoothStep(Sweep::Launch + 0.055, Sweep::Launch + 0.19, SweepTime);
+							// The rear feet finish their drive first. The planted right arm is the last pivot.
+							const double Free = SideIndex == 1
+								? FMath::SmoothStep(Sweep::Launch + 0.105, Sweep::Launch + 0.23, SweepTime)
+								: FMath::SmoothStep(Sweep::Launch, Sweep::Launch + 0.12, SweepTime);
 							Tip = FMath::Lerp(ToWorld.InverseTransformPosition(Pose.SweepAnchorWorld), Tip, Free);
 						}
 					}
@@ -1637,8 +1640,9 @@ FRigUnit_MuleMechanism_Execute()
 					if (FMath::Abs(Offset) <= FMath::DegreesToRadians(7.0) && Reach.Equals(Goal, Precision))
 						SetPelvisPitchAngle(Hierarchy, UpperBone, AttackAngles[0] + Offset);
 					else
+						// Yield at the elbow around the crossed pose while the toe stays on its plate.
 						SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, GetToeTipRest(SideIndex),
-							Goal, Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion, false);
+							Goal, Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion, false, INDEX_NONE, false, GetBulldozerJointAngles(SideIndex));
 				}
 				MaxLegError = FMath::Max(MaxLegError, FVector::Distance(CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)), TargetTransform.GetLocation()));
 			}

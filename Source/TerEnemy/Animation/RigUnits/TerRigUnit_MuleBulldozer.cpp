@@ -174,6 +174,9 @@ namespace Ter::MuleRig
 			const FQuat Rock(Axis, Height / FVector::CrossProduct(Axis, Arm).Z);
 			Result.SetLocation(Pivot + Rock.RotateVector(Arm));
 			Result.SetRotation((Rock * Result.GetRotation()).GetNormalized());
+			// The toe plates stop on contact. Let the elbows yield under a vertical stroke before the shoulder rebounds.
+			const double Crush = FMath::SmoothStep(0.0, 0.19, T) * (1.0 - FMath::SmoothStep(0.19, 0.47, T));
+			Result.AddToTranslation(FVector(0, 0, -9.0 * Crush));
 		}
 		else if (Pose.Z >= 0.0 && Pose.X >= 1.0)
 		{
@@ -181,22 +184,29 @@ namespace Ter::MuleRig
 			// Each shoe catches on a different ridge. Drive the catches by distance so the
 			// last one releases slowly as friction brings the machine to rest.
 			const double Travel = GetBulldozerDashDistanceAlpha(Pose.Z);
-			auto Catch = [Travel](double Start, double Peak, double End)
+			auto Catch = [](double Distance, double Start, double Peak, double End)
 			{
-				return FMath::SmoothStep(Start, Peak, Travel) * (1.0 - FMath::SmoothStep(Peak, End, Travel));
+				return FMath::SmoothStep(Start, Peak, Distance) * (1.0 - FMath::SmoothStep(Peak, End, Distance));
 			};
-			const double LeftCatch = Catch(0.05, 0.16, 0.34) + 0.72 * Catch(0.57, 0.67, 0.79);
-			const double RightCatch = 0.88 * Catch(0.31, 0.42, 0.58) + 0.54 * Catch(0.80, 0.87, 0.98);
+			auto LeftRidges = [&](double D) { return Catch(D, 0.05, 0.16, 0.34) + 0.72 * Catch(D, 0.57, 0.67, 0.79); };
+			auto RightRidges = [&](double D) { return 0.88 * Catch(D, 0.31, 0.42, 0.58) + 0.54 * Catch(D, 0.80, 0.87, 0.96); };
+			const double LeftCatch = LeftRidges(Travel), RightCatch = RightRidges(Travel);
 			const FVector Left = GetBulldozerPoseContact(0, Result);
 			const FVector Right = GetBulldozerPoseContact(1, Result);
 			const FVector Pelvis(0, -78.300017, 326.685997);
 			const FVector Pivot = FMath::Lerp(Left, Right, 0.5 + 0.5 * (RightCatch - LeftCatch)) - Pelvis;
 			const double Push = FMath::Square(FMath::Sin(UE_DOUBLE_PI * FMath::Clamp(Pose.Z / 0.55, 0.0, 1.0)));
 			const FQuat Shudder = FQuat(FVector::UpVector, FMath::DegreesToRadians(2.0 * (LeftCatch - RightCatch)))
-				* FQuat((Right - Left).GetSafeNormal(), FMath::DegreesToRadians(-3.4 * (LeftCatch + RightCatch)))
 				* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-4.0 * Push));
 			Result.SetLocation(Pivot + Shudder.RotateVector(Result.GetLocation() - Pivot));
 			Result.SetRotation((Shudder * Result.GetRotation()).GetNormalized());
+			// The scraping bar climbs the ridge first. A smaller jolt travels back through the frame.
+			const double RearLift = 3.5 * (LeftRidges(Travel - 0.04) + RightRidges(Travel - 0.04));
+			const double FrontLift = 12.0 * (LeftCatch + RightCatch);
+			const FVector RearPivot = GetToeTipRest(2) - Pelvis;
+			const FQuat Heave(FVector::XAxisVector, FMath::Atan2(FrontLift - RearLift, Pivot.Y - RearPivot.Y));
+			Result.SetLocation(RearPivot + Heave.RotateVector(Result.GetLocation() - RearPivot) + FVector(0, 0, RearLift));
+			Result.SetRotation((Heave * Result.GetRotation()).GetNormalized());
 		}
 		return Result;
 	}
@@ -260,7 +270,7 @@ FRigUnit_MuleBulldozer_Execute()
 			// The plate catches first. The shoulder takes the blow and recoils once;
 			// the short loaded interval precedes lift-off, and damping settles it before the dash.
 			const double Time = -4.0 - Pose.Z;
-			const double Recoil = FMath::SmoothStep(0.07, 0.43, Time) * (1.0 - FMath::SmoothStep(0.43, 0.94, Time));
+			const double Recoil = FMath::SmoothStep(0.20, 0.48, Time) * (1.0 - FMath::SmoothStep(0.48, 0.94, Time));
 			const FVector Pelvis(0, -78.300017, 326.685997);
 			const FVector Pivot = Pelvis + BodyPresentation.TransformPosition(Ter::MuleRig::GetFrontShoulderPivotRest(Index) - Pelvis);
 			const FVector Axle = BodyPresentation.TransformVectorNoScale(Ter::MuleRig::GetFrontShoulderAxisRest(Index));
