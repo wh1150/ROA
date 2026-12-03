@@ -45,14 +45,18 @@ void UTerMuleDiveCollider::InitializeComponent()
 	CreateMeshSection(0, Vertices, Indices, {}, {}, {}, {}, true);
 }
 
-void UTerMuleDiveCollider::BeginDive(ACharacter& Mule)
+void UTerMuleDiveCollider::BeginDive(ACharacter& Mule, bool bReplaceBodyCollision)
 {
 	if (bDiveActive) return;
 	bDiveActive = true;
-	SavedCapsuleResponse = Mule.GetCapsuleComponent()->GetCollisionResponseToChannel(TerObjectType::Player);
-	SavedMeshResponse = Mule.GetMesh()->GetCollisionResponseToChannel(TerObjectType::Player);
-	Mule.GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Ignore);
-	Mule.GetMesh()->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Ignore);
+	bRestoreBodyResponses = bReplaceBodyCollision;
+	if (bReplaceBodyCollision)
+	{
+		SavedCapsuleResponse = Mule.GetCapsuleComponent()->GetCollisionResponseToChannel(TerObjectType::Player);
+		SavedMeshResponse = Mule.GetMesh()->GetCollisionResponseToChannel(TerObjectType::Player);
+		Mule.GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Ignore);
+		Mule.GetMesh()->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Ignore);
+	}
 	bFirstPose = true;
 }
 
@@ -61,8 +65,11 @@ void UTerMuleDiveCollider::EndDive(ACharacter& Mule)
 	if (!bDiveActive) return;
 	bDiveActive = false;
 	SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Mule.GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Player, SavedCapsuleResponse);
-	Mule.GetMesh()->SetCollisionResponseToChannel(TerObjectType::Player, SavedMeshResponse);
+	if (bRestoreBodyResponses)
+	{
+		Mule.GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Player, SavedCapsuleResponse);
+		Mule.GetMesh()->SetCollisionResponseToChannel(TerObjectType::Player, SavedMeshResponse);
+	}
 }
 
 void UTerMuleDiveCollider::FitPose(TConstArrayView<FSphere> Armor, double FloorZ, double CoreRadius, double Expansion)

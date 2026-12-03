@@ -4,7 +4,9 @@
 
 namespace Ter::MuleRig::Sweep
 {
-	inline constexpr double Stomp = 0.62;
+	inline constexpr double LiftStart = 0.10;
+	inline constexpr double LiftApex = LiftStart + 0.68;
+	inline constexpr double Stomp = LiftApex + 0.18;
 	inline constexpr double RaiseLeft = Stomp + 0.09;
 	inline constexpr double Launch = RaiseLeft + 0.95;
 	inline constexpr double Crash = Launch + 0.67;

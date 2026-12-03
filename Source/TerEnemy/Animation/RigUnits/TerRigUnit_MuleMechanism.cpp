@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
+#include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 #include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
 #include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerMuleSweep.h"
@@ -303,8 +304,23 @@ namespace Ter::MuleRig
 	static constexpr double LegTravel[] = {85.0 * UE_DOUBLE_PI / 180.0, 85.0 * UE_DOUBLE_PI / 180.0,
 		45.0 * UE_DOUBLE_PI / 180.0, 135.0 * UE_DOUBLE_PI / 180.0};
 	static constexpr double PlantHingeAllowance = 30.0 * UE_DOUBLE_PI / 180.0;
-	static constexpr double FrontTravelEnvelope[] = {LegTravel[0] + PlantHingeAllowance, LegTravel[1],
-		135.0 * UE_DOUBLE_PI / 180.0, LegTravel[3] + PlantHingeAllowance};
+	struct FLegTravel
+	{
+		FVector4d Min, Max;
+
+		FLegTravel(bool bFrontLeg, double Roll, double Extra = 0.0)
+		{
+			Max = FVector4d(LegTravel[0] + Extra, LegTravel[1], Roll, LegTravel[3] + Extra);
+			Min = -Max;
+			// The fore and hind legs point in opposite directions around their pitch axles.
+			constexpr double HipDown = 105.0 * UE_DOUBLE_PI / 180.0;
+			if (bFrontLeg) Min.X = FMath::Min(Min.X, -HipDown);
+			else Max.X = FMath::Max(Max.X, HipDown);
+		}
+	};
+	static const FLegTravel FrontTravelEnvelope(true, FMath::DegreesToRadians(135.0), PlantHingeAllowance);
+	static const FLegTravel FrontTravel(true, LegTravel[2]);
+	static const FLegTravel RearTravel(false, LegTravel[2]);
 
 	static FVector4d LegAngles(const URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee)
 	{
@@ -375,14 +391,15 @@ namespace Ter::MuleRig
 	}
 
 	static void ConstrainLegPose(URigHierarchy* Hierarchy, const int32 Upper, const int32 Mid, const int32 Knee,
-		const double (&Travel)[4], const bool bResetInvalid = false)
+		const FLegTravel& Travel, const bool bResetInvalid = false)
 	{
 		FVector4d Angles = LegAngles(Hierarchy, Upper, Mid, Knee);
 		bool bOutside = false;
 		for (int32 Index = 0; Index < 4; ++Index)
 		{
-			bOutside |= FMath::Abs(Angles[Index]) > Travel[Index] + UE_DOUBLE_SMALL_NUMBER;
-			Angles[Index] = FMath::Clamp(Angles[Index], -Travel[Index], Travel[Index]);
+			const double Bounded = FMath::Clamp(Angles[Index], Travel.Min[Index], Travel.Max[Index]);
+			bOutside |= !FMath::IsNearlyEqual(Angles[Index], Bounded, UE_DOUBLE_SMALL_NUMBER);
+			Angles[Index] = Bounded;
 		}
 		if (!bOutside && FrontShoulderIndex(Hierarchy, Upper) == INDEX_NONE) return;
 		// An old invalid cached fold is not a valid starting point for the bounded solver.
@@ -407,11 +424,11 @@ namespace Ter::MuleRig
 		const int32 SteeringBone = FrontSteeringBone(Hierarchy, Upper, Mid);
 		const double RollTravel = Motion ? Motion->RollTravel : (Front != INDEX_NONE && PostureBone != INDEX_NONE ? FMath::DegreesToRadians(135.0) : LegTravel[2]);
 		const double Extra = Motion ? Motion->HingeAllowance : 0.0;
-		const double Travel[] = {LegTravel[0] + Extra, LegTravel[1], RollTravel, LegTravel[3] + Extra};
 		const FTransform RestSteering = Front != INDEX_NONE ? Hierarchy->GetGlobalTransformByIndex(SteeringBone, true) : FTransform::Identity;
 		const FVector YawInSteering = Front != INDEX_NONE ? RestSteering.GetRotation().UnrotateVector(GetFrontSteeringAxisRest(Front)) : LocalZ;
 		const FVector SteeringPivot = Front != INDEX_NONE ? RestSteering.InverseTransformPosition(GetFrontSteeringPivotRest(Front)) : FVector::ZeroVector;
 		const FTransform RestMid = Hierarchy->GetGlobalTransformByIndex(Mid, true);
+		const FLegTravel Travel(RestMid.GetLocation().Y > Hierarchy->GetGlobalTransformByIndex(Upper, true).GetLocation().Y, RollTravel, Extra);
 		const FVector Neck = (Hierarchy->GetGlobalTransformByIndex(Knee, true).GetLocation() - RestMid.GetLocation()).GetSafeNormal();
 		const FVector RollInMid = RestMid.GetRotation().UnrotateVector(Front != INDEX_NONE ? GetFrontHousingAxisRest(Front) : Neck);
 		const FVector HousingPivot = Front != INDEX_NONE ? RestMid.InverseTransformPosition(GetFrontHousingPivotRest(Front)) : FVector::ZeroVector;
@@ -471,9 +488,8 @@ namespace Ter::MuleRig
 				MaxStep[Index] = UE_DOUBLE_PI;
 				if (Index < 4)
 				{
-					const double JointTravel = Travel[Index];
-					MinStep[Index] = -JointTravel - Angles[Index];
-					MaxStep[Index] = JointTravel - Angles[Index];
+					MinStep[Index] = Travel.Min[Index] - Angles[Index];
+					MaxStep[Index] = Travel.Max[Index] - Angles[Index];
 					if (Motion)
 					{
 						const double FrameDelta = FMath::UnwindRadians(Angles[Index] - Motion->Angles[Index]);
@@ -636,8 +652,8 @@ namespace Ter::MuleRig
 				{
 					const double Step = Motion->JointStep(Index);
 					ReferenceAngles[Index] = FMath::Clamp(ReferenceAngles[Index],
-						FMath::Max(-Travel[Index], Motion->Angles[Index] - Step),
-						FMath::Min(Travel[Index], Motion->Angles[Index] + Step));
+						FMath::Max(Travel.Min[Index], Motion->Angles[Index] - Step),
+						FMath::Min(Travel.Max[Index], Motion->Angles[Index] + Step));
 				}
 				ApplyLegAngles(Hierarchy, Upper, Mid, Knee, ReferenceAngles);
 				ContactError = SolveLegToPoint(Hierarchy, Upper, Mid, Knee, EffectorBone, EffectorRest,
@@ -1027,6 +1043,7 @@ FRigUnit_MuleMechanism_Execute()
 	{
 		LooseAnkle.bInitialized = LooseCylinder.bInitialized = false;
 		LegPoses.Init(FTerMuleLegPoseState(), LegCount);
+		bDrivingJumpExtension = false;
 		bTopologyChecked = true;
 		CheckedTopologyVersion = Topology;
 		const TArray<FRigElementKey>& Keys = MechanismKeys();
@@ -1170,6 +1187,9 @@ FRigUnit_MuleMechanism_Execute()
 		}
 	}
 
+	// The last part of the planted stroke may fall between rig evaluations. Keep the
+	// same hinge budget across toe-off until the airborne feet actually start folding.
+	bDrivingJumpExtension = LeapTuck == FRigUnit_MuleGait::JumpBrace || (bDrivingJumpExtension && LeapTuck == 0.0);
 	if (bSolveLegs)
 	{
 		if ((BrokenLegMask & 2) == 0)
@@ -1220,7 +1240,8 @@ FRigUnit_MuleMechanism_Execute()
 			// Cached rotations also need the matching offset around the physical wheel center.
 			SetPelvisPitchAngle(Hierarchy, UpperBone, ExtractTwistAngle(Hierarchy, UpperBone, PelvisPitchAxis(Hierarchy, UpperBone)));
 			// Solve inside this angular budget; interpolating completed transforms would break axes/contact.
-			ConstrainLegPose(Hierarchy, UpperBone, MidBone, Lower00Bone, bHasSteering ? FrontTravelEnvelope : LegTravel, true);
+			const FLegTravel& NormalTravel = SideIndex < 2 ? FrontTravel : RearTravel;
+			ConstrainLegPose(Hierarchy, UpperBone, MidBone, Lower00Bone, bHasSteering ? FrontTravelEnvelope : NormalTravel, true);
 			const FVector4d CurrentAngles = LegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone);
 			const bool bRecovery = bHasSteering && !bBroken && FrontRecoveryProgress >= 0.0;
 			const double RearStep = SideIndex == 2 ? FrontRecoveryProgress / RightPlant : (FrontRecoveryProgress - LeftRelease) / (0.90 - LeftRelease);
@@ -1261,13 +1282,17 @@ FRigUnit_MuleMechanism_Execute()
 			const double DesiredRollTravel = LegTravel[2] + (SideIndex < 2 ? FMath::DegreesToRadians(90.0) * FMath::Max(RecoveryTravel, SweepTravel) : 0.0);
 			// Cancellation/recovery returns an extended attack bearing within the same per-frame budget.
 			const bool bPlantFront = bHasSteering && !bBroken && StompClosure <= -1.0;
-			const double Overtravel = FMath::Max(FMath::Abs(CurrentAngles[0]) - LegTravel[0], FMath::Abs(CurrentAngles[3]) - LegTravel[3]);
+			const double HipOvertravel = FMath::Max(NormalTravel.Min.X - CurrentAngles.X, CurrentAngles.X - NormalTravel.Max.X);
+			const double Overtravel = FMath::Max(HipOvertravel, FMath::Abs(CurrentAngles[3]) - LegTravel[3]);
 			const double Allowance = bPlantFront ? PlantHingeAllowance : FMath::Clamp(Overtravel - JointStep, 0.0, PlantHingeAllowance);
 			const bool bLimitSpeed = bHasPose && ExecuteContext.GetDeltaTime() > 0.0;
 			// Drive through the pitch hinges. At full extension a fast lateral swivel can change fold branches.
-			const bool bDriveThroughSole = bPlantFront && -1.0 - StompClosure < HeavyPlant::Apex;
+			const bool bDriveThroughSole = (bPlantFront && -1.0 - StompClosure < HeavyPlant::Apex)
+				|| (!bBroken && bDrivingJumpExtension);
 			const double SideStep = bDriveThroughSole && bLimitSpeed ? JointStep * (450.0 / 720.0) : UE_DOUBLE_PI;
-			const double HingeStep = bDriveThroughSole ? 2.0 * JointStep : JointStep;
+			// The final jump push can raise the chassis over half a meter in one frame.
+			// Let the pitch hinges follow the planted sole while still limiting lateral swivel.
+			const double HingeStep = bDrivingJumpExtension && !bBroken ? 4.0 * JointStep : (bDriveThroughSole ? 2.0 * JointStep : JointStep);
 			const FLegMotionLimits MotionLimits{CurrentAngles, bLimitSpeed ? HingeStep : UE_DOUBLE_PI,
 				FMath::Max(DesiredRollTravel, FMath::Abs(CurrentAngles[2]) - JointStep), Allowance, SideStep};
 			// A zero-time editor pose evaluation still has to respond to edited foot controls.
@@ -1816,6 +1841,19 @@ FRigUnit_MuleMechanism_Execute()
 				Pose.RearPushAnchorWorld = ExecuteContext.GetToWorldSpaceTransform().TransformPosition(
 					CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)));
 			SavePose();
+			if (bUseLocomotorTargets && bTargetsAreFootTips && LeapTuck > 0.0)
+			{
+				// Once airborne the feet are free. Swing each hip around its axle and leave
+				// a little give in the knee. Keep the underlying IK pose for the landing blend.
+				const bool bFront = SideIndex < 2;
+				const double KneeBend = (bLeftLimit ? 1.0 : -1.0) * (bFront ? 53.0 : 72.0);
+				// Both rear steering frames are mirrored by the bind pose; negative yaw draws each toe inward.
+				const FVector4d Extended(FMath::DegreesToRadians(bFront ? -88.0 : 88.0), FMath::DegreesToRadians(bFront ? 0.0 : -35.0), 0.0,
+					FMath::DegreesToRadians(KneeBend));
+				const FVector4d Solved = LegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone);
+				ApplyLegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone,
+					FMath::Lerp(Solved, Extended, LeapTuck));
+			}
 			// Cache the solver coordinates first; output the roll on the housing so the cylinder
 			// stays coaxial. Both pivots lie on the neck axis, so all lower-leg contacts are preserved.
 			PresentLegRoll(Hierarchy, UpperBone, MidBone, Lower00Bone);

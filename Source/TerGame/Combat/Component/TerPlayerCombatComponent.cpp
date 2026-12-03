@@ -50,6 +50,11 @@ namespace TerPlayerCombatComponentPrivate
 	// Contact is frame 36 at 60 fps, played at 1.5x in the first montage segment.
 	constexpr float DiveContactTime = 0.4f;
 
+	bool IsMuleLaunchHit(const FTerCombatHitData& Hit)
+	{
+		return Hit.GetHitId() == MuleBulldozerDash || Hit.AttackTag == TerCombatGameplayTags::Attack_MuleJumpSlam;
+	}
+
 	bool TryGetScreenEffectBodyCenter(const FHitResult& Hit, FVector& OutLocation)
 	{
 		const AActor* HitActor = Hit.GetActor();
@@ -475,7 +480,7 @@ FTerCombatReactionResult UTerPlayerCombatComponent::ResolveHitReaction(const FTe
 	static const FName MuleFinisher(TEXT("MuleComboFinisher"));
 	static const FName MuleRearKick1(TEXT("MuleRearKick1")), MuleRearKick2(TEXT("MuleRearKick2"));
 	const FName HitId = CombatHitData.GetHitId();
-	if (HitId == MuleFinisher || HitId == TerPlayerCombatComponentPrivate::MuleBulldozerDash
+	if (HitId == MuleFinisher || TerPlayerCombatComponentPrivate::IsMuleLaunchHit(CombatHitData)
 		|| HitId == MuleRearKick1 || HitId == MuleRearKick2)
 	{
 		return { ETerCombatReaction::PoiseBroken, CombatHitData.GetReactionStage() };
@@ -985,7 +990,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard);
 	TGuardValue<bool> ResolvingDirectionalGuard(bResolvingDirectionalGuard, bDirectionalGuard);
 	{
-		TGuardValue<bool> Dive(bResolvingMuleDive, CombatHitData.GetHitId() == TerPlayerCombatComponentPrivate::MuleBulldozerDash);
+		TGuardValue<bool> Dive(bResolvingMuleDive, TerPlayerCombatComponentPrivate::IsMuleLaunchHit(CombatHitData));
 		Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
 	}
 	if (bDirectionalGuard)
@@ -1373,7 +1378,7 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	const bool bDamageApplied = Resolution.HealthDamage > 0.f || Resolution.RegenerativeArmorDamage > 0.f;
 	const bool bUnguardedHit = Resolution.DefenseResult == ETerDamageDefenseResult::None && bDamageApplied;
 	if (!bUnguardedHit || Resolution.bKilled) return;
-	if (HitId == TerPlayerCombatComponentPrivate::MuleBulldozerDash)
+	if (TerPlayerCombatComponentPrivate::IsMuleLaunchHit(CombatHitData))
 	{
 		// Let CharacterMovement carry the capsule through the knockdown montage's airborne beat.
 		constexpr float FlightTime = 0.68f;

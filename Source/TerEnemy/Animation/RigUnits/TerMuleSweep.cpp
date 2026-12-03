@@ -65,9 +65,9 @@ namespace Ter::MuleRig::Sweep
 
 	FTransform BodyPose(double T)
 	{
-		const double Load = Pulse(T, 0.0, 0.12, 0.42);
-		const double Lift = Pulse(T, 0.10, 0.43, Stomp);
-		const double Stamp = Pulse(T, Stomp - 0.04, Stomp + 0.09, 0.94);
+		const double Load = Pulse(T, 0.0, 0.12, LiftApex - 0.04);
+		const double Lift = Pulse(T, LiftStart, LiftApex - 0.02, Stomp);
+		const double Stamp = Pulse(T, Stomp - 0.04, Stomp + 0.09, Stomp + 0.32);
 		const double Coil = LaunchLoad(T, Stomp);
 		// The three planted feet stay put while the chassis loads the hind legs.
 		const double RockBack = LaunchLoad(T, Launch - 0.64);
@@ -95,9 +95,10 @@ namespace Ter::MuleRig::Sweep
 		if (Side == 1)
 		{
 			const FVector Plant(-118, 340, Z);
-			FVector P = FMath::Lerp(Ground, Plant, Ease(T, 0.10, 0.44));
-			const double Down = Phase(T, 0.44, Stomp);
-			P.Z += 203.0 * Ease(T, 0.10, 0.44) * (1.0 - Down * Down);
+			const double Lift = Ease(T, LiftStart, LiftApex);
+			FVector P = FMath::Lerp(Ground, Plant, Lift);
+			const double Down = Phase(T, LiftApex, Stomp);
+			P.Z += 203.0 * Lift * (1.0 - Down * Down);
 			P = FMath::Lerp(P, FVector(-285, 251, Z), Ease(T, Launch, Launch + 0.49));
 			P.Z += 105.0 * Ease(T, Launch, Launch + 0.29) * (1.0 - Ease(T, Crash - 0.13, Crash + 0.08));
 			const double Step = Ease(T, SlideEnd, SlideEnd + 0.55);
@@ -119,7 +120,7 @@ namespace Ter::MuleRig::Sweep
 
 	double HingeFold(int32 Side, double T)
 	{
-		const double Preload = (Side == 0 || Side == 3) ? 15.0 * Pulse(T, 0.0, 0.105, 0.35) : 0.0;
+		const double Preload = (Side == 0 || Side == 3) ? 15.0 * Pulse(T, 0.0, 0.105, LiftStart + 0.50) : 0.0;
 		const double Drive = Side == 0 ? 0.0 : 13.0 * LaunchLoad(T, Stomp);
 		const double LastPush = Side == 1 ? 9.0 * Pulse(T, Launch - 0.055, Launch + 0.065, Launch + 0.18) : 0.0;
 		const double Impact = (Side < 2 ? 16.0 : 8.0) * Pulse(T, Crash - 0.01, Crash + 0.07, Crash + 0.32);

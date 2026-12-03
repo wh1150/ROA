@@ -1,6 +1,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Character/TerMuleCarrier.h"
+#include "Animation/RigUnits/TerRigUnit_MuleGait.h"
+#include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
+#include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
+#include "Animation/RigUnits/TerMuleSweep.h"
 #include "Animation/RigUnits/TerMuleHeavyPlant.h"
 #include "Character/TerMuleBodyBlockComponent.h"
 #include "Private/TerMuleDiveCollider.h"
@@ -28,6 +32,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "ControlRig.h"
 #include "ControlRigComponent.h"
+#include "Animation/AnimSequence.h"
 #include "Data/TerEnemyAttributeSet.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -249,14 +254,153 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	const FVector SlamFrom = Mule->GetActorLocation();
 	const FRotator SlamFromRotation = Mule->GetActorRotation();
 	ACameraActor* SlamDummy = World->SpawnActor<ACameraActor>(SlamFrom + Mule->GetActorForwardVector() * 900.0, FRotator::ZeroRotator);
+	const ATerMuleCarrier* JumpDefaults = MuleBP->GetDefaultObject<ATerMuleCarrier>();
+	if (TestNotNull(TEXT("The playable MULE has its Blender jump clip"), Mule->JumpAttackAnimation.Get()))
+	{
+		Mule->BeginSlam(SlamDummy);
+		Mule->UpdateSlam(Mule->SlamCrouchTime + Mule->SlamAirTime * (26.0f / 51.0f));
+		TestTrue(TEXT("The clip reaches frame 61 with a single capsule lift at its apex"),
+			Mule->SlamPhase == ETerMuleSlamPhase::Air && Mule->bShowingJumpPose
+			&& FMath::IsNearlyEqual(Mule->GetMesh()->GetPosition(), 61.0f / 60.0f, 0.001f)
+			&& FMath::IsNearlyEqual(Mule->GetActorLocation().Z - SlamFrom.Z, Mule->SlamApexHeight, 2.0));
+		Mule->UpdateSlam(Mule->SlamAirTime - Mule->SlamElapsed + 0.0001f);
+		TestTrue(TEXT("Authored ground contact starts gameplay recovery at frame 86"),
+			Mule->SlamPhase == ETerMuleSlamPhase::Recover
+			&& FMath::IsNearlyEqual(Mule->GetMesh()->GetPosition(), 86.0f / 60.0f, 0.001f));
+		const FVector Front = Mule->GetActorForwardVector();
+		const FVector Right = Mule->GetActorRightVector();
+		FVector FeetAtContact[4];
+		TestTrue(TEXT("At touchdown the two baked forefeet bracket the takeoff target"),
+			Mule->GetLandingFootprint(FeetAtContact)
+			&& FVector::Dist2D(0.5 * (FeetAtContact[0] + FeetAtContact[1]), SlamDummy->GetActorLocation()) < 1.0
+			&& FVector::DotProduct(SlamDummy->GetActorLocation() - Mule->GetActorLocation(), Front) > 400.0);
+		for (double Side : {-153.0, 0.0, 215.0})
+			TestTrue(TEXT("The landing reaches past both extended forefeet and between them"),
+				Mule->IsInJumpImpactReach(Mule->SlamEnd + 480.0 * Front + Side * Right));
+		TestFalse(TEXT("The front extension does not add reach behind the chassis"),
+			Mule->IsInJumpImpactReach(Mule->SlamEnd - (Mule->SlamRadius + 1.0) * Front));
+		TestFalse(TEXT("Targets above the landing still clear the shock"),
+			Mule->IsInJumpImpactReach(Mule->SlamEnd + 440.0 * Front + 251.0 * FVector::UpVector));
+		Mule->UpdateSlam(Mule->SlamRecoverTime);
+		TestTrue(TEXT("The walking rig resumes after the authored jump"),
+			!Mule->bShowingJumpPose && Mule->ProceduralRig->IsComponentTickEnabled());
+		Mule->SetActorLocationAndRotation(SlamFrom, SlamFromRotation);
+	}
+	// Exercise the procedural jump on a carrier without an authored clip.
+	const ATerMuleCarrier* Native = GetDefault<ATerMuleCarrier>();
+	Mule->JumpAttackAnimation = nullptr;
+	Mule->SlamCrouchTime = Native->SlamCrouchTime;
+	Mule->SlamAirTime = Native->SlamAirTime;
+	Mule->SlamRecoverTime = Native->SlamRecoverTime;
 	Mule->BeginSlam(SlamDummy);
 	Mule->UpdateSlam(Mule->SlamCrouchTime * 0.5f);
 	TestTrue(TEXT("The slam crouches in place first"), Mule->SlamPhase == ETerMuleSlamPhase::Crouch && Mule->GetActorLocation().Equals(SlamFrom));
-	Mule->UpdateSlam(Mule->SlamCrouchTime);
-	TestTrue(TEXT("The crouch springs into the air with the feet hanging from the body"),
-		Mule->SlamPhase == ETerMuleSlamPhase::Air && Mule->RigLeapTuck >= 0.0);
-	Mule->UpdateSlam(Mule->SlamAirTime * 0.5f);
-	TestTrue(TEXT("The leap rises above its start and landing"), Mule->GetActorLocation().Z > FMath::Max(SlamFrom.Z, Mule->SlamEnd.Z) + 100.0);
+	const auto AdvanceHull = [&](float Seconds)
+	{
+		Mule->UpdateSlam(Seconds);
+		Mule->UpdateBodyPresentation(0.0f);
+		return Mule->GetActorLocation().Z + Mule->BodyPresentation.GetTranslation().Z;
+	};
+	constexpr float GroundPushTime = 0.16f;
+	const double BeforeCompression = AdvanceHull(Mule->SlamCrouchTime * 0.5f - GroundPushTime - 0.05f);
+	const double LoadedHull = AdvanceHull(0.05f);
+	TestTrue(TEXT("Compression continues into the four-leg push 0.16 seconds before release"),
+		BeforeCompression > LoadedHull + 0.5 &&
+		FMath::IsNearlyEqual(LoadedHull - SlamFrom.Z, -1.40 * Mule->SlamCrouchDrop, 0.2));
+	const double FirstPush = AdvanceHull(0.05f);
+	TestTrue(TEXT("The chassis gains at least sixty-five centimeters in the first fifty milliseconds of the push"), FirstPush - LoadedHull > 65.0);
+	const double BeforeRelease = AdvanceHull(GroundPushTime - 0.05f - 0.001f);
+	const FVector AimAt = SlamDummy->GetActorLocation();
+	const FVector RestMidpoint = 0.5 * (Ter::MuleRig::GetToeTipRest(0) + Ter::MuleRig::GetToeTipRest(1));
+	const double StandOff = FVector::DotProduct(Mule->GetMesh()->GetComponentTransform().TransformPosition(RestMidpoint) - SlamFrom,
+		SlamFromRotation.Vector());
+	const auto SamplePush = [&](double TravelCm)
+	{
+		SlamDummy->SetActorLocation(SlamFrom + SlamFromRotation.Vector() * (StandOff + TravelCm));
+		AdvanceHull(0.0f);
+		const FTransform& Pose = Mule->BodyPresentation;
+		return FVector2D(Pose.GetTranslation().Y, FMath::Asin(Pose.GetRotation().GetAxisY().Z));
+	};
+	const FVector2D Vertical = SamplePush(0.0);
+	const FVector2D Midrange = SamplePush(650.0);
+	const FVector2D FullRange = SamplePush(1300.0);
+	TestTrue(TEXT("A 13 m jump uses the full planted push and a 6.5 m jump uses half"),
+		Mule->SlamMaxDistance == 1300.0f && Vertical.IsNearlyZero() && Midrange.Equals(0.5 * FullRange, 0.01)
+		&& FMath::IsNearlyEqual(FullRange.X, 78.0, 1.0) && FMath::IsNearlyEqual(FullRange.Y, FMath::DegreesToRadians(-8.0), 0.001)
+		&& SamplePush(1600.0).Equals(FullRange, 0.01));
+	SlamDummy->SetActorLocation(AimAt);
+	AdvanceHull(0.0f);
+	const auto HullForward = [&]
+	{
+		return FVector::DotProduct(Mule->GetActorLocation() - SlamFrom, SlamFromRotation.Vector())
+			+ Mule->BodyPresentation.GetTranslation().Y;
+	};
+	const double ForwardBefore = HullForward();
+	const double Released = AdvanceHull(0.001f);
+	const double ForwardRelease = HullForward();
+	const double AfterRelease = AdvanceHull(0.001f);
+	const double Travel = FVector::Dist2D(SlamFrom, Mule->SlamEnd);
+	const auto CheckAirTravel = [&]()
+	{
+		const double Alpha = Mule->SlamElapsed / Mule->SlamAirTime;
+		TestTrue(TEXT("Both the capsule and the visible hull cover equal horizontal distances in equal flight times"),
+			FMath::IsNearlyEqual(FVector::Dist2D(SlamFrom, Mule->GetActorLocation()), Travel * Alpha, 0.01)
+			&& FMath::IsNearlyEqual(HullForward(), FMath::Lerp(ForwardRelease, Travel, Alpha), 0.01));
+	};
+	CheckAirTravel();
+	TestTrue(TEXT("The push carries the hull forward through toe-off without a pause"),
+		ForwardRelease > ForwardBefore + 0.05 && FMath::IsNearlyEqual(ForwardRelease - ForwardBefore, HullForward() - ForwardRelease, 0.025));
+	TestTrue(TEXT("The planted drive carries its upward velocity through toe-off"),
+		FMath::IsNearlyEqual(AfterRelease - Released, 0.001 * Mule->SlamTakeoffSpeed, 0.02)
+		&& FMath::IsNearlyEqual(Released - BeforeRelease, AfterRelease - Released, 0.03));
+	constexpr float AirborneRemainder = 1.0f / 60.0f;
+	Mule->UpdateSlam(AirborneRemainder - 0.001f);
+	TestTrue(TEXT("The crouch keeps the airborne remainder of the release frame"),
+		Mule->SlamPhase == ETerMuleSlamPhase::Air
+		&& FMath::IsNearlyEqual(Mule->SlamElapsed, AirborneRemainder, UE_KINDA_SMALL_NUMBER));
+	TestTrue(TEXT("The hull rises before the feet spread"),
+		Mule->GetActorLocation().Z > SlamFrom.Z && Mule->RigLeapTuck == 0.0);
+	const float PlantedStanceEnd = 0.42f * Mule->SlamAirApexAlpha * Mule->SlamAirTime;
+	AdvanceHull(PlantedStanceEnd - Mule->SlamElapsed);
+	TestTrue(TEXT("The released feet keep their launch stance through early ascent"), Mule->RigLeapTuck == 0.0);
+	AdvanceHull(AirborneRemainder + Mule->SlamAirTime * 0.23f - Mule->SlamElapsed);
+	CheckAirTravel();
+	TestTrue(TEXT("The feet are only beginning to gather while the hull is still rising quickly"),
+		Mule->SlamRiseFraction > 0.65f && Mule->SlamRiseFraction < 0.90f && Mule->RigLeapTuck > 0.05 && Mule->RigLeapTuck < 0.28);
+	constexpr float FlightSampleTime = 0.025f;
+	double LastHull = AdvanceHull(0.0f);
+	double LastRise = AdvanceHull(FlightSampleTime) - LastHull;
+	LastHull += LastRise;
+	double PeakHull = LastHull;
+	for (int32 Sample = 0; Sample < 9; ++Sample)
+	{
+		const double PreviousSpread = Mule->RigLeapTuck;
+		const double Hull = AdvanceHull(FlightSampleTime);
+		PeakHull = FMath::Max(PeakHull, Hull);
+		CheckAirTravel();
+		TestTrue(TEXT("The legs gather progressively as the body approaches the crest"),
+			Mule->RigLeapTuck >= PreviousSpread && Mule->RigLeapTuck - PreviousSpread < 0.20);
+		const double Rise = Hull - LastHull;
+		TestTrue(TEXT("Upward velocity decreases continuously through the crest and into the fall"), Rise < LastRise);
+		LastHull = Hull;
+		LastRise = Rise;
+	}
+	TestTrue(TEXT("The legs finish gathering at the crest"), Mule->RigLeapTuck > 0.999);
+	TestTrue(TEXT("Moving the last part of the extension into the air preserves total crest height"),
+		FMath::IsNearlyEqual(PeakHull - SlamFrom.Z, Mule->SlamApexHeight + FRigUnit_MuleGait::JumpCrestBodyLift, 1.0));
+	const auto SpreadBeforeImpact = [&](float SecondsLeft)
+	{
+		AdvanceHull(Mule->SlamAirTime - SecondsLeft - Mule->SlamElapsed);
+		CheckAirTravel();
+		return Mule->RigLeapTuck;
+	};
+	const double FullSpread = SpreadBeforeImpact(0.30f);
+	const double EarlyStroke = SpreadBeforeImpact(0.08f);
+	const double LateStroke = SpreadBeforeImpact(0.04f);
+	const double AtGround = SpreadBeforeImpact(0.001f);
+	TestTrue(TEXT("The legs stay open on descent then drive faster into touchdown"),
+		FullSpread > 0.999 && EarlyStroke > LateStroke && LateStroke > 0.20 && AtGround < 0.025
+		&& (LateStroke - AtGround) > (EarlyStroke - LateStroke));
 	Mule->UpdateSlam(Mule->SlamAirTime);
 	TestTrue(TEXT("The slam lands closer to the target with the feet back on the ground"),
 		Mule->SlamPhase == ETerMuleSlamPhase::Recover && Mule->GetActorLocation().Equals(Mule->SlamEnd)
@@ -265,10 +409,15 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	const float LandedYaw = Mule->GetActorRotation().Yaw;
 	TestTrue(TEXT("Landing opens the slow settle-turn window"), Mule->SlamSettleEndTime > World->GetTimeSeconds() + Mule->SlamRecoverTime);
 	Mule->UpdateSlam(Mule->SlamRecoverTime);
-	TestTrue(TEXT("The slam ends and starts its cooldown"),
-		Mule->SlamPhase == ETerMuleSlamPhase::None && Mule->NextSlamTime > World->GetTimeSeconds());
+	TestTrue(TEXT("Jump recovery ends with a one-second idle before either attack range is eligible"),
+		Mule->SlamPhase == ETerMuleSlamPhase::None && FMath::IsNearlyEqual(Mule->AttackIdleUntil - World->GetTimeSeconds(), 1.0)
+		&& Mule->NextSlamTime == Mule->AttackIdleUntil && Mule->NextStompTime == Mule->AttackIdleUntil);
 	TestTrue(TEXT("The body keeps its jump heading while recovering"), FMath::IsNearlyEqual(Mule->GetActorRotation().Yaw, LandedYaw, 0.01f));
 	SlamDummy->Destroy();
+	Mule->JumpAttackAnimation = JumpDefaults->JumpAttackAnimation;
+	Mule->SlamCrouchTime = JumpDefaults->SlamCrouchTime;
+	Mule->SlamAirTime = JumpDefaults->SlamAirTime;
+	Mule->SlamRecoverTime = JumpDefaults->SlamRecoverTime;
 
 	// Right after a slam the MULE turns toward a side-stepped player slowly with its legs, without pre-twisting the body.
 	const FVector SideTarget = FRotator(0.0, LandedYaw + 70.0, 0.0).Vector();
@@ -289,19 +438,16 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Mule->bTurningWithLegs = false;
 	Mule->SetActorLocationAndRotation(SlamFrom, SlamFromRotation);
 
-	// The default height curve follows the hang-eased parabola of SlamHangStrength, including between keys, and never passes the apex.
+	// Check equal time windows at takeoff, the crest and impact on the authored height curve.
 	const FRichCurve* HeightCurve = GetDefault<ATerMuleCarrier>()->SlamHeightCurve.GetRichCurveConst();
-	const auto OldHeight = [Hang = GetDefault<ATerMuleCarrier>()->SlamHangStrength](const float Alpha)
-	{
-		const float Progress = Alpha + Hang * FMath::Sin(2.0f * UE_PI * Alpha) / (2.0f * UE_PI);
-		return 4.0f * Progress * (1.0f - Progress);
-	};
 	TestTrue(TEXT("The height curve starts and ends on the ground and peaks at 1"),
 		FMath::IsNearlyZero(HeightCurve->Eval(0.0f), 0.001f) && FMath::IsNearlyZero(HeightCurve->Eval(1.0f), 0.001f)
 		&& FMath::IsNearlyEqual(HeightCurve->Eval(0.5f), 1.0f, 0.001f));
-	for (const float Alpha : {0.125f, 0.375f, 0.475f, 0.525f, 0.625f, 0.875f})
-		TestTrue(FString::Printf(TEXT("The height curve matches the old jump between keys at %.3f"), Alpha),
-			FMath::IsNearlyEqual(HeightCurve->Eval(Alpha), OldHeight(Alpha), 0.02f));
+	TestTrue(TEXT("The hull covers over 42 percent of its rise and fall in the outer tenth of the curve"),
+		HeightCurve->Eval(0.10f) > 0.42f && HeightCurve->Eval(0.90f) > 0.42f);
+	for (const float Alpha : {0.40f, 0.60f})
+		TestTrue(TEXT("The crest stays within two percent of peak height without a flat hold"),
+			HeightCurve->Eval(Alpha) > 0.98f && HeightCurve->Eval(Alpha) < 1.0f);
 	float MinHeight = 1.0f, MaxHeight = 0.0f;
 	for (int32 Sample = 0; Sample <= 200; ++Sample)
 	{
@@ -421,7 +567,14 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Mule->bStompFollowUpPending = true;
 		Mule->NextSlamTime = World->GetTimeSeconds() + 1000.0;
 		Mule->UpdateSlam(Mule->StompRecoverTime);
-		TestTrue(TEXT("A blocked stomp chains into jump windup despite the jump cooldown and close distance"),
+		Mule->Tick(0.01f);
+		TestTrue(TEXT("A guarded stomp holds its queued jump through the idle second"),
+			Mule->SlamPhase == ETerMuleSlamPhase::None && Mule->bStompFollowUpPending
+			&& FMath::IsNearlyEqual(Mule->AttackIdleUntil - World->GetTimeSeconds(), 1.0));
+		Mule->AttackIdleUntil = World->GetTimeSeconds();
+		Mule->NextSlamTime = World->GetTimeSeconds() + 1000.0;
+		Mule->Tick(0.01f);
+		TestTrue(TEXT("After the idle the guarded stomp still chains into its close-range jump"),
 			Mule->SlamPhase == ETerMuleSlamPhase::Crouch && Mule->SlamTarget.Get() == StompDummy && !Mule->bStompFollowUpPending);
 		Mule->bStompFollowUpPending = true;
 		Mule->CancelSlam();
@@ -513,7 +666,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Mule->Tick(Mule->BulldozerRecoverTime);
 		Mule->Tick(0.01f);
 		TestTrue(TEXT("The loop leaves an idle inspection interval after recovery"), Mule->SlamPhase == ETerMuleSlamPhase::None);
-		Mule->NextBulldozerLoopTime = 0.0;
+		Mule->AttackIdleUntil = 0.0;
 		Mule->Tick(0.01f);
 		TestTrue(TEXT("The next preview take restores the same position/facing and restarts loading"),
 			Mule->GetActorTransform().Equals(LoopStart, 0.01) && Mule->SlamPhase == ETerMuleSlamPhase::BulldozerWindup);
@@ -871,7 +1024,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxHealthAttribute(), WeakPointProbe->InitialHealth);
 		WeakPointProbe->AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), WeakPointProbe->InitialHealth);
 		auto* Buried = SpawnAtToe();
-		WeakPointProbe->TriggerMinesUnderFeet(true);
+		WeakPointProbe->TriggerImpactMines(Feet, 0.0);
 		TestTrue(TEXT("A normally buried Betty survives a landing even directly below the toe"), Buried->GetTrapState() != ETerSilkTrapState::Dead);
 		TestFalse(TEXT("A buried Betty cannot damage the carrier"), WeakPointProbe->TryCrushPrimedBetty(Buried, true));
 		Buried->Destroy();
@@ -977,7 +1130,9 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 				Stomper->AttackWarningComponents[Index]->GetComponentLocation().Equals(Authored, 1.0));
 		}
 		Stomper->BeginSlam(Stomper);
-		TestTrue(TEXT("The jump windup starts the warning cascade too (first light after the delay)"), Stomper->AttackWarningLit == 0);
+		TestTrue(TEXT("The first jump warning flashes on the initial grounded frame"),
+			Stomper->SlamPhase == ETerMuleSlamPhase::Crouch && Stomper->SlamElapsed == 0.0f
+			&& Stomper->AttackWarningLit == 1 && Stomper->AttackWarningComponents[0]->IsActive());
 		Stomper->CancelSlam();
 		TestTrue(TEXT("Cancelling the attack puts the warnings out"), Stomper->AttackWarningLit == -1 && !Stomper->AttackWarningComponents[0]->IsActive());
 		FVector Feet[4];
@@ -1130,6 +1285,72 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		FBossArmorEntryState Shared; LandingProbe->Armor->GetArmorEntryState(TEXT("MuleArmor"), Shared);
 		TestTrue(TEXT("One landing applies exactly one 33.4 percent armor hit"), FMath::IsNearlyEqual(Shared.CurrentArmor, Shared.MaxArmor * 0.666f, 0.01f));
 		for (auto* Betty : {UnderBody, Outside, Above}) Betty->Destroy();
+		// Exercise the impact tick itself with Ellie outside the hitbox. Give each strike fresh armor.
+		auto SpawnAttacker = [&]()
+		{
+			auto* Attacker = World->SpawnActor<ATerMuleCarrier>(MuleBP, FVector(5000, 11000, 180), FRotator(0, 38, 0), Always);
+			Attacker->AbilitySystem->AddAttributeSetSubobject(Attacker->Attributes.Get());
+			Attacker->AbilitySystem->InitAbilityActorInfo(Attacker, Attacker);
+			Attacker->Armor->RestoreArmor();
+			return Attacker;
+		};
+		auto CheckStrike = [&](const TCHAR* Label, ATerMuleCarrier* Attacker, FVector Where, double SecondsToContact)
+		{
+			Where.Z = Attacker->GetActorLocation().Z - Attacker->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 10.0;
+			auto* Mine = SpawnPrimed(Where);
+			Mine->SetErrorBetty(true);
+			Attacker->UpdateSlam(static_cast<float>(SecondsToContact - 0.01));
+			TestTrue(FString::Printf(TEXT("%s: overturned mine waits through windup"), Label), Mine->IsPrimedForCarrier());
+			Attacker->UpdateSlam(0.03f);
+			TestTrue(FString::Printf(TEXT("%s: impact consumes the mine"), Label), Mine->GetTrapState() == ETerSilkTrapState::Dead);
+			FBossArmorEntryState ArmorAfter;
+			Attacker->Armor->GetArmorEntryState(TEXT("MuleArmor"), ArmorAfter);
+			TestEqual(FString::Printf(TEXT("%s: one armor charge"), Label), ArmorAfter.CurrentArmor, ArmorAfter.MaxArmor * 0.666f, 0.01f);
+			Mine->Destroy();
+			Attacker->Destroy();
+		};
+		namespace Combo = Ter::MuleRig::ComboStomp;
+		for (int32 Beat = 0; Beat <= Combo::Finisher; ++Beat)
+		{
+			auto* Attacker = SpawnAttacker();
+			Attacker->BeginComboStomp(nullptr);
+			const int32 Leg = Combo::IsRight(Beat) ? 1 : 0;
+			const FVector Out = Attacker->GetActorRightVector() * (Leg == 1 ? 110.0 : -110.0);
+			// Both right strikes share a footprint. Place the mine after the previous beat has landed.
+			if (Beat > 0) Attacker->UpdateSlam(static_cast<float>(Combo::ImpactTimes[Beat - 1] + 0.01));
+			CheckStrike(*FString::Printf(TEXT("Combo beat %d"), Beat + 1), Attacker, Attacker->ComboContacts[Leg] + Out,
+				Combo::ImpactTimes[Beat] - Attacker->SlamElapsed);
+		}
+		{
+			namespace Sweep = Ter::MuleRig::Sweep;
+			auto* Attacker = SpawnAttacker();
+			Attacker->BeginStompSweep(nullptr);
+			const FVector Plant = Sweep::Foot(1, Sweep::Stomp, FVector::ZeroVector);
+			TestEqual(TEXT("The sweep opener is halfway up at the old apex"), Sweep::Foot(1, 0.44, FVector::ZeroVector).Z, 101.5, 0.01);
+			TestEqual(TEXT("The sweep opener reaches full height after the longer lift"), Sweep::Foot(1, 0.78, FVector::ZeroVector).Z, 203.0, 0.01);
+			CheckStrike(TEXT("Sweep right stomp"), Attacker, Attacker->ProceduralRig->GetComponentTransform().TransformPosition(Plant), Sweep::Stomp);
+		}
+		{
+			auto* Attacker = SpawnAttacker();
+			Attacker->BeginBulldozer(nullptr);
+			Attacker->UpdateSlam(Attacker->BulldozerWindupTime);
+			const float ToImpact = Attacker->BulldozerPushTime + Attacker->BulldozerGatherTime + Attacker->BulldozerStrikeTime;
+			Attacker->UpdateSlam(ToImpact - 0.04f);
+			FVector Bar[2];
+			Attacker->GetBulldozerFootprint(Bar);
+			CheckStrike(TEXT("Crossed arm slam"), Attacker, (Bar[0] + Bar[1]) * 0.5, 0.04f);
+		}
+		{
+			auto* Attacker = SpawnAttacker();
+			Attacker->BeginSlam(Attacker);
+			const FVector Forward = Attacker->GetActorForwardVector();
+			const FVector Origin = Attacker->GetActorLocation();
+			FVector Baked[4];
+			TestTrue(TEXT("Sample the jump clip's landing toes while the displayed pose is still crouched"),
+				Attacker->GetLandingFootprint(Baked) && FVector::DotProduct(Baked[0] - Origin, Forward) > 410.0);
+			CheckStrike(TEXT("Baked jump front edge"), Attacker, Origin + Forward * 475.0,
+				Attacker->SlamCrouchTime + Attacker->SlamAirTime);
+		}
 		// A ground hit goes through the shared combat dispatcher, then joins the overturned slide sequence on landing.
 		auto* Sliding = World->SpawnActor<ATerSilkTrapBouncingBetty>(LandingProbe->BouncingBettyClass, FVector(30000, 30000, 35), FRotator::ZeroRotator, Always);
 		Sliding->SetErrorBetty(true);
@@ -1850,6 +2071,20 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Launcher->NextStompTime = World->GetTimeSeconds();
 	Launcher->Tick(0.1f);
 	TestTrue(TEXT("With the bulldozer cooling down the first close attack is the combo"), Launcher->SlamPhase == ETerMuleSlamPhase::ComboStomp);
+	{
+		FRigUnit_MuleComboStompFoot Arm;
+		Arm.bRight = true;
+		FControlRigExecuteContext Context;
+		auto HeightAt = [&](double Time)
+		{
+			Arm.Time = Time;
+			Arm.Execute(Context);
+			return Arm.Result.GetLocation().Z;
+		};
+		TestEqual(TEXT("The opening right arm is halfway up at its former apex"), HeightAt(0.400), 101.0, 0.01);
+		TestEqual(TEXT("The opening right arm reaches full height after a 0.59 second lift"), HeightAt(0.695), 202.0, 0.01);
+		TestEqual(TEXT("The opening downstroke takes 0.15 seconds"), HeightAt(0.845), 0.0, 0.01);
+	}
 	Launcher->CancelSlam();
 	Launcher->NextStompTime = World->GetTimeSeconds();
 	Launcher->Tick(0.1f);
@@ -1876,7 +2111,7 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Launcher->UpdateSlam(static_cast<float>((HeavyPlant::End - HeavyPlant::Apex + HeavyPlant::ApexExtension) / HeavyPlant::PlayRate) + 0.01f);
 	TestTrue(TEXT("The heavy plant ends in place even when a tick spans touchdown and recovery"),
 		Launcher->SlamPhase == ETerMuleSlamPhase::None && Launcher->GetActorLocation().Equals(HeavyPlantOrigin));
-	Launcher->NextStompTime = Launcher->NextBulldozerTime = World->GetTimeSeconds();
+	Launcher->AttackIdleUntil = Launcher->NextStompTime = Launcher->NextBulldozerTime = World->GetTimeSeconds();
 	FVector BulldozerFeet[2];
 	Launcher->GetBulldozerFootprint(BulldozerFeet);
 	Player->SetActorLocation((BulldozerFeet[0] + BulldozerFeet[1]) * 0.5 + FVector(0, 0, 100));
@@ -1892,10 +2127,14 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		FMath::IsNearlyEqual(Launcher->GetActorRotation().Yaw, Launcher->TurnSpeed * 0.1, 0.01));
 	Launcher->ConsumeMovementInputVector();
 	Launcher->SetActorRotation(FRotator::ZeroRotator);
-	Player->SetActorLocation(FVector(1500, 0, 100));
 	Launcher->NextSlamTime = World->GetTimeSeconds();
+	Player->SetActorLocation(FVector(500, 0, 100));
 	Launcher->Tick(0.1f);
-	TestTrue(TEXT("A facing player in jump range does not trigger an automatic jump"), Launcher->SlamPhase == ETerMuleSlamPhase::None);
+	TestTrue(TEXT("Five metres is approach range even while melee is on cooldown"), Launcher->SlamPhase == ETerMuleSlamPhase::None);
+	Player->SetActorLocation(FVector(1100, 0, 100));
+	Launcher->Tick(0.1f);
+	TestTrue(TEXT("A facing player at range triggers a jump with legacy attacks disabled"), Launcher->SlamPhase == ETerMuleSlamPhase::Crouch);
+	Launcher->CancelSlam();
 	Launcher->UpdateBodyPresentation(0.3f);
 	TestFalse(TEXT("Idle supplies a living body pose"), Launcher->BodyPresentation.Equals(FTransform::Identity));
 	Launcher->NextDeploymentTime = World->GetTimeSeconds();

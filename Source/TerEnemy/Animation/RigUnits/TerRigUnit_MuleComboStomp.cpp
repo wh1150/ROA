@@ -4,7 +4,7 @@ namespace Ter::MuleRig::ComboStomp
 {
 	static constexpr double Downstroke(int32 Beat)
 	{
-		return Beat == Finisher ? 0.18 : (IsRight(Beat) ? 0.15 : 0.14);
+		return Beat == Finisher ? 0.18 : (IsRight(Beat) ? RightDownstroke : 0.14);
 	}
 
 	static int32 CurrentBeat(double T)
@@ -13,7 +13,6 @@ namespace Ter::MuleRig::ComboStomp
 			if (T < ImpactTimes[Beat]) return Beat;
 		return Finisher;
 	}
-	static constexpr double WeightTransfer = 0.105;
 	static constexpr double Depth = 28.0;
 	// Times from the heavy impact. Horizontal recovery starts only once the tip clears the soil.
 	static constexpr double Release = 1.56;

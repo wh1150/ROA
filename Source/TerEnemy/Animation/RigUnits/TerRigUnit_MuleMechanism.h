@@ -138,6 +138,8 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	UPROPERTY(meta = (Input)) double ComboStompTime = -1.0;
 	/** Gait stomp input. Values at or below -1 encode the stationary heavy plant leg clock. */
 	UPROPERTY(meta = (Input)) double StompClosure = 0.0;
+	/** The jump brace drives the powered pitch hinges against planted soles. */
+	UPROPERTY(meta = (Input)) double LeapTuck = -1.0;
 	/** Seconds into the stomp, airborne left sweep and hull landing. */
 	UPROPERTY(meta = (Input)) double SweepTime = -1.0;
 	/** Component-space toe offset. Signed height selects left (+) or right (-). */
@@ -244,6 +246,7 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 
 	UPROPERTY() FTerMuleLooseHingeState LooseAnkle;
 	UPROPERTY() FTerMuleLooseHingeState LooseCylinder;
+	UPROPERTY() bool bDrivingJumpExtension = false;
 	UPROPERTY() TArray<FTerMuleLegPoseState> LegPoses;
 };
 

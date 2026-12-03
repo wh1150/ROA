@@ -13,7 +13,7 @@ class UTerMuleDiveCollider : public UProceduralMeshComponent
 
 public:
 	UTerMuleDiveCollider(const FObjectInitializer& ObjectInitializer);
-	void BeginDive(ACharacter& Mule);
+	void BeginDive(ACharacter& Mule, bool bReplaceBodyCollision = true);
 	void EndDive(ACharacter& Mule);
 	void FitPose(TConstArrayView<FSphere> Armor, double FloorZ, double CoreRadius, double Expansion);
 	bool ClipContact(const FVector& Center, double Radius, double HalfHeight, double& Enter, double& Leave, FVector& Push,
@@ -35,6 +35,7 @@ private:
 	TArray<FVector> Vertices;
 	bool bFirstPose = true;
 	bool bDiveActive = false;
+	bool bRestoreBodyResponses = false;
 	ECollisionResponse SavedCapsuleResponse = ECR_Block;
 	ECollisionResponse SavedMeshResponse = ECR_Block;
 };

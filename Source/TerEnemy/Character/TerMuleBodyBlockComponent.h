@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Components/BoxComponent.h"
 #include "TerMuleBodyBlockComponent.generated.h"
 
 class ACharacter;
@@ -12,7 +12,7 @@ class USkeletalMeshComponent;
  * 다리를 휘두르거나 몸이 다가와 플레이어와 겹치면 그 프레임 포즈 기준으로 수평으로만 밀어낸다(애니·키네마틱 바디 갱신 뒤, PostPhysics).
  */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
-class TERENEMY_API UTerMuleBodyBlockComponent : public UActorComponent
+class TERENEMY_API UTerMuleBodyBlockComponent : public UBoxComponent
 {
 	GENERATED_BODY()
 
@@ -27,7 +27,7 @@ public:
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	/** 한 프레임에 밀어내는 최대 거리. */
+	/** 다리 메시와 겹쳤을 때 한 프레임에 밀어내는 최대 거리. */
 	UPROPERTY(EditAnywhere, Category="MULE|BodyBlock", meta=(ClampMin="1", Units="cm"))
 	float MaxPushStep = 30.0f;
 
@@ -35,6 +35,8 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	void UpdateUnderbodyTransform();
+	FVector GetUnderbodyExit(const FVector& Position, double Radius, double HalfHeight) const;
 	USkeletalMeshComponent* GetBodyMesh() const;
 	bool bBlocking = false;
 };

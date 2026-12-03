@@ -175,6 +175,8 @@ static bool MuleLegTravelIsValid(const URigHierarchy* Hierarchy, const int32 Upp
 	const int32 Front = UpperName == FName(TEXT("Leg_FL_Upper")) ? 0 : (UpperName == FName(TEXT("Leg_FR_Upper")) ? 1 : INDEX_NONE);
 	const FVector Pitch = Hierarchy->GetGlobalTransformByIndex(Upper, true).GetRotation().UnrotateVector(
 		Front != INDEX_NONE ? Ter::MuleRig::GetFrontShoulderAxisRest(Front) : FVector::XAxisVector);
+	const double DownwardPitch = FMath::RadiansToDegrees(Twist(Delta(Upper), Pitch)) * (Front != INDEX_NONE ? -1.0 : 1.0);
+	const bool bHipWithinTravel = FMath::IsWithinInclusive(DownwardPitch, -85.001, 105.001);
 	const FTransform RestMid = Hierarchy->GetGlobalTransformByIndex(Mid, true);
 	const FVector Roll = RestMid.GetRotation().UnrotateVector((Hierarchy->GetGlobalTransformByIndex(Knee, true).GetLocation()
 		- RestMid.GetLocation()).GetSafeNormal());
@@ -186,7 +188,7 @@ static bool MuleLegTravelIsValid(const URigHierarchy* Hierarchy, const int32 Upp
 		const FVector SteeringAxis = Hierarchy->GetGlobalTransformByIndex(Steering, true).GetRotation().UnrotateVector(Ter::MuleRig::GetFrontSteeringAxisRest(Front));
 		const FQuat SteeringDelta = Delta(Steering);
 		const FQuat KneeDelta = Delta(Knee);
-		return FMath::Abs(FMath::RadiansToDegrees(Twist(Delta(Upper), Pitch))) <= 85.001
+		return bHipWithinTravel
 			&& FMath::Abs(FMath::RadiansToDegrees(Twist(SteeringDelta, SteeringAxis))) <= 85.001
 			&& FVector::CrossProduct(FVector(SteeringDelta.X, SteeringDelta.Y, SteeringDelta.Z), SteeringAxis).Size() < 0.00001
 			&& FMath::Abs(FMath::RadiansToDegrees(Twist(MidDelta, Axis))) <= 45.001
@@ -200,7 +202,7 @@ static bool MuleLegTravelIsValid(const URigHierarchy* Hierarchy, const int32 Upp
 	const double Yaw = FMath::Atan2(FVector::CrossProduct(From, To).Z, FVector::DotProduct(From, To));
 	const FQuat RollDelta = FQuat(FVector::ZAxisVector, -Yaw) * MidDelta;
 	const FQuat KneeDelta = Delta(Knee);
-	const bool bValid = FMath::Abs(FMath::RadiansToDegrees(Twist(Delta(Upper), Pitch))) <= 85.001
+	const bool bValid = bHipWithinTravel
 		&& FMath::Abs(FMath::RadiansToDegrees(Yaw)) <= 85.001
 		&& FMath::Abs(FMath::RadiansToDegrees(Twist(RollDelta, Roll))) <= 45.001
 		&& FMath::Abs(FMath::RadiansToDegrees(Twist(KneeDelta, FVector::XAxisVector))) <= 135.001

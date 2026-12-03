@@ -315,6 +315,61 @@ bool FTerMuleStationaryStompGaitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerMuleJumpLandingTest, "Ter.SilkTrap.MuleJumpLanding",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerMuleJumpLandingTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<URigHierarchy> Hierarchy(NewObject<URigHierarchy>());
+	PopulateMuleGaitTestHierarchy(Hierarchy.Get());
+	FControlRigExecuteContext Context;
+	Context.Hierarchy = Hierarchy.Get();
+	Context.SetDeltaTime(1.0 / 60.0);
+	FRigUnit_MuleGait Unit;
+	auto Sample = [&](double Time, int32 Foot)
+	{
+		Unit.JumpLandingTime = Time;
+		Hierarchy->ResetPoseToInitial();
+		Unit.Execute(Context);
+		return Unit.FootTargets[Foot].GetLocation();
+	};
+	Unit.LeapTuck = 1.0;
+	Unit.BodyPresentation.SetTranslation(FVector::UpVector * FRigUnit_MuleGait::JumpReleaseHeight);
+	for (int32 Foot = 0; Foot < 4; ++Foot)
+	{
+		const FVector Rest = Ter::MuleRig::GetToeTipRest(Foot);
+		const FVector Crest = Sample(-1.0, Foot);
+		TestTrue(TEXT("At the crest each sole draws inward on its own side with a relaxed ankle"),
+			FMath::Abs(Crest.X) < FMath::Abs(Rest.X) && Crest.X * Rest.X > 0.0
+			&& Unit.FootFolds[Foot] == 0.0 && Unit.AnkleCompressions[Foot] == 0.0);
+	}
+	Unit.BodyPresentation = FTransform::Identity;
+	for (int32 Foot = 0; Foot < 4; ++Foot)
+	{
+		TestTrue(TEXT("The extended air pose keeps sole clearance for the final downward stroke"),
+			Sample(-1.0, Foot).Z > Ter::MuleRig::GetToeTipRest(Foot).Z + 30.0);
+	}
+	Unit.LeapTuck = -1.0;
+	const int32 Order[] = {0, 3, 1, 2};
+	for (int32 Beat = 0; Beat < 4; ++Beat)
+	{
+		const int32 Foot = Order[Beat];
+		const double Contact = Beat / 10.0;
+		const FVector Rest = Ter::MuleRig::GetToeTipRest(Foot);
+		if (Beat > 0)
+		{
+			const double Early = Sample(Contact - 0.09, Foot).Z;
+			const double Late = Sample(Contact - 0.045, Foot).Z;
+			TestTrue(TEXT("The delayed sole settles steadily into contact"),
+				FMath::IsNearlyEqual(Early - Late, Late - Rest.Z, 0.01) && Late > Rest.Z + 6.0);
+		}
+		TestTrue(TEXT("The toe reaches its foothold on its contact beat"), Sample(Contact, Foot).Equals(Rest, 0.01));
+		TestTrue(TEXT("The planted toe stays settled"),
+			Sample(Contact + 0.045, Foot).Equals(Rest, 0.01) && Unit.AnkleCompressions[Foot] == 0.0);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerMuleHeavyPlantGaitTest, "Ter.SilkTrap.MuleHeavyPlantGait",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

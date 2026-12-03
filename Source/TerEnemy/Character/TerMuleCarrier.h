@@ -11,10 +11,12 @@
 #include "VFX/TerArmorVFXProfile.h"
 #include "Curves/CurveFloat.h"
 #include "Character/TerMuleShockwaveComponent.h"
+#include "Rigs/RigHierarchyPose.h"
 #include "TerMuleCarrier.generated.h"
 
 class UAIHurtboxComponent;
 class UAnimMontage;
+class UAnimSequence;
 class UTerMuleExecutionComponent;
 class UCameraShakeBase;
 class UTerCameraMode;
@@ -121,6 +123,7 @@ public:
 	virtual void CommitAttackAim(const AActor* Attacker) override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
@@ -412,19 +415,21 @@ protected:
 	/** 죽은 뒤 남은 지뢰가 하나씩 터지는 평균 간격(±50%). 서로 반대편을 번갈아 터진다. */
 	UPROPERTY(EditAnywhere, Category="MULE|Death", meta=(ClampMin="0.01", Units="s")) float CorpseMineDetonationInterval = 0.12f;
 	/** 점프 내려찍기를 시작하는 플레이어 거리(수평)와 재사용 대기시간. 앞다리가 하나라도 부서지면 쓰지 않는다. */
-	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamMinDistance = 450.0f;
-	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamMaxDistance = 2600.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamMinDistance = 550.0f;
+	/** 착지할 때 대상 앞에 남기는 간격을 제외한 실제 최대 수평 이동 거리. */
+	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamMaxDistance = 1300.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="s")) float SlamCooldown = 7.0f;
 	/** 네 다리로 몸을 낮추는 예비 동작 시간과 깊이. */
-	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0.1", Units="s")) float SlamCrouchTime = 1.4f;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Slam") TObjectPtr<UAnimSequence> JumpAttackAnimation;
+	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0.1", Units="s")) float SlamCrouchTime = 1.15f;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamCrouchDrop = 90.0f;
 	/** 체공 시간과 포물선 정점 높이. */
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0.2", Units="s")) float SlamAirTime = 0.8f;
-	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamApexHeight = 350.0f;
-	/** 체공 중 높이 변화. 가로축은 뛰어오른 순간(0)부터 바닥에 닿는 순간(1)까지의 시간, 세로축은 높이(1 = SlamApexHeight). */
+	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamApexHeight = 615.0f;
+	/** 체공 높이. 가로축 0은 이륙, 0.5는 정점, 1은 착지. 세로축 1은 SlamApexHeight. */
 	UPROPERTY(EditAnywhere, Category="MULE|Slam") FRuntimeFloatCurve SlamHeightCurve;
-	/** 수평 이동과 몸 자세의 진행 빠르기. 0이면 일정하고, 클수록 출발·도착 부근은 빠르고 중간에서 오래 머문다(0.25: 이착지 1.25배, 정점 0.75배). 높이는 SlamHeightCurve가 정한다(기본 커브도 이 값으로 만든다). */
-	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", ClampMax="0.95")) float SlamHangStrength = 0.25f;
+	/** 체공 중 몸체 기울기의 진행도. 클수록 정점 부근에서 기울기가 천천히 변한다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", ClampMax="0.95")) float SlamHangStrength = 0.62f;
 	/** 착지 후 몸이 눌렸다가 돌아오는 시간과 깊이. */
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0.1", Units="s")) float SlamRecoverTime = 1.2f;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0", Units="cm")) float SlamLandDrop = 90.0f;
@@ -492,6 +497,7 @@ protected:
 	UFUNCTION(BlueprintCallable, Category="MULE|Combat") void FinishExecution();
 	UFUNCTION() void MapRig(UControlRigComponent* Component);
 	UFUNCTION() void UpdateRigPresentation(UControlRigComponent* Component);
+	void BlendJumpExitPose(UControlRig& Rig);
 
 private:
 	/** bExecutionFinale: 처형 마무리. 메시를 머리·다리 넷·몸체 여섯 덩어리로 나눠 날린다. */
@@ -507,6 +513,8 @@ private:
 	void UpdateEmergency(float DeltaSeconds);
 	void LaunchEmergencySpiders();
 	void BeginEscape();
+	FVector GetPosedFootContact(int32 Index) const;
+	void UpdateEmergencyFrontBlock();
 	bool AdvanceEscapeClock();
 	void UpdateEscapeMovement(APawn& Player, float DeltaSeconds);
 	void PickEscapeGoal(const APawn& Player);
@@ -515,7 +523,8 @@ private:
 	void DetonateNextCorpseMine();
 
 	void SpawnPartDebris(const FTerMuleLegDebris& Part, const FVector& Origin, const FVector& Away, const FVector& Velocity) const;
-	void SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, float Scale) const;
+	void SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, float Scale, float WidthScale = 1.0f,
+		const FRotator& Rotation = FRotator::ZeroRotator) const;
 	void ApplyExecutionPose(double& Pitch, double& Roll, FVector& Offset, float DeltaSeconds);
 	void EnterDownedState();
 	void CheckBrokenLegs(const FHitResult* Hit);
@@ -528,10 +537,11 @@ private:
 	void SeatArmorSpiders();
 	void StartArmorSpiderDescent(int32 Index);
 	void StopArmorSpiderDeployment();
-	/** 착지·내려찍기 순간에 앞발과 실제로 접촉한, 뒤집혀 착지한 베티만 기폭한다. */
-	void TriggerMinesUnderFeet(bool bTargetAlreadyHit, bool bFrontFeetOnly = false);
-	/** 기준 포즈의 네 발끝(앞왼, 앞오, 뒤오, 뒤왼: 사각형 순서) 월드 위치. 메시가 없으면 false. */
+	void TriggerImpactMines(TConstArrayView<FVector> Contacts, double Radius, int32 SingleLeg = 0);
+	bool TryCrushImpactMine(ATerSilkTrapBouncingBetty* Betty, TConstArrayView<FVector> Contacts, double Radius, int32 SingleLeg);
+	/** World-space toes in perimeter order (FL, FR, BR, BL) at jump contact. */
 	bool GetLandingFootprint(FVector (&OutFeet)[4]) const;
+	TConstArrayView<FVector> GetBakedJumpContacts() const;
 	void BeginStomp(AActor* Target);
 	void BeginHeavyPlant(AActor* Target);
 	void BeginComboStomp(AActor* Target);
@@ -562,6 +572,7 @@ private:
 	void EnsureAttackWarningComponents();
 	/** 앞발이 땅을 찍은 순간: 두 앞발 자리의 흙폭발, 대상 피격, 앞발 아래 지뢰. */
 	void StompImpact();
+	void PlayGroundImpactShake(const FVector& Ground) const;
 	/** The two front toe contacts in the fully closed stomp stance. */
 	void GetStompFootprint(FVector (&Feet)[2], bool bHeavyPlant = false) const;
 	bool IsInStompFootReach(const FVector& Location, const FVector& Foot, double Radius) const;
@@ -569,7 +580,7 @@ private:
 	bool IsInStompReach(const FVector& Location, bool bHeavyPlant = false) const;
 	FTerCombatHitDispatchParams MakeStompHit(AActor* Target, const FVector& Ground) const;
 	void UpdateRigBrokenLegs();
-	bool FindLandingLocation(const FVector& Desired, FVector& OutLocation) const;
+	bool FindLandingLocation(const FVector& Desired, FVector& OutLocation, FVector* OutFloorNormal = nullptr) const;
 	ATerSilkTrap* SpawnTrap(TSubclassOf<ATerSilkTrap> Class, const FVector& LandingLocation, bool bFoldAndSpin = false, int32 EscapePortSide = 0);
 	void LaunchMines();
 	void ReleasePendingMines(float Elapsed);
@@ -582,8 +593,15 @@ private:
 	void UpdateDeployment(float DeltaSeconds);
 	/** Target에게 점프 내려찍기를 시작한다(웅크림부터). 조건은 부르는 쪽이 확인한다. */
 	void BeginSlam(AActor* Target);
+	float SetJumpPlaybackTime(float Elapsed);
+	void StopJumpPlayback();
+	FVector GetJumpTravelTo(const AActor& Target) const;
+	FVector GetSlamImpactDirection() const;
+	bool IsInJumpImpactReach(const FVector& Location) const;
 	void UpdateSlam(float DeltaSeconds);
-	void LandSlam();
+	void FinishAttack();
+	void LandSlam(float RecoveryElapsed = 0.0f);
+	void SpawnJumpContactEffects(double Before, double Now) const;
 	/** 진행 중인 내려찍기를 그만두고 지면 상태로 돌린다. 공중이면 바로 아래 바닥에 내려놓는다. */
 	void CancelSlam();
 	/** 장갑이 터지는 반응에 맞춰 공격을 캔슬하고 공격 대기시간을 새로 건다. */
@@ -594,8 +612,7 @@ private:
 	void StartPendingJumpExecution();
 	/** 일어나는 중이거나 선 채로 처형되면 다시 엎드린 상태로 돌린다(처형 연출은 엎드린 몸을 기준으로 한다). */
 	void PrepareExecutionCollapse();
-	/** 체공 시간 비율을 포물선 진행도로 바꾼다(SlamHangStrength만큼 이착지는 빠르고 정점은 느리다). */
-	double GetSlamAirProgress() const;
+	double GetSlamAirPoseProgress(double Alpha) const;
 	void UpdateBodyPresentation(float DeltaSeconds);
 	void UpdateSteam(float DeltaSeconds);
 	void EmitSteamOutlet(int32 OutletIndex);
@@ -702,12 +719,28 @@ private:
 	FTimerHandle CorpseMineTimer;
 	ETerMuleDeploymentPhase DeploymentPhase = ETerMuleDeploymentPhase::Idle;
 	UPROPERTY(VisibleInstanceOnly, Category="MULE|Slam") ETerMuleSlamPhase SlamPhase = ETerMuleSlamPhase::None;
+	UPROPERTY(Replicated) double JumpPlaybackStart = -1.0;
+	bool bShowingJumpPose = false;
+	bool bRestoreJumpRig = false;
+	float JumpPoseBlendRemaining = 0.0f;
+	FRigPose JumpExitPose;
 	float SlamElapsed = 0.0f;
+	float SlamRiseFraction = 0.0f;
+	double SlamAirApexAlpha = 0.5;
+	double SlamTakeoffSpeed = 0.0;
+	double SlamTravelFraction = 0.0;
+	double SlamFullRangeDrive = 0.0;
+	double SlamAirBodyLift = 0.0;
 	FVector SlamStart = FVector::ZeroVector;
 	FVector SlamEnd = FVector::ZeroVector;
+	// Mesh-space sole tips at first contact, shared by jump targeting and landing impacts.
+	mutable TWeakObjectPtr<UAnimSequence> CachedJumpClip;
+	mutable TWeakObjectPtr<const USkeletalMesh> CachedJumpMesh;
+	mutable FVector CachedJumpContacts[4]{};
 	TWeakObjectPtr<AActor> SlamTarget;
 	double NextSlamTime = 0.0;
 	double NextStompTime = 0.0;
+	double AttackIdleUntil = 0.0;
 	bool bStompFollowUpPending = false;
 	bool bBulldozerDashHit = false;
 	/** X: closure, Y: front-leg tuck, Z: -6..-7 recovery, -4..-5 impact, -2..-3 rebound, -1 grounded, 0..1 dash. */
@@ -727,7 +760,6 @@ private:
 	FVector ComboContacts[2] = {};
 	TWeakObjectPtr<AActor> BulldozerLoopTarget;
 	FTransform BulldozerLoopStart = FTransform::Identity;
-	double NextBulldozerLoopTime = 0.0;
 	UPROPERTY(Transient) TArray<TObjectPtr<UNiagaraComponent>> AttackWarningComponents;
 	float AttackWarningElapsed = 0.0f;
 	/** 이번 예비 동작에서 켜진 알림 수(-1이면 꺼져 있음). */
@@ -736,7 +768,7 @@ private:
 	float LegDamageFlinchElapsed = -1.0f;
 	/** 공중에서 앞다리 둘이 부서지면 착지한 뒤에 엎드린다. */
 	bool bSlamPendingDown = false;
-	/** 리그에 넘기는 공중 발 접힘(음수면 지면). */
+	/** 공중에서 네 다리를 벌리는 가중치(음수면 지면). */
 	double RigLeapTuck = -1.0;
 	/** 리그에 넘기는 앞발 들기(휘청일 때). */
 	double RigFrontLift = 0.0;
