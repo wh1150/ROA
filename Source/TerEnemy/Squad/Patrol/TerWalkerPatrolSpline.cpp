@@ -86,6 +86,21 @@ void ATerWalkerPatrolSpline::OnSquadMembersChanged(const int32 SquadIndex)
 	if (Squads[SquadIndex].Members.IsEmpty()) State.Phase = EPhase::Empty;
 }
 
+void ATerWalkerPatrolSpline::OnSquadSleepChanged(const int32 SquadIndex, const bool bSleeping)
+{
+	if (bSleeping || !SquadStates.IsValidIndex(SquadIndex)) return;
+	FSquadState& State = SquadStates[SquadIndex];
+	const double Now = GetWorld()->GetTimeSeconds();
+	
+	// 자는 동안 지난 시간으로 모이기 제한·뒤처짐·끝점 대기가 바로 끝나지 않게 다시 잰다.
+	if (State.Phase == EPhase::Gathering) State.GatherStartTime = Now;
+	if (State.EndPointWaitStartTime >= 0.0) State.EndPointWaitStartTime = Now;
+	State.StragglerTime = 0.f;
+	
+	// 멈추며 이동이 끊겼으므로 현재 목표 점을 다시 지시한다.
+	for (int32& Issued : State.IssuedCursors) Issued = INDEX_NONE;
+}
+
 void ATerWalkerPatrolSpline::UpdateSquads()
 {
 	for (int32 SquadIndex = 0; SquadIndex < Squads.Num(); ++SquadIndex)
@@ -120,6 +135,7 @@ void ATerWalkerPatrolSpline::UpdateSquad(const int32 SquadIndex)
 		State.Phase = EPhase::Empty;
 		return;
 	}
+	if (IsSquadSleeping(SquadIndex)) return;
 	if (State.SlotOffsets.Num() != Members.Num()) BuildSlotOffsets(State, Members.Num());
 
 	// 전투 중에는 지휘하지 않는다.
@@ -248,7 +264,7 @@ bool ATerWalkerPatrolSpline::IsBlockedBySquadAhead(const int32 SquadIndex) const
 	for (int32 Other = 0; Other < SquadStates.Num(); ++Other)
 	{
 		const EPhase OtherPhase = SquadStates[Other].Phase;
-		if (Other == SquadIndex || (OtherPhase != EPhase::Gathering && OtherPhase != EPhase::Patrolling)) continue;
+		if (Other == SquadIndex || Squads[Other].bSleeping || (OtherPhase != EPhase::Gathering && OtherPhase != EPhase::Patrolling)) continue;
 
 		const double Gap = TerWalkerPatrolSplinePrivate::PosMod(GetSquadProgress(Other) - Progress, Cycle);
 		// 같은 자리면 번호가 앞선 스쿼드를 앞으로 본다(서로 막지 않게).
