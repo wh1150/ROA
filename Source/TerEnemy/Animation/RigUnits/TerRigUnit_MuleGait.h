@@ -45,10 +45,14 @@ struct FMuleGaitAttackState
 {
 	GENERATED_BODY()
 
+	UPROPERTY() int32 PreviousBrokenLegMask = 0;
+	UPROPERTY() double PreviousDownedTime = -1.0;
 	UPROPERTY() bool bWasLeaping = false;
 	/** Carry the takeoff stance until the legs swing out near the crest. */
 	UPROPERTY() double JumpStanceWeight = 0.0;
 	UPROPERTY() bool bWasHeavyPlant = false;
+	UPROPERTY() bool bWasCombo = false;
+	UPROPERTY() FTransform LastComboBody = FTransform::Identity;
 	UPROPERTY() bool bSettlingHeavyPlant = false;
 	/** Seconds since entering the stationary stomp, or negative during ordinary gait. */
 	UPROPERTY() double StationaryStompTime = -1.0;
@@ -122,6 +126,11 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	/** Existing carrier pin: 0 for ordinary gait, (0,1] for the original stomp, -(1 + elapsed seconds) for HeavyPlant. */
 	UPROPERTY(meta = (Input, ClampMax = "1.0"))
 	double StompClosure = 0.0;
+
+	/** Seconds since the first combo windup; negative during ordinary gait. */
+	UPROPERTY(meta = (Input)) double ComboStompTime = -1.0;
+	/** Return interrupted contacts to the ground before starting another walking step. */
+	UPROPERTY(meta = (Output)) double ComboLandingProgress = 1.0;
 
 	/** Maximum distance in centimeters the body travels per gait cycle. */
 	UPROPERTY(meta = (Input, ClampMin = "1.0"))
@@ -312,10 +321,6 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Output))
 	double DamageActivity = 0.0;
 
-	UPROPERTY()
-	int32 PreviousBrokenLegMask = 0;
-	UPROPERTY()
-	double PreviousDownedTime = -1.0;
 	UPROPERTY()
 	FMuleGaitAttackState AttackState;
 };

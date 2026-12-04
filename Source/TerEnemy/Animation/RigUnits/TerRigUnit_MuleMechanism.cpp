@@ -1325,6 +1325,12 @@ FRigUnit_MuleMechanism_Execute()
 			if (bUseLocomotorTargets)
 			{
 				TargetTransform = InputTargets[SideIndex];
+				// Blend the displayed contacts into the incoming pose, including a mine flinch which raises both arms.
+				if (ComboLandingProgress < 1.0 && bHasFootPose && bTargetsAreFootTips && !bBroken && !bRecovery && !bRearSlide)
+				{
+					const FVector From = ExecuteContext.GetToWorldSpaceTransform().InverseTransformPosition(Pose.ComboTipWorld);
+					TargetTransform.SetLocation(FMath::Lerp(From, TargetTransform.GetLocation(), FMath::SmoothStep(0.0, 1.0, ComboLandingProgress)));
+				}
 				if (SweepTime >= 0.0 && bTargetsAreFootTips && !bBroken)
 				{
 					FVector Tip = Sweep::Foot(SideIndex, SweepTime, TargetTransform.GetLocation());
@@ -1837,6 +1843,9 @@ FRigUnit_MuleMechanism_Execute()
 				Pose.AnkleOffset = ExtractTwistAngle(Hierarchy, Lower08Bone, LocalX) - Base08;
 				Pose.ShinOffset = ExtractTwistAngle(Hierarchy, Lower03Bone, LocalX) - Base03;
 			}
+			if (ComboStompTime >= 0.0 && !bBroken && bUseLocomotorTargets && bTargetsAreFootTips)
+				Pose.ComboTipWorld = ExecuteContext.GetToWorldSpaceTransform().TransformPosition(
+					CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)));
 			if (SideIndex >= 2 && !bBroken && !bRearSlide && bTargetsAreFootTips)
 				Pose.RearPushAnchorWorld = ExecuteContext.GetToWorldSpaceTransform().TransformPosition(
 					CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)));

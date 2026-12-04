@@ -2081,9 +2081,37 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			Arm.Execute(Context);
 			return Arm.Result.GetLocation().Z;
 		};
-		TestEqual(TEXT("The opening right arm is halfway up at its former apex"), HeightAt(0.400), 101.0, 0.01);
-		TestEqual(TEXT("The opening right arm reaches full height after a 0.59 second lift"), HeightAt(0.695), 202.0, 0.01);
-		TestEqual(TEXT("The opening downstroke takes 0.15 seconds"), HeightAt(0.845), 0.0, 0.01);
+		TestEqual(TEXT("The opening right arm is halfway up in the windup"), HeightAt(0.380), 170.0, 0.01);
+		TestEqual(TEXT("The right hand is high and drawn behind the shoulder"), HeightAt(0.655), 340.0, 0.01);
+		TestTrue(TEXT("The opening backhand clears the attack line"), Arm.Result.GetLocation().X < -100.0 && Arm.Result.GetLocation().Y < -60.0);
+		TestEqual(TEXT("The opening strike lands on its hit frame"), HeightAt(0.845), 0.0, 0.01);
+		namespace Combo = Ter::MuleRig::ComboStomp;
+		Arm.Contact = FVector(-82.0, 336.0, 0.0);
+		HeightAt(Combo::ImpactTimes[1] - 0.155);
+		TestTrue(TEXT("The right toe still carries the chassis at the left apex"), Arm.Result.GetLocation().Equals(Arm.Contact));
+		Arm.bRight = false;
+		TestEqual(TEXT("The left hand rises above three metres"), HeightAt(Combo::ImpactTimes[1] - 0.155), 310.0, 0.01);
+		TestTrue(TEXT("The chassis catches the first hit then drives up into the second"),
+			Combo::BodyPose(Combo::FirstImpact + 0.105).GetLocation().Z < -20.0
+			&& Combo::BodyPose(Combo::ImpactTimes[1] - 0.22).GetLocation().Z > 15.0);
+		Arm.bRight = true;
+		const double Hang = Combo::HeavyImpact - 0.28;
+		const double Drive = Combo::HeavyImpact - 0.22;
+		const double RisingHeight = HeightAt(Hang);
+		TestTrue(TEXT("The finishing wrist keeps climbing into the reversal"), HeightAt(Drive) > RisingHeight + 40.0);
+		TestEqual(TEXT("The finishing wrist reaches its full extension"), HeightAt(Drive), 525.0, 0.01);
+		TestEqual(TEXT("The buried toe holds under tension"), HeightAt(Combo::HeavyImpact + 1.55), -28.0, 0.01);
+		TestTrue(TEXT("The released toe kicks high off the ground"), HeightAt(Combo::HeavyImpact + 1.81) > 165.0);
+		TestTrue(TEXT("The chassis leads the finishing arm into the strike"),
+			Combo::BodyPose(Drive).GetLocation().Y > Combo::BodyPose(Hang).GetLocation().Y + 3.0);
+		for (int32 Beat = 0; Beat <= Combo::Finisher; ++Beat)
+		{
+			const int32 Free = Combo::IsRight(Beat) ? 2 : 3;
+			const double Time = Combo::ImpactTimes[Beat] - 0.21;
+			TestTrue(TEXT("One hind leg drives while the other folds back"), Combo::RearFootOffset(Free, Time).Z > 55.0
+				&& Combo::RearFootOffset(5 - Free, Time).IsNearlyZero());
+			TestTrue(TEXT("The hind toe replants before contact"), Combo::RearFootOffset(Free, Combo::ImpactTimes[Beat] - 0.02).IsNearlyZero());
+		}
 	}
 	Launcher->CancelSlam();
 	Launcher->NextStompTime = World->GetTimeSeconds();

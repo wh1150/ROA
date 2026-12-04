@@ -26,6 +26,8 @@
 #include "Common/TerSilkTrapAttackGroup.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/DecalComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Components/PointLightComponent.h"
 #include "Character/TerCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -142,6 +144,10 @@ namespace TerMulePrivate
 ATerMuleCarrier::ATerMuleCarrier()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Crater(TEXT("/Game/Crater_Decals/Decals/Dirt/MI_Decal_Crater_Dirt_03"));
+	ComboCraterMaterial = Crater.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FinisherCrater(TEXT("/Game/Crater_Decals/Decals/Concrete/MI_Decal_Crater_Concrete_08"));
+	ComboFinisherCraterMaterial = FinisherCrater.Object;
 	static ConstructorHelpers::FObjectFinder<USoundWave> Vent(TEXT("/Game/Ter/Boss/Crunch/Sound/SW/SW_Steam01"));
 	EscapeVentSound = Vent.Object;
 	ExecutionPresentation = CreateDefaultSubobject<UTerMuleExecutionComponent>(TEXT("ExecutionPresentation"));
@@ -3571,7 +3577,8 @@ void ATerMuleCarrier::BeginComboStomp(AActor* Target)
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		FVector Floor;
-		if (FindLandingLocation(ComboContacts[Side], Floor)) ComboContacts[Side].Z = Floor.Z - 37.0;
+		ComboFloorNormals[Side] = FVector::ZeroVector;
+		if (FindLandingLocation(ComboContacts[Side], Floor, &ComboFloorNormals[Side])) ComboContacts[Side].Z = Floor.Z - 37.0;
 		if (UControlRig* Rig = ProceduralRig->GetControlRig())
 			Rig->SetPublicVariableValue<FVector>(ContactVariables[Side], ToWorld.InverseTransformPosition(ComboContacts[Side]));
 	}
@@ -3584,8 +3591,21 @@ void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
 	const bool bHeavy = Beat == Finisher;
 	const int32 Side = IsRight(Beat) ? 1 : 0;
 	const FVector& Contact = ComboContacts[Side];
-	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * (bHeavy ? 1.2f : 0.42f));
-	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * (bHeavy ? 1.0f : 0.4f));
+	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * (bHeavy ? 1.8f : 0.63f));
+	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * (bHeavy ? 1.76f : 0.6f));
+	UMaterialInterface* CraterMaterial = bHeavy ? ComboFinisherCraterMaterial.Get() : ComboCraterMaterial.Get();
+	if (CraterMaterial && GetNetMode() != NM_DedicatedServer && !ComboFloorNormals[Side].IsNearlyZero())
+	{
+		const double Extent = bHeavy ? 240.0 : 80.0;
+		FRotator Projection = (-ComboFloorNormals[Side]).Rotation();
+		Projection.Roll = Beat * 67.0;
+		if (UDecalComponent* Crater = UGameplayStatics::SpawnDecalAtLocation(this, CraterMaterial,
+			FVector(18.0, Extent, Extent), Contact, Projection, 12.0f))
+		{
+			Crater->SetSortOrder(bHeavy ? 1 : 0);
+			Crater->SetFadeOut(10.0f, 2.0f, false);
+		}
+	}
 	const float Radius = StompRadius * (bHeavy ? 1.0f : 0.85f);
 	if (AActor* Target = SlamTarget.Get())
 	{

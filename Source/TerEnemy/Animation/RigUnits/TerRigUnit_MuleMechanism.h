@@ -53,6 +53,7 @@ struct FTerMuleLegPoseState
 	UPROPERTY() double PassiveAnkleAngle = 0.0;
 	UPROPERTY() FVector4 ReturnAngles = FVector4(0, 0, 0, 0);
 	UPROPERTY() FVector RearPushAnchorWorld = FVector::ZeroVector;
+	UPROPERTY() FVector ComboTipWorld = FVector::ZeroVector;
 	UPROPERTY() FVector SweepAnchorWorld = FVector::ZeroVector;
 	UPROPERTY() bool bHasSweepAnchor = false;
 	UPROPERTY() bool bDrivingSweepArm = false;
@@ -136,6 +137,8 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	UPROPERTY(meta = (Input)) double RearSlidePose = 0.0;
 	/** Seconds into the stomp combo. Drives the embedded right arm's physical hinges. */
 	UPROPERTY(meta = (Input)) double ComboStompTime = -1.0;
+	/** Blend from the last solved toe to the incoming terrain-adapted target when a combo is interrupted. */
+	UPROPERTY(meta = (Input)) double ComboLandingProgress = 1.0;
 	/** Gait stomp input. Values at or below -1 encode the stationary heavy plant leg clock. */
 	UPROPERTY(meta = (Input)) double StompClosure = 0.0;
 	/** The jump brace drives the powered pitch hinges against planted soles. */

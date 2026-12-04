@@ -3,6 +3,7 @@
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 
 #include "Animation/RigUnits/TerMuleHeavyPlant.h"
+#include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Rigs/RigHierarchy.h"
 
@@ -244,10 +245,9 @@ FRigUnit_MuleGait_Execute()
 		}
 		bInitialized = true;
 		bWasStepping = false;
-		PreviousBrokenLegMask = 0;
 		DamageActivity = 0.0;
-		PreviousDownedTime = -1.0;
 		AttackState = FMuleGaitAttackState();
+		ComboLandingProgress = 1.0;
 	}
 	if (!bReset && Feet[0].bCapturePlantOnResume)
 	{
@@ -262,36 +262,56 @@ FRigUnit_MuleGait_Execute()
 			Feet[Index].bSwinging = Feet[Index].bNeedsPlant = false;
 		}
 	}
-	if (PreviousBrokenLegMask != BrokenLegMask)
+	if (AttackState.PreviousBrokenLegMask != BrokenLegMask)
 	{
 		static const FName StumpParents[] = {TEXT("Leg_FL_Lower08"), TEXT("Leg_FR_Lower08"),
 			TEXT("Leg_BL_Lower08"), TEXT("Leg_BR_Lower08")};
 		for (int32 Index = 0; Index < MuleFootCount; ++Index)
 		{
-			if ((BrokenLegMask & ~PreviousBrokenLegMask & (1 << Index)) == 0) continue;
+			if ((BrokenLegMask & ~AttackState.PreviousBrokenLegMask & (1 << Index)) == 0) continue;
 			const FRigElementKey Parent(StumpParents[Index], ERigElementType::Bone);
 			const FVector LocalContact = Hierarchy->GetGlobalTransform(Parent, true)
 				.InverseTransformPosition(Ter::MuleRig::GetStumpContactRest(Index));
 			FMuleGaitFootState& Foot = Feet[Index];
 			Foot.PlantWorld = ToWorld.TransformPosition(Hierarchy->GetGlobalTransform(Parent, false).TransformPosition(LocalContact));
+			if (AttackState.bWasCombo) Foot.LiftWorld = Foot.LandWorld = Foot.PlantWorld;
 			Foot.bSwinging = false;
 			Foot.bNeedsPlant = true;
 		}
-		PreviousBrokenLegMask = BrokenLegMask;
+		AttackState.PreviousBrokenLegMask = BrokenLegMask;
 		bWasStepping = false;
 	}
 
 	const bool bHeavyPlant = StompClosure <= -1.0;
-	const bool bStationaryStomp = StompClosure > 0.0 || bHeavyPlant;
+	const bool bCombo = ComboStompTime >= 0.0;
+	const bool bStationaryStomp = StompClosure > 0.0 || bHeavyPlant || bCombo;
 	double& StationaryStompTime = AttackState.StationaryStompTime;
-	const bool bStartingStomp = bStationaryStomp && (StationaryStompTime < 0.0 || bHeavyPlant != AttackState.bWasHeavyPlant);
+	const bool bRestartingCombo = bCombo && AttackState.bWasCombo && ComboStompTime < StationaryStompTime;
+	const bool bStartingStomp = bStationaryStomp && (StationaryStompTime < 0.0 || bHeavyPlant != AttackState.bWasHeavyPlant
+		|| bCombo != AttackState.bWasCombo || bRestartingCombo);
+	const bool bWasLandingCombo = ComboLandingProgress < 1.0;
+	if (bCombo || bHeavyPlant || DownedTime >= 0.0 || WakeProgress < 1.0)
+		ComboLandingProgress = 1.0;
+	else if (AttackState.bWasCombo && StationaryStompTime + DeltaTime < Ter::MuleRig::ComboStomp::End - 0.001)
+	{
+		ComboLandingProgress = 0.0;
+		for (FMuleGaitFootState& Foot : Feet) Foot.PlantWorld = Foot.LandWorld;
+	}
+	else if (ComboLandingProgress < 1.0)
+		ComboLandingProgress = FMath::Min(1.0, ComboLandingProgress + DeltaTime / 0.24);
+	AttackState.bWasCombo = bCombo;
+	if (bCombo) AttackState.LastComboBody = BodyPresentation;
+	FTransform BodyPose = BodyPresentation;
+	if (ComboLandingProgress < 1.0)
+		BodyPose.Blend(AttackState.LastComboBody, BodyPresentation, FMath::SmoothStep(0.0, 1.0, ComboLandingProgress));
 	if (AttackState.bWasHeavyPlant && !bHeavyPlant)
 	{
 		AttackState.bSettlingHeavyPlant = true;
 		for (FMuleGaitFootState& Foot : Feet) Foot.LiftWorld = Foot.PlantWorld;
 	}
 	AttackState.bWasHeavyPlant = bHeavyPlant;
-	if (bHeavyPlant) StationaryStompTime = -1.0 - StompClosure;
+	if (bCombo) StationaryStompTime = ComboStompTime;
+	else if (bHeavyPlant) StationaryStompTime = -1.0 - StompClosure;
 	else StationaryStompTime = bStationaryStomp ? (bStartingStomp ? 0.0 : StationaryStompTime + DeltaTime) : -1.0;
 	const bool bJumpBracing = LeapTuck == JumpBrace;
 	if (bJumpBracing) AttackState.JumpStanceWeight = 1.0;
@@ -308,12 +328,12 @@ FRigUnit_MuleGait_Execute()
 		const double AirSpread = FMath::Clamp(LeapTuck, 0.0, 1.0);
 		const FVector Forward = Planar((RestTips[0] + RestTips[1]) - (RestTips[2] + RestTips[3])).GetSafeNormal();
 		const double Lift = FMath::Clamp(FrontLift, 0.0, 2.0);
-		const double Preload = FMath::Clamp(-BodyPresentation.GetTranslation().Z / 20.0, 0.0, 1.0);
+		const double Preload = FMath::Clamp(-BodyPose.GetTranslation().Z / 20.0, 0.0, 1.0);
 		// Returning to the landing footprint must not restore the old launch stance.
 		AttackState.JumpStanceWeight = FMath::Min(AttackState.JumpStanceWeight, 1.0 - AirSpread);
-		const FVector Extension = FVector::UpVector * (BodyPresentation.GetTranslation().Z - JumpReleaseHeight);
+		const FVector Extension = FVector::UpVector * (BodyPose.GetTranslation().Z - JumpReleaseHeight);
 		// Keep part of the clearance in reserve for the final downward stroke.
-		const double HullLift = FMath::Clamp(BodyPresentation.GetTranslation().Z / JumpReleaseHeight, 0.0, 1.0);
+		const double HullLift = FMath::Clamp(BodyPose.GetTranslation().Z / JumpReleaseHeight, 0.0, 1.0);
 		const double SoleLift = AirSpread * FMath::Lerp(0.45, 1.0, HullLift);
 		for (int32 Index = 0; Index < MuleFootCount; ++Index)
 		{
@@ -323,13 +343,27 @@ FRigUnit_MuleGait_Execute()
 				if (bStartingStomp)
 				{
 					// Preserve the exact stance. A foot caught in a walking step finishes planting directly below it.
+					const double GroundZ = bRestartingCombo || bWasLandingCombo ? Foot.LandWorld.Z : Foot.PlantWorld.Z;
 					Foot.LiftWorld = Foot.bSwinging ? ToWorld.TransformPosition(FootTargets[Index].GetLocation()) : Foot.PlantWorld;
 					Foot.LandWorld = Foot.LiftWorld;
-					Foot.LandWorld.Z = Foot.PlantWorld.Z;
+					Foot.LandWorld.Z = GroundZ;
 					Foot.bSwinging = Foot.bNeedsPlant = false;
 					Foot.TimeSinceLanding = 0.0;
 				}
 				FVector TipWorld = FMath::Lerp(Foot.LiftWorld, Foot.LandWorld, FMath::SmoothStep(0.0, 0.12, StationaryStompTime));
+				if (bCombo)
+				{
+					// The planted hind leg drives the chassis. Only lift its partner when both can support the return.
+					FVector Offset = FVector::ZeroVector;
+					if (Index >= 2 && (BrokenLegMask & 12) == 0)
+						Offset = Ter::MuleRig::ComboStomp::RearFootOffset(Index, ComboStompTime);
+					Foot.PlantWorld = TipWorld + GoalWorld.TransformVector(Offset);
+					FootTargets[Index] = FTransform(GoalDelta.GetRotation(), ToWorld.InverseTransformPosition(Foot.PlantWorld));
+					FootFolds[Index] = -0.50 * FMath::Clamp(Offset.Z / 110.0, 0.0, 1.0);
+					AnkleCompressions[Index] = 0.0;
+					Foot.TimeSinceLanding = StanceFoldRelaxTime + LandingCompressTime + LandingRecoverTime;
+					continue;
+				}
 				if (bHeavyPlant)
 				{
 					using namespace Ter::MuleRig::HeavyPlant;
@@ -419,8 +453,8 @@ FRigUnit_MuleGait_Execute()
 				DipOffset = DipVelocity = PitchAngle = PitchVelocity = RollAngle = RollVelocity = 0.0;
 			}
 		}
-		Pelvis.SetRotation((BodyPresentation.GetRotation() * Pelvis.GetRotation()).GetNormalized());
-		Pelvis.AddToTranslation(BodyPresentation.GetTranslation());
+		Pelvis.SetRotation((BodyPose.GetRotation() * Pelvis.GetRotation()).GetNormalized());
+		Pelvis.AddToTranslation(BodyPose.GetTranslation());
 		Hierarchy->SetGlobalTransform(PelvisKey, Pelvis, false, true);
 		return;
 	}
@@ -443,7 +477,7 @@ FRigUnit_MuleGait_Execute()
 		AttackState.bSettlingHeavyPlant = false;
 		const double Alpha = FMath::SmoothStep(0.0, 1.1, DownedTime);
 		const double Struggle = FMath::SmoothStep(1.1, 1.6, DownedTime);
-		if (PreviousDownedTime < 0.0)
+		if (AttackState.PreviousDownedTime < 0.0)
 		{
 			for (int32 Index = 0; Index < MuleFootCount; ++Index)
 			{
@@ -452,7 +486,7 @@ FRigUnit_MuleGait_Execute()
 				Feet[Index].bSwinging = Feet[Index].bNeedsPlant = false;
 			}
 		}
-		if (DownedTime < PreviousDownedTime)
+		if (DownedTime < AttackState.PreviousDownedTime)
 		{
 			// Recovery rewinds the collapse clock, but the broken front contacts must not rewind into the air.
 			for (int32 Index = 0; Index < 2; ++Index)
@@ -462,7 +496,7 @@ FRigUnit_MuleGait_Execute()
 				Feet[Index].bSwinging = Feet[Index].bNeedsPlant = false;
 			}
 		}
-		PreviousDownedTime = DownedTime;
+		AttackState.PreviousDownedTime = DownedTime;
 		BodyWorld = GoalWorld;
 		BodyVelocity = FVector::ZeroVector;
 		BodyYawRate = DamageActivity = Speed = Phase = 0.0;
@@ -498,7 +532,7 @@ FRigUnit_MuleGait_Execute()
 		Hierarchy->SetGlobalTransform(PelvisKey, Pelvis, false, true);
 		return;
 	}
-	PreviousDownedTime = -1.0;
+	AttackState.PreviousDownedTime = -1.0;
 	if (WakeProgress < 1.0)
 	{
 		// Spread the rest contacts outward; draw them back in smoothly as the body rises.
@@ -651,10 +685,10 @@ FRigUnit_MuleGait_Execute()
 	const FVector FrontRestCenter = (RestTips[0] + RestTips[1]) * 0.5;
 	const FVector RestSide = Planar(RestTips[0] - RestTips[1]).GetSafeNormal();
 	const double FrontHalfWidth = Planar(RestTips[0] - RestTips[1]).Size() * 0.5;
-	const FQuat AimYaw(FVector::UpVector, FMath::DegreesToRadians(BodyPresentation.Rotator().Yaw));
+	const FQuat AimYaw(FVector::UpVector, FMath::DegreesToRadians(BodyPose.Rotator().Yaw));
 	const FQuat StanceRotation = ToWorld.GetRotation() * AimYaw * ToWorld.GetRotation().Inverse() * BodyWorld.GetRotation();
 	const FVector FrontCenter = BodyWorld.GetLocation() + StanceRotation.RotateVector(BodyWorld.GetScale3D() * FrontRestCenter)
-		+ ToWorld.TransformVectorNoScale(BodyPresentation.GetTranslation());
+		+ ToWorld.TransformVectorNoScale(BodyPose.GetTranslation());
 	const FVector FrontSide = StanceRotation.RotateVector(RestSide).GetSafeNormal();
 	const double FrontWidthScale = BodyWorld.TransformVector(RestSide).Size();
 	const double MinFrontSide = 0.65 * FrontHalfWidth * FrontWidthScale;
@@ -761,8 +795,8 @@ FRigUnit_MuleGait_Execute()
 				* ((BrokenLegMask & (1 << FootIndex)) != 0 ? 0.45 : FMath::Lerp(1.0, 0.55, DamageActivity)));
 		return Neutral + Lead;
 	};
-	const bool bShouldStep = bMoving || bAnySwinging
-		|| (!bLoweringAfterHeavyPlant && (PriorityFrontFoot != INDEX_NONE || Drift[MostDriftedFoot] > IdleStepTolerance));
+	const bool bShouldStep = ComboLandingProgress >= 1.0 && (bMoving || bAnySwinging
+		|| (!bLoweringAfterHeavyPlant && (PriorityFrontFoot != INDEX_NONE || Drift[MostDriftedFoot] > IdleStepTolerance)));
 	if (!bAnySwinging && PriorityFrontFoot != INDEX_NONE)
 	{
 		GaitPhase = FootPhaseOffsets[PriorityFrontFoot];
@@ -917,7 +951,7 @@ FRigUnit_MuleGait_Execute()
 	// +Pitch about Left raises the front; +Roll about Forward lowers the left side.
 	const double TiltScale = (BrokenLegMask & 3) == 3 ? 0.7 : 1.0;
 	const FQuat Sway = FQuat(Left, PitchAngle * TiltScale) * FQuat(Forward, RollAngle * TiltScale);
-	Pelvis.SetRotation((BodyPresentation.GetRotation() * Sway * Pelvis.GetRotation()).GetNormalized());
-	Pelvis.AddToTranslation(Up * DipOffset + BodyPresentation.GetTranslation());
+	Pelvis.SetRotation((BodyPose.GetRotation() * Sway * Pelvis.GetRotation()).GetNormalized());
+	Pelvis.AddToTranslation(Up * DipOffset + BodyPose.GetTranslation());
 	Hierarchy->SetGlobalTransform(PelvisKey, Pelvis, false, true);
 }

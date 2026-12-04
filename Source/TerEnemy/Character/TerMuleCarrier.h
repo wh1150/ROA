@@ -758,6 +758,9 @@ private:
 	FTerHeldParryAttackState SweepParry;
 	ETerMuleSlamPhase LastMeleeAttack = ETerMuleSlamPhase::None;
 	FVector ComboContacts[2] = {};
+	FVector ComboFloorNormals[2] = {};
+	UPROPERTY() TObjectPtr<UMaterialInterface> ComboCraterMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ComboFinisherCraterMaterial;
 	TWeakObjectPtr<AActor> BulldozerLoopTarget;
 	FTransform BulldozerLoopStart = FTransform::Identity;
 	UPROPERTY(Transient) TArray<TObjectPtr<UNiagaraComponent>> AttackWarningComponents;
