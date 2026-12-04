@@ -2,6 +2,8 @@
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Character/TerCharacter.h"
+#include "Combat/Ride/TerRideWall.h"
+#include "CollisionShape.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -303,6 +305,29 @@ void UTerGameplayAbility_RideDrone::ApplyMountMontageTiming(const UAnimMontage& 
 	bMountTimedByMontage = true;
 }
 
+void UTerGameplayAbility_RideDrone::MoveRider(ATerCharacter& Character, const FVector& Location, const FQuat& Rotation)
+{
+	FHitResult Hit;
+	FVector Destination = Location;
+	if (TerRideWall::SweepRider(Character, Location, Hit))
+	{
+		const FVector Contact = Hit.Location;
+		const FVector Slide = FVector::VectorPlaneProject(Location - Contact, Hit.Normal);
+		Destination = Contact;
+		if (!Slide.IsNearlyZero())
+		{
+			const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+			const FCollisionShape Shape = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
+			Destination += Slide;
+			if (TerRideWall::Sweep(*Character.GetWorld(), Contact, Destination, Shape, Hit))
+			{
+				Destination = Hit.Location;
+			}
+		}
+	}
+	Character.SetActorLocationAndRotation(Destination, Rotation);
+}
+
 void UTerGameplayAbility_RideDrone::TickMount()
 {
 	ATerCharacter* Character = RideCharacter.Get();
@@ -348,13 +373,13 @@ void UTerGameplayAbility_RideDrone::TickMount()
 			Location.Y = FMath::Lerp(MountStartLocation.Y, Location.Y, HorizontalAlpha);
 			Location.Z = FMath::Lerp(MountStartLocation.Z, Location.Z, VerticalAlpha);
 		}
-		Character->SetActorLocationAndRotation(Location, Target.GetRotation());
+		MoveRider(*Character, Location, Target.GetRotation());
 		return;
 	}
 	const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 2.0f);
 	FVector Location = FMath::Lerp(MountStartLocation, Target.GetLocation(), Eased);
 	Location.Z += FMath::Sin(UE_PI * Alpha) * MountArcHeight;
-	Character->SetActorLocationAndRotation(Location, FQuat::Slerp(MountStartRotation, Target.GetRotation(), Eased));
+	MoveRider(*Character, Location, FQuat::Slerp(MountStartRotation, Target.GetRotation(), Eased));
 }
 
 void UTerGameplayAbility_RideDrone::FinishMount()
@@ -376,8 +401,10 @@ void UTerGameplayAbility_RideDrone::FinishMount()
 		Abort();
 		return;
 	}
-	Character->AttachToComponent(Anchor, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	Character->SetActorRelativeTransform(MountRelative);
+	const FTransform Target = MountRelative * Anchor->GetComponentTransform();
+	MoveRider(*Character, Target.GetLocation(), Target.GetRotation());
+	Character->AttachToComponent(Anchor, FAttachmentTransformRules::KeepWorldTransform);
+	Character->SetActorRelativeScale3D(MountRelative.GetScale3D());
 	bAttached = true;
 	if (ITerRideable* Rideable = Cast<ITerRideable>(RideTarget.Get()))
 	{
@@ -422,6 +449,17 @@ void UTerGameplayAbility_RideDrone::TickAim()
 	if (!IsSessionCurrent() || !Rideable || !Target || !RideController.IsValid())
 	{
 		return;
+	}
+	// 벽 때문에 안장 옆에 붙었다면, 통과 가능한 거리만큼만 원래 자리로 돌아온다.
+	if (bAttached && MountAnchor.IsValid())
+	{
+		ATerCharacter* Rider = RideCharacter.Get();
+		if (!Rider->GetRootComponent()->GetRelativeLocation().Equals(MountRelative.GetLocation(), 0.1))
+		{
+			const FTransform Seat = MountRelative * MountAnchor->GetComponentTransform();
+			const FVector Next = FMath::VInterpTo(Rider->GetActorLocation(), Seat.GetLocation(), RideWorld->GetDeltaSeconds(), 10.0f);
+			MoveRider(*Rider, Next, Seat.GetRotation());
+		}
 	}
 	// 조종 중 WASD는 이동 대신 화면 기준으로 추락 방향을 고른다(차기 중이거나 검이 꽂히기 전에는 고르지 않는다).
 	FVector FallSteer = FVector::ZeroVector;
@@ -677,7 +715,7 @@ void UTerGameplayAbility_RideDrone::TickKick()
 	const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 1.6f);
 	FVector Location = FMath::Lerp(KickStartLocation, KickLocation, Eased);
 	Location.Z = FMath::Lerp(KickStartLocation.Z, KickLocation.Z, Alpha) + 4.0f * KickJumpHeight * Alpha * (1.0f - Alpha);
-	Character->SetActorLocation(Location);
+	MoveRider(*Character, Location, Character->GetActorQuat());
 }
 
 void UTerGameplayAbility_RideDrone::BeginThrow()

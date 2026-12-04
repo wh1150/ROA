@@ -137,6 +137,7 @@ private:
 	void ApplyMountMontageTiming(const UAnimMontage& Montage, float Rate);
 	UFUNCTION()
 	void TickMount();
+	void MoveRider(ATerCharacter& Character, const FVector& Location, const FQuat& Rotation);
 	void FinishMount();
 	/** 내리찍으려고 두 손을 들 때 검을 손에 역수로 꺼낸다. */
 	void HandleSwordDraw();
