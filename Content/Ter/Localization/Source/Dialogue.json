@@ -428,7 +428,7 @@
 				},
 				{
 					"key": "Text.G07AA8D4F474F075EAB2E7D90B7BCEB67",
-					"source": "앞쪽 상자에 치료킷이 있을거야",
+					"source": "앞쪽 상자에 치료킷이 있을거야. 천천히 다시 가보자.",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_5_Elixir",
@@ -450,7 +450,7 @@
 				},
 				{
 					"key": "Text.G1F0632AA4E8AB23D40DAA69E7FD0AC48",
-					"source": "뭔가 이상하네... 다치진 않았어?",
+					"source": "다치진 않았어?",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_5_Elixir",
@@ -659,7 +659,7 @@
 				},
 				{
 					"key": "Text.GBB96E914490C4453281F3D83816EDCB9",
-					"source": "만만한 상대야. 준비 운동으로 딱 좋은걸 단숨에 처리하자.",
+					"source": "준비 운동으로 딱 좋은걸 단숨에 처리하자.",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_InteractWeapon",

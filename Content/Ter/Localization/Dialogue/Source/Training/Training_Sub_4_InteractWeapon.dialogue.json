@@ -68,7 +68,7 @@
 			"text":
 			{
 				"textId": "Text.GBB96E914490C4453281F3D83816EDCB9",
-				"source": "만만한 상대야. 준비 운동으로 딱 좋은걸 단숨에 처리하자."
+				"source": "준비 운동으로 딱 좋은걸 단숨에 처리하자."
 			},
 			"presentation":
 			{
@@ -204,9 +204,8 @@
 				"textFormat": "Plain"
 			},
 			"advancePolicy": "Timed",
-			"continueImmediately": true,
 			"minimumDisplaySeconds": 5,
-			"next": "Node.G43C0E4D343A2E2E5C85A538BCC9246AB"
+			"next": "Node.GAB652E7547D497168DA434BA5A411464"
 		},
 		{
 			"nodeId": "Node.G34E08E0741EA71208F6FEDA732ACA57F",
@@ -243,7 +242,7 @@
 				},
 				"bForceDetectPlayerAfterSpawn": false
 			},
-			"next": "Node.GAB652E7547D497168DA434BA5A411464"
+			"next": "Node.GF885F5A84166EA8745A4FB81EEBCBF0E"
 		},
 		{
 			"nodeId": "Node.G409683944FD3F9D20B61A0B195B1FE13",
@@ -301,8 +300,9 @@
 				"textFormat": "Plain"
 			},
 			"advancePolicy": "Timed",
+			"continueImmediately": true,
 			"minimumDisplaySeconds": 2,
-			"next": "Node.GF885F5A84166EA8745A4FB81EEBCBF0E"
+			"next": "Node.G43C0E4D343A2E2E5C85A538BCC9246AB"
 		},
 		{
 			"nodeId": "Node.G43C0E4D343A2E2E5C85A538BCC9246AB",
@@ -319,7 +319,7 @@
 				"ObjectiveId": "Training_Combat2",
 				"bResetProgress": false
 			},
-			"next": "Node.G6E94E4D64CAE76E6C14198863447D154"
+			"next": "Node.G8177F8F54B518BCDD2C6AFBAFD3ED236"
 		},
 		{
 			"nodeId": "Node.G47A524E74EE8A4A6768BF0AE487F20C7",
@@ -421,6 +421,27 @@
 				"HintId": "None"
 			},
 			"next": "Node.G9CFC687D49A7A1EDA1EC8BB933756873"
+		},
+		{
+			"nodeId": "Node.G8177F8F54B518BCDD2C6AFBAFD3ED236",
+			"type": "Action",
+			"actionId": "Focus Spawn",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Focus"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.G6E94E4D64CAE76E6C14198863447D154"
 		}
 	]
 }

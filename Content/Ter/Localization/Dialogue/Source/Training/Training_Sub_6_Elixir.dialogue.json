@@ -68,6 +68,27 @@
 			{
 				"HintId": "Heal"
 			},
+			"next": "Node.G7693528E4FE6878D06AFEFAA329B0860"
+		},
+		{
+			"nodeId": "Node.G7693528E4FE6878D06AFEFAA329B0860",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Focus"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
 			"next": "Node.End"
 		}
 	]
