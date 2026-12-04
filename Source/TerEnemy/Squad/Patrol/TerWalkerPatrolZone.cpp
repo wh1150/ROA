@@ -4,6 +4,7 @@
 #include "Controller/TerWalkerAIController.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
+#include "World/Spawn/TerEnemySpawner.h"
 
 ATerWalkerPatrolZone::ATerWalkerPatrolZone()
 {
@@ -36,12 +37,27 @@ void ATerWalkerPatrolZone::BeginPlay()
 		}
 		OnSquadMembersChanged(SquadIndex);
 	}
+
+	// 스포너가 만든 적이 전투 준비를 마치면 스쿼드에 넣는다. 이미 준비된 적은 바로 넣는다.
+	for (const FTerWalkerPatrolSquad& Squad : Squads)
+	{
+		for (ATerEnemySpawner* Spawner : Squad.Spawners)
+		{
+			if (!IsValid(Spawner) || Spawner->OnSpawnStateChanged.IsBoundToObject(this)) continue;
+			Spawner->OnSpawnStateChanged.AddUObject(this, &ThisClass::HandleSpawnerStateChanged);
+			HandleSpawnerStateChanged(Spawner);
+		}
+	}
 }
 
 void ATerWalkerPatrolZone::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	for (FTerWalkerPatrolSquad& Squad : Squads)
 	{
+		for (ATerEnemySpawner* Spawner : Squad.Spawners)
+		{
+			if (IsValid(Spawner)) Spawner->OnSpawnStateChanged.RemoveAll(this);
+		}
 		for (ATerWalkerCharacter* Walker : Squad.Members)
 		{
 			if (IsValid(Walker) && Walker->GetPatrolZone() == this) Walker->PatrolZone.Reset();
@@ -113,6 +129,24 @@ void ATerWalkerPatrolZone::RemoveMemberInternal(ATerWalkerCharacter* Walker, con
 		}
 	}
 	OnSquadMembersChanged(SquadIndex);
+}
+
+void ATerWalkerPatrolZone::HandleSpawnerStateChanged(ATerEnemySpawner* Spawner)
+{
+	if (!IsValid(Spawner) || Spawner->GetSpawnResult() != ETerEnemySpawnResult::CombatReady) return;
+
+	// walker 가 아닌 적은 수집하지 않는다.
+	ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(Spawner->GetSpawnedEnemy());
+	if (!Walker) return;
+
+	for (int32 SquadIndex = 0; SquadIndex < Squads.Num(); ++SquadIndex)
+	{
+		if (Squads[SquadIndex].Spawners.Contains(Spawner))
+		{
+			AddMember(Walker, SquadIndex);
+			return;
+		}
+	}
 }
 
 // 평시 이동 중이면 새 소속(순찰 지휘 / 각자 배회)에 맞게 다시 시작한다.

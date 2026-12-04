@@ -13,6 +13,7 @@ public class TerEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"EditorSubsystem",
 			"TerGame",
 			"TerEnemy",
 			"GoogleSheetLoader"
@@ -37,6 +38,7 @@ public class TerEditor : ModuleRules
 			"ImageWrapper",
 			"Kismet",
 			"SubobjectDataInterface",
+			"SubobjectEditor",
 			"ApplicationCore",
 			"PCG",
 			"Json",

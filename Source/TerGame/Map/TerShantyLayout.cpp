@@ -620,10 +620,11 @@ namespace TerShanty
 			}
 
 			/** Steps from Start to a road / valid alley over free block ground (4-connected), -1 if none. */
-			int32 WalkToAccess(int32 Start, int32 P) const
+			int32 WalkToAccess(int32 Start, int32 P, TArray<int32>* Path=nullptr) const
 			{
 				if (Start < 0) return -1;
-				if (IsAccess(Start)) return 0;
+				if (IsAccess(Start)) { if(Path) Path->Add(Start); return 0; }
+				TMap<int32,int32> Parent;
 				TMap<int32, int32> Seen; TArray<int32> Q; Q.Add(Start); Seen.Add(Start, 0);
 				for (int32 h = 0; h < Q.Num() && h < 20000; ++h)
 				{
@@ -635,8 +636,17 @@ namespace TerShanty
 						if (!G.InRange(NX, NY)) continue;
 						const int32 NI = G.Index(NX, NY);
 						if (Seen.Contains(NI)) continue;
-						if (IsAccess(NI)) return D + 1;
-						if (InBlock(NI, P) && Occ[NI] <= 0) { Seen.Add(NI, D + 1); Q.Add(NI); }
+						if (IsAccess(NI))
+                        {
+                            if(Path)
+                            {
+                                Path->Add(NI);
+                                for(int32 Cell=I;;Cell=Parent.FindChecked(Cell))
+                                { Path->Add(Cell); if(Cell==Start) break; }
+                            }
+                            return D+1;
+                        }
+						if (InBlock(NI, P) && Occ[NI] <= 0) { if(Path) Parent.Add(NI,I); Seen.Add(NI, D + 1); Q.Add(NI); }
 					}
 				}
 				return -1;
@@ -698,12 +708,14 @@ namespace TerShanty
 					for (const FEdge& E : Edges)
 					{
 						double S = 60.0;
+						int32 Previous = INDEX_NONE;
 						while (S < E.L - 200.0 && Placed < Target)
 						{
 							bool bDone = false;
 							for (int32 k = 0; k < 6 && !bDone; ++k)
 							{
 								const FHouseTypeInfo& T = PickType(B.ClusterId, Slot * 16 + FMath::FloorToInt(S / 100.0) + Pass * 7, k);
+								if (Pr.bGenerateAreaInfrastructure && Previous != INDEX_NONE && R.Houses[Previous].TypeIndex == T.Index) continue;
 								const FVector2D Sz = T.Footprint.GetSize();
 								const double Depth = FMath::Abs(T.Front.X) * Sz.X + FMath::Abs(T.Front.Y) * Sz.Y;
 								const double Width = FMath::Abs(T.Front.Y) * Sz.X + FMath::Abs(T.Front.X) * Sz.Y;
@@ -718,12 +730,23 @@ namespace TerShanty
 								const FVector2D O = Cw - (Ax * Lc.X + Ay * Lc.Y);
 								EHouseFail Why = EHouseFail::Fit;
 								FHouse H;
-								if (TryHouse(P, T, O, Ax, Ay, H, Why))
+								if (TryHouse(P, T, O, Ax, Ay, H, Why,R.AccessCells))
 								{
 									H.Yaw = Yaw;
 									H.ClusterId = B.ClusterId;
 									H.HouseId = (int32)(HashCell(Pr.Seed, B.ClusterId, Slot, 63) & 0x7FFFFFFF);
-									R.Houses.Add(H);
+									if (Pr.bGenerateAreaInfrastructure && Pass == 0 && Previous != INDEX_NONE)
+                                    {
+                                        double Begin = -DBL_MAX, End = DBL_MAX;
+                                        for (const FVector2D& Q : R.Houses[Previous].Corners) Begin = FMath::Max(Begin, (Q - E.A) | E.T);
+                                        for (const FVector2D& Q : H.Corners) End = FMath::Min(End, (Q - E.A) | E.T);
+                                        if (End - Begin > 35)
+                                        {
+                                            const FVector2D Base = E.A - E.N * Pr.FenceOffset;
+                                            R.FrontageGaps.Emplace(Base + E.T * (Begin + 5), Base + E.T * (End - 5));
+                                        }
+                                    }
+                                    Previous = R.Houses.Add(H);
 									++Placed; ++Slot;
 									S += Width + Pr.MinimumHouseSpacing;
 									bDone = true;
@@ -750,7 +773,7 @@ namespace TerShanty
 				R.Stats.BlocksTargetMet += Placed >= Target;
 			}
 
-			bool TryHouse(int32 P, const FHouseTypeInfo& T, const FVector2D& O, const FVector2D& Ax, const FVector2D& Ay, FHouse& H, EHouseFail& Why)
+			bool TryHouse(int32 P, const FHouseTypeInfo& T, const FVector2D& O, const FVector2D& Ax, const FVector2D& Ay, FHouse& H, EHouseFail& Why,TSet<FIntPoint>& AccessCells)
 			{
 				// Footprint plus half the spacing on free cells of this block; the footprint itself inside the fence line.
 				bool bOk = true;
@@ -782,7 +805,11 @@ namespace TerShanty
 				if (SlopeDeg > Pr.MaxHouseSlope) { Why = EHouseFail::Slope; return false; }
 				if (Zmax - Zmin > Pr.MaxFoundationHeight) { Why = EHouseFail::Foundation; return false; }
 				// Walk from the door to a road or a valid alley over free ground (before this house is stamped).
-				const int32 Steps = WalkToAccess(OutI, P);
+				TArray<int32> Marked, Route;
+                if(Pr.bGenerateAreaInfrastructure)
+                    ForCells(O,Ax,Ay,T.Footprint,Half,[&](int32 I){if(I>=0 && I!=OutI && Occ[I]==0){Occ[I]=1;Marked.Add(I);}});
+                const int32 Steps = WalkToAccess(OutI,P,Pr.bGenerateAreaInfrastructure?&Route:nullptr);
+                for(int32 I:Marked) Occ[I]=0;
 				if (Steps < 0) { Why = EHouseFail::Access; return false; }
 
 				ForCells(O, Ax, Ay, T.Footprint, Half, [&](int32 I) { if (I >= 0) Occ[I] = 1; });
@@ -791,7 +818,12 @@ namespace TerShanty
 					for (int32 dx = -R2; dx <= R2; ++dx)
 						if (G.InRange(OC.X + dx, OC.Y + dy) && Occ[G.Index(OC.X + dx, OC.Y + dy)] == 0) Occ[G.Index(OC.X + dx, OC.Y + dy)] = -1;
 
-				H.TypeIndex = T.Index;
+				for(int32 I:Route)
+                {
+                    if(Occ[I]==0) Occ[I]=-1;
+                    AccessCells.Add(FIntPoint(G.OX+I%G.W,G.OY+I/G.W));
+                }
+                H.TypeIndex = T.Index;
 				H.Location = FVector(O, Zmax);
 				const FVector2D Lk[4] = { { T.Footprint.Min.X, T.Footprint.Min.Y }, { T.Footprint.Max.X, T.Footprint.Min.Y },
 				                          { T.Footprint.Max.X, T.Footprint.Max.Y }, { T.Footprint.Min.X, T.Footprint.Max.Y } };
@@ -970,7 +1002,58 @@ namespace TerShanty
 			R.Stats.HouseMilliseconds = (FPlatformTime::Seconds() - TH) * 1000.0;
 		}
 
-		// Alley centre cells (thinned on a world-anchored 2 m lattice; junctions always kept).
+		// Trace exact shared cell edges before thinning the debug view.
+        if (Pr.bGenerateAreaInfrastructure)
+        {
+            TMap<FIntPoint,TArray<FIntPoint>> Neighbours;
+            TArray<FIntPoint> Order;
+            auto AddEdge = [&](FIntPoint A, FIntPoint B)
+            {
+                if (!Neighbours.Contains(A)) Order.Add(A);
+                Neighbours.FindOrAdd(A).Add(B);
+                if (!Neighbours.Contains(B)) Order.Add(B);
+                Neighbours.FindOrAdd(B).Add(A);
+            };
+            for (int32 I=0; I<N; ++I)
+            {
+                if (!Alleys.IsInterface[I] || Alleys.Component[I]<0) continue;
+                const int32 Network=Alleys.Component[I];
+                if (!Alleys.ComponentRoad[Network] && !(Pr.AccessMode==1 && Alleys.ComponentEdge[Network])) continue;
+                const int32 X=I%G.W, Y=I/G.W;
+                for (FIntPoint D : N4)
+                {
+                    const int32 NX=X+D.X, NY=Y+D.Y;
+                    const int32 J=G.InRange(NX,NY)?G.Index(NX,NY):INDEX_NONE;
+                    if (J==INDEX_NONE || G.Kind[J]==Outside) { if (Pr.EdgeAlley<=0) continue; }
+                    else if (G.Kind[J]!=Free || Label[J]==Label[I] || J<I) continue;
+                    const FIntPoint A(X+(D.X>0),Y+(D.Y>0));
+                    AddEdge(A,A+FIntPoint(D.X==0,D.Y==0));
+                }
+            }
+            TSet<TPair<FIntPoint,FIntPoint>> Used;
+            auto Trace = [&](FIntPoint Start,FIntPoint Next)
+            {
+                TArray<FVector2D> Path{G.Corner(Start.X,Start.Y)};
+                FIntPoint From=Start;
+                while (!Used.Contains({From,Next}))
+                {
+                    Used.Add({From,Next}); Used.Add({Next,From});
+                    const FVector2D P=G.Corner(Next.X,Next.Y);
+                    if (Path.Num()>1 && FVector2D::CrossProduct(Path.Last()-Path[Path.Num()-2],P-Path.Last())==0) Path.Pop();
+                    Path.Add(P);
+                    const auto& Adj=Neighbours[Next];
+                    if (Next==Start || Adj.Num()!=2) break;
+                    const FIntPoint To=Adj[0]==From?Adj[1]:Adj[0];
+                    From=Next; Next=To;
+                }
+                if (Path.Num()>1) R.AlleyPaths.Add(MoveTemp(Path));
+            };
+            for (int32 Pass=0; Pass<2; ++Pass)
+                for (FIntPoint V : Order)
+                    if (Pass==1 || Neighbours[V].Num()!=2)
+                        for (FIntPoint W : Neighbours[V]) if (!Used.Contains({V,W})) Trace(V,W);
+        }
+        // Alley centre cells (thinned on a world-anchored 2 m lattice; junctions always kept).
 		for (int32 I = 0; I < N; ++I)
 		{
 			if (!Alleys.IsInterface[I]) continue;

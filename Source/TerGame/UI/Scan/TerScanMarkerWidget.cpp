@@ -13,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Rendering/DrawElementTypes.h"
+#include "Rendering/TerCustomStencil.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
 struct UTerScanMarkerWidget::FMaterialParameters
@@ -87,15 +88,7 @@ bool UTerScanMarkerWidget::AcquireOutlineStyle(FTerScanMarkerEntry& Entry)
 	}
 	if (!Entry.OutlineMaterial)
 	{
-		// 0 is background, 255 is left available for other effects.
-		for (int32 Stencil = 254; Stencil > 0; --Stencil)
-		{
-			if (!UsedStencils.Contains(Stencil))
-			{
-				Entry.OutlineStencil = Stencil;
-				break;
-			}
-		}
+		Entry.OutlineStencil = TerCustomStencil::AcquireDynamicStencil(GetWorld(), /*bPreferHigh=*/true, &UsedStencils);
 		if (Entry.OutlineStencil == 0)
 		{
 			return false; // Stencil capacity exhausted: keep the location marker.

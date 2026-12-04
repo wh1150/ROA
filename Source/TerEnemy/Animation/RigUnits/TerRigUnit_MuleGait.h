@@ -34,6 +34,24 @@ struct TERENEMY_API FMuleGaitFootState
 	bool bSwinging = false;
 	UPROPERTY()
 	bool bNeedsPlant = false;
+	/** Resume from the contact controls written by an overriding attack pose. */
+	UPROPERTY() bool bCapturePlantOnResume = false;
+	/** Last braced toe offset from its neutral foothold, in the takeoff frame. */
+	UPROPERTY() FVector JumpContactOffset = FVector::ZeroVector;
+};
+
+USTRUCT()
+struct FMuleGaitAttackState
+{
+	GENERATED_BODY()
+
+	UPROPERTY() bool bWasLeaping = false;
+	/** Carry the takeoff stance until the legs swing out near the crest. */
+	UPROPERTY() double JumpStanceWeight = 0.0;
+	UPROPERTY() bool bWasHeavyPlant = false;
+	UPROPERTY() bool bSettlingHeavyPlant = false;
+	/** Seconds since entering the stationary stomp, or negative during ordinary gait. */
+	UPROPERTY() double StationaryStompTime = -1.0;
 };
 
 /**
@@ -83,22 +101,35 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input))
 	double DownedTime = -1.0;
 	/**
-	 * Negative on the ground; 0..1 while airborne in a leap (how far the feet tuck under the body).
+	 * -1 for walking, JumpBrace for planted jump preparation, 0..1 for airborne leg spread.
 	 * In the air the body sticks to the goal and the feet travel with it; on touchdown they re-plant around the body.
 	 */
 	UPROPERTY(meta = (Input))
 	double LeapTuck = -1.0;
+	static constexpr double JumpBrace = -2.0;
+	static constexpr double JumpReleaseHeight = 145.0; // Reachable with all four toes planted.
+	static constexpr double JumpCrestBodyLift = 198.0;
+	/** Seconds relative to the first jump contact, starting during the final strike. -1 outside the landing. */
+	UPROPERTY(meta = (Input))
+	double JumpLandingTime = -1.0;
+	// Rig order FL, FR, BL, BR. Catch the forward load with diagonal support.
+	static constexpr double LastJumpContact = 0.30;
+	static constexpr double JumpContactTimes[4] = {0.0, 0.20, LastJumpContact, 0.10};
 	/** 0..1 while LeapTuck >= 0: raises the two front feet up and forward with the body (rearing on the hind legs). Up to 2 lifts them higher. */
 	UPROPERTY(meta = (Input))
 	double FrontLift = 0.0;
 
-	/** Blends the two front toes toward their common stomp stance. */
-	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	/** Existing carrier pin: 0 for ordinary gait, (0,1] for the original stomp, -(1 + elapsed seconds) for HeavyPlant. */
+	UPROPERTY(meta = (Input, ClampMax = "1.0"))
 	double StompClosure = 0.0;
 
 	/** Maximum distance in centimeters the body travels per gait cycle. */
 	UPROPERTY(meta = (Input, ClampMin = "1.0"))
 	double StrideLength;
+
+	/** Turning stride scales: X front, Y rear. Values below one shorten turning steps. */
+	UPROPERTY(meta = (Input))
+	FVector2D TurnStrideScales = FVector2D(0.55, 0.65);
 
 	/** Swing apex height in centimeters for a very short step. */
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
@@ -284,7 +315,7 @@ struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY()
 	int32 PreviousBrokenLegMask = 0;
 	UPROPERTY()
-	bool bWasDowned = false;
+	double PreviousDownedTime = -1.0;
 	UPROPERTY()
-	bool bWasLeaping = false;
+	FMuleGaitAttackState AttackState;
 };

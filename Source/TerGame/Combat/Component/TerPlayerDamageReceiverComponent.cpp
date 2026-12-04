@@ -103,7 +103,12 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const double Now = GetWorld()->GetTimeSeconds();
 	const bool bDroneParry = Request.DroneParryAttack && DroneParryChain.CanContinue(
 		*Request.DroneParryAttack, Owner, Now, bGuardHeld, PlayerASC ? PlayerASC->GetGuardInputSerial() : 0);
-	const bool bPerfectGuard = bInGuardArc
+	const bool bSameParryPress = Request.HeldParryAttack && PlayerASC
+		&& Request.HeldParryAttack->Defender.Get() == Owner
+		&& Request.HeldParryAttack->GuardInputSerial == PlayerASC->GetGuardInputSerial();
+	const bool bPerfectGuard = bSameParryPress
+		? bGuardHeld && CombatHitData.CanBeGuarded() && !Request.HeldParryAttack->bRequiresNewPress
+		: bInGuardArc
 		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)
 			|| bAutoPerfectGuardRifleShot || bDroneParry);
 	// 퍼펙트 가드 전용 공격은 일반 가드로 막히지 않는다.
@@ -120,6 +125,12 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	if (bPerfectGuard)
 	{
 		Resolution.DefenseResult = ETerDamageDefenseResult::PerfectGuard;
+		if (Request.HeldParryAttack && bGuardHeld)
+		{
+			Request.HeldParryAttack->Defender = Owner;
+			Request.HeldParryAttack->GuardInputSerial = PlayerASC->GetGuardInputSerial();
+			Request.HeldParryAttack->bRequiresNewPress = false;
+		}
 		if (Request.DroneParryAttack && bGuardHeld)
 		{
 			DroneParryChain.Record(*Request.DroneParryAttack, Owner, Now, Request.DroneBulletInterval);

@@ -11,6 +11,7 @@
 #include "World/Event/TerEventActivatable.h"
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventPlayerDetection.h"
+#include "World/Event/TerEventSignal.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Event/TerEventEquipItem.h"
 #include "World/Spawn/TerEnemySpawner.h"
@@ -57,6 +58,8 @@ void UTerEventReceiverComponent::BeginPlay()
 		TerEventTags::Action_WaitDefeated, this, &ThisClass::HandleAction);
 	StartBossCombatListener = Messages->RegisterListener<FTerDialogueActionRequest>(
 		TerEventTags::Action_StartBossCombat, this, &ThisClass::HandleAction);
+	SendSignalListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_SendSignal, this, &ThisClass::HandleAction);
 	ResetListener = Messages->RegisterListener<FTerWorldResetMessage>(
 		TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
 	FGameplayTagContainer Actions;
@@ -67,6 +70,7 @@ void UTerEventReceiverComponent::BeginPlay()
 	Actions.AddTag(TerEventTags::Action_Spawn);
 	Actions.AddTag(TerEventTags::Action_WaitDefeated);
 	Actions.AddTag(TerEventTags::Action_StartBossCombat);
+	Actions.AddTag(TerEventTags::Action_SendSignal);
 	bRegistered = Playback->RegisterReadyReceiver(this, Owner, Actions);
 	if (!bRegistered)
 	{
@@ -75,6 +79,7 @@ void UTerEventReceiverComponent::BeginPlay()
 		SpawnListener.Unregister();
 		WaitDefeatedListener.Unregister();
 		StartBossCombatListener.Unregister();
+		SendSignalListener.Unregister();
 		ResetListener.Unregister();
 		UE_LOG(LogTer, Warning, TEXT("Event Receiver %s: ready registration failed."), *GetPathName());
 		return;
@@ -114,6 +119,7 @@ void UTerEventReceiverComponent::ShutdownReceiver()
 	SpawnListener.Unregister();
 	WaitDefeatedListener.Unregister();
 	StartBossCombatListener.Unregister();
+	SendSignalListener.Unregister();
 	ResetListener.Unregister();
 	ClearAllRequests();
 	Host = nullptr;
@@ -171,6 +177,10 @@ void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDi
 	else if (Request.ActionTag == TerEventTags::Action_EquipItem)
 	{
 		HandleEquipItem(Request);
+	}
+	else if (Request.ActionTag == TerEventTags::Action_SendSignal)
+	{
+		HandleSendSignal(Request);
 	}
 	else
 	{
@@ -499,6 +509,72 @@ void UTerEventReceiverComponent::HandleSetActive(FTerDialogueActionRequest Reque
 			return;
 		}
 		ITerEventActivatable::Execute_SetEventActive(Actor, Payload->bActive, Payload->bImmediate);
+	}
+	FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
+}
+
+void UTerEventReceiverComponent::HandleSendSignal(FTerDialogueActionRequest Request)
+{
+	const FTerEventSendSignalPayload* Payload = Request.Payload.GetPtr<FTerEventSendSignalPayload>();
+	if (!Payload || Request.PayloadVersion != 1)
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("SendSignal requires FTerEventSendSignalPayload version 1.")));
+		return;
+	}
+
+	const FString SignalName = Payload->Signal.ToString();
+	if (!Payload->Signal.IsValid())
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(FString::Printf(TEXT("SendSignal to role '%s' has no Signal tag."),
+				*Payload->TargetRole.Key.ToString())));
+		return;
+	}
+
+	TArray<AActor*> Actors;
+	FText Error;
+	if (!Host->ResolveRole(Payload->TargetRole, Actors, Error))
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(FString::Printf(TEXT("SendSignal '%s': %s"), *SignalName, *Error.ToString())));
+		return;
+	}
+
+	// --- 하나라도 받을 수 없으면 어떤 액터도 호출하지 않는다.
+	for (const AActor* Actor : Actors)
+	{
+		if (!Actor->Implements<UTerEventSignalReceiver>())
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(FString::Printf(TEXT("SendSignal '%s': role '%s' actor '%s' does not implement TerEventSignalReceiver."),
+					*SignalName, *Payload->TargetRole.Key.ToString(), *Actor->GetPathName())));
+			return;
+		}
+	}
+
+	FTerEventSignalContext Context;
+	Context.PlayerPawn = Host->GetSessionPlayerPawn(Request.SessionId);
+	Context.HostActor = Host->GetOwner();
+	const FGameplayTag Signal = Payload->Signal;
+	const FName RoleKey = Payload->TargetRole.Key;
+
+	for (AActor* Actor : Actors)
+	{
+		// Blueprint handlers may reset the world, destroy the host or cancel this session.
+		if (bShuttingDown || !IsValid(Host) || !ActiveRequests.Contains(Request.RequestId)
+			|| !Host->OwnsRunningSession(Request.SessionId))
+		{
+			return;
+		}
+		if (!IsValid(Actor) || Actor->IsActorBeingDestroyed())
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(FString::Printf(TEXT("SendSignal '%s': a role '%s' actor was destroyed while signals were delivered."),
+					*SignalName, *RoleKey.ToString())));
+			return;
+		}
+		ITerEventSignalReceiver::Execute_ReceiveEventSignal(Actor, Signal, Context);
 	}
 	FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
 }

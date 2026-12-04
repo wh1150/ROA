@@ -1,11 +1,16 @@
 #include "BlueprintGroupRotationCustomization.h"
 
 #include "BlueprintEditor.h"
-#include "Components/StaticMeshComponent.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "SubobjectData.h"
 #include "SSubobjectEditor.h"
+
+TConstArrayView<FName> FBlueprintGroupRotationCustomization::GetGroupRotationClassNames()
+{
+	static const FName Names[] = { FName(TEXT("StaticMeshComponent")), FName(TEXT("SceneComponent")), FName(TEXT("TerDecalComponent")) };
+	return Names;
+}
 
 TSharedRef<ISCSEditorCustomization> FBlueprintGroupRotationCustomization::MakeInstance(TSharedRef<IBlueprintEditor> Editor)
 {
@@ -77,7 +82,7 @@ void FBlueprintGroupRotationCustomization::Prepare(const FVector& Pivot)
 		if (bSelectedAncestor) { continue; }
 
 		// Other component types can have their own viewport tools; leave mixed groups to the engine.
-		if (Item.Key->GetClass() != UStaticMeshComponent::StaticClass() && Item.Key->GetClass() != USceneComponent::StaticClass())
+		if (!GetGroupRotationClassNames().Contains(Item.Key->GetClass()->GetFName()))
 		{
 			InitialWorldTransforms.Reset();
 			return;

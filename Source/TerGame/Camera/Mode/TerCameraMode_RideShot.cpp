@@ -3,6 +3,7 @@
 #include "Camera/TerCameraComponent.h"
 #include "Camera/TerCameraTags.h"
 #include "Combat/Ride/TerRideable.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
@@ -119,6 +120,18 @@ bool UTerCameraMode_RideShot::ResolveShot(const FGameplayTag ProfileTag, FTerRid
 	return OutShot.IsValidShot();
 }
 
+bool UTerCameraMode_RideShot::GetBlendOutCurveOverride(ETerCameraModeBlendFunction& OutFunction, float& OutExponent) const
+{
+	// 복귀 시간을 직접 정한 샷만 곡선도 정한다(드론 샷은 돌아가는 모드의 기본 블렌드 그대로).
+	if (BlendOutTime < 0.0f)
+	{
+		return false;
+	}
+	OutFunction = BlendOutFunction;
+	OutExponent = BlendOutExponent;
+	return true;
+}
+
 bool UTerCameraMode_RideShot::HasProfile(const FGameplayTag ProfileTag) const
 {
 	FTerRideShot Shot;
@@ -162,6 +175,7 @@ void UTerCameraMode_RideShot::OnActivation()
 	Super::OnActivation();
 	// 다음 갱신에서 요청을 읽어 새로 시작한다.
 	ActiveRequestId = INDEX_NONE;
+	LastRealTimeSeconds = -1.0;
 }
 
 void UTerCameraMode_RideShot::StartShot(const FTerRideShot& Shot, const int32 RequestId, AActor* Target)
@@ -187,11 +201,33 @@ void UTerCameraMode_RideShot::StartShot(const FTerRideShot& Shot, const int32 Re
 		: (Character ? Character->GetActorRotation().Yaw : 0.0f);
 
 	bHasStartKey = false;
+	bLookInitialized = false;
+	LookVelocity = FVector::ZeroVector;
+	// 컷마다 다른 방향으로 어긋났다가 잡지만, 같은 요청이면 항상 같은 움직임이 되게 요청 번호로 고정한다.
+	ReframeAngle = FRandomStream(RequestId).FRandRange(0.0f, UE_TWO_PI);
 	if (Shot.Keys.Num() == 0)
 	{
 		return;
 	}
 	Focus = ResolvePivot(Shot);
+	if (Shot.bFixedWorldCamera)
+	{
+		// 시작 순간 캐릭터 자리에서 기준 방향으로 옮긴 지점의 바닥 위에 카메라를 세워 둔다.
+		const FVector Base = GetPivotLocation();
+		FVector Location = Base + FRotator(0.0, ReferenceYaw, 0.0).RotateVector(FVector(Shot.FixedCameraOffset.X, Shot.FixedCameraOffset.Y, 0.0));
+		Location.Z = Base.Z + Shot.FixedCameraOffset.Z;
+		if (UWorld* World = GetWorld())
+		{
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(TerRideShotFixedCamera), false, Character);
+			Params.AddIgnoredActor(Target);
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, Location + FVector(0.0, 0.0, 200.0), Location - FVector(0.0, 0.0, 3000.0), ECC_Visibility, Params))
+			{
+				Location.Z = Hit.ImpactPoint.Z + Shot.FixedCameraOffset.Z;
+			}
+		}
+		FixedCameraLocation = Location;
+	}
 	if (Shot.bStartFromCurrentView)
 	{
 		// 지금 카메라가 있는 자리를 첫 키로 삼는다. 각도는 첫 키 쪽으로 감아 회전 방향을 유지한다.
@@ -249,20 +285,80 @@ FVector UTerCameraMode_RideShot::ResolvePivot(const FTerRideShot& Shot) const
 	return GetPivotLocation() + FVector(0.0, 0.0, Shot.FocusHeightOffset);
 }
 
+void UTerCameraMode_RideShot::SampleHandheld(const FTerRideShotHandheld& Profile, const double Time, const float Scale,
+	FRotator& OutRotation, FVector& OutTranslation)
+{
+	OutRotation = FRotator::ZeroRotator;
+	OutTranslation = FVector::ZeroVector;
+	if (Scale <= 0.0f)
+	{
+		return;
+	}
+	// 채널마다 노이즈 위상을 떨어뜨려 축끼리 같이 움직이지 않게 한다.
+	const auto Noise = [Time](const int32 Channel, const float Frequency)
+	{
+		return FMath::PerlinNoise1D(static_cast<float>(FMath::Fmod(Time * Frequency, 4096.0)) + 37.17f * (Channel + 1));
+	};
+	const float Low = Profile.LowFrequency;
+	const float High = Profile.HighFrequency;
+	OutRotation.Pitch = (Noise(0, Low) * Profile.LowRotation.Pitch + Noise(6, High) * Profile.HighRotation.Pitch) * Scale;
+	OutRotation.Yaw = (Noise(1, Low) * Profile.LowRotation.Yaw + Noise(7, High) * Profile.HighRotation.Yaw) * Scale;
+	OutRotation.Roll = (Noise(2, Low) * Profile.LowRotation.Roll + Noise(8, High) * Profile.HighRotation.Roll) * Scale;
+	OutTranslation.X = (Noise(3, Low) * Profile.LowTranslation.X + Noise(9, High) * Profile.HighTranslation.X) * Scale;
+	OutTranslation.Y = (Noise(4, Low) * Profile.LowTranslation.Y + Noise(10, High) * Profile.HighTranslation.Y) * Scale;
+	OutTranslation.Z = (Noise(5, Low) * Profile.LowTranslation.Z + Noise(11, High) * Profile.HighTranslation.Z) * Scale;
+}
+
+void UTerCameraMode_RideShot::StepSpring(FVector& Position, FVector& Velocity, const FVector& Target, const float Frequency,
+	const float DampingRatio, const float DeltaTime)
+{
+	if (Frequency <= 0.0f)
+	{
+		Position = Target;
+		Velocity = FVector::ZeroVector;
+		return;
+	}
+	const float Omega = UE_TWO_PI * Frequency;
+	float Remaining = FMath::Clamp(DeltaTime, 0.0f, 0.1f);
+	constexpr float MaxStep = 1.0f / 120.0f;
+	while (Remaining > 0.0f)
+	{
+		// 반암시적 오일러: 속도를 먼저 갱신해 쓰므로 작은 스텝에서 안정하다.
+		const float Step = FMath::Min(Remaining, MaxStep);
+		const FVector Acceleration = (Target - Position) * (Omega * Omega) - Velocity * (2.0f * DampingRatio * Omega);
+		Velocity += Acceleration * Step;
+		Position += Velocity * Step;
+		Remaining -= Step;
+	}
+}
+
+float UTerCameraMode_RideShot::ResolveShotDelta(const float DeltaTime, const double RealTimeSeconds, const bool bPaused)
+{
+	const double Previous = LastRealTimeSeconds;
+	LastRealTimeSeconds = RealTimeSeconds;
+	if (!ActiveShot.bUseRealTime)
+	{
+		return DeltaTime;
+	}
+	if (bPaused)
+	{
+		return 0.0f;
+	}
+	return Previous >= 0.0 ? static_cast<float>(FMath::Max(RealTimeSeconds - Previous, 0.0)) : DeltaTime;
+}
+
 void UTerCameraMode_RideShot::UpdateView(const float DeltaTime)
 {
 	const FTerCameraRequest* Request = GetTerCameraComponent()->GetWinningRequestForMode(GetClass());
 	FTerRideShot RequestedShot;
+	bool bAdvance = true;
 	if (Request && ResolveShot(Request->ProfileTag, RequestedShot))
 	{
 		if (Request->Id != ActiveRequestId)
 		{
 			ActiveShot = RequestedShot;
 			StartShot(ActiveShot, Request->Id, Request->TargetActor.Get());
-		}
-		else
-		{
-			Elapsed += DeltaTime;
+			bAdvance = false;
 		}
 	}
 	else if (ActiveRequestId == INDEX_NONE)
@@ -270,11 +366,14 @@ void UTerCameraMode_RideShot::UpdateView(const float DeltaTime)
 		Super::UpdateView(DeltaTime);
 		return;
 	}
-	else
+	// 요청이 빠져 블렌드아웃되는 동안에도 마지막 샷(끝 자세)으로 캐릭터를 계속 따라간다.
+	const UWorld* World = GetWorld();
+	const float ShotDelta = ResolveShotDelta(DeltaTime, World ? World->GetRealTimeSeconds() : 0.0, World && World->IsPaused());
+	if (bAdvance)
 	{
-		// 요청이 빠져 블렌드아웃되는 동안에도 마지막 샷(끝 자세)으로 캐릭터를 계속 따라간다.
-		Elapsed += DeltaTime;
+		Elapsed += ShotDelta;
 	}
+	NoiseTime += ShotDelta;
 	const FTerRideShot& Shot = ActiveShot;
 	const AActor* Owner = GetTargetActor();
 
@@ -298,7 +397,7 @@ void UTerCameraMode_RideShot::UpdateView(const float DeltaTime)
 		const FTerRideShotKey Key = Evaluate(Shot, Elapsed);
 		// 카메라 위치는 캐릭터 주위를 (지연을 두고) 돌고, 시선은 지연 없이 캐릭터·대상 사이의 점을 본다.
 		const FVector Pivot = ResolvePivot(Shot);
-		Focus = Shot.FocusLagSpeed > 0.0f ? FMath::VInterpTo(Focus, Pivot, DeltaTime, Shot.FocusLagSpeed) : Pivot;
+		Focus = Shot.FocusLagSpeed > 0.0f ? FMath::VInterpTo(Focus, Pivot, ShotDelta, Shot.FocusLagSpeed) : Pivot;
 		// 대상이 사라지면(드론이 터짐) 마지막으로 본 위치를 그대로 쓴다(시선이 튀지 않게).
 		if (const AActor* Target = ShotTarget.Get())
 		{
@@ -306,7 +405,8 @@ void UTerCameraMode_RideShot::UpdateView(const float DeltaTime)
 			bHasLastTargetLocation = true;
 		}
 		const FVector TargetLocation = bHasLastTargetLocation ? LastTargetLocation : Pivot;
-		const FVector LookTarget = FMath::Lerp(Pivot, TargetLocation, Key.TargetFocusWeight);
+		// 고정 카메라는 자리가 움직이지 않으므로 지연은 시선(늦게 따라오는 피벗)에 준다.
+		const FVector LookTarget = FMath::Lerp(Shot.bFixedWorldCamera ? Focus : Pivot, TargetLocation, Key.TargetFocusWeight);
 
 		float OrbitReferenceYaw = ReferenceYaw;
 		if (Request && Request->ProfileTag == TerCameraTags::Profile_Ride_Mount)
@@ -328,16 +428,40 @@ void UTerCameraMode_RideShot::UpdateView(const float DeltaTime)
 			OrbitReferenceYaw += FMath::FindDeltaAngleDegrees(ReferenceYaw, TargetYaw) * Key.TrackTargetWeight;
 		}
 		const FRotator OrbitRotation(Key.OrbitPitch, OrbitReferenceYaw + Key.OrbitYaw, 0.0f);
-		View.Location = Focus + OrbitRotation.Vector() * Key.Distance;
-		FRotator LookRotation = (LookTarget - View.Location).Rotation();
+		View.Location = Shot.bFixedWorldCamera ? FixedCameraLocation : Focus + OrbitRotation.Vector() * Key.Distance;
+		FVector LookAt = LookTarget;
+		if (Shot.LookSpringFrequency > 0.0f)
+		{
+			if (!bLookInitialized)
+			{
+				// 컷 첫 프레임: 화면 평면에서 살짝 어긋난 곳을 보다가 스프링이 프레이밍을 다시 잡는다.
+				const FVector Forward = (LookTarget - View.Location).GetSafeNormal();
+				const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
+				const FVector Up = FVector::CrossProduct(Forward, Side);
+				LookPoint = LookTarget + (Side * FMath::Cos(ReframeAngle) + Up * FMath::Sin(ReframeAngle)) * Shot.ReframeDistance;
+				LookVelocity = FVector::ZeroVector;
+				bLookInitialized = true;
+			}
+			else
+			{
+				StepSpring(LookPoint, LookVelocity, LookTarget, Shot.LookSpringFrequency, Shot.LookDampingRatio, ShotDelta);
+			}
+			LookAt = LookPoint;
+		}
+		FRotator LookRotation = (LookAt - View.Location).Rotation();
 		LookRotation.Roll = 0.0;
-		View.Rotation = LookRotation;
 		View.FieldOfView = Key.FieldOfView;
+		// 사람이 든 카메라: 회전과 카메라 기준 위치에 잔 떨림을 더한다(노이즈 시간은 컷이 바뀌어도 이어진다).
+		FRotator ShakeRotation;
+		FVector ShakeTranslation;
+		SampleHandheld(Handheld, NoiseTime, Shot.HandheldScale, ShakeRotation, ShakeTranslation);
+		View.Location += LookRotation.RotateVector(ShakeTranslation);
+		View.Rotation = LookRotation + ShakeRotation;
 	}
 
 	if (bShotBlending && Owner)
 	{
-		ShotBlendElapsed += DeltaTime;
+		ShotBlendElapsed += ShotDelta;
 		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp(ShotBlendElapsed / ShotBlendDuration, 0.0f, 1.0f));
 		View.Location = FMath::Lerp(Owner->GetActorLocation() + ShotBlendFromOffset, View.Location, Alpha);
 		View.Rotation = FQuat::Slerp(ShotBlendFromRotation.Quaternion(), View.Rotation.Quaternion(), Alpha).Rotator();
@@ -346,6 +470,6 @@ void UTerCameraMode_RideShot::UpdateView(const float DeltaTime)
 		bShotBlending = Alpha < 1.0f;
 	}
 	// 요청이 끝나 블렌드아웃하는 동안에는 플레이어의 시점 입력을 더 이상 덮어쓰지 않는다.
-	View.ControlRotation = Request ? View.Rotation : GetPivotRotation();
+	View.ControlRotation = Request ? FRotator(View.Rotation.Pitch, View.Rotation.Yaw, 0.0) : GetPivotRotation();
 	View.bPreserveMovementReferenceYaw = false;
 }

@@ -15,6 +15,7 @@ struct FTerSlumRoadGroundOptions
 	double EdgeFade = 100;        // cm faded at the lateral edges of the stamp
 	double EndFade = 300;         // cm faded at both spline ends
 	double SeamFade = 400;        // cm crossfade where the stamp repeats
+	TFunction<double(const FVector2D&)> WidthScale; // Optional: groove width multiplier at a centerline point (unset: 1)
 };
 
 namespace TerSlumRoadGround

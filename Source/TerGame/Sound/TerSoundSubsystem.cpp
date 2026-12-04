@@ -22,6 +22,7 @@
 #include "Sound/TerSoundCatalog.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Sound/TerSoundTags.h"
+#include "Sound/TerWetZonePhysicalMaterial.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerSound, Log, All);
@@ -31,10 +32,12 @@ namespace TerSoundSubsystemPrivate
 	// AdjustVolume treats nearly-zero targets as a stop request.
 	constexpr float MinimumDuckFadeLevel = 0.001f;
 
+	// 월드 시간 느려짐(저스트 회피 슬로 등)에 맞춰 피치를 낮추는 소리: 보스·적(Walker 등)은 월드 시간으로 움직이므로 소리도 같이 느려진다.
 	bool IsBossSound(FGameplayTag SoundTag)
 	{
 		static const FGameplayTag BossSoundTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Sound.Boss"));
-		return SoundTag.MatchesTag(BossSoundTag);
+		static const FGameplayTag EnemySoundTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Sound.Enemy"), false);
+		return SoundTag.MatchesTag(BossSoundTag) || (EnemySoundTag.IsValid() && SoundTag.MatchesTag(EnemySoundTag));
 	}
 
 	float BossSoundPitch(const UWorld* World)
@@ -361,9 +364,13 @@ bool UTerSoundSubsystem::TryPlayFoleyEvent(AActor* SourceActor, FGameplayTag Fol
 	FHitResult GroundHit;
 	const bool bHitGround = (bNeedsSurfaceParameter || Scope->FootstepVFX)
 		&& TerSoundSubsystemPrivate::TraceFootstepGround(*World, *SourceActor, FootSocket, GroundHit);
-	const EPhysicalSurface SurfaceType = bHitGround
+	EPhysicalSurface SurfaceType = bHitGround
 		? UPhysicalMaterial::DetermineSurfaceType(GroundHit.PhysMaterial.Get())
 		: SurfaceType_Default;
+	if (const UTerWetZonePhysicalMaterial* WetZone = bHitGround ? Cast<UTerWetZonePhysicalMaterial>(GroundHit.PhysMaterial.Get()) : nullptr)
+	{
+		SurfaceType = WetZone->ResolveSurface(*World, GroundHit);
+	}
 
 	if (bHitGround && Scope->FootstepVFX)
 	{

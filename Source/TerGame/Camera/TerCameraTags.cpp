@@ -81,6 +81,10 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Buck, "Ter.Camera.Profile.Execution.Buck");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Slash, "Ter.Camera.Profile.Execution.Slash");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Finale, "Ter.Camera.Profile.Execution.Finale");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Rip, "Ter.Camera.Profile.Execution.Rip");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Deflect, "Ter.Camera.Profile.Execution.Deflect");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Swarm, "Ter.Camera.Profile.Execution.Swarm");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_LeapPrepare, "Ter.Camera.Profile.Execution.LeapPrepare");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Grab_Capture, "Ter.Camera.Profile.Grab.Capture");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Grab_Mash, "Ter.Camera.Profile.Grab.Mash");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Grab_Escape, "Ter.Camera.Profile.Grab.Escape");

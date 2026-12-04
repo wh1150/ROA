@@ -70,6 +70,9 @@ public:
 	virtual void ResetCombo();
 
 	void BeginAttack(ETerAttackInput AttackInput, bool bAirAttack = false);
+	// 지금 공격의 태그(Ter.Item.Equipment.*, 공격 어빌리티가 정함). 공격 상태인 동안 세부 태그로 플레이어에게 붙는다.
+	// 버스트 추가타면 "<공격 태그>.FollowUp"(정의돼 있을 때)도 함께 붙는다.
+	void SetCurrentAttackTag(const FGameplayTag& AttackTag, bool bFollowUp = false);
 	void EndAirCombo();
 	virtual FGameplayAbilitySpecHandle FinishAttack(bool bWasCancelled);
 	void QueueAttack(FGameplayAbilitySpecHandle AbilityHandle);
@@ -96,8 +99,13 @@ protected:
 	virtual void OnComboGraceExpired();
 	bool IsComboGraceActive() const;
 	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
+	// 행동 상태의 세부 태그(강공 등). 바뀌면 RefreshActionDetailTags로 ASC에 반영한다.
+	virtual void GetActionDetailTags(FGameplayTagContainer& OutTags) const;
+	void RefreshActionDetailTags();
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
+	FGameplayTag CurrentAttackTag;
+	FGameplayTag CurrentFollowUpTag;
 	bool bCurrentAttackAirborne = false;
 
 private:
@@ -116,6 +124,7 @@ private:
 	
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
+	FGameplayTagContainer AppliedDetailTags;
 	TSet<const UTerAnimNotifyState_PlayerCanDash*> ActiveDashWindows;
 	bool bDashAllowedUntilAttackEnd = false;
 };

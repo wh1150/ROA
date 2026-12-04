@@ -126,6 +126,15 @@ ETerComboState UTerChargeComboComponent::GetComboState() const
 	return Super::GetComboState();
 }
 
+void UTerChargeComboComponent::GetActionDetailTags(FGameplayTagContainer& OutTags) const
+{
+	Super::GetActionDetailTags(OutTags);
+	if (bChargeComplete && GetActionState() == TerPlayerTags::State_Action_Charge)
+	{
+		OutTags.AddTag(TerPlayerTags::State_Action_Charge_Complete);
+	}
+}
+
 bool UTerChargeComboComponent::IsChargeAvailable() const
 {
 	return bChargeAvailable && (!GetWorld() || GetWorld()->GetTimeSeconds() < ChargeWindowEnd);
@@ -186,6 +195,7 @@ void UTerChargeComboComponent::CompleteCharge()
 	if (GetActionState() == TerPlayerTags::State_Action_Charge && !bChargeComplete)
 	{
 		bChargeComplete = true;
+		RefreshActionDetailTags();
 		if (ChargeCompleteEffect && GetOwner() && GetWorld())
 		{
 			UTerBulletTimeNiagaraComponent::Spawn(ChargeCompleteEffect, GetOwner(),

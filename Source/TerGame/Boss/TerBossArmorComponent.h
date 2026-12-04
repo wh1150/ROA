@@ -106,7 +106,8 @@ public:
 		const UActorComponent* HitComponent,
 		float RawDamage,
 		TSet<FName>* AppliedEntries = nullptr,
-		bool bIncludeGlobalArmor = true);
+		bool bIncludeGlobalArmor = true,
+		float ArmorDamageScale = 1.0f);
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
 	bool InitArmorEntry(FName EntryId);
