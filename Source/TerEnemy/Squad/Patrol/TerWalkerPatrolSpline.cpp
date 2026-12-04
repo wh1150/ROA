@@ -56,6 +56,7 @@ void ATerWalkerPatrolSpline::BeginPlay()
 	}
 
 	Super::BeginPlay();
+	SquadStates.SetNum(Squads.Num());
 
 	const double Now = GetWorld()->GetTimeSeconds();
 	for (int32 SquadIndex = 0; SquadIndex < SquadStates.Num(); ++SquadIndex)
