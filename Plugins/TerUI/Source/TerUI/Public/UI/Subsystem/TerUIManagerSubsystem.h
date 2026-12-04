@@ -201,6 +201,7 @@ public:
 
 	void SetGameplayHUDVisible(bool bVisible);
 	bool IsGameplayHUDVisible() const { return bGameplayHUDVisible && !IsGameplayHUDSuppressed(); }
+	UFUNCTION(BlueprintPure, Category = "Ter|UI")
 	bool IsGameplayHUDSuppressed() const { return !HUDSuppressions.IsEmpty(); }
 
 	FTerUIOnRootLayoutAdded& OnRootLayoutAdded() { return RootLayoutAdded; }

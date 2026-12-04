@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Prologue.Prologue_Scene2_PointToYard",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 592,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -224,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.G26DB62E645E0789CE374A3BBD1E538E3",
+			"x": 128,
+			"y": -64
+		}
+	]
+}
