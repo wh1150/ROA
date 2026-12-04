@@ -65,7 +65,10 @@ void UTerEventReceiverComponent::BeginPlay()
 	FGameplayTagContainer Actions;
 	EquipItemListener = Messages->RegisterListener<FTerDialogueActionRequest>(
 		TerEventTags::Action_EquipItem, this, &ThisClass::HandleAction);
+	AssignQuickBarItemListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_AssignQuickBarItem, this, &ThisClass::HandleAction);
 	Actions.AddTag(TerEventTags::Action_EquipItem);
+	Actions.AddTag(TerEventTags::Action_AssignQuickBarItem);
 	Actions.AddTag(TerEventTags::Action_SetActive);
 	Actions.AddTag(TerEventTags::Action_Spawn);
 	Actions.AddTag(TerEventTags::Action_WaitDefeated);
@@ -76,6 +79,7 @@ void UTerEventReceiverComponent::BeginPlay()
 	{
 		SetActiveListener.Unregister();
 		EquipItemListener.Unregister();
+		AssignQuickBarItemListener.Unregister();
 		SpawnListener.Unregister();
 		WaitDefeatedListener.Unregister();
 		StartBossCombatListener.Unregister();
@@ -116,6 +120,7 @@ void UTerEventReceiverComponent::ShutdownReceiver()
 	bRegistered = false;
 	SetActiveListener.Unregister();
 	EquipItemListener.Unregister();
+	AssignQuickBarItemListener.Unregister();
 	SpawnListener.Unregister();
 	WaitDefeatedListener.Unregister();
 	StartBossCombatListener.Unregister();
@@ -174,9 +179,9 @@ void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDi
 	{
 		HandleSetActive(Request);
 	}
-	else if (Request.ActionTag == TerEventTags::Action_EquipItem)
+	else if (Request.ActionTag == TerEventTags::Action_EquipItem || Request.ActionTag == TerEventTags::Action_AssignQuickBarItem)
 	{
-		HandleEquipItem(Request);
+		HandleItemAction(Request);
 	}
 	else if (Request.ActionTag == TerEventTags::Action_SendSignal)
 	{
@@ -188,42 +193,56 @@ void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDi
 	}
 }
 
-void UTerEventReceiverComponent::HandleEquipItem(FTerDialogueActionRequest Request)
+void UTerEventReceiverComponent::HandleItemAction(FTerDialogueActionRequest Request)
 {
-	const FTerEventEquipItemPayload* Payload = Request.Payload.GetPtr<FTerEventEquipItemPayload>();
-	if (!Payload || Request.PayloadVersion != 2)
+	const bool bEquip = Request.ActionTag == TerEventTags::Action_EquipItem;
+	const FTerEventEquipItemPayload* EquipPayload = bEquip && Request.PayloadVersion == 2
+		? Request.Payload.GetPtr<FTerEventEquipItemPayload>() : nullptr;
+	const FTerEventAssignQuickBarItemPayload* QuickBarPayload = !bEquip && Request.PayloadVersion == 1
+		? Request.Payload.GetPtr<FTerEventAssignQuickBarItemPayload>() : nullptr;
+	if (!EquipPayload && !QuickBarPayload)
 	{
 		FinishRequest(Request, ETerDialogueActionStatus::Failed,
-			FText::FromString(TEXT("EquipItem requires FTerEventEquipItemPayload version 2.")));
+			FText::FromString(bEquip ? TEXT("EquipItem requires FTerEventEquipItemPayload version 2.")
+				: TEXT("AssignQuickBarItem requires FTerEventAssignQuickBarItemPayload version 1.")));
 		return;
 	}
 	// A Forget invocation could still be loading when the session releases, so its grant would depend on residency.
 	if (!Request.bWaitForCompletion)
 	{
 		FinishRequest(Request, ETerDialogueActionStatus::Failed,
-			FText::FromString(TEXT("EquipItem requires WaitForCompletion.")));
+			FText::FromString(bEquip ? TEXT("EquipItem requires WaitForCompletion.")
+				: TEXT("AssignQuickBarItem requires WaitForCompletion.")));
 		return;
 	}
 	UTerEventEquipItemOperation* Operation = NewObject<UTerEventEquipItemOperation>(this);
 	EquipItemOperations.Add(Request.RequestId, Operation);
-	Operation->Start(GetOwner(), Host->GetSessionPlayerPawn(Request.SessionId), *Payload,
-		[WeakThis = TWeakObjectPtr<UTerEventReceiverComponent>(this), Id = Request.RequestId, SessionId = Request.SessionId]
-		(bool bSuccess, FText Error)
+	APawn* Player = Host->GetSessionPlayerPawn(Request.SessionId);
+	auto Completion = [WeakThis = TWeakObjectPtr<UTerEventReceiverComponent>(this),
+		Id = Request.RequestId, SessionId = Request.SessionId](bool bSuccess, FText Error)
+	{
+		UTerEventReceiverComponent* Receiver = WeakThis.Get();
+		if (!Receiver || Receiver->bShuttingDown)
 		{
-			UTerEventReceiverComponent* Receiver = WeakThis.Get();
-			if (!Receiver || Receiver->bShuttingDown)
-			{
-				return;
-			}
-			const FTerDialogueActionRequest* Stored = Receiver->ActiveRequests.Find(Id);
-			if (!Stored || Stored->SessionId != SessionId)
-			{
-				return;
-			}
-			const FTerDialogueActionRequest Copy = *Stored;
-			Receiver->FinishRequest(Copy,
-				bSuccess ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed, Error);
-		});
+			return;
+		}
+		const FTerDialogueActionRequest* Stored = Receiver->ActiveRequests.Find(Id);
+		if (!Stored || Stored->SessionId != SessionId)
+		{
+			return;
+		}
+		const FTerDialogueActionRequest Copy = *Stored;
+		Receiver->FinishRequest(Copy,
+			bSuccess ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed, Error);
+	};
+	if (EquipPayload)
+	{
+		Operation->Start(GetOwner(), Player, *EquipPayload, MoveTemp(Completion));
+	}
+	else
+	{
+		Operation->Start(GetOwner(), Player, *QuickBarPayload, MoveTemp(Completion));
+	}
 }
 
 void UTerEventReceiverComponent::ClearEquipItemRequest(FGuid RequestId)
