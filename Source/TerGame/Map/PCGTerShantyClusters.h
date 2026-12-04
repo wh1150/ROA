@@ -34,7 +34,21 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	/** Layout seed (the node's own Seed setting is combined with the component seed by PCG; this one is world-anchored). */
+	UPROPERTY(EditAnywhere, Category="Area Tool")
+    bool bGenerateAreaInfrastructure = false;
+    UPROPERTY(EditAnywhere, Category="Area Tool")
+    FString RoadLandscapeLabel = TEXT("Landscape");
+    UPROPERTY(EditAnywhere, Category="Area Tool")
+    TArray<TSubclassOf<class ATerShantyHouse>> AreaHouses;
+    UPROPERTY(EditAnywhere, Category="Area Tool")
+    TSubclassOf<class ATerSplineActor> AlleyRoadClass;
+    UPROPERTY(EditAnywhere, Category="Area Tool")
+    TSubclassOf<class ATerSplineActor> PoleLineClass;
+    UPROPERTY(EditAnywhere, Category="Area Tool")
+    TSubclassOf<AActor> FenceClass;
+    UPROPERTY(EditAnywhere, Category="Area Tool", meta=(PCG_Overridable, ClampMin="500", Units="cm"))
+    double PoleSpacing = 2200;
+    /** Layout seed (the node's own Seed setting is combined with the component seed by PCG; this one is world-anchored). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clusters", meta = (PCG_Overridable))
 	int32 LayoutSeed = 1337;
 

@@ -411,6 +411,8 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 	}
 
 	Enemy->PlayShotVFX(MuzzleStart, TraceEnd, ShotDirection, ShotVFXHit);
+	Enemy->BreakBreakablesAlongShot(MuzzleStart, ShotVFXHit.bBlockingHit ? ShotVFXHit.ImpactPoint : TraceEnd);
+	
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(Enemy))
 	{
 		static const FName SoundSocket(TEXT("weapon_r1"));

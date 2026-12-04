@@ -38,6 +38,11 @@ public:
     UFUNCTION(BlueprintCallable, Category="Equipment|Configuration")
     void SetActionDisplayData(const UTerItemActionDisplayData* DisplayData);
 
+    // --- 화면별 아이템 분류 필터(2026-11-25). 인벤토리는 외형(Cosmetic)을 빼고 외형 화면은 외형만 보인다.
+    // Required가 비면 모든 분류, Excluded에 맞는 분류는 장비 후보와 전신샷 목록에서 뺀다. 바뀌었을 때만 다시 갱신한다.
+    UFUNCTION(BlueprintCallable, Category="Equipment|Configuration")
+    void SetItemCategoryFilter(const FGameplayTagContainer& Required, const FGameplayTagContainer& Excluded);
+
     UFUNCTION(BlueprintPure, Category="Equipment")
     UTerEquipmentSlotViewModel* FindSlot(FTerEquipmentSlot Slot) const;
 
@@ -62,6 +67,10 @@ public:
 
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Equipment|Action")
     bool Unequip(FTerEquipmentSlot Slot);
+
+    // --- 칸이 차 있고 교체 전용 칸이 아니면 해제할 수 있다(외형 화면의 확인=해제 표시용).
+    UFUNCTION(BlueprintPure, Category="Equipment|Action")
+    bool CanUnequip(FTerEquipmentSlot Slot) const;
 
     UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment")
     TArray<UObject*> GetSlotListItems() const;
@@ -168,6 +177,9 @@ private:
     ATerPlayerState* GetSourcePlayerState() const;
     void RefreshSelection();
     void RefreshInventoryListItems();
+    bool PassesItemCategoryFilter(const UTerItemInstance* Item) const;
+    FGameplayTagContainer RequiredItemCategories;
+    FGameplayTagContainer ExcludedItemCategories;
     void NotifyModulePresentation();
     FTerInventoryModulePresentation MakeModulePresentation(
         const UTerItemEntryViewModel* Item, bool bVisible) const;

@@ -10,6 +10,7 @@ namespace TerCombatGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerLost, "Ter.Event.PlayerLost");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_EquipmentPassive, "Ter.Ability.Type.EquipmentPassive");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardCounter, "Ter.Combat.Attack.PerfectGuardCounter");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_MuleJumpSlam, "Ter.Combat.Attack.MuleJumpSlam");
 
 	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Normal, "Ter.Character.Type.Enemy.Normal");
 	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Elite, "Ter.Character.Type.Enemy.Elite");
@@ -23,6 +24,7 @@ namespace TerCombatGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Large, "Ter.Combat.Reaction.Large");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Falldown, "Ter.Combat.Reaction.Falldown");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Reaction_Falldown_GuardKnockback, "Ter.Combat.Reaction.Falldown.GuardKnockback", "Falldown when unguarded; a normal guard is knocked back with the heavy guard motion.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Reaction_Falldown_GuardKnockback_Forced, "Ter.Combat.Reaction.Falldown.GuardKnockback.Forced", "Guard knockback applies even on a successful perfect guard.");
 
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fixed, "Ter.Combat.Data.Damage.Fixed");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_AttackPowerMultiplier, "Ter.Combat.Data.Damage.AttackPowerMultiplier");

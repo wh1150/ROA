@@ -249,9 +249,12 @@ void UTerGameplayAbility_PerfectGuardExplosion::Explode(const FVector& Location)
 	TArray<AActor*> Attached;
 	Avatar->GetAttachedActors(Attached, true, true);
 	Query.AddIgnoredActors(Attached);
+
+	FCollisionObjectQueryParams DamageTypes(TerObjectType::Enemy);
+	DamageTypes.AddObjectTypesToQuery(TerObjectType::Breakable);
 	TArray<FOverlapResult> Overlaps;
 	World->OverlapMultiByObjectType(Overlaps, Location, FQuat::Identity,
-		FCollisionObjectQueryParams(TerObjectType::Enemy), FCollisionShape::MakeSphere(Values.Radius), Query);
+		DamageTypes, FCollisionShape::MakeSphere(Values.Radius), Query);
 	TMap<TWeakObjectPtr<AActor>, int32> TargetIndices;
 	TArray<FOverlapResult> TargetOverlaps;
 	for (const auto& Overlap : Overlaps)

@@ -107,7 +107,7 @@ namespace TerSlumRoadGround
 		Landscape->ClearLayer(LayerGuid);
 
 		// Dense samples along every line: position, distance, line index.
-		struct FSample { FVector2D P; double S; int32 Line; };
+		struct FSample { FVector2D P; double S; int32 Line; double K = 1; };
 		TArray<FSample> Samples;
 		TArray<double> Lengths;
 		const double Step = 25;
@@ -134,12 +134,20 @@ namespace TerSlumRoadGround
 		}
 		if (Samples.Num() < 2) { return TEXT("road: lines too short"); }
 
+		// Per-sample groove width multiplier (road width volumes); the stamp is stretched across, not along.
+		double MaxK = 1;
+		if (O.WidthScale)
+		{
+			for (FSample& X : Samples) { X.K = FMath::Max(0.05, O.WidthScale(X.P)); MaxK = FMath::Max(MaxK, X.K); }
+		}
 		const double HalfW = (Stamp.V - 1) * 0.5 * Stamp.Cell;
 		FBox2D Bounds(ForceInit);
 		for (const FSample& X : Samples) { Bounds += X.P; }
-		Bounds = Bounds.ExpandBy(HalfW + 100);
+		Bounds = Bounds.ExpandBy(HalfW * MaxK + 100);
 
 		const double CellSize = 400;
+		// Neighbor cells searched per vertex; grows with the widest groove (2 at the stamp's own width).
+		const int32 Reach = FMath::Max(2, FMath::CeilToInt(2 * MaxK));
 		TMap<FIntPoint, TArray<int32>> Grid;
 		for (int32 I = 0; I < Samples.Num(); ++I) { Grid.FindOrAdd(FIntPoint(FMath::FloorToInt(Samples[I].P.X / CellSize), FMath::FloorToInt(Samples[I].P.Y / CellSize))).Add(I); }
 
@@ -172,9 +180,9 @@ namespace TerSlumRoadGround
 				BestPerLine.Init(INDEX_NONE, Lines.Num());
 				BestD.Init(TNumericLimits<double>::Max(), Lines.Num());
 				bool bNear = false;
-				for (int32 DY = -2; DY <= 2; ++DY)
+				for (int32 DY = -Reach; DY <= Reach; ++DY)
 				{
-					for (int32 DX = -2; DX <= 2; ++DX)
+					for (int32 DX = -Reach; DX <= Reach; ++DX)
 					{
 						if (const TArray<int32>* Cell = Grid.Find(C + FIntPoint(DX, DY)))
 						{
@@ -192,7 +200,8 @@ namespace TerSlumRoadGround
 				for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
 				{
 					const int32 Best = BestPerLine[LineIndex];
-					if (Best == INDEX_NONE || BestD[LineIndex] > FMath::Square(HalfW + 50)) { continue; }
+					if (Best == INDEX_NONE || BestD[LineIndex] > FMath::Square(HalfW * Samples[Best].K + 50)) { continue; }
+					const double K = Samples[Best].K, LineHalfW = HalfW * K;
 					const int32 Prev = (Best > 0 && Samples[Best - 1].Line == LineIndex) ? Best - 1 : Best;
 					const int32 Next = (Best + 1 < Samples.Num() && Samples[Best + 1].Line == LineIndex) ? Best + 1 : Best;
 					const FVector2D Tan = (Samples[Next].P - Samples[Prev].P).GetSafeNormal();
@@ -200,18 +209,18 @@ namespace TerSlumRoadGround
 					const double Length = Lengths[LineIndex];
 					const double Along = Samples[Best].S + (Rel | Tan);
 					const double Across = Tan.X * Rel.Y - Tan.Y * Rel.X;
-					if (FMath::Abs(Across) > HalfW || Along < 0 || Along > Length) { continue; }
-					const double EdgeK = FMath::Clamp((HalfW - FMath::Abs(Across)) / FMath::Max(O.EdgeFade, 1.0), 0.0, 1.0);
+					if (FMath::Abs(Across) > LineHalfW || Along < 0 || Along > Length) { continue; }
+					const double EdgeK = FMath::Clamp((LineHalfW - FMath::Abs(Across)) / FMath::Max(O.EdgeFade, 1.0), 0.0, 1.0);
 					const double EndK = FMath::Clamp(FMath::Min(Along, Length - Along) / FMath::Max(O.EndFade, 1.0), 0.0, 1.0);
-					const float K = FMath::SmoothStep(0.f, 1.f, float(EdgeK * EndK));
+					const float Fade = FMath::SmoothStep(0.f, 1.f, float(EdgeK * EndK));
 					float H1, Wt[4];
 					const double Start = (O.StartOffset + LineIndex * 3700.0) / Stamp.Cell;
-					Stamp.SampleRepeating(Start + Along / Stamp.Cell, Across / Stamp.Cell + (Stamp.V - 1) * 0.5, SeamCells, H1, Wt);
-					H1 *= O.DepthScale * K;
+					Stamp.SampleRepeating(Start + Along / Stamp.Cell, Across / K / Stamp.Cell + (Stamp.V - 1) * 0.5, SeamCells, H1, Wt);
+					H1 *= O.DepthScale * Fade;
 					// Junctions: deepest groove wins, otherwise the higher berm; paint keeps the strongest road look.
 					Hcm = !bAny ? H1 : ((H1 < 0 || Hcm < 0) ? FMath::Min(Hcm, H1) : FMath::Max(Hcm, H1));
-					Target[0] = FMath::Min(Target[0], FMath::Lerp(255.f, Wt[0], K));
-					for (int32 L = 1; L < 4; ++L) { Target[L] = FMath::Max(Target[L], Wt[L] * K); }
+					Target[0] = FMath::Min(Target[0], FMath::Lerp(255.f, Wt[0], Fade));
+					for (int32 L = 1; L < 4; ++L) { Target[L] = FMath::Max(Target[L], Wt[L] * Fade); }
 					bAny = true;
 				}
 				if (!bAny) { continue; }

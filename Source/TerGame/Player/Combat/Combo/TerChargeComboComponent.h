@@ -60,6 +60,7 @@ public:
 
 protected:
 	virtual void OnComboGraceExpired() override;
+	virtual void GetActionDetailTags(FGameplayTagContainer& OutTags) const override;
 
 private:
 	void ResetCachedAttackInputs();

@@ -14,6 +14,8 @@
 #include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
 
+// --- 생성 및 생명주기 -----------------------------
+
 ATerCompanion::ATerCompanion(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -84,11 +86,7 @@ void ATerCompanion::BeginPlay()
 	AwarenessSphere->GetOverlappingActors(OverlappingActors);
 	for (AActor* Actor : OverlappingActors)
 	{
-		if (IsValid(Actor) && Actor != this &&
-			Actor->FindComponentByClass<UTerCompanionInterestComponent>())
-		{
-			PendingInterestSources.Add(Actor);
-		}
+		QueueInterestSource(Actor);
 	}
 }
 
@@ -99,7 +97,10 @@ void ATerCompanion::Tick(float DeltaSeconds)
 	if (InterestSightCheckElapsed >= 0.2f)
 	{
 		InterestSightCheckElapsed = 0.0f;
-		CheckPendingInterestSources();
+		if (!PendingInterestSources.IsEmpty())
+		{
+			CheckPendingInterestSources();
+		}
 	}
 	if (!UsesBehaviorStateTree())
 	{
@@ -107,10 +108,8 @@ void ATerCompanion::Tick(float DeltaSeconds)
 	}
 	else
 	{
-		for (auto It = BehaviorRequests.CreateIterator(); It; ++It)
-		{
-			if (!IsBehaviorRequestValid(It.Value())) It.RemoveCurrent();
-		}
+		// StateTree가 행동을 선택하므로 공통 액터는 무효 요청만 제거한다.
+		PruneInvalidBehaviorRequests();
 	}
 }
 
@@ -118,6 +117,8 @@ void ATerCompanion::SetCompanionLeader(AActor* NewLeader)
 {
 	CompanionLeader = NewLeader;
 }
+
+// --- 행동 요청 -----------------------------
 
 void ATerCompanion::SubmitBehaviorRequest(FTerCompanionBehaviorRequest Request)
 {
@@ -164,10 +165,6 @@ void ATerCompanion::HandleActiveBehaviorChanged(const FTerCompanionBehaviorReque
 {
 }
 
-void ATerCompanion::HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation)
-{
-}
-
 const FTerCompanionBehaviorPolicy* ATerCompanion::FindBehaviorPolicy(const FGameplayTag& BehaviorTag) const
 {
 	return BehaviorPolicies.FindByPredicate([&BehaviorTag](const FTerCompanionBehaviorPolicy& Policy)
@@ -176,70 +173,7 @@ const FTerCompanionBehaviorPolicy* ATerCompanion::FindBehaviorPolicy(const FGame
 	});
 }
 
-void ATerCompanion::HandleAwarenessBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
-	UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
-{
-	if (!IsValid(OtherActor) || OtherActor == this ||
-		!OtherActor->FindComponentByClass<UTerCompanionInterestComponent>())
-	{
-		return;
-	}
-
-	PendingInterestSources.Add(OtherActor);
-}
-
-bool ATerCompanion::IsInterestSourceVisible(AActor* Actor) const
-{
-	if (!IsValid(Actor) || !GetWorld()) return false;
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CompanionInterestSight), false, this);
-	if (AActor* Leader = GetCompanionLeader()) QueryParams.AddIgnoredActor(Leader);
-	// The interaction point may float above the chest; sight must reach its actual body.
-	const UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(Actor->GetRootComponent());
-	const FVector SightTarget = Body ? Body->Bounds.Origin : Actor->GetActorLocation();
-	FHitResult Hit;
-	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(
-		Hit, GetActorLocation(), SightTarget, ECC_Visibility, QueryParams);
-	return !bBlocked || Hit.GetActor() == Actor;
-}
-
-void ATerCompanion::CheckPendingInterestSources()
-{
-	// Remove visible sources before dispatching callbacks so each overlap is discovered only once.
-	TArray<TWeakObjectPtr<AActor>> VisibleSources;
-	for (auto It = PendingInterestSources.CreateIterator(); It; ++It)
-	{
-		AActor* Actor = It->Get();
-		if (!IsValid(Actor) || !AwarenessSphere->IsOverlappingActor(Actor) ||
-			!Actor->FindComponentByClass<UTerCompanionInterestComponent>())
-		{
-			It.RemoveCurrent();
-			continue;
-		}
-
-		if (CanNoticeInterestSource() && IsInterestSourceVisible(Actor))
-		{
-			VisibleSources.Add(Actor);
-			It.RemoveCurrent();
-		}
-	}
-
-	for (const TWeakObjectPtr<AActor>& Source : VisibleSources)
-	{
-		AActor* Actor = Source.Get();
-		if (!IsValid(Actor))
-		{
-			continue;
-		}
-		const UTerCompanionInterestComponent* InterestComponent = Actor->FindComponentByClass<UTerCompanionInterestComponent>();
-		if (!InterestComponent)
-		{
-			continue;
-		}
-		HandleInterestSourceDetected(Actor, InterestComponent->GetCompanionInterestLocation());
-	}
-}
-
-void ATerCompanion::EvaluateBehaviorRequests()
+void ATerCompanion::PruneInvalidBehaviorRequests()
 {
 	for (auto It = BehaviorRequests.CreateIterator(); It; ++It)
 	{
@@ -248,6 +182,11 @@ void ATerCompanion::EvaluateBehaviorRequests()
 			It.RemoveCurrent();
 		}
 	}
+}
+
+void ATerCompanion::EvaluateBehaviorRequests()
+{
+	PruneInvalidBehaviorRequests();
 
 	const FTerCompanionBehaviorRequest* BestRequest = nullptr;
 	float BestScore = -BIG_NUMBER;
@@ -314,4 +253,75 @@ void ATerCompanion::ChangeActiveBehavior(const FTerCompanionBehaviorRequest& New
 
 	HandleActiveBehaviorChanged(PreviousRequest, ActiveBehaviorRequest);
 	OnBehaviorChanged.Broadcast(PreviousRequest.BehaviorTag, ActiveBehaviorRequest.BehaviorTag);
+}
+
+// --- 관심 대상 감지 -----------------------------
+
+void ATerCompanion::HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation)
+{
+}
+
+void ATerCompanion::HandleAwarenessBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	QueueInterestSource(OtherActor);
+}
+
+void ATerCompanion::QueueInterestSource(AActor* Actor)
+{
+	if (IsValid(Actor) && Actor != this && Actor->FindComponentByClass<UTerCompanionInterestComponent>())
+	{
+		PendingInterestSources.Add(Actor);
+	}
+}
+
+bool ATerCompanion::IsInterestSourceVisible(AActor* Actor) const
+{
+	if (!IsValid(Actor) || !GetWorld()) return false;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CompanionInterestSight), false, this);
+	if (AActor* Leader = GetCompanionLeader()) QueryParams.AddIgnoredActor(Leader);
+	// The interaction point may float above the chest; sight must reach its actual body.
+	const UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(Actor->GetRootComponent());
+	const FVector SightTarget = Body ? Body->Bounds.Origin : Actor->GetActorLocation();
+	FHitResult Hit;
+	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(
+		Hit, GetActorLocation(), SightTarget, ECC_Visibility, QueryParams);
+	return !bBlocked || Hit.GetActor() == Actor;
+}
+
+void ATerCompanion::CheckPendingInterestSources()
+{
+	// Remove visible sources before dispatching callbacks so each overlap is discovered only once.
+	TArray<TWeakObjectPtr<AActor>> VisibleSources;
+	for (auto It = PendingInterestSources.CreateIterator(); It; ++It)
+	{
+		AActor* Actor = It->Get();
+		if (!IsValid(Actor) || !AwarenessSphere->IsOverlappingActor(Actor) ||
+			!Actor->FindComponentByClass<UTerCompanionInterestComponent>())
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+
+		if (CanNoticeInterestSource() && IsInterestSourceVisible(Actor))
+		{
+			VisibleSources.Add(Actor);
+			It.RemoveCurrent();
+		}
+	}
+
+	for (const TWeakObjectPtr<AActor>& Source : VisibleSources)
+	{
+		AActor* Actor = Source.Get();
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		const UTerCompanionInterestComponent* InterestComponent = Actor->FindComponentByClass<UTerCompanionInterestComponent>();
+		if (!InterestComponent)
+		{
+			continue;
+		}
+		HandleInterestSourceDetected(Actor, InterestComponent->GetCompanionInterestLocation());
+	}
 }

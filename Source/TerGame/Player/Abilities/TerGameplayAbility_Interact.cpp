@@ -98,7 +98,7 @@ void UTerGameplayAbility_Interact::HandleApproachFinished(bool bSucceeded)
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 		return;
 	}
-	if (!ActiveOption.Montage)
+	if (!ApproachPlan.Montage)
 	{
 		ExecuteSnapshot();
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, !bApplied);
@@ -108,7 +108,8 @@ void UTerGameplayAbility_Interact::HandleApproachFinished(bool bSucceeded)
 	UAbilityTask_WaitGameplayEvent* EventTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, TerPlayerTags::Event_Interaction_Apply, nullptr, true, true);
 	EventTask->EventReceived.AddDynamic(this, &ThisClass::HandleApplyEvent);
 	EventTask->ReadyForActivation();
-	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, ActiveOption.Montage, 1.0f, NAME_None, true);
+	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+		this, NAME_None, ApproachPlan.Montage, 1.0f, NAME_None, true);
 	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::HandleMontageCompleted);
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
@@ -118,7 +119,7 @@ void UTerGameplayAbility_Interact::HandleApproachFinished(bool bSucceeded)
 void UTerGameplayAbility_Interact::ConfigureMotionWarping()
 {
 	if (ApproachPlan.Mode != ETerInteractionApproachMode::Points || !ApproachPlan.bHasArrival
-		|| !ActiveOption.Montage || ApproachPlan.ArrivalFloor.ContainsNaN())
+		|| !ApproachPlan.Montage || ApproachPlan.ArrivalFloor.ContainsNaN())
 	{
 		return;
 	}
@@ -153,6 +154,7 @@ void UTerGameplayAbility_Interact::EndAbility(const FGameplayAbilitySpecHandle H
 	bool bReplicateEndAbility, bool bWasCancelled)
 {
 	ReleaseMotionWarping();
+	ApproachPlan.Montage = nullptr;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -215,7 +217,7 @@ void UTerGameplayAbility_Interact::HandleMontageCompleted()
 	if (!bReceivedApplyEvent)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Ter.Interaction: Montage '%s' completed without receiving the apply event '%s'."),
-			*GetNameSafe(ActiveOption.Montage), *TerPlayerTags::Event_Interaction_Apply.GetTag().ToString());
+			*GetNameSafe(ApproachPlan.Montage), *TerPlayerTags::Event_Interaction_Apply.GetTag().ToString());
 	}
 	if (IsActive()) EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, !bApplied);
 }

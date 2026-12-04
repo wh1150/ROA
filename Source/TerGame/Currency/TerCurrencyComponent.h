@@ -46,6 +46,8 @@ public:
 	/** Negative or zero amounts are ignored. Clamped to int32 max. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Currency")
 	void AddNux(int32 Amount);
+	/** Grants collected currency and shows the acquisition banner. */
+	void GrantNuxPickup(int32 Amount);
 
 	/** Spends only when the full amount is available; returns false and changes nothing otherwise. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Currency")

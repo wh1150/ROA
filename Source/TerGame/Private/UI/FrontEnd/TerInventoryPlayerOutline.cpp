@@ -5,7 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/UObjectIterator.h"
+#include "Rendering/TerCustomStencil.h"
 
 // --- 몸체 실루엣 마스크와 아웃라인 -----------------------------
 
@@ -33,22 +33,7 @@ void UTerInventoryPlayerWidget::BeginBodyOutline()
     }
 
     // 스캔 등 다른 효과가 사용하는 스텐실 번호를 피하고 원래 메시 설정은 보관한다.
-    TSet<int32> UsedStencils;
-    for (TObjectIterator<UMeshComponent> It; It; ++It)
-    {
-        if (It->GetWorld() == GetWorld() && It->bRenderCustomDepth)
-        {
-            UsedStencils.Add(It->CustomDepthStencilValue);
-        }
-    }
-    for (int32 Stencil = 1; Stencil < 255; ++Stencil)
-    {
-        if (!UsedStencils.Contains(Stencil))
-        {
-            BodyStencil = Stencil;
-            break;
-        }
-    }
+    BodyStencil = TerCustomStencil::AcquireDynamicStencil(GetWorld(), /*bPreferHigh=*/false);
     if (BodyStencil == 0)
     {
         return;

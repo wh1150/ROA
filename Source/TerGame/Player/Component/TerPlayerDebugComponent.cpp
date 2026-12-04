@@ -28,6 +28,9 @@
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Animation/AnimMontage.h"
+#include "Character/BodyPart/TerWingActor.h"
+#include "Character/BodyPart/TerWingMotionData.h"
+#include "Character/BodyPart/TerWingMurielAnimInstance.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Physics/TerPhysics.h"
@@ -44,6 +47,28 @@
 UTerPlayerDebugComponent::UTerPlayerDebugComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	// 에디터(PIE)에서만 생성됩니다. 쿠킹에서 제외되므로 사용처는 컴포넌트가 없는 경우를 기본 동작으로 처리합니다.
+	bIsEditorOnly = true;
+}
+
+bool UTerPlayerDebugComponent::IsMenuAccessBypassed(const APawn* Pawn)
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	const UTerPlayerDebugComponent* Debug = Pawn ? Pawn->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+	return Debug && Debug->bBypassMenuAccess;
+#endif
+}
+
+bool UTerPlayerDebugComponent::AreTutorialsDisabled(const APawn* Pawn)
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	const UTerPlayerDebugComponent* Debug = Pawn ? Pawn->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+	return Debug && Debug->bDisableTutorials;
+#endif
 }
 
 void UTerPlayerDebugComponent::BeginPlay()
@@ -225,6 +250,63 @@ void UTerPlayerDebugComponent::DrawTargetingDebug()
 	if (!LastLockOnTargetName.IsEmpty())
 	{
 		Text += FString::Printf(TEXT("Last lock-on center distance: %.0f cm\n"), FVector::Dist2D(Origin, LastLockOnTargetLocation));
+	}
+	DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+#endif
+}
+
+void UTerPlayerDebugComponent::DrawWingDebug()
+{
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
+	AActor* Character = GetOwner();
+	TArray<AActor*> Attached;
+	Character->GetAttachedActors(Attached, true, true);
+	const ATerWingActor* Wing = nullptr;
+	for (const AActor* Actor : Attached)
+	{
+		if (const ATerWingActor* Candidate = Cast<ATerWingActor>(Actor))
+		{
+			Wing = Candidate;
+			break;
+		}
+	}
+	auto Name = [](auto Value) { return StaticEnum<decltype(Value)>()->GetNameStringByValue(static_cast<int64>(Value)); };
+
+	FString Text = TEXT("Wing Debug");
+	const UTerWingAnimInstance* Anim = Wing && Wing->GetWingMesh()
+		? Cast<UTerWingAnimInstance>(Wing->GetWingMesh()->GetAnimInstance()) : nullptr;
+	if (!Wing)
+	{
+		Text += TEXT("\nNo wing actor");
+	}
+	else
+	{
+		Text += FString::Printf(TEXT("  %s / %s"), *Wing->GetName(), Anim ? *Anim->GetClass()->GetName() : TEXT("No AnimInstance"));
+	}
+	const UTerWingMurielAnimInstance* Muriel = Cast<UTerWingMurielAnimInstance>(Anim);
+	if (Muriel)
+	{
+		Text += FString::Printf(TEXT("\nActor  Pose: %s (%s)"),
+			*Name(Wing->PoseState), Wing->bHasPoseRequest ? TEXT("request") : TEXT("auto"));
+		Text += FString::Printf(TEXT("\nRule   %s%s"),
+			Wing->ActiveRuleTitle.IsEmpty() ? TEXT("Default") : *Wing->ActiveRuleTitle,
+			Wing->bBodyClipsBlocked ? TEXT("  BlockMontage") : TEXT(""));
+		Text += FString::Printf(TEXT("\nMontage %s  VFX %d active"), *GetNameSafe(Wing->ActiveMontage), Wing->ActiveVfxCount);
+		Text += FString::Printf(TEXT("\nAnim   State: %s"), Muriel->WingState.IsNone() ? TEXT("(no Wing State Machine)") : *Muriel->WingState.ToString());
+		Text += FString::Printf(TEXT("\nData   %s"), *GetNameSafe(&Muriel->GetMotionData()));
+	}
+	else if (Anim)
+	{
+		Text += TEXT("\nActor state control: Muriel wing only");
+	}
+	if (Anim)
+	{
+		Text += FString::Printf(TEXT("\nClip   %s  t %.2f  Weight %.2f  Fade %.2f"),
+			*Name(Anim->BodyState), Anim->BodyTime, Anim->BodyWeight, Anim->BodyFade);
+	}
+	if (Muriel)
+	{
+		Text += FString::Printf(TEXT("\nWeapon %.2f"), Muriel->WeaponVisibility);
 	}
 	DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
 #endif
@@ -663,6 +745,11 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (DebugMode == ETerPlayerDebugMode::Capsule)
 	{
 		DrawCapsuleDebug();
+		return;
+	}
+	if (DebugMode == ETerPlayerDebugMode::Wing)
+	{
+		DrawWingDebug();
 		return;
 	}
 

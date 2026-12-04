@@ -119,6 +119,7 @@ private:
 	TArray<FScratchContact> FinishedScratchContacts;
 	TArray<int32> ScratchHitSampleIndices;
 	ETerPlayerAttackShape AttackShape = ETerPlayerAttackShape::WeaponTrace;
+	TWeakObjectPtr<USceneComponent> AreaMesh;
 	FTransform LocalAreaTransform = FTransform::Identity;
 	FTransform PreviousAreaTransform = FTransform::Identity;
 	FVector AreaBoxSize = FVector(200.0f);

@@ -69,6 +69,30 @@ namespace
 			Mesh->SetCustomPrimitiveDataFloat(0, ExpiredSpawnTime);
 		}
 	}
+
+	// 에셋의 오버레이(림 등)는 잔상 페이드를 따르지 않아 그 부위만 남아 보입니다. 오버레이를 끄는 설정은 정적 드로우
+	// 경로에서 무시되고 null은 에셋 값으로 되돌아가므로, 오버레이가 있는 슬롯만 같은 잔상 머티리얼로 덮습니다.
+	void ReplaceOverlayMaterials(UMeshComponent& Mesh, UMaterialInterface* Material)
+	{
+		if (!Material)
+		{
+			return;
+		}
+		TArray<TObjectPtr<UMaterialInterface>> SlotOverlays;
+		Mesh.GetMaterialSlotsOverlayMaterial(SlotOverlays);
+		for (int32 SlotIndex = 0; SlotIndex < SlotOverlays.Num(); ++SlotIndex)
+		{
+			if (SlotOverlays[SlotIndex] && SlotOverlays[SlotIndex] != Material)
+			{
+				Mesh.SetOverlayMaterial(Material, true, SlotIndex);
+			}
+		}
+		const UMaterialInterface* GlobalOverlay = Mesh.GetOverlayMaterial();
+		if (GlobalOverlay && GlobalOverlay != Material)
+		{
+			Mesh.SetOverlayMaterial(Material);
+		}
+	}
 }
 
 UTerPlayerAfterimageComponent::UTerPlayerAfterimageComponent()
@@ -795,6 +819,7 @@ void UTerPlayerAfterimageComponent::ApplyAfterimageMaterial(UMeshComponent& Mesh
 			Mesh.SetMaterial(MaterialIndex, Material);
 		}
 	}
+	ReplaceOverlayMaterials(Mesh, Material);
 }
 
 void UTerPlayerAfterimageComponent::PrewarmPart(int32 PartIndex, UMeshComponent* Source)
@@ -1037,12 +1062,19 @@ bool UTerPlayerAfterimageComponent::CapturePart(FTerAfterimagePart& Part, UMeshC
 	{
 		UMaterialInterface* Material = Window.MaterialOverride ? Window.MaterialOverride.Get() : AfterimageMaterial.Get();
 		// 본체와 추가 부위 모두 실제 슬롯을 확인하여 같은 잔상 머티리얼을 적용합니다.
+		bool bMaterialChanged = false;
 		for (int32 MaterialIndex = 0; MaterialIndex < Mesh->GetNumMaterials(); ++MaterialIndex)
 		{
 			if (Mesh->GetMaterial(MaterialIndex) != Material)
 			{
 				Mesh->SetMaterial(MaterialIndex, Material);
+				bMaterialChanged = true;
 			}
+		}
+		// 머티리얼이 바뀔 때만 오버레이도 맞춥니다. 같은 머티리얼로 반복 캡처할 때는 배열을 만들지 않습니다.
+		if (bMaterialChanged)
+		{
+			ReplaceOverlayMaterials(*Mesh, Material);
 		}
 		// Shared afterimage material: CPD 0 = game-time start, CPD 1 = lifetime in seconds.
 		Mesh->SetCustomPrimitiveDataFloat(0, static_cast<float>(Now));

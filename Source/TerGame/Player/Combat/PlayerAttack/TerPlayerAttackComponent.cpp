@@ -104,7 +104,7 @@ bool UTerPlayerAttackComponent::MatchesNotify(UAnimNotifyState* Source, const FA
 bool UTerPlayerAttackComponent::StartTrace(const FTerPlayerAttackRequest& Request)
 {
 	const bool bWeaponTrace = Request.Shape == ETerPlayerAttackShape::WeaponTrace;
-	if (!bWeaponTrace && (!GetOwner() || Request.AreaTransform.ContainsNaN() ||
+	if (!bWeaponTrace && (!GetOwner() || !IsValid(Request.AnimationMesh) || Request.AreaTransform.ContainsNaN() ||
 		(Request.Shape == ETerPlayerAttackShape::Box && (Request.BoxSize.ContainsNaN() || Request.BoxSize.GetMin() <= 0.0)) ||
 		(Request.Shape == ETerPlayerAttackShape::Sphere && (!FMath::IsFinite(Request.SphereRadius) || Request.SphereRadius <= 0.0f))))
 	{
@@ -176,10 +176,11 @@ bool UTerPlayerAttackComponent::StartTrace(const FTerPlayerAttackRequest& Reques
 	}
 	else
 	{
+		AreaMesh = Request.AnimationMesh;
 		LocalAreaTransform = Request.AreaTransform;
 		AreaBoxSize = Request.BoxSize;
 		AreaSphereRadius = Request.SphereRadius;
-		PreviousAreaTransform = LocalAreaTransform * GetOwner()->GetActorTransform();
+		PreviousAreaTransform = LocalAreaTransform * AreaMesh->GetComponentTransform();
 		Base = Tip = PresentationBase = PresentationTip = PreviousAreaTransform.GetLocation();
 	}
 	NotifyInstanceId = Request.EventReference.GetNotifyInstanceID();
@@ -426,7 +427,13 @@ void UTerPlayerAttackComponent::SweepArea()
 {
 	UWorld* World = GetWorld();
 	if (!World || !GetOwner()) return;
-	const FTransform Transform = LocalAreaTransform * GetOwner()->GetActorTransform();
+	const USceneComponent* Mesh = AreaMesh.Get();
+	if (!Mesh)
+	{
+		EndTrace();
+		return;
+	}
+	const FTransform Transform = LocalAreaTransform * Mesh->GetComponentTransform();
 	if (Transform.ContainsNaN()) return;
 	const FVector Scale = Transform.GetScale3D().GetAbs();
 	const FVector Center = Transform.GetLocation();
@@ -712,6 +719,7 @@ void UTerPlayerAttackComponent::ResetTrace()
 	SampleHits.Reset();
 	HitComponents.Reset();
 	AttackShape = ETerPlayerAttackShape::WeaponTrace;
+	AreaMesh.Reset();
 	++TraceRevision;
 	if (bWasTracing)
 	{

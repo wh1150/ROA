@@ -3,8 +3,10 @@
 #include "Engine/DataAsset.h"
 #include "TerBodyPartDefinition.generated.h"
 
+class ATerWingActor;
 class UAnimInstance;
 class USkeletalMesh;
+class UStaticMesh;
 
 // 꼬리 균형 보정(시각 전용). 단위: 가속은 100 cm/s^2당 도, 회전은 (도/초)당 도, 기울기는 도당 도.
 USTRUCT(BlueprintType)
@@ -140,6 +142,23 @@ public:
 	// 파츠 메시가 몸과 같은 컴포넌트 공간으로 익스포트돼 있으면 레퍼런스 자세에서 정확히 겹치고 이후 그 뼈를 따라간다(날개 = spine_03).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
 	FName AttachBoneName;
+
+	// 스태틱 메시 파츠(외형 스태틱 포인트의 액세서리, 2026-11-25). Mesh가 비고 이것이 있으면 UStaticMeshComponent로 붙인다.
+	// 붙는 뼈는 장착한 포인트의 뼈(UTerBodyPartComponent::Points), 없으면 AttachBoneName, 그것도 없으면 몸 메시 원점.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart|Static")
+	TSoftObjectPtr<UStaticMesh> StaticMesh;
+
+	// 스태틱 메시의 붙는 뼈 기준 상대 변환. 리그 루프가 Blender 레스트 자세에서 계산해 쓴다(머리띠 = head 뼈 레퍼런스의 역).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart|Static")
+	FTransform AttachTransform = FTransform::Identity;
+
+	// 몸 메시의 라이팅 채널을 복사한다. 무릎 장비는 예전 EllieGear처럼 캐릭터 조명 채널(0+1)을 쓰고, 날개·꼬리·머리띠는 기존대로 0번만.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="BodyPart")
+	bool bCopyBodyLightingChannels = false;
+
+	// 날개 칼 좌석은 이 BP의 UTerWingSeatComponent에서 잡는다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Wing", meta=(ToolTip="날개 액터 BP입니다. 지정하면 장착할 때 이 BP를 생성해 붙이고, BP의 WingMesh에 설정된 메시와 ABP를 그대로 씁니다. 이때 Mesh·AnimClass는 비워 둡니다(채우면 BP 설정을 덮어씁니다)."))
+	TSoftClassPtr<ATerWingActor> WingActorClass;
 
 	// 체인 본 접두사(예: tailA_), 부모 본, 앞부분 kinematic 본 수. 변형마다 고정한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tail")

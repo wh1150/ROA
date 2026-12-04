@@ -38,6 +38,9 @@ namespace TerEnemyNativeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_MoveToAttackPositionFailed, "Ter.Enemy.MoveToAttackPositionFailed");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_TargetSpotted, "Ter.Enemy.TargetSpotted");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_TargetLost, "Ter.Enemy.TargetLost");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_MinigunHeatVent, "Ter.Enemy.Minigun.HeatVent");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_MinigunOverheated, "Ter.Enemy.Minigun.Overheated");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_MinigunShoveStarted, "Ter.Enemy.Minigun.ShoveStarted");
 	// 기존 Sword/Spear Walker StateTree에 저장된 이벤트 태그의 로드 호환성.
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Enemy_FireLineDodgeRequested, "Ter.Enemy.FireLineDodgeRequested");
 	
@@ -46,6 +49,10 @@ namespace TerEnemyNativeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_Walker_Hit, "Ter.Sound.Enemy.Walker.Hit");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_AssaultRifleWalker_Fire, "Ter.Sound.Enemy.AssaultRifleWalker.Fire");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SniperWalker_Fire, "Ter.Sound.Enemy.SniperWalker.Fire");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_MinigunWalker_Fire, "Ter.Sound.Enemy.MinigunWalker.Fire");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_MinigunWalker_Overheat, "Ter.Sound.Enemy.MinigunWalker.Overheat");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_MinigunWalker_SpinUp, "Ter.Sound.Enemy.MinigunWalker.SpinUp");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_MinigunWalker_SpinDown, "Ter.Sound.Enemy.MinigunWalker.SpinDown");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_WeakAttack, "Ter.Sound.Enemy.SwordWalker.WeakAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_StrongAttack, "Ter.Sound.Enemy.SwordWalker.StrongAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_WeakAttack, "Ter.Sound.Enemy.SpearWalker.WeakAttack");
@@ -54,4 +61,5 @@ namespace TerEnemyNativeGameplayTags
 	
 	UE_DEFINE_GAMEPLAY_TAG(Ability_AssaultRifleWalkerAttack, "Ter.Ability.Enemy.AssaultRifleWalker.Attack");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_SniperWalkerAttack, "Ter.Ability.Enemy.SniperWalker.Attack");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_MinigunWalkerAttack, "Ter.Ability.Enemy.MinigunWalker.Attack");
 }

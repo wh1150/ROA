@@ -14,6 +14,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "SEditorViewport.h"
 #include "SKismetInspector.h"
 #include "SSubobjectEditor.h"
@@ -60,16 +61,22 @@ namespace BlueprintMeshSelectionTest
 		return nullptr;
 	}
 
-	FModifierKeysState Modifiers(bool Shift, bool Ctrl, bool Alt)
+	FModifierKeysState Modifiers(bool Shift, bool Ctrl, bool Alt, bool Win = false)
 	{
-		return FModifierKeysState(Shift, false, Ctrl, false, Alt, false, false, false, false);
+		return FModifierKeysState(Shift, false, Ctrl, false, Alt, false, Win, false, false);
 	}
 
-	FPointerEvent Pointer(const FVector2D& P, const FVector2D& Previous, const FModifierKeysState& Mods, bool Down)
+	FPointerEvent Pointer(const FVector2D& P, const FVector2D& Previous, const FModifierKeysState& Mods, bool Down,
+		const FKey& Button = EKeys::LeftMouseButton, bool bBothButtons = false)
 	{
 		TSet<FKey> Buttons;
-		if (Down) { Buttons.Add(EKeys::LeftMouseButton); }
-		return FPointerEvent(0, P, Previous, Buttons, EKeys::LeftMouseButton, 0, Mods);
+		if (Down) { Buttons.Add(Button); }
+		if (bBothButtons)
+		{
+			Buttons.Add(EKeys::LeftMouseButton);
+			Buttons.Add(EKeys::RightMouseButton);
+		}
+		return FPointerEvent(0, P, Previous, Buttons, Button, 0, Mods);
 	}
 }
 
@@ -148,6 +155,11 @@ bool FBlueprintMeshSelectionVisibleTest::RunTest(const FString& Parameters)
 		const bool Widgets = Client->EngineShowFlags.ModeWidgets;
 		Client->EngineShowFlags.SetModeWidgets(false);
 		Scene->InvalidateHitProxy();
+		ON_SCOPE_EXIT
+		{
+			Client->EngineShowFlags.SetModeWidgets(Widgets);
+			Scene->InvalidateHitProxy();
+		};
 		const TArray<FColor>& Pixels = Scene->GetRawHitProxyData(FIntRect(0, 0, Size.X, Size.Y));
 		TMap<FName, FIntPoint> Visible;
 		for (int32 Y = 0; Y < Size.Y; ++Y)
@@ -167,8 +179,6 @@ bool FBlueprintMeshSelectionVisibleTest::RunTest(const FString& Parameters)
 				}
 			}
 		}
-		Client->EngineShowFlags.SetModeWidgets(Widgets);
-		Scene->InvalidateHitProxy();
 		TestFalse(TEXT("Occluded cube has no visible pixels"), Visible.Contains(TEXT("Occluded")));
 		TestTrue(TEXT("Partially occluded cube has visible pixels"), Visible.Contains(TEXT("Partial")));
 		if (!TestTrue(TEXT("Front and side cubes visible"), Visible.Contains(TEXT("Front")) && Visible.Contains(TEXT("Side")))) { return; }
@@ -186,11 +196,11 @@ bool FBlueprintMeshSelectionVisibleTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Shift press handled"), Fixture->Processor.HandleMouseButtonDownEvent(App, Pointer(P, P, Mods, true)));
 			Fixture->Processor.HandleMouseButtonUpEvent(App, Pointer(P, P, Mods, false));
 		};
-		auto Drag = [&](bool Shift, bool Alt)
+		auto Drag = [&](bool Shift, bool Alt, bool Win = false)
 		{
 			const FVector2D A = Screen(FIntPoint(2, 2));
 			const FVector2D B = Screen(FIntPoint(Size.X - 3, Size.Y - 3));
-			const auto Mods = Modifiers(Shift, true, Alt);
+			const auto Mods = Modifiers(Shift, true, Alt, Win);
 			TestTrue(TEXT("Drag press handled"), Fixture->Processor.HandleMouseButtonDownEvent(App, Pointer(A, A, Mods, true)));
 			Fixture->Processor.HandleMouseMoveEvent(App, Pointer(B, A, Mods, true));
 			Fixture->Processor.HandleMouseButtonUpEvent(App, Pointer(B, B, Mods, false));
@@ -202,8 +212,21 @@ bool FBlueprintMeshSelectionVisibleTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Repeated Shift click keeps selection"), Tree->GetNumSelectedNodes(), 1);
 		Click(TEXT("Side"));
 		TestEqual(TEXT("Shift click accumulates"), Tree->GetNumSelectedNodes(), 2);
-		Drag(false, false);
-		TestEqual(TEXT("Ctrl drag removes visible selection"), Tree->GetNumSelectedNodes(), 0);
+		const auto Ctrl = Modifiers(false, true, false);
+		const FVector2D P = Screen(FIntPoint(2, 2));
+		const FVector2D End = Screen(FIntPoint(30, 30));
+		TestFalse(TEXT("Ctrl + left passes through"), Fixture->Processor.HandleMouseButtonDownEvent(App, Pointer(P, P, Ctrl, true)));
+		TestFalse(TEXT("Ctrl + right passes through"), Fixture->Processor.HandleMouseButtonDownEvent(App, Pointer(P, P, Ctrl, true, EKeys::RightMouseButton)));
+		TestFalse(TEXT("Ctrl + both buttons pass through"), Fixture->Processor.HandleMouseButtonDownEvent(App, Pointer(P, P, Ctrl, true, EKeys::LeftMouseButton, true)));
+		TestFalse(TEXT("Ctrl + both buttons can drag natively"), Fixture->Processor.HandleMouseMoveEvent(App, Pointer(End, P, Ctrl, true, EKeys::LeftMouseButton, true)));
+		TestEqual(TEXT("Ctrl alone keeps selection"), Tree->GetNumSelectedNodes(), 2);
+		const auto CtrlWin = Modifiers(false, true, false, true);
+		const FVector2D MeshPixel = Screen(Visible[TEXT("Front")]);
+		TestTrue(TEXT("Ctrl + Win arms the drag"), Fixture->Processor.HandleMouseButtonDownEvent(App, Pointer(MeshPixel, MeshPixel, CtrlWin, true)));
+		Fixture->Processor.HandleMouseButtonUpEvent(App, Pointer(MeshPixel, MeshPixel, CtrlWin, false));
+		TestEqual(TEXT("Ctrl + Win without a drag keeps selection"), Tree->GetNumSelectedNodes(), 2);
+		Drag(false, false, true);
+		TestEqual(TEXT("Ctrl + Win drag removes visible selection"), Tree->GetNumSelectedNodes(), 0);
 		Drag(true, true);
 		TestEqual(TEXT("Ctrl Alt Shift drag adds visible only"), Tree->GetNumSelectedNodes(), 3);
 		Drag(false, true);

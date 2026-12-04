@@ -1,11 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/TerUIActivatableWidget.h"
+#include "UI/Guide/TerUIGuideTargetProvider.h"
 #include "UI/Skill/TerSkillTreeTypes.h"
 #include "TerSkillScreenWidget.generated.h"
 
 struct FStreamableHandle;
+struct FTerUIGuideChangedMessage;
 class IInputProcessor;
 class UButton;
 class UCurveFloat;
@@ -42,12 +45,19 @@ struct FTerSkillRingReveal
 // --- 키보드·패드: 노드 포커스 = 선택, UI Confirm 길게 누르기 = 습득, 해제 = 취소.
 // --- 마우스: 노드 클릭 = 선택, 비용 버튼 길게 누르기 = 습득.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API UTerSkillScreenWidget : public UTerUIActivatableWidget
+class TERGAME_API UTerSkillScreenWidget : public UTerUIActivatableWidget, public ITerUIGuideTargetProvider
 {
     GENERATED_BODY()
 
 public:
     UTerSkillScreenWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- 가이드 텍스트 박스 대상: 스킬 태그 이름이 같은 노드.
+    virtual UWidget* FindGuideTarget(FName TargetId) const override;
+
+    // --- 뒤로가기: Focus면 전체 보기로, 전체 보기면 닫는다.
+    void RequestSkillBack();
+    bool IsClosing() const;
 
     // --- 버튼이 해제를 소비하기 전에, 이 화면에서 시작한 습득 키의 홀드를 취소한다.
     bool HandleLearnKeyReleased(const FKeyEvent& Event);
@@ -349,6 +359,7 @@ protected:
     UFUNCTION(BlueprintImplementableEvent, Category="Skill Screen")
     void OnSkillLearned(UTerSkillNodeWidget* Node);
 
+
     // --- 습득이 거절됐다. Error는 스킬 컴포넌트가 돌려준 사유다.
     UFUNCTION(BlueprintImplementableEvent, Category="Skill Screen")
     void OnSkillLearnFailed(UTerSkillNodeWidget* Node, const FString& Error);
@@ -364,9 +375,6 @@ private:
     UFUNCTION()
     void CloseScreen();
 
-    // --- 뒤로가기(Esc/B): Focus면 전체 보기로, 전체 보기면 닫는다.
-    void HandleBack();
-
     UFUNCTION()
     void HandleNodeSelected(UTerSkillNodeWidget* Node);
 
@@ -381,6 +389,9 @@ private:
 
     UFUNCTION()
     void HandleLearnRequested(UTerSkillNodeWidget* Node);
+
+    void HandleGuideChanged(FGameplayTag Channel, const FTerUIGuideChangedMessage& Message);
+    void RefreshGuideHighlights();
 
     UFUNCTION()
     void HandleHoldProgressChanged(UTerSkillNodeWidget* Node, float Progress);
@@ -495,10 +506,11 @@ private:
     void RefreshFromSkills();
     FDelegateHandle SkillsChangedHandle;
     // --- 이 화면이 직접 습득 중일 때는 알림 대신 습득 연출 경로로 갱신한다.
-    bool bLearningFromScreen = false;
+    FGameplayTag LearningSkillTag;
 
     // --- 활성 화면에서만 해제를 관찰한다. 키는 IA/IMC로 시작을 판정한 시점에 보존한다.
     TSharedPtr<IInputProcessor> LearnReleaseInputProcessor;
+    FGameplayMessageListenerHandle GuideListener;
     FKey ActiveLearnKey;
     int32 ActiveLearnUserIndex = INDEX_NONE;
     void UnregisterLearnReleaseInput();

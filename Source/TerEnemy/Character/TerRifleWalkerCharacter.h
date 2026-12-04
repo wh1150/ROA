@@ -8,7 +8,7 @@
 struct FTerPlayerActionStateMessage;
 class UNiagaraComponent;
 class UNiagaraSystem;
-class UStaticMeshComponent;
+class UMeshComponent;
 
 UCLASS(Abstract)
 class TERENEMY_API ATerRifleWalkerCharacter : public ATerWalkerCharacter
@@ -28,13 +28,15 @@ public:
 	void BeginFireWarning(ATerCharacter* Player);
 	bool EndFireWarning(const ATerCharacter* ShotTarget = nullptr);
 	bool TraceCombatLine(const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor = nullptr) const;
+	void BreakBreakablesAlongShot(const FVector& Start, const FVector& End) const;
 	void PlayShotVFX(const FVector& ShotStart, const FVector& TraceEnd, const FVector& ShotDirection, const FHitResult& ShotVFXHit);
 	
 protected:
 	static const FName MuzzleSocket;
 
+	// "Rifle" 태그가 붙은 총 메시(스태틱·스켈레탈 모두). "Muzzle"·"Ejection" 소켓을 쓴다.
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> RifleMesh;
+	TObjectPtr<UMeshComponent> RifleMesh;
 
 private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")

@@ -27,6 +27,8 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual bool StartAttack() override;
 	virtual bool IsAttackActive() const override;
+	// 제자리 개체. 순찰·배회하지 않는다.
+	virtual bool SupportsIdleMovement() const override { return false; }
 	virtual void CancelCombatAbilities() override;
 	virtual bool CanDodge() const override { return false; }
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;

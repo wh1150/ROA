@@ -38,6 +38,7 @@ namespace TerSoundTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Death);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Heal);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Shield_Break);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Footstep);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Footstep_Walk);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Footstep_Run);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Player_Footstep_WalkBackwards);
@@ -53,4 +54,8 @@ namespace TerSoundTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Weapon_Hit_GreatSword);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Music_Boss_Crunch);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Music_InCombat);
+
+	// Foley events sent by dash animation notifies (other Foley.Event tags live in DefaultGameplayTags.ini).
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Foley_Event_DashStart);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Foley_Event_DashStop);
 }

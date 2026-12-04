@@ -1,0 +1,90 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "TerWalkerPatrolZone.generated.h"
+
+class ATerCharacter;
+class ATerWalkerCharacter;
+class ATerEnemySpawner;
+
+USTRUCT(BlueprintType)
+struct FTerWalkerPatrolSquad
+{
+	GENERATED_BODY()
+
+	// 이 스쿼드에 속한 walker. 레벨에 배치된 walker를 지정한다. 게임 중에는 AddMember / RemoveMember 로 바뀐다.
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
+	TArray<TObjectPtr<ATerWalkerCharacter>> Members;
+
+	// 이 스쿼드로 적을 보내는 스포너. 적이 전투 준비를 마칠 때마다(리셋 후 재스폰 포함) 스쿼드에 넣는다. walker 가 아닌 적은 넣지 않는다.
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
+	TArray<TObjectPtr<ATerEnemySpawner>> Spawners;
+};
+
+/**
+ * 순찰 스쿼드를 가진 레벨 액터의 공통 부분.
+ * 플레이어를 발견하기 전의 이동(순찰·배회)만 맡고, 전투 스쿼드(공격권, 사격 정책)와는 별개다.
+ * 멤버 한 명이 플레이어를 발견하면 같은 스쿼드 전원이 인식하고, 전원이 인식 범위를 벗어나야 스쿼드 전체가 놓친다.
+ * 저격·미니건처럼 평시 이동을 하지 않는 walker 는 받지 않는다.
+ */
+UCLASS(Abstract)
+class TERENEMY_API ATerWalkerPatrolZone : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ATerWalkerPatrolZone();
+
+	// 게임 중 walker 를 SquadIndex 스쿼드에 합류시킨다. 다른 순찰 스쿼드에 있으면 거기서 빠진다.
+	UFUNCTION(BlueprintCallable, Category="Patrol")
+	bool AddMember(ATerWalkerCharacter* Walker, int32 SquadIndex);
+
+	// walker 를 스쿼드에서 뺀다. 빠진 walker 는 그 자리를 첫 지점으로 삼아 배회한다.
+	UFUNCTION(BlueprintCallable, Category="Patrol")
+	void RemoveMember(ATerWalkerCharacter* Walker);
+
+	UFUNCTION(BlueprintPure, Category="Patrol")
+	int32 GetSquadCount() const { return Squads.Num(); }
+
+	int32 FindSquadIndex(const ATerWalkerCharacter* Walker) const;
+
+	// 죽거나 사라진 멤버를 정리한다. 배회 재시작 없이 스쿼드에서만 뺀다.
+	void HandleMemberGone(ATerWalkerCharacter* Walker);
+
+	// 멤버가 플레이어를 발견했을 때. 같은 스쿼드 전원에게 인식시킨다.
+	void NotifyMemberDetectedPlayer(ATerWalkerCharacter* Walker, ATerCharacter* Player);
+	
+	// Walker 말고 같은 스쿼드에서 Player 를 아직 인식 범위 안에 둔 멤버가 있는가
+	bool IsSquadTrackingPlayer(const ATerWalkerCharacter* Walker, const ATerCharacter* Player) const;
+	
+	// 스쿼드 전체 놓침. 인식 중인 멤버를 모두 복귀시킨다.
+	void NotifyMemberLostPlayer(ATerWalkerCharacter* Walker);
+
+	// 평시 이동을 이 액터가 직접 지휘하는가(스플라인). false 면 walker 가 아래 영역 안에서 각자 배회한다.
+	virtual bool DrivesMemberMovement() const { return false; }
+	virtual bool IsInWanderArea(const FVector& Location) const { return true; }
+	virtual bool PickWanderPoint(FVector& OutLocation) const { return false; }
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// 스쿼드 구성원이 바뀐 직후
+	virtual void OnSquadMembersChanged(int32 SquadIndex) {}
+
+	// 스쿼드 멤버 중 플레이어를 인식 중인 개체가 있으면 그 플레이어
+	ATerCharacter* GetSquadTarget(int32 SquadIndex) const;
+	static bool IsMemberAlive(const ATerWalkerCharacter* Walker);
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
+	TArray<FTerWalkerPatrolSquad> Squads;
+
+private:
+	bool RegisterMember(ATerWalkerCharacter* Walker, int32 SquadIndex);
+	void RemoveMemberInternal(ATerWalkerCharacter* Walker, bool bRestartIdleMovement);
+	static void RestartIdleMovement(ATerWalkerCharacter* Walker);
+	void HandleSpawnerStateChanged(ATerEnemySpawner* Spawner);
+
+	bool bPropagatingDetection = false;
+};

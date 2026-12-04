@@ -313,8 +313,8 @@ protected:
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerKeyHintWidget> ResetHint;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTerKeyHintWidget> BackHint;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> ConfirmButton;
-	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> RevertButton;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> ConfirmButton;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> RevertButton;
 private:
 	enum class EFocusColumn : uint8 { Categories, Items, Popup };
 

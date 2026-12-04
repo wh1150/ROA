@@ -39,7 +39,7 @@ public:
     UFUNCTION(BlueprintPure, Category="Skill Detail")
     UTerSkillNodeWidget* GetSkillNode() const { return SkillNode; }
 
-    // --- 지금 배울 수 있는지: 배울 수 있음 상태이고 효과(GE)가 연결됐으며 N.U.X가 충분하다.
+    // --- 지금 배울 수 있는지: 배울 수 있음 상태이고 효과(GE)가 연결됐으며 N.U.X가 충분하고, 휴식 메뉴에서 열린 화면이다.
     UFUNCTION(BlueprintPure, Category="Skill Detail")
     bool CanLearn() const;
 
@@ -117,6 +117,10 @@ public:
     // --- 배울 수 있음 상태지만 효과가 아직 연결되지 않은 스킬.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. Text")
     FText NotReadyText = NSLOCTEXT("TerSkillDetail", "NotReady", "준비 중");
+
+    // --- 배울 수 있는 스킬을 휴식처 밖(일시정지 메뉴)에서 볼 때 버튼 문구. 이때는 확인만 가능하다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|3. Text")
+    FText RestOnlyText = NSLOCTEXT("TerSkillDetail", "RestOnly", "휴식처에서 습득");
 
     // --- 길게 누르기를 다 채웠다. 실제 습득은 받는 쪽(스킬 화면)이 처리한다.
     UPROPERTY(BlueprintAssignable, Category="Skill Detail")
@@ -204,6 +208,8 @@ private:
 
     // --- 이 스킬의 가격을 낼 수 있는지. 가격이 0이면 항상 true.
     bool CanAffordSkill() const;
+    // --- 휴식 메뉴에서 열린 화면인지(디버그 예외 포함). 아니면 확인 전용.
+    bool CanLearnHere() const;
 
     void SetHoldProgress(float Progress);
 

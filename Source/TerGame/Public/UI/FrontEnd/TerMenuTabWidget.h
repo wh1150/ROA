@@ -10,6 +10,9 @@ class UImage;
 class UTextBlock;
 class UWidgetAnimation;
 class UTerUIButtonSkin;
+class UTerMenuTabWidget;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerMenuTabClicked, UTerMenuTabWidget*);
 
 // --- 메뉴 탭의 버튼과 표시 스킨. 레이아웃은 공통 WBP에서 구성한다.
 UCLASS(Abstract, Blueprintable)
@@ -19,6 +22,12 @@ class TERGAME_API UTerMenuTabWidget : public UCommonUserWidget
 
 public:
     UButton* GetButton() const { return TabButton; }
+
+    // --- 탭 버튼 클릭. 동적 행(DynamicEntryBox)처럼 탭 자신으로 구분해야 하는 곳에서 쓴다.
+    FTerMenuTabClicked& OnTabClicked() { return TabClicked; }
+
+    // --- 버튼 활성 상태를 바꾸고 호버·포커스 강조를 바로 다시 계산한다.
+    void SetTabEnabled(bool bEnabled);
 
     UFUNCTION(BlueprintCallable, Category="Menu|Tab")
     void SetLabel(const FText& InLabel);
@@ -97,6 +106,8 @@ private:
     void UpdateHover();
     UFUNCTION()
     void HandleHovered();
+    UFUNCTION()
+    void HandleTabButtonClicked();
     void RefreshHoverTarget();
     void ApplyState();
     void ApplyMotion();
@@ -105,6 +116,7 @@ private:
     bool TickSelectEffect(float DeltaTime);
 
     bool bFocusOnHover = true;
+    FTerMenuTabClicked TabClicked;
     FTSTicker::FDelegateHandle SelectEffectHandle;
     float SelectEffectTime = 0.f;
 

@@ -2,7 +2,9 @@
 
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "EdGraphUtilities.h"
 #include "NKMLocalizationEditorLog.h"
+#include "SGraphPinNKMTextRef.h"
 #include "SNKMLocalizationDashboard.h"
 #include "SNKMUITextMigration.h"
 #include "SNKMTextAuthoring.h"
@@ -39,10 +41,18 @@ public:
 
 		ToolMenusHandle = UToolMenus::RegisterStartupCallback(
 			FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FNKMLocalizationEditorModule::RegisterMenus));
+
+		TextRefPinFactory = MakeShared<FNKMTextRefPinFactory>();
+		FEdGraphUtilities::RegisterVisualPinFactory(TextRefPinFactory);
 	}
 
 	virtual void ShutdownModule() override
 	{
+		if (TextRefPinFactory)
+		{
+			FEdGraphUtilities::UnregisterVisualPinFactory(TextRefPinFactory);
+			TextRefPinFactory.Reset();
+		}
 		if (UToolMenus::Get())
 		{
 			UToolMenus::UnRegisterStartupCallback(ToolMenusHandle);
@@ -92,6 +102,7 @@ private:
 	}
 
 	FDelegateHandle ToolMenusHandle;
+	TSharedPtr<FNKMTextRefPinFactory> TextRefPinFactory;
 };
 
 #undef LOCTEXT_NAMESPACE

@@ -62,8 +62,10 @@
 #include "Items/TerItemTags.h"
 #include "Skill/TerSkillTags.h"
 #include "TerLogChannels.h"
+#include "Perception/AISense_Hearing.h"
 #include "TransformMotion/TerPresentationActor.h"
 #include "TransformMotion/TerChargedSheathComponent.h"
+#include "World/Breakable/TerBreakableActor.h"
 
 namespace TerGameplayAbilityAttackPrivate
 {
@@ -478,6 +480,14 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 		return;
 	}
 	NotifyAttackStarted();
+	
+	// 적 청각 처리에 사용: 맞든 안 맞든 공격 시작 순간 주변 Walker 가 알아차린다.
+	if (Avatar)
+	{
+		static const FName AttackNoiseTag(TEXT("PlayerAttack"));
+		UAISense_Hearing::ReportNoiseEvent(Avatar, Avatar->GetActorLocation(), 1.f, Avatar, 0.f, AttackNoiseTag);
+	}
+	
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerPlayerAttackStartedMessage Message;
@@ -1159,6 +1169,12 @@ void UTerGameplayAbility_Attack::SetActiveAttack(const FGameplayTag& AttackTag, 
 {
 	AttackContext.AttackTag = AttackTag;
 	AttackContext.AttackData = AttackData;
+	if (UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(GetAvatarActorFromActorInfo()))
+	{
+		// on the player while the attack state lasts (a detail tag); a burst follow-up (PlayFollowUpAttack advanced the list) also
+		// carries "<attack tag>.FollowUp"
+		Combo->SetCurrentAttackTag(AttackTag, FollowUpState.NextIndex > 0);
+	}
 	const UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	const float ImpactPower = AbilitySystem ? AbilitySystem->GetNumericAttribute(
 		UTerPlayerAttributeSet::GetImpactPowerAttribute()) : 0.0f;
@@ -1227,7 +1243,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	{
 		Receiver->OnCombatResolved.Remove(ResolutionHandle);
 	}
-	if (bResolved && bContactHit)
+	if (bResolved && bContactHit && !Params.Target->IsA<ATerBreakableActor>())
 	{
 		if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 		{
@@ -1290,9 +1306,12 @@ void UTerGameplayAbility_Attack::OnTransitionReady()
 {
 	if (AttackContext.AttackTag == TerItemTags::Equipment_GreatSword_JumpStrongAttack)
 	{
-		return;
+		if (!bJumpAttackLanded)
+		{
+			return;
+		}
 	}
-	if (TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
+	else if (TerGameplayAbilityAttackPrivate::IsJumpAttack(AttackContext.AttackTag))
 	{
 		const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 		if (bJumpAttackLanded || !Character || !Character->GetTerCharacterMovement()->CanStartJumpAttack())

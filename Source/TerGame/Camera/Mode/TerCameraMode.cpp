@@ -42,6 +42,11 @@ void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeigh
 	FieldOfView = FMath::Lerp(FieldOfView, Other.FieldOfView, OtherWeight);
 }
 
+bool UTerCameraMode::IsProfilePresentationComplete(FGameplayTag) const
+{
+	return false;
+}
+
 bool UTerCameraMode::HasProfile(FGameplayTag ProfileTag) const
 {
 	return false;
@@ -197,9 +202,10 @@ void UTerCameraMode::SetBlendWeight(float Weight)
 	BlendWeight = FMath::Clamp(Weight, 0.0f, 1.0f);
 
 	// Recover the linear alpha that produces this weight under the blend function.
-	const float InvExponent = (BlendExponent > 0.0f) ? (1.0f / BlendExponent) : 1.0f;
+	const float Exponent = GetEffectiveBlendExponent();
+	const float InvExponent = (Exponent > 0.0f) ? (1.0f / Exponent) : 1.0f;
 
-	switch (BlendFunction)
+	switch (GetEffectiveBlendFunction())
 	{
 	case ETerCameraModeBlendFunction::Linear:
 		BlendAlpha = BlendWeight;
@@ -231,9 +237,9 @@ void UTerCameraMode::UpdateBlending(float DeltaTime)
 		BlendAlpha = 1.0f;
 	}
 
-	const float Exponent = (BlendExponent > 0.0f) ? BlendExponent : 1.0f;
+	const float Exponent = (GetEffectiveBlendExponent() > 0.0f) ? GetEffectiveBlendExponent() : 1.0f;
 
-	switch (BlendFunction)
+	switch (GetEffectiveBlendFunction())
 	{
 	case ETerCameraModeBlendFunction::Linear:
 		BlendWeight = BlendAlpha;
@@ -278,6 +284,8 @@ void UTerCameraModeStack::PushCameraMode(TSubclassOf<UTerCameraMode> CameraModeC
 		return;
 	}
 	CameraMode->TransitionBlendTimeOverride = StackSize > 0 ? CameraModeStack[0]->GetBlendOutTimeOverride() : -1.0f;
+	CameraMode->bTransitionCurveOverride = StackSize > 0
+		&& CameraModeStack[0]->GetBlendOutCurveOverride(CameraMode->TransitionBlendFunction, CameraMode->TransitionBlendExponent);
 
 	// If the mode is already in the stack, keep its current contribution as the starting weight.
 	int32 ExistingStackIndex = INDEX_NONE;

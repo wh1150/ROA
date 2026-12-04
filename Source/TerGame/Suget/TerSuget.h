@@ -6,30 +6,30 @@
 #include "Suget/TerCompanionPeekCoverComponent.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
-
+#include "Suget/TerSugetPingComponent.h"
 #include "TerSuget.generated.h"
 
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
-class UMaterialBillboardComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UTexture2D;
 class UAnimSequence;
-class UTerScanComponent;
-class ATerPlayerController;
-class UTerSugetStateTreeComponent;
-class UTerSugetPaintComponent;
-struct FTerBossEncounterMessage;
 
-UENUM(BlueprintType)
-enum class ETerSugetPingRouteStatus : uint8
-{
-	None,
-	Pending,
-	Ready,
-	Failed,
-};
+class ATerPlayerController;
+
+class UTerSugetStateTreeComponent;
+
+class UTerScanComponent;
+class UTerSugetPaintComponent;
+class UTerSugetIdlePlayComponent;
+class UTerSugetExcitedNotesComponent;
+class UTerSugetEncounterEscapeComponent;
+class UTerSugetChestDiscoveryComponent;
+
+struct FTerBossEncounterMessage;
+struct FTerCombatStateMessage;
+struct FTerCombatOpponentsMessage;
 
 /** Visual situations are more detailed than the shared companion behavior tags. */
 UENUM(BlueprintType)
@@ -68,8 +68,6 @@ struct FTerSugetPresentation
 	FName ExpressionName = NAME_None;
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerSugetServiceResponse, ETerCompanionService, Service,
-	ETerCompanionServiceResponse, Response);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSugetDialogueRequested, const FText&, Dialogue);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerSugetReaction);
 
@@ -99,60 +97,27 @@ class TERGAME_API ATerSuget : public ATerCompanion, public ITerDamageable
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|Behavior")
-	UTerSugetStateTreeComponent* GetBehaviorStateTree() const { return BehaviorStateTree; }
 	ATerSuget(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	float GetFollowSpeed() const { return FollowSpeed; }
-
+	// --- 오버라이드 -----------------------------
 	virtual void Tick(float DeltaSeconds) override;
+
 	virtual void OnConstruction(const FTransform& Transform) override;
+
 	virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
 		bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
+
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|IdlePlay")
-	ETerSugetIdlePlay GetIdlePlayAction() const { return IdlePlayAction; }
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|Visual")
-	USkeletalMeshComponent* GetSugetMesh() const { return SugetMesh; }
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|Scan")
-	UTerScanComponent* GetScanComponent() const { return ScanComponent; }
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|Scan")
-	bool CanScan() const;
 
 	virtual void SetCompanionLeader(AActor* NewLeader) override;
 
-	static constexpr float PingMaximumRange = 3000.0f;
-	static constexpr float PingStructureMaximumRange = 5000.0f;
-
+	// --- 컴포넌트 호출 함수 -----------------------------
 	/** Returns command acceptance. Obstructed routes finish in later ticks; query GetPingRouteStatus for the result. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Ping")
 	bool MoveToPing(FVector Location, FVector SurfaceNormal, bool bSurfaceDestination = true);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Ping")
 	void RecallToLeader();
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
-	bool HasPingDestination() const { return bHasPingDestination; }
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
-	FVector GetPingLocation() const { return PingLocation; }
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
-	ETerSugetPingRouteStatus GetPingRouteStatus() const { return PingRouteStatus; }
-
-	/** Apply editable appearance settings without modifying shared material assets. */
-	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Appearance")
-	void ApplyAppearance();
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget|Presentation")
-	ETerSugetPresentationState GetPresentationState() const { return PresentationState; }
-
-	UFUNCTION(BlueprintImplementableEvent, Category="Ter|Suget|Presentation")
-	void OnPresentationStateChanged(ETerSugetPresentationState NewState);
 
 	/** Explicit hook for an interaction system that does not use TerCompanionInterestComponent overlaps. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget")
@@ -172,26 +137,79 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget")
 	void UnregisterThreat(AActor* ThreatActor);
 
-	UFUNCTION(BlueprintCallable, Category="Ter|Suget")
-	ETerCompanionServiceResponse RequestService(ETerCompanionService Service);
-
-	UFUNCTION(BlueprintPure, Category="Ter|Suget")
-	bool IsFrightened() const { return bEncounterActive; }
-
-	UPROPERTY(BlueprintAssignable, Category="Ter|Suget")
-	FTerSugetServiceResponse OnServiceResponse;
-
+	// --- 델리게이트 -----------------------------
 	UPROPERTY(BlueprintAssignable, Category="Ter|Suget")
 	FTerSugetDialogueRequested OnIdleDialogueRequested;
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|Suget")
 	FTerSugetReaction OnStartled;
 
-protected:
-	virtual bool UsesBehaviorStateTree() const override { return true; }
+	// --- Blueprint 이벤트 -----------------------------
+	UFUNCTION(BlueprintImplementableEvent, Category="Ter|Suget|Presentation")
+	void OnPresentationStateChanged(ETerSugetPresentationState NewState);
 
+	// --- 게터 -----------------------------
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Behavior")
+	UTerSugetStateTreeComponent* GetBehaviorStateTree() const { return BehaviorStateTree; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|IdlePlay")
+	ETerSugetIdlePlay GetIdlePlayAction() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Visual")
+	USkeletalMeshComponent* GetSugetMesh() const { return SugetMesh; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Scan")
+	UTerScanComponent* GetScanComponent() const { return ScanComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Scan")
+	bool CanScan() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
+	bool HasPingDestination() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
+	FVector GetPingLocation() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
+	ETerSugetPingRouteStatus GetPingRouteStatus() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Presentation")
+	ETerSugetPresentationState GetPresentationState() const { return PresentationState; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget")
+	bool IsFrightened() const { return bEncounterActive; }
+
+	float GetFollowSpeed() const { return FollowSpeed; }
+
+	// --- 상수 -----------------------------
+	static constexpr float PingMaximumRange = 3000.0f;
+	static constexpr float PingStructureMaximumRange = 5000.0f;
+
+protected:
+	// --- 오버라이드 -----------------------------
+	virtual bool UsesBehaviorStateTree() const override { return true; }
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& PreviousRequest,
+		const FTerCompanionBehaviorRequest& NewRequest) override;
+	virtual void HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation) override;
+	virtual bool CanNoticeInterestSource() const override;
+	virtual float ScoreBehaviorRequest(const FTerCompanionBehaviorRequest& Request) const override;
+
+	// --- 기본 컴포넌트 -----------------------------
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Behavior")
 	TObjectPtr<UTerSugetStateTreeComponent> BehaviorStateTree;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
+	TObjectPtr<USkeletalMeshComponent> SugetMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Scan")
+	TObjectPtr<UTerScanComponent> ScanComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Appearance")
+	TObjectPtr<UTerSugetPaintComponent> PaintComponent;
+
+	// --- 상태 연출 설정 -----------------------------
 	/** Ongoing states loop; the two startled reactions play once before returning/fleeing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation")
 	TMap<ETerSugetPresentationState, FTerSugetPresentation> StatePresentations;
@@ -200,6 +218,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Suget|Presentation")
 	TObjectPtr<UMaterialInterface> ExcitedNoteMaterial;
 
+	// --- 플레이어 피격 연출 설정 -----------------------------
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation")
 	TObjectPtr<UAnimSequence> HitRightAnimation;
 
@@ -216,179 +235,110 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation", meta=(ClampMin="0.0", Units="cm"))
 	float HitDodgeDistance = 40.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay", meta=(ClampMin="1.0", Units="s"))
+	// --- 유휴 행동 설정 -----------------------------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Idle Play", meta=(ClampMin="1.0", Units="s"))
 	float IdlePlayDelay = 15.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay", meta=(ClampMin="80.0", Units="cm"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Idle Play", meta=(ClampMin="80.0", Units="cm"))
 	float IdlePlayRadius = 140.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Idle Play|Idle Lists")
 	TObjectPtr<UAnimSequence> IdleBumpAnimation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Idle Play|Idle Lists")
 	TObjectPtr<UAnimSequence> IdleBumpBounceAnimation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation|Idle Play")
 	FName IdleBumpRepeatExpression = TEXT("Angry");
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
-	TObjectPtr<USkeletalMeshComponent> SugetMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Scan")
-	TObjectPtr<UTerScanComponent> ScanComponent;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Appearance")
-	TObjectPtr<UTerSugetPaintComponent> PaintComponent;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
-	FLinearColor BodyColor = FLinearColor(0.671875f, 0.671875f, 0.671875f, 1.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
-	FLinearColor DecalsColor = FLinearColor(0.050502f, 0.348183f, 0.794792f, 0.8f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
-	FLinearColor GlowColor = FLinearColor(0.018764f, 0.582463f, 1.0f, 1.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance", meta=(ClampMin="0.0"))
-	float EmissionPower = 23.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance", meta=(ClampMin="0.0", ClampMax="1.0"))
-	float Metallic = 0.2f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance", meta=(ClampMin="0.0", ClampMax="1.0"))
-	float Roughness = 0.3f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
-	TObjectPtr<UTexture2D> Decals;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
-	FVector2D DecalTiling = FVector2D(1.0f, 1.0f);
-
-
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& PreviousRequest,
-		const FTerCompanionBehaviorRequest& NewRequest) override;
-	virtual void HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation) override;
-	virtual bool CanNoticeInterestSource() const override;
-	virtual float ScoreBehaviorRequest(const FTerCompanionBehaviorRequest& Request) const override;
-
 private:
-	bool bHasPingDestination = false;
-	FVector PingLocation = FVector::ZeroVector;
-	FVector PingMoveGoal = FVector::ZeroVector;
-	TArray<FVector> PingWaypoints;
-	int32 PingWaypointIndex = 0;
-	double NextPingRouteCheckAt = 0.0;
-	bool IsPingSegmentClear(const FVector& Start, const FVector& End, FHitResult& Hit) const;
-	// Work units are resumable node comparisons/graph steps, not a hard wall-clock guarantee.
-	struct FPingRouteBudget
-	{
-		int32 Queries = 64;
-		int32 Operations = 2048;
-		double Deadline = 0.0;
-		bool HasWork() const;
-	};
-	enum class EPingRoutePhase : uint8 { None, Direct, AddNodes, Expand, Select, Relax, Reconstruct, Validate, Commit, Done, Failed };
-	struct FPingRouteSearch
-	{
-		EPingRoutePhase Phase = EPingRoutePhase::None;
-		FVector Start = FVector::ZeroVector;
-		FVector Goal = FVector::ZeroVector;
-		float Radius = 0.0f;
-		FName Profile;
-		TWeakObjectPtr<AActor> Leader;
-		TArray<FVector> Nodes;
-		TArray<FVector> Candidates;
-		TArray<FVector> BestRoute;
-		TMap<uint64, float> Edges;
-		TSet<TWeakObjectPtr<UPrimitiveComponent>> Expanded;
-		TArray<TWeakObjectPtr<UPrimitiveComponent>> Blockers;
-		TArray<TWeakObjectPtr<UPrimitiveComponent>> NextBlockers;
-		TArray<float> Distances;
-		TArray<int32> Previous;
-		TArray<bool> Visited;
-		float BestDistance = BIG_NUMBER;
-		int32 Pass = 0;
-		int32 PreviousNodeCount = 2;
-		int32 BlockerIndex = 0;
-		int32 CandidateIndex = 0;
-		int32 CompareIndex = 0;
-		int32 SelectIndex = 0;
-		int32 Nearest = INDEX_NONE;
-		int32 RelaxIndex = 0;
-		int32 RouteIndex = 0;
-		bool IsActive() const;
-		void Reset();
-	};
-	FPingRouteSearch PingRouteSearch;
-	ETerSugetPingRouteStatus PingRouteStatus = ETerSugetPingRouteStatus::None;
-	int32 PingShortcutIndex = INDEX_NONE;
-	void BeginPingRouteSearch(const FVector& Goal, const FHitResult* DirectHit = nullptr);
-	void AdvancePingRouteSearch(FPingRouteBudget& Budget);
-	void CancelPingRouteSearch();
+	// --- 행동 진행 -----------------------------
+	void PrepareCurrentBehavior(float DeltaSeconds);
+
+	// --- 핑 -----------------------------
+	void PrepareForPing();
 	void UpdatePingMovement(float DeltaSeconds);
 
-	friend struct FTerSugetStateTreeAccess;
-	friend struct FTerSugetStateTreeTestAccess;
-	UFUNCTION()
-	void HandlePlayerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
-		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
-	void PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHit = false);
-	void UpdateHitDodge(float DeltaSeconds);
-	void UpdateFollowStuckRecovery();
-	void UpdateFollowDistanceRecovery();
-	/** Nearest reachable spot around the player that the player's camera cannot see. */
-	bool TeleportNearLeaderOffscreen();
-	bool IsVisibleToLeaderCamera(const FVector& Location, float Radius) const;
-	void HandleBossEncounterStarted(FGameplayTag Channel, const FTerBossEncounterMessage& Message);
-	void UpdatePlayerCollision();
-	void UpdateIdlePlayRequest();
-	bool UpdateIdlePlay(float DeltaSeconds);
-	using EIdleBumpStage = ETerSugetIdleStage;
-	void SetIdleBumpStage(EIdleBumpStage NewStage);
-	void StopIdlePlay();
-
-	void UpdateMeshVisibility();
-	void UpdateStatePresentation();
-	void SetPresentationState(ETerSugetPresentationState NewState);
-	void PlayPresentationAnimation();
-	void UpdateExcitedNotes(float DeltaSeconds);
-	void ClearExcitedNotes();
-	void DestroyExcitedNotes();
-	UAnimSequence* GetInterestAnimation() const;
-	bool IsGreetingPlayer() const;
-	float GetReactionDuration(ETerSugetPresentationState State) const;
-
-	void PrepareCurrentBehavior(float DeltaSeconds);
+	// --- 추종 및 복귀 -----------------------------
 	bool UpdateFollowBehavior(float DeltaSeconds);
-	void UpdateServiceBehavior();
-	void UpdateFrightenedBehavior(float DeltaSeconds);
+	void UpdateReturnToOwnerBehavior();
 	void UpdateLeaderSightMemory();
-	void UpdateInterestSight(float DeltaSeconds);
 	void BeginLastSeenReturn();
 	FVector GetReturnLocation();
-	bool UpdateInvestigateMovement();
-	void UpdateIdleDialogue();
-	void StartDelayedInterestBreak();
-	void RealizeLeaderIsGone();
-	void FinishStartledReaction();
-	void BeginServiceReturn();
-	void FinishEncounterRecovery();
-	void BeginFrightenedResponse(AActor* ThreatActor, const FVector& SuggestedHideLocation, bool bHasSuggestedHideLocation);
-	void SelectFrightenedDestination(AActor* ThreatActor, const FVector& SuggestedHideLocation,
-		bool bHasSuggestedHideLocation);
-	void UpdateFrightenedCover();
-	bool bCoverRequestIsValidation = false;
-	TArray<AActor*> GetActiveThreatActors() const;
-	void UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek);
+	void UpdateFollowStuckRecovery();
+	void UpdateFollowDistanceRecovery();
+
+	/** Nearest reachable spot around the player that the player's camera cannot see. */
+	bool TeleportNearLeaderOffscreen();
+
+	bool IsVisibleToLeaderCamera(const FVector& Location, float Radius) const;
 	FRotator GetLeaderFacingRotation() const;
 	FVector GetFollowLocation() const;
 	bool IsInsideFollowHoldArea() const;
 	bool UpdateFollowArrival(float DeltaSeconds, const FVector& FollowLocation);
 	void UpdateFollowHover(float DeltaSeconds);
+
+	// --- 관심 대상 조사 -----------------------------
+	void UpdateInterestSight(float DeltaSeconds);
+	bool UpdateInvestigateMovement();
+	void StartDelayedInterestBreak();
+	void RealizeLeaderIsGone();
+	void FinishStartledReaction();
 	FVector GetCurrentInterestLocation() const;
 
+	// --- 몬스터 조우 및 엄폐 -----------------------------
+	void SyncLeaderCombat();
+	void HandleLeaderCombatState(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+	void HandleLeaderCombatOpponents(FGameplayTag Channel, const FTerCombatOpponentsMessage& Message);
+	void HandleBossEncounterStarted(FGameplayTag Channel, const FTerBossEncounterMessage& Message);
+	void BeginFrightenedResponse(AActor* ThreatActor, const FVector& SuggestedHideLocation, bool bHasSuggestedHideLocation);
+	void UpdateFrightenedBehavior(float DeltaSeconds);
+	void FinishEncounterRecovery();
+
+	// --- 플레이어 충돌 및 피격 -----------------------------
+	UFUNCTION()
+	void HandlePlayerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+	void UpdatePlayerCollision();
+	void PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHit = false);
+	void UpdateHitDodge(float DeltaSeconds);
+
+	// --- 유휴 행동 및 대사 -----------------------------
+	bool UpdateIdlePlay(float DeltaSeconds);
+	void UpdateIdleDialogue();
+
+	// --- 표정 및 연출 -----------------------------
+	void UpdateMeshVisibility();
+	void UpdateStatePresentation();
+	void SetPresentationState(ETerSugetPresentationState NewState);
+	void PlayPresentationAnimation();
+	void UpdateExcitedNotes(float DeltaSeconds);
+	UAnimSequence* GetInterestAnimation() const;
+	bool IsGreetingPlayer() const;
+	float GetReactionDuration(ETerSugetPresentationState State) const;
+	void UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek);
+
+	// --- 기능 컴포넌트 -----------------------------
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Ping", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerSugetPingComponent> PingComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Presentation", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerSugetExcitedNotesComponent> ExcitedNotesComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Behavior", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerSugetChestDiscoveryComponent> ChestDiscoveryComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Behavior", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerSugetEncounterEscapeComponent> EncounterEscapeComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Idle Play", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerSugetIdlePlayComponent> IdlePlayComponent;
+
+	// 기존 BP의 엄폐 참조. 조우 컴포넌트와 동일한 인스턴스를 가리킨다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerCompanionPeekCoverComponent> PeekCoverFinder;
+
+	// --- 추종 설정 -----------------------------
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow")
 	FVector FollowOffset = FVector(-100.0f, -50.0f, 60.0f);
 
@@ -426,11 +376,13 @@ private:
 	float FollowTeleportDistance = 1500.0f;
 
 	float FollowTeleportDelay = 1.5f;
-
 	float ResumeFollowDistance = 60.0f;
 
-	float InvestigateSpeed = 1000.0f;
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", DisplayName="Return To Owner Distance", Units="cm"))
+	float ServiceUseDistance = 250.0f;
 
+	// --- 관심 대상 조사 설정 -----------------------------
+	float InvestigateSpeed = 1000.0f;
 	float InterestOrbitRadius = 120.0f;
 
 	/** Maximum vertical offset above the chest's interest point; keeps the existing height as the ceiling. */
@@ -454,12 +406,10 @@ private:
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="0.0"))
 	float StartledDuration = 0.7f;
 
+	// --- 몬스터 조우 및 엄폐 설정 -----------------------------
 	float FrightenedSpeed = 1000.0f;
-
 	float FallbackFleeDistance = 1200.0f;
-
 	float MaximumFallbackFleeDistance = 1500.0f;
-
 	float CoverReevaluationInterval = 1.0f;
 
 	/** An invalid view or exposed body must persist this long before replacing the cover. */
@@ -478,106 +428,91 @@ private:
 
 	float PeekRotationInterpSpeed = 6.0f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Service", meta=(ClampMin="0.0"))
-	float ServiceUseDistance = 250.0f;
-
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Service", meta=(ClampMin="0.0"))
-	float ServiceReactionDelay = 0.8f;
-
+	// --- 유휴 대사 설정 -----------------------------
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Dialogue")
 	FVector2D IdleDialogueDelayRange = FVector2D(12.0f, 24.0f);
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Dialogue")
 	TArray<FText> IdleDialogueLines;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Combat", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerCompanionPeekCoverComponent> PeekCoverFinder;
-
-	UPROPERTY()
-	TObjectPtr<AActor> InterestTarget;
-
-	UPROPERTY()
-	TObjectPtr<AActor> CurrentThreat;
-
-	UPROPERTY()
-	TSet<TObjectPtr<AActor>> ActiveThreats;
-
-	FVector CachedInterestLocation = FVector::ZeroVector;
+	// --- 추종 및 복귀 상태 -----------------------------
 	FVector LastSeenFollowLocation = FVector::ZeroVector;
 	float LeaderSightCheckElapsed = 0.0f;
-	float InterestVisibilityElapsed = 0.0f;
 	bool bHasLastSeenLeaderLocation = false;
 	bool bLeaderVisible = false;
 	bool bReturningViaLastSeenLocation = false;
-	FVector HideLocation = FVector::ZeroVector;
-	UPROPERTY()
-	FTerCompanionPeekCoverResult ActiveCover;
-	int32 CoverWaypointIndex = 0;
-	FString CoverValidationStatus = TEXT("NO COVER");
-	double CoverInvalidSince = -1.0;
-	FRotator DefaultVisualRelativeRotation = FRotator::ZeroRotator;
-	FVector DefaultVisualRelativeLocation = FVector::ZeroVector;
-	float FollowHoverWeight = 0.0f;
 	enum class EFollowArrivalPhase : uint8 { None, Passing, Returning };
 	EFollowArrivalPhase FollowArrivalPhase = EFollowArrivalPhase::None;
 	FVector FollowArrivalAnchor = FVector::ZeroVector;
 	FVector FollowOvershootGoal = FVector::ZeroVector;
 	float FollowArrivalElapsed = 0.0f;
-	float InterestOrbitAngle = 0.0f;
-	float CurrentInterestHeight = 0.0f;
-	float CoverPeekSide = 0.0f;
-	double NextIdleDialogueAt = 0.0;
-	double NextCoverReevaluationAt = 0.0;
-	bool bEncounterActive = false;
+
 	/** Interest, idle play and scan may leave the player on purpose; the first follow frame afterwards skips the delay. */
 	bool bTeleportOnFollowResume = false;
+
 	double FarFromLeaderSince = -1.0;
+	bool bReturningFromInterest = false;
+	bool bReturningFromCombat = false;
+
+	// --- 관심 대상 조사 상태 -----------------------------
+	UPROPERTY()
+	TObjectPtr<AActor> InterestTarget;
+	FVector CachedInterestLocation = FVector::ZeroVector;
+	float InterestOrbitAngle = 0.0f;
+	float CurrentInterestHeight = 0.0f;
 	bool bDistractionTimerActive = false;
-	bool bUsingPeekCover = false;
 	bool bOrbitingInterest = false;
 	bool bMovingBetweenInterestPoints = false;
 	bool bInterestActionStarted = false;
 	int32 InterestAnimationIndex = 0;
-	bool bReturningFromInterest = false;
-	bool bReturningFromCombat = false;
-	bool bPresentationInitialized = false;
-	bool bPlayingAlternateAnimation = false;
+	double DistractionReadyAt = -1.0;
+	double StartledReadyAt = -1.0;
+
+	// --- 몬스터 조우 및 엄폐 상태 -----------------------------
+	UPROPERTY()
+	TObjectPtr<AActor> CurrentThreat;
+	FVector HideLocation = FVector::ZeroVector;
+
+	UPROPERTY()
+	FTerCompanionPeekCoverResult ActiveCover;
+
+	int32 CoverWaypointIndex = 0;
+	FString CoverValidationStatus = TEXT("NO COVER");
+	double CoverInvalidSince = -1.0;
+	float CoverPeekSide = 0.0f;
+	bool bEncounterActive = false;
+	bool bUsingPeekCover = false;
+	double EncounterStartReactionUntil = 0.0;
+	double EncounterRecoveryReadyAt = -1.0;
+
+	// --- 플레이어 피격 상태 -----------------------------
 	double HitReactionUntil = 0.0;
 	FName PreAttackHitExpression;
 	FVector HitDodgeDirection = FVector::ZeroVector;
 	float HitDodgeElapsed = 0.0f;
-	ETerSugetIdlePlay IdlePlayAction = ETerSugetIdlePlay::None;
-	double NextIdlePlayAt = 0.0;
-	EIdleBumpStage IdleBumpStage = EIdleBumpStage::HomeApproach;
-	bool bIdleReturnRequested = false;
-	int32 IdleBumpCount = 0;
-	float IdleBumpPauseElapsed = 0.0f;
-	FVector IdleGroundLocation = FVector::ZeroVector;
-	FVector IdleBumpSide = FVector::ForwardVector;
-	FVector IdlePlayForward = FVector::ForwardVector;
-	FName PreIdlePlayExpression;
+
+	// --- 유휴 행동 및 대사 상태 -----------------------------
+	double NextIdleDialogueAt = 0.0;
+
+	// --- 표정 및 연출 상태 -----------------------------
+	FRotator DefaultVisualRelativeRotation = FRotator::ZeroRotator;
+	FVector DefaultVisualRelativeLocation = FVector::ZeroVector;
+	float FollowHoverWeight = 0.0f;
+	bool bPresentationInitialized = false;
+	bool bPlayingAlternateAnimation = false;
 	ETerSugetPresentationState PresentationState = ETerSugetPresentationState::Idle;
-	double EncounterStartReactionUntil = 0.0;
-	ETerCompanionService PendingService = ETerCompanionService::None;
 
-	double DistractionReadyAt = -1.0;
-	double StartledReadyAt = -1.0;
-	double ServiceReactionReadyAt = -1.0;
-	double EncounterRecoveryReadyAt = -1.0;
-
+	// --- 런타임 연결 -----------------------------
 	TWeakObjectPtr<ATerPlayerController> RegisteredLeaderController;
 	FGameplayMessageListenerHandle BossEncounterListener;
+	FGameplayMessageListenerHandle LeaderCombatStateListener;
+	FGameplayMessageListenerHandle LeaderCombatOpponentsListener;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialBillboardComponent>> ExcitedNotes;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> ExcitedNoteMaterials;
-
-	TArray<FVector> ExcitedNoteOrigins;
-	TArray<int32> ExcitedNoteCycles;
-	TArray<float> ExcitedNoteOpacities;
-	TWeakObjectPtr<UMaterialInterface> PooledExcitedNoteMaterial;
-	bool bExcitedNotesActive = false;
-	float ExcitedNoteElapsed = 0.0f;
+	// --- 내부 접근 허용 -----------------------------
+	friend class UTerSugetIdlePlayComponent;
+	friend class UTerSugetPingComponent;
+	friend class UTerSugetChestDiscoveryComponent;
+	friend class UTerSugetEncounterEscapeComponent;
+	friend struct FTerSugetStateTreeAccess;
+	friend struct FTerSugetStateTreeTestAccess;
 };

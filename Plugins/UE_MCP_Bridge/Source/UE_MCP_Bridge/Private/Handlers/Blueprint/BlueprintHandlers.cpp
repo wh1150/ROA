@@ -288,7 +288,7 @@ void FBlueprintHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		SpecGraphName,
 		SpecGraphSelector,
 		SpecNodeId,
-		MCPParam::Optional(TEXT("breakOrphanedPins"), EType::Boolean, TEXT("Also break the links holding orphaned pins alive, which removes those pins")),
+		MCPParam::Optional(TEXT("breakOrphanedPins"), EType::Boolean, TEXT("Also break the links and reset the values holding orphaned pins alive, which removes those pins")),
 	});
 	Registry.RegisterHandler(TEXT("disconnect_pins"), &DisconnectPins, {
 		SpecAssetPath,
@@ -483,6 +483,7 @@ void FBlueprintHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Required(TEXT("t3d"), EType::String, TEXT("T3D blob from export_nodes_t3d, or copied from the Blueprint graph editor")).Alias(TEXT("text")),
 		MCPParam::Optional(TEXT("posX"), EType::Number, TEXT("Re-center pasted nodes around this X (with posY)")),
 		MCPParam::Optional(TEXT("posY"), EType::Number, TEXT("Re-center pasted nodes around this Y (with posX)")),
+		MCPParam::Optional(TEXT("timelineTemplates"), EType::Array, TEXT("Timeline templates a delete_node rollback carries: each is rebuilt for its pasted Timeline node, tracks and curve keys included, under its old name when that is free")).Items(EType::Object),
 	});
 
 	// issues #182/#183: C++ class CDO property access
@@ -520,6 +521,12 @@ void FBlueprintHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		SpecAssetPath,
 		MCPParam::Optional(TEXT("graphName"), EType::String, TEXT("Graph to clean (default: every graph)")),
 	});
+	Registry.RegisterHandler(TEXT("preflight_dsl_write"), &PreflightDslWrite, {
+		SpecAssetPath,
+		MCPParam::Optional(TEXT("dsl"), EType::String, TEXT("The document a Write would send")),
+		MCPParam::Optional(TEXT("edits"), EType::Array, TEXT("The replacements an Edit would send: [{oldString, newString}]")).Items(EType::Object),
+		MCPParam::Optional(TEXT("scope"), EType::String, TEXT("The Write or Edit scope: empty for every event and function graph, GraphName, or GraphName/EntryName")),
+	}, MCPSpec::ExactlyOne({ { TEXT("dsl") }, { TEXT("edits") } }));
 	Registry.RegisterHandler(TEXT("connect_pins_batch"), &ConnectPinsBatch, {
 		SpecAssetPath,
 		SpecGraphName,
@@ -758,6 +765,42 @@ void FBlueprintHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		MCPParam::Optional(TEXT("tooltip"), EType::String, TEXT("Tooltip")),
 		MCPParam::Optional(TEXT("fields"), EType::Array, TEXT("[{fieldName or fieldGuid, tooltip?, editableOnInstance?, saveGame?, multiLineText?, widget3D?, metadata?}]")).Items(EType::Object),
 	});
+
+	// #1910: the Blueprint save policy. Every action here that changes a
+	// Blueprint, interface, enum or struct asset saves it by default, and with
+	// save=false marks its package dirty and writes nothing; the registry applies
+	// it to every save the handler reaches, so callers and child Blueprints an
+	// edit saves beside its own asset follow it too. A new write action goes on
+	// this list. export_blueprint_batch (writes export files, not packages) and
+	// run_construction_script (spawns a throwaway actor) save nothing and are not
+	// listed.
+	static const TCHAR* const SavePolicyActions[] = {
+		TEXT("create_blueprint"), TEXT("duplicate_blueprint"), TEXT("create_blueprint_interface"),
+		TEXT("reparent_blueprint"), TEXT("compile_blueprint"), TEXT("compile_blueprints"),
+		TEXT("add_variable"), TEXT("delete_variable"), TEXT("set_variable_properties"), TEXT("set_variable_default"),
+		TEXT("rename_blueprint_variable"), TEXT("set_blueprint_variable_metadata"),
+		TEXT("add_local_variable"), TEXT("edit_local_variable"),
+		TEXT("create_function"), TEXT("delete_function"), TEXT("rename_function"), TEXT("override_function"),
+		TEXT("set_function_properties"), TEXT("add_function_parameter"), TEXT("edit_graph_parameters"),
+		TEXT("create_macro"), TEXT("delete_macro"), TEXT("delete_graph"), TEXT("add_custom_event"),
+		TEXT("add_event_dispatcher"), TEXT("remove_event_dispatcher"),
+		TEXT("add_blueprint_interface"), TEXT("remove_blueprint_interface"),
+		TEXT("add_node"), TEXT("delete_node"), TEXT("refresh_node"), TEXT("set_node_property"), TEXT("set_node_position"),
+		TEXT("connect_pins"), TEXT("connect_pins_batch"), TEXT("disconnect_pins"), TEXT("import_nodes_t3d"),
+		TEXT("cleanup_graph"), TEXT("auto_layout_graph"),
+		TEXT("add_component"), TEXT("remove_component"), TEXT("reparent_component"),
+		TEXT("set_blueprint_component_property"), TEXT("set_blueprint_component_properties_batch"),
+		TEXT("set_component_override_materials"), TEXT("set_capsule_size"),
+		TEXT("flush_inheritable_component_handler"), TEXT("flush_blueprint_component_templates"),
+		TEXT("add_timeline_track"), TEXT("remove_timeline"),
+		TEXT("set_class_default"), TEXT("set_cdo_property"), TEXT("set_actor_tick_settings"),
+		TEXT("reorder_enum_values"), TEXT("set_enum_metadata"),
+		TEXT("set_struct_field_default"), TEXT("reorder_struct_fields"), TEXT("edit_struct_metadata"),
+	};
+	for (const TCHAR* Action : SavePolicyActions)
+	{
+		Registry.AdoptSavePolicy(Action, MCPSharedParam::Save());
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -2163,12 +2206,11 @@ TSharedPtr<FJsonValue> FBlueprintHandlers::AddVariable(const TSharedPtr<FJsonObj
 
 		TSharedPtr<FJsonObject> Payload = MakeShared<FJsonObject>();
 		Payload->SetStringField(TEXT("path"), AssetPath);
-		// delete_variable reads the variable name from `name`. The `variableName`
-		// key below is what this handler REPORTS, and a payload carrying only
-		// that spelling made the inverse fail its own required-parameter check
-		// every time a flow tried to replay it.
+		// delete_variable reads the variable name from `name` and declares no
+		// other spelling. A payload carrying `variableName` (what this handler
+		// REPORTS) failed the inverse's required-parameter check, and carrying
+		// both trips the bridge's undeclared-key check on the rollback.
 		Payload->SetStringField(TEXT("name"), VarName);
-		Payload->SetStringField(TEXT("variableName"), VarName);
 		MCPSetRollback(Result, TEXT("delete_variable"), Payload);
 
 		return MCPResult(Result);
@@ -2607,15 +2649,27 @@ TSharedPtr<FJsonValue> FBlueprintHandlers::CompileBlueprint(const TSharedPtr<FJs
 		Messages.Add(MakeShared<FJsonValueString>(Msg->ToText().ToString()));
 	}
 
-	const bool bCompiled = CompileLog.NumErrors == 0 &&
+	// #2004: the compiler never sees a node that nothing on the execution path
+	// reaches, so a wired node with an unresolved pin compiled to "0 errors".
+	TArray<TSharedPtr<FJsonValue>> UndeterminedPins;
+	TArray<FString> UndeterminedMessages;
+	int32 UndeterminedWarnings = 0;
+	const int32 UndeterminedErrors = MCPCollectUndeterminedPins(Blueprint, UndeterminedPins, UndeterminedMessages, UndeterminedWarnings);
+	for (const FString& Message : UndeterminedMessages)
+	{
+		Messages.Add(MakeShared<FJsonValueString>(Message));
+	}
+
+	const bool bCompiled = CompileLog.NumErrors == 0 && UndeterminedErrors == 0 &&
 		Blueprint->Status != EBlueprintStatus::BS_Error;
 
 	auto Result = MCPSuccess();
 	Result->SetStringField(TEXT("path"), AssetPath);
 	Result->SetBoolField(TEXT("compiled"), bCompiled);
-	Result->SetNumberField(TEXT("errors"), CompileLog.NumErrors);
-	Result->SetNumberField(TEXT("warnings"), CompileLog.NumWarnings);
+	Result->SetNumberField(TEXT("errors"), CompileLog.NumErrors + UndeterminedErrors);
+	Result->SetNumberField(TEXT("warnings"), CompileLog.NumWarnings + UndeterminedWarnings);
 	Result->SetArrayField(TEXT("messages"), Messages);
+	Result->SetArrayField(TEXT("undeterminedPins"), UndeterminedPins);
 
 	// No no-op flag is reported here, and the earlier draft that reported one
 	// was wrong. FKismetEditorUtilities::CompileBlueprint rebuilds the generated

@@ -10,7 +10,9 @@ class UStaticMeshComponent;
 
 /**
  * Where a cable leaves a pole. Add it to a pole Blueprint and move it in the viewport.
- * ATerSplineActor joins socket N of one pole to socket N of the next.
+ * ATerSplineActor joins socket N of one pole to socket N of the next. A socket tagged FrontN instead joins the one
+ * tagged BackN on the next pole. When a pole repeats an index (sockets all left at 0, no tags), its sockets join those
+ * at the same height on the next pole instead.
  */
 UCLASS(ClassGroup = (Ter), meta = (BlueprintSpawnableComponent, DisplayName = "Ter Cable Socket"))
 class TERGAME_API UTerCableSocketComponent : public USceneComponent

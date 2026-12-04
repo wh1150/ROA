@@ -39,6 +39,11 @@ void UTerCameraMode_Shoulder::OnActivation()
 	bProfileInitialized = false;
 }
 
+bool UTerCameraMode_Shoulder::IsProfilePresentationComplete(FGameplayTag ProfileTag) const
+{
+	return bProfileInitialized && ActiveProfileTag == ProfileTag && ProfileBlendAlpha >= 1.0f;
+}
+
 void UTerCameraMode_Shoulder::UpdateView(float DeltaTime)
 {
 	// Fixed D7 order: profile -> base distance -> rotation -> final distance/location -> collision.

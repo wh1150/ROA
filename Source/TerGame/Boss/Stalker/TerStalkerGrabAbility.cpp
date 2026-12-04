@@ -4,6 +4,8 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/TerBossBaseCharacter.h"
+#include "Camera/Mode/TerCameraMode.h"
+#include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerGrabHoldComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -17,7 +19,9 @@
 #include "TimerManager.h"
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "UI/Grab/TerGrabMashWidget.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "QTE/TerQTETags.h"
+#include "QTE/TerQTETypes.h"
 
 bool UStalkerGrabAbility::ShouldProcessAttackTraceHit(const FHitResult& Hit, FName HitId)
 {
@@ -41,6 +45,8 @@ bool UStalkerGrabAbility::ShouldProcessAttackTraceHit(const FHitResult& Hit, FNa
 		}
 		return false;
 	}
+
+	SetGrabPresentationPhase(EGrabPresentationPhase::Capture);
 	StopPatternMovement();
 	Boss->GetCharacterMovement()->StopMovementImmediately();
 	Boss->AttackTrace->EndAttack();
@@ -71,6 +77,41 @@ bool UStalkerGrabAbility::IsGrabQTEActive() const
 // drains when they stop; both montages hold on their pry sections at the gauge's position, so the pincers creak open
 // as it fills. Full gauge = escape (the escape section snaps them open), time out = thrown.
 
+void UStalkerGrabAbility::PublishMashGauge(bool bVisible, float TimeLeft, bool bStarted, bool bPulse) const
+{
+	APlayerController* PlayerController = MashController.Get();
+	if (!PlayerController || !MashSessionId.IsValid() || !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+
+	FTerGrabMashGaugeMessage Message;
+	Message.PlayerController = PlayerController;
+	Message.SessionId = MashSessionId;
+	Message.Gauge = Gauge;
+	Message.TimeLeft = TimeLeft;
+	if (bVisible)
+	{
+		Message.Boss = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+		Message.Captive = GetCapturedPlayer();
+		const FTimerManager& Timers = GetWorld()->GetTimerManager();
+		if (GunFireWindowSeconds > 0.0f)
+		{
+			const float Remaining = FMath::Max(0.0f, Timers.GetTimerRemaining(QTEDeadline));
+			Message.GunFiringProgressPercent = FMath::Clamp(1.0f - Remaining / GunFireWindowSeconds, 0.0f, 1.0f);
+		}
+		const float SpinUpRate = Timers.GetTimerRate(GunSpinUp);
+		if (SpinUpRate > 0.0f)
+		{
+			Message.GunFireRemainingPercent = FMath::Clamp(Timers.GetTimerRemaining(GunSpinUp) / SpinUpRate, 0.0f, 1.0f);
+		}
+	}
+	Message.bVisible = bVisible;
+	Message.bStarted = bStarted;
+	Message.bPulse = bPulse;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerQTETags::UI_GrabMashGauge, Message);
+}
+
 void UStalkerGrabAbility::StartMash()
 {
 	ACharacter* Player = GetCapturedPlayer();
@@ -78,6 +119,7 @@ void UStalkerGrabAbility::StartMash()
 	if (!Player) { return; }
 	bMashActive = true;
 	Gauge = ShownGauge = 0.0f;
+	GunFireWindowSeconds = 0.0f;
 	MashStartTime = GetWorld()->GetTimeSeconds();
 	if (PC && PC->IsLocalController())
 	{
@@ -88,16 +130,13 @@ void UStalkerGrabAbility::StartMash()
 		MashInput->BindKey(EKeys::E, IE_Pressed, this, &ThisClass::OnMashPressed).bConsumeInput = true;
 		PC->PushInputComponent(MashInput);
 		MashController = PC;
-		if (MashWidgetClass)
-		{
-			MashWidget = CreateWidget<UTerGrabMashWidget>(PC, MashWidgetClass);
-			if (MashWidget) { MashWidget->AddToPlayerScreen(100); MashWidget->SetGauge(0.0f, QTETimeLimit); }
-		}
+		MashSessionId = FGuid::NewGuid();
 	}
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
 	Timers.SetTimer(MashTick, this, &ThisClass::TickMash, 1.0f / 60.0f, true);
 	Timers.SetTimer(QTEDeadline, this, &ThisClass::HandleQTETimeout, QTETimeLimit, false);
 	Timers.SetTimer(GunSpinUp, this, &ThisClass::StartGunFire, FMath::Max(0.01f, GunSpinUpTime), false);
+	PublishMashGauge(true, QTETimeLimit, true);
 	TickMash();
 }
 
@@ -105,7 +144,8 @@ void UStalkerGrabAbility::OnMashPressed()
 {
 	if (!bMashActive) { return; }
 	Gauge = FMath::Min(1.0f, Gauge + 1.0f / FMath::Max(1, MashPressesToEscape));
-	if (MashWidget) { MashWidget->Pulse(); }
+	const float Elapsed = GetWorld()->GetTimeSeconds() - MashStartTime;
+	PublishMashGauge(true, FMath::Max(0.0f, QTETimeLimit - Elapsed), false, true);
 	if (Gauge >= 1.0f) { HandleEscape(); }
 }
 
@@ -127,7 +167,7 @@ void UStalkerGrabAbility::TickMash()
 	{
 		ScrubSection(Player->GetMesh() ? Player->GetMesh()->GetAnimInstance() : nullptr, CaptiveMontage, PlayerPrySection, Alpha);
 	}
-	if (MashWidget) { MashWidget->SetGauge(Gauge, FMath::Max(0.0f, QTETimeLimit - Time)); }
+	PublishMashGauge(true, FMath::Max(0.0f, QTETimeLimit - Time));
 }
 
 void UStalkerGrabAbility::ScrubSection(UAnimInstance* Anim, UAnimMontage* Montage, FName Section, float Alpha) const
@@ -157,6 +197,10 @@ void UStalkerGrabAbility::StartGunFire()
 	Settings.Spread = 1.0f;
 	Settings.FireInterval = GunFireInterval;
 	Gun->StartFiring(Settings, 0.0f, this);
+	if (Gun->IsFiring())
+	{
+		GunFireWindowSeconds = FMath::Max(0.0f, GetWorld()->GetTimerManager().GetTimerRemaining(QTEDeadline));
+	}
 }
 
 void UStalkerGrabAbility::EndMash()
@@ -171,8 +215,10 @@ void UStalkerGrabAbility::EndMash()
 		MashInput->DestroyComponent();
 		MashInput = nullptr;
 	}
+	PublishMashGauge(false, 0.0f);
+	MashSessionId.Invalidate();
+	GunFireWindowSeconds = 0.0f;
 	MashController.Reset();
-	if (MashWidget) { MashWidget->RemoveFromParent(); MashWidget = nullptr; }
 	if (bMashActive)
 	{
 		// Let both montages run again (escape / throw sections, or the player's release).
@@ -262,6 +308,7 @@ void UStalkerGrabAbility::HandleBossEvent(const FGameplayEventData& EventData)
 			Anim->Montage_JumpToSection(PlayerPrySection, CaptiveMontage);
 		}
 	}
+	SetGrabPresentationPhase(EGrabPresentationPhase::Mash);
 	StartMash();
 }
 
@@ -279,6 +326,7 @@ void UStalkerGrabAbility::HandleEscape()
 	{
 		if (auto* Gun = Boss->FindComponentByClass<UBossGunComponent>()) { Gun->StopFiringFrom(this); }
 	}
+	SetGrabPresentationPhase(EGrabPresentationPhase::Escape);
 	// The pincers are forced open in the escape section; its Release event lets the player go.
 	if (!JumpToSection(EscapeSection)) { ReleaseCapturedPlayer(); }
 }
@@ -288,6 +336,7 @@ void UStalkerGrabAbility::HandleQTETimeout()
 	ClearQTEInput();
 	EndMash();
 	QTEResult = EStalkerGrabQTEResult::Failed;
+	SetGrabPresentationPhase(EGrabPresentationPhase::Throw);
 	// The minigun has been firing through the mash; the boss now throws the player away.
 	StartThrow();
 }
@@ -302,8 +351,112 @@ void UStalkerGrabAbility::ReleaseCapturedPlayer()
 	if (Hold) { Hold->Release(); }
 }
 
+void UStalkerGrabAbility::SetGrabPresentationPhase(EGrabPresentationPhase Phase)
+{
+	if (bEndingGrab || !Hold || !Hold->IsHolding())
+	{
+		return;
+	}
+
+	ACharacter* Player = GetCapturedPlayer();
+	if (!Player)
+	{
+		return;
+	}
+
+	const bool bStartingPresentation = Phase == EGrabPresentationPhase::Capture;
+	if (bStartingPresentation)
+	{
+		ClearGrabPresentation();
+	}
+	else if (GrabPresentationPhase == EGrabPresentationPhase::None || GrabPresentationPhase == Phase)
+	{
+		return;
+	}
+
+	AActor* Boss = GetAvatarActorFromActorInfo();
+	const AController* Controller = Player->GetController();
+	if (!Boss || !Controller || !Controller->IsLocalController())
+	{
+		ClearGrabPresentation();
+		return;
+	}
+
+	FGameplayTag ProfileTag;
+	FGameplayTag EffectTag;
+	switch (Phase)
+	{
+	case EGrabPresentationPhase::Capture:
+		ProfileTag = TerCameraTags::Profile_Grab_Capture;
+		EffectTag = BossGameplayTags::ScreenEffect_Boss_Stalker_Grab_Capture;
+		break;
+	case EGrabPresentationPhase::Mash:
+		ProfileTag = TerCameraTags::Profile_Grab_Mash;
+		EffectTag = BossGameplayTags::ScreenEffect_Boss_Stalker_Grab_Mash;
+		break;
+	case EGrabPresentationPhase::Escape:
+		ProfileTag = TerCameraTags::Profile_Grab_Escape;
+		EffectTag = BossGameplayTags::ScreenEffect_Boss_Stalker_Grab_Escape;
+		break;
+	case EGrabPresentationPhase::Throw:
+		ProfileTag = TerCameraTags::Profile_Grab_Throw;
+		EffectTag = BossGameplayTags::ScreenEffect_Boss_Stalker_Grab_Throw;
+		break;
+	case EGrabPresentationPhase::None:
+		return;
+	}
+
+	GrabPresentationPhase = Phase;
+	if (bStartingPresentation)
+	{
+		UTerCameraComponent* Camera = GrabCameraModeClass ? UTerCameraComponent::FindCameraComponent(Player) : nullptr;
+		if (Camera)
+		{
+			GrabCamera = Camera;
+			GrabCameraRequest = Camera->PushCameraRequest(
+				GrabCameraModeClass,
+				TerCameraTags::Request_QTE,
+				ProfileTag,
+				Boss);
+		}
+	}
+	else if (UTerCameraComponent* Camera = GrabCamera.Get(); Camera && GrabCameraRequest.IsValid())
+	{
+		Camera->SetCameraRequestProfile(GrabCameraRequest, ProfileTag);
+	}
+
+	if (GrabScreenEffectHandle.Id != 0)
+	{
+		UTerScreenEffectFunctions::StopScreenEffect(GrabScreenEffectHandle);
+	}
+
+	FTerScreenEffectRequest EffectRequest;
+	EffectRequest.EntryTag = EffectTag;
+	EffectRequest.Instigator = Boss;
+	EffectRequest.Target = Player;
+	GrabScreenEffectHandle = UTerScreenEffectFunctions::PlayScreenEffect(EffectRequest);
+}
+
+void UStalkerGrabAbility::ClearGrabPresentation()
+{
+	GrabPresentationPhase = EGrabPresentationPhase::None;
+	if (UTerCameraComponent* Camera = GrabCamera.Get(); Camera && GrabCameraRequest.IsValid())
+	{
+		Camera->RemoveCameraRequest(GrabCameraRequest);
+	}
+	GrabCameraRequest.Reset();
+	GrabCamera.Reset();
+
+	if (GrabScreenEffectHandle.Id != 0)
+	{
+		UTerScreenEffectFunctions::StopScreenEffect(GrabScreenEffectHandle);
+	}
+	GrabScreenEffectHandle = FTerScreenEffectHandle();
+}
+
 void UStalkerGrabAbility::HandlePlayerReleased()
 {
+	ClearGrabPresentation();
 	StopCaptiveMontage();   // any release (death, timeout, cancel) leaves the struggle loop
 	// Let go on cue (escape / throw): the montage keeps playing and finishes the ability.
 	if (IsActive() && !bEndingGrab && !bReleasingOnCue)
@@ -339,6 +492,7 @@ void UStalkerGrabAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, co
 		Hold->DestroyComponent();
 		Hold = nullptr;
 	}
+	ClearGrabPresentation();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 	bEndingGrab = false;
 }

@@ -360,6 +360,23 @@ void UTerInventoryCheatExtension::TerInventoryUnequipIndex(const FString& Invent
 	auto* Equipment = PS ? PS->GetEquipmentManagerComponent() : nullptr;
 	auto* Inventory = GetInventoryManager();
 	auto* Item = Inventory && InventoryIndex.IsNumeric() ? Inventory->FindItemByIndex(FCString::Atoi(*InventoryIndex)) : nullptr;
+	// swap-only cells (appearance Head/Torso/Arm/Leg) are not emptied by a plain unequip either
+	bool bSwapOnly = false;
+	if (Equipment && Item)
+	{
+		for (const FTerEquipmentSlotLayout& Layout : Equipment->SlotLayout)
+		{
+			for (int32 Index = 0; Index < Layout.SlotCount && Layout.bSwapOnly; ++Index)
+			{
+				bSwapOnly |= Equipment->GetEquippedItem(FTerEquipmentSlot(Layout.SlotType, Index)) == Item;
+			}
+		}
+	}
+	if (bSwapOnly)
+	{
+		UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: unequip index %s refused (swap-only slot)."), *InventoryIndex);
+		return;
+	}
 	const bool bSucceeded = Equipment && Item && Equipment->RemoveItemEquipment(Item);
 	UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: unequip index %s %s."), *InventoryIndex, bSucceeded ? TEXT("succeeded") : TEXT("failed"));
 #endif

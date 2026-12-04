@@ -18,7 +18,17 @@ EStateTreeRunStatus FWalkerIdleTask::EnterState(FStateTreeExecutionContext& Cont
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 
 	Data.AIController->TryReacquirePerceivedPlayer();
-	return IsValid(Data.AIController->TargetPlayer) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+	if (IsValid(Data.AIController->TargetPlayer)) return EStateTreeRunStatus::Succeeded;
+
+	// 미발견 동안 배회 또는 순찰
+	Data.AIController->StartIdleMovement();
+	return EStateTreeRunStatus::Running;
+}
+
+void FWalkerIdleTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (IsValid(Data.AIController)) Data.AIController->StopIdleMovement();
 }
 
 FWalkerDodgeTask::FWalkerDodgeTask()
@@ -92,6 +102,9 @@ EStateTreeRunStatus FWalkerTurnToInitTask::EnterState(FStateTreeExecutionContext
 
 	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
+
+	// 배회·순찰하는 개체는 첫 방향으로 돌 필요 없이 Idle 로 넘어간다.
+	if (Data.AIController->UsesIdleMovement()) return EStateTreeRunStatus::Succeeded;
 
 	if (!Data.Enemy->StartTurn(Data.Enemy->HomeRotation.Yaw)) return EStateTreeRunStatus::Failed;
 

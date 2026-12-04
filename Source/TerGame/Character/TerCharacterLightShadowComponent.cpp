@@ -8,8 +8,13 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Camera/PlayerCameraManager.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerLightShadow, Log, All);
@@ -23,6 +28,11 @@ namespace TerLightShadowPrivate
 	TAutoConsoleVariable<int32> CVarEnable(
 		TEXT("Ter.CharLightShadow.Enable"), 1,
 		TEXT("0: 캐릭터 조명 그늘 감쇠를 끈다(조명 스케일을 원래 값으로)."), ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarFlattenCamera(
+		TEXT("Ter.CharLightShadow.FlattenCamera"), 1,
+		TEXT("0: 근접 얼굴 단축의 그림자 패스용 카메라 위치(MPC_Ellie_Face FlattenCamPos)를 무효로 둔다(그림자는 단축 전 모양)."),
+		ECVF_Default);
 
 	float Alpha(const float DeltaTime, const float Time)
 	{
@@ -48,6 +58,8 @@ UTerCharacterLightShadowComponent::UTerCharacterLightShadowComponent()
 	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 	LightNamePrefixes = {TEXT("EllieRimLight"), TEXT("EllieFillLight"), TEXT("EllieHighlightLight")};
 	SampleSockets = {TEXT("head"), TEXT("spine_05"), TEXT("pelvis")};
+	FlattenCameraCollection = TSoftObjectPtr<UMaterialParameterCollection>(
+		FSoftObjectPath(TEXT("/Game/Ter/Ellie/Material/MPC_Ellie_Face.MPC_Ellie_Face")));
 }
 
 void UTerCharacterLightShadowComponent::BeginPlay()
@@ -59,12 +71,92 @@ void UTerCharacterLightShadowComponent::BeginPlay()
 		return;
 	}
 	CollectLights();
+	// 그림자 패스 단축용 카메라: 카메라 갱신(일시정지 중에는 생략됨)이 끝난 뒤, 그 프레임을 그리기 전에 불리는
+	// OnWorldTickEnd에서 쓴다. 일시정지 중에도 매 프레임 불려서 화면 카메라(카메라 캐시)와 항상 같은 값이 된다.
+	LoadedFlattenCollection = FlattenCameraCollection.IsNull() ? nullptr : FlattenCameraCollection.LoadSynchronous();
+	if (LoadedFlattenCollection)
+	{
+		WorldTickEndHandle = FWorldDelegates::OnWorldTickEnd.AddUObject(this, &ThisClass::HandleWorldTickEnd);
+	}
 }
 
 void UTerCharacterLightShadowComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ApplyScale(1.0f);
+	if (WorldTickEndHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldTickEnd.Remove(WorldTickEndHandle);
+		WorldTickEndHandle.Reset();
+	}
+	if (bWroteFlattenCamera)
+	{
+		WriteFlattenCamera(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+		bWroteFlattenCamera = false;
+	}
+	if (bWroteSun)
+	{
+		WriteSun(FLinearColor(0.0f, 0.0f, 1.0f, 0.0f), 1.0f);
+		bWroteSun = false;
+	}
 	Super::EndPlay(EndPlayReason);
+}
+
+void UTerCharacterLightShadowComponent::HandleWorldTickEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds)
+{
+	if (World != GetWorld() || !LoadedFlattenCollection)
+	{
+		return;
+	}
+	// 로컬 플레이어가 조종하는 캐릭터만 쓴다. 다른 인스턴스는 한 번도 쓰지 않으며, 썼던 인스턴스가 조종을 잃거나
+	// CVar가 꺼지면 무효(w = 0)를 한 번만 쓴다.
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const APlayerController* PC = Pawn && Pawn->IsLocallyControlled() ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (TerLightShadowPrivate::CVarFlattenCamera.GetValueOnGameThread() != 0 && PC && PC->PlayerCameraManager)
+	{
+		const FVector Location = PC->PlayerCameraManager->GetCameraCacheView().Location;
+		WriteFlattenCamera(FLinearColor(Location.X, Location.Y, Location.Z, 1.0f));
+		bWroteFlattenCamera = true;
+	}
+	else if (bWroteFlattenCamera)
+	{
+		WriteFlattenCamera(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+		bWroteFlattenCamera = false;
+	}
+}
+
+void UTerCharacterLightShadowComponent::WriteFlattenCamera(const FLinearColor& Value)
+{
+	UWorld* World = GetWorld();
+	if (UMaterialParameterCollectionInstance* Instance = World && LoadedFlattenCollection
+		? World->GetParameterCollectionInstance(LoadedFlattenCollection) : nullptr)
+	{
+		Instance->SetVectorParameterValue(FlattenCameraParameter, Value);
+	}
+}
+
+bool UTerCharacterLightShadowComponent::IsLocalPlayerCharacter() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	return Pawn && Pawn->IsLocallyControlled() && Cast<APlayerController>(Pawn->GetController()) != nullptr;
+}
+
+void UTerCharacterLightShadowComponent::WriteSun(const FLinearColor& Direction, const float Visibility)
+{
+	UWorld* World = GetWorld();
+	UMaterialParameterCollectionInstance* Instance = World && LoadedFlattenCollection
+		? World->GetParameterCollectionInstance(LoadedFlattenCollection) : nullptr;
+	if (!Instance)
+	{
+		return;
+	}
+	if (!SunDirectionParameter.IsNone())
+	{
+		Instance->SetVectorParameterValue(SunDirectionParameter, Direction);
+	}
+	if (!SunVisibilityParameter.IsNone())
+	{
+		Instance->SetScalarParameterValue(SunVisibilityParameter, Visibility);
+	}
 }
 
 void UTerCharacterLightShadowComponent::CollectLights()
@@ -202,13 +294,26 @@ void UTerCharacterLightShadowComponent::ApplyScale(const float Scale)
 void UTerCharacterLightShadowComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	const bool bWriteSun = LoadedFlattenCollection && IsLocalPlayerCharacter();
 	if (!bEnabled || TerLightShadowPrivate::CVarEnable.GetValueOnGameThread() == 0)
 	{
 		SunVisibility = 1.0f;
 		ApplyScale(1.0f);
+		if (bWroteSun)
+		{
+			WriteSun(FLinearColor(0.0f, 0.0f, 1.0f, 0.0f), 1.0f);
+			bWroteSun = false;
+		}
 		return;
 	}
-	if (Lights.Num() == 0)
+	// 캐릭터 조명이 없거나 꺼져 있어도(2026-11-28 재질 재구성), 재질용 태양 값을 쓰는 로컬 플레이어 캐릭터는 계속 잰다.
+	if (!bWriteSun && bWroteSun)
+	{
+		// 조종을 잃었거나 MPC가 없어짐: 남은 값을 기본값(태양 없음, 가시도 1)으로 한 번 되돌린다.
+		WriteSun(FLinearColor(0.0f, 0.0f, 1.0f, 0.0f), 1.0f);
+		bWroteSun = false;
+	}
+	if (Lights.Num() == 0 && !bWriteSun)
 	{
 		return;
 	}
@@ -227,6 +332,17 @@ void UTerCharacterLightShadowComponent::TickComponent(float DeltaTime, ELevelTic
 		SunVisibility = Target;
 	}
 	ApplyScale(FMath::Lerp(InShadowScale, 1.0f, SunVisibility));
+	if (bWriteSun)
+	{
+		const FVector ToSun = Sun ? -Sun->GetDirection() : FVector::UpVector;
+		WriteSun(FLinearColor(ToSun.X, ToSun.Y, ToSun.Z, Sun ? 1.0f : 0.0f), SunVisibility);
+		bWroteSun = true;
+	}
+	else if (bWroteSun)
+	{
+		WriteSun(FLinearColor(0.0f, 0.0f, 1.0f, 0.0f), 1.0f);
+		bWroteSun = false;
+	}
 	if (TerLightShadowPrivate::CVarDebug.GetValueOnGameThread() != 0 && GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(reinterpret_cast<uint64>(this), 0.0f, FColor::Yellow,

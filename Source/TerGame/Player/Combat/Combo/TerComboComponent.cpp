@@ -35,6 +35,7 @@ void UTerComboComponent::OnLanded(const FHitResult& Hit)
 {
 	if (bCurrentAttackAirborne)
 	{
+		bCurrentAttackAirborne = false;
 		EndAirCombo();
 	}
 }
@@ -425,6 +426,7 @@ void UTerComboComponent::SetActionState(FGameplayTag State, const FGameplayTagCo
 {
 	if (ActionState == State && ActionWindows == Windows)
 	{
+		RefreshActionDetailTags();
 		return;
 	}
 	FTerPlayerActionStateMessage Message;
@@ -459,9 +461,60 @@ void UTerComboComponent::SetActionState(FGameplayTag State, const FGameplayTagCo
 		AbilitySystem->RemoveLooseGameplayTags(RemovedTags);
 		AbilitySystem->AddLooseGameplayTags(AddedTags);
 	}
+	RefreshActionDetailTags();
 	if (GetWorld() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Player_ActionStateChanged, Message);
+	}
+}
+
+void UTerComboComponent::SetCurrentAttackTag(const FGameplayTag& AttackTag, const bool bFollowUp)
+{
+	CurrentAttackTag = AttackTag;
+	// e.g. Ter.Item.Equipment.GreatSword.Burst2.FollowUp: only when that tag is defined (no error otherwise)
+	CurrentFollowUpTag = bFollowUp && AttackTag.IsValid()
+		? FGameplayTag::RequestGameplayTag(FName(AttackTag.ToString() + TEXT(".FollowUp")), /*ErrorIfNotFound*/ false) : FGameplayTag();
+	RefreshActionDetailTags();
+}
+
+void UTerComboComponent::GetActionDetailTags(FGameplayTagContainer& OutTags) const
+{
+	if (ActionState == TerPlayerTags::State_Action_Attack && CurrentAttackInput == ETerAttackInput::Strong)
+	{
+		OutTags.AddTag(TerPlayerTags::State_Action_Attack_Strong);
+	}
+	// the attack being played (e.g. Ter.Item.Equipment.GreatSword.Burst1): lets tag rules (wing) react per attack
+	if (ActionState == TerPlayerTags::State_Action_Attack && CurrentAttackTag.IsValid())
+	{
+		OutTags.AddTag(CurrentAttackTag);
+	}
+	if (ActionState == TerPlayerTags::State_Action_Attack && CurrentFollowUpTag.IsValid())
+	{
+		OutTags.AddTag(CurrentFollowUpTag);
+	}
+}
+
+void UTerComboComponent::RefreshActionDetailTags()
+{
+	FGameplayTagContainer Desired;
+	GetActionDetailTags(Desired);
+	if (Desired == AppliedDetailTags)
+	{
+		return;
+	}
+	if (!StateAbilitySystem.IsValid())
+	{
+		StateAbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	}
+	if (UAbilitySystemComponent* AbilitySystem = StateAbilitySystem.Get())
+	{
+		FGameplayTagContainer Removed = AppliedDetailTags;
+		Removed.RemoveTags(Desired);
+		FGameplayTagContainer Added = Desired;
+		Added.RemoveTags(AppliedDetailTags);
+		AbilitySystem->RemoveLooseGameplayTags(Removed);
+		AbilitySystem->AddLooseGameplayTags(Added);
+		AppliedDetailTags = Desired;
 	}
 }
 

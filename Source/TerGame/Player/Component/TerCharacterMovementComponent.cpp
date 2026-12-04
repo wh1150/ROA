@@ -8,6 +8,7 @@
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/TrajectoryTypes.h"
 #include "Character/TerCharacter.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -27,6 +28,7 @@
 #include "GameFramework/PhysicsVolume.h"
 #include "Physics/TerPhysics.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/Component/TerLockOnTarget.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/Data/TerMovementModifierSet.h"
 #include "Player/TerPlayerTags.h"
@@ -367,6 +369,44 @@ float UTerCharacterMovementComponent::GetMovementReferenceYaw() const
 		: (CharacterOwner ? CharacterOwner->GetControlRotation().Yaw : 0.0f);
 }
 
+namespace TerAttackAim
+{
+	/** Lock-on framing point, replaced by the target's attack aim point unless the player picked a named lock-on point.
+	 *  bOutOverridden: the target supplied its own point, so reach is measured to that point instead of its capsule. */
+	bool TryGetAttackAimPoint(const UTerLockOnComponent* LockOn, const AActor* Target, const AActor* Attacker, FVector& OutLocation,
+		bool* bOutOverridden = nullptr)
+	{
+		if (bOutOverridden) { *bOutOverridden = false; }
+		if (!LockOn || !Target || !LockOn->TryGetFramingTargetLocation(Target, OutLocation)) { return false; }
+		if (Target == LockOn->GetLockOnTarget() && !LockOn->GetLockOnPointId().IsNone()) { return true; }
+		FVector AimLocation;
+		if (const ITerLockOnTarget* Aimable = Cast<ITerLockOnTarget>(Target);
+			Aimable && Aimable->TryGetAttackAimLocation(Attacker, AimLocation))
+		{
+			OutLocation = AimLocation;
+			if (bOutOverridden) { *bOutOverridden = true; }
+		}
+		return true;
+	}
+}
+
+bool UTerCharacterMovementComponent::GetLockOnAttackFacingYaw(float& OutYaw) const
+{
+	const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
+	FVector TargetLocation;
+	if (LockOn && LockOn->GetLockOnTarget()
+		&& TerAttackAim::TryGetAttackAimPoint(LockOn, LockOn->GetLockOnTarget(), CharacterOwner, TargetLocation))
+	{
+		const FVector TargetDirection = (TargetLocation - CharacterOwner->GetActorLocation()).GetSafeNormal2D();
+		if (!TargetDirection.IsNearlyZero())
+		{
+			OutYaw = TargetDirection.Rotation().Yaw;
+			return true;
+		}
+	}
+	return GetLockOnFacingYaw(OutYaw);
+}
+
 bool UTerCharacterMovementComponent::GetLockOnFacingYaw(float& OutYaw) const
 {
 	const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
@@ -408,6 +448,26 @@ void UTerCharacterMovementComponent::BeginAttackRotation(const float SearchDista
 		if (AttackAimAssistTarget.IsValid())
 		{
 			AttackAimAssistTimeRemaining = Data->AttackAimAssistDuration;
+			// Commit first, then capture the yaw from the committed aim point.
+			if (ITerLockOnTarget* Aimable = Cast<ITerLockOnTarget>(AttackAimAssistTarget.Get()))
+			{
+				Aimable->CommitAttackAim(CharacterOwner);
+				FVector AimLocation;
+				const FVector AimDirection = TerAttackAim::TryGetAttackAimPoint(
+					CharacterOwner->FindComponentByClass<UTerLockOnComponent>(), AttackAimAssistTarget.Get(), CharacterOwner, AimLocation)
+					? (AimLocation - CharacterOwner->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+				if (!AimDirection.IsNearlyZero())
+				{
+					AttackAimAssistYaw = AimDirection.Rotation().Yaw;
+				}
+			}
+		}
+	}
+	else if (const UTerLockOnComponent* LockOn = CharacterOwner ? CharacterOwner->FindComponentByClass<UTerLockOnComponent>() : nullptr)
+	{
+		if (ITerLockOnTarget* Locked = Cast<ITerLockOnTarget>(LockOn->GetLockOnTarget()))
+		{
+			Locked->CommitAttackAim(CharacterOwner);
 		}
 	}
 	PreviousAttackAimAssistTarget = AttackAimAssistTarget;
@@ -455,13 +515,15 @@ bool UTerCharacterMovementComponent::GetAttackAimGuideYaw(float& OutYaw)
 	const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
 	AActor* Target = AttackAimGuideTarget.Get();
 	FVector TargetLocation;
-	if (LockOn && Target && LockOn->TryGetFramingTargetLocation(Target, TargetLocation))
+	bool bAimPointOverridden;
+	if (TerAttackAim::TryGetAttackAimPoint(LockOn, Target, CharacterOwner, TargetLocation, &bAimPointOverridden))
 	{
 		const FVector Origin = CharacterOwner->GetActorLocation();
 		const FVector TargetDirection = (TargetLocation - Origin).GetSafeNormal2D();
 		float Radius, HalfHeight;
 		Target->GetSimpleCollisionCylinder(Radius, HalfHeight);
-		const double Gap = FVector::Dist2D(Origin, Target->GetActorLocation()) - Radius
+		const double CapsuleGap = FVector::Dist2D(Origin, Target->GetActorLocation()) - Radius;
+		const double Gap = (bAimPointOverridden ? FMath::Min(CapsuleGap, FVector::Dist2D(Origin, TargetLocation)) : CapsuleGap)
 			- CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleRadius();
 		const double Dot = FVector::DotProduct(CharacterOwner->GetActorForwardVector().GetSafeNormal2D(), TargetDirection);
 		// Stop once close enough or once the target has slipped to the side/behind, so the dash never U-turns.
@@ -523,7 +585,8 @@ AActor* UTerCharacterMovementComponent::FindAttackAimAssistTarget(const float Se
 		}
 		Visited.Add(Candidate);
 		FVector TargetLocation;
-		if (!LockOn->TryGetFramingTargetLocation(Candidate, TargetLocation))
+		bool bAimPointOverridden;
+		if (!TerAttackAim::TryGetAttackAimPoint(LockOn, Candidate, CharacterOwner, TargetLocation, &bAimPointOverridden))
 		{
 			if (OutDebugResult)
 			{
@@ -534,7 +597,10 @@ AActor* UTerCharacterMovementComponent::FindAttackAimAssistTarget(const float Se
 		float Radius, HalfHeight;
 		Candidate->GetSimpleCollisionCylinder(Radius, HalfHeight);
 		const FVector CandidateOrigin = Candidate->GetActorLocation();
-		const double Distance = FMath::Max(0.0, FVector::Dist2D(Origin, CandidateOrigin) - Radius - OwnerRadius);
+		// A target-supplied aim point (e.g. a far-reaching leg) also counts as reachable, on top of the capsule.
+		const double CapsuleGap = FVector::Dist2D(Origin, CandidateOrigin) - Radius;
+		const double Distance = FMath::Max(0.0, (bAimPointOverridden
+			? FMath::Min(CapsuleGap, FVector::Dist2D(Origin, TargetLocation)) : CapsuleGap) - OwnerRadius);
 		const FVector TargetDirection = (TargetLocation - Origin).GetSafeNormal2D();
 		const double Dot = FVector::DotProduct(Direction, TargetDirection);
 		const double HeightDifference = FMath::Abs(CandidateOrigin.Z - HalfHeight - OwnerBottom);
@@ -610,7 +676,7 @@ float UTerCharacterMovementComponent::GetAttackRotationYaw(float DeltaTime, floa
 	const UTerCharacterMovementProfile* Data = GetLocomotionData();
 	OutRotationDelta = Data->AttackRotationSpeed * DeltaTime;
 	float LockOnYaw;
-	if (GetLockOnFacingYaw(LockOnYaw))
+	if (GetLockOnAttackFacingYaw(LockOnYaw))
 	{
 		EndAttackAimAssist();
 		return LockOnYaw;
@@ -949,6 +1015,51 @@ bool UTerCharacterMovementComponent::UpdateDashCharges(float)
 float UTerCharacterMovementComponent::GetDashProgress() const
 {
 	return DashDuration > 0.0f ? FMath::Clamp(DashElapsedTime / DashDuration, 0.0f, 1.0f) : 0.0f;
+}
+
+void UTerCharacterMovementComponent::SetGASPCharacterTurnInPlace(float CurrentYaw, float TargetYaw, float TurnSpeed)
+{
+	const USkeletalMeshComponent* Mesh = CharacterOwner ? CharacterOwner->GetMesh() : nullptr;
+	if (!Mesh)
+	{
+		ClearGASPCharacterTurnInPlace();
+		return;
+	}
+
+	// Match FixedTurn's direction choice when the headings are exactly opposite.
+	const float FirstStepYaw = FMath::FixedTurn(CurrentYaw, TargetYaw, 1.0f);
+	const float TurnDirection = FMath::Sign(FMath::FindDeltaAngleDegrees(CurrentYaw, FirstStepYaw));
+	const float RemainingYaw = FMath::Abs(FMath::FindDeltaAngleDegrees(CurrentYaw, TargetYaw));
+	GASPCharacterTurnMeshFacing = Mesh->GetComponentQuat();
+	GASPCharacterTurnRemainingYaw = TurnDirection * RemainingYaw;
+	GASPCharacterTurnSpeed = TurnSpeed;
+}
+
+void UTerCharacterMovementComponent::ClearGASPCharacterTurnInPlace()
+{
+	GASPCharacterTurnSpeed = 0.0f;
+}
+
+bool UTerCharacterMovementComponent::ApplyGASPCharacterTurnTrajectory(FTransformTrajectory& Trajectory) const
+{
+	if (GASPCharacterTurnSpeed <= 0.0f)
+	{
+		return false;
+	}
+
+	const float YawMagnitude = FMath::Abs(GASPCharacterTurnRemainingYaw);
+	const float YawSign = FMath::Sign(GASPCharacterTurnRemainingYaw);
+	for (FTransformTrajectorySample& Sample : Trajectory.Samples)
+	{
+		if (Sample.TimeInSeconds >= 0.0f)
+		{
+			const float TurnAngle = YawSign * FMath::Min(YawMagnitude, GASPCharacterTurnSpeed * Sample.TimeInSeconds);
+			const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(TurnAngle));
+			Sample.Facing = Turn * GASPCharacterTurnMeshFacing;
+		}
+	}
+
+	return true;
 }
 
 float UTerCharacterMovementComponent::GetMaxSpeed() const

@@ -12,9 +12,13 @@
 #if !UE_BUILD_SHIPPING
 #include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
+#endif
 
 namespace TerAbilityTask_InteractionApproachPrivate
 {
+	constexpr float MinTurnInPlaceYawDegrees = 50.0f;
+
+#if !UE_BUILD_SHIPPING
 	void DrawApproachPlan(const ATerCharacter* Player, const AActor* Target,
 		const FTerInteractionApproachPlan& Plan, const FTransform& Goal, bool bFacingOnly, float Duration)
 	{
@@ -81,8 +85,8 @@ namespace TerAbilityTask_InteractionApproachPrivate
 				15.0f, FColor::Orange, false, Duration, 0, 2.0f);
 		}
 	}
-}
 #endif
+}
 
 UTerAbilityTask_InteractionApproach::UTerAbilityTask_InteractionApproach()
 {
@@ -186,6 +190,15 @@ void UTerAbilityTask_InteractionApproach::Activate()
 		return;
 	}
 
+	const FTerInteractionApproachSpeeds& Speeds = ApproachPlan.Speeds;
+	if (!FMath::IsFinite(Speeds.MoveSpeed) || Speeds.MoveSpeed <= 0.0f
+		|| !FMath::IsFinite(Speeds.CorrectionSpeed) || Speeds.CorrectionSpeed <= 0.0f
+		|| !FMath::IsFinite(Speeds.FinalTurnSpeed) || Speeds.FinalTurnSpeed <= 0.0f)
+	{
+		Complete(false);
+		return;
+	}
+
 	if (UTerLockOnComponent* LockOn = Player->FindComponentByClass<UTerLockOnComponent>())
 	{
 		LockOn->EndLockOn();
@@ -194,8 +207,26 @@ void UTerAbilityTask_InteractionApproach::Activate()
 	Player->bUseControllerRotationYaw = false;
 	Player->ConsumeMovementInputVector();
 	Movement->SetInteractionApproach(true);
+	Movement->SetInteractionApproachSpeed(Speeds.MoveSpeed);
 	bOwnsMovement = true;
 	LastLocation = Player->GetActorLocation();
+
+	if (ApproachPlan.Mode == ETerInteractionApproachMode::Points
+		&& FVector::Dist2D(LastLocation, Goal.GetLocation()) <= ApproachPlan.AcceptanceRadius
+		&& FMath::Abs(LastLocation.Z - Goal.GetLocation().Z) <= 30.0f
+		&& Movement->Velocity.SizeSquared() <= FMath::Square(1.0f))
+	{
+		const float CurrentYaw = Player->GetActorRotation().Yaw;
+		const float TargetYaw = Goal.Rotator().Yaw;
+		const float YawError = FMath::Abs(FMath::FindDeltaAngleDegrees(CurrentYaw, TargetYaw));
+		// Match the GASP standing turn threshold while preserving each plan's acceptance.
+		bTurningInPlace = YawError >= TerAbilityTask_InteractionApproachPrivate::MinTurnInPlaceYawDegrees
+			&& YawError > ApproachPlan.YawAcceptanceDegrees;
+		if (bTurningInPlace)
+		{
+			Movement->SetGASPCharacterTurnInPlace(CurrentYaw, TargetYaw, Speeds.FinalTurnSpeed);
+		}
+	}
 }
 
 void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
@@ -261,9 +292,10 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 	}
 	else if (bBraking && bStopped)
 	{
-		// Resume only after natural braking ends, so reducing the correction speed cannot clamp a moving capsule.
+		// Let natural braking finish before applying the correction speed.
 		bBraking = false;
 		bCorrecting = true;
+		Movement->SetInteractionApproachSpeed(ApproachPlan.Speeds.CorrectionSpeed);
 	}
 
 	FVector Facing = Target->GetActorLocation() - Location;
@@ -276,9 +308,29 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 	{
 		DesiredYaw = Delta.Rotation().Yaw;
 	}
-	const float TurnSpeed = bAtLocation || bBraking || bCorrecting ? 90.0f : 180.0f;
-	const float Yaw = FMath::FixedTurn(Player->GetActorRotation().Yaw, DesiredYaw, TurnSpeed * DeltaTime);
+	const float TurnSpeed = bAtLocation || bBraking || bCorrecting
+		? ApproachPlan.Speeds.FinalTurnSpeed
+		: 180.0f;
+	const float CurrentYaw = Player->GetActorRotation().Yaw;
+	const float YawError = FMath::Abs(FMath::FindDeltaAngleDegrees(CurrentYaw, DesiredYaw));
+	const bool bCanTurnInPlace = ApproachPlan.Mode == ETerInteractionApproachMode::Points && bAtLocation && bStopped;
+	const bool bNeedsTurnInPlace = YawError >= TerAbilityTask_InteractionApproachPrivate::MinTurnInPlaceYawDegrees
+		&& YawError > ApproachPlan.YawAcceptanceDegrees;
+	const bool bPlayTurnInPlace = bCanTurnInPlace && (bTurningInPlace || bNeedsTurnInPlace);
+
+	const float Yaw = FMath::FixedTurn(CurrentYaw, DesiredYaw, TurnSpeed * DeltaTime);
 	Player->SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
+
+	if (bPlayTurnInPlace)
+	{
+		bTurningInPlace = true;
+		Movement->SetGASPCharacterTurnInPlace(Yaw, DesiredYaw, TurnSpeed);
+	}
+	else if (bTurningInPlace)
+	{
+		bTurningInPlace = false;
+		Movement->ClearGASPCharacterTurnInPlace();
+	}
 
 	if (bAtLocation || bBraking)
 	{
@@ -294,7 +346,9 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 		return;
 	}
 
-	StalledTime = FVector::DistSquared2D(Location, LastLocation) < FMath::Square(5.0f * DeltaTime)
+	const float RequestedSpeed = bCorrecting ? ApproachPlan.Speeds.CorrectionSpeed : ApproachPlan.Speeds.MoveSpeed;
+	const float StalledSpeedThreshold = FMath::Min(5.0f, RequestedSpeed * 0.25f);
+	StalledTime = FVector::DistSquared2D(Location, LastLocation) < FMath::Square(StalledSpeedThreshold * DeltaTime)
 		? StalledTime + DeltaTime : 0.0f;
 	LastLocation = Location;
 	if (StalledTime > 0.6f)
@@ -302,7 +356,6 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 		Complete(false);
 		return;
 	}
-	Movement->SetInteractionApproachSpeed(bCorrecting ? 20.0f : 150.0f);
 	Movement->SetInteractionApproachInput(Delta.GetSafeNormal2D());
 	Player->AddMovementInput(Delta.GetSafeNormal2D(), 1.0f, true);
 }
@@ -322,6 +375,12 @@ void UTerAbilityTask_InteractionApproach::ReleaseMovement(bool bStopMovement)
 	{
 		Player->ConsumeMovementInputVector();
 		UTerCharacterMovementComponent* Movement = Player->GetTerCharacterMovement();
+		if (bTurningInPlace)
+		{
+			bTurningInPlace = false;
+			Movement->ClearGASPCharacterTurnInPlace();
+		}
+
 		if (bStopMovement)
 		{
 			Movement->StopMovementImmediately();

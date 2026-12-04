@@ -11,6 +11,7 @@
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
 
 const FName ATerRifleWalkerCharacter::MuzzleSocket(TEXT("Muzzle"));
 
@@ -23,6 +24,7 @@ void ATerRifleWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 스태틱 메시 총을 먼저 찾고, 없으면 스켈레탈 메시 총(미니건)을 쓴다.
 	static const FName RifleTag(TEXT("Rifle"));
 	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
 	for (UStaticMeshComponent* Component : StaticMeshes)
@@ -31,6 +33,17 @@ void ATerRifleWalkerCharacter::BeginPlay()
 
 		RifleMesh = Component;
 		break;
+	}
+	if (!IsValid(RifleMesh))
+	{
+		TInlineComponentArray<USkeletalMeshComponent*> SkeletalMeshes(this);
+		for (USkeletalMeshComponent* Component : SkeletalMeshes)
+		{
+			if (!Component->ComponentHasTag(RifleTag)) continue;
+
+			RifleMesh = Component;
+			break;
+		}
 	}
 
 	static const FName WarningEyeSocket(TEXT("EyeWarning"));
@@ -129,6 +142,33 @@ bool ATerRifleWalkerCharacter::TraceCombatLine(const FVector& Start, const FVect
 	return false;
 }
 
+// 탄 경로(Start→End)에 걸친 부서지는 액터를 부순다. 탄 판정(CombatTrace)은 Breakable 을 통과하므로 따로 찾는다.
+void ATerRifleWalkerCharacter::BreakBreakablesAlongShot(const FVector& Start, const FVector& End) const
+{
+	UWorld* World = GetWorld();
+	UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponent();
+	if (!World || !AbilitySystem || !HasAuthority()) return;
+
+	TArray<FHitResult> Hits;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RifleWalkerShotBreakable), false, this);
+	World->LineTraceMultiByObjectType(Hits, Start, End, FCollisionObjectQueryParams(TerObjectType::Breakable), QueryParams);
+
+	static const FName ShotBreakHitId(TEXT("RifleShotBreakable"));
+	const FVector Direction = (End - Start).GetSafeNormal();
+	for (const FHitResult& Hit : Hits)
+	{
+		FTerCombatHitDispatchParams Params;
+		Params.SourceAbilitySystem = AbilitySystem;
+		Params.Target = Hit.GetActor();
+		Params.HitResult = Hit;
+		Params.HitId = ShotBreakHitId;
+		Params.AttackDirection = Direction;
+		// 부서지는 액터는 피해량을 쓰지 않지만 Dispatch 가 피해 0 을 거르므로 1 을 넣는다.
+		Params.FixedDamage = 1.f;
+		FTerCombatHitDispatcher::Dispatch(Params);
+	}
+}
+
 void ATerRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, const FVector& TraceEnd, const FVector& ShotDirection, const FHitResult& ShotVFXHit)
 {
 	PlayMuzzleFlash(ShotStart, ShotDirection);
@@ -164,7 +204,8 @@ void ATerRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, const FVect
 	UNiagaraComponent* Trail = nullptr;
 	if (IsValid(BulletVFX) && !ShotPath.IsNearlyZero())
 	{
-		Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletVFX, TrailStart, ShotPath.Rotation(), FVector::OneVector, true, false, ENCPoolMethod::None);
+		// 미니건은 초당 12발이라 탄마다 컴포넌트를 만들고 지우지 않게 풀에서 꺼내 쓴다(User 파라미터는 아래에서 매번 다시 넣는다).
+		Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletVFX, TrailStart, ShotPath.Rotation(), FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
 		if (IsValid(Trail))
 		{
 			static const FName ShotStartParameter(TEXT("User.ShotStart"));

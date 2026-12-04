@@ -5,6 +5,7 @@
 #include "TerQTETypes.generated.h"
 
 class AActor;
+class ACharacter;
 class APlayerController;
 class UAnimSequenceBase;
 
@@ -58,4 +59,26 @@ struct TERGAME_API FTerQTEPromptMessage
 	/** Set on the hide message; None while bVisible is true. */
 	UPROPERTY(BlueprintReadOnly, Category="Ter|QTE")
 	ETerQTEPromptEndReason EndReason = ETerQTEPromptEndReason::None;
+};
+
+/** 잡기 탈출 게이지의 플레이어별 표시 상태. */
+USTRUCT()
+struct FTerGrabMashGaugeMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<APlayerController> PlayerController = nullptr;
+
+	TWeakObjectPtr<ACharacter> Boss;
+	TWeakObjectPtr<ACharacter> Captive;
+
+	FGuid SessionId;
+	float Gauge = 0.0f;
+	float TimeLeft = 0.0f;
+	float GunFireRemainingPercent = 0.0f;
+	float GunFiringProgressPercent = 0.0f;
+	bool bVisible = false;
+	bool bStarted = false;
+	bool bPulse = false;
 };

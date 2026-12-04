@@ -9,6 +9,7 @@
 #include "TerPlayerDebugComponent.generated.h"
 
 struct FTerPlayerActionStateMessage;
+class APawn;
 class UAnimMontage;
 class UTerAfterimagePreset;
 
@@ -23,7 +24,8 @@ enum class ETerPlayerDebugMode : uint8
 	JumpAttack UMETA(ToolTip="점프 공격의 현재 높이, End 전환 높이, 목표 및 실제 전진 거리와 전진 막힘 상태를 표시합니다."),
 	RootMotion UMETA(ToolTip="연속 피격 넉백 직후 대쉬를 실행하여 루트 모션 모드의 저장 및 복구 충돌을 재현합니다."),
 	Targeting UMETA(ToolTip="현재 수동 락온 및 자동 공격 보정 대상, 마지막 대상과 보정 방향을 표시합니다."),
-	Capsule UMETA(ToolTip="플레이어 캡슐의 이동 모드·루트 모션·몽타주 구간·바닥/베이스·충돌을 표시하고, 공격 몽타주 동안의 캡슐 궤적과 주변 폰 캡슐을 그립니다.")
+	Capsule UMETA(ToolTip="플레이어 캡슐의 이동 모드·루트 모션·몽타주 구간·바닥/베이스·충돌을 표시하고, 공격 몽타주 동안의 캡슐 궤적과 주변 폰 캡슐을 그립니다."),
+	Wing UMETA(ToolTip="장착한 날개 Actor의 이동 자세·몸 동작·차지 단계와 입력, 날개 AnimInstance의 열림 정도·몸 클립·검 페이드·VFX를 표시합니다.")
 };
 
 /** Draws the owning player's state, input results and recent combat events above its head. */
@@ -39,6 +41,10 @@ public:
 	void RecordInput(FGameplayTag InputTag, const FString& Result);
 	void RecordAttackAimAssistTarget(AActor* Target, const FString& SearchResult);
 
+	// --- Pawn에 붙은 디버그 컴포넌트의 메뉴·튜토리얼 스위치를 읽는다. 컴포넌트가 없거나 Shipping이면 false.
+	static bool IsMenuAccessBypassed(const APawn* Pawn);
+	static bool AreTutorialsDisabled(const APawn* Pawn);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(ToolTip="플레이어 상태 표시 모드입니다. JumpAttack은 점프 공격 상태를, Targeting은 현재 및 마지막 락온·공격 보정 대상과 보정 방향을 표시합니다."))
 	ETerPlayerDebugMode DebugMode = ETerPlayerDebugMode::Simple;
 
@@ -52,8 +58,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Guard", meta=(ToolTip="RifleShot을 가드하면 타이밍과 관계없이 퍼펙트 가드로 처리합니다. 끄면 일반 퍼펙트 가드 타이밍 판정을 사용합니다."))
 	bool bAlwaysPerfectGuardRangedAttacks = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Skill", meta=(DisplayName="Learn All Skill", ToolTip="게임 시작 시 TerSkillLearnAll과 같이 스킬 세트의 모든 스킬을 무료로 습득합니다. 세이브 런타임과 어트리뷰트가 준비될 때까지 최대 10초간 재시도합니다. Shipping 제외."))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Skill", meta=(DisplayName="Learn All Skill", ToolTip="게임 시작 시 TerSkillLearnAll과 같이 스킬 세트의 모든 스킬을 무료로 습득합니다. 세이브 런타임과 어트리뷰트가 준비될 때까지 최대 10초간 재시도합니다. 에디터 전용."))
 	bool bLearnAllSkillsOnStart = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Menu", meta=(DisplayName="Bypass Menu Access", ToolTip="인벤토리·스킬 화면을 기능 잠금·전투·일시정지 메뉴 출처와 관계없이 열고, 전투에 들어가도 닫지 않습니다. 휴식처 밖에서도 스킬을 습득할 수 있습니다. 가이드 진행 중 차단은 유지합니다. 에디터 전용."))
+	bool bBypassMenuAccess = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Menu", meta=(DisplayName="Disable Tutorials", ToolTip="튜토리얼(팝업·화면 자동 열기·UI 가이드)을 시작하지 않습니다. 완료로 기록하지 않으므로 끄면 다시 나옵니다. 튜토리얼이 풀어 주는 기능 잠금은 그대로 남으므로 필요하면 Bypass Menu Access를 함께 켭니다. 에디터 전용."))
+	bool bDisableTutorials = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode != ETerPlayerDebugMode::Off", EditConditionHides))
 	FVector TextOffset = FVector(0.0, 0.0, 120.0);
@@ -90,7 +102,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Root Motion", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::RootMotion", EditConditionHides, ClampMin="0.001", Units="s", ToolTip="피격 넉백 처리 후 대쉬 입력까지의 게임 시간입니다. 기본 0.03초는 0.1초 넉백과 겹치며, 0.1초보다 크게 설정하면 겹치지 않는 비교 시험을 할 수 있습니다."))
 	float RootMotionDebugDashDelay = 0.03f;
 
-	/** PIE/게임에서 잔상을 실제 시간 기준으로 계속 생성합니다. 노티파이·저스트 회피 잔상이 나오는 동안은 그쪽이 우선합니다. Shipping 제외. */
+	/** PIE에서 잔상을 실제 시간 기준으로 계속 생성합니다. 노티파이·저스트 회피 잔상이 나오는 동안은 그쪽이 우선합니다. 에디터 전용. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Afterimage", meta=(DisplayName="Always On"))
 	bool bAfterimageAlwaysOn = false;
 
@@ -121,6 +133,7 @@ private:
 		bool bAirborneStop = false;
 	};
 	void DrawCapsuleDebug();
+	void DrawWingDebug();
 	TArray<FCapsuleTrailSample> CapsuleTrail;
 	TWeakObjectPtr<const UAnimMontage> CapsuleTrailMontage;
 	FString CapsuleTrailEvents;

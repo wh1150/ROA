@@ -4,13 +4,15 @@
 #include "UI/TerUIUserWidget.h"
 #include "TerAcquisitionBannerEntryWidget.generated.h"
 
-class UCommonTextBlock;
 class UWidgetAnimation;
+class USizeBox;
+class UCommonTextBlock;
+class UTerItemEntryViewModel;
 class UTerAcquisitionBannerEntryWidget;
 
 DECLARE_DELEGATE_OneParam(FTerAcquisitionBannerEntryLeft, UTerAcquisitionBannerEntryWidget*);
 
-/** One Minor banner line. Layout, styles and the appear/disappear animations live in the entry WBP; code only fills values and starts them. */
+/** One Minor banner line. The entry WBP owns its layout, styles and animations. */
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
 class TERGAME_API UTerAcquisitionBannerEntryWidget : public UTerUIUserWidget
 {
@@ -25,17 +27,20 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
-	/** For extra presentation in the WBP (icon, rarity). Called after the bound texts are filled. */
+	/** Applies the acquired entry and resets the presentation of the pooled widget. */
 	UFUNCTION(BlueprintImplementableEvent, Category="Acquisition Banner")
 	void OnEntryUpdated(const FTerAcquisitionBannerEntry& Entry);
 
-	UPROPERTY(meta=(BindWidget))
-	TObjectPtr<UCommonTextBlock> NameText;
+	/** Prepares the presentation for the upcoming disappear animation. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Acquisition Banner")
+	void OnEntryLeaving();
 
-	/** "×N"; collapsed when the quantity is not positive. */
-	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UCommonTextBlock> QuantityText;
+	/** Gives the Blueprint the active disappear animation's normalized progress. Native code handles completion. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Acquisition Banner")
+	void OnEntryDisappearProgress(float Progress);
 
 	/** Optional WBP animation played once when the line arrives (e.g. fade in while rising from below). */
 	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
@@ -45,9 +50,23 @@ protected:
 	UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> EntryDisappear;
 
+	// --- 목록 행의 실제 레이아웃 높이와 수량 표시 -----------------------------
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Acquisition Banner", meta=(BindWidgetOptional))
+	TObjectPtr<USizeBox> EntryHeightBox;
+
+	UPROPERTY(Transient, meta=(BindWidgetOptional))
+	TObjectPtr<UCommonTextBlock> MultiplyText;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Acquisition Banner", meta=(BindWidgetOptional))
+	TObjectPtr<UCommonTextBlock> QuantityText;
+
 private:
 	UFUNCTION()
 	void HandleDisappearFinished();
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTerItemEntryViewModel> EntryViewModel;
+
 	FTerAcquisitionBannerEntryLeft PendingLeft;
+	float LeavingHeight = 0.0f;
 };

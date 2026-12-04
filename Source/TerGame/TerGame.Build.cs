@@ -70,25 +70,34 @@ public class TerGame : ModuleRules
                 "CommonUI",
 				"CommonInput",
 				"AudioMixer",
+				"PhysicsCore",
 				"ApplicationCore",
 				"NetCore",
 				"ModularGameplay",
 				"ModularGameplayActors",
 				"Niagara",
 				"RenderCore",
+				"Renderer",
 				"RHI",
+				"TerPaintShaders",
 				"GeometryCore",
 				"GeometryFramework",
 				"GeometryCollectionEngine",
 				"CableComponent",
 				"Landscape",
+				"ImageCore",           // wet-zone footstep puddle noise (texture CPU copy)
+				"ControlRig",          // VR mocap pawn (Cinematic/VRMocap)
+				"HeadMountedDisplay",  // VR mocap pawn: motion controllers, HMD pose
 			}
 		);
 
 		// Uncomment if you are using Slate UI
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage"});
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage", "AssetRegistry", "MeshConversion", "MeshDescription", "StaticMeshDescription",
+				"AnimGraph", "BlueprintGraph", "NiagaraEditor"});
+			PrivateDependencyModuleNames.AddRange(new string[] { "TakeRecorder", "TakesCore" }); // VR mocap pawn: record toggle
+			PrivateDependencyModuleNames.AddRange(new string[] { "LevelEditor", "LevelSequenceEditor" }); // cinematic text editor preview
 		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		

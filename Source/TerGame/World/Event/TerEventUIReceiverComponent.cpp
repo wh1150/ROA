@@ -3,8 +3,10 @@
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Engine/World.h"
+#include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/TerControlHintMessage.h"
 #include "Player/TerPlayerController.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
 #include "World/Event/TerEventHostComponent.h"
@@ -35,17 +37,25 @@ void UTerEventUIReceiverComponent::BeginPlay()
 	UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
 	ActionListener = Messages.RegisterListener(TerEventTags::Action_ShowPopup, this, &ThisClass::HandleAction);
 	HintActionListener = Messages.RegisterListener(TerEventTags::Action_ShowHint, this, &ThisClass::HandleAction);
+	FeatureLockListener = Messages.RegisterListener(
+		TerEventTags::Action_FeatureLock, this, &ThisClass::HandleAction);
+	FeatureUnlockListener = Messages.RegisterListener(
+		TerEventTags::Action_FeatureUnlock, this, &ThisClass::HandleAction);
 	AckListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Acknowledged, this, &ThisClass::HandleAcknowledged);
 	ClosedListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Closed, this, &ThisClass::HandleClosed);
 	ResetListener = Messages.RegisterListener(TerWorldResetTags::Message_Reset, this, &ThisClass::HandleReset);
 	FGameplayTagContainer Tags;
 	Tags.AddTag(TerEventTags::Action_ShowPopup);
 	Tags.AddTag(TerEventTags::Action_ShowHint);
+	Tags.AddTag(TerEventTags::Action_FeatureLock);
+	Tags.AddTag(TerEventTags::Action_FeatureUnlock);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
 		ActionListener.Unregister();
 		HintActionListener.Unregister();
+		FeatureLockListener.Unregister();
+		FeatureUnlockListener.Unregister();
 		AckListener.Unregister();
 		ClosedListener.Unregister();
 		ResetListener.Unregister();
@@ -84,6 +94,8 @@ void UTerEventUIReceiverComponent::ShutdownReceiver()
 	bRegistered = false;
 	ActionListener.Unregister();
 	HintActionListener.Unregister();
+	FeatureLockListener.Unregister();
+	FeatureUnlockListener.Unregister();
 	AckListener.Unregister();
 	ClosedListener.Unregister();
 	ResetListener.Unregister();
@@ -105,6 +117,11 @@ void UTerEventUIReceiverComponent::HandleAction(FGameplayTag Channel, const FTer
 	if (Channel == TerEventTags::Action_ShowHint)
 	{
 		HandleShowHint(Copy);
+		return;
+	}
+	if (Channel == TerEventTags::Action_FeatureLock || Channel == TerEventTags::Action_FeatureUnlock)
+	{
+		HandleFeatureLock(Copy);
 		return;
 	}
 	const FTerEventShowPopupPayload* Payload = Copy.Payload.GetPtr<FTerEventShowPopupPayload>();
@@ -173,6 +190,57 @@ void UTerEventUIReceiverComponent::HandleShowHint(const FTerDialogueActionReques
 	Finish(Request, true);
 }
 
+void UTerEventUIReceiverComponent::HandleFeatureLock(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventFeatureLockPayload* Payload = Request.Payload.GetPtr<FTerEventFeatureLockPayload>();
+	if (Request.PayloadVersion != 1 || !Payload || !Payload->Feature.IsValid())
+	{
+		Finish(Request, false, FText::FromString(TEXT("Feature Lock/Unlock requires a version 1 payload with Feature.")));
+		return;
+	}
+
+	APlayerController* Player = Host->GetSessionPlayerController(Request.SessionId);
+	ATerPlayerState* PlayerState = IsValid(Player) && Player->IsLocalController()
+		? Player->GetPlayerState<ATerPlayerState>()
+		: nullptr;
+	UTerFeatureAccessComponent* FeatureAccess = IsValid(PlayerState) && PlayerState->HasAuthority()
+		? PlayerState->FindComponentByClass<UTerFeatureAccessComponent>()
+		: nullptr;
+	if (!FeatureAccess)
+	{
+		Finish(Request, false, FText::FromString(TEXT("Feature Lock/Unlock requires a local authority PlayerState.")));
+		return;
+	}
+
+	const FGameplayTagContainer Feature(Payload->Feature);
+	if (Request.ActionTag == TerEventTags::Action_FeatureLock)
+	{
+		FeatureAccess->LockFeatures(Feature);
+	}
+	else
+	{
+		FeatureAccess->UnlockFeatures(Feature);
+	}
+
+	Finish(Request, true);
+}
+
+void UTerEventUIReceiverComponent::UnbindPlayerIfIdle(ATerPlayerController* Player)
+{
+	if (!IsValid(Player))
+	{
+		return;
+	}
+	for (const auto& Pair : Operations)
+	{
+		if (Pair.Value.Presentation.PlayerController == Player)
+		{
+			return;
+		}
+	}
+	Player->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);
+}
+
 bool UTerEventUIReceiverComponent::Matches(const FTerPopupResponseMessage& Message) const
 {
 	const FTerEventPopupOperation* Operation = Operations.Find(Message.RequestId);
@@ -213,18 +281,7 @@ void UTerEventUIReceiverComponent::Cleanup(FGuid RequestId)
 		return;
 	}
 	ATerPlayerController* Player = Cast<ATerPlayerController>(Operation.Presentation.PlayerController);
-	if (IsValid(Player))
-	{
-		bool bStillObserved = false;
-		for (const auto& Pair : Operations)
-		{
-			bStillObserved |= Pair.Value.Presentation.PlayerController == Player;
-		}
-		if (!bStillObserved)
-		{
-			Player->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);
-		}
-	}
+	UnbindPlayerIfIdle(Player);
 	Operation.Presentation.bVisible = false;
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -254,7 +311,7 @@ void UTerEventUIReceiverComponent::Finish(FTerDialogueActionRequest Request, boo
 		{
 			if (!Playback->CompleteReceiverActionWithResult(this, Completion))
 			{
-				UE_LOG(LogTer, Verbose, TEXT("ShowPopup completion rejected: %s"), *Request.RequestId.ToString());
+				UE_LOG(LogTer, Verbose, TEXT("UI action completion rejected: %s"), *Request.RequestId.ToString());
 			}
 		}
 	}

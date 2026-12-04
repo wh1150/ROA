@@ -25,6 +25,7 @@ public:
 	virtual bool StartAttack() override;
 	virtual bool CanDodge() const override;
 	virtual bool StartDodge() override;
+	virtual float GetPlayerLoseDistance() const override { return LoseSightDistance; }
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	
 	void UpdateAimOffset(float DeltaTime);

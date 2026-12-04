@@ -33,6 +33,7 @@ public:
 	bool IsWeaponSheathed() const;
 	bool StartSheathe();
 	virtual bool CanDodge() const override;
+	virtual float GetPlayerLoseDistance() const override { return MaxChaseDistance; }
 
 	/* 칼을 손 소켓 또는 검집 소켓에 붙인다. 납도 중에는 블렌드와 무관하게 칼이 검집에 고정된다. */
 	void AttachSwordToHand(bool bToHand);

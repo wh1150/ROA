@@ -3,6 +3,7 @@
 namespace TerCameraTags
 {
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect, "Ter.ScreenEffect");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_LockOn, "Ter.ScreenEffect.Player.LockOn");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Dash_Start, "Ter.ScreenEffect.Player.Dash.Start");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Dodge_Just, "Ter.ScreenEffect.Player.Dodge.Just");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_Light, "Ter.ScreenEffect.Player.Hit.Light");
@@ -80,6 +81,14 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Buck, "Ter.Camera.Profile.Execution.Buck");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Slash, "Ter.Camera.Profile.Execution.Slash");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Finale, "Ter.Camera.Profile.Execution.Finale");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Rip, "Ter.Camera.Profile.Execution.Rip");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Deflect, "Ter.Camera.Profile.Execution.Deflect");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_Swarm, "Ter.Camera.Profile.Execution.Swarm");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Execution_LeapPrepare, "Ter.Camera.Profile.Execution.LeapPrepare");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Grab_Capture, "Ter.Camera.Profile.Grab.Capture");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Grab_Mash, "Ter.Camera.Profile.Grab.Mash");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Grab_Escape, "Ter.Camera.Profile.Grab.Escape");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Grab_Throw, "Ter.Camera.Profile.Grab.Throw");
 	
 	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory1, "Ter.Camera.Profile.UI.Inventory1");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory2, "Ter.Camera.Profile.UI.Inventory2");

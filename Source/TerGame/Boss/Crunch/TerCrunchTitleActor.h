@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Text3DActor.h"
+#include "Rendering/TerCustomStencil.h"
 #include "UI/Foundation/TerUIEffectTypes.h"
 #include "TerCrunchTitleActor.generated.h"
 
@@ -14,7 +15,7 @@ class TERGAME_API ATerCrunchTitleActor : public AText3DActor
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CinematicStencil = 246;
+	static constexpr int32 CinematicStencil = TerCustomStencil::CinematicMask;
 
 	// --- 시퀀서에서 0부터 1까지 키를 주면 현재 프레임의 복호화 상태를 표시한다.
 	UFUNCTION(BlueprintCallable, Category="Crunch Title")

@@ -255,15 +255,10 @@ FString UTerSlumBlueprintLibrary::ConfigureCorridorGraphs(bool bDryRun)
 		Layout->HouseClasses = Classes; Layout->bAllowCurves = Curve;
 		Layout->DebugExportPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SlumPlan/") + Name + TEXT("_placements.json"));
 		LayoutNode->SetNodePosition(350, 0);
-		UPCGSpawnActorSettings* Spawn; UPCGNode* SpawnNode = Graph->AddNodeOfType(Spawn);
-		Spawn->SetTemplateActorClass(ATerShantyHouse::StaticClass()); Spawn->bSpawnByAttribute = true; Spawn->SpawnAttribute = TEXT("ActorClass");
-		Spawn->Option = EPCGSpawnActorOption::NoMerging; Spawn->AttachOptions = EPCGAttachOptions::InFolder; Spawn->bForceDisableActorParsing = true;
-		SpawnNode->SetNodePosition(700, 0);
 		Graph->AddEdge(Spline, PCGPinConstants::DefaultOutputLabel, LayoutNode, PCGPinConstants::DefaultInputLabel);
-		Graph->AddEdge(LayoutNode, PCGPinConstants::DefaultOutputLabel, SpawnNode, PCGPinConstants::DefaultInputLabel);
 		for (UPCGNode* Existing : ExistingSpawners) { Graph->AddEdge(Existing, PCGPinConstants::DefaultOutputLabel, LayoutNode, TEXT("Occupied")); }
 		Row->SetNumberField(TEXT("retainedLongPartSpawners"), ExistingSpawners.Num());
-		Graph->AddEdge(SpawnNode, PCGPinConstants::DefaultOutputLabel, Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel);
+		Graph->AddEdge(LayoutNode, PCGPinConstants::DefaultOutputLabel, Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel);
 		Graph->PostEditChange();
 		Graph->MarkPackageDirty();
 		Graph->EnableNotificationsForEditor();

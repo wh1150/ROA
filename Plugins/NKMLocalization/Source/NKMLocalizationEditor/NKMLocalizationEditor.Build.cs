@@ -20,7 +20,9 @@ public class NKMLocalizationEditor : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"BlueprintGraph",
 				"DesktopPlatform",
+				"GraphEditor",
 				"InputCore",
 				"Json",
 				"LevelEditor",

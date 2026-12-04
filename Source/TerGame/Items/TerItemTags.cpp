@@ -74,7 +74,21 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Torso, "Ter.Item.Equipment.Equipped.CharacterModule.Torso");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Arm, "Ter.Item.Equipment.Equipped.CharacterModule.Arm");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Leg, "Ter.Item.Equipment.Equipped.CharacterModule.Leg");
-	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Frame, "Ter.Item.Equipment.Equipped.Frame");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Skeletal_Head, "Ter.Item.Equipment.Equipped.Skeletal.Head");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Skeletal_Hair, "Ter.Item.Equipment.Equipped.Skeletal.Hair");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Skeletal_Torso, "Ter.Item.Equipment.Equipped.Skeletal.Torso");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Skeletal_Arm, "Ter.Item.Equipment.Equipped.Skeletal.Arm");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Skeletal_Leg, "Ter.Item.Equipment.Equipped.Skeletal.Leg");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Skeletal_Outfit, "Ter.Item.Equipment.Equipped.Skeletal.Outfit");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_HeadDeco, "Ter.Item.Equipment.Equipped.Static.HeadDeco");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_Shoulder, "Ter.Item.Equipment.Equipped.Static.Shoulder");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_Back, "Ter.Item.Equipment.Equipped.Static.Back");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_Spine, "Ter.Item.Equipment.Equipped.Static.Spine");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_Tailbone, "Ter.Item.Equipment.Equipped.Static.Tailbone");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_Elbow, "Ter.Item.Equipment.Equipped.Static.Elbow");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_Hand, "Ter.Item.Equipment.Equipped.Static.Hand");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_Knee, "Ter.Item.Equipment.Equipped.Static.Knee");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Static_Foot, "Ter.Item.Equipment.Equipped.Static.Foot");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack1, "Ter.Item.Equipment.Katana.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack2, "Ter.Item.Equipment.Katana.Attack2");
@@ -87,6 +101,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Attack1, "Ter.Item.Equipment.GreatSword.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst1, "Ter.Item.Equipment.GreatSword.Burst1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst2, "Ter.Item.Equipment.GreatSword.Burst2");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst2_FollowUp, "Ter.Item.Equipment.GreatSword.Burst2.FollowUp");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst3, "Ter.Item.Equipment.GreatSword.Burst3");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst4, "Ter.Item.Equipment.GreatSword.Burst4");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Attack2, "Ter.Item.Equipment.GreatSword.Attack2");
