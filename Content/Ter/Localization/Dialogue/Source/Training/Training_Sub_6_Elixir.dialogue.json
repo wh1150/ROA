@@ -1,0 +1,74 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_6_Elixir",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G853701E741A218F2689B26B1796A1E46"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G853701E741A218F2689B26B1796A1E46",
+			"type": "Action",
+			"actionId": "Check Acquire Elixir",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Pickup",
+				"bWait": true
+			},
+			"next": "Node.G3FCB841D41F56615C4D811BBBEF2197F"
+		},
+		{
+			"nodeId": "Node.G3FCB841D41F56615C4D811BBBEF2197F",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G3FCB841D41F56615C4D811BBBEF2197F",
+				"source": "치료킷을 사용해서 회복할 수 있어. 다쳤으면 사용하자."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G2DFB8D954B69D8E6BA59A4A6368844C5"
+		},
+		{
+			"nodeId": "Node.G2DFB8D954B69D8E6BA59A4A6368844C5",
+			"type": "Action",
+			"actionId": "Shot Heal Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Heal"
+			},
+			"next": "Node.End"
+		}
+	]
+}

@@ -1,0 +1,73 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_3_InteractWeapon",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G67C69CDB4B133F378C47B68BE2A3B905"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G6B3228074BF9D8F50BD3EFA9744B83D3",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G6B3228074BF9D8F50BD3EFA9744B83D3",
+				"source": "저기서 장비를 우선 착용하자."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G92DE85E24F6FC78CA84C09836B994371",
+			"type": "Action",
+			"actionId": "Issue_Training_Interact",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Interact",
+				"bResetProgress": false
+			},
+			"next": "Node.G6B3228074BF9D8F50BD3EFA9744B83D3"
+		},
+		{
+			"nodeId": "Node.G67C69CDB4B133F378C47B68BE2A3B905",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.G92DE85E24F6FC78CA84C09836B994371"
+		}
+	]
+}

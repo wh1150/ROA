@@ -1,0 +1,26 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Sub_2_Move",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 928,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G2D7570C045B27281E20A93A314308746",
+			"x": 208,
+			"y": -80
+		},
+		{
+			"nodeId": "Node.GEDEE0D704EC8F478B64EE9ACF4476EA1",
+			"x": 560,
+			"y": 0
+		}
+	]
+}

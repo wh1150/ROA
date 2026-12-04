@@ -40,6 +40,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Combat", meta=(Categories="Ter.Character.Type.Enemy"))
 	FGameplayTag TargetRankTag;
 
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="AI|Combat")
+	virtual bool ForceDetectPlayer(ATerCharacter* Player) override;
+	
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	float GetKillNuxReward() const;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
@@ -54,7 +57,6 @@ public:
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	virtual bool OnSquadJoined(ATerCharacter* Player);
-	virtual bool ForceDetectPlayer(ATerCharacter* Player) override;
 	virtual bool StartAttack() { return true; }
 	virtual bool CanDodge() const { return true; }
 	virtual bool StartDodge();

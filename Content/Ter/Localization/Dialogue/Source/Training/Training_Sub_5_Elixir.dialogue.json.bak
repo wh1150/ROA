@@ -1,0 +1,74 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_5_Elixir",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G1F0632AA4E8AB23D40DAA69E7FD0AC48"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G1F0632AA4E8AB23D40DAA69E7FD0AC48",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G1F0632AA4E8AB23D40DAA69E7FD0AC48",
+				"source": "뭔가 이상하네... 다치진 않았어?"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G4D8C43FB441AE32B96F7CFA52C241480"
+		},
+		{
+			"nodeId": "Node.G07AA8D4F474F075EAB2E7D90B7BCEB67",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G07AA8D4F474F075EAB2E7D90B7BCEB67",
+				"source": "앞쪽 상자에 치료킷이 있을거야"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 3,
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G4D8C43FB441AE32B96F7CFA52C241480",
+			"type": "Action",
+			"actionId": "Issue Acquire Elixir",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Pickup",
+				"bResetProgress": false
+			},
+			"next": "Node.G07AA8D4F474F075EAB2E7D90B7BCEB67"
+		}
+	]
+}

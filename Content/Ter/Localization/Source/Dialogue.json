@@ -416,6 +416,61 @@
 					}
 				},
 				{
+					"key": "Text.G0518423A4637D0342AC10CB71023F3AC",
+					"source": "앞으로 계속 이동해봐.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_Move",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_1_Move.dialogue.json",
+						"NodeId": "Node.G0518423A4637D0342AC10CB71023F3AC",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G07AA8D4F474F075EAB2E7D90B7BCEB67",
+					"source": "앞쪽 상자에 치료킷이 있을거야",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_5_Elixir",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_5_Elixir.dialogue.json",
+						"NodeId": "Node.G07AA8D4F474F075EAB2E7D90B7BCEB67",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G098F580C46B1D2708DCB548BAFD4866F",
+					"source": "어렵지 않으니 일단 처리하자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_4_InteractWeapon.dialogue.json",
+						"NodeId": "Node.G098F580C46B1D2708DCB548BAFD4866F",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G1F0632AA4E8AB23D40DAA69E7FD0AC48",
+					"source": "뭔가 이상하네... 다치진 않았어?",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_5_Elixir",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_5_Elixir.dialogue.json",
+						"NodeId": "Node.G1F0632AA4E8AB23D40DAA69E7FD0AC48",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G2D7570C045B27281E20A93A314308746",
+					"source": "오늘은 오랜만에 기초 훈련부터 시작해보자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_2_Move",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_2_Move.dialogue.json",
+						"NodeId": "Node.G2D7570C045B27281E20A93A314308746",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.G345C838147E9E82377599A8FDF723AE6",
 					"source": "우리를 추적하기 위해 아이기스가 병력 증원을 요청했나봐.\r\n이쪽으로는 못갈 것 같아. 돌아가보자.",
 					"metadata":
@@ -427,13 +482,13 @@
 					}
 				},
 				{
-					"key": "Text.G39425FF04B421C82D6A63C89F9EC11CF",
-					"source": "앞 쪽으로 이동해보자.",
+					"key": "Text.G34E08E0741EA71208F6FEDA732ACA57F",
+					"source": "이상하네...",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_InteractWeapon",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
-						"NodeId": "Node.G39425FF04B421C82D6A63C89F9EC11CF",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_4_InteractWeapon.dialogue.json",
+						"NodeId": "Node.G34E08E0741EA71208F6FEDA732ACA57F",
 						"SpeakerId": "Ark"
 					}
 				},
@@ -460,6 +515,17 @@
 					}
 				},
 				{
+					"key": "Text.G3FCB841D41F56615C4D811BBBEF2197F",
+					"source": "치료킷을 사용해서 회복할 수 있어. 다쳤으면 사용하자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_6_Elixir",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_6_Elixir.dialogue.json",
+						"NodeId": "Node.G3FCB841D41F56615C4D811BBBEF2197F",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.G4FABF37341F52929AD678A9766015A6B",
 					"source": "텍스트2",
 					"metadata":
@@ -482,13 +548,35 @@
 					}
 				},
 				{
+					"key": "Text.G60F7E0724218D71BFBF1BBAB949C2BF7",
+					"source": "이제 다음 방으로... 어?",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_4_InteractWeapon.dialogue.json",
+						"NodeId": "Node.G60F7E0724218D71BFBF1BBAB949C2BF7",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.G68D41EDB40DE1FD70C92B0923C91C8BD",
-					"source": "앞으로 이동해보자.",
+					"source": "자, 엘리 한번 앞으로 이동해볼래?",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_Enter",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_Enter.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_0_Enter.dialogue.json",
 						"NodeId": "Node.G68D41EDB40DE1FD70C92B0923C91C8BD",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G6B3228074BF9D8F50BD3EFA9744B83D3",
+					"source": "저기서 장비를 우선 착용하자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_3_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_3_InteractWeapon.dialogue.json",
+						"NodeId": "Node.G6B3228074BF9D8F50BD3EFA9744B83D3",
 						"SpeakerId": "Ark"
 					}
 				},
@@ -520,8 +608,19 @@
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_Enter",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_Enter.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_0_Enter.dialogue.json",
 						"NodeId": "Node.G91E44C164435EEBA237E9DB5D4BA1D2F",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G9CFC687D49A7A1EDA1EC8BB933756873",
+					"source": "여러 대도 문제 없네. 다음 방으로 이동하자.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_4_InteractWeapon.dialogue.json",
+						"NodeId": "Node.G9CFC687D49A7A1EDA1EC8BB933756873",
 						"SpeakerId": "Ark"
 					}
 				},
@@ -538,11 +637,11 @@
 				},
 				{
 					"key": "Text.GACFDEF7C4111293D49F50AB265A171DC",
-					"source": "잘했어.",
+					"source": "좋아. 잘했어.",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_InteractWeapon",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_4_InteractWeapon.dialogue.json",
 						"NodeId": "Node.GACFDEF7C4111293D49F50AB265A171DC",
 						"SpeakerId": "Ark"
 					}
@@ -560,34 +659,23 @@
 				},
 				{
 					"key": "Text.GBB96E914490C4453281F3D83816EDCB9",
-					"source": "어? 원래 여기서 봇들이 등장했나?",
+					"source": "만만한 상대야. 준비 운동으로 딱 좋은걸 단숨에 처리하자.",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_InteractWeapon",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_4_InteractWeapon.dialogue.json",
 						"NodeId": "Node.GBB96E914490C4453281F3D83816EDCB9",
 						"SpeakerId": "Ark"
 					}
 				},
 				{
-					"key": "Text.GE395A2A1478FFF4ED8534DADCAAF63D4",
-					"source": "세마리라니, 조심해서 처치해보자.",
+					"key": "Text.GC40D72D0419A27780C76D5AD270D6A71",
+					"source": "좋아, 문제 없는 것 같네.",
 					"metadata":
 					{
-						"DialogueId": "Training.Training_Sub_InteractWeapon",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
-						"NodeId": "Node.GE395A2A1478FFF4ED8534DADCAAF63D4",
-						"SpeakerId": "Ark"
-					}
-				},
-				{
-					"key": "Text.GEE1989274302202DCA30EFAD6A6FCF12",
-					"source": "저기 쓸만한 무기가 있는 것 같아. 가보자.",
-					"metadata":
-					{
-						"DialogueId": "Training.Training_Sub_InteractWeapon",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_InteractWeapon.dialogue.json",
-						"NodeId": "Node.GEE1989274302202DCA30EFAD6A6FCF12",
+						"DialogueId": "Training.Training_Sub_Move",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_1_Move.dialogue.json",
+						"NodeId": "Node.GC40D72D0419A27780C76D5AD270D6A71",
 						"SpeakerId": "Ark"
 					}
 				},
@@ -597,8 +685,19 @@
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_Enter",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_Enter.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_0_Enter.dialogue.json",
 						"NodeId": "Node.GEF864EB44E28A45034B68EAF245FB5F1",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GF885F5A84166EA8745A4FB81EEBCBF0E",
+					"source": "원래 여기서 3기나 등장했나?",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_InteractWeapon",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_4_InteractWeapon.dialogue.json",
+						"NodeId": "Node.GF885F5A84166EA8745A4FB81EEBCBF0E",
 						"SpeakerId": "Ark"
 					}
 				},

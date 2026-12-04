@@ -1,0 +1,31 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Sub_6_Elixir",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 608,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -144,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G2DFB8D954B69D8E6BA59A4A6368844C5",
+			"x": 128,
+			"y": 160
+		},
+		{
+			"nodeId": "Node.G3FCB841D41F56615C4D811BBBEF2197F",
+			"x": 128,
+			"y": -32
+		},
+		{
+			"nodeId": "Node.G853701E741A218F2689B26B1796A1E46",
+			"x": 128,
+			"y": -144
+		}
+	]
+}
