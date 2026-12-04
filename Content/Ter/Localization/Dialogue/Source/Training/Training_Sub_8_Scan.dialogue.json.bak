@@ -1,0 +1,173 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_8_Scan",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G8BC82B5540BAECE39482A09ED9AE4498"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G8BC82B5540BAECE39482A09ED9AE4498",
+			"type": "Action",
+			"actionId": "Lock Door",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Lock"
+				},
+				"bActive": false,
+				"bImmediate": false
+			},
+			"next": "Node.G9C3D10BE4E71DAB4E2343BB95A9C61AD"
+		},
+		{
+			"nodeId": "Node.G5437C89D493B26322221A3A4E2A2D326",
+			"type": "Action",
+			"actionId": "Issue Combat4",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat4",
+				"bResetProgress": false
+			},
+			"next": "Node.GF38C57294517BA293CF0A89BCCEEF99B"
+		},
+		{
+			"nodeId": "Node.GF38C57294517BA293CF0A89BCCEEF99B",
+			"type": "Action",
+			"actionId": "Check Combat4",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat4",
+				"bWait": true
+			},
+			"next": "Node.G5179E7C44E3E58ED466BF68123559F7A"
+		},
+		{
+			"nodeId": "Node.G12CDD0BE445D359CA2D75CA32579DE33",
+			"type": "Action",
+			"actionId": "Active Door",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Door"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G151E877745B69BA8F38CED8A7DB51103",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.G12CDD0BE445D359CA2D75CA32579DE33"
+		},
+		{
+			"nodeId": "Node.G5179E7C44E3E58ED466BF68123559F7A",
+			"type": "Action",
+			"actionId": "Erase Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.G151E877745B69BA8F38CED8A7DB51103"
+		},
+		{
+			"nodeId": "Node.G6FBDE2EA4F7B440D2D2B0F895E251C54",
+			"type": "Action",
+			"actionId": "Erase Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.G71D6EAEC487756C87A3C57BC8505BAC6"
+		},
+		{
+			"nodeId": "Node.G71D6EAEC487756C87A3C57BC8505BAC6",
+			"type": "Action",
+			"actionId": "Show Perfact Guard Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Perfact_Guard"
+			},
+			"next": "Node.G5437C89D493B26322221A3A4E2A2D326"
+		},
+		{
+			"nodeId": "Node.G9C3D10BE4E71DAB4E2343BB95A9C61AD",
+			"type": "Action",
+			"actionId": "Spawn Enemy",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Enemy"
+				},
+				"bForceDetectPlayerAfterSpawn": true
+			},
+			"next": "Node.G6FBDE2EA4F7B440D2D2B0F895E251C54"
+		}
+	]
+}

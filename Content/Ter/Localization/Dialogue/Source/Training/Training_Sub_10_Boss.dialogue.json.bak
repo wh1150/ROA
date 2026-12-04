@@ -1,0 +1,56 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_10_Boss",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.GB842C62247639C2B59A400A02CC9B707"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G5829E43B4D136F9AE28A4C8100530227",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G5829E43B4D136F9AE28A4C8100530227",
+				"source": "거의 다왔어. 마지막 적은 강력하니까 치료킷을 충전해줄게."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 7,
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.GB842C62247639C2B59A400A02CC9B707",
+			"type": "Action",
+			"actionId": "Refill Potion",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Item.RefillPotion",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+			},
+			"next": "Node.G5829E43B4D136F9AE28A4C8100530227"
+		}
+	]
+}

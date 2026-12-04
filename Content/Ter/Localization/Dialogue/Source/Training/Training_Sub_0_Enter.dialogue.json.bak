@@ -80,7 +80,7 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Transition.Wait",
-			"waitPolicy": "WaitForCompletion",
+			"waitPolicy": "FireAndForget",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
@@ -119,7 +119,7 @@
 			"payloadVersion": 1,
 			"payload":
 			{
-				"HintId": "Move"
+				"HintId": "Move_1"
 			},
 			"next": "Node.End"
 		},

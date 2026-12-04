@@ -449,6 +449,17 @@
 					}
 				},
 				{
+					"key": "Text.G18EAB77F46E1073FCBDE33A8E68B9C53",
+					"source": "... 이런! 엘리 지금 당장...!",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_11_Boss",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_11_Boss.dialogue.json",
+						"NodeId": "Node.G18EAB77F46E1073FCBDE33A8E68B9C53",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.G1F0632AA4E8AB23D40DAA69E7FD0AC48",
 					"source": "다치진 않았어?",
 					"metadata":
@@ -467,6 +478,17 @@
 						"DialogueId": "Training.Training_Sub_2_Move",
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_2_Move.dialogue.json",
 						"NodeId": "Node.G2D7570C045B27281E20A93A314308746",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G2EADDA4B41F63D35A1ACEC91FFF9816B",
+					"source": "빨리 훈련을 마치고 확인 해봐야겠어.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_6_Elixir",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_6_Elixir.dialogue.json",
+						"NodeId": "Node.G2EADDA4B41F63D35A1ACEC91FFF9816B",
 						"SpeakerId": "Ark"
 					}
 				},
@@ -516,12 +538,23 @@
 				},
 				{
 					"key": "Text.G3FCB841D41F56615C4D811BBBEF2197F",
-					"source": "치료킷을 사용해서 회복할 수 있어. 다쳤으면 사용하자.",
+					"source": "치료킷을 사용해서 회복할 수 있어. 다친 부위에 사용해봐.",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_6_Elixir",
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_6_Elixir.dialogue.json",
 						"NodeId": "Node.G3FCB841D41F56615C4D811BBBEF2197F",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G43E1E5BE4AD8156F21BEEE9CE0192DEA",
+					"source": "(통신이 끊어진다.)",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_11_Boss",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_11_Boss.dialogue.json",
+						"NodeId": "Node.G43E1E5BE4AD8156F21BEEE9CE0192DEA",
 						"SpeakerId": "Ark"
 					}
 				},
@@ -534,6 +567,28 @@
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json",
 						"NodeId": "Node.G4FABF37341F52929AD678A9766015A6B",
 						"SpeakerId": "Player"
+					}
+				},
+				{
+					"key": "Text.G5829E43B4D136F9AE28A4C8100530227",
+					"source": "거의 다왔어. 마지막 적은 강력하니까 치료킷을 충전해줄게.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_10_Boss",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_10_Boss.dialogue.json",
+						"NodeId": "Node.G5829E43B4D136F9AE28A4C8100530227",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G5C88BBC04C467B5E59D8E5B6A98BB4AF",
+					"source": "역시 이상해. 원래 사양보다 더 많이 등장하고 있어.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_6_Elixir",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_6_Elixir.dialogue.json",
+						"NodeId": "Node.G5C88BBC04C467B5E59D8E5B6A98BB4AF",
+						"SpeakerId": "Ark"
 					}
 				},
 				{
@@ -571,7 +626,7 @@
 				},
 				{
 					"key": "Text.G6B3228074BF9D8F50BD3EFA9744B83D3",
-					"source": "저기서 장비를 우선 착용하자.",
+					"source": "우선 저기서 장비를 착용하자.",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_3_InteractWeapon",
@@ -659,7 +714,7 @@
 				},
 				{
 					"key": "Text.GBB96E914490C4453281F3D83816EDCB9",
-					"source": "준비 운동으로 딱 좋은걸 단숨에 처리하자.",
+					"source": "훈련용 워커야. 무기를 사용해서 처치해봐.",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_InteractWeapon",
@@ -680,6 +735,39 @@
 					}
 				},
 				{
+					"key": "Text.GCA34C459423C91475DA8E3B8BE1DC375",
+					"source": "앞쪽에 적들이 이미 배치된 상태 같아. 스겟, 스캔해서 엘리를 도와줘.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_7_Scan",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_7_Scan.dialogue.json",
+						"NodeId": "Node.GCA34C459423C91475DA8E3B8BE1DC375",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GCE06E05A4EA4B3286FB4338A7BCE577C",
+					"source": "......",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_11_Boss",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_11_Boss.dialogue.json",
+						"NodeId": "Node.GCE06E05A4EA4B3286FB4338A7BCE577C",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GD4B51A444F3CA23CE9D8C3ABF04AAD8F",
+					"source": "장갑형 기체는 일반적인 워커들보다 훨씬 까다로울거야. 조심해.",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_9_Armor",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_9_Armor.dialogue.json",
+						"NodeId": "Node.GD4B51A444F3CA23CE9D8C3ABF04AAD8F",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.GEF864EB44E28A45034B68EAF245FB5F1",
 					"source": "다행이야. 동작한다.",
 					"metadata":
@@ -691,8 +779,19 @@
 					}
 				},
 				{
+					"key": "Text.GF43740B248472BABC015109FE2DCCA18",
+					"source": "강력한 상대니까 조심해서...",
+					"metadata":
+					{
+						"DialogueId": "Training.Training_Sub_11_Boss",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_11_Boss.dialogue.json",
+						"NodeId": "Node.GF43740B248472BABC015109FE2DCCA18",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.GF885F5A84166EA8745A4FB81EEBCBF0E",
-					"source": "원래 여기서 3기나 등장했나?",
+					"source": "원래 여기서 세 기나 등장했나?",
 					"metadata":
 					{
 						"DialogueId": "Training.Training_Sub_InteractWeapon",

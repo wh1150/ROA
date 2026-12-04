@@ -33,6 +33,7 @@
 				"textFormat": "Plain"
 			},
 			"advancePolicy": "Timed",
+			"continueImmediately": true,
 			"minimumDisplaySeconds": 5,
 			"next": "Node.End"
 		},

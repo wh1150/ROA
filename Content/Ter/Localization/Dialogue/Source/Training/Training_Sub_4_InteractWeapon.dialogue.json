@@ -68,7 +68,7 @@
 			"text":
 			{
 				"textId": "Text.GBB96E914490C4453281F3D83816EDCB9",
-				"source": "준비 운동으로 딱 좋은걸 단숨에 처리하자."
+				"source": "훈련용 워커야. 무기를 사용해서 처치해봐."
 			},
 			"presentation":
 			{
@@ -163,7 +163,7 @@
 			{
 				"HintId": "Combat_1"
 			},
-			"next": "Node.GBB96E914490C4453281F3D83816EDCB9"
+			"next": "Node.G0CFBC62F4CDFBA8D7B5977824890A975"
 		},
 		{
 			"nodeId": "Node.GBD57B74A4D2331A4ADE5FBB3DD1255C3",
@@ -197,7 +197,7 @@
 			"text":
 			{
 				"textId": "Text.GF885F5A84166EA8745A4FB81EEBCBF0E",
-				"source": "원래 여기서 3기나 등장했나?"
+				"source": "원래 여기서 세 기나 등장했나?"
 			},
 			"presentation":
 			{
@@ -205,7 +205,7 @@
 			},
 			"advancePolicy": "Timed",
 			"minimumDisplaySeconds": 5,
-			"next": "Node.GAB652E7547D497168DA434BA5A411464"
+			"next": "Node.G34E08E0741EA71208F6FEDA732ACA57F"
 		},
 		{
 			"nodeId": "Node.G34E08E0741EA71208F6FEDA732ACA57F",
@@ -242,7 +242,7 @@
 				},
 				"bForceDetectPlayerAfterSpawn": false
 			},
-			"next": "Node.GF885F5A84166EA8745A4FB81EEBCBF0E"
+			"next": "Node.GAB652E7547D497168DA434BA5A411464"
 		},
 		{
 			"nodeId": "Node.G409683944FD3F9D20B61A0B195B1FE13",
@@ -354,7 +354,7 @@
 			"advancePolicy": "Timed",
 			"continueImmediately": true,
 			"minimumDisplaySeconds": 5,
-			"next": "Node.G409683944FD3F9D20B61A0B195B1FE13"
+			"next": "Node.GA75B72C84BD742CE243A6F8700952C33"
 		},
 		{
 			"nodeId": "Node.GEF8781A0451092EE210F97BCC4482EA3",
@@ -404,7 +404,7 @@
 			{
 				"HintId": "Combat_2"
 			},
-			"next": "Node.G34E08E0741EA71208F6FEDA732ACA57F"
+			"next": "Node.GF885F5A84166EA8745A4FB81EEBCBF0E"
 		},
 		{
 			"nodeId": "Node.G5041E4944769A8F805C653B24BB11340",
@@ -442,6 +442,33 @@
 				"bImmediate": false
 			},
 			"next": "Node.G6E94E4D64CAE76E6C14198863447D154"
+		},
+		{
+			"nodeId": "Node.GA75B72C84BD742CE243A6F8700952C33",
+			"type": "Delay",
+			"seconds": 3,
+			"next": "Node.G409683944FD3F9D20B61A0B195B1FE13"
+		},
+		{
+			"nodeId": "Node.G0CFBC62F4CDFBA8D7B5977824890A975",
+			"type": "Action",
+			"actionId": "Lock",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Lock"
+				},
+				"bActive": false,
+				"bImmediate": false
+			},
+			"next": "Node.GBB96E914490C4453281F3D83816EDCB9"
 		}
 	]
 }
