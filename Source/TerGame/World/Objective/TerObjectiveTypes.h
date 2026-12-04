@@ -32,6 +32,10 @@ struct TERGAME_API FTerObjectiveRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	bool bShowMarker = false;
 
+	/** Optional world marker location ID. If empty, the marker uses TargetId. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(EditCondition="bShowMarker"))
+	FName MarkerTargetId;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(MultiLine=true))
 	FText Description;
 
