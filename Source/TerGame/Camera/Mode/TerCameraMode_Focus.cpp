@@ -36,6 +36,7 @@ void UTerCameraMode_Focus::OnActivation()
 	bProfileInitialized = false;
 	bFocusPointInitialized = false;
 	bSocketLagInitialized = false;
+	PlayerRelativeOffset.Reset();
 }
 
 void UTerCameraMode_Focus::ResetAfterTeleport()
@@ -46,6 +47,7 @@ void UTerCameraMode_Focus::ResetAfterTeleport()
 	bProfileInitialized = false;
 	bFocusPointInitialized = false;
 	bSocketLagInitialized = false;
+	PlayerRelativeOffset.Reset();
 }
 
 bool UTerCameraMode_Focus::IsProfilePresentationComplete(FGameplayTag ProfileTag) const
@@ -66,6 +68,26 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 	const FTerFocusCameraProfile& TargetProfile = ResolveProfile(RequestContext.ProfileTag);
 	AActor* FocusTarget = ResolveFocusTarget();
 	const bool bProfileChanged = bProfileInitialized && RequestContext.ProfileTag != ActiveProfileTag;
+	const AActor* CameraOwner = GetTargetActor();
+	const bool bUsePlayerRelativePlacement = TargetProfile.PlacementRule == ETerFocusPlacementRule::PlayerRelative && CameraOwner;
+	if (!bUsePlayerRelativePlacement)
+	{
+		PlayerRelativeOffset.Reset();
+	}
+	else if (!PlayerRelativeOffset.IsSet())
+	{
+		const UTerCameraComponent* CameraComponent = GetTerCameraComponent();
+		FVector Offset = CameraComponent->GetComponentLocation() - CameraOwner->GetActorLocation();
+		if (Offset.SizeSquared2D() <= UE_SMALL_NUMBER)
+		{
+			const FRotator CameraYaw(0.0, CameraComponent->GetComponentRotation().Yaw, 0.0);
+			const FVector FallbackOffset = -CameraYaw.Vector() * FTerFocusCameraProfile().OrbitDistance;
+			Offset.X = FallbackOffset.X;
+			Offset.Y = FallbackOffset.Y;
+		}
+
+		PlayerRelativeOffset = Offset;
+	}
 
 	if (!bProfileInitialized)
 	{
@@ -95,7 +117,8 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 		bSocketLagInitialized = false;
 	}
 
-	const FVector TargetFocusPoint = ResolveProfileFocusPoint(TargetProfile, FocusTarget, DeltaTime);
+	FVector UnweightedFocusPoint;
+	const FVector TargetFocusPoint = ResolveProfileFocusPoint(TargetProfile, FocusTarget, DeltaTime, UnweightedFocusPoint);
 	if (!bFocusPointInitialized)
 	{
 		bFocusPointInitialized = true;
@@ -130,11 +153,34 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 	{
 		AnchorActor->GetActorEyesViewPoint(AnchorLocation, AnchorRotation);
 	}
-	const FVector DesiredLocation = bUseAnchor
-		? AnchorLocation
-		: CurrentFocusPoint + OrbitRotation.Vector() * FMath::Max(0.0f, CurrentProfile.OrbitDistance);
+	FVector DesiredLocation = CurrentFocusPoint + OrbitRotation.Vector() * FMath::Max(0.0f, CurrentProfile.OrbitDistance);
+	FVector CollisionStart = CurrentFocusPoint;
+	if (bUseAnchor)
+	{
+		DesiredLocation = AnchorLocation;
+	}
+	else if (bUsePlayerRelativePlacement)
+	{
+		const FVector PlayerLocation = CameraOwner->GetActorLocation();
+		FVector& Offset = PlayerRelativeOffset.GetValue();
+		if (FocusTarget)
+		{
+			const FVector DirectionAwayFromFocus = (PlayerLocation - UnweightedFocusPoint).GetSafeNormal2D();
+			if (!DirectionAwayFromFocus.IsNearlyZero())
+			{
+				const FVector HorizontalOffset = DirectionAwayFromFocus * Offset.Size2D();
+				Offset.X = HorizontalOffset.X;
+				Offset.Y = HorizontalOffset.Y;
+			}
+		}
+
+		// Sweep from the player so collision can shorten the offset without crossing to the target side.
+		CollisionStart = PlayerLocation;
+		DesiredLocation = PlayerLocation + Offset;
+	}
+
 	const FVector ResolvedLocation = ResolveCameraCollision(
-		CurrentFocusPoint,
+		CollisionStart,
 		DesiredLocation,
 		DeltaTime,
 		CurrentProfile.bEnableCollision,
@@ -142,10 +188,10 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 		CollisionRecoveryInterpSpeed,
 		FocusTarget);
 
-	const bool bBlendAnchoredPlacement = ProfileBlendAlpha < 1.0f &&
-		(BlendFromPlacementRule == ETerFocusPlacementRule::Anchor || TargetProfile.PlacementRule == ETerFocusPlacementRule::Anchor);
+	const bool bBlendPlacement = ProfileBlendAlpha < 1.0f &&
+		(BlendFromPlacementRule != ETerFocusPlacementRule::Orbit || TargetProfile.PlacementRule != ETerFocusPlacementRule::Orbit);
 	const float ProfileBlendWeight = FMath::InterpEaseInOut(0.0f, 1.0f, ProfileBlendAlpha, 2.0f);
-	View.Location = bBlendAnchoredPlacement
+	View.Location = bBlendPlacement
 		? FMath::Lerp(BlendFromCameraLocation, ResolvedLocation, ProfileBlendWeight)
 		: ResolvedLocation;
 
@@ -153,7 +199,7 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 	FRotator DesiredRotation = bUseAnchor && CurrentProfile.RotationRule == ETerFocusRotationRule::AnchorRotation
 		? AnchorRotation
 		: (LookDirection.IsNearlyZero() ? (-OrbitRotation.Vector()).Rotation() : LookDirection.Rotation());
-	if (bBlendAnchoredPlacement)
+	if (bBlendPlacement)
 	{
 		const FRotator RotationDelta = (DesiredRotation - BlendFromCameraRotation).GetNormalized();
 		DesiredRotation = BlendFromCameraRotation + RotationDelta * ProfileBlendWeight;
@@ -161,7 +207,15 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 
 	View.Rotation = DesiredRotation;
 	View.ControlRotation = bUseAnchor ? FRotator(0.0f, DesiredRotation.Yaw, 0.0f) : CapturedControlRotation;
+	const UTerCameraModeStack* Stack = GetTerCameraComponent()->GetCameraModeStack();
+	if (Stack && !Stack->IsTopCameraMode(this))
+	{
+		// Blend out from the visible rotation so the previous controller rotation cannot pull the view back.
+		View.ControlRotation = FRotator(DesiredRotation.Pitch, DesiredRotation.Yaw, 0.0f);
+	}
+
 	View.FieldOfView = CurrentProfile.FieldOfView;
+	View.bUseViewYawForMovement = true;
 	View.bPreserveMovementReferenceYaw = bUseAnchor ||
 		(ProfileBlendAlpha < 1.0f && BlendFromPlacementRule == ETerFocusPlacementRule::Anchor);
 }
@@ -238,23 +292,25 @@ AActor* UTerCameraMode_Focus::ResolveFocusTarget() const
 	return RequestContext.TargetActor.Get();
 }
 
-FVector UTerCameraMode_Focus::ResolveProfileFocusPoint(const FTerFocusCameraProfile& Profile, AActor* FocusTarget, float DeltaTime)
+FVector UTerCameraMode_Focus::ResolveProfileFocusPoint(const FTerFocusCameraProfile& Profile, AActor* FocusTarget,
+	float DeltaTime, FVector& OutTargetFocusPoint)
 {
 	if (!FocusTarget)
 	{
-		return bFocusPointInitialized ? CurrentFocusPoint : FVector::ZeroVector;
+		OutTargetFocusPoint = bFocusPointInitialized ? CurrentFocusPoint : FVector::ZeroVector;
+		return OutTargetFocusPoint;
 	}
 
-	const FVector TargetFocusPoint = ResolveTargetFocusPoint(Profile, *FocusTarget, DeltaTime);
+	OutTargetFocusPoint = ResolveTargetFocusPoint(Profile, *FocusTarget, DeltaTime);
 	if (Profile.OwnerFocusWeight <= 0.0f)
 	{
-		return TargetFocusPoint;
+		return OutTargetFocusPoint;
 	}
 
 	const AActor* CameraOwner = GetTargetActor();
 	if (!CameraOwner || CameraOwner == FocusTarget)
 	{
-		return TargetFocusPoint;
+		return OutTargetFocusPoint;
 	}
 
 	FVector OwnerFocusPoint;
@@ -265,7 +321,7 @@ FVector UTerCameraMode_Focus::ResolveProfileFocusPoint(const FTerFocusCameraProf
 	}
 
 	const float OwnerWeight = FMath::Clamp(Profile.OwnerFocusWeight, 0.0f, 1.0f);
-	return FMath::Lerp(TargetFocusPoint, OwnerFocusPoint, OwnerWeight);
+	return FMath::Lerp(OutTargetFocusPoint, OwnerFocusPoint, OwnerWeight);
 }
 
 FVector UTerCameraMode_Focus::ResolveTargetFocusPoint(
@@ -365,4 +421,8 @@ void UTerCameraMode_Focus::ApplySpatialTransition(const FTransform& Transform)
 	LaggedSocketWorldLocation = Transform.TransformPosition(LaggedSocketWorldLocation);
 	BlendFromCameraLocation = Transform.TransformPosition(BlendFromCameraLocation);
 	BlendFromCameraRotation.Yaw = FRotator::NormalizeAxis(BlendFromCameraRotation.Yaw + Yaw);
+	if (PlayerRelativeOffset.IsSet())
+	{
+		PlayerRelativeOffset = Transform.TransformVectorNoScale(PlayerRelativeOffset.GetValue());
+	}
 }

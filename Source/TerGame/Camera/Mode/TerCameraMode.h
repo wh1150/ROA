@@ -38,6 +38,8 @@ struct FTerCameraModeView
 	FRotator Rotation;
 	FRotator ControlRotation;
 	float FieldOfView;
+	/** Use the blended view yaw as the reference for movement input. */
+	bool bUseViewYawForMovement = false;
 	/** True while an anchored camera contributes and movement should hold its previous yaw until input is released. */
 	bool bPreserveMovementReferenceYaw;
 };

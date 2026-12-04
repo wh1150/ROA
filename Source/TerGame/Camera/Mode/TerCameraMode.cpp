@@ -19,6 +19,7 @@ FTerCameraModeView::FTerCameraModeView()
 void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeight)
 {
 	// Input policy follows the incoming mode from the start of the transition.
+	bUseViewYawForMovement = Other.bUseViewYawForMovement;
 	bPreserveMovementReferenceYaw = Other.bPreserveMovementReferenceYaw;
 	if (OtherWeight <= 0.0f)
 	{
