@@ -7,10 +7,16 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "Items/Fragment/TerItemFragment_Rechargeable.h"
+#include "Items/TerItemDefinition.h"
+#include "Items/TerItemInstance.h"
+#include "Player/Component/TerInventoryManagerComponent.h"
+#include "Player/TerPlayerState.h"
 #include "TerLogChannels.h"
 #include "World/Event/TerEventActivatable.h"
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventPlayerDetection.h"
+#include "World/Event/TerEventRefillPotionPayload.h"
 #include "World/Event/TerEventSignal.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Event/TerEventEquipItem.h"
@@ -67,8 +73,11 @@ void UTerEventReceiverComponent::BeginPlay()
 		TerEventTags::Action_EquipItem, this, &ThisClass::HandleAction);
 	AssignQuickBarItemListener = Messages->RegisterListener<FTerDialogueActionRequest>(
 		TerEventTags::Action_AssignQuickBarItem, this, &ThisClass::HandleAction);
+	RefillPotionListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_RefillPotion, this, &ThisClass::HandleAction);
 	Actions.AddTag(TerEventTags::Action_EquipItem);
 	Actions.AddTag(TerEventTags::Action_AssignQuickBarItem);
+	Actions.AddTag(TerEventTags::Action_RefillPotion);
 	Actions.AddTag(TerEventTags::Action_SetActive);
 	Actions.AddTag(TerEventTags::Action_Spawn);
 	Actions.AddTag(TerEventTags::Action_WaitDefeated);
@@ -80,6 +89,7 @@ void UTerEventReceiverComponent::BeginPlay()
 		SetActiveListener.Unregister();
 		EquipItemListener.Unregister();
 		AssignQuickBarItemListener.Unregister();
+		RefillPotionListener.Unregister();
 		SpawnListener.Unregister();
 		WaitDefeatedListener.Unregister();
 		StartBossCombatListener.Unregister();
@@ -121,6 +131,7 @@ void UTerEventReceiverComponent::ShutdownReceiver()
 	SetActiveListener.Unregister();
 	EquipItemListener.Unregister();
 	AssignQuickBarItemListener.Unregister();
+	RefillPotionListener.Unregister();
 	SpawnListener.Unregister();
 	WaitDefeatedListener.Unregister();
 	StartBossCombatListener.Unregister();
@@ -183,6 +194,10 @@ void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDi
 	{
 		HandleItemAction(Request);
 	}
+	else if (Request.ActionTag == TerEventTags::Action_RefillPotion)
+	{
+		HandleRefillPotion(Request);
+	}
 	else if (Request.ActionTag == TerEventTags::Action_SendSignal)
 	{
 		HandleSendSignal(Request);
@@ -243,6 +258,61 @@ void UTerEventReceiverComponent::HandleItemAction(FTerDialogueActionRequest Requ
 	{
 		Operation->Start(GetOwner(), Player, *QuickBarPayload, MoveTemp(Completion));
 	}
+}
+
+void UTerEventReceiverComponent::HandleRefillPotion(FTerDialogueActionRequest Request)
+{
+	if (Request.PayloadVersion != 1 || !Request.Payload.GetPtr<FTerEventRefillPotionPayload>())
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("RefillPotion requires FTerEventRefillPotionPayload version 1.")));
+		return;
+	}
+
+	const APawn* Player = Host->GetSessionPlayerPawn(Request.SessionId);
+	const ATerPlayerState* State = IsValid(Player) ? Player->GetPlayerState<ATerPlayerState>() : nullptr;
+	UTerInventoryManagerComponent* Inventory = IsValid(State) ? State->GetInventoryManagerComponent() : nullptr;
+	if (!IsValid(Inventory) || !State->HasAuthority() || State->GetWorld() != GetWorld())
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("RefillPotion requires the event player's authoritative inventory.")));
+		return;
+	}
+
+	// Charge notifications can synchronously change the inventory or end the event.
+	const TArray<FTerInventoryEntry> Items = Inventory->GetInventoryEntries();
+	for (const FTerInventoryEntry& Entry : Items)
+	{
+		if (!ActiveRequests.Contains(Request.RequestId))
+		{
+			return;
+		}
+		if (!IsValid(Inventory))
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(TEXT("RefillPotion lost the event player's inventory during refill.")));
+			return;
+		}
+
+		UTerItemInstance* Item = Entry.GetItemInstance();
+		if (!IsValid(Item) || !Inventory->ContainsItem(Item))
+		{
+			continue;
+		}
+
+		const UTerItemDefinition* Definition = Item->GetDefinition();
+		const UTerItemFragment_Rechargeable* Rechargeable = Definition
+			? Definition->FindFragment<UTerItemFragment_Rechargeable>()
+			: nullptr;
+		if (Rechargeable && !Rechargeable->RefillCharges(Inventory, Item))
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(FString::Printf(TEXT("RefillPotion could not refill '%s'."), *GetNameSafe(Definition))));
+			return;
+		}
+	}
+
+	FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
 }
 
 void UTerEventReceiverComponent::ClearEquipItemRequest(FGuid RequestId)

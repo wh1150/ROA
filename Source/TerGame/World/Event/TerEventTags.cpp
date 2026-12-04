@@ -21,6 +21,7 @@ namespace TerEventTags
 	UE_DEFINE_GAMEPLAY_TAG(Action_FeatureUnlock, "Ter.Dialogue.Action.Event.Feature.Unlock");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_EquipItem, "Ter.Dialogue.Action.Event.Item.EquipItem", "v2: grant one if unowned, optionally request immediate equip.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_AssignQuickBarItem, "Ter.Dialogue.Action.Event.Item.AssignQuickBarItem", "v1: assign an owned or newly granted usable item to a zero-based QuickBar slot.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_RefillPotion, "Ter.Dialogue.Action.Event.Item.RefillPotion", "v1: refill the event player's owned rechargeable items to their current capacity.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_TrainingDemo, "Ter.Dialogue.Action.Event.Combat.TrainingDemo", "Training dummy attack with a QTE time stop; completes on the expected real defense result.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_DropshipDelivery, "Ter.Dialogue.Action.Event.World.DropshipDelivery", "Fly the role's dropship in, open the ramp and drop its cargo; completes once every enemy has dropped.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_SendSignal, "Ter.Dialogue.Action.Event.World.SendSignal", "Send a signal tag to every role actor implementing TerEventSignalReceiver; completes right after the calls.");
