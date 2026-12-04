@@ -7,6 +7,7 @@
 class ATerCharacter;
 class ATerWalkerCharacter;
 class ATerEnemySpawner;
+class UTerDropshipComponent;
 
 USTRUCT(BlueprintType)
 struct FTerWalkerPatrolSquad
@@ -80,11 +81,17 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
 	TArray<FTerWalkerPatrolSquad> Squads;
 
+	// TerEnemy -> TerGame 모듈 의존 방향을 유지하기 위해 드랍쉽 연결은 Zone에서 처리한다. 투하된 워커는 자동 생성한 전용 스쿼드에 모은다.
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
+	TArray<TObjectPtr<AActor>> Dropships;
+
 private:
 	bool RegisterMember(ATerWalkerCharacter* Walker, int32 SquadIndex);
 	void RemoveMemberInternal(ATerWalkerCharacter* Walker, bool bRestartIdleMovement);
 	static void RestartIdleMovement(ATerWalkerCharacter* Walker);
 	void HandleSpawnerStateChanged(ATerEnemySpawner* Spawner);
+	void HandleCargoDropped(UTerDropshipComponent* Dropship);
 
+	int32 DropshipSquadIndex = INDEX_NONE;
 	bool bPropagatingDetection = false;
 };

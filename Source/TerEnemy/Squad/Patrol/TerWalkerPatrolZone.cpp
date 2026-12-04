@@ -5,6 +5,7 @@
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "World/Spawn/TerEnemySpawner.h"
+#include "World/Dropship/TerDropshipComponent.h"
 
 ATerWalkerPatrolZone::ATerWalkerPatrolZone()
 {
@@ -15,6 +16,11 @@ ATerWalkerPatrolZone::ATerWalkerPatrolZone()
 void ATerWalkerPatrolZone::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (!Dropships.IsEmpty())
+	{
+		DropshipSquadIndex = Squads.AddDefaulted();
+	}
 
 	// 에디터에서 지정한 멤버를 검사하며 다시 등록한다.
 	for (int32 SquadIndex = 0; SquadIndex < Squads.Num(); ++SquadIndex)
@@ -48,10 +54,24 @@ void ATerWalkerPatrolZone::BeginPlay()
 			HandleSpawnerStateChanged(Spawner);
 		}
 	}
+
+	for (AActor* DropshipActor : Dropships)
+	{
+		UTerDropshipComponent* Dropship = IsValid(DropshipActor) ? DropshipActor->FindComponentByClass<UTerDropshipComponent>() : nullptr;
+		if (!IsValid(Dropship) || Dropship->OnCargoDroppedNative.IsBoundToObject(this)) continue;
+		Dropship->OnCargoDroppedNative.AddUObject(this, &ThisClass::HandleCargoDropped);
+		HandleCargoDropped(Dropship);
+	}
 }
 
 void ATerWalkerPatrolZone::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	for (AActor* DropshipActor : Dropships)
+	{
+		UTerDropshipComponent* Dropship = IsValid(DropshipActor) ? DropshipActor->FindComponentByClass<UTerDropshipComponent>() : nullptr;
+		if (IsValid(Dropship)) Dropship->OnCargoDroppedNative.RemoveAll(this);
+	}
+
 	for (FTerWalkerPatrolSquad& Squad : Squads)
 	{
 		for (ATerEnemySpawner* Spawner : Squad.Spawners)
@@ -145,6 +165,19 @@ void ATerWalkerPatrolZone::HandleSpawnerStateChanged(ATerEnemySpawner* Spawner)
 		{
 			AddMember(Walker, SquadIndex);
 			return;
+		}
+	}
+}
+
+void ATerWalkerPatrolZone::HandleCargoDropped(UTerDropshipComponent* Dropship)
+{
+	if (!IsValid(Dropship) || !Squads.IsValidIndex(DropshipSquadIndex)) return;
+
+	for (APawn* Enemy : Dropship->GetSpawnedCargoEnemies())
+	{
+		if (ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(Enemy))
+		{
+			AddMember(Walker, DropshipSquadIndex);
 		}
 	}
 }
