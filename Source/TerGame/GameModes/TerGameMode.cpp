@@ -109,7 +109,7 @@ void ATerGameMode::ReturnToTitleAfterPendingLoadFailure()
 	}
 	// PreLoadMap resets the old loading failure and keeps travel covered until the title is ready.
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this,
-		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Ter/Map/L_MainMenu.L_MainMenu"))));
+		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Ter/Map/M1_OldCity/L_M1_OldCity_P.L_M1_OldCity_P"))));
 }
 
 void ATerGameMode::PostLogin(APlayerController* NewPlayer)
