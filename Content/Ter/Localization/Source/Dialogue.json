@@ -460,6 +460,17 @@
 					}
 				},
 				{
+					"key": "Text.G19CDCE484FEFC077185318A42B5A896D",
+					"source": "엘리. 오늘은 트레이닝 하기로 했잖니.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_Scene2_MeetArk",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_Scene2_MeetArk.dialogue.json",
+						"NodeId": "Node.G19CDCE484FEFC077185318A42B5A896D",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.G1F0632AA4E8AB23D40DAA69E7FD0AC48",
 					"source": "다치진 않았어?",
 					"metadata":
@@ -467,6 +478,17 @@
 						"DialogueId": "Training.Training_Sub_5_Elixir",
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_5_Elixir.dialogue.json",
 						"NodeId": "Node.G1F0632AA4E8AB23D40DAA69E7FD0AC48",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.G26DB62E645E0789CE374A3BBD1E538E3",
+					"source": "자, 저번에 가르쳐줬던 부분 기억하지?\r\n오늘 복습 한 번 해보자!",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_Scene2_PointToYard",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_Scene2_PointToYard.dialogue.json",
+						"NodeId": "Node.G26DB62E645E0789CE374A3BBD1E538E3",
 						"SpeakerId": "Ark"
 					}
 				},
@@ -636,6 +658,17 @@
 					}
 				},
 				{
+					"key": "Text.G78F1027040C51497A9214F99147212A2",
+					"source": "자, 시뮬레이션 준비해줄게.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_Scene2_SendToTutorial",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_Scene2_SendToTutorial.dialogue.json",
+						"NodeId": "Node.G78F1027040C51497A9214F99147212A2",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
 					"key": "Text.G853496CC44153550F3D68C82D056F53A",
 					"source": "뭐라고 말 좀 해봐 스겟",
 					"metadata":
@@ -764,6 +797,17 @@
 						"DialogueId": "Training.Training_Sub_9_Armor",
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Training/Training_Sub_9_Armor.dialogue.json",
 						"NodeId": "Node.GD4B51A444F3CA23CE9D8C3ABF04AAD8F",
+						"SpeakerId": "Ark"
+					}
+				},
+				{
+					"key": "Text.GE74574A44F1FF15CB3DEC9B81AA53F96",
+					"source": "요즘 밖이 흉흉하니 꾸준히 단련을 해야한단다.",
+					"metadata":
+					{
+						"DialogueId": "Prologue.Prologue_Scene2_MoveToYard",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Prologue/Prologue_Scene2_MoveToYard.dialogue.json",
+						"NodeId": "Node.GE74574A44F1FF15CB3DEC9B81AA53F96",
 						"SpeakerId": "Ark"
 					}
 				},
