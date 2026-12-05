@@ -1,4 +1,5 @@
 #include "Cinematic/TerTitleSequenceDirector.h"
+#include "GameModes/TerGameMode.h"
 
 #include "CineCameraActor.h"
 #include "Engine/GameInstance.h"
@@ -85,7 +86,7 @@ void ATerTitleSequenceDirector::BeginPlay()
 	}
 	TransitionFrame = TerTitleSequenceDirectorPrivate::ToDisplayFrame(*MovieScene, MovieScene->GetMarkedFrames()[MarkerIndex].FrameNumber);
 	EndFrame = TerTitleSequenceDirectorPrivate::ToDisplayFrame(*MovieScene, UE::MovieScene::DiscreteExclusiveUpper(MovieScene->GetPlaybackRange()));
-	const int32 StartFrame = TerTitleSequenceDirectorPrivate::ToDisplayFrame(*MovieScene, UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()));
+	MenuStartFrame = TerTitleSequenceDirectorPrivate::ToDisplayFrame(*MovieScene, UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()));
 
 	RequestId = FGuid::NewGuid();
 	Phase = EPhase::Menu;
@@ -103,9 +104,14 @@ void ATerTitleSequenceDirector::BeginPlay()
 		Shutdown();
 		return;
 	}
-	SequencePlayer->SetFrameRange(StartFrame, TransitionFrame - StartFrame);
+	SequencePlayer->SetFrameRange(MenuStartFrame, TransitionFrame - MenuStartFrame);
 	SequencePlayer->PlayLooping(-1);
 	ViewMenuCamera(true);
+
+	if (ATerGameMode* Mode = GetWorld()->GetAuthGameMode<ATerGameMode>())
+	{
+		bWaitForGameplayPreparation = Mode->RegisterInLevelTitle(this);
+	}
 
 	StartListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FGameplayTagContainer>(
 		TerFrontEndTags::StartInCurrentLevel, this, &ThisClass::HandleStart);
@@ -255,12 +261,47 @@ void ATerTitleSequenceDirector::HandleSequenceFinished()
 
 void ATerTitleSequenceDirector::BeginGameStart()
 {
-	ATerPlayerController* PC = Player.Get();
-	UTerEventHostComponent* Host = EventHost.Get();
-	if (Phase != EPhase::Transition || !PC)
+	if (Phase != EPhase::Transition || !Player.IsValid())
 	{
 		return;
 	}
+
+	Phase = EPhase::PreparingGame;
+	if (!bWaitForGameplayPreparation)
+	{
+		StartGameEvent();
+		return;
+	}
+
+	ATerGameMode* Mode = GetWorld()->GetAuthGameMode<ATerGameMode>();
+	if (Mode && Mode->RequestInLevelNewGame(this, FSimpleDelegate::CreateUObject(this, &ThisClass::StartGameEvent)))
+	{
+		return;
+	}
+
+	UE_LOG(LogTer, Warning, TEXT("%s: the game mode rejected the in-level start request."), *GetName());
+	ReleaseOwnedCinematic();
+	ClearStartFade();
+	Phase = EPhase::Menu;
+	if (ULevelSequencePlayer* SequencePlayer = SequenceActor ? SequenceActor->GetSequencePlayer() : nullptr)
+	{
+		SequencePlayer->SetFrameRange(MenuStartFrame, TransitionFrame - MenuStartFrame);
+		SequencePlayer->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(FFrameTime(MenuStartFrame), EUpdatePositionMethod::Jump));
+		SequencePlayer->PlayLooping(-1);
+		ViewMenuCamera(true);
+	}
+	TryPushMenu();
+}
+
+void ATerTitleSequenceDirector::StartGameEvent()
+{
+	ATerPlayerController* PC = Player.Get();
+	if (Phase != EPhase::PreparingGame || !PC)
+	{
+		return;
+	}
+
+	UTerEventHostComponent* Host = EventHost.Get();
 	Phase = EPhase::EventStarting;
 	// The start fade keeps covering the screen (and blocking input) until the event's sequence takes the camera.
 	StopSequence(SequenceActor);
@@ -270,6 +311,15 @@ void ATerTitleSequenceDirector::BeginGameStart()
 	}
 	// The PlayCinematic receiver acquires the cinematic with its own skip.
 	ReleaseOwnedCinematic();
+
+#if WITH_EDITOR && WITH_EDITORONLY_DATA && !UE_BUILD_SHIPPING
+	if (GetWorld()->WorldType == EWorldType::PIE && !bPlayOpeningInPIE)
+	{
+		Finish();
+		return;
+	}
+#endif
+
 	if (Host)
 	{
 		// Ends the title if the session stops before its sequence returns the camera.

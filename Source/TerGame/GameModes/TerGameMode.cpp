@@ -98,10 +98,10 @@ void ATerGameMode::HandlePendingLoadFailed(const FString& SlotName)
 	bPendingLoadFailureTravelRequested = true;
 	bSaveRuntimeFailureLatched = true;
 	UE_LOG(LogTer, Warning, TEXT("Queued save '%s' failed; returning to the title without saving."), *SlotName);
-	GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::ReturnToTitleAfterPendingLoadFailure);
+	GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::ReturnToTitleAfterStartupFailure);
 }
 
-void ATerGameMode::ReturnToTitleAfterPendingLoadFailure()
+void ATerGameMode::ReturnToTitleAfterStartupFailure()
 {
 	if (!HasAuthority() || !GetWorld() || GetWorld()->bIsTearingDown)
 	{
@@ -268,6 +268,11 @@ void ATerGameMode::TryStartGameplayRuntime()
 		return;
 	}
 
+	if (bInLevelNewGameRequested && !bInitialPlacementSucceeded)
+	{
+		return;
+	}
+
 	const ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
 	if (Loading && Loading->GetLoadingScreenDisplayStatus()) return;
 	UTerWorldProgressSubsystem* WorldProgress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
@@ -291,6 +296,12 @@ void ATerGameMode::TryStartGameplayRuntime()
 		return;
 	}
 	StartGameplayPhase();
+	if (bInLevelNewGameRequested)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(InLevelGameplayPreparationTimer);
+		FSimpleDelegate OnGameplayReady = MoveTemp(InLevelGameplayReady);
+		OnGameplayReady.ExecuteIfBound();
+	}
 }
 
 void ATerGameMode::StartGameplayPhase()

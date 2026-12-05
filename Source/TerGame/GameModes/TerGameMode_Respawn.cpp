@@ -986,6 +986,8 @@ void ATerGameMode::NotifyTransitionPawnChanging(ATerPlayerController* Controller
 void ATerGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bRespawnInputShuttingDown = true;
+	GetWorldTimerManager().ClearTimer(InLevelGameplayPreparationTimer);
+	InLevelGameplayReady.Unbind();
 	if (ULoadingScreenManager* Loading = UGameInstance::GetSubsystem<ULoadingScreenManager>(GetGameInstance()))
 		Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
 	

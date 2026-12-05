@@ -54,8 +54,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Title", meta=(ClampMin="0"))
 	float StartFadeDuration = 1.0f;
 
+#if WITH_EDITORONLY_DATA
+	/** Plays the new-game opening in PIE. Packaged games always play the opening. */
+	UPROPERTY(EditInstanceOnly, Category="Title|Debug", meta=(DisplayName="Play Opening in PIE"))
+	bool bPlayOpeningInPIE = true;
+#endif
+
 private:
-	enum class EPhase : uint8 { None, Menu, FadingOut, Transition, EventStarting, EventCinematic, Done };
+	enum class EPhase : uint8 { None, Menu, FadingOut, Transition, PreparingGame, EventStarting, EventCinematic, Done };
 
 	void HandleExperienceLoaded(const UTerExperienceDefinition* Experience);
 	void ViewMenuCamera(bool bRetryNextTick);
@@ -63,6 +69,7 @@ private:
 	void HandleStart(FGameplayTag Channel, const FGameplayTagContainer& Payload);
 	void BeginTransition();
 	void BeginGameStart();
+	void StartGameEvent();
 	void ClearStartFade();
 	void ReleaseOwnedCinematic();
 	/** Restores the player and releases everything this actor holds; idempotent. */
@@ -85,12 +92,14 @@ private:
 
 	EPhase Phase = EPhase::None;
 	FGuid RequestId;
+	int32 MenuStartFrame = 0;
 	int32 TransitionFrame = 0;
 	int32 EndFrame = 0;
 	bool bInputIgnored = false;
 	bool bHUDSuppressed = false;
 	bool bOwnsCinematic = false;
 	bool bOwnsScreenFade = false;
+	bool bWaitForGameplayPreparation = false;
 
 	TWeakObjectPtr<ATerPlayerController> Player;
 	TWeakObjectPtr<APawn> HiddenPawn;
