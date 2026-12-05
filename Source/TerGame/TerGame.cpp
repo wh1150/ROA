@@ -3,6 +3,7 @@
 #include "TerGame.h"
 #include "Modules/ModuleManager.h"
 #include "Character/BodyPart/TerBodyPartCheatExtension.h"
+#include "Cinematic/TerCinematicCheatExtension.h"
 #include "Dialogue/TerDialogueCheatExtension.h"
 #include "Items/Inventory/TerInventoryCheatExtension.h"
 #include "Player/TerPlayerCheatExtension.h"
@@ -31,6 +32,8 @@ public:
 			{ Manager->AddCheatManagerExtension(NewObject<UTerSwordWaveCheatExtension>(Manager)); }
 			if (!Manager->FindCheatManagerExtension<UTerBodyPartCheatExtension>())
 			{ Manager->AddCheatManagerExtension(NewObject<UTerBodyPartCheatExtension>(Manager)); }
+			if (!Manager->FindCheatManagerExtension<UTerCinematicCheatExtension>())
+			{ Manager->AddCheatManagerExtension(NewObject<UTerCinematicCheatExtension>(Manager)); }
 		}));
 #endif
 	}

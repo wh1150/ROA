@@ -34,7 +34,7 @@
 			},
 			"advancePolicy": "Timed",
 			"continueImmediately": true,
-			"minimumDisplaySeconds": 5,
+			"minimumDisplaySeconds": 3,
 			"next": "Node.End"
 		}
 	]
