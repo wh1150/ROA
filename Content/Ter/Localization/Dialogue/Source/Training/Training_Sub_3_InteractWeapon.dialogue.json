@@ -44,7 +44,7 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
-			"waitPolicy": "WaitForCompletion",
+			"waitPolicy": "FireAndForget",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
@@ -57,7 +57,7 @@
 		{
 			"nodeId": "Node.G67C69CDB4B133F378C47B68BE2A3B905",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "Erase Hint",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",

@@ -55,7 +55,7 @@
 				"ObjectiveId": "Training_Boss",
 				"bResetProgress": false
 			},
-			"next": "Node.GF43740B248472BABC015109FE2DCCA18"
+			"next": "Node.G68D0B5454ABD835B6135D28834FF56D7"
 		},
 		{
 			"nodeId": "Node.G8722414D409E6A8A1E5DDEAC90281FB0",
@@ -72,7 +72,7 @@
 				"ObjectiveId": "Training_Boss",
 				"bWait": true
 			},
-			"next": "Node.End"
+			"next": "Node.G5C01CCD848C7CAE1C5DF218E615C9FA7"
 		},
 		{
 			"nodeId": "Node.GF43740B248472BABC015109FE2DCCA18",
@@ -161,6 +161,46 @@
 			"advancePolicy": "Timed",
 			"minimumDisplaySeconds": 5,
 			"next": "Node.G8722414D409E6A8A1E5DDEAC90281FB0"
+		},
+		{
+			"nodeId": "Node.G68D0B5454ABD835B6135D28834FF56D7",
+			"type": "Action",
+			"actionId": "Start Boss Combat",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Combat.StartBossCombat",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Boss"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.GF43740B248472BABC015109FE2DCCA18"
+		},
+		{
+			"nodeId": "Node.G5C01CCD848C7CAE1C5DF218E615C9FA7",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.TransitionArea",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Definition": "/Game/Ter/Data/Transition/DA_Transition_ToTrainingEnd.DA_Transition_ToTrainingEnd",
+				"MoveTargetRole":
+				{
+					"key": "Destination"
+				}
+			},
+			"next": "Node.End"
 		}
 	]
 }

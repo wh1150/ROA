@@ -1,0 +1,60 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Exit",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G04A204FF45346C1A7265A986F818AFE9"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.GD832F70547588F9D7C3064A514D97730",
+			"type": "Action",
+			"actionId": "Transition To TrainingEnd",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.TransitionArea",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Definition": "/Game/Ter/Data/Transition/DA_Transition_ToTrainingEnd.DA_Transition_ToTrainingEnd",
+				"MoveTargetRole":
+				{
+					"key": "Destination"
+				}
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G04A204FF45346C1A7265A986F818AFE9",
+			"type": "Action",
+			"actionId": "Check Boss Clear",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 10000000000,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Boss",
+				"bWait": true
+			},
+			"next": "Node.GD832F70547588F9D7C3064A514D97730"
+		}
+	]
+}

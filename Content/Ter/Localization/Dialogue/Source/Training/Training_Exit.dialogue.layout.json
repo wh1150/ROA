@@ -1,0 +1,26 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Exit",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 688,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G04A204FF45346C1A7265A986F818AFE9",
+			"x": 256,
+			"y": -112
+		},
+		{
+			"nodeId": "Node.GD832F70547588F9D7C3064A514D97730",
+			"x": 256,
+			"y": 0
+		}
+	]
+}
