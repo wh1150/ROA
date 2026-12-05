@@ -54,6 +54,31 @@
 				"ObjectiveId": "Training_Boss",
 				"bWait": true
 			},
+			"next": "Node.GB882B6CA496B95F842E6EBBFB1651800"
+		},
+		{
+			"nodeId": "Node.GB882B6CA496B95F842E6EBBFB1651800",
+			"type": "Action",
+			"actionId": "Force Equip GreatSword",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Item.EquipItem",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 2,
+			"payload":
+			{
+				"ItemDefinition": "/Game/Ter/Item/Definition/Equipment/Weapon/DA_GreatSword_1.DA_GreatSword_1",
+				"bEquipImmediately": true,
+				"Slot":
+				{
+					"slotType":
+					{
+						"tagName": "Ter.Item.Equipment.Slot.Weapon.GreatSword"
+					},
+					"slotIndex": 0
+				}
+			},
 			"next": "Node.GD832F70547588F9D7C3064A514D97730"
 		}
 	]

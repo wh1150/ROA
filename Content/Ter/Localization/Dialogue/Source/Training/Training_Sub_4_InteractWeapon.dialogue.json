@@ -188,7 +188,7 @@
 					"slotIndex": 0
 				}
 			},
-			"next": "Node.GAD59E7394F8D8DA31F1C63A1245A9D95"
+			"next": "Node.G69AF87C94666AF374A80CF84176F96E8"
 		},
 		{
 			"nodeId": "Node.GF885F5A84166EA8745A4FB81EEBCBF0E",
@@ -469,6 +469,27 @@
 				"bImmediate": false
 			},
 			"next": "Node.GBB96E914490C4453281F3D83816EDCB9"
+		},
+		{
+			"nodeId": "Node.G69AF87C94666AF374A80CF84176F96E8",
+			"type": "Action",
+			"actionId": "Focus Spawn",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Spawn1 Focus"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.GAD59E7394F8D8DA31F1C63A1245A9D95"
 		}
 	]
 }
