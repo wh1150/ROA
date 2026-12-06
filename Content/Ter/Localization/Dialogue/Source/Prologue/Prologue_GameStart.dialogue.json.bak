@@ -39,6 +39,12 @@
 				"ReturnFadeDuration": 0.20000000298023224,
 				"LoadingTargets": "None"
 			},
+			"next": "Node.GF2BB818A4FD3B169415931BD0B061435"
+		},
+		{
+			"nodeId": "Node.GF2BB818A4FD3B169415931BD0B061435",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Training/PDA_TerDialogue_Training_Sub_0_Enter.PDA_TerDialogue_Training_Sub_0_Enter",
 			"next": "Node.End"
 		}
 	]

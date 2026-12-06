@@ -22,7 +22,7 @@
 		{
 			"nodeId": "Node.GAF23D8F3450BADFD354FE5892AA25091",
 			"type": "Action",
-			"actionId": "Force Equip Default Weapon",
+			"actionId": "Force Equip Katana",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Item.EquipItem",
@@ -42,7 +42,7 @@
 					"slotIndex": 0
 				}
 			},
-			"next": "Node.GBD57B74A4D2331A4ADE5FBB3DD1255C3"
+			"next": "Node.GE8F5E52D47491C7731256798AB8B6D7B"
 		},
 		{
 			"nodeId": "Node.GE4DE814C446EFE140F7B72B9678704CA",
@@ -490,6 +490,31 @@
 				"bImmediate": false
 			},
 			"next": "Node.GAD59E7394F8D8DA31F1C63A1245A9D95"
+		},
+		{
+			"nodeId": "Node.GE8F5E52D47491C7731256798AB8B6D7B",
+			"type": "Action",
+			"actionId": "Force Equip GreatSword",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Item.EquipItem",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 2,
+			"payload":
+			{
+				"ItemDefinition": "/Game/Ter/Item/Definition/Equipment/Weapon/DA_GreatSword_1.DA_GreatSword_1",
+				"bEquipImmediately": true,
+				"Slot":
+				{
+					"slotType":
+					{
+						"tagName": "Ter.Item.Equipment.Slot.Weapon.GreatSword"
+					},
+					"slotIndex": 0
+				}
+			},
+			"next": "Node.GBD57B74A4D2331A4ADE5FBB3DD1255C3"
 		}
 	]
 }

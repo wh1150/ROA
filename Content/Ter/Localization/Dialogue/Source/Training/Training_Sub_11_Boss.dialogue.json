@@ -159,6 +159,7 @@
 				"textFormat": "Plain"
 			},
 			"advancePolicy": "Timed",
+			"continueImmediately": true,
 			"minimumDisplaySeconds": 5,
 			"next": "Node.G8722414D409E6A8A1E5DDEAC90281FB0"
 		},
