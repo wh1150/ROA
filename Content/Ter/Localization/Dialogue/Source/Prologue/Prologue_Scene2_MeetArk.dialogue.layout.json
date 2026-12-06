@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Prologue.Prologue_Scene2_MeetArk",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 656,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G19CDCE484FEFC077185318A42B5A896D",
+			"x": 224,
+			"y": -80
+		}
+	]
+}

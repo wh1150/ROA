@@ -4,7 +4,9 @@
 #include "Controller/TerWalkerAIController.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
+#include "Kismet/GameplayStatics.h"
 #include "World/Spawn/TerEnemySpawner.h"
+#include "World/Dropship/TerDropshipComponent.h"
 
 ATerWalkerPatrolZone::ATerWalkerPatrolZone()
 {
@@ -15,6 +17,11 @@ ATerWalkerPatrolZone::ATerWalkerPatrolZone()
 void ATerWalkerPatrolZone::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (!Dropships.IsEmpty())
+	{
+		DropshipSquadIndex = Squads.AddDefaulted();
+	}
 
 	// 에디터에서 지정한 멤버를 검사하며 다시 등록한다.
 	for (int32 SquadIndex = 0; SquadIndex < Squads.Num(); ++SquadIndex)
@@ -48,10 +55,33 @@ void ATerWalkerPatrolZone::BeginPlay()
 			HandleSpawnerStateChanged(Spawner);
 		}
 	}
+
+	for (AActor* DropshipActor : Dropships)
+	{
+		UTerDropshipComponent* Dropship = IsValid(DropshipActor) ? DropshipActor->FindComponentByClass<UTerDropshipComponent>() : nullptr;
+		if (!IsValid(Dropship) || Dropship->OnCargoDroppedNative.IsBoundToObject(this)) continue;
+		Dropship->OnCargoDroppedNative.AddUObject(this, &ThisClass::HandleCargoDropped);
+		HandleCargoDropped(Dropship);
+	}
+	
+	if (SleepDistance > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(SleepCheckTimerHandle, this, &ThisClass::UpdateSquadSleep,
+			SleepCheckInterval, true, FMath::FRandRange(0.f, SleepCheckInterval));
+	}
 }
 
 void ATerWalkerPatrolZone::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(SleepCheckTimerHandle);
+	for (int32 SquadIndex = 0; SquadIndex < Squads.Num(); ++SquadIndex) SetSquadSleeping(SquadIndex, false);
+	
+	for (AActor* DropshipActor : Dropships)
+	{
+		UTerDropshipComponent* Dropship = IsValid(DropshipActor) ? DropshipActor->FindComponentByClass<UTerDropshipComponent>() : nullptr;
+		if (IsValid(Dropship)) Dropship->OnCargoDroppedNative.RemoveAll(this);
+	}
+
 	for (FTerWalkerPatrolSquad& Squad : Squads)
 	{
 		for (ATerEnemySpawner* Spawner : Squad.Spawners)
@@ -119,6 +149,13 @@ void ATerWalkerPatrolZone::RemoveMemberInternal(ATerWalkerCharacter* Walker, con
 	if (SquadIndex == INDEX_NONE) return;
 
 	Squads[SquadIndex].Members.Remove(Walker);
+	if (Squads[SquadIndex].bSleeping)
+	{
+		if (ATerWalkerAIController* Controller = IsValid(Walker) ? Cast<ATerWalkerAIController>(Walker->GetController()) : nullptr)
+		{
+			Controller->SetIdleMovementPaused(false);
+		}
+	}
 	if (IsValid(Walker) && Walker->GetPatrolZone() == this)
 	{
 		Walker->PatrolZone.Reset();
@@ -147,6 +184,53 @@ void ATerWalkerPatrolZone::HandleSpawnerStateChanged(ATerEnemySpawner* Spawner)
 			return;
 		}
 	}
+}
+
+void ATerWalkerPatrolZone::HandleCargoDropped(UTerDropshipComponent* Dropship)
+{
+	if (!IsValid(Dropship) || !Squads.IsValidIndex(DropshipSquadIndex)) return;
+
+	for (APawn* Enemy : Dropship->GetSpawnedCargoEnemies())
+	{
+		if (ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(Enemy))
+		{
+			AddMember(Walker, DropshipSquadIndex);
+		}
+	}
+}
+
+void ATerWalkerPatrolZone::UpdateSquadSleep()
+{
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	for (int32 SquadIndex = 0; SquadIndex < Squads.Num(); ++SquadIndex)
+	{
+		bool bShouldSleep = false;
+		if (IsValid(Player) && !GetSquadTarget(SquadIndex))
+		{
+			double MinDistSq = TNumericLimits<double>::Max();
+			for (const ATerWalkerCharacter* Member : Squads[SquadIndex].Members)
+			{
+				if (IsMemberAlive(Member)) MinDistSq = FMath::Min(MinDistSq, FVector::DistSquared(Member->GetActorLocation(), Player->GetActorLocation()));
+			}
+			const float Threshold = Squads[SquadIndex].bSleeping ? WakeDistance : SleepDistance;
+			bShouldSleep = MinDistSq > FMath::Square(static_cast<double>(Threshold));
+		}
+		SetSquadSleeping(SquadIndex, bShouldSleep);
+	}
+}
+
+void ATerWalkerPatrolZone::SetSquadSleeping(const int32 SquadIndex, const bool bSleeping)
+{
+	if (!Squads.IsValidIndex(SquadIndex) || Squads[SquadIndex].bSleeping == bSleeping) return;
+	Squads[SquadIndex].bSleeping = bSleeping;
+	for (ATerWalkerCharacter* Member : Squads[SquadIndex].Members)
+	{
+		if (ATerWalkerAIController* Controller = IsValid(Member) ? Cast<ATerWalkerAIController>(Member->GetController()) : nullptr)
+		{
+			Controller->SetIdleMovementPaused(bSleeping);
+		}
+	}
+	OnSquadSleepChanged(SquadIndex, bSleeping);
 }
 
 // 평시 이동 중이면 새 소속(순찰 지휘 / 각자 배회)에 맞게 다시 시작한다.

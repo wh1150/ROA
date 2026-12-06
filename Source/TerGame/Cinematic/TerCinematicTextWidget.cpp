@@ -3,6 +3,8 @@
 #include "Components/TextBlock.h"
 #include "Internationalization/StringTable.h"
 #include "NativeGameplayTags.h"
+#include "Player/TerCinematicTypes.h"
+#include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
 
 #if WITH_EDITOR
@@ -193,12 +195,16 @@ void UTerCinematicTextWidget::NativeConstruct()
 	{
 		Listener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerCinematicTextMessage>(
 			TerCinematicText::Message_CinematicText, this, &ThisClass::HandleMessage);
+		CinematicListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerCinematicSkipState>(
+			TerPlayerTags::Message_CinematicSkip_Changed, this, &ThisClass::HandleCinematicState);
 	}
 }
 
 void UTerCinematicTextWidget::NativeDestruct()
 {
 	Listener.Unregister();
+	CinematicListener.Unregister();
+	ShownTargets.Reset();
 	FTSTicker::RemoveTicker(FadeTicker);
 	FadeTicker.Reset();
 	Fades.Reset();
@@ -229,6 +235,10 @@ void UTerCinematicTextWidget::HandleMessage(FGameplayTag Channel, const FTerCine
 	Fade.To = Message.bVisible ? 1.f : 0.f;
 	Fade.Duration = FMath::Max(Message.Duration, 0.f);
 	Fades.RemoveAll([Widget](const FFade& F) { return F.Widget == Widget; });
+	if (Message.bVisible)
+	{
+		ShownTargets.AddUnique(Widget);
+	}
 
 	if (Fade.Duration <= 0.f)
 	{
@@ -244,6 +254,33 @@ void UTerCinematicTextWidget::HandleMessage(FGameplayTag Channel, const FTerCine
 		}
 	}
 	OnCinematicText(Widget, Message);
+}
+
+void UTerCinematicTextWidget::HandleCinematicState(FGameplayTag Channel, const FTerCinematicSkipState& State)
+{
+	if (GetOwningPlayer() && State.Player != GetOwningPlayer())
+	{
+		return;
+	}
+	const bool bWasActive = bCinematicActive;
+	bCinematicActive = State.bActive;
+	if (!bWasActive || State.bActive)
+	{
+		return;
+	}
+	// The cinematic ended (completed or skipped): its return fade covers this immediate hide.
+	const TArray<TWeakObjectPtr<UWidget>> Targets = MoveTemp(ShownTargets);
+	for (const TWeakObjectPtr<UWidget>& Target : Targets)
+	{
+		if (UWidget* Widget = Target.Get(); Widget && Widget->GetVisibility() != ESlateVisibility::Collapsed)
+		{
+			FTerCinematicTextMessage Hide;
+			Hide.Target = Widget->GetFName();
+			Hide.bVisible = false;
+			Hide.Duration = 0.f;
+			HandleMessage(TerCinematicText::Message_CinematicText, Hide);
+		}
+	}
 }
 
 bool UTerCinematicTextWidget::TickFades(float DeltaTime)

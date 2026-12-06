@@ -1,5 +1,6 @@
 {
 	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
 	"dialogueId": "Prologue.Prologue_GameStart",
 	"entryNodeId": "Node.Entry",
 	"presentation":
@@ -12,11 +13,39 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.End"
+			"next": "Node.GDF5D2FAF43EAF11C0B47079287CD17CA"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
+		},
+		{
+			"nodeId": "Node.GDF5D2FAF43EAF11C0B47079287CD17CA",
+			"type": "Action",
+			"actionId": "GameStart",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Cinematic.PlayCinematic",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 300,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Sequence": "/Game/Ter/Cinematic/Sequence/Ch0/LS_Ch0_GameStart.LS_Ch0_GameStart",
+				"OriginRole":
+				{
+					"key": "None"
+				},
+				"ReturnFadeDuration": 0.20000000298023224,
+				"LoadingTargets": "None"
+			},
+			"next": "Node.GF2BB818A4FD3B169415931BD0B061435"
+		},
+		{
+			"nodeId": "Node.GF2BB818A4FD3B169415931BD0B061435",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Training/PDA_TerDialogue_Training_Sub_0_Enter.PDA_TerDialogue_Training_Sub_0_Enter",
+			"next": "Node.End"
 		}
 	]
 }

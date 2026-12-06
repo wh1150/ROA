@@ -84,6 +84,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Dropship")
 	const TArray<APawn*>& GetDroppedEnemies() const { return DroppedEnemies; }
 
+	/** Spawned cargo still managed by the dropship's walk or alignment. */
+	TArray<APawn*> GetSpawnedCargoEnemies() const;
+
 	UPROPERTY(BlueprintAssignable, Category="Ter|Dropship")
 	FTerDropshipEvent OnArrived;
 

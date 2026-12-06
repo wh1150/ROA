@@ -30,6 +30,20 @@ struct TERGAME_API FTerEventEquipItemPayload
 	FTerEquipmentSlot Slot;
 };
 
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventAssignQuickBarItemPayload
+{
+	GENERATED_BODY()
+
+	/** Uses an owned instance, or grants one if none is owned. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="QuickBar Action")
+	TSoftObjectPtr<UTerItemDefinition> ItemDefinition;
+
+	/** Zero-based index into the player's QuickBar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="QuickBar Action", meta=(ClampMin="0"))
+	int32 SlotIndex = 0;
+};
+
 namespace TerEventEquipItem
 {
 	/** Resident-definition step shared by async requests. Never loads synchronously; keeps grants on equip failure. */
@@ -37,7 +51,7 @@ namespace TerEventEquipItem
 		TFunction<bool()> IsCurrent = TFunction<bool()>());
 }
 
-/** One invocation, retained by its trigger Action or Dialogue Receiver until cancelled/completed. */
+/** Loads an item definition for one equip or QuickBar invocation and tracks its lifetime. */
 UCLASS()
 class TERGAME_API UTerEventEquipItemOperation : public UObject
 {
@@ -47,11 +61,18 @@ public:
 	/** Returns immediate result, or true when an asynchronous load was started. Callback may run inline. */
 	bool Start(AActor* ExecutionOwner, APawn* Player, const FTerEventEquipItemPayload& Payload,
 		TFunction<void(bool, FText)> Completion);
+	bool Start(AActor* ExecutionOwner, APawn* Player, const FTerEventAssignQuickBarItemPayload& Payload,
+		TFunction<void(bool, FText)> Completion);
 	void Cancel();
 	bool IsPending() const;
 	virtual void BeginDestroy() override;
 
 private:
+	using FApplyItem = TFunction<bool(APawn*, FText&, TFunction<bool()>)>;
+
+	bool StartItem(AActor* ExecutionOwner, APawn* Player, const TSoftObjectPtr<UTerItemDefinition>& Definition,
+		FApplyItem Apply, TFunction<void(bool, FText)> Completion);
+	bool ApplyLoadedItem();
 	void DefinitionLoaded();
 	void Finish(bool bSuccess, FText Error);
 	void Cleanup();
@@ -62,7 +83,7 @@ private:
 	void HandleActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
 	UPROPERTY(Transient)
-	FTerEventEquipItemPayload ItemPayload;
+	TSoftObjectPtr<UTerItemDefinition> ItemDefinition;
 
 	TWeakObjectPtr<AActor> RequestOwner;
 	TWeakObjectPtr<APawn> PlayerPawn;
@@ -70,6 +91,7 @@ private:
 	TWeakObjectPtr<UWorld> RequestWorld;
 	TSharedPtr<FStreamableHandle> DefinitionLoad;
 	FGameplayMessageListenerHandle ResetListener;
+	FApplyItem ApplyItem;
 	TFunction<void(bool, FText)> OnCompleted;
 	bool bPending = false;
 };

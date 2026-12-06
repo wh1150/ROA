@@ -212,13 +212,13 @@ bool UTerItemFragment_Rechargeable::RefillCharges(UTerInventoryManagerComponent*
 	FString Error;
 	if (!GetStageData(RefillLevel, Stage, Error))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Rechargeable item '%s' rest refill failed: %s"), *GetNameSafe(Definition), *Error);
+		UE_LOG(LogTer, Warning, TEXT("Rechargeable item '%s' refill failed: %s"), *GetNameSafe(Definition), *Error);
 		return false;
 	}
 	const FTerItemChargeState PreviousState = *State;
 	if (State->UpgradeLevel != RefillLevel)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Rechargeable item '%s' rest refill recovered out-of-range upgrade level %d to stage %d."),
+		UE_LOG(LogTer, Warning, TEXT("Rechargeable item '%s' refill recovered out-of-range upgrade level %d to stage %d."),
 			*GetNameSafe(Definition), State->UpgradeLevel, RefillLevel);
 	}
 	State->UpgradeLevel = RefillLevel;

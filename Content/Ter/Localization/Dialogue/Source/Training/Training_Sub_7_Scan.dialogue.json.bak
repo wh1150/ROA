@@ -1,0 +1,56 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_7_Scan",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.GACA85F6A4D014E2EFD40EA9682A4448C"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.GACA85F6A4D014E2EFD40EA9682A4448C",
+			"type": "Action",
+			"actionId": "Show Scan Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Scan"
+			},
+			"next": "Node.GCA34C459423C91475DA8E3B8BE1DC375"
+		},
+		{
+			"nodeId": "Node.GCA34C459423C91475DA8E3B8BE1DC375",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GCA34C459423C91475DA8E3B8BE1DC375",
+				"source": "앞쪽에 이미 배치된 상태 같아. 스겟, 스캔해서 엘리를 도와줘."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 7,
+			"next": "Node.End"
+		}
+	]
+}
