@@ -72,7 +72,7 @@
 				"ObjectiveId": "Training_Boss",
 				"bWait": true
 			},
-			"next": "Node.G5C01CCD848C7CAE1C5DF218E615C9FA7"
+			"next": "Node.G83198D294CD22055AA5E349EA45B221F"
 		},
 		{
 			"nodeId": "Node.GF43740B248472BABC015109FE2DCCA18",
@@ -159,6 +159,7 @@
 				"textFormat": "Plain"
 			},
 			"advancePolicy": "Timed",
+			"continueImmediately": true,
 			"minimumDisplaySeconds": 5,
 			"next": "Node.G8722414D409E6A8A1E5DDEAC90281FB0"
 		},
@@ -183,22 +184,24 @@
 			"next": "Node.GF43740B248472BABC015109FE2DCCA18"
 		},
 		{
-			"nodeId": "Node.G5C01CCD848C7CAE1C5DF218E615C9FA7",
+			"nodeId": "Node.G83198D294CD22055AA5E349EA45B221F",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "Play Cinematic",
 			"allowSkip": true,
 			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.Transition.TransitionArea",
-			"waitPolicy": "FireAndForget",
-			"timeoutSeconds": 30,
+			"actionTag": "Ter.Dialogue.Action.Event.Cinematic.PlayCinematic",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 9999,
 			"payloadVersion": 1,
 			"payload":
 			{
-				"Definition": "/Game/Ter/Data/Transition/DA_Transition_ToTrainingEnd.DA_Transition_ToTrainingEnd",
-				"MoveTargetRole":
+				"Sequence": "/Game/Ter/Cinematic/Sequence/Training/LS_Training_End.LS_Training_End",
+				"OriginRole":
 				{
-					"key": "Destination"
-				}
+					"key": "None"
+				},
+				"ReturnFadeDuration": 0.20000000298023224,
+				"LoadingTargets": "/Game/Ter/Data/Transition/DA_Transition_ToTrainingEnd.DA_Transition_ToTrainingEnd"
 			},
 			"next": "Node.End"
 		}
