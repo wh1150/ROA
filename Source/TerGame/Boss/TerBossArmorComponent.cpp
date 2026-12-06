@@ -385,6 +385,10 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 	{
 		BroadcastEntryAtIndex(EntryIndex);
 	}
+	if (Result.bAnyEntryDepleted)
+	{
+		DepletionReactionOverride.ExecuteIfBound(Result);
+	}
 	return Result;
 }
 

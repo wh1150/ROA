@@ -22,6 +22,8 @@ class TERGAME_API UStalkerGrabAbility : public UStalkerAttackAbility
 	GENERATED_BODY()
 
 public:
+	// 공격 중 이동(UStalkerAttackAbility)을 쓰지 않는다. Grab: 잡기 전 접근과 잡은 뒤 홀드 위치를 자체로 맞춘다.
+	virtual bool AllowsAttackMove() const override { return false; }
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
@@ -121,6 +123,9 @@ public:
 protected:
 	virtual bool ShouldProcessAttackTraceHit(const FHitResult& Hit, FName HitId) override;
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
+	// Locks the player in the claw and jumps the attack montage to GrabSuccess (the mash QTE follows from there).
+	bool CapturePlayer(class ATerCharacter* Player);
+	bool JumpToSection(FName Section) const;
 
 private:
 	enum class EGrabPresentationPhase : uint8
@@ -146,7 +151,6 @@ private:
 	void ClearQTEInput();
 	void StartThrow();
 	void ReleaseWithLaunch();
-	bool JumpToSection(FName Section) const;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerQTEGate> QTEGate;
 	FTimerHandle QTEDeadline;

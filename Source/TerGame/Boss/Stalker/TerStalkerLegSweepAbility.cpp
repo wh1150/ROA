@@ -17,6 +17,8 @@ void UStalkerLegSweepAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	bMirror = false;
 	bWasTracking = false;
 	AlignPastCommitLeft = 0.0f;
+	HoldLoop.Reset();
+	bHoldLoopStarted = false;
 	const AActor* Boss = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	const APawn* BossPawn = Cast<APawn>(Boss);
 	const ABossAIController* AI = BossPawn ? Cast<ABossAIController>(BossPawn->GetController()) : nullptr;
@@ -37,6 +39,17 @@ void UStalkerLegSweepAbility::UpdateWindupApproach(float DeltaSeconds)
 {
 	Super::UpdateWindupApproach(DeltaSeconds);
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	// 버둥 섹션 반복: 본 공격 몽타주가 재생되면 한 번 걸고, 이후 매 프레임 되감김을 센다.
+	if (UAnimInstance* Anim = IsActive() && Boss ? Boss->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		const UAnimMontage* Current = Anim->GetCurrentActiveMontage();
+		if (!bHoldLoopStarted && Current && Current == SelectAttackMontage(0.0f))
+		{
+			bHoldLoopStarted = true;
+			HoldLoop.Begin(Anim, Current, HoldLoopSection, HoldLoopCount);
+		}
+		HoldLoop.Update();
+	}
 	const ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;
 	// 추적 구간은 Commit에서 끝난다. 그 뒤로는 AlignPastCommitTime 동안만 걷기를 이어 가고(회전은 끝남) 서서 찍는다.
 	const bool bTracking = Boss && Boss->IsTrackingAttackTarget();
@@ -50,7 +63,13 @@ void UStalkerLegSweepAbility::UpdateWindupApproach(float DeltaSeconds)
 	{
 		if (bAligning && Boss) { Boss->GetCharacterMovement()->StopMovementImmediately(); }
 		bAligning = false;
+		RestoreMaxWalkSpeed(Boss);
 		return;
+	}
+	if (bAlignRaisesMaxWalkSpeed && SavedMaxWalkSpeed < 0.0f && AlignSpeed > Boss->GetCharacterMovement()->MaxWalkSpeed)
+	{
+		SavedMaxWalkSpeed = Boss->GetCharacterMovement()->MaxWalkSpeed;
+		Boss->GetCharacterMovement()->MaxWalkSpeed = AlignSpeed;
 	}
 	const FVector Location = Boss->GetActorLocation();
 	FVector Delta = AI->TargetActor->GetActorLocation()
@@ -91,5 +110,13 @@ void UStalkerLegSweepAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	bAligning = false;
+	HoldLoop.Reset();
+	RestoreMaxWalkSpeed(Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()));
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UStalkerLegSweepAbility::RestoreMaxWalkSpeed(ABossBaseCharacter* Boss)
+{
+	if (SavedMaxWalkSpeed >= 0.0f && Boss) { Boss->GetCharacterMovement()->MaxWalkSpeed = SavedMaxWalkSpeed; }
+	SavedMaxWalkSpeed = -1.0f;
 }

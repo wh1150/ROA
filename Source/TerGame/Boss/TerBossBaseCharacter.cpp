@@ -7,6 +7,7 @@
 #include "Boss/TerBossAttributeSet.h"
 #include "Boss/TerBossAIController.h"
 #include "Boss/TerBossGameplayTags.h"
+#include "Boss/TerBossGunComponent.h"
 #include "Boss/TerBossPatternData.h"
 #include "Boss/TerBossPatternSelectorComponent.h"
 #include "Boss/Data/TerBossBalanceData.h"
@@ -35,6 +36,10 @@
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "VFX/TerDamageVFXComponent.h"
+#include "Combat/Data/TerHitEffectProfile.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
 
 ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -78,14 +83,115 @@ UAbilitySystemComponent* ABossBaseCharacter::GetAbilitySystemComponent() const
 bool ABossBaseCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
 	const float HealthBefore = Attributes->GetHealth();
-	const bool bResolved = DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
-	if (bResolved && !Request.bArmorOnly)
+	const FTerGameplayEffectContext* Context = GetCombatHitContext(Request);
+	const FHitResult* Hit = Context ? Context->GetHitResult() : nullptr;
+	const float WeakPointMultiplier = GetWeakPointMultiplierFor(Hit);
+	bool bResolved = DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+	if (Request.bArmorOnly)
 	{
-		const FTerGameplayEffectContext* Context = GetCombatHitContext(Request);
-		DamageVFX->ProcessHealthDamage(HealthBefore, Attributes->GetHealth(), Attributes->GetMaxHealth(),
-			Context ? Context->GetHitResult() : nullptr);
+		// 장갑 전용 후속 접촉도 늦게 닿은 약점에서 체력을 깎을 수 있다.
+		ApplyLateWeakPointDamage(Request, WeakPointMultiplier);
+		bResolved |= Attributes->GetHealth() < HealthBefore;
+	}
+	else if (bResolved && Request.SwingTargetState.IsValid())
+	{
+		LateWeakPointSwings.RemoveAll([](const FLateWeakPointSwing& Entry) { return !Entry.Swing.IsValid(); });
+		FLateWeakPointSwing& Entry = LateWeakPointSwings.AddDefaulted_GetRef();
+		Entry.Swing = Request.SwingTargetState;
+		Entry.HealthDamage = FMath::Max(0.0f, HealthBefore - Attributes->GetHealth());
+		Entry.bWeakPointHit = WeakPointMultiplier > 1.0f;
+	}
+	if (bResolved && (!Request.bArmorOnly || Attributes->GetHealth() < HealthBefore))
+	{
+		DamageVFX->ProcessHealthDamage(HealthBefore, Attributes->GetHealth(), Attributes->GetMaxHealth(), Hit);
 	}
 	return bResolved;
+}
+
+float ABossBaseCharacter::GetWeakPointMultiplierFor(const FHitResult* Hit) const
+{
+	const UPrimitiveComponent* HitComponent = Hit ? Hit->GetComponent() : nullptr;
+	const UBossGunComponent* Gun = HitComponent && HitComponent->GetOwner() == this
+		? FindComponentByClass<UBossGunComponent>() : nullptr;
+	return Gun && HitComponent->GetFName() == Gun->WeakPointHurtBox ? Gun->GetWeakPointMultiplier() : 1.0f;
+}
+
+void ABossBaseCharacter::ApplyLateWeakPointDamage(const FTerCombatHitRequest& Request, const float WeakPointMultiplier)
+{
+	const FTerCombatSwingTargetState* Swing = Request.SwingTargetState.Get();
+	FLateWeakPointSwing* Entry = Swing ? LateWeakPointSwings.FindByPredicate(
+		[Swing](const FLateWeakPointSwing& E) { return E.Swing.Pin().Get() == Swing; }) : nullptr;
+	if (!Entry || Entry->bWeakPointHit || WeakPointMultiplier <= 1.0f || !Swing->bHasArmorDamage || !HasAuthority()
+		|| AbilitySystemComponent->HasMatchingGameplayTag(TerCombatGameplayTags::State_DodgeInvulnerable))
+	{
+		return;
+	}
+	Entry->bWeakPointHit = true;
+	// ArmorDamage는 먼저 맞은 부위의 (가드 반영) 피해다. 약점에 맞았을 때의 체력 피해에서 이미 준 만큼을 뺀다.
+	const float Base = FMath::IsFinite(Swing->ArmorDamage) ? FMath::Max(0.0f, Swing->ArmorDamage) : 0.0f;
+	const float Bonus = Base * WeakPointMultiplier - Entry->HealthDamage;
+	if (Bonus <= 0.0f)
+	{
+		return;
+	}
+	const float HealthBefore = Attributes->GetHealth();
+	AbilitySystemComponent->ApplyModToAttribute(UTerCharacterAttributeSet::GetHealthAttribute(), EGameplayModOp::Additive, -Bonus);
+	const float Dealt = FMath::Max(0.0f, HealthBefore - Attributes->GetHealth());
+	Entry->HealthDamage += Dealt;
+	const FTerGameplayEffectContext* Context = GetCombatHitContext(Request);
+	const FTerCombatHitData* HitData = Context ? Context->GetCombatHitData() : nullptr;
+	const FHitResult* Hit = Context ? Context->GetHitResult() : nullptr;
+	if (Dealt <= 0.0f || !HitData || !Hit)
+	{
+		return;
+	}
+
+	// 정상 피격과 같은 마무리(공용 리시버의 PlayHitVFX/NotifyCombatResolved와 같은 순서, 공개 API만 사용).
+	UAbilitySystemComponent* SourceASC = Context->GetOriginalInstigatorAbilitySystemComponent();
+	AActor* Source = SourceASC && SourceASC->GetAvatarActor() ? SourceASC->GetAvatarActor() : Context->GetOriginalInstigator();
+	FTerDamageResolution Resolution;
+	Resolution.HealthDamage = Dealt;
+	Resolution.bKilled = Attributes->GetHealth() <= 0.0f;
+
+	// 포탑 피격 스파크.
+	const UTerHitEffectProfile* Profile = DamageReceiverComponent ? DamageReceiverComponent->HitVFXProfile.Get() : nullptr;
+	const FGameplayTag EffectTag = Request.HitVFX.EffectTag.IsValid() ? Request.HitVFX.EffectTag : TerCombatGameplayTags::VFX_Hit_Default.GetTag();
+	if (const FTerHitVFXSettings* Effect = Profile ? Profile->FindEffect(EffectTag) : nullptr)
+	{
+		const FVector Direction = HitData->GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -Hit->ImpactNormal);
+		UTerHitVFXComponent::PlayEffect(*Effect, Source, *Hit, FTransform(Direction.Rotation(), Hit->ImpactPoint));
+	}
+	if (!Resolution.bKilled)
+	{
+		return;
+	}
+
+	// 처치: 보스 사망 반응(→ Die), 공격자 킬 연출, 플레이어 Kill 이벤트.
+	DamageReceiverComponent->OnCombatResolved.Broadcast(*Context, *HitData, Resolution);
+	if (CombatComponent)
+	{
+		CombatComponent->HandleDamageResolved(*Context, *HitData, Resolution);
+	}
+	FGameplayEventData Event;
+	Event.Instigator = Source;
+	Event.Target = this;
+	Event.ContextHandle = FGameplayEffectContextHandle(Context->Duplicate());
+	Event.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(*Hit));
+	if (SourceASC)
+	{
+		SourceASC->GetOwnedGameplayTags(Event.InstigatorTags);
+	}
+	AbilitySystemComponent->GetOwnedGameplayTags(Event.TargetTags);
+	Event.EventMagnitude = Dealt;
+	Event.OptionalObject = Context->GetSourceObject();
+	UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceASC ? SourceASC->GetOwnerActor() : nullptr, TerPlayerEventTags::Kill, Event);
+	if (IsValid(Source) && !Source->IsActorBeingDestroyed())
+	{
+		if (UTerCombatComponent* SourceCombat = Source->FindComponentByClass<UTerCombatComponent>())
+		{
+			SourceCombat->HandleAttackResolved(*Context, *HitData, Resolution);
+		}
+	}
 }
 
 const FTerGameplayEffectContext* ABossBaseCharacter::GetCombatHitContext(const FTerCombatHitRequest& Request)
@@ -339,6 +445,14 @@ bool ABossBaseCharacter::ActivatePattern(UBossPatternData* Pattern, FGameplayAbi
 	}
 	PatternSelector->RecordPattern(Pattern);
 	return true;
+}
+
+void ABossBaseCharacter::CancelActivePattern()
+{
+	if (ActivePatternHandle.IsValid())
+	{
+		AbilitySystemComponent->CancelAbilityHandle(ActivePatternHandle);
+	}
 }
 
 void ABossBaseCharacter::OnAbilityEnded(const FAbilityEndedData& Data)

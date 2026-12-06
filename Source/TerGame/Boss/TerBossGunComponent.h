@@ -19,7 +19,9 @@ enum class EBossGunAim : uint8
 	Sweep,
 	// 박음질: 포탑은 타겟을 따라 돌고, 총구는 바닥의 한 점을 노린다. 그 점의 거리가 구간 동안
 	// (시작 때 타겟 거리 + StitchFromOffset) -> (+ StitchToOffset)로 늘어나 탄착이 바닥을 따라 타겟에게 걸어온다.
-	Stitch
+	Stitch,
+	// 집중: 포탑 가운데(포탑 뼈 기준)가 타겟을 보고, 양쪽 총구의 탄이 타겟으로 모인다(그랩 포로처럼 가까운 타겟).
+	Focus
 };
 
 // 사격 구간 하나의 설정. 노티파이 스테이트(Boss Gun Fire)가 넘긴다.
@@ -93,6 +95,19 @@ public:
 	// 과열: 총구 연기를 피우고 약점 HurtBox(WeakPointHurtBox)가 받는 피해를 OverheatWeakPointMultiplier배로 올린다.
 	UFUNCTION(BlueprintCallable, Category="Boss|Gun")
 	void SetOverheated(bool bOverheated);
+
+	// 다른 원인(다리 파괴로 넘어짐 등)이 올리는 약점 배율. 과열 배율과 겹치면 큰 쪽을 쓴다. 1이면 끈다.
+	void SetWeakPointBonus(float Multiplier);
+
+	// 지금 약점 HurtBox(WeakPointHurtBox)에 걸린 피해 배율(과열/보너스 중 큰 쪽, 꺼져 있으면 1).
+	float GetWeakPointMultiplier() const { return FMath::Max(bOverheatedNow ? OverheatWeakPointMultiplier : 1.0f, WeakPointBonus); }
+
+	// 켜 있는 동안 포탑이 타겟을 따라 돌지 않고 몽타주에 구운 자세(가산 회전 0)로 돌아가 고정된다(다리 파괴로 넘어짐 등).
+	void SetTurretLocked(bool bLocked);
+
+	// 잠글 때 돌아 있던 포탑이 애니메이션 자세로 돌아가는 보간 속도(FInterpTo).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun", meta=(ClampMin="0"))
+	float TurretLockReturnSpeed = 6.0f;
 
 	UFUNCTION(BlueprintCallable, Category="Boss|Gun")
 	void StopFiring();
@@ -230,6 +245,8 @@ private:
 	void ClearLasers();
 	// Sweep(정해진 각도)과 Stitch(타겟 예측 위치)는 포탑 각도를 컴포넌트가 정한다.
 	bool IsTurretOverridden() const { return bFiring && FireSettings.Aim != EBossGunAim::Track; }
+	void UpdateTurretLock(float DeltaTime) const;
+	bool bTurretLocked = false;
 
 	TArray<FBullet> Bullets;
 	FBossGunFireSettings FireSettings;
@@ -237,6 +254,9 @@ private:
 	float FireElapsed = 0.0f;
 	float SweepYaw = 0.0f;
 	float SweepSign = 1.0f;
+	// Focus: smoothed offset between the body-relative aim and the measured barrel line (the anim twists the body).
+	float TurretTwistYaw = 0.0f;
+	bool bHasTurretTwist = false;
 	float StitchBaseDistance = 0.0f;
 	FVector SmoothedLeadVelocity = FVector::ZeroVector;
 	bool bSnapStitchYaw = false;
@@ -244,6 +264,9 @@ private:
 	TWeakObjectPtr<const UObject> FireSource;
 	TWeakObjectPtr<UNiagaraComponent> Lasers[2];
 	TWeakObjectPtr<UNiagaraComponent> OverheatSmoke[2];
+	bool bOverheatedNow = false;
+	float WeakPointBonus = 1.0f;
+	void ApplyWeakPointMultiplier();
 	float AimPitch = 0.0f;
 	float ShotTimer = 0.0f;
 	float DamageOverride = -1.0f;

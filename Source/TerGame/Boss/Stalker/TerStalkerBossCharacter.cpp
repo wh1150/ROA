@@ -2,6 +2,7 @@
 
 #include "Boss/Animation/TerGaitStateComponent.h"
 #include "Boss/TerBossGunComponent.h"
+#include "Boss/Stalker/TerStalkerLegBreakComponent.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "AbilitySystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -20,6 +21,10 @@ AStalkerBossCharacter::AStalkerBossCharacter(const FObjectInitializer& ObjectIni
 	using namespace StalkerBossCharacterPrivate;
 	GaitState = CreateDefaultSubobject<UTerGaitStateComponent>(TEXT("GaitState"));
 	Gun = CreateDefaultSubobject<UBossGunComponent>(TEXT("Gun"));
+	LegBreak = CreateDefaultSubobject<UStalkerLegBreakComponent>(TEXT("LegBreak"));
+	// 경직 회전 잠금 동안만 켠다(OnStaggeredTagChanged).
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	// pelvis/turrete는 로컬 Y가 위, 로컬 Z가 뒤쪽이다.
 	AddHurtbox(TEXT("Hurtbox_Body"), EAIHitRegion::Body, TEXT("pelvis"), FVector(110, 60, 140), FVector(0, 20, 0));
 	AddHurtbox(TEXT("Hurtbox_Turret"), EAIHitRegion::Head, TEXT("turrete"), FVector(60, 50, 110), FVector(0, 40, 0));
@@ -57,13 +62,21 @@ void AStalkerBossCharacter::BeginPlay()
 	{
 		ASC->RegisterGameplayTagEvent(BossGameplayTags::State_Staggered, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::OnStaggeredTagChanged);
+		ASC->RegisterGameplayTagEvent(BossGameplayTags::State_Anchored, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::OnStaggeredTagChanged);
 	}
+	// 잠금 Tick이 같은 프레임의 이동 회전보다 먼저 돌게 한다.
+	GetCharacterMovement()->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
 }
 
 void AStalkerBossCharacter::OnStaggeredTagChanged(const FGameplayTag Tag, int32 Count)
 {
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
-	if (!Movement) { return; }
+	const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+	if (!Movement || !ASC) { return; }
+	// 경직 또는 Anchored(다리·집게가 땅에 박힌 구간, 발악의 버둥 포함) 중 하나라도 있으면 잠근다(user 2026-12-03:
+	// 박힌 채로 플레이어를 따라 돌았다).
+	Count = ASC->HasMatchingGameplayTag(BossGameplayTags::State_Staggered) || ASC->HasMatchingGameplayTag(BossGameplayTags::State_Anchored) ? 1 : 0;
 	if (Count > 0 && !bStaggerRotationLocked)
 	{
 		bSavedOrientRotationToMovement = Movement->bOrientRotationToMovement;
@@ -71,11 +84,30 @@ void AStalkerBossCharacter::OnStaggeredTagChanged(const FGameplayTag Tag, int32 
 		Movement->bOrientRotationToMovement = false;
 		Movement->bUseControllerDesiredRotation = false;
 		bStaggerRotationLocked = true;
+		SetActorTickEnabled(true);
 	}
 	else if (Count == 0 && bStaggerRotationLocked)
 	{
 		Movement->bOrientRotationToMovement = bSavedOrientRotationToMovement;
 		Movement->bUseControllerDesiredRotation = bSavedUseControllerDesiredRotation;
 		bStaggerRotationLocked = false;
+		SetActorTickEnabled(false);
+	}
+}
+
+void AStalkerBossCharacter::Tick(const float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!bStaggerRotationLocked || !Movement) { return; }
+	if (Movement->bOrientRotationToMovement)
+	{
+		bSavedOrientRotationToMovement = true;
+		Movement->bOrientRotationToMovement = false;
+	}
+	if (Movement->bUseControllerDesiredRotation)
+	{
+		bSavedUseControllerDesiredRotation = true;
+		Movement->bUseControllerDesiredRotation = false;
 	}
 }

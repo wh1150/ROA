@@ -30,6 +30,8 @@ namespace BossGunPrivate
 	// bTurretOverride면 포탑 목표 각도(몸 기준, +오른쪽)를 TurretYawOverride로 바꾼다.
 	static const FName AnimTurretOverrideVariable(TEXT("bTurretOverride"));
 	static const FName AnimTurretYawVariable(TEXT("TurretYawOverride"));
+	// 지금 실제로 적용 중인 포탑 각도(turrete 뼈 가산 회전).
+	static const FName AnimTurretAppliedYawVariable(TEXT("TurretYaw"));
 }
 
 UBossGunComponent::UBossGunComponent()
@@ -57,6 +59,7 @@ void UBossGunComponent::StartFiring(const FBossGunFireSettings& Settings, float 
 	FireSource = Source;
 	const bool bWasShooting = bFiring && !FireSettings.bHoldFire;
 	const bool bWasStitching = bFiring && FireSettings.Aim == EBossGunAim::Stitch;
+	const bool bWasFocusing = bFiring && FireSettings.Aim == EBossGunAim::Focus;
 	FireSettings = Settings;
 	FireDuration = FMath::Max(0.0f, Duration);
 	FireElapsed = 0.0f;
@@ -67,6 +70,7 @@ void UBossGunComponent::StartFiring(const FBossGunFireSettings& Settings, float 
 		bNextLeft = Settings.Guns != EBossGunSide::Right;
 	}
 	if (Settings.Aim == EBossGunAim::Sweep) { SweepYaw = Settings.SweepFromYaw * SweepSign; }
+	if (!bWasFocusing) { bHasTurretTwist = false; }
 	if (Settings.Aim == EBossGunAim::Stitch)
 	{
 		const AActor* Target = GetAimTarget();
@@ -112,7 +116,46 @@ void UBossGunComponent::SetOverheated(bool bOverheated)
 				EAttachLocation::SnapToTarget, true);
 		}
 	}
+	bOverheatedNow = bOverheated;
+	ApplyWeakPointMultiplier();
+}
+
+void UBossGunComponent::SetWeakPointBonus(float Multiplier)
+{
+	WeakPointBonus = FMath::Max(1.0f, Multiplier);
+	ApplyWeakPointMultiplier();
+}
+
+void UBossGunComponent::SetTurretLocked(const bool bLocked)
+{
+	if (bTurretLocked == bLocked) { return; }
+	bTurretLocked = bLocked;
+	// 잠금 동안 틱을 켜 두고 포탑 각도를 0으로 되돌린다. 풀면 ABP가 다시 타겟을 따라간다.
+	if (bLocked) { SetComponentTickEnabled(true); }
+	PushAnimState();
+}
+
+void UBossGunComponent::UpdateTurretLock(const float DeltaTime) const
+{
+	if (!bTurretLocked) { return; }
+	// ABP는 목표 각도로 TurretTurnSpeed(도/초)만큼만 돈다. 잠금은 적용 각도(TurretYaw)를 직접 0으로 보간한다.
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UAnimInstance* Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	FProperty* Applied = Anim ? Anim->GetClass()->FindPropertyByName(BossGunPrivate::AnimTurretAppliedYawVariable) : nullptr;
+	if (FDoubleProperty* D = CastField<FDoubleProperty>(Applied))
+	{
+		D->SetPropertyValue_InContainer(Anim, FMath::FInterpTo(D->GetPropertyValue_InContainer(Anim), 0.0, DeltaTime, TurretLockReturnSpeed));
+	}
+	else if (FFloatProperty* F = CastField<FFloatProperty>(Applied))
+	{
+		F->SetPropertyValue_InContainer(Anim, FMath::FInterpTo(F->GetPropertyValue_InContainer(Anim), 0.0f, DeltaTime, TurretLockReturnSpeed));
+	}
+}
+
+void UBossGunComponent::ApplyWeakPointMultiplier()
+{
 	// 약점 HurtBox 피해 배율.
+	const float Multiplier = GetWeakPointMultiplier();
 	UTerMonsterDamageReceiverComponent* Receiver = GetOwner() ? GetOwner()->FindComponentByClass<UTerMonsterDamageReceiverComponent>() : nullptr;
 	TArray<UPrimitiveComponent*> Primitives;
 	if (Receiver && GetOwner()) { GetOwner()->GetComponents(Primitives); }
@@ -120,7 +163,7 @@ void UBossGunComponent::SetOverheated(bool bOverheated)
 	{
 		if (Primitive->GetFName() == WeakPointHurtBox)
 		{
-			Receiver->SetHurtBoxDamageMultiplier(Primitive, bOverheated ? OverheatWeakPointMultiplier : 1.0f);
+			Receiver->SetHurtBoxDamageMultiplier(Primitive, Multiplier);
 		}
 	}
 }
@@ -143,6 +186,50 @@ void UBossGunComponent::UpdateSweep(float DeltaTime)
 {
 	FireElapsed += DeltaTime;
 	if (!IsTurretOverridden()) { return; }
+	if (FireSettings.Aim == EBossGunAim::Focus)
+	{
+		// 포탑 뼈에서 잰 각도: 몸 중심에서 재면 바로 옆의 타겟을 지나쳐 돌아 한쪽 총구만 타겟을 본다.
+		const AActor* Target = GetAimTarget();
+		const ACharacter* Owner = Cast<ACharacter>(GetOwner());
+		if (Target && Owner)
+		{
+			USkeletalMeshComponent* Mesh = Owner->GetMesh();
+			const FVector Pivot = Mesh && Mesh->GetBoneIndex(TurretBone) != INDEX_NONE
+				? Mesh->GetBoneLocation(TurretBone) : Owner->GetActorLocation();
+			SweepYaw = FMath::FindDeltaAngleDegrees(Owner->GetActorRotation().Yaw, (Target->GetActorLocation() - Pivot).Rotation().Yaw);
+			// 애니(그랩 등)가 몸통을 액터와 다르게 틀면 몸 기준 각도만큼 돌려도 포탑이 비뚤다(user 2026-12-02).
+			// 실제 두 총열의 가운데 선이 타겟을 지나도록, 지금 포탑 각도에 남은 오차를 더한다.
+			const FProperty* Applied = Mesh && Mesh->GetAnimInstance()
+				? Mesh->GetAnimInstance()->GetClass()->FindPropertyByName(BossGunPrivate::AnimTurretAppliedYawVariable) : nullptr;
+			if (Applied && Mesh->GetBoneIndex(LeftBreechBone) != INDEX_NONE && Mesh->GetBoneIndex(RightBreechBone) != INDEX_NONE
+				&& Mesh->GetBoneIndex(LeftMuzzleBone) != INDEX_NONE && Mesh->GetBoneIndex(RightMuzzleBone) != INDEX_NONE)
+			{
+				const UAnimInstance* Anim = Mesh->GetAnimInstance();
+				double TurretYaw = 0.0;
+				if (const FDoubleProperty* D = CastField<FDoubleProperty>(Applied)) { TurretYaw = D->GetPropertyValue_InContainer(Anim); }
+				else if (const FFloatProperty* F = CastField<FFloatProperty>(Applied)) { TurretYaw = F->GetPropertyValue_InContainer(Anim); }
+				// 총구(weapon_2)는 사격 중 돌아서 위치가 흔들린다: 돌지 않는 두 개머리 사이 선에 수직인 방향을 포탑 정면으로 쓴다.
+				const FVector BreechL = Mesh->GetBoneLocation(LeftBreechBone);
+				const FVector BreechR = Mesh->GetBoneLocation(RightBreechBone);
+				const FVector Breech = (BreechL + BreechR) * 0.5;
+				const FVector Muzzle = (Mesh->GetBoneLocation(LeftMuzzleBone) + Mesh->GetBoneLocation(RightMuzzleBone)) * 0.5;
+				FVector Forward = FVector::CrossProduct(FVector::UpVector, BreechR - BreechL).GetSafeNormal2D();
+				if (FVector::DotProduct(Forward, Muzzle - Breech) < 0.0) { Forward = -Forward; }
+				if (!Forward.IsNearlyZero())
+				{
+					const float Closed = FRotator::NormalizeAxis(static_cast<float>(TurretYaw) + FMath::FindDeltaAngleDegrees(
+						Forward.Rotation().Yaw, (Target->GetActorLocation() - Breech).Rotation().Yaw));
+					// 뼈 위치는 지난 프레임 자세라 바로 쓰면 떨린다: 몸 비틀림 보정값만 부드럽게 따라간다.
+					const float Twist = FMath::FindDeltaAngleDegrees(SweepYaw, Closed);
+					TurretTwistYaw = bHasTurretTwist && DeltaTime > 0.0f
+						? FMath::FInterpTo(TurretTwistYaw, Twist, DeltaTime, 4.0f) : Twist;
+					bHasTurretTwist = true;
+					SweepYaw = FRotator::NormalizeAxis(SweepYaw + TurretTwistYaw);
+				}
+			}
+		}
+		return;
+	}
 	if (FireSettings.Aim == EBossGunAim::Stitch)
 	{
 		// 타겟이 탄이 날아가는 동안 갈 곳을 노린다. 옆으로 비켜도 탄착선이 따라온다(포탑은 ABP 회전 속도로 따라간다).
@@ -258,7 +345,8 @@ void UBossGunComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 	UpdateLasers();
 	PushAnimState();
-	if (!bFiring && Bullets.IsEmpty() && FMath::IsNearlyZero(AimPitch, 0.01f))
+	UpdateTurretLock(DeltaTime);
+	if (!bFiring && !bTurretLocked && Bullets.IsEmpty() && FMath::IsNearlyZero(AimPitch, 0.01f))
 	{
 		AimPitch = 0.0f;
 		PushAnimState();
@@ -323,6 +411,11 @@ void UBossGunComponent::FireShot(bool bLeft)
 	FRotator Aim = Barrel.Rotation();
 	Aim.Pitch = AimPitch;
 	Aim.Roll = 0.0f;
+	if (FireSettings.Aim == EBossGunAim::Focus)
+	{
+		// 두 총구가 나란히 붙어 있어 가까운 타겟은 총열 방향으로는 빗나간다: 각 총구에서 타겟으로 모은다.
+		if (const AActor* Target = GetAimTarget()) { Aim = (Target->GetActorLocation() - Muzzle).Rotation(); }
+	}
 	FBullet& Bullet = Bullets.AddDefaulted_GetRef();
 	Bullet.Location = Muzzle;
 	Bullet.Direction = FMath::VRandCone(Aim.Vector(), FMath::DegreesToRadians(FireSettings.Spread));
@@ -463,12 +556,14 @@ void UBossGunComponent::PushAnimState() const
 	// Sweep 동안 포탑의 목표 각도(몸 기준)를 ABP 대신 정한다. 포탑은 ABP의 회전 속도로 따라간다.
 	if (FBoolProperty* Override = CastField<FBoolProperty>(Anim->GetClass()->FindPropertyByName(BossGunPrivate::AnimTurretOverrideVariable)))
 	{
-		Override->SetPropertyValue_InContainer(Anim, IsTurretOverridden());
+		Override->SetPropertyValue_InContainer(Anim, bTurretLocked || IsTurretOverridden());
 	}
+	// 잠금 중에는 목표 각도 0(몽타주 자세 그대로).
+	const float OverrideYawValue = bTurretLocked ? 0.0f : SweepYaw;
 	if (FProperty* OverrideYaw = Anim->GetClass()->FindPropertyByName(BossGunPrivate::AnimTurretYawVariable))
 	{
-		if (FDoubleProperty* D = CastField<FDoubleProperty>(OverrideYaw)) { D->SetPropertyValue_InContainer(Anim, SweepYaw); }
-		else if (FFloatProperty* F = CastField<FFloatProperty>(OverrideYaw)) { F->SetPropertyValue_InContainer(Anim, SweepYaw); }
+		if (FDoubleProperty* D = CastField<FDoubleProperty>(OverrideYaw)) { D->SetPropertyValue_InContainer(Anim, OverrideYawValue); }
+		else if (FFloatProperty* F = CastField<FFloatProperty>(OverrideYaw)) { F->SetPropertyValue_InContainer(Anim, OverrideYawValue); }
 	}
 	// 받침대(stand_l/r) 뼈 공간 Roll +가 총구를 내린다(양쪽 같은 부호).
 	const FRotator StandRotation(0.0, 0.0, -AimPitch);
