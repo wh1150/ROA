@@ -72,7 +72,7 @@
 				"ObjectiveId": "Training_Boss",
 				"bWait": true
 			},
-			"next": "Node.End"
+			"next": "Node.G276199234F5B45B6FB9A88B80CB57166"
 		},
 		{
 			"nodeId": "Node.GF43740B248472BABC015109FE2DCCA18",
@@ -182,6 +182,12 @@
 				"bForceDetectPlayerAfterSpawn": false
 			},
 			"next": "Node.GF43740B248472BABC015109FE2DCCA18"
+		},
+		{
+			"nodeId": "Node.G276199234F5B45B6FB9A88B80CB57166",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.End"
 		}
 	]
 }
