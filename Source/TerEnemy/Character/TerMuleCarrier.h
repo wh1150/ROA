@@ -211,6 +211,7 @@ protected:
 	/** 몸 전체(피직스 에셋 바디)가 플레이어를 막고, 겹치면 수평으로 밀어낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<class UTerMuleBodyBlockComponent> BodyBlock;
 	UPROPERTY(VisibleAnywhere, Category="MULE") TObjectPtr<class UTerMuleDiveCollider> DiveCollider;
+	UPROPERTY() TObjectPtr<class UCameraShakeSourceComponent> BulldozerRumbleSource;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TArray<TObjectPtr<UAIHurtboxComponent>> LegHurtboxes;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UControlRigComponent> ProceduralRig;
 	UPROPERTY(EditDefaultsOnly, Category="MULE") TSubclassOf<UControlRig> ProceduralRigClass;
@@ -467,12 +468,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp") FName StompHitId = TEXT("MuleStomp");
 	/** 전용 앞다리 모으기 → 내려찍기 → 지면 돌진 → 회복. */
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerGatherTime = 0.46f;
-	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerWindupTime = 0.6f;
-	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerPushTime = 0.3f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerWindupTime = 0.75f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerPushTime = 0.58f;
 	/** Delay only the front-foot release; body rise and impact timing stay unchanged. */
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="s")) float BulldozerFootReleaseDelay = 0.0f;
-	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerStrikeTime = 0.14f;
-	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerHoldTime = 0.55f / 1.3f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerStrikeTime = 0.12f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerHoldTime;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerDashTime = 0.55f;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="cm")) float BulldozerDashDistance = 650.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="s")) float BulldozerCooldown = 10.0f;
@@ -500,6 +501,8 @@ protected:
 	void BlendJumpExitPose(UControlRig& Rig);
 
 private:
+	friend class UTerMuleControlRigComponent;
+	FTransform GetBulldozerSurfaceBody(const FVector& Pose) const;
 	/** bExecutionFinale: 처형 마무리. 메시를 머리·다리 넷·몸체 여섯 덩어리로 나눠 날린다. */
 	void DestroyMule(bool bExecutionFinale = false, bool bPlayerKill = false);
 	/** ExecutionDebris 덩어리를 지금 자세 그대로 용접 덩어리로 날린다. OnlyEntry가 있으면 그 덩어리만.
@@ -555,11 +558,14 @@ private:
 	void UpdateBulldozer(float DeltaSeconds);
 	void UpdateBulldozerBlock(double Expansion);
 	void BulldozerImpact();
-	void UpdateBulldozerSoil(double Before, double After, bool bLanding);
+	/** A positive duration starts the localized push shake. Zero stops this MULE's shake. */
+	UFUNCTION(NetMulticast, Reliable) void MulticastSetBulldozerRumble(float Duration);
+	void UpdateBulldozerSoil(const FVector (&PreviousPlates)[2], const FVector (&Plates)[2], double Before, double After, bool bLanding);
+	void UpdateBulldozerRidge(const FHitResult& Floor, double Width, double Growth);
 	void FinishBulldozerSoil();
-	TWeakObjectPtr<AStaticMeshActor> SoilHeaps[2];
+	TWeakObjectPtr<AStaticMeshActor> SoilRidge;
 	TWeakObjectPtr<UNiagaraComponent> SoilLoops[2];
-	void GetBulldozerFootprint(FVector (&Feet)[2]) const;
+	void GetBulldozerFootprint(FVector (&Feet)[2], double DashProgress = 0.0) const;
 	bool IsInBulldozerReach(const FVector& Location) const;
 	FTerCombatHitDispatchParams MakeBulldozerHit(AActor* Target, const FVector& Ground, bool bDash) const;
 	void UpdateBulldozerDash(float DeltaSeconds);
@@ -747,6 +753,7 @@ private:
 	FVector RigBulldozerPose = FVector(0, 0, -1);
 	double NextBulldozerTime = 0.0;
 	FVector BulldozerDirection = FVector::ForwardVector;
+	FTransform BulldozerSurface = FTransform::Identity;
 	bool bMeleeLoopForCheat = false;
 	ETerMuleSlamPhase PreviewMeleeAttack = ETerMuleSlamPhase::BulldozerWindup;
 	FRotator SweepStartRotation = FRotator::ZeroRotator;

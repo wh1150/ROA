@@ -10,6 +10,8 @@ namespace Ter::MuleRig
 {
 	/** Rest-pose toe tip (Leg_*_Lower01 tail) in Control Rig global space, FL/FR/BL/BR order. */
 	TERENEMY_API FVector GetToeTipRest(int32 FootIndex);
+	/** Lowest point on the reviewed hind shoe along the rig-space floor normal. */
+	TERENEMY_API double GetBulldozerRearSoleHeight(int32 Side, const FTransform& Shoe, const FVector& Up);
 	/** Shared front stomp targets, used by the gait and the impact footprint. */
 	TERENEMY_API FVector GetStompToeTip(int32 FrontFootIndex);
 	/** Front-bar contacts for the independent bulldozer attack. */
@@ -52,18 +54,24 @@ struct FTerMuleLegPoseState
 	UPROPERTY() double ShinOffset = 0.0;
 	UPROPERTY() double PassiveAnkleAngle = 0.0;
 	UPROPERTY() FVector4 ReturnAngles = FVector4(0, 0, 0, 0);
-	UPROPERTY() FVector RearPushAnchorWorld = FVector::ZeroVector;
 	UPROPERTY() FVector ComboTipWorld = FVector::ZeroVector;
 	UPROPERTY() FVector SweepAnchorWorld = FVector::ZeroVector;
 	UPROPERTY() bool bHasSweepAnchor = false;
 	UPROPERTY() bool bDrivingSweepArm = false;
+	/** Difference between the rendered FK toe and its control target per unit of attack weight. */
+	UPROPERTY() FVector BulldozerToeOffset = FVector::ZeroVector;
+	UPROPERTY() FVector BulldozerWrist = FVector::ZeroVector;
+	/** The tread point that grips the floor as the chassis starts driving forward. */
+	UPROPERTY() FVector RearDriveLocal = FVector::ZeroVector;
+	UPROPERTY() FVector RearDriveWorld = FVector::ZeroVector;
+	UPROPERTY() bool bRearDrivePlant = false;
 	UPROPERTY() FQuat RearSlideStartRotation = FQuat::Identity;
-	UPROPERTY() FVector4 LiftAngles = FVector4(0, 0, 0, 0);
 	UPROPERTY() double ReturnAnkleOffset = 0.0;
 	UPROPERTY() double ReturnShinOffset = 0.0;
 	UPROPERTY() double FrontBarWeight = 0.0;
 	UPROPERTY() double FrontLiftWeight = 0.0;
 	UPROPERTY() double FrontPlantHeight = 0.0;
+	UPROPERTY() FVector ReleaseToeWorld = FVector::ZeroVector;
 	UPROPERTY() double RecoveryStep = -1.0;
 	UPROPERTY() FVector4 RecoveryEndAngles = FVector4(0, 0, 0, 0);
 	UPROPERTY() double RearSlideWeight = 0.0;
@@ -129,7 +137,7 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	/** Front legs prefer a transverse, horizontal bar instead of the walking support pose. */
 	UPROPERTY(meta = (Input))
 	double FrontBarPose = 0.0;
-	/** Upward knee/pitch tuck before the front bar closes inward. */
+	/** Toe-off to crest progress; negative while the loaded arms brace a bulldozer pullback. */
 	UPROPERTY(meta = (Input)) double FrontBarLiftPose = 0.0;
 	/** Negative outside recovery; 0..1 places right foot, left foot, then stands on both contacts. */
 	UPROPERTY(meta = (Input)) double FrontRecoveryProgress = -1.0;

@@ -33,6 +33,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "ControlRig.h"
 #include "ControlRigComponent.h"
+#include "Animation/TerMuleControlRigComponent.h"
 #include "Data/TerEnemyAttributeSet.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -48,6 +49,7 @@
 #include "Items/TerItemTags.h"
 #include "TimerManager.h"
 #include "Camera/CameraShakeBase.h"
+#include "Camera/CameraShakeSourceComponent.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerMuleBodyBlockComponent.h"
@@ -142,6 +144,7 @@ namespace TerMulePrivate
 }
 
 ATerMuleCarrier::ATerMuleCarrier()
+	: BulldozerHoldTime(static_cast<float>(Ter::MuleRig::BulldozerDefaultHoldSeconds))
 {
 	PrimaryActorTick.bCanEverTick = true;
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Crater(TEXT("/Game/Crater_Decals/Decals/Dirt/MI_Decal_Crater_Dirt_03"));
@@ -155,6 +158,10 @@ ATerMuleCarrier::ATerMuleCarrier()
 	BodyBlock->SetupAttachment(GetCapsuleComponent());
 	DiveCollider = CreateDefaultSubobject<UTerMuleDiveCollider>(TEXT("DiveCollider"));
 	DiveCollider->SetupAttachment(GetCapsuleComponent());
+	BulldozerRumbleSource = CreateDefaultSubobject<UCameraShakeSourceComponent>(TEXT("BulldozerRumbleSource"));
+	BulldozerRumbleSource->SetupAttachment(GetCapsuleComponent());
+	BulldozerRumbleSource->InnerAttenuationRadius = 480.0f;
+	BulldozerRumbleSource->OuterAttenuationRadius = 1800.0f;
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	AIControllerClass = AAIController::StaticClass();
 	bUseControllerRotationYaw = false;
@@ -248,7 +255,7 @@ ATerMuleCarrier::ATerMuleCarrier()
 	EmergencyLight->SetAttenuationRadius(EmergencyLightRadius);
 	EmergencyLight->SetCastShadows(false);
 	EmergencyLight->SetVisibility(false);
-	ProceduralRig = CreateDefaultSubobject<UControlRigComponent>(TEXT("ProceduralRig"));
+	ProceduralRig = CreateDefaultSubobject<UTerMuleControlRigComponent>(TEXT("ProceduralRig"));
 	ProceduralRig->SetupAttachment(GetCapsuleComponent());
 	ProceduralRig->SetRelativeTransform(GetMesh()->GetRelativeTransform());
 	ProceduralRig->bDrawBones = false;
@@ -2583,7 +2590,10 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 	{
 		if (SlamPhase == ETerMuleSlamPhase::BulldozerWindup)
 			BodyPresentation = Ter::MuleRig::GetBulldozerPreparationBody(SlamElapsed / FMath::Max(BulldozerWindupTime, 0.05f));
-		else BodyPresentation = Ter::MuleRig::GetBulldozerBodyPose(RigBulldozerPose);
+		else
+		{
+			BodyPresentation = GetBulldozerSurfaceBody(RigBulldozerPose);
+		}
 	}
 	else if (SlamPhase == ETerMuleSlamPhase::ComboStomp) BodyPresentation = Ter::MuleRig::ComboStomp::BodyPose(SlamElapsed);
 	else if (SlamPhase == ETerMuleSlamPhase::StompSweep) BodyPresentation = Ter::MuleRig::Sweep::BodyPose(SlamElapsed);
@@ -3152,8 +3162,12 @@ bool ATerMuleCarrier::TryCrushPrimedBetty(ATerSilkTrapBouncingBetty* Betty, cons
 		if (bFrontFeetOnly)
 		{
 			FVector StompFeet[2];
-			if (IsBulldozerPhase()) GetBulldozerFootprint(StompFeet);
-			else GetStompFootprint(StompFeet, SlamPhase == ETerMuleSlamPhase::HeavyPlant);
+			if (IsBulldozerPhase())
+			{
+				GetBulldozerFootprint(StompFeet, FMath::Max(RigBulldozerPose.Z, 0.0));
+				return TryCrushImpactMine(Betty, MakeArrayView(StompFeet, 1), StompRadius, 0);
+			}
+			GetStompFootprint(StompFeet, SlamPhase == ETerMuleSlamPhase::HeavyPlant);
 			return TryCrushImpactMine(Betty, StompFeet, StompRadius, 0);
 		}
 		return GetLandingFootprint(Feet) && TryCrushImpactMine(Betty, Feet, 0.0, 0);
@@ -3333,6 +3347,7 @@ void ATerMuleCarrier::CancelAttackForArmorBreak()
 
 void ATerMuleCarrier::CancelSlam()
 {
+	if (SlamPhase == ETerMuleSlamPhase::BulldozerDash) MulticastSetBulldozerRumble(0.0f);
 	StopJumpPlayback();
 	DiveCollider->EndDive(*this);
 	FinishBulldozerSoil();
@@ -3664,13 +3679,45 @@ void ATerMuleCarrier::BeginBulldozer(AActor* Target)
 	SlamTarget = Target;
 	SlamPhase = ETerMuleSlamPhase::BulldozerWindup;
 	SlamElapsed = 0.0f;
-	RigBulldozerPose = FVector(0, 0, -1);
+	RigBulldozerPose = FVector(0, 0, Ter::MuleRig::BulldozerWindupPose);
 	bBulldozerDashHit = false;
 	bStompFollowUpPending = false;
 	BulldozerDirection = GetActorForwardVector().GetSafeNormal2D();
+	// Pick the support plane once, at the future impact footprint. The solver, damage and
+	// first soil burst use this same frame regardless of when the render mesh last evaluated.
+	BulldozerSurface = FTransform::Identity;
+	const FTransform RigWorld = ProceduralRig->GetComponentTransform();
+	const FVector Advance = BulldozerDirection * Ter::MuleRig::BulldozerSlamTravel;
+	const FVector Contact = Ter::MuleRig::GetBulldozerGroundContact(Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerImpactPose(0.0)));
+	FVector Floor, Normal;
+	if (FindLandingLocation(RigWorld.TransformPosition(Contact) + Advance, Floor, &Normal))
+	{
+		const FVector Ground = RigWorld.InverseTransformPosition(Floor - FVector(0, 0, 37) - Advance);
+		const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, RigWorld.InverseTransformVectorNoScale(Normal));
+		BulldozerSurface = FTransform(Tilt, Ground - Tilt.RotateVector(Contact));
+	}
 	NextBulldozerTime = GetWorld()->GetTimeSeconds() + FMath::Max(BulldozerCooldown, 0.0f);
 	StopNavigationFollow();
 	StartAttackWarning();
+}
+
+FTransform ATerMuleCarrier::GetBulldozerSurfaceBody(const FVector& Pose) const
+{
+	FTransform Body = Ter::MuleRig::GetBulldozerBodyPose(Pose);
+	double Weight = 1.0;
+	if (Pose.Z >= -3.0 && Pose.Z <= -2.0)
+		Weight = FMath::SmoothStep(Ter::MuleRig::GetBulldozerCrest(), 1.0, -Pose.Z - 2.0);
+	else if (Pose.Z <= -6.0)
+		Weight = 1.0 - FMath::SmoothStep(0.0, Ter::MuleRig::RightPlant, -6.0 - Pose.Z);
+	if (Weight > 0.0)
+	{
+		FTransform Surface;
+		Surface.Blend(FTransform::Identity, BulldozerSurface, Weight);
+		const FVector Pivot(0, -78.300017, 326.685997);
+		Body.SetLocation(Surface.TransformPosition(Pivot + Body.GetLocation()) - Pivot);
+		Body.SetRotation((Surface.GetRotation() * Body.GetRotation()).GetNormalized());
+	}
+	return Body;
 }
 
 void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
@@ -3679,7 +3726,7 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 	bool bWarningUpdated = false;
 	if (SlamPhase == ETerMuleSlamPhase::BulldozerWindup)
 	{
-		RigBulldozerPose = FVector(0, 0, -1);
+		RigBulldozerPose = FVector(0, 0, Ter::MuleRig::BulldozerWindupPose);
 		UpdateAttackWarning(DeltaSeconds);
 		bWarningUpdated = true;
 		if (SlamElapsed < FMath::Max(BulldozerWindupTime, 0.05f)) return;
@@ -3689,20 +3736,27 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 	if (SlamPhase == ETerMuleSlamPhase::BulldozerPush || SlamPhase == ETerMuleSlamPhase::BulldozerGather || SlamPhase == ETerMuleSlamPhase::BulldozerStrike)
 	{
 		const float PushTime = FMath::Max(BulldozerPushTime, 0.05f);
-		const float GatherEnd = PushTime + FMath::Max(BulldozerGatherTime, 0.05f);
-		const float ImpactTime = GatherEnd + FMath::Max(BulldozerStrikeTime, 0.05f);
-		// The crossed arms reach the top of the authored ballistic arc at about 57%.
-		const double Expansion = FMath::SmoothStep(0.57, 1.0, double(SlamElapsed / ImpactTime));
+		const float GatherTime = FMath::Max(BulldozerGatherTime, 0.05f);
+		const float GatherEnd = PushTime + GatherTime;
+		const float FallTime = GatherTime + FMath::Max(BulldozerStrikeTime, 0.05f);
+		const float ImpactTime = PushTime + FallTime;
+		const auto Playback = [PushTime, FallTime](double Seconds)
+		{
+			return Ter::MuleRig::GetBulldozerPlaybackProgress(Seconds, PushTime, FallTime);
+		};
+		const double Progress = Playback(SlamElapsed);
+		// Expand the perimeter from the chassis crest through descent.
+		const double Expansion = FMath::SmoothStep(Ter::MuleRig::GetBulldozerCrest(), 1.0, Progress);
 		if (Expansion > 0.0) DiveCollider->BeginDive(*this);
 		// The planted push supplies horizontal momentum; the closed bar then travels with the capsule.
-		const double Travel = Ter::MuleRig::GetBulldozerSlamTravel(SlamElapsed / ImpactTime)
-			- Ter::MuleRig::GetBulldozerSlamTravel((SlamElapsed - DeltaSeconds) / ImpactTime);
+		const double PreviousProgress = Playback(SlamElapsed - DeltaSeconds);
+		const double Travel = Ter::MuleRig::GetBulldozerSlamTravel(Progress) - Ter::MuleRig::GetBulldozerSlamTravel(PreviousProgress);
 		if (Travel > 0.0)
 		{
 			SetActorLocation(GetActorLocation() + BulldozerDirection * Travel, true);
 		}
 		// One clock preserves momentum through phase boundaries, including frame overshoot.
-		RigBulldozerPose = Ter::MuleRig::GetBulldozerReboundPose(SlamElapsed / ImpactTime, BulldozerFootReleaseDelay / ImpactTime);
+		RigBulldozerPose = Ter::MuleRig::GetBulldozerReboundPose(Progress, Playback(BulldozerFootReleaseDelay), PushTime);
 		if (Expansion > 0.0) UpdateBulldozerBlock(Expansion);
 		if (SlamElapsed >= ImpactTime)
 		{
@@ -3726,12 +3780,14 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 	else if (SlamPhase == ETerMuleSlamPhase::BulldozerHold)
 	{
 		UpdateBulldozerBlock(1.0);
-		RigBulldozerPose = Ter::MuleRig::GetBulldozerImpactPose(SlamElapsed);
-		if (SlamElapsed >= FMath::Max(BulldozerHoldTime, 0.05f))
+		const float HoldTime = FMath::Max(BulldozerHoldTime, 0.05f);
+		RigBulldozerPose = Ter::MuleRig::GetBulldozerImpactPose(SlamElapsed, HoldTime);
+		if (SlamElapsed >= HoldTime)
 		{
 			SlamPhase = ETerMuleSlamPhase::BulldozerDash;
 			SlamElapsed = 0.0f;
 			RigBulldozerPose.Z = 0.0;
+			MulticastSetBulldozerRumble(FMath::Max(BulldozerDashTime, 0.05f));
 		}
 	}
 	else if (SlamPhase == ETerMuleSlamPhase::BulldozerDash)
@@ -3780,13 +3836,22 @@ void ATerMuleCarrier::UpdateBulldozerBlock(const double Expansion)
 		TerMulePrivate::MovePastArmor(*Character, *this, Push);
 }
 
-void ATerMuleCarrier::GetBulldozerFootprint(FVector (&Feet)[2]) const
+void ATerMuleCarrier::GetBulldozerFootprint(FVector (&Feet)[2], double DashProgress) const
 {
-	for (int32 Index = 0; Index < 2; ++Index)
+	// Left plate carries the ground shock. The raised right arm still sweeps a player-sized target.
+	static const FTransform Impact = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerImpactPose(0.0));
+	FTransform Body = Impact;
+	if (SlamPhase == ETerMuleSlamPhase::BulldozerDash)
+		Body = Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, FMath::Clamp(DashProgress, 0.0, 1.0)));
+	else if (SlamPhase == ETerMuleSlamPhase::BulldozerHold)
+		Body = Ter::MuleRig::GetBulldozerBodyPose(RigBulldozerPose);
+	Feet[0] = Ter::MuleRig::GetBulldozerGroundContact(Body);
+	Feet[1] = Ter::MuleRig::GetBulldozerRaisedPlate(Body);
+	Feet[1].Z = Feet[0].Z;
+	for (FVector& Point : Feet)
 	{
-		FVector Contact = Ter::MuleRig::GetBulldozerToeTip(Index);
-		Contact.Z = Ter::MuleRig::GetToeTipRest(Index).Z;
-		Feet[Index] = ProceduralRig->GetComponentTransform().TransformPosition(Contact);
+		if (IsBulldozerPhase()) Point = BulldozerSurface.TransformPosition(Point);
+		Point = ProceduralRig->GetComponentTransform().TransformPosition(Point);
 	}
 }
 
@@ -3805,43 +3870,109 @@ bool ATerMuleCarrier::IsInBulldozerReach(const FVector& Location) const
 
 void ATerMuleCarrier::FinishBulldozerSoil()
 {
-	for (int32 Side = 0; Side < 2; ++Side)
+	if (AStaticMeshActor* Ridge = SoilRidge.Get()) Ridge->SetLifeSpan(4.0f);
+	SoilRidge.Reset();
+	for (TWeakObjectPtr<UNiagaraComponent>& SoilLoop : SoilLoops)
 	{
-		if (UNiagaraComponent* Loop = SoilLoops[Side].Get()) Loop->Deactivate();
-		if (AStaticMeshActor* Heap = SoilHeaps[Side].Get()) Heap->SetLifeSpan(4.0f);
-		SoilLoops[Side].Reset();
-		SoilHeaps[Side].Reset();
+		if (UNiagaraComponent* Loop = SoilLoop.Get()) Loop->Deactivate();
+		SoilLoop.Reset();
 	}
 }
 
-void ATerMuleCarrier::UpdateBulldozerSoil(double Before, double After, bool bLanding)
+void ATerMuleCarrier::UpdateBulldozerRidge(const FHitResult& Floor, double Width, double Growth)
+{
+	const FVector N = Floor.ImpactNormal;
+	const FQuat Rotation = FRotationMatrix::MakeFromZX(N, BulldozerDirection).ToQuat();
+	const FBox Box = BulldozerSoilHeap->GetBoundingBox();
+	const FVector Scale(0.23 * Growth, Width / FMath::Max(Box.GetSize().Y, 1.0), 0.145 * Growth);
+	const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+	const FVector Position = Floor.ImpactPoint - N * 3.0 - Rotation.RotateVector(Scale * Base);
+	AStaticMeshActor* Heap = SoilRidge.Get();
+	if (!Heap)
+	{
+		FActorSpawnParameters Params;
+		Params.Owner = this;
+		Params.ObjectFlags |= RF_Transient;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Heap = GetWorld()->SpawnActor<AStaticMeshActor>(Position, Rotation.Rotator(), Params);
+		if (Heap)
+		{
+			UStaticMeshComponent* HeapMesh = Heap->GetStaticMeshComponent();
+			HeapMesh->SetMobility(EComponentMobility::Movable);
+			HeapMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			HeapMesh->SetCanEverAffectNavigation(false);
+			HeapMesh->SetStaticMesh(BulldozerSoilHeap);
+			SoilRidge = Heap;
+		}
+	}
+	if (Heap) Heap->SetActorTransform(FTransform(Rotation, Position, Scale));
+}
+
+void ATerMuleCarrier::UpdateBulldozerSoil(const FVector (&PreviousPlates)[2], const FVector (&Plates)[2], double Before, double After, bool bLanding)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 	const FVector Forward = BulldozerDirection.GetSafeNormal2D();
-	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 	const FVector Up = FVector::UpVector;
 	FCollisionResponseParams Surfaces(ECR_Ignore);
 	Surfaces.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Block);
 	Surfaces.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Block);
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(MuleSoilContact), false, this);
-	for (int32 Side = 0; Side < 2; ++Side)
+	const auto TraceFloor = [&](const FVector& Sample, FHitResult& Hit)
 	{
-		// Sample across the lower plate (ankle to toe) and project its leading edge onto the floor.
-		const FVector Ankle = GetMesh()->GetSocketLocation(TerMulePrivate::SteamBones[Side][1]);
-		const FVector Toe = GetMesh()->GetSocketLocation(TerMulePrivate::FrontToeBones[Side]);
-		const FVector Edge = FMath::Lerp(Ankle, Toe, 0.42) + Forward * (bLanding ? 8.0 : 32.0);
+		return GetWorld()->LineTraceSingleByChannel(Hit, Sample + Up * 160, Sample - Up * 650, ECC_Visibility, Query, Surfaces)
+			&& !Hit.bStartPenetrating && Hit.ImpactNormal.Z >= 0.55;
+	};
+	const double Growth = FMath::Lerp(0.14, 1.0, FMath::SmoothStep(0.0, 0.83, After));
+	const FVector Center = (Plates[0] + Plates[1]) * 0.5;
+	const FVector Right = FVector::CrossProduct(Up, Forward);
+	const double PlateWidth = FMath::Abs(FVector::DotProduct(Plates[0] - Plates[1], Right));
+	const double RidgeWidth = (PlateWidth + 155.0) * FMath::Sqrt(Growth);
+	if (!bLanding && BulldozerSoilHeap)
+	{
+		FHitResult RidgeFloor;
+		if (TraceFloor(Center + Forward * 26.0, RidgeFloor))
+			UpdateBulldozerRidge(RidgeFloor, RidgeWidth, Growth);
+	}
+	// The low wrist strikes first. Both edges of the crossed plow gather soil during the dash.
+	const int32 SideCount = bLanding ? 1 : UE_ARRAY_COUNT(Plates);
+	for (int32 Side = 0; Side < SideCount; ++Side)
+	{
+		const FVector& Edge = Plates[Side];
+		const double Lateral = FVector::DotProduct(Edge - Center, Right);
+		const FVector Out = Lateral >= 0.0 ? Right : -Right;
+		if (!bLanding && GroundImpactFX)
+		{
+			// Each pair stays on the ground at its actual travel distance, even across a long frame.
+			for (const double Beat : {0.14, 0.50, 0.85})
+			{
+				if (Beat <= Before || Beat > After) continue;
+				const double Alpha = (Beat - Before) / (After - Before);
+				const FVector Tip = FMath::Lerp(PreviousPlates[Side], Edge, Alpha);
+				FHitResult BreakFloor;
+				if (TraceFloor(Tip + Forward * 18.0 + Out * 32.0, BreakFloor))
+				{
+					const FRotator BreakRotation = FRotationMatrix::MakeFromZY(BreakFloor.ImpactNormal, Forward + Out * 0.70).Rotator();
+					SpawnExecutionFX(GroundImpactFX, BreakFloor.ImpactPoint, SlamFootImpactScale * 0.66f, 1.25f, BreakRotation);
+				}
+			}
+		}
 		FHitResult Floor;
-		if (!GetWorld()->LineTraceSingleByChannel(Floor, Edge + Up * 160, Edge - Up * 650, ECC_Visibility, Query, Surfaces)
-			|| Floor.bStartPenetrating || Floor.ImpactNormal.Z < 0.55) continue;
+		// As the single ridge grows, both streams follow its outer shoulders.
+		const FVector Sample = bLanding ? Edge : Edge + Out * (0.43 * RidgeWidth - FMath::Abs(Lateral));
+		if (!TraceFloor(Sample, Floor)) continue;
 		const FVector N = Floor.ImpactNormal;
 		const FVector F = FVector::VectorPlaneProject(Forward, N).GetSafeNormal();
 		const FVector At = Floor.ImpactPoint;
 		if (bLanding)
 		{
-			SpawnExecutionFX(GroundImpactFX, At, SlamFootImpactScale * 1.2f);
-			SpawnExecutionFX(SlamFootDustFX, At + N * 4.0, SlamFootDustScale * 1.6f);
+			const FMatrix TravelFrame = FRotationMatrix::MakeFromZX(N, F);
+			// GroundBreak expels its debris along local +Y.
+			SpawnExecutionFX(GroundImpactFX, At, SlamFootImpactScale * 1.2f, 1.0f, FRotationMatrix::MakeFromZY(N, F).Rotator());
+			// The sand plume launches along local +Z; lean its column into the push.
+			const FRotator DustRotation = FRotationMatrix::MakeFromZY(N + F * 0.75, TravelFrame.GetUnitAxis(EAxis::Y)).Rotator();
+			SpawnExecutionFX(SlamFootDustFX, At + N * 4.0, SlamFootDustScale * 1.6f, 1.0f, DustRotation);
 			if (UNiagaraComponent* Dust = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), BulldozerLandingDust, At + N * 3,
-				FRotationMatrix::MakeFromXZ(F, N).Rotator(), FVector(1.25, 2.2, 0.7), true, false, ENCPoolMethod::AutoRelease))
+				DustRotation, FVector(1.25, 1.25, 0.7), true, false, ENCPoolMethod::AutoRelease))
 			{
 				Dust->SetVariableFloat(TEXT("User.Size"), 2.1f);
 				Dust->SetVariableLinearColor(TEXT("User.Color"), FLinearColor(0.35f, 0.22f, 0.12f, 0.63f));
@@ -3849,36 +3980,7 @@ void ATerMuleCarrier::UpdateBulldozerSoil(double Before, double After, bool bLan
 			}
 			continue;
 		}
-		const FVector Out = Right * (FVector::DotProduct(Edge - GetActorLocation(), Right) >= 0.0 ? 1.0 : -1.0);
-		const FRotator Spray = FRotationMatrix::MakeFromXZ(F + Out * 0.17 + N * 0.50, N).Rotator();
-		const double Growth = FMath::Lerp(0.14, 1.0, FMath::SmoothStep(0.0, 0.83, After));
-		const FVector Scale(0.19 * Growth, 0.42 * FMath::Sqrt(Growth), 0.135 * Growth);
-		const FQuat Rotation = FRotationMatrix::MakeFromXZ(F, N).ToQuat();
-		if (BulldozerSoilHeap)
-		{
-			const FBox Box = BulldozerSoilHeap->GetBoundingBox();
-			const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
-			const FVector Position = At + F * 19.0 - N * 3.0 - Rotation.RotateVector(Scale * Base);
-			AStaticMeshActor* Heap = SoilHeaps[Side].Get();
-			if (!Heap)
-			{
-				FActorSpawnParameters Params;
-				Params.Owner = this;
-				Params.ObjectFlags |= RF_Transient;
-				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-				Heap = GetWorld()->SpawnActor<AStaticMeshActor>(Position, Rotation.Rotator(), Params);
-				if (Heap)
-				{
-					UStaticMeshComponent* HeapMesh = Heap->GetStaticMeshComponent();
-					HeapMesh->SetMobility(EComponentMobility::Movable);
-					HeapMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-					HeapMesh->SetCanEverAffectNavigation(false);
-					HeapMesh->SetStaticMesh(BulldozerSoilHeap);
-					SoilHeaps[Side] = Heap;
-				}
-			}
-			if (Heap) Heap->SetActorTransform(FTransform(Rotation, Position, Scale));
-		}
+		const FRotator Spray = FRotationMatrix::MakeFromXZ(F + N * 0.50, N).Rotator();
 		const FVector Lip = At + F * 26.0 + N * (5.0 + 22.0 * Growth);
 		// These dirt systems were authored for bullet hits. Drive their internal particle velocity and size.
 		auto SpawnSpray = [&](UNiagaraSystem* System, const FVector& Location, bool bBurst)
@@ -3912,17 +4014,15 @@ void ATerMuleCarrier::BulldozerImpact()
 {
 	FVector Feet[2];
 	GetBulldozerFootprint(Feet);
-	UpdateBulldozerSoil(0, 0, true);
+	PlayGroundImpactShake(Feet[0]);
+	UpdateBulldozerSoil(Feet, Feet, 0, 0, true);
 	AActor* Target = SlamTarget.Get();
-	bool bHitTarget = false;
 	if (IsValid(Target))
 	{
 		const FVector Location = Target->GetActorLocation();
-		const FVector Closest = FMath::ClosestPointOnSegment(FVector(Location.X, Location.Y, Feet[0].Z), Feet[0], Feet[1]);
-		bHitTarget = IsInBulldozerReach(Location);
-		if (bHitTarget) FTerCombatHitDispatcher::Dispatch(MakeBulldozerHit(Target, Closest, false));
+		if (IsInBulldozerReach(Location)) FTerCombatHitDispatcher::Dispatch(MakeBulldozerHit(Target, Feet[0], false));
 	}
-	TriggerImpactMines(Feet, StompRadius);
+	TriggerImpactMines(MakeArrayView(Feet, 1), StompRadius);
 }
 
 FTerCombatHitDispatchParams ATerMuleCarrier::MakeBulldozerHit(AActor* Target, const FVector& Ground, const bool bDash) const
@@ -3948,18 +4048,34 @@ FTerCombatHitDispatchParams ATerMuleCarrier::MakeBulldozerHit(AActor* Target, co
 	return Hit;
 }
 
+void ATerMuleCarrier::MulticastSetBulldozerRumble_Implementation(float Duration)
+{
+	if (GetNetMode() == NM_DedicatedServer || !HeavyPlantImpactShake) return;
+	if (Duration <= 0.0f)
+	{
+		BulldozerRumbleSource->StopAllCameraShakes(true);
+		return;
+	}
+	FCameraShakeSourceComponentStartParams Rumble;
+	Rumble.ShakeClass = HeavyPlantImpactShake;
+	Rumble.Scale = 0.18f;
+	Rumble.DurationOverride = Duration;
+	BulldozerRumbleSource->StartCameraShake(Rumble);
+}
+
 void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
 {
 	FVector BeforeFeet[2];
-	GetBulldozerFootprint(BeforeFeet);
 	const float Duration = FMath::Max(BulldozerDashTime, 0.05f);
+	GetBulldozerFootprint(BeforeFeet, (SlamElapsed - DeltaSeconds) / Duration);
 	const double Before = Ter::MuleRig::GetBulldozerDashDistanceAlpha((SlamElapsed - DeltaSeconds) / Duration);
 	const double After = Ter::MuleRig::GetBulldozerDashDistanceAlpha(SlamElapsed / Duration);
 	FHitResult Block;
 	SetActorLocation(GetActorLocation() + BulldozerDirection * (FMath::Max(BulldozerDashDistance, 0.0f) * (After - Before)), true, &Block);
-	UpdateBulldozerSoil(Before, After, false);
 	FVector AfterFeet[2];
-	GetBulldozerFootprint(AfterFeet);
+	GetBulldozerFootprint(AfterFeet, SlamElapsed / Duration);
+	const double Traveled = Block.bBlockingHit ? FMath::Lerp(Before, After, Block.Time) : After;
+	UpdateBulldozerSoil(BeforeFeet, AfterFeet, Before, Traveled, false);
 	AActor* Target = SlamTarget.Get();
 	if (!bBulldozerDashHit && IsValid(Target))
 	{
@@ -3980,6 +4096,7 @@ void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
 	UpdateBulldozerBlock(1.0);
 	if (Block.bBlockingHit || SlamElapsed >= Duration)
 	{
+		MulticastSetBulldozerRumble(0.0f);
 		DiveCollider->EndDive(*this);
 		FinishBulldozerSoil();
 		SlamPhase = ETerMuleSlamPhase::BulldozerRecover;

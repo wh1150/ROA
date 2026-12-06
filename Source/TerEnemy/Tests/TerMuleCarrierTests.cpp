@@ -2,6 +2,7 @@
 
 #include "Character/TerMuleCarrier.h"
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
+#include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerMuleSweep.h"
@@ -605,18 +606,51 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			&& SlamHit.FixedDamage == Mule->BulldozerDamage && DashHit.FixedDamage == Mule->BulldozerDamage);
 		Mule->UpdateSlam(Mule->BulldozerWindupTime);
 		TestTrue(TEXT("Loading transitions directly into the rebound"), Mule->SlamPhase == ETerMuleSlamPhase::BulldozerPush);
+		const double RiseTime = Mule->BulldozerPushTime;
+		const double FallTime = Mule->BulldozerGatherTime + Mule->BulldozerStrikeTime;
+		const auto PlaybackPose = [RiseTime, FallTime](double Seconds)
+		{
+			using namespace Ter::MuleRig;
+			return GetBulldozerReboundPose(GetBulldozerPlaybackProgress(Seconds, RiseTime, FallTime), 0.0, RiseTime);
+		};
+		const auto ChassisHeight = [&](double Seconds)
+		{
+			return Ter::MuleRig::GetBulldozerBodyPose(PlaybackPose(Seconds)).GetLocation().Z;
+		};
+		TestTrue(TEXT("The default rise and fall take equal time"), FMath::IsNearlyEqual(RiseTime, FallTime, 1.e-6));
+		const double Top = ChassisHeight(RiseTime);
+		const double Stroke = Top - ChassisHeight(RiseTime + FallTime);
+		for (double Time : {0.25, 0.5, 0.75, 0.9})
+		{
+			const double Down = (Top - ChassisHeight(RiseTime + FallTime * Time)) / Stroke;
+			TestTrue(TEXT("The chassis accelerates through contact on the gameplay clock"), FMath::IsNearlyEqual(Down, Time * Time, 1.e-5));
+		}
+		const double RigFrame = 1.0 / 60.0;
+		const double GatherStart = RiseTime - 6.0 * RigFrame;
+		const double LockTime = RiseTime + 0.5 * FallTime;
+		TestTrue(TEXT("The cross starts six frames before the crest and reaches full closure at the original time"),
+			PlaybackPose(GatherStart).X <= UE_SMALL_NUMBER && PlaybackPose(GatherStart + RigFrame).X > UE_SMALL_NUMBER
+			&& PlaybackPose(LockTime - RigFrame).X < 1.0 && FMath::IsNearlyEqual(PlaybackPose(LockTime).X, 1.0, 1.e-6));
 		Mule->UpdateSlam(Mule->BulldozerPushTime * 0.25f);
 		TestTrue(TEXT("The front feet brace while the chest starts rising"), Mule->RigBulldozerPose.Y == 0.0
 			&& Mule->RigBulldozerPose.Z < -2.0);
 		Mule->UpdateSlam(Mule->BulldozerPushTime * 0.75f);
-		TestTrue(TEXT("The feet release and gather while the chest is still rising"), Mule->RigBulldozerPose.X > 0.0 && Mule->SlamPhase == ETerMuleSlamPhase::BulldozerGather && Mule->SlamElapsed > 0.0f);
+		TestTrue(TEXT("The arms are gathering as the chassis reaches its original transition to descent"),
+			FMath::IsNearlyEqual(Mule->RigBulldozerPose.X, PlaybackPose(RiseTime).X, 1.e-5)
+			&& Mule->RigBulldozerPose.X > 0.0 && Mule->RigBulldozerPose.X < 1.0
+			&& Mule->SlamPhase == ETerMuleSlamPhase::BulldozerGather && Mule->SlamElapsed > 0.0f);
 		Mule->UpdateSlam(Mule->BulldozerGatherTime);
 		TestTrue(TEXT("The slam perimeter opens during descent"), Mule->DiveCollider->IsQueryCollisionEnabled());
 		Mule->UpdateSlam(Mule->BulldozerStrikeTime + 0.001f);
 		TestTrue(TEXT("The bulldozer holds its closed feet down after the first impact instead of recovering or jumping"),
 			Mule->SlamPhase == ETerMuleSlamPhase::BulldozerHold && Mule->RigBulldozerPose.X == 1.0 && Mule->RigStompClosure == 0.0
 			&& Mule->RigFrontLift == 0.0 && Mule->RigLeapTuck < 0.0 && !Mule->bStompFollowUpPending);
-		Mule->UpdateSlam(Mule->BulldozerHoldTime);
+		const FVector PullbackOrigin = Mule->GetActorLocation();
+		Mule->UpdateSlam(26.0f / 60.0f);
+		TestTrue(TEXT("At the old dash frame the chassis is still loading over stationary contacts"),
+			Mule->SlamPhase == ETerMuleSlamPhase::BulldozerHold && Mule->RigBulldozerPose.Y < 0.0
+			&& Mule->GetActorLocation().Equals(PullbackOrigin) && !Mule->bBulldozerDashHit);
+		Mule->UpdateSlam(Mule->BulldozerHoldTime - Mule->SlamElapsed);
 		TestTrue(TEXT("The grounded arms keep their blocking surface as the dash begins"), Mule->DiveCollider->IsQueryCollisionEnabled());
 		const FVector DashFrom = Mule->GetActorLocation();
 		const FRotator DashFacing = Mule->GetActorRotation();

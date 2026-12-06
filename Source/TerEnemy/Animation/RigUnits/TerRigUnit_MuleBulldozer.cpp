@@ -5,24 +5,107 @@
 
 namespace Ter::MuleRig
 {
-	static FTransform ReferenceBody()
+	static const FVector ChassisPivot(0, -78.300017, 326.685997);
+
+	// User-authored Blender slam (frame 1) and slide (frame 40) share these asymmetric
+	// hinge coordinates. The chassis changes pose while the complete front assembly stays rigid.
+	FVector4d GetBulldozerJointAngles(const int32 Side)
 	{
-		// Blender manual reference, 2026-11-30. Raise the complete pose 21.45cm so the arm plate rests on the floor.
-		return FTransform(FQuat(-0.246355355, -0.008147055, 0.010439090, 0.969089210).GetNormalized(), FVector(-1.250991, 1.566566, -41.548645));
+		const FVector4d Degrees = Side == 0 ? FVector4d(-49.516429, 13.850222, 90.566391, -15.970698)
+			: FVector4d(-33.977726, -4.152265, -104.551791, 9.877234);
+		return Degrees * (UE_DOUBLE_PI / 180.0);
+	}
+
+	FVector4d GetBulldozerClosingHinges(int32 Side, const FVector4d& From, double Weight, double& WristWeight)
+	{
+		// Steer the leading right arm aside so the left wrist can take a shallow path underneath.
+		// Both arms arrive on the original Blender bearings at full closure.
+		const double Arch = FMath::Square(FMath::Sin(UE_DOUBLE_PI * Weight));
+		WristWeight = Side == 1 ? Weight + 0.25 * Arch : Weight;
+		const double Fold = 1.0 - FMath::Square(1.0 - WristWeight);
+		const FVector4d To = GetBulldozerJointAngles(Side);
+		FVector4d Angles(FMath::Lerp(From.X, To.X, Fold), FMath::Lerp(From.Y, To.Y, WristWeight),
+			FMath::Lerp(From.Z, To.Z, WristWeight), FMath::Lerp(From.W, To.W, Fold));
+		const double Clearance = 4.0 * Weight * (1.0 - Weight);
+		if (Side == 0)
+		{
+			Angles.X -= FMath::DegreesToRadians(4.0) * Clearance;
+			Angles.Z -= FMath::DegreesToRadians(9.0) * Clearance;
+		}
+		else Angles.Y -= FMath::DegreesToRadians(16.0) * Clearance;
+		return Angles;
 	}
 
 	static const FTransform& TouchdownBody()
 	{
-		// Lift the chassis about the closed bar. Both asymmetric contact points stay on their bearings.
-		static const FTransform Pose = []()
-		{
-			const FVector Left = GetBulldozerToeTip(0);
-			const FVector Pivot = Left - FVector(0, -78.300017, 326.685997);
-			const FQuat Lift((GetBulldozerToeTip(1) - Left).GetSafeNormal(), FMath::DegreesToRadians(25.0));
-			const FTransform Body = ReferenceBody();
-			return FTransform(Lift * Body.GetRotation(), Pivot + Lift.RotateVector(Body.GetLocation() - Pivot));
+		static const FTransform Body(FQuat(-0.246355355, -0.008147055, 0.010439090, 0.969089210).GetNormalized(),
+			FVector(-1.250991, 1.566566, -43.823839));
+		return Body;
+	}
+
+	static FVector OnChassis(const FVector& Local, const FTransform& Body)
+	{
+		return ChassisPivot + Body.TransformPosition(Local);
+	}
+
+	FVector GetBulldozerToeContact(int32 Side, const FTransform& Body)
+	{
+		// Original joint targets in chassis space, from the authored reference frame.
+		static const FTransform Reference(TouchdownBody().GetRotation(), FVector(-1.250991, 1.566566, -41.548645));
+		static const FVector Local[] = {Reference.InverseTransformPosition(GetBulldozerToeTip(0) - ChassisPivot),
+			Reference.InverseTransformPosition(GetBulldozerToeTip(1) - ChassisPivot)};
+		return OnChassis(Local[Side], Body);
+	}
+
+	FVector GetBulldozerGroundContact(const FTransform& Body)
+	{
+		// Actual LOD0 hull of the supporting left wrist, in Body_008 pivot space.
+		// The load rolls from Lower05 onto Lower08 and back as the torso settles into its slide.
+		static const FVector Edges[] = {
+			{-103.944463, 350.296588, -132.854935}, {-70.568326, 307.944155, -142.487775},
+			{-73.335716, 305.605863, -142.611939}, {-22.893962, 334.886818, -138.963400}};
+		const FVector Up = Body.GetRotation().UnrotateVector(FVector::UpVector);
+		int32 Lowest = 0;
+		for (int32 I = 1; I < UE_ARRAY_COUNT(Edges); ++I)
+			if (FVector::DotProduct(Up, Edges[I] - Edges[Lowest]) < 0) Lowest = I;
+		return OnChassis(Edges[Lowest], Body);
+	}
+
+	FVector GetBulldozerRaisedPlate(const FTransform& Body)
+	{
+		return OnChassis(FVector(92.689804, 284.837913, -57.538943), Body);
+	}
+
+	// Lean over the planted toes during preparation. Give this horizontal offset back
+	// during the drive so the arms open from the start of the shared HeavyPlant lift.
+	static double GetDriveLean()
+	{
+		static const double Lean = [] {
+			const FVector Shoulder = GetFrontShoulderPivotRest(0) - ChassisPivot;
+			return HeavyPlant::BodyPose(HeavyPlant::FrontPushEnd).TransformPosition(Shoulder).Y
+				- HeavyPlant::BodyPose(HeavyPlant::Loaded).TransformPosition(Shoulder).Y;
 		}();
-		return Pose;
+		return Lean;
+	}
+
+	double GetBulldozerCrest()
+	{
+		return BulldozerCrest;
+	}
+
+	static double RiseProgressFromCrest(double SecondsBeforeCrest, double RiseSeconds)
+	{
+		const double FromCrest = FMath::Clamp(SecondsBeforeCrest / RiseSeconds, 0.0, 1.0);
+		const double Drop = FMath::Square(FromCrest) * (1.0 + 2.0 * FromCrest * (1.0 - FromCrest));
+		const double Source = HeavyPlant::RiseTimeAtHeight(1.0 - Drop);
+		return BulldozerCrest * (Source - HeavyPlant::Loaded) / (HeavyPlant::Apex - HeavyPlant::Loaded);
+	}
+
+	double GetBulldozerPlaybackProgress(double Seconds, double RiseSeconds, double FallSeconds)
+	{
+		if (Seconds < RiseSeconds) return RiseProgressFromCrest(RiseSeconds - Seconds, RiseSeconds);
+		// BodyPose already squares the descent. Carry that speed all the way to contact.
+		return FMath::Lerp(BulldozerCrest, 1.0, FMath::Clamp((Seconds - RiseSeconds) / FallSeconds, 0.0, 1.0));
 	}
 
 	static double RecoveryEase(const double T)
@@ -31,46 +114,61 @@ namespace Ter::MuleRig
 		return A * A * A * (A * (A * 6.0 - 15.0) + 10.0);
 	}
 
-	static FTransform SlideBody()
+	static const FTransform& SlideBody()
 	{
-		// Blender frame 40, 2026-12-01. Lower the whole captured pose 117.751907cm to ground its lowest plate.
-		return FTransform(FQuat(-0.029957682, -0.005684827, 0.011959593, 0.999463558).GetNormalized(), FVector(-1.250991, 1.566536, -159.300552));
+		// Frame 40 with a slight chassis tilt to carry the load on the original folded wrist.
+		static const FTransform Pose(FQuat(-0.03287864, -0.02089248, 0.01147506, 0.99917507).GetNormalized(),
+			FVector(-1.250991, 1.566536, -163.549689));
+		return Pose;
 	}
 
 	double GetBulldozerSlideWeight(const double Progress)
 	{
-		return FMath::SmoothStep(0.0, 0.55, Progress);
+		return FMath::SmoothStep(BulldozerDriveEnd, 0.60, Progress);
 	}
 
 	double GetBulldozerDashDistanceAlpha(const double Progress)
 	{
-		// Integrate a single thrust up to peak speed, then coast to rest.
-		constexpr double Release = 0.36;
+		// Integrate a squared speed ramp and squared drag. The loaded part covers 182 cm
+		// at defaults, within the hind-leg stroke of the asymmetric authored posture.
 		const double T = FMath::Clamp(Progress, 0.0, 1.0);
-		return T < Release ? T * T / Release : 1.0 - FMath::Square(1.0 - T) / (1.0 - Release);
+		if (T <= BulldozerDriveEnd)
+			return T * FMath::Square(T / BulldozerDriveEnd);
+		const double Remaining = (1.0 - T) / (1.0 - BulldozerDriveEnd);
+		return 1.0 - (1.0 - T) * FMath::Square(Remaining);
 	}
 
 	FVector4d GetBulldozerSlideRearAngles(const int32 RearIndex)
 	{
-		return (RearIndex == 0 ? FVector4d(60.374301, 0.0, 19.691501, 97.253201)
-			: FVector4d(-51.277496, 0.0, -20.187402, -84.728683)) * (UE_DOUBLE_PI / 180.0);
+		return (RearIndex == 0 ? FVector4d(52.867022, -2.965381, 19.710702, 82.447442)
+			: FVector4d(-47.483991, -1.019792, -20.039066, -80.107890)) * (UE_DOUBLE_PI / 180.0);
 	}
 
-	FVector GetBulldozerReboundPose(const double Progress, const double FrontReleaseProgress)
+	FVector GetBulldozerReboundPose(const double Progress, const double FrontReleaseProgress, const double RiseSeconds)
 	{
 		const double T = FMath::Clamp(Progress, 0.0, 1.0);
 		// Foot release only changes the arm timeline; Z keeps the original body clock unchanged.
-		const double Release = FMath::Clamp(FrontReleaseProgress, 0.16, 1.0);
-		const double LiftEnd = FMath::Min(Release + 0.08 / 0.9, 1.0);
-		// Complete the bar on the ascent, then carry it rigidly with the chest through the fall.
-		const double Closure = FMath::SmoothStep(LiftEnd, FMath::Max(LiftEnd + 0.01, 0.5), T);
-		const double Lift = FMath::SmoothStep(Release, LiftEnd, T) * (1.0 - Closure);
-		return FVector(Closure, Lift, -2.0 - T);
+		const double Release = FMath::Clamp(FrontReleaseProgress, BulldozerToeOff, 1.0);
+		// Only the start of the cross leads the crest by six 60 Hz playback frames.
+		const double CloseStart = FMath::Max(Release, RiseProgressFromCrest(6.0 / 60.0, RiseSeconds));
+		const double CloseEnd = (BulldozerCrest + 1.0) * 0.5;
+		const double Closure = FMath::SmoothStep(CloseStart, FMath::Max(CloseStart + 0.01, CloseEnd), T);
+		// Keep the full toe-off-to-crest clock for the elbow and trailing wrist.
+		const double Lift = FMath::Clamp((T - Release) / FMath::Max(BulldozerCrest - Release, 0.085), 0.0, 1.0);
+		return FVector(Closure, Lift * (1.0 - Closure), -2.0 - T);
 	}
 
-	FVector GetBulldozerImpactPose(const double Seconds)
+	// The strike rocks about the planted wrist on its own clock, ahead of the horizontal pull.
+	static constexpr double ImpactRockSeconds = 0.55 / 1.3;
+
+	FVector GetBulldozerImpactPose(const double Seconds, const double HoldSeconds)
 	{
-		return FVector(1, 0, -4.0 - FMath::Clamp(Seconds / (0.5 / 1.3), 0.0, 1.0));
+		const double Start = FMath::Max(HoldSeconds * 0.5, HoldSeconds - BulldozerPullbackSeconds);
+		const double Pull = FMath::SmoothStep(Start, HoldSeconds, Seconds);
+		const double Rebound = FMath::Min(0.22, Start * 0.8);
+		const double Rock = Seconds <= Rebound ? Seconds / ImpactRockSeconds : FMath::Lerp(Rebound / ImpactRockSeconds, 1.0,
+			Start > Rebound ? FMath::Clamp((Seconds - Rebound) / (Start - Rebound), 0.0, 1.0) : 1.0);
+		return FVector(1, -Pull, -4.0 - Rock);
 	}
 
 	FVector GetBulldozerRecoveryPose(const double Progress)
@@ -95,10 +193,10 @@ namespace Ter::MuleRig
 
 	FTransform GetBulldozerPreparationBody(const double Alpha)
 	{
-		const FTransform Loaded(FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-10.0)), FVector(0, 18, -28));
-		FTransform Result;
-		Result.Blend(FTransform::Identity, Loaded, FMath::SmoothStep(0.0, 1.0, Alpha));
-		return Result;
+		const double Load = FMath::SmoothStep(0.0, 1.0, Alpha);
+		FTransform Body = HeavyPlant::BodyPose(HeavyPlant::Loaded * FMath::Clamp(Alpha, 0.0, 1.0));
+		Body.AddToTranslation(FVector(0, GetDriveLean() * Load, 0));
+		return Body;
 	}
 
 	FTransform GetBulldozerBodyPose(const FVector& Pose)
@@ -134,53 +232,45 @@ namespace Ter::MuleRig
 		if (Pose.Z <= -2.0 && Pose.Z >= -3.0)
 		{
 			const double T = FMath::Clamp(-Pose.Z - 2.0, 0.0, 1.0);
-			const FTransform Loaded = GetBulldozerPreparationBody(1.0);
-			const FTransform& Impact = TouchdownBody();
-			// Finish setting the shoulders during the lift. From closure to contact only translation changes.
-			Result.Blend(Loaded, Impact, FMath::SmoothStep(0.045, 0.50, T));
-			// One ballistic arc preserves the peak/landing height with constant downward acceleration.
-			// Match the planted push's exit speed to the launch so release has no velocity discontinuity.
-			constexpr double ReleaseHeight = 12.0;
-			constexpr double Rise = 75.0 - ReleaseHeight;
-			const double Launch = 2.0 * (Rise + FMath::Sqrt(Rise * (75.0 - Impact.GetLocation().Z)));
-			const double Fall = Launch + ReleaseHeight - Impact.GetLocation().Z;
-			double Height;
-			if (T <= 1.0 / 3.0)
+			double Drop = 0.0;
+			if (T <= BulldozerCrest)
 			{
-				const double PushPower = 0.5 * Launch / (ReleaseHeight - Loaded.GetLocation().Z);
-				Height = FMath::Lerp(Loaded.GetLocation().Z, ReleaseHeight, FMath::Pow(T * 3.0, PushPower));
+				const double Time = FMath::Lerp(HeavyPlant::Loaded, HeavyPlant::Apex, T / BulldozerCrest);
+				Result = HeavyPlant::BodyPose(Time);
+				Result.AddToTranslation(FVector(0, GetDriveLean() * (1.0 - FMath::SmoothStep(HeavyPlant::Loaded, HeavyPlant::FrontPushEnd, Time)), 0));
 			}
 			else
 			{
-				const double Air = (T - 1.0 / 3.0) * 1.5;
-				Height = ReleaseHeight + Launch * Air - Fall * Air * Air;
+				static const FTransform Crest = HeavyPlant::BodyPose(HeavyPlant::Apex);
+				Drop = FMath::Square((T - BulldozerCrest) / (1.0 - BulldozerCrest));
+				Result.Blend(Crest, TouchdownBody(), Drop);
 			}
-			FVector Location = Result.GetLocation();
-			Location.Z = Height;
-			Result.SetLocation(Location);
+			// The reference rises over stationary rear soles. Reintroduce capsule
+			// travel during descent so the folded wrist arrives at its gameplay contact.
+			Result.AddToTranslation(FVector(0, -GetBulldozerSlamTravel(T) * (1.0 - Drop), 0));
 		}
 		else Result.Blend(FTransform::Identity, TouchdownBody(), FMath::Clamp(Pose.X, 0.0, 1.0));
+		constexpr double RearLoadDegrees = 1.25;
+		double WristRockDegrees = 0.0;
 		if (Pose.Z <= -4.0)
 		{
-			const double T = FMath::Clamp(-Pose.Z - 4.0, 0.0, 1.0);
-			// The grounded bar catches first; the chassis compresses and rebounds once.
-			const double Height = T < 0.20 ? -8.0 * (1.0 - FMath::Square(1.0 - T / 0.20))
-				: T < 0.55 ? FMath::Lerp(-8.0, 10.0, RecoveryEase((T - 0.20) / 0.35))
-				: 10.0 * (1.0 - RecoveryEase((T - 0.55) / 0.45));
-			const FVector Left = GetBulldozerToeTip(0);
-			const FVector Axis = (GetBulldozerToeTip(1) - Left).GetSafeNormal();
-			const FVector Pivot = Left - FVector(0, -78.300017, 326.685997);
-			const FVector Arm = Result.GetLocation() - Pivot;
-			const FQuat Rock(Axis, Height / FVector::CrossProduct(Axis, Arm).Z);
-			Result.SetLocation(Pivot + Rock.RotateVector(Arm));
-			Result.SetRotation((Rock * Result.GetRotation()).GetNormalized());
-			// The toe plates stop on contact. Let the elbows yield under a vertical stroke before the shoulder rebounds.
-			const double Crush = FMath::SmoothStep(0.0, 0.19, T) * (1.0 - FMath::SmoothStep(0.19, 0.47, T));
-			Result.AddToTranslation(FVector(0, 0, -9.0 * Crush));
+			const double Seconds = FMath::Clamp(-Pose.Z - 4.0, 0.0, 1.0) * ImpactRockSeconds;
+			// Bottom out over the wrist, rebound past the contact pose, then settle into the drive.
+			if (Seconds < 0.09)
+				WristRockDegrees = 8.0 * (1.0 - FMath::Square(1.0 - Seconds / 0.09));
+			else if (Seconds < 0.22)
+				WristRockDegrees = FMath::Lerp(8.0, -2.25, FMath::SmoothStep(0.09, 0.22, Seconds));
+			else if (Seconds < 0.32)
+				WristRockDegrees = FMath::Lerp(-2.25, 2.1, FMath::SmoothStep(0.22, 0.32, Seconds));
+			else
+				WristRockDegrees = FMath::Lerp(2.1, RearLoadDegrees, FMath::SmoothStep(0.32, ImpactRockSeconds, Seconds));
 		}
 		else if (Pose.Z >= 0.0 && Pose.X >= 1.0)
 		{
-			Result.Blend(TouchdownBody(), SlideBody(), GetBulldozerSlideWeight(Pose.Z));
+			const double Glide = GetBulldozerSlideWeight(Pose.Z);
+			Result.Blend(TouchdownBody(), SlideBody(), Glide);
+			WristRockDegrees = RearLoadDegrees * (1.0 - FMath::SmoothStep(0.0, BulldozerDriveEnd, Pose.Z));
+
 			// Each shoe catches on a different ridge. Drive the catches by distance so the
 			// last one releases slowly as friction brings the machine to rest.
 			const double Travel = GetBulldozerDashDistanceAlpha(Pose.Z);
@@ -190,45 +280,28 @@ namespace Ter::MuleRig
 			};
 			auto LeftRidges = [&](double D) { return Catch(D, 0.05, 0.16, 0.34) + 0.72 * Catch(D, 0.57, 0.67, 0.79); };
 			auto RightRidges = [&](double D) { return 0.88 * Catch(D, 0.31, 0.42, 0.58) + 0.54 * Catch(D, 0.80, 0.87, 0.96); };
-			const double LeftCatch = LeftRidges(Travel), RightCatch = RightRidges(Travel);
-			const FVector Left = GetBulldozerPoseContact(0, Result);
-			const FVector Right = GetBulldozerPoseContact(1, Result);
-			const FVector Pelvis(0, -78.300017, 326.685997);
-			const FVector Pivot = FMath::Lerp(Left, Right, 0.5 + 0.5 * (RightCatch - LeftCatch)) - Pelvis;
-			const double Push = FMath::Square(FMath::Sin(UE_DOUBLE_PI * FMath::Clamp(Pose.Z / 0.55, 0.0, 1.0)));
-			const FQuat Shudder = FQuat(FVector::UpVector, FMath::DegreesToRadians(2.0 * (LeftCatch - RightCatch)))
-				* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-4.0 * Push));
+			const double LeftCatch = Glide * LeftRidges(Travel), RightCatch = Glide * RightRidges(Travel);
+			const FVector Pivot = GetBulldozerGroundContact(Result) - ChassisPivot;
+			const FQuat Shudder(FVector::UpVector, FMath::DegreesToRadians(4.0 * (LeftCatch - RightCatch)));
 			Result.SetLocation(Pivot + Shudder.RotateVector(Result.GetLocation() - Pivot));
 			Result.SetRotation((Shudder * Result.GetRotation()).GetNormalized());
-			// The scraping bar climbs the ridge first. A smaller jolt travels back through the frame.
-			const double RearLift = 3.5 * (LeftRidges(Travel - 0.04) + RightRidges(Travel - 0.04));
-			const double FrontLift = 12.0 * (LeftCatch + RightCatch);
-			const FVector RearPivot = GetToeTipRest(2) - Pelvis;
-			const FQuat Heave(FVector::XAxisVector, FMath::Atan2(FrontLift - RearLift, Pivot.Y - RearPivot.Y));
-			Result.SetLocation(RearPivot + Heave.RotateVector(Result.GetLocation() - RearPivot) + FVector(0, 0, RearLift));
-			Result.SetRotation((Heave * Result.GetRotation()).GetNormalized());
 		}
+		if (WristRockDegrees != 0.0)
+		{
+			// The wrist bears the chassis as the hind suspension compresses and drives back out.
+			const FVector Pivot = GetBulldozerGroundContact(Result) - ChassisPivot;
+			const FQuat Rock(FVector::XAxisVector, FMath::DegreesToRadians(WristRockDegrees));
+			Result.SetLocation(Pivot + Rock.RotateVector(Result.GetLocation() - Pivot));
+			Result.SetRotation((Rock * Result.GetRotation()).GetNormalized());
+		}
+		if (Pose.Z <= -4.0 || (Pose.Z >= 0.0 && Pose.X >= 1.0))
+			Result.AddToTranslation(FVector(0, 0, BulldozerFloorZ - GetBulldozerGroundContact(Result).Z));
 		return Result;
-	}
-
-	FVector4d GetBulldozerJointAngles(const int32 Side)
-	{
-		const FVector4d Angles = Side == 0 ? FVector4d(-49.516429, 13.850222, 90.566391, -15.970698)
-			: FVector4d(-33.977726, -4.152265, -104.551791, 9.877234);
-		return Angles * (UE_DOUBLE_PI / 180.0);
 	}
 
 	FVector2D GetBulldozerFootAngles(const int32 Side)
 	{
 		return FVector2D(9.0, 25.0) * (Side == 0 ? 1.0 : -1.0) * (UE_DOUBLE_PI / 180.0);
-	}
-
-	FVector GetBulldozerPoseContact(const int32 Side, const FTransform& BodyPose)
-	{
-		const FVector Pelvis(0, -78.300017, 326.685997);
-		const FTransform Reference = ReferenceBody();
-		const FVector Local = Reference.InverseTransformPosition(GetBulldozerToeTip(Side) - Pelvis);
-		return Pelvis + BodyPose.TransformPosition(Local);
 	}
 }
 
@@ -240,13 +313,39 @@ FRigUnit_MuleBulldozer_Execute()
 	RecoveryProgress = Pose.Z <= -6.0 ? FMath::Clamp(-Pose.Z - 6.0, 0.0, 1.0) : -1.0;
 	RearSlideWeight = RecoveryProgress >= 0.0 ? 1.0 - FMath::SmoothStep(0.0, 0.3, RecoveryProgress)
 		: Pose.Z >= 0.0 && FrontBarWeight >= 1.0 ? Ter::MuleRig::GetBulldozerSlideWeight(Pose.Z) : 0.0;
+	const bool bDriving = Pose.Z >= 0.0 && Pose.Z <= Ter::MuleRig::BulldozerDriveEnd && FrontBarWeight >= 1.0;
+	const double Pullback = bDriving ? 1.0 - FMath::SmoothStep(0.0, Ter::MuleRig::BulldozerDriveEnd, Pose.Z)
+		: (Pose.Z >= -5.0 && Pose.Z <= -4.0 ? FMath::Clamp(-Pose.Y, 0.0, 1.0) : 0.0);
+	if (Pullback > 0.0) FrontLiftWeight = -Pullback;
+	const bool bFourFeet = Pose.Z == Ter::MuleRig::BulldozerWindupPose || (Pose.Z <= -2.0 && Pose.Z >= -3.0 && Pose.X + Pose.Y == 0.0);
+	const bool bRearSupport = bFourFeet || (Pose.Z <= -2.0 && Pose.Z > -6.0) || bDriving;
+	if (bRearSupport) RearSlideWeight = bFourFeet ? Ter::MuleRig::BulldozerFourFootPlant : (bDriving || Pose.Z == -5.0 ? -2.0 : -1.0);
 	URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
 	const FRigElementKey PelvisKey(PelvisBone, ERigElementType::Bone);
 	const double LiftWeight = FMath::Clamp(Pose.Y, 0.0, 1.0);
 	const double ActiveWeight = FMath::Max(FrontBarWeight, LiftWeight);
-	// The authored push/flight must not inherit the walking body's spring or its blend weight.
+	// The rear-supported lift must not inherit the walking body's spring or its blend weight.
 	const double BodyWeight = Pose.Z <= -2.0 ? 1.0 : ActiveWeight;
-	if (BodyWeight <= 0.0 || !Hierarchy || Hierarchy->GetIndex(PelvisKey) == INDEX_NONE || FootTargets.Num() != 4) return;
+	if (!Hierarchy || FootTargets.Num() != 4) return;
+	if (!bRearSupport) PlantWorld.Reset();
+	if (BodyWeight <= 0.0 && ExitTime < 0.0) return;
+	const int32 PelvisIndex = Hierarchy->GetIndex(PelvisKey);
+	if (PelvisIndex == INDEX_NONE) return;
+	if (BodyWeight <= 0.0)
+	{
+		// Gameplay has already cancelled the strike. Unfold from the rendered pose into the incoming gait or flinch.
+		const double Weight = 1.0 - FMath::SmoothStep(0.0, 0.25, ExitTime);
+		FTransform Body;
+		Body.Blend(Hierarchy->GetGlobalTransformByIndex(PelvisIndex, false), ExitBody, Weight);
+		Hierarchy->SetGlobalTransformByIndex(PelvisIndex, Body, false, true);
+		for (int32 Index = 0; Index < 4; ++Index)
+			FootTargets[Index].Blend(WalkingTargets[Index], ExitFeet[Index], Weight);
+		FrontBarWeight = ExitWeights.X * Weight;
+		FrontLiftWeight = ExitWeights.Y * Weight;
+		RearSlideWeight = ExitWeights.Z * Weight;
+		ExitTime = Weight > 0.0 ? ExitTime + ExecuteContext.GetDeltaTime() : -1.0;
+		return;
+	}
 
 	FTransform GoalDelta = FTransform::Identity;
 	const FRigElementKey RootKey(RootControl, ERigElementType::Control);
@@ -255,26 +354,28 @@ FRigUnit_MuleBulldozer_Execute()
 		GoalDelta = Hierarchy->GetGlobalTransform(RootKey, true).Inverse() * Hierarchy->GetGlobalTransform(RootKey, false);
 		GoalDelta.SetScale3D(FVector::OneVector);
 	}
-	// Keep the completed bar locked to the chest through descent, rebound and ground drag.
-	const FTransform ContactBody = Pose.Z <= -4.0 && Pose.Z > -6.0 ? Ter::MuleRig::TouchdownBody() : BodyPresentation;
+	const FTransform& ToWorld = ExecuteContext.GetToWorldSpaceTransform();
+	if (bRearSupport && PlantWorld.IsEmpty())
+	{
+		for (const FTransform& Foot : WalkingTargets)
+			PlantWorld.Add(ToWorld.TransformPosition(Foot.GetLocation()));
+	}
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
-		FVector Contact = Index < 2 ? Ter::MuleRig::GetBulldozerPoseContact(Index, ContactBody) : Ter::MuleRig::GetToeTipRest(Index);
-		if (Index >= 2 && RecoveryProgress < 0.0 && (Pose.Z <= -2.0 || FrontBarWeight >= 1.0))
+		if (bRearSupport && (Index >= 2 || (Pose.Z >= -3.0 && Pose.Z <= -2.0 && FrontBarWeight == 0.0)))
+		{
+			FootTargets[Index].SetLocation(ToWorld.InverseTransformPosition(PlantWorld[Index]));
+			continue;
+		}
+		FVector Contact = Ter::MuleRig::GetToeTipRest(Index);
+		if (Index < 2)
+		{
+			Contact = Ter::MuleRig::GetBulldozerToeContact(Index, BodyPresentation);
+		}
+		if (Index >= 2 && RecoveryProgress < 0.0 && FrontBarWeight >= 1.0)
 		{
 			// Leave the rear supports behind the advancing pelvis until they drive the slide.
-			Contact.Y -= Pose.Z <= -2.0 ? Ter::MuleRig::GetBulldozerSlamTravel(-Pose.Z - 2.0) : Ter::MuleRig::BulldozerSlamTravel;
-		}
-		if (Index < 2 && Pose.Z < -4.0 && Pose.Z > -5.0)
-		{
-			// The plate catches first. The shoulder takes the blow and recoils once;
-			// the short loaded interval precedes lift-off, and damping settles it before the dash.
-			const double Time = -4.0 - Pose.Z;
-			const double Recoil = FMath::SmoothStep(0.20, 0.48, Time) * (1.0 - FMath::SmoothStep(0.48, 0.94, Time));
-			const FVector Pelvis(0, -78.300017, 326.685997);
-			const FVector Pivot = Pelvis + BodyPresentation.TransformPosition(Ter::MuleRig::GetFrontShoulderPivotRest(Index) - Pelvis);
-			const FVector Axle = BodyPresentation.TransformVectorNoScale(Ter::MuleRig::GetFrontShoulderAxisRest(Index));
-			Contact = Pivot + FQuat(Axle, FMath::DegreesToRadians(6.5 * Recoil)).RotateVector(Contact - Pivot);
+			Contact.Y -= Ter::MuleRig::BulldozerSlamTravel;
 		}
 		if (RecoveryProgress >= 0.0)
 		{
@@ -283,28 +384,45 @@ FRigUnit_MuleBulldozer_Execute()
 				const double Step = Ter::MuleRig::GetBulldozerRecoveryStep(Index, RecoveryProgress);
 				const FTransform LowBody = Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, 1));
 				// Swinging legs follow hinge animation; these are constraints only for the supporting legs.
-				Contact = Step <= 0.0 ? Ter::MuleRig::GetBulldozerPoseContact(Index, LowBody) : Ter::MuleRig::GetBulldozerRecoveryContact(Index);
+				Contact = Step <= 0.0 ? Ter::MuleRig::GetBulldozerToeContact(Index, LowBody) : Ter::MuleRig::GetBulldozerRecoveryContact(Index);
 			}
 			else
 			{
-				const FVector SlideTip = Index == 2 ? FVector(86.036, -651.394, 51.141) : FVector(-99.382, -645.492, 18.599);
+				const FVector SlideTip = Index == 2 ? FVector(104.143446, -638.490724, 8.571792) : FVector(-108.977557, -640.604716, 9.050831);
 				const double Step = Index == 2 ? RecoveryProgress / Ter::MuleRig::RightPlant
 					: (RecoveryProgress - Ter::MuleRig::LeftRelease) / (0.90 - Ter::MuleRig::LeftRelease);
 				const double Ground = Contact.Z;
 				Contact = FMath::Lerp(SlideTip, Contact, Ter::MuleRig::RecoveryEase(Step));
-				Contact.Z = FMath::Lerp(SlideTip.Z, Ground, FMath::SmoothStep(0.0, 0.09, RecoveryProgress));
+				const double Swing = FMath::Clamp(Step, 0.0, 1.0);
+				Contact.Z = FMath::Lerp(SlideTip.Z, Ground, Ter::MuleRig::RecoveryEase(Swing))
+					+ 52.0 * FMath::Square(FMath::Sin(UE_DOUBLE_PI * Swing));
 			}
 			FootTargets[Index] = FTransform(GoalDelta.GetRotation(), GoalDelta.TransformPosition(Contact));
 			continue;
 		}
 		const FTransform Target(GoalDelta.GetRotation(), GoalDelta.TransformPosition(Contact));
 		FootTargets[Index].Blend(WalkingTargets[Index], Target, Index < 2 ? FrontBarWeight : ActiveWeight);
-		if (Index < 2) FootTargets[Index].AddToTranslation(GoalDelta.TransformVectorNoScale(FVector(0, -25, 55)) * FrontLiftWeight);
 	}
 	FTransform Body = Hierarchy->GetGlobalTransform(PelvisKey, true) * GoalDelta;
 	Body.SetRotation((BodyPresentation.GetRotation() * Body.GetRotation()).GetNormalized());
 	Body.AddToTranslation(BodyPresentation.GetTranslation());
+	if (Pullback > 0.0)
+	{
+		// Keep the attack contacts in their original space. Only the sprung chassis moves
+		// backwards along the support plane, then returns during the first driving stroke.
+		const FVector Forward = BodyPresentation.GetRotation().RotateVector(
+			Ter::MuleRig::GetBulldozerBodyPose(Pose).GetRotation().UnrotateVector(FVector::YAxisVector));
+		Body.AddToTranslation(-Forward * (Ter::MuleRig::BulldozerPullbackDistance * Pullback));
+	}
 	FTransform Blended;
 	Blended.Blend(Hierarchy->GetGlobalTransform(PelvisKey, false), Body, BodyWeight);
 	Hierarchy->SetGlobalTransform(PelvisKey, Blended, false, true);
+	if (RecoveryProgress < 0.0)
+	{
+		ExitTime = 0.0;
+		ExitBody = Blended;
+		ExitFeet = FootTargets;
+		ExitWeights = FVector(FrontBarWeight, FrontLiftWeight, RearSlideWeight);
+	}
+	else ExitTime = -1.0;
 }
