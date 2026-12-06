@@ -387,3 +387,20 @@ void UTerEquipmentEffectRuntime::RemoveEquipmentEffects()
 		if (UAbilitySystemComponent* Target = Application.Target.Get(); Target && Target->IsOwnerActorAuthoritative())
 			Target->RemoveActiveGameplayEffect(Application.Handle, Application.Stacks);
 }
+
+void UTerEquipmentEffectRuntime::RemoveRecoveryEffects()
+{
+	// Same as RemoveEquipmentEffects without revoking passives: AppliedAbilitySystem stays so a later unequip still clears them.
+	StopEventSubscriptions();
+	if (Manager) Manager->UnregisterEffectRuntime(this);
+	UAbilitySystemComponent* AbilitySystem = AppliedAbilitySystem.Get();
+	const TArray<FActiveGameplayEffectHandle> Effects = MoveTemp(AppliedEffects);
+	const TArray<FTerEquipmentEventApplication> Applications = MoveTemp(EventApplications);
+	if (AbilitySystem && AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		for (const FActiveGameplayEffectHandle Handle : Effects) AbilitySystem->RemoveActiveGameplayEffect(Handle);
+	}
+	for (const FTerEquipmentEventApplication& Application : Applications)
+		if (UAbilitySystemComponent* Target = Application.Target.Get(); Target && Target->IsOwnerActorAuthoritative())
+			Target->RemoveActiveGameplayEffect(Application.Handle, Application.Stacks);
+}

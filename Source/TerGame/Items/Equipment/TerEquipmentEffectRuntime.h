@@ -52,6 +52,9 @@ private:
 		TArray<FGameplayEffectSpecHandle>& OutSpecs, bool& bOutSkippedPassives, FString& OutError);
 	bool ReapplyRecoveryEffects(UAbilitySystemComponent* AbilitySystem,
 		const TArray<FGameplayEffectSpecHandle>& Specs);
+	/** Recovery: removes effects and event subscriptions but keeps granted passive abilities running. */
+	void RemoveRecoveryEffects();
+	bool HasGrantedPassiveAbilities() const { return !GrantedPassiveAbilities.IsEmpty(); }
 	void StopEventSubscriptions();
 	void HandleEquipmentEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
 	class UTerTimeControlSubsystem* GetTimeControl() const;

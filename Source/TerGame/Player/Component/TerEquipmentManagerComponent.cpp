@@ -800,9 +800,10 @@ bool UTerEquipmentManagerComponent::RestoreEquipmentForRecovery(TFunctionRef<voi
 		UE_LOG(LogTer, Warning, TEXT("Equipment recovery interrupted or rejected; attempted current equipment repair and queued set rebuild."));
 		return false;
 	};
+	// Passives (appearance, scripts) keep running: revoking them would rebuild body parts and presentation mid-rest.
 	for (const auto& Runtime : Runtimes)
 	{
-		Runtime->RemoveEquipmentEffects();
+		Runtime->RemoveRecoveryEffects();
 		if (!IsCurrent()) return AbortRecovery();
 	}
 	RemoveTemporaryPlayerEffects();
@@ -819,7 +820,8 @@ bool UTerEquipmentManagerComponent::RestoreEquipmentForRecovery(TFunctionRef<voi
 	for (const auto& Runtime : Runtimes) Runtime->StartEventSubscriptions();
 	for (const auto& Runtime : Runtimes)
 	{
-		Runtime->GrantPassiveAbilities();
+		// Only a runtime that holds no passives yet grants them (nothing is granted twice).
+		if (!Runtime->HasGrantedPassiveAbilities()) Runtime->GrantPassiveAbilities();
 		if (!Runtime->IsActive() || !IsCurrent()) return AbortRecovery();
 	}
 	if (APawn* Pawn = Cast<APawn>(Avatar.Get())) InitializeEquipmentForAvatar(Pawn);
