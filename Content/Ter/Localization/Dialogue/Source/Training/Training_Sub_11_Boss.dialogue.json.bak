@@ -72,7 +72,7 @@
 				"ObjectiveId": "Training_Boss",
 				"bWait": true
 			},
-			"next": "Node.G83198D294CD22055AA5E349EA45B221F"
+			"next": "Node.G276199234F5B45B6FB9A88B80CB57166"
 		},
 		{
 			"nodeId": "Node.GF43740B248472BABC015109FE2DCCA18",
@@ -184,25 +184,9 @@
 			"next": "Node.GF43740B248472BABC015109FE2DCCA18"
 		},
 		{
-			"nodeId": "Node.G83198D294CD22055AA5E349EA45B221F",
-			"type": "Action",
-			"actionId": "Play Cinematic",
-			"allowSkip": true,
-			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.Cinematic.PlayCinematic",
-			"waitPolicy": "WaitForCompletion",
-			"timeoutSeconds": 9999,
-			"payloadVersion": 1,
-			"payload":
-			{
-				"Sequence": "/Game/Ter/Cinematic/Sequence/Training/LS_Training_End.LS_Training_End",
-				"OriginRole":
-				{
-					"key": "None"
-				},
-				"ReturnFadeDuration": 0.20000000298023224,
-				"LoadingTargets": "/Game/Ter/Data/Transition/DA_Transition_ToTrainingEnd.DA_Transition_ToTrainingEnd"
-			},
+			"nodeId": "Node.G276199234F5B45B6FB9A88B80CB57166",
+			"type": "Delay",
+			"seconds": 1,
 			"next": "Node.End"
 		}
 	]
