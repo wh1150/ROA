@@ -5,6 +5,13 @@
 
 class ATerPlayerController;
 
+UENUM(BlueprintType)
+enum class ETerDeathOutcome : uint8
+{
+	Respawn,
+	ReturnToTitle
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerRespawnInputReadyMessage
 {

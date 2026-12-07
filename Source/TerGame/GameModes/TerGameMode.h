@@ -39,6 +39,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	bool RequestPlayerRespawn(ATerPlayerController* Controller);
 	bool RequestPlayerRespawnFromInput(ATerPlayerController* Controller);
+	void SetDeathOutcome(ETerDeathOutcome NewOutcome);
+	ETerDeathOutcome GetDeathOutcome() const;
 	bool IsRespawnInputReadyFor(const ATerPlayerController* Controller) const
 	{
 		return bRespawnInputReady && RespawnInputController.Get() == Controller;
@@ -109,6 +111,17 @@ private:
 	void SetRespawnInputReady(bool bReady);
 	UFUNCTION()
 	void HandleRespawnInputControllerEndPlay(AActor* Actor, EEndPlayReason::Type Reason);
+	void BeginDeathReturnToTitle(ATerPlayerController* Controller);
+	void HandleDeathReturnToTitleFade(FGameplayTag Channel, const FTerScreenFadeMessage& Message);
+	void CompleteDeathReturnToTitle(const TCHAR* FadeFailure);
+	void ClearDeathReturnToTitle();
+	ETerDeathOutcome DeathOutcome = ETerDeathOutcome::Respawn;
+	TWeakObjectPtr<ATerPlayerController> DeathReturnToTitleController;
+	TSoftObjectPtr<UWorld> DeathReturnToTitleMap;
+	FGameplayMessageListenerHandle DeathReturnToTitleFadeListener;
+	FTSTicker::FDelegateHandle DeathReturnToTitleTimeout;
+	bool bHandlingDeathReturnToTitle = false;
+	bool bDeathReturnToTitleFallback = false;
 	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> RespawnInputASC;
 	TWeakObjectPtr<ATerPlayerController> RespawnInputController;
 	FDelegateHandle RespawnInputDeadHandle;

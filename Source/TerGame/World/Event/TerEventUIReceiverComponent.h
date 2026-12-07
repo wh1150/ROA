@@ -45,6 +45,7 @@ private:
 	/** ShowHint is fire and forget: send the hint message and complete at once (both wait policies). */
 	void HandleShowHint(const FTerDialogueActionRequest& Request);
 	void HandleFeatureLock(const FTerDialogueActionRequest& Request);
+	void HandleDeathOutcome(const FTerDialogueActionRequest& Request);
 	void UnbindPlayerIfIdle(ATerPlayerController* Player);
 	void HandleAcknowledged(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
 	void HandleClosed(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
@@ -67,6 +68,7 @@ private:
 	FGameplayMessageListenerHandle HintActionListener;
 	FGameplayMessageListenerHandle FeatureLockListener;
 	FGameplayMessageListenerHandle FeatureUnlockListener;
+	FGameplayMessageListenerHandle DeathOutcomeListener;
 	FGameplayMessageListenerHandle AckListener;
 	FGameplayMessageListenerHandle ClosedListener;
 	FGameplayMessageListenerHandle ResetListener;

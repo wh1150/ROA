@@ -102,7 +102,8 @@ namespace TerEventHostComponent_EditorPrivate
 					if (bNeedsUI && (Node.ActionTag == TerEventTags::Action_ShowPopup
 						|| Node.ActionTag == TerEventTags::Action_ShowHint
 						|| Node.ActionTag == TerEventTags::Action_FeatureLock
-						|| Node.ActionTag == TerEventTags::Action_FeatureUnlock))
+						|| Node.ActionTag == TerEventTags::Action_FeatureUnlock
+						|| Node.ActionTag == TerEventTags::Action_DeathOutcome))
 					{
 						*bNeedsUI = true;
 					}
