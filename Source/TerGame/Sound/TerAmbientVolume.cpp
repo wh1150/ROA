@@ -49,6 +49,7 @@ void ATerAmbientVolume::BeginPlay()
 		? static_cast<UShapeComponent*>(Box) : static_cast<UShapeComponent*>(Sphere);
 	Trigger->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::OnListenerBeginOverlap);
 	Trigger->OnComponentEndOverlap.AddDynamic(this, &ThisClass::OnListenerEndOverlap);
+	Audio->OnAudioFinished.AddDynamic(this, &ThisClass::OnAudioFinished);
 	Manager = Cast<ATerAmbientManager>(UGameplayStatics::GetActorOfClass(this, ATerAmbientManager::StaticClass()));
 	if (ATerAmbientManager* AmbientManager = Manager.Get())
 	{
@@ -139,6 +140,22 @@ void ATerAmbientVolume::OnListenerEndOverlap(UPrimitiveComponent*, AActor* Other
 	if (ATerAmbientManager* AmbientManager = Manager.Get())
 	{
 		AmbientManager->OnVolumeOverlapChanged(*this, OtherActor);
+	}
+}
+
+void ATerAmbientVolume::OnAudioFinished()
+{
+	// StopPlayback and fade-out clear bPlaybackRequested before stopping, so only natural ends reach the restart.
+	// Restart on the next tick: a play that fails immediately would otherwise re-enter this callback recursively.
+	if (bPlaybackRequested && !IsActorBeingDestroyed())
+	{
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			if (bPlaybackRequested && !Audio->IsPlaying())
+			{
+				Audio->Play();
+			}
+		}));
 	}
 }
 
