@@ -276,6 +276,15 @@ namespace TerSpline
 		return nullptr;
 	}
 
+	/** A registered Static component in a world that has begun play refuses a new mesh (SetStaticMesh only warns and keeps the old one). */
+	static bool CanChangeMesh(const UStaticMeshComponent* C)
+	{
+		const UWorld* World = C->GetWorld();
+		// Same test as the engine's protected USceneComponent::AreDynamicDataChangesAllowed.
+		return !World || !World->HasBegunPlay() || C->IsOwnerRunningUserConstructionScript()
+			|| !C->IsRegistered() || C->Mobility != EComponentMobility::Static;
+	}
+
 	/** A component made for this actor's build: Instance-created so construction reruns keep it, tagged so the next build finds it. */
 	template <typename T>
 	static T* NewGenerated(ATerSplineActor* Owner, USceneComponent* Parent)
@@ -827,7 +836,9 @@ void ATerSplineActor::Reroll()
 {
 	Modify();
 	RandomSeed = FMath::Rand();
+#if WITH_EDITOR
 	RerunConstructionScripts();
+#endif
 }
 
 void ATerSplineActor::ApplyPointTypes()
@@ -905,7 +916,9 @@ void ATerSplineActor::SnapPointsToGroundNow()
 	{
 		SnapPointsToGround();
 	}
+#if WITH_EDITOR
 	RerunConstructionScripts();
+#endif
 }
 
 void ATerSplineActor::Rebuild()
@@ -1674,6 +1687,13 @@ UStaticMeshComponent* ATerSplineActor::AddGeneratedMesh(UStaticMesh* Mesh, const
 	}
 	// Reused components keep whatever already matches; only what differs is set (each setter dirties render or physics state).
 	UStaticMeshComponent* C = TerSpline::TakeFromPool(this, &TerSpline::FBuildPool::StaticMeshes);
+	if (C && C->GetStaticMesh() != Mesh && !TerSpline::CanChangeMesh(C))
+	{
+		// A cell streamed in during play rebuilds after BeginPlay; a piece whose mesh differs is replaced, not reused.
+		RemoveInstanceComponent(C);
+		C->DestroyComponent();
+		C = nullptr;
+	}
 	const bool bNew = !C;
 	if (bNew)
 	{
@@ -1716,6 +1736,12 @@ USplineMeshComponent* ATerSplineActor::AddGeneratedSplineMesh(UStaticMesh* Mesh,
 		return nullptr;
 	}
 	USplineMeshComponent* C = TerSpline::TakeFromPool(this, &TerSpline::FBuildPool::SplineMeshes);
+	if (C && C->GetStaticMesh() != Mesh && !TerSpline::CanChangeMesh(C))
+	{
+		RemoveInstanceComponent(C);
+		C->DestroyComponent();
+		C = nullptr;
+	}
 	const bool bNew = !C;
 	if (bNew)
 	{
