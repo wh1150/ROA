@@ -1182,7 +1182,7 @@ void ATerMuleCarrier::ApplyExecutionPose(double& Pitch, double& Roll, FVector& O
 
 void ATerMuleCarrier::FinishExecution()
 {
-	if (HasAuthority() && bDowned && !bDestroyed) DestroyMule(false, bExecutionCaughtEscape);
+	if (HasAuthority() && bDowned && !bDestroyed) DestroyMule(false, true);
 }
 
 void ATerMuleCarrier::UpdateLegDamageFX(const float DeltaSeconds)
@@ -1336,7 +1336,7 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlaye
 	if (bDestroyed) return;
 	const bool bWasFleeing = EscapeDeadline >= 0.0 && !bExecutionActive;
 	if (bWasFleeing && !bEscapeTimedOut && !bExecutionCaughtEscape) AdvanceEscapeClock();
-	const bool bDropBounty = (bWasFleeing && bPlayerKill && !bEscapeTimedOut) || (bExecutionCaughtEscape && (bExecutionFinale || bPlayerKill));
+	const bool bDropBounty = HasAuthority() && !bEscapeTimedOut && (bPlayerKill || bExecutionFinale);
 	RearKickLeg = INDEX_NONE;
 	if (!bEscapeTimedOut) RearKickOffset = FVector::ZeroVector;
 	StopNavigationFollow();
@@ -1344,7 +1344,7 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlaye
 	StopArmorSpiderDeployment();
 	LegDamageFlinchElapsed = -1.0f;
 	bDestroyed = true;
-	if (bDropBounty) DropEscapeNux(100);
+	if (bDropBounty) DropEscapeNux(300);
 	AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 0);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Dead, 1);
 	FTerDamageResolution Resolution;

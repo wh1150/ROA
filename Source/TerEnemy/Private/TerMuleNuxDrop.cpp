@@ -90,7 +90,7 @@ void ATerMuleNuxDrop::NotifyActorBeginOverlap(AActor* OtherActor)
 
 void ATerMuleNuxDrop::UpdateAppearance()
 {
-	Chip->SetRelativeScale3D(FVector(Amount == 100 ? 0.55 : 0.28));
+	Chip->SetRelativeScale3D(FVector(Amount >= 100 ? 0.55 : 0.28));
 	Chip->SetRelativeLocation(FVector(0, 0, -5));
 }
 
