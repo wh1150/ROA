@@ -484,7 +484,7 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 	FVector RearPlants[2];
 	FVector PullbackStart, BracedPoints[4];
 	FVector PreviousChassis = FVector::ZeroVector;
-	FQuat ReleasedElbows[2];
+	double ReleasedElbows[2]{}, GatheredElbows[2]{};
 	FQuat ReleasedWrists[2];
 	FVector PreviousRearKnee[2]{}, PreviousRearKneeStep[2]{};
 	double MaxRearKneeStepChange[2]{};
@@ -551,6 +551,7 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 					Hierarchy->GetGlobalTransform(BodyKey, true).GetLocation().Z + Body.GetLocation().Z, 0.001));
 		Mechanism.FrontBarPose = Attack.FrontBarWeight;
 		Mechanism.FrontBarLiftPose = Attack.FrontLiftWeight;
+		Mechanism.BulldozerPosePhase = Attack.Pose.Z;
 		Mechanism.FrontRecoveryProgress = Attack.RecoveryProgress;
 		Mechanism.RearSlidePose = Attack.RearSlideWeight;
 		Mechanism.FootTargetFL = Attack.FootTargets[0];
@@ -588,26 +589,37 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 				}
 			}
 		}
-		if (Frame == 57 || Frame == 59 || Frame == 64 || Frame == 67)
+		if (Frame == 53 || Frame == 55 || Frame == 64 || Frame == 67)
 		{
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
-				const auto& Leg = Mechanism.LegPoses[Side];
+				const FRigElementKey UpperArmKey(Side == 0 ? TEXT("Leg_FL_Mid") : TEXT("Leg_FR_Mid"), ERigElementType::Bone);
 				const FRigElementKey ElbowKey(Side == 0 ? TEXT("Leg_FL_Lower00") : TEXT("Leg_FR_Lower00"), ERigElementType::Bone);
+				const FRigElementKey AnkleKey(Side == 0 ? TEXT("Leg_FL_Lower08") : TEXT("Leg_FR_Lower08"), ERigElementType::Bone);
 				const FRigElementKey ShoeKey(Side == 0 ? TEXT("Leg_FL_Lower01") : TEXT("Leg_FR_Lower01"), ERigElementType::Bone);
-				const FQuat WristRotation = Hierarchy->GetGlobalTransform(ElbowKey, false).GetRotation().Inverse()
+				const FTransform ElbowTransform = Hierarchy->GetGlobalTransform(ElbowKey, false);
+				const FVector Proximal = Hierarchy->GetGlobalTransform(UpperArmKey, false).GetLocation() - ElbowTransform.GetLocation();
+				const FVector Distal = Hierarchy->GetGlobalTransform(AnkleKey, false).GetLocation() - ElbowTransform.GetLocation();
+				const double Elbow = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Proximal.GetSafeNormal(), Distal.GetSafeNormal())));
+				const FQuat WristRotation = ElbowTransform.GetRotation().Inverse()
 					* Hierarchy->GetGlobalTransform(ShoeKey, false).GetRotation();
-				if (Frame == 57)
+				if (Frame == 53)
 				{
-					ReleasedElbows[Side] = Leg.KneeRotation;
+					TestTrue(TEXT("The front elbow has extension in reserve at toe-off"), Elbow < 165.0);
+					ReleasedElbows[Side] = Elbow;
 					ReleasedWrists[Side] = WristRotation;
 					continue;
 				}
-				const double Elbow = FMath::RadiansToDegrees(ReleasedElbows[Side].AngularDistance(Leg.KneeRotation));
+				const double Fold = ReleasedElbows[Side] - Elbow;
 				const double Wrist = FMath::RadiansToDegrees(ReleasedWrists[Side].AngularDistance(WristRotation));
-				if (Frame == 59) TestTrue(TEXT("The elbow starts gathering before the wrist"), Elbow > 0.8 && Wrist < 0.4);
-				else if (Frame == 64) TestTrue(TEXT("The raised elbows overshoot before the wrists"), Elbow > 28.0 && Wrist < 13.0);
-				else TestTrue(TEXT("The wrists finish swinging as the elbows return"), Wrist > 16.0 && Elbow < 28.0);
+				if (Frame == 55) TestTrue(FString::Printf(TEXT("The elbow starts folding while the shoe still trails (fold %.1f, wrist %.1f)"), Fold, Wrist),
+					Fold > 3.0 && Wrist < 1.0);
+				else if (Frame == 64)
+				{
+					GatheredElbows[Side] = Elbow;
+					TestTrue(TEXT("The raised elbows overshoot before the wrists"), Fold > 25.0 && Fold > Wrist + 10.0);
+				}
+				else TestTrue(TEXT("The wrists finish swinging as the elbows return"), Wrist > 16.0 && Elbow > GatheredElbows[Side] + 2.0);
 			}
 		}
 		if (Frame >= 72 && Frame <= 81)
@@ -680,7 +692,7 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 				const FQuat Initial = Hierarchy->GetLocalTransformByIndex(Mid, true).GetRotation();
 				const FVector Axis = Hierarchy->GetGlobalTransformByIndex(Mid, true).GetRotation().UnrotateVector(Ter::MuleRig::GetFrontHousingAxisRest(Side));
 				double WristWeight;
-				const double Expected = Ter::MuleRig::GetBulldozerClosingHinges(Side, Mechanism.LegPoses[Side].ReturnAngles, Attack.FrontBarWeight, WristWeight).Z;
+				const double Expected = Ter::MuleRig::GetBulldozerClosingHinges(Side, Mechanism.LegPoses[Side].ReturnAngles, Attack.FrontBarWeight, Attack.Pose.Z, WristWeight).Z;
 				const FQuat Goal = Initial * FQuat(Axis, Expected);
 				const double Travel = PreviousHousing[Side].AngularDistance(Goal);
 				const double Fraction = Travel > UE_SMALL_NUMBER ? FMath::Min(1.0, FMath::DegreesToRadians(720.0) * Context.GetDeltaTime() / Travel) : 1.0;
@@ -756,8 +768,13 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Both authored arms retain their independent Blender bearings"), Ter::MuleRig::GetBulldozerJointAngles(Side).Equals(Original, 0.000001));
 				const int32 Toe = Hierarchy->GetIndex(FRigElementKey(Side == 0 ? TEXT("Leg_FL_Lower01") : TEXT("Leg_FR_Lower01"), ERigElementType::Bone));
 				const FVector RestPoint = Hierarchy->GetGlobalTransformByIndex(Toe, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(Side));
-				TestTrue(TEXT("The closed toe stays rigidly on its Blender trajectory"),
-					Hierarchy->GetGlobalTransformByIndex(Toe, false).TransformPosition(RestPoint).Equals(Ter::MuleRig::GetBulldozerToeContact(Side, Body), 0.3));
+				const FVector Tip = Hierarchy->GetGlobalTransformByIndex(Toe, false).TransformPosition(RestPoint);
+				const double ReachRemaining = FVector::Distance(Tip, Ter::MuleRig::GetBulldozerToeContact(Side, Body));
+				if (Frame < 90)
+					TestTrue(TEXT("The arms stay crossed with shoulder travel left before contact"),
+						Tip.X * (Side == 0 ? -1.0 : 1.0) > 80.0 && ReachRemaining > (Frame == 82 ? 30.0 : 2.0));
+				else
+					TestTrue(TEXT("The crossed toes follow their authored contact and push"), ReachRemaining < 0.3);
 			}
 		}
 		if (Frame >= RecoveryFrame && Frame < WalkingFrame)

@@ -16,23 +16,37 @@ namespace Ter::MuleRig
 		return Degrees * (UE_DOUBLE_PI / 180.0);
 	}
 
-	FVector4d GetBulldozerClosingHinges(int32 Side, const FVector4d& From, double Weight, double& WristWeight)
+	FVector4d GetBulldozerClosingHinges(int32 Side, const FVector4d& From, double Weight, double PosePhase, double& WristWeight)
 	{
-		// Steer the leading right arm aside so the left wrist can take a shallow path underneath.
-		// Both arms arrive on the original Blender bearings at full closure.
-		const double Arch = FMath::Square(FMath::Sin(UE_DOUBLE_PI * Weight));
-		WristWeight = Side == 1 ? Weight + 0.25 * Arch : Weight;
-		const double Fold = 1.0 - FMath::Square(1.0 - WristWeight);
+		const double Arch = 4.0 * Weight * (1.0 - Weight);
+		const bool bRight = Side == 1;
+		const double Fold = Weight + (bRight ? 0.22 : 0.25) * Arch;
+		WristWeight = bRight ? Weight - 0.18 * Arch : Weight;
 		const FVector4d To = GetBulldozerJointAngles(Side);
-		FVector4d Angles(FMath::Lerp(From.X, To.X, Fold), FMath::Lerp(From.Y, To.Y, WristWeight),
-			FMath::Lerp(From.Z, To.Z, WristWeight), FMath::Lerp(From.W, To.W, Fold));
-		const double Clearance = 4.0 * Weight * (1.0 - Weight);
-		if (Side == 0)
+		FVector4d Angles(FMath::Lerp(From.X, To.X, bRight ? Weight + 0.105 * Arch : Fold),
+			FMath::Lerp(From.Y, To.Y, bRight ? Fold : Weight),
+			FMath::Lerp(From.Z, To.Z, bRight ? Weight + 0.10 * Arch : Weight), FMath::Lerp(From.W, To.W, Fold));
+		if (bRight)
 		{
-			Angles.X -= FMath::DegreesToRadians(4.0) * Clearance;
-			Angles.Z -= FMath::DegreesToRadians(9.0) * Clearance;
+			// Bring the elbow in on the steering bearing while the heavier shoe still trails.
+			const double Lead = 1.0 - FMath::SmoothStep(0.0, 0.50, Weight);
+			Angles.Y += FMath::DegreesToRadians(20.0 * Lead - 5.0) * Arch;
 		}
-		else Angles.Y -= FMath::DegreesToRadians(16.0) * Clearance;
+		else
+		{
+			const double Underpass = 1.0 - FMath::SmoothStep(0.34, 0.70, Weight);
+			Angles.X -= FMath::DegreesToRadians(4.0 + 18.0 * Underpass) * Arch;
+			Angles.Z -= FMath::DegreesToRadians(9.0) * Arch;
+		}
+		if (PosePhase >= -3.0 && PosePhase <= -2.0)
+		{
+			// The X is already readable halfway down. Unwind both shoulders through contact
+			// on the fall clock, with distinct housing angles to clear the overlapping armor.
+			const double Fall = FMath::Clamp((-2.0 - PosePhase - BulldozerCrest) / (1.0 - BulldozerCrest), 0.0, 1.0);
+			const double Load = FMath::SmoothStep(0.28, 1.0, Weight) * (1.0 - FMath::Square(Fall));
+			const FVector4d RaisedDegrees = bRight ? FVector4d(18, -5, -14, -4) : FVector4d(15, 5, 10, 0);
+			Angles += RaisedDegrees * (Load * UE_DOUBLE_PI / 180.0);
+		}
 		return Angles;
 	}
 
@@ -238,6 +252,10 @@ namespace Ter::MuleRig
 				const double Time = FMath::Lerp(HeavyPlant::Loaded, HeavyPlant::Apex, T / BulldozerCrest);
 				Result = HeavyPlant::BodyPose(Time);
 				Result.AddToTranslation(FVector(0, GetDriveLean() * (1.0 - FMath::SmoothStep(HeavyPlant::Loaded, HeavyPlant::FrontPushEnd, Time)), 0));
+				// Transfer the load back over the hind feet while the front treads still grip.
+				// Leave extension in the elbows for the last push and ease back onto the crest arc.
+				const double Setback = FMath::SmoothStep(0.19, BulldozerToeOff, T) * (1.0 - FMath::SmoothStep(BulldozerToeOff, 0.53, T));
+				Result.AddToTranslation(FVector(0, -14.0, -17.0) * Setback);
 			}
 			else
 			{

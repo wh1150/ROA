@@ -1,4 +1,5 @@
 #include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
+#include "Animation/RigUnits/TerMuleSweep.h"
 
 namespace Ter::MuleRig::ComboStomp
 {
@@ -133,16 +134,24 @@ FRigUnit_MuleComboStompFoot_Execute()
 {
 	using namespace Ter::MuleRig::ComboStomp;
 	Result = Grounded;
-	if (Time < 0.0 || Time >= End) return;
+	namespace Sweep = Ter::MuleRig::Sweep;
+	if (SweepTime >= Sweep::Launch) return;
+	if (SweepTime >= Sweep::LastStamp)
+	{
+		Result.SetLocation(Contact);
+		return;
+	}
+	const double T = SweepTime >= 0.0 ? Sweep::StampSourceTime(SweepTime) : Time;
+	if (T < 0.0 || T >= End) return;
 	const double Start = bRight ? 0.0 : ImpactTimes[0];
 	const int32 FirstBeat = bRight ? 0 : 1;
-	const int32 Beat = CurrentBeat(Time);
-	const double ActiveSwing = IsRight(Beat) == bRight ? Swing(Time, Beat) : 0.0;
-	const double Last = Time - HeavyImpact;
+	const int32 Beat = CurrentBeat(T);
+	const double ActiveSwing = IsRight(Beat) == bRight ? Swing(T, Beat) : 0.0;
+	const double Last = T - HeavyImpact;
 	const double ReturnStart = bRight ? Clear : RightPlanted;
 	const double ReturnEnd = bRight ? RightPlanted : End - HeavyImpact;
 	const double Return = FMath::SmoothStep(ReturnStart, ReturnEnd, Last);
-	const double Reach = FMath::SmoothStep(Start + WeightTransfer, ImpactTimes[FirstBeat] - Downstroke(FirstBeat), Time) * (1.0 - Return);
+	const double Reach = FMath::SmoothStep(Start + WeightTransfer, ImpactTimes[FirstBeat] - Downstroke(FirstBeat), T) * (1.0 - Return);
 	double Height = (Beat == Finisher ? FinisherHeight : (bRight ? 340.0 : 310.0)) * ActiveSwing;
 	// Cock the wrist outside and behind the shoulder. Remove the horizontal sweep before the toe hits.
 	const double Arc = ActiveSwing * ActiveSwing;
@@ -159,5 +168,7 @@ FRigUnit_MuleComboStompFoot_Execute()
 		SideOffset -= 56.0 * Effort(Last, Release + 0.075, 1.87, RightPlanted);
 	}
 	else Height += 35.0 * Effort(Last, ReturnStart, ReturnStart + 0.21, ReturnEnd);
-	Result.SetLocation(FMath::Lerp(Grounded.GetLocation(), Contact, Reach) + FVector(SideOffset, Backswing, Height));
+	// Both feet have reached their strike contacts when the sweep repeats the right stroke.
+	const FVector From = SweepTime >= Sweep::StampTimes[1] ? Contact : Grounded.GetLocation();
+	Result.SetLocation(FMath::Lerp(From, Contact, Reach) + FVector(SideOffset, Backswing, Height));
 }

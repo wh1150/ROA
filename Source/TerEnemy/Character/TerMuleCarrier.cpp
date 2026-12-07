@@ -85,7 +85,10 @@ namespace TerMulePrivate
 	}
 	constexpr float JumpDustInterval = 0.03f;
 	constexpr float JumpContactTime = 86.0f / 60.0f;
-	constexpr float JumpPoseBlendTime = 0.35f;
+	double JumpWalkingClearance()
+	{
+		return 0.5 * (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST);
+	}
 	constexpr int32 JumpDustFootOrder[] = {0, 3, 1, 2}; // FL, BR, FR, BL
 	double JumpGather(const float RiseFraction)
 	{
@@ -336,7 +339,7 @@ FVector ATerMuleCarrier::GetPosedFootContact(int32 Index) const
 	const FName Bone = bBroken ? TerMulePrivate::SteamBones[Index][1] : SoleBones[Index];
 	const FVector RestContact = bBroken ? Ter::MuleRig::GetStumpContactRest(Index) : Ter::MuleRig::GetToeTipRest(Index);
 	const FVector LocalContact = ProceduralRig->GetInitialBoneTransform(Bone).InverseTransformPosition(RestContact);
-	return bShowingJumpPose ? GetMesh()->GetSocketTransform(Bone).TransformPosition(LocalContact)
+	return (bShowingJumpPose || bRestoreJumpRig) ? GetMesh()->GetSocketTransform(Bone).TransformPosition(LocalContact)
 		: ProceduralRig->GetComponentTransform().TransformPosition(ProceduralRig->GetBoneTransform(Bone).TransformPosition(LocalContact));
 }
 
@@ -359,40 +362,65 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 	if (UControlRig* Rig = Component->GetControlRig())
 	{
 		const bool bResumeRig = bRestoreJumpRig;
+		const bool bPlantedJumpExit = bResumeRig && GetMesh()->GetPosition() >= TerMulePrivate::JumpContactTime;
 		if (bResumeRig)
 		{
-			if (GetMesh()->GetPosition() >= TerMulePrivate::JumpContactTime)
+			if (bPlantedJumpExit)
 			{
-				// The carrier rig reparents steering joints. Express each visible bone in its rig parent's frame.
+				// Seed the gait from the displayed soles before switching the mesh back to the rig.
+				static const FName Controls[] = {TEXT("CTRL_Foot_FL"), TEXT("CTRL_Foot_FR"), TEXT("CTRL_Foot_BL"), TEXT("CTRL_Foot_BR")};
 				URigHierarchy* Hierarchy = Rig->GetHierarchy();
-				JumpExitPose = Hierarchy->GetPose(false, ERigElementType::Bone, TArrayView<const FRigElementKey>());
-				const TArray<FTransform>& MeshPose = GetMesh()->GetComponentSpaceTransforms();
-				const FTransform MeshToRig = GetMesh()->GetComponentTransform().GetRelativeTransform(Component->GetComponentTransform());
-				for (FRigPoseElement& Bone : JumpExitPose)
+				const FTransform& ToWorld = Component->GetComponentTransform();
+				Ter::MuleRig::SeedJumpLegs(*Hierarchy, *GetMesh());
+				// The ground rig adds the floor offset after gait. Remove the supporting plane once
+				// from the already grounded clip contacts and pelvis before handing them to gait.
+				const FFindFloorResult& Floor = GetCharacterMovement()->CurrentFloor;
+				const FVector Normal = Floor.HitResult.ImpactNormal;
+				const FVector RigUp = ToWorld.TransformVector(FVector::UpVector);
+				auto GroundOffset = [&](const FVector& Local)
 				{
-					const FRigElementKey Key = Bone.Index.GetKey();
-					const int32 Index = GetMesh()->GetBoneIndex(Key.Name);
-					if (!MeshPose.IsValidIndex(Index)) continue;
-					const FRigElementKey Parent = Hierarchy->GetFirstParent(Key);
-					const int32 ParentIndex = Parent.Type == ERigElementType::Bone ? GetMesh()->GetBoneIndex(Parent.Name) : INDEX_NONE;
-					const FTransform ParentPose = MeshPose.IsValidIndex(ParentIndex) ? MeshPose[ParentIndex] * MeshToRig
-						: Parent.IsValid() ? Hierarchy->GetGlobalTransform(Parent) : FTransform::Identity;
-					Bone.LocalTransform = (MeshPose[Index] * MeshToRig).GetRelativeTransform(ParentPose);
+					const double AlongUp = FVector::DotProduct(Normal, RigUp);
+					if (!Floor.IsWalkableFloor() || AlongUp <= UE_SMALL_NUMBER) return 0.0;
+					const FVector Base = ToWorld.TransformPosition(FVector(Local.X, Local.Y, 0.0));
+					return FVector::DotProduct(Floor.HitResult.ImpactPoint - Base, Normal) / AlongUp;
+				};
+				for (int32 Index = 0; Index < UE_ARRAY_COUNT(Controls); ++Index)
+				{
+					const FRigElementKey Key(Controls[Index], ERigElementType::Control);
+					FTransform Contact = Hierarchy->GetGlobalTransform(Key);
+					FVector Tip = ToWorld.InverseTransformPosition(GetPosedFootContact(Index));
+					Tip.Z -= GroundOffset(Tip);
+					Contact.SetLocation(Tip);
+					Hierarchy->SetGlobalTransform(Key, Contact);
 				}
-				JumpPoseBlendRemaining = TerMulePrivate::JumpPoseBlendTime;
+				static const FName Pelvis(TEXT("Body_008"));
+				const FTransform Landed = GetMesh()->GetSocketTransform(Pelvis).GetRelativeTransform(ToWorld);
+				const FTransform Rest = Component->GetInitialBoneTransform(Pelvis);
+				FVector BodyOffset = Landed.GetLocation() - Rest.GetLocation();
+				BodyOffset.Z -= GroundOffset(Landed.GetLocation());
+				JumpExitBody = FTransform(Landed.GetRotation() * Rest.GetRotation().Inverse(), BodyOffset);
+				JumpBodyReturnRemaining = FRigUnit_MuleGait::JumpReturnCycle;
 			}
 			// Keep the clip visible until this solve can publish its replacement.
 			GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 			bRestoreJumpRig = false;
 		}
 		static const FName PoseVariable(TEXT("CarrierBodyPresentation"));
-		Rig->SetPublicVariableValue<FTransform>(PoseVariable, BodyPresentation);
+		FTransform RigBody = BodyPresentation;
+		if (JumpBodyReturnRemaining > 0.0)
+		{
+			RigBody.Blend(BodyPresentation, JumpExitBody,
+				FMath::SmoothStep(0.0, FRigUnit_MuleGait::JumpReturnCycle, JumpBodyReturnRemaining));
+			JumpBodyReturnRemaining = FMath::Max(0.0, JumpBodyReturnRemaining - Rig->GetDeltaTime());
+		}
+		Rig->SetPublicVariableValue<FTransform>(PoseVariable, RigBody);
 		static const FName WakeVariable(TEXT("CarrierWakeProgress"));
 		Rig->SetPublicVariableValue<double>(WakeVariable, WakeProgress);
 		static const FName DownedVariable(TEXT("CarrierDownedTime"));
 		Rig->SetPublicVariableValue<double>(DownedVariable, RigDownedTime);
 		static const FName LeapVariable(TEXT("CarrierLeapTuck"));
 		Rig->SetPublicVariableValue<double>(LeapVariable,
+			bPlantedJumpExit ? FRigUnit_MuleGait::BakedJumpReturn :
 			SlamPhase == ETerMuleSlamPhase::Crouch ? FRigUnit_MuleGait::JumpBrace : RigLeapTuck);
 		static const FName JumpLandingVariable(TEXT("CarrierJumpLandingTime"));
 		double JumpLandingTime = -1.0;
@@ -420,8 +448,9 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 		const bool bSweeping = SlamPhase == ETerMuleSlamPhase::StompSweep;
 		Rig->SetPublicVariableValue<double>(SweepTime, bSweeping ? SlamElapsed : -1.0);
 		static const FName ResetGaitVariable(TEXT("CarrierBulldozerActive"));
-		Rig->SetPublicVariableValue<bool>(ResetGaitVariable, bResumeRig || IsBulldozerPhase()
-			|| (bSweeping && (bMeleeLoopForCheat || SlamElapsed >= Ter::MuleRig::Sweep::Launch)));
+		Rig->SetPublicVariableValue<bool>(ResetGaitVariable, bResumeRig || bResetGaitOnLoopReturn || IsBulldozerPhase()
+			|| (bSweeping && SlamElapsed >= Ter::MuleRig::Sweep::Launch));
+		bResetGaitOnLoopReturn = false;
 		// 공중에서는 지면 IK가 발과 몸을 땅으로 끌어내리지 않게 끈다.
 		static const FName GroundTraceVariable(TEXT("ShouldDoIKTrace"));
 		Rig->SetPublicVariableValue<bool>(GroundTraceVariable, (RigLeapTuck < 0.0 || RigStompClosure > 0.0)
@@ -1830,7 +1859,8 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 				if (!BulldozerLoopTarget.IsValid()) BulldozerLoopTarget = UGameplayStatics::GetPlayerPawn(this, 0);
 				if (BulldozerLoopTarget.IsValid())
 				{
-					SetActorTransform(BulldozerLoopStart, false, nullptr, ETeleportType::TeleportPhysics);
+					if (!GetActorTransform().Equals(BulldozerLoopStart))
+						bResetGaitOnLoopReturn = SetActorTransform(BulldozerLoopStart, false, nullptr, ETeleportType::TeleportPhysics);
 					if (PreviewMeleeAttack == ETerMuleSlamPhase::StompSweep) BeginStompSweep(BulldozerLoopTarget.Get());
 					else if (PreviewMeleeAttack == ETerMuleSlamPhase::ComboStomp) BeginComboStomp(BulldozerLoopTarget.Get());
 					else if (PreviewMeleeAttack == ETerMuleSlamPhase::HeavyPlant) BeginHeavyPlant(BulldozerLoopTarget.Get());
@@ -1948,7 +1978,7 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 			else BeginComboStomp(Player);
 		}
 		else if (Now >= NextSlamTime && !bInStompReach && Distance >= SlamMinDistance
-			&& GetJumpTravelTo(*Player).SizeSquared2D() <= FMath::Square(static_cast<double>(SlamMaxDistance))) BeginSlam(Player);
+			&& GetJumpTravelTo(*Player, Direction).SizeSquared2D() <= FMath::Square(static_cast<double>(SlamMaxDistance))) BeginSlam(Player);
 	}
 }
 
@@ -2748,7 +2778,7 @@ void ATerMuleCarrier::UpdateDeployment(const float DeltaSeconds)
 	}
 }
 
-FVector ATerMuleCarrier::GetJumpTravelTo(const AActor& Target) const
+FVector ATerMuleCarrier::GetJumpTravelTo(const AActor& Target, const FVector& Heading) const
 {
 	const TConstArrayView<FVector> Contacts = GetBakedJumpContacts();
 	const FVector Forefeet = Contacts.IsEmpty()
@@ -2756,13 +2786,12 @@ FVector ATerMuleCarrier::GetJumpTravelTo(const AActor& Target) const
 		: (Contacts[0] + Contacts[1]) * 0.5;
 	const FVector Offset = GetMesh()->GetComponentTransform().TransformPosition(Forefeet) - GetActorLocation();
 	const FVector ToTarget = Target.GetActorLocation() - GetActorLocation();
-	const FVector Aim = ToTarget.GetSafeNormal2D();
 	const double Clearance = GetCapsuleComponent()->GetScaledCapsuleRadius() + Target.GetSimpleCollisionRadius() + 20.0;
 	const double Forward = FMath::Max(FVector::DotProduct(Offset, GetActorForwardVector()), Clearance);
-	const double Travel = FMath::Max(ToTarget.Size2D() - Forward, 0.0);
+	const double Travel = FMath::Max(FVector::DotProduct(ToTarget, Heading) - Forward, 0.0);
 	// The baked feet are asymmetric. Offset the landing sideways in the takeoff heading's frame.
 	const double Side = FMath::Clamp(FVector::DotProduct(Offset, GetActorRightVector()), -Travel, Travel);
-	return Aim * Travel - FVector::CrossProduct(FVector::UpVector, Aim) * Side;
+	return Heading * Travel - FVector::CrossProduct(FVector::UpVector, Heading) * Side;
 }
 
 void ATerMuleCarrier::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -2790,8 +2819,7 @@ float ATerMuleCarrier::SetJumpPlaybackTime(float Elapsed)
 	if (!bShowingJumpPose)
 	{
 		bRestoreJumpRig = false;
-		JumpPoseBlendRemaining = 0.0f;
-		JumpExitPose.Reset();
+		JumpBodyReturnRemaining = 0.0;
 		ProceduralRig->SetComponentTickEnabled(false);
 		GetMesh()->PlayAnimation(JumpAttackAnimation, false);
 		GetMesh()->Stop();
@@ -2833,6 +2861,8 @@ void ATerMuleCarrier::BeginSlam(AActor* Target)
 	const double PushTime = TerMulePrivate::JumpGroundPushTime(SlamCrouchTime);
 	SlamFullRangeDrive = SlamMaxDistance * (1.0 - TerMulePrivate::JumpBraceTravelFraction) * PushTime / (4.0 * AirTime + PushTime);
 	SlamTravelFraction = 0.0;
+	SlamAimStartYaw = GetActorRotation().Yaw;
+	bTurningWithLegs = false;
 	bStompFollowUpPending = false;
 	SlamTarget = Target;
 	SlamPhase = ETerMuleSlamPhase::Crouch;
@@ -2881,12 +2911,13 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 	{
 		using namespace Ter::MuleRig::Sweep;
 		UpdateAttackWarning(DeltaSeconds);
-		if (Previous < Stomp && SlamElapsed >= Stomp)
+		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(StampTimes); ++Beat)
 		{
-			const FVector RightFoot = Foot(1, Stomp, Ter::MuleRig::GetToeTipRest(1));
-			const FVector Contact = ProceduralRig->GetComponentTransform().TransformPosition(RightFoot);
+			if (Previous >= StampTimes[Beat] || SlamElapsed < StampTimes[Beat]) continue;
+			const int32 Side = Ter::MuleRig::ComboStomp::IsRight(Beat) ? 1 : 0;
+			const FVector& Contact = ComboContacts[Side];
 			SweepGroundImpact(Contact, false);
-			TriggerImpactMines(MakeArrayView(&Contact, 1), StompRadius, 1);
+			TriggerImpactMines(MakeArrayView(&Contact, 1), StompRadius, Side);
 			if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
 		}
 		if (SlamElapsed >= Launch && Previous < Launch) DiveCollider->BeginDive(*this);
@@ -2978,10 +3009,21 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 			CancelSlam();
 			return;
 		}
-		const FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
-		const FVector Travel = GetJumpTravelTo(*Target).GetClampedToMaxSize(SlamMaxDistance);
+		// Finish turning before the rear feet take the load.
+		const double AimTime = FMath::Max(0.4 * SlamCrouchTime, double(UE_SMALL_NUMBER));
+		if (Previous < AimTime)
+		{
+			const FVector ToTarget = (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			if (!ToTarget.IsNearlyZero())
+			{
+				const double Turn = FMath::FindDeltaAngleDegrees(SlamAimStartYaw, ToTarget.Rotation().Yaw);
+				const double Alpha = FMath::SmoothStep(0.0, AimTime, double(SlamElapsed));
+				SetActorRotation(FRotator(0.0, SlamAimStartYaw + Alpha * Turn, 0.0));
+			}
+		}
+		BodyAimYaw = FMath::FInterpConstantTo(BodyAimYaw, 0.0f, DeltaSeconds, 60.0f);
+		const FVector Travel = GetJumpTravelTo(*Target, GetActorForwardVector()).GetClampedToMaxSize(SlamMaxDistance);
 		SlamTravelFraction = SlamMaxDistance > 0.0f ? Travel.Size2D() / SlamMaxDistance : 0.0;
-		UpdateFacing(ToTarget.GetSafeNormal2D(), DeltaSeconds, true);
 		UpdateAttackWarning(DeltaSeconds);
 		if (SlamElapsed < SlamCrouchTime)
 		{
@@ -2989,8 +3031,6 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 			return;
 		}
 		StopAttackWarning();
-		// Lock the forefoot midpoint to the target's position at takeoff.
-		const FVector Direction = ToTarget.GetSafeNormal2D();
 		const FVector Desired = GetActorLocation() + Travel;
 		const double HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		FVector Floor;
@@ -3012,7 +3052,6 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		SlamElapsed -= SlamCrouchTime;
 		SlamRiseFraction = 0.0f;
 		BodyAimYaw = 0.0f;
-		if (!Direction.IsNearlyZero()) SetActorRotation(FRotator(0.0, Direction.Rotation().Yaw, 0.0));
 		StopNavigationFollow();
 		GetCharacterMovement()->SetMovementMode(MOVE_Flying);
 		RigLeapTuck = 0.0;
@@ -3034,6 +3073,11 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		FVector Location = FMath::Lerp(SlamStart, SlamEnd, AirAlpha);
 		// A different landing elevation changes the fall without introducing a velocity step at takeoff.
 		Location.Z = FMath::Lerp(SlamStart.Z, SlamEnd.Z, FMath::Square(double(AirAlpha))) + SlamApexHeight * HeightRatio;
+		if (JumpAttackAnimation)
+		{
+			// Meet the walking capsule at its normal clearance so the first planted frame stays put.
+			Location.Z += TerMulePrivate::JumpWalkingClearance() * FMath::SmoothStep(SlamAirApexAlpha, 1.0, double(AirAlpha));
+		}
 		SetActorLocation(Location);
 		SlamRiseFraction = FMath::Max(SlamRiseFraction, FMath::Clamp(HeightRatio, 0.0f, 1.0f));
 		RigLeapTuck = TerMulePrivate::JumpLegSpread(AirAlpha, SlamAirApexAlpha, FMath::Max(SlamAirTime, 0.2f));
@@ -3103,7 +3147,7 @@ bool ATerMuleCarrier::IsInJumpImpactReach(const FVector& Location) const
 
 void ATerMuleCarrier::LandSlam(const float RecoveryElapsed)
 {
-	SetActorLocation(SlamEnd);
+	SetActorLocation(SlamEnd + FVector::UpVector * (JumpAttackAnimation ? TerMulePrivate::JumpWalkingClearance() : 0.0));
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	RigLeapTuck = -1.0;
 	SlamPhase = ETerMuleSlamPhase::Recover;
@@ -3386,6 +3430,7 @@ void ATerMuleCarrier::BeginStompSweep(AActor* Target)
 	bHasSweepArmSample = false;
 	bSweepArmHit = false;
 	SweepParry = {};
+	CacheStompContacts();
 	StartAttackWarning();
 }
 
@@ -3458,19 +3503,8 @@ static bool SweepLeftArmAgainstCapsule(TConstArrayView<FSphere> Arm, TConstArray
 	return false;
 }
 
-void ATerMuleCarrier::BlendJumpExitPose(UControlRig& Rig)
-{
-	const float Weight = FMath::SmoothStep(0.0f, TerMulePrivate::JumpPoseBlendTime, JumpPoseBlendRemaining);
-	Rig.GetHierarchy()->SetPose(JumpExitPose, ERigTransformType::CurrentLocal, ERigElementType::Bone,
-		TArrayView<const FRigElementKey>(), Weight);
-	JumpPoseBlendRemaining = FMath::Max(0.0f, JumpPoseBlendRemaining - Rig.GetDeltaTime());
-	if (JumpPoseBlendRemaining == 0.0f) JumpExitPose.Reset();
-}
-
 void ATerMuleCarrier::CheckSweepContacts(UControlRigComponent* Component)
 {
-	// Finish the visible pose before sampling contacts in this Blueprint-bound post-solve callback.
-	if (JumpPoseBlendRemaining > 0.0f) BlendJumpExitPose(*Component->GetControlRig());
 	if (RearKickLeg != INDEX_NONE && HasAuthority()) CheckRearKickContact(*Component);
 	if (IsInEmergency() && EscapeDeadline >= 0.0 && HasAuthority())
 	{
@@ -3586,6 +3620,12 @@ void ATerMuleCarrier::BeginComboStomp(AActor* Target)
 	SlamElapsed = 0.0f;
 	StopNavigationFollow();
 	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
+	CacheStompContacts();
+	StartAttackWarning();
+}
+
+void ATerMuleCarrier::CacheStompContacts()
+{
 	GetStompFootprint(ComboContacts);
 	const FTransform& ToWorld = ProceduralRig->GetComponentTransform();
 	static const FName ContactVariables[] = {TEXT("CarrierComboContactFL"), TEXT("CarrierComboContactFR")};
@@ -3597,7 +3637,6 @@ void ATerMuleCarrier::BeginComboStomp(AActor* Target)
 		if (UControlRig* Rig = ProceduralRig->GetControlRig())
 			Rig->SetPublicVariableValue<FVector>(ContactVariables[Side], ToWorld.InverseTransformPosition(ComboContacts[Side]));
 	}
-	StartAttackWarning();
 }
 
 void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
@@ -4077,10 +4116,15 @@ void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
 	const double Traveled = Block.bBlockingHit ? FMath::Lerp(Before, After, Block.Time) : After;
 	UpdateBulldozerSoil(BeforeFeet, AfterFeet, Before, Traveled, false);
 	AActor* Target = SlamTarget.Get();
-	if (!bBulldozerDashHit && IsValid(Target))
+	// Let the crossed arms visibly advance before the push can hit (48.75 cm at default travel).
+	constexpr double HitStart = 0.075;
+	if (!bBulldozerDashHit && IsValid(Target) && BulldozerDashDistance > 0.0f && Traveled >= HitStart)
 	{
-		const FVector Start = (BeforeFeet[0] + BeforeFeet[1]) * 0.5;
+		FVector Start = (BeforeFeet[0] + BeforeFeet[1]) * 0.5;
 		const FVector End = (AfterFeet[0] + AfterFeet[1]) * 0.5;
+		// A long tick can straddle activation. Sweep only the part of the bar's path that can deal damage.
+		if (Before < HitStart)
+			Start = FMath::Lerp(Start, End, (HitStart - Before) / (Traveled - Before));
 		const FVector Location = Target->GetActorLocation();
 		const FVector Closest = FMath::ClosestPointOnSegment(FVector(Location.X, Location.Y, Start.Z), Start, End);
 		const double Radius = BulldozerRadius + FVector::Dist2D(AfterFeet[0], AfterFeet[1]) * 0.5;
@@ -4326,6 +4370,9 @@ void ATerMuleCarrier::SlamForCheat(AActor* Target)
 {
 	if (bDestroyed || bDowned || IsDeployingArmorSpiders() || !HasAuthority() || SlamPhase != ETerMuleSlamPhase::None
 		|| DeploymentPhase != ETerMuleDeploymentPhase::Idle || !IsValid(Target)) return;
+	// A forced jump can start outside aggro range, before the standing rig has ever woken.
+	WakeElapsed = FMath::Max(WakeElapsed, FMath::Max(RiseDuration, 1.0f));
+	WakeProgress = 1.0f;
 	BeginSlam(Target);
 }
 

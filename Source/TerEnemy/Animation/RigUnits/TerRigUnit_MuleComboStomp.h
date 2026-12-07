@@ -32,6 +32,8 @@ struct TERENEMY_API FRigUnit_MuleComboStompFoot : public FRigUnit_HighlevelBase
 	UPROPERTY(meta = (Input)) FVector Contact = FVector::ZeroVector;
 	/** Seconds since the first windup; negative outside the combo. */
 	UPROPERTY(meta = (Input)) double Time = -1.0;
+	/** The sweep borrows the regular strokes before its lunge. */
+	UPROPERTY(meta = (Input)) double SweepTime = -1.0;
 	/** Selects strikes made with the right arm. */
 	UPROPERTY(meta = (Input)) bool bRight = false;
 	/** Toe-tip target for the constrained leg solver. */

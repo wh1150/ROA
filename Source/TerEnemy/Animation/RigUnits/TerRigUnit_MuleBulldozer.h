@@ -38,7 +38,7 @@ namespace Ter::MuleRig
 	TERENEMY_API FVector4d GetBulldozerSlideRearAngles(int32 RearIndex);
 	inline constexpr double BulldozerFloorZ = -2.275037;
 	TERENEMY_API FVector4d GetBulldozerJointAngles(int32 Side);
-	TERENEMY_API FVector4d GetBulldozerClosingHinges(int32 Side, const FVector4d& From, double Weight, double& WristWeight);
+	TERENEMY_API FVector4d GetBulldozerClosingHinges(int32 Side, const FVector4d& From, double Weight, double PosePhase, double& WristWeight);
 	TERENEMY_API FVector GetBulldozerToeContact(int32 Side, const FTransform& Body);
 	TERENEMY_API FVector GetBulldozerGroundContact(const FTransform& Body);
 	TERENEMY_API FVector GetBulldozerRaisedPlate(const FTransform& Body);

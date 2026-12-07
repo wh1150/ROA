@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Animation/RigUnits/TerMuleHeavyPlant.h"
+#include "Animation/RigUnits/TerMuleSweep.h"
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Misc/AutomationTest.h"
@@ -312,6 +313,32 @@ bool FTerMuleStationaryStompGaitTest::RunTest(const FString& Parameters)
 	Evaluate();
 	TestTrue(TEXT("The normal gait resumes from the stomp's rear contact"),
 		Turn.TransformPosition(Unit.FootTargets[2].GetLocation()).Equals(RearSupport, 0.001));
+	const FTransform SweepEnd(FRotator(0, 30, 0), FVector(640, 0, 0));
+	Context.SetToWorldSpaceTransform(SweepEnd);
+	Unit.SweepTime = Ter::MuleRig::Sweep::End - 0.01;
+	Unit.bReset = true;
+	Evaluate();
+	Unit.bReset = false;
+	Unit.SweepTime = -1.0;
+	Unit.Feet[2].PlantWorld += SweepEnd.TransformVector(FVector(0, 0.00001, 0));
+	bool bHeldStance = true;
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		Evaluate();
+		for (int32 Foot = 0; Foot < 4; ++Foot)
+			bHeldStance &= Unit.FootTargets[Foot].GetLocation().Equals(Ter::MuleRig::GetToeTipRest(Foot), 0.001);
+	}
+	TestTrue(TEXT("The completed sweep keeps all four feet planted throughout its idle beat"), bHeldStance);
+	Context.SetToWorldSpaceTransform(FTransform::Identity);
+	Unit.SweepTime = 1.0 / 60.0;
+	Unit.bReset = true;
+	Evaluate();
+	Unit.bReset = false;
+	Unit.SweepTime += 1.0 / 60.0;
+	Evaluate();
+	for (int32 Foot = 0; Foot < 4; ++Foot)
+		TestTrue(TEXT("The next sweep plants at the new origin before lifting a foot"),
+			Unit.FootTargets[Foot].GetLocation().Equals(Ter::MuleRig::GetToeTipRest(Foot), 0.001));
 	return true;
 }
 
@@ -367,6 +394,37 @@ bool FTerMuleJumpLandingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The planted toe stays settled"),
 			Sample(Contact + 0.045, Foot).Equals(Rest, 0.01) && Unit.AnkleCompressions[Foot] == 0.0);
 	}
+	// Two feet land outside the idle stance. The other two must remain supports throughout both steps.
+	const FName Controls[] = {TEXT("CTRL_Foot_FL"), TEXT("CTRL_Foot_FR"), TEXT("CTRL_Foot_BL"), TEXT("CTRL_Foot_BR")};
+	FVector Landed[4];
+	FRigControlSettings Settings;
+	Settings.ControlType = ERigControlType::Transform;
+	for (int32 Foot = 0; Foot < 4; ++Foot)
+	{
+		Landed[Foot] = Ter::MuleRig::GetToeTipRest(Foot);
+		Landed[Foot].Y += Foot == 0 || Foot == 2 ? 110.0 : Foot == 1 ? 18.0 : 0.0;
+		Hierarchy->GetController(true)->AddControl(Controls[Foot], FRigElementKey(), Settings,
+			FRigControlValue::Make<FTransform>(FTransform(Landed[Foot])));
+	}
+	int32 LiftedMask = 0;
+	bool bKeptSupports = true;
+	for (int32 Frame = 0; Frame < 90; ++Frame)
+	{
+		Unit.bReset = Frame == 0;
+		Unit.LeapTuck = Unit.bReset ? FRigUnit_MuleGait::BakedJumpReturn : -1.0;
+		Sample(-1.0, 0);
+		int32 SwingCount = 0;
+		for (int32 Foot = 0; Foot < 4; ++Foot)
+		{
+			const FVector Tip = Unit.FootTargets[Foot].GetLocation();
+			if (Frame == 0 || Foot == 1 || Foot == 3) bKeptSupports &= Tip.Equals(Landed[Foot], 0.01);
+			if (Tip.Z > Landed[Foot].Z + 1.0) LiftedMask |= 1 << Foot;
+			SwingCount += Unit.Feet[Foot].bSwinging ? 1 : 0;
+		}
+		bKeptSupports &= SwingCount <= 1;
+	}
+	TestTrue(TEXT("The baked jump hands off each contact and keeps the close feet planted"), bKeptSupports);
+	TestEqual(TEXT("Only feet displaced from idle lift to replant"), LiftedMask, (1 << 0) | (1 << 2));
 	return true;
 }
 

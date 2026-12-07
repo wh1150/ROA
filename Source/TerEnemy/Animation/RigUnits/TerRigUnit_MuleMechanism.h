@@ -6,8 +6,12 @@
 #include "Units/Highlevel/RigUnit_HighlevelBase.h"
 #include "TerRigUnit_MuleMechanism.generated.h"
 
+class USkeletalMeshComponent;
+
 namespace Ter::MuleRig
 {
+	/** Transfer the displayed jump hinges into the next procedural solve. */
+	void SeedJumpLegs(URigHierarchy& Hierarchy, const USkeletalMeshComponent& Mesh);
 	/** Rest-pose toe tip (Leg_*_Lower01 tail) in Control Rig global space, FL/FR/BL/BR order. */
 	TERENEMY_API FVector GetToeTipRest(int32 FootIndex);
 	/** Lowest point on the reviewed hind shoe along the rig-space floor normal. */
@@ -139,6 +143,8 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	double FrontBarPose = 0.0;
 	/** Toe-off to crest progress; negative while the loaded arms brace a bulldozer pullback. */
 	UPROPERTY(meta = (Input)) double FrontBarLiftPose = 0.0;
+	/** Z of CarrierBulldozerPose. The airborne stroke runs from -2 at push-off to -3 at contact. */
+	UPROPERTY(meta = (Input)) double BulldozerPosePhase = -1.0;
 	/** Negative outside recovery; 0..1 places right foot, left foot, then stands on both contacts. */
 	UPROPERTY(meta = (Input)) double FrontRecoveryProgress = -1.0;
 	/** Authored prone slide on both hind legs; decreases as they replant for standing. */

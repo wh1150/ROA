@@ -3,6 +3,7 @@
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 
 #include "Animation/RigUnits/TerMuleHeavyPlant.h"
+#include "Animation/RigUnits/TerMuleSweep.h"
 #include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Rigs/RigHierarchy.h"
@@ -163,9 +164,6 @@ FRigUnit_MuleGait::FRigUnit_MuleGait()
 	, bInitialized(false)
 	, bWasStepping(false)
 	, GaitPhase(0.0)
-	, LastLandedFoot(INDEX_NONE)
-	, LastLandingWorld(FVector::ZeroVector)
-	, LandingEvents(0)
 {
 	using namespace Ter::MuleGaitPrivate;
 
@@ -178,6 +176,7 @@ FRigUnit_MuleGait::FRigUnit_MuleGait()
 FRigUnit_MuleGait_Execute()
 {
 	using namespace Ter::MuleGaitPrivate;
+	namespace Sweep = Ter::MuleRig::Sweep;
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
 
@@ -237,11 +236,14 @@ FRigUnit_MuleGait_Execute()
 		BodyYawRate = 0.0;
 		GaitPhase = 0.0;
 		DipOffset = DipVelocity = PitchAngle = PitchVelocity = RollAngle = RollVelocity = 0.0;
+		// At sweep entry and after replanting, the gait already owns the contacts.
+		// Recapturing the solved toes would apply the ground IK offset twice.
+		const bool bCaptureOnResume = bReset && (SweepTime < 0.0 || (SweepTime >= Sweep::Launch && SweepTime < Sweep::LeftPlanted));
 		for (int32 FootIndex = 0; FootIndex < MuleFootCount; ++FootIndex)
 		{
 			Feet[FootIndex] = FMuleGaitFootState();
 			Feet[FootIndex].PlantWorld = BodyWorld.TransformPosition(RestTips[FootIndex]);
-			Feet[FootIndex].bCapturePlantOnResume = bReset;
+			Feet[FootIndex].bCapturePlantOnResume = bCaptureOnResume;
 		}
 		bInitialized = true;
 		bWasStepping = false;
@@ -249,8 +251,11 @@ FRigUnit_MuleGait_Execute()
 		AttackState = FMuleGaitAttackState();
 		ComboLandingProgress = 1.0;
 	}
-	if (!bReset && Feet[0].bCapturePlantOnResume)
+	const bool bJumpReturn = LeapTuck == BakedJumpReturn;
+	if (bJumpReturn || (!bReset && Feet[0].bCapturePlantOnResume))
 	{
+		AttackState.bSettlingJump = bJumpReturn;
+		if (bJumpReturn) AttackState.PreviousBrokenLegMask = BrokenLegMask;
 		static const FName FootControls[] = {TEXT("CTRL_Foot_FL"), TEXT("CTRL_Foot_FR"), TEXT("CTRL_Foot_BL"), TEXT("CTRL_Foot_BR")};
 		for (int32 Index = 0; Index < MuleFootCount; ++Index)
 		{
@@ -283,16 +288,20 @@ FRigUnit_MuleGait_Execute()
 	}
 
 	const bool bHeavyPlant = StompClosure <= -1.0;
-	const bool bCombo = ComboStompTime >= 0.0;
+	const bool bSweepStance = SweepTime >= 0.0 && SweepTime < Sweep::Launch;
+	const double StampSequenceTime = bSweepStance ? SweepTime : ComboStompTime;
+	const bool bCombo = StampSequenceTime >= 0.0;
 	const bool bStationaryStomp = StompClosure > 0.0 || bHeavyPlant || bCombo;
+	if (bStationaryStomp || LeapTuck >= 0.0 || DownedTime >= 0.0)
+		AttackState.bSettlingJump = false;
 	double& StationaryStompTime = AttackState.StationaryStompTime;
-	const bool bRestartingCombo = bCombo && AttackState.bWasCombo && ComboStompTime < StationaryStompTime;
+	const bool bRestartingCombo = bCombo && AttackState.bWasCombo && StampSequenceTime < StationaryStompTime;
 	const bool bStartingStomp = bStationaryStomp && (StationaryStompTime < 0.0 || bHeavyPlant != AttackState.bWasHeavyPlant
 		|| bCombo != AttackState.bWasCombo || bRestartingCombo);
 	const bool bWasLandingCombo = ComboLandingProgress < 1.0;
 	if (bCombo || bHeavyPlant || DownedTime >= 0.0 || WakeProgress < 1.0)
 		ComboLandingProgress = 1.0;
-	else if (AttackState.bWasCombo && StationaryStompTime + DeltaTime < Ter::MuleRig::ComboStomp::End - 0.001)
+	else if (AttackState.bWasCombo && SweepTime < 0.0 && StationaryStompTime + DeltaTime < Ter::MuleRig::ComboStomp::End - 0.001)
 	{
 		ComboLandingProgress = 0.0;
 		for (FMuleGaitFootState& Foot : Feet) Foot.PlantWorld = Foot.LandWorld;
@@ -310,7 +319,7 @@ FRigUnit_MuleGait_Execute()
 		for (FMuleGaitFootState& Foot : Feet) Foot.LiftWorld = Foot.PlantWorld;
 	}
 	AttackState.bWasHeavyPlant = bHeavyPlant;
-	if (bCombo) StationaryStompTime = ComboStompTime;
+	if (bCombo) StationaryStompTime = StampSequenceTime;
 	else if (bHeavyPlant) StationaryStompTime = -1.0 - StompClosure;
 	else StationaryStompTime = bStationaryStomp ? (bStartingStomp ? 0.0 : StationaryStompTime + DeltaTime) : -1.0;
 	const bool bJumpBracing = LeapTuck == JumpBrace;
@@ -355,8 +364,8 @@ FRigUnit_MuleGait_Execute()
 				{
 					// The planted hind leg drives the chassis. Only lift its partner when both can support the return.
 					FVector Offset = FVector::ZeroVector;
-					if (Index >= 2 && (BrokenLegMask & 12) == 0)
-						Offset = Ter::MuleRig::ComboStomp::RearFootOffset(Index, ComboStompTime);
+					if (Index >= 2 && (BrokenLegMask & 12) == 0 && SweepTime < Sweep::LastStamp)
+						Offset = Ter::MuleRig::ComboStomp::RearFootOffset(Index, bSweepStance ? Sweep::StampSourceTime(SweepTime) : ComboStompTime);
 					Foot.PlantWorld = TipWorld + GoalWorld.TransformVector(Offset);
 					FootTargets[Index] = FTransform(GoalDelta.GetRotation(), ToWorld.InverseTransformPosition(Foot.PlantWorld));
 					FootFolds[Index] = -0.50 * FMath::Clamp(Offset.Z / 110.0, 0.0, 1.0);
@@ -775,6 +784,9 @@ FRigUnit_MuleGait_Execute()
 	const double RearScale = FMath::Lerp(1.0, FMath::Clamp(TurnStrideScales.Y, 0.1, 2.0), TurnWeight);
 	const double Duty = FMath::Clamp(DutyFactor, 0.75, 0.95);
 	double CycleTime = FMath::Max(BaseCycleTime * FrontScale, 0.5 * MinCycle);
+	if (bMoving || (!bAnySwinging && Drift[MostDriftedFoot] <= IdleStepTolerance && PriorityFrontFoot == INDEX_NONE))
+		AttackState.bSettlingJump = false;
+	if (AttackState.bSettlingJump) CycleTime = JumpReturnCycle;
 	if (bEscaping && bMoving)
 	{
 		// The outside leg travels farther during a turn. Limit how far the hull can carry a planted leg.
@@ -795,8 +807,10 @@ FRigUnit_MuleGait_Execute()
 				* ((BrokenLegMask & (1 << FootIndex)) != 0 ? 0.45 : FMath::Lerp(1.0, 0.55, DamageActivity)));
 		return Neutral + Lead;
 	};
+	// The planted rear stance is exactly one idle tolerance ahead of its walking foothold.
+	// A rotated world transform can put that distance a few ulps over the boundary.
 	const bool bShouldStep = ComboLandingProgress >= 1.0 && (bMoving || bAnySwinging
-		|| (!bLoweringAfterHeavyPlant && (PriorityFrontFoot != INDEX_NONE || Drift[MostDriftedFoot] > IdleStepTolerance)));
+		|| (!bLoweringAfterHeavyPlant && (PriorityFrontFoot != INDEX_NONE || Drift[MostDriftedFoot] > IdleStepTolerance + UE_KINDA_SMALL_NUMBER)));
 	if (!bAnySwinging && PriorityFrontFoot != INDEX_NONE)
 	{
 		GaitPhase = FootPhaseOffsets[PriorityFrontFoot];
@@ -807,7 +821,7 @@ FRigUnit_MuleGait_Execute()
 		GaitPhase = FootPhaseOffsets[bMoving && BrokenFoot != INDEX_NONE ? BrokenFoot : MostDriftedFoot];
 	}
 	bWasStepping = bShouldStep;
-	if (bShouldStep && DeltaTime > 0.0)
+	if (bShouldStep && DeltaTime > 0.0 && !bJumpReturn)
 	{
 		GaitPhase = FMath::Frac(GaitPhase + DeltaTime / CycleTime);
 	}
@@ -847,9 +861,9 @@ FRigUnit_MuleGait_Execute()
 			Foot.TimeSinceLanding = 0.0;
 			Foot.bNeedsPlant = false;
 			bLandedThisFrame = true;
-			LastLandedFoot = FootIndex;
-			LastLandingWorld = Foot.PlantWorld;
-			++LandingEvents;
+			LastLanding.Foot = FootIndex;
+			LastLanding.WorldLocation = Foot.PlantWorld;
+			++LastLanding.Count;
 			DipVelocity -= LandingDipDepth * (bBroken ? 1.4 : 1.0) * ImpulseScale;
 			PitchVelocity += (bFootIsFront[FootIndex] ? -1.0 : 1.0)
 				* FMath::DegreesToRadians(LandingPitchAngle) * (bBroken ? 1.2 : 1.0) * ImpulseScale;
@@ -859,7 +873,8 @@ FRigUnit_MuleGait_Execute()
 		else if (!bJumpBracing && !Foot.bSwinging && bInWindow && bShouldStep && (!bBroken || bMoving || FootIndex == PriorityFrontFoot))
 		{
 			// Idle feet already near rest skip their turn; never start with too little window left.
-			const bool bSettled = FootIndex != PriorityFrontFoot && !bMoving && !Foot.bNeedsPlant && Drift[FootIndex] < IdleStepTolerance * 0.5;
+			const double SettleDistance = AttackState.bSettlingJump ? IdleStepTolerance + UE_KINDA_SMALL_NUMBER : IdleStepTolerance * 0.5;
+			const bool bSettled = FootIndex != PriorityFrontFoot && !bMoving && !Foot.bNeedsPlant && Drift[FootIndex] <= SettleDistance;
 			// Rear feet need not shuffle every time the shorter front cycle reaches their phase.
 			// Keep a planted contact fixed until the next foothold is far enough away; an overstretched
 			// foot still replants immediately, and recovery contacts are never delayed.
@@ -894,6 +909,8 @@ FRigUnit_MuleGait_Execute()
 					StepHeightMin,
 					StepHeightMax,
 					FMath::Clamp(StepDistance / FMath::Max(StrideLength, 1.0), 0.0, 1.0)) * (bBroken ? 0.15 : FMath::Lerp(1.0, 0.12, DamageActivity));
+				if (AttackState.bSettlingJump)
+					Foot.StepHeight = FMath::Min(Foot.StepHeight, 0.28 * StepDistance);
 			}
 			if (FootIndex < 2)
 			{
@@ -901,8 +918,10 @@ FRigUnit_MuleGait_Execute()
 				Foot.LandWorld = ConstrainFrontLanding(FootIndex, Foot.LandWorld);
 			}
 
-			const double Vertical = SwingVertical(S);
-			FootWorld = FMath::Lerp(Foot.LiftWorld, Foot.LandWorld, SwingHorizontal(S));
+			// Ease off and onto the sole on a recovery step. The ordinary gait drives into contact.
+			const double Vertical = AttackState.bSettlingJump ? FMath::Square(4.0 * S * (1.0 - S)) : SwingVertical(S);
+			const double Reach = AttackState.bSettlingJump ? FMath::SmoothStep(LiftEnd * 0.5, 1.0 - LiftEnd * 0.5, S) : SwingHorizontal(S);
+			FootWorld = FMath::Lerp(Foot.LiftWorld, Foot.LandWorld, Reach);
 			FootWorld.Z += Foot.StepHeight * Vertical;
 			if (FootIndex < 2)
 			{
@@ -930,9 +949,9 @@ FRigUnit_MuleGait_Execute()
 			ToWorld.InverseTransformPosition(FootWorld));
 	}
 
-	LandedFootIndex = LastLandedFoot;
-	LandedFootLocation = LastLandingWorld;
-	LandingCounter = LandingEvents;
+	LandedFootIndex = LastLanding.Foot;
+	LandedFootLocation = LastLanding.WorldLocation;
+	LandingCounter = LastLanding.Count;
 
 	// Body: follow the smoothed goal, then landing dip, pitch bounce, and swing roll.
 	if (DeltaTime > 0.0)

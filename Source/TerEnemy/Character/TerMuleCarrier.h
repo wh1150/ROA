@@ -11,7 +11,6 @@
 #include "VFX/TerArmorVFXProfile.h"
 #include "Curves/CurveFloat.h"
 #include "Character/TerMuleShockwaveComponent.h"
-#include "Rigs/RigHierarchyPose.h"
 #include "TerMuleCarrier.generated.h"
 
 class UAIHurtboxComponent;
@@ -498,7 +497,6 @@ protected:
 	UFUNCTION(BlueprintCallable, Category="MULE|Combat") void FinishExecution();
 	UFUNCTION() void MapRig(UControlRigComponent* Component);
 	UFUNCTION() void UpdateRigPresentation(UControlRigComponent* Component);
-	void BlendJumpExitPose(UControlRig& Rig);
 
 private:
 	friend class UTerMuleControlRigComponent;
@@ -548,6 +546,7 @@ private:
 	void BeginStomp(AActor* Target);
 	void BeginHeavyPlant(AActor* Target);
 	void BeginComboStomp(AActor* Target);
+	void CacheStompContacts();
 	void ComboStompImpact(int32 Beat);
 	void BeginStompSweep(AActor* Target);
 	UFUNCTION() void CheckSweepContacts(UControlRigComponent* Component);
@@ -601,7 +600,7 @@ private:
 	void BeginSlam(AActor* Target);
 	float SetJumpPlaybackTime(float Elapsed);
 	void StopJumpPlayback();
-	FVector GetJumpTravelTo(const AActor& Target) const;
+	FVector GetJumpTravelTo(const AActor& Target, const FVector& Heading) const;
 	FVector GetSlamImpactDirection() const;
 	bool IsInJumpImpactReach(const FVector& Location) const;
 	void UpdateSlam(float DeltaSeconds);
@@ -728,13 +727,14 @@ private:
 	UPROPERTY(Replicated) double JumpPlaybackStart = -1.0;
 	bool bShowingJumpPose = false;
 	bool bRestoreJumpRig = false;
-	float JumpPoseBlendRemaining = 0.0f;
-	FRigPose JumpExitPose;
+	double JumpBodyReturnRemaining = 0.0;
+	FTransform JumpExitBody = FTransform::Identity;
 	float SlamElapsed = 0.0f;
 	float SlamRiseFraction = 0.0f;
 	double SlamAirApexAlpha = 0.5;
 	double SlamTakeoffSpeed = 0.0;
 	double SlamTravelFraction = 0.0;
+	double SlamAimStartYaw = 0.0;
 	double SlamFullRangeDrive = 0.0;
 	double SlamAirBodyLift = 0.0;
 	FVector SlamStart = FVector::ZeroVector;
@@ -755,6 +755,7 @@ private:
 	FVector BulldozerDirection = FVector::ForwardVector;
 	FTransform BulldozerSurface = FTransform::Identity;
 	bool bMeleeLoopForCheat = false;
+	bool bResetGaitOnLoopReturn = false;
 	ETerMuleSlamPhase PreviewMeleeAttack = ETerMuleSlamPhase::BulldozerWindup;
 	FRotator SweepStartRotation = FRotator::ZeroRotator;
 	double SweepSampleTime = 0.0;

@@ -8,6 +8,7 @@
 #include "Animation/RigUnits/TerMuleHeavyPlant.h"
 
 #include "Rigs/RigHierarchy.h"
+#include "Components/SkeletalMeshComponent.h"
 
 namespace Ter::MuleRig
 {
@@ -1101,6 +1102,26 @@ namespace Ter::MuleRig
 		FVector(84.952263, -87.202850, 316.234283),
 		FVector(-84.952263, -87.202850, 316.234283),
 	};
+
+	void SeedJumpLegs(URigHierarchy& Hierarchy, const USkeletalMeshComponent& Mesh)
+	{
+		const TArray<FTransform>& Bones = Mesh.GetComponentSpaceTransforms();
+		auto CopyLocal = [&](const FRigElementKey& Key)
+		{
+			const FRigElementKey Parent = Hierarchy.GetFirstParent(Key);
+			const int32 JointIndex = Mesh.GetBoneIndex(Key.Name);
+			const int32 ParentIndex = Mesh.GetBoneIndex(Parent.Name);
+			if (Bones.IsValidIndex(JointIndex) && Bones.IsValidIndex(ParentIndex))
+				Hierarchy.SetLocalTransform(Key, Bones[JointIndex].GetRelativeTransform(Bones[ParentIndex]));
+		};
+		for (int32 Leg = 0; Leg < LegCount; ++Leg)
+		{
+			const FRigElementKey* Keys = MechanismKeys().GetData() + LegSlotsStart + Leg * LegSlotCount;
+			CopyLocal(Keys[Upper]);
+			if (Leg < 2) CopyLocal(Hierarchy.GetFirstParent(Keys[Mid]));
+			for (const ELegSlot Slot : {Mid, Lower00, Lower08, Lower03}) CopyLocal(Keys[Slot]);
+		}
+	}
 }
 
 FRigUnit_MuleMechanism_Execute()
@@ -1297,10 +1318,40 @@ FRigUnit_MuleMechanism_Execute()
 
 			FTerMuleLegPoseState& Pose = LegPoses[SideIndex];
 			const bool bBroken = (BrokenLegMask & (1 << SideIndex)) != 0;
+			const int32 SteeringBone = FrontSteeringBone(Hierarchy, UpperBone, MidBone);
+			const bool bJumpReturn = LeapTuck == FRigUnit_MuleGait::BakedJumpReturn;
+			if (bJumpReturn)
+			{
+				// The pre-solve callback supplied the local hinges from the last visible clip pose.
+				if (SteeringBone == INDEX_NONE)
+				{
+					// On the displayed hind leg the neck roll lives on Mid. The solver expects
+					// pure yaw there and carries that roll on the knee until PresentLegRoll.
+					FVector4d Angles = LegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone);
+					const FTransform RestMid = Hierarchy->GetGlobalTransformByIndex(MidBone, true);
+					const FVector RollAxis = RestMid.InverseTransformPosition(
+						Hierarchy->GetGlobalTransformByIndex(Lower00Bone, true).GetLocation()).GetSafeNormal();
+					const FQuat Local = Hierarchy->GetLocalTransformByIndex(MidBone, true).GetRotation().Inverse()
+						* Hierarchy->GetLocalTransformByIndex(MidBone, false).GetRotation();
+					const FQuat Roll = FQuat(LocalZ, -Angles[1]) * Local;
+					Angles[2] = FMath::UnwindRadians(2.0 * FMath::Atan2(
+						FVector::DotProduct(FVector(Roll.X, Roll.Y, Roll.Z), RollAxis), Roll.W));
+					ApplyLegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone, Angles);
+				}
+				Pose.UpperRotation = Hierarchy->GetLocalTransformByIndex(UpperBone, false).GetRotation();
+				Pose.MidRotation = Hierarchy->GetLocalTransformByIndex(MidBone, false).GetRotation();
+				Pose.KneeRotation = Hierarchy->GetLocalTransformByIndex(Lower00Bone, false).GetRotation();
+				if (SteeringBone != INDEX_NONE) Pose.SteeringRotation = Hierarchy->GetLocalTransformByIndex(SteeringBone, false).GetRotation();
+				Pose.AnkleOffset = InputAngle(SideIndex, Lower08);
+				Pose.ShinOffset = InputAngle(SideIndex, Lower03);
+				HingeX[SideIndex][Lower08 - FirstHinge] = HingeX[SideIndex][Lower03 - FirstHinge] = 0.0;
+				Pose.bInitialized = true;
+				Pose.bFootTips = bTargetsAreFootTips;
+				Pose.bBroken = bBroken;
+			}
 			const bool bHasPose = Pose.bInitialized;
 			if (Pose.bRearDrivePlant && (RearSlidePose >= 0.0 || bBroken)) Pose.bRearDrivePlant = false;
 			const bool bHasFootPose = bHasPose && Pose.bBroken == bBroken && Pose.bFootTips == bTargetsAreFootTips;
-			const int32 SteeringBone = FrontSteeringBone(Hierarchy, UpperBone, MidBone);
 			const bool bHasSteering = SteeringBone != INDEX_NONE;
 			const int32 PoweredJointCount = bHasSteering ? 4 : 3;
 			const int32 PoweredJoints[] = {UpperBone, MidBone, Lower00Bone, SteeringBone};
@@ -1332,7 +1383,9 @@ FRigUnit_MuleMechanism_Execute()
 			const bool bRearSlide = SlideWeight > 0.0 || SlideWeight < Pose.RearSlideWeight || bRearRecovery;
 			const bool bRecoveryPlant = bRecovery && GetBulldozerRecoveryStep(SideIndex, FrontRecoveryProgress) >= 1.0;
 			const bool bLeftRearPlanted = SideIndex == 2 && FrontRecoveryProgress >= RightPlant;
-			const double JointStep = FMath::DegreesToRadians(bRecoveryPlant || bLeftRearPlanted ? 150.0 : 720.0) * FMath::Clamp(ExecuteContext.GetDeltaTime(), 0.0, 0.1);
+			// Keep the rear knees on a continuous fold from the left-arm landing through replant.
+			const bool bSweepRearCatch = SideIndex >= 2 && !bBroken && SweepTime > Sweep::StrikeEnd;
+			const double JointStep = FMath::DegreesToRadians(bRecoveryPlant || bLeftRearPlanted || bSweepRearCatch ? 150.0 : 720.0) * FMath::Clamp(ExecuteContext.GetDeltaTime(), 0.0, 0.1);
 			const bool bRecoveryStanding = bRecovery && FrontRecoveryProgress >= 1.0;
 			const double BarWeight = bHasSteering && !bBroken && !bRecoveryStanding ? FMath::Clamp(FrontBarPose, 0.0, 1.0) : 0.0;
 			const double LiftWeight = bHasSteering && !bBroken && !bRecovery ? FMath::Clamp(FrontBarLiftPose, 0.0, 1.0 - BarWeight) : 0.0;
@@ -1346,7 +1399,7 @@ FRigUnit_MuleMechanism_Execute()
 			// During an interrupted release, follow the interpolated toe target all the way into the incoming pose.
 			const bool bUnfolding = BarWeight < Pose.FrontBarWeight || (BarWeight == 0.0 && LiftWeight < Pose.FrontLiftWeight);
 			const double RecoveryTravel = bRecovery ? 1.0 - FMath::SmoothStep(LeftRelease, 1.0, FrontRecoveryProgress) : BarWeight;
-			const bool bDriveSweep = SideIndex == 0 && bHasSteering && !bBroken && SweepTime >= Sweep::RaiseLeft && SweepTime < Sweep::LeftReplant;
+			const bool bDriveSweep = SideIndex == 0 && bHasSteering && !bBroken && SweepTime >= Sweep::RaiseLeft && SweepTime < Sweep::LeftDescent;
 			if (bDriveSweep && !Pose.bDrivingSweepArm)
 			{
 				Pose.ReturnAngles = CurrentAngles;
@@ -1431,6 +1484,25 @@ FRigUnit_MuleMechanism_Execute()
 								? FMath::SmoothStep(Sweep::Launch + 0.105, Sweep::Launch + 0.23, SweepTime)
 								: FMath::SmoothStep(Sweep::Launch, Sweep::Launch + 0.12, SweepTime);
 							Tip = FMath::Lerp(ToWorld.InverseTransformPosition(Pose.SweepAnchorWorld), Tip, Free);
+						}
+						else if (SideIndex == 1 && SweepTime >= Sweep::Crash && SweepTime < Sweep::RightPlanted)
+						{
+							FVector WorldTip = ToWorld.TransformPosition(Tip);
+							if (SweepTime < Sweep::BrakeContact)
+							{
+								Pose.SweepAnchorWorld = WorldTip;
+							}
+							else
+							{
+								// As the toe digs in, reduce its travel per cm of hull movement from one to zero.
+								// Use the actual displacement so a blocked lunge cannot pull the foot backwards.
+								const FVector Drag = (WorldTip - Pose.SweepAnchorWorld) * FVector(1, 1, 0);
+								const double Distance = Drag.Size();
+								constexpr double BiteDistance = 58.0;
+								const double Grip = Distance <= BiteDistance ? 0.5 * Distance / BiteDistance : 1.0 - 0.5 * BiteDistance / Distance;
+								WorldTip -= Drag * Grip * (1.0 - Sweep::RightRecoveryStep(SweepTime));
+								Tip = ToWorld.InverseTransformPosition(WorldTip);
+							}
 						}
 					}
 					else if (Pose.bHasSweepAnchor && SweepTime >= Sweep::LeftReplant)
@@ -1714,9 +1786,7 @@ FRigUnit_MuleMechanism_Execute()
 			else if (bDriveSweep)
 			{
 				const double W = FMath::SmoothStep(Sweep::RaiseLeft, Sweep::Launch - 0.02, SweepTime);
-				FVector4d Angles = FMath::Lerp(FVector4d(Pose.ReturnAngles), Sweep::LeftArmAngles(SweepTime), W);
-				// Unweight the toe before the inward shoulder pitch takes up its load.
-				Angles[0] += FMath::DegreesToRadians(15.0) * (4.0 * W * (1.0 - W));
+				FVector4d Angles = Sweep::LeftArmAngles(SweepTime, FVector4d(Pose.ReturnAngles));
 				if (Motion)
 					for (int32 Joint = 0; Joint < 4; ++Joint)
 						Angles[Joint] = FMath::Clamp(Angles[Joint], CurrentAngles[Joint] - JointStep, CurrentAngles[Joint] + JointStep);
@@ -1727,8 +1797,12 @@ FRigUnit_MuleMechanism_Execute()
 				ApplyFootAngles();
 				SetLocalAxisAngle(Hierarchy, Lower01Bone, LocalX, FMath::Lerp(Angle01, Wrist.Z, W));
 				const FVector Hand = CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex));
-				Pose.SweepAnchorWorld = ExecuteContext.GetToWorldSpaceTransform().TransformPosition(Hand);
-				Pose.bHasSweepAnchor = true;
+				// Preserve the takeoff point of the return step for the final descent onto its IK target.
+				if (SweepTime < Sweep::LeftReplant || !Pose.bHasSweepAnchor)
+				{
+					Pose.SweepAnchorWorld = ExecuteContext.GetToWorldSpaceTransform().TransformPosition(Hand);
+					Pose.bHasSweepAnchor = true;
+				}
 				if (bHasFootControl)
 				{
 					TargetTransform.SetLocation(Hand);
@@ -1743,17 +1817,17 @@ FRigUnit_MuleMechanism_Execute()
 				const double FoldSign = SideIndex == 0 ? -1.0 : 1.0;
 				// The released arms swing wide and overfold. The heavier wrist reverses after the elbow.
 				const double SwingTime = Lift - (SideIndex == 1 ? 0.035 : 0.0);
-				const double ElbowSwing = FMath::SmoothStep(0.30, 0.60, SwingTime) - FMath::SmoothStep(0.60, 0.91, SwingTime);
+				const double ElbowSwing = FMath::SmoothStep(0.0, 0.60, SwingTime) - FMath::SmoothStep(0.60, 0.91, SwingTime);
 				const double WristSwing = FMath::SmoothStep(0.42, 0.74, SwingTime) - FMath::SmoothStep(0.74, 0.96, SwingTime);
 				FVector4d Raised = Pose.ReturnAngles;
 				Raised.Y -= FoldSign * FMath::DegreesToRadians(7.0 * ElbowSwing);
-				Raised.W += FoldSign * FMath::DegreesToRadians(14.0 * FMath::SmoothStep(0.24, 0.67, Lift) + 18.0 * ElbowSwing);
+				Raised.W += FoldSign * FMath::DegreesToRadians(14.0 * FMath::SmoothStep(0.0, 0.23, Lift) + 18.0 * ElbowSwing);
 				// Share the wrist swing between its two hinges so the first does not dwell on its stop.
 				const double RaisedAnkle = Pose.ReturnAnkleOffset
-					+ FoldSign * FMath::DegreesToRadians(6.5 * FMath::SmoothStep(0.305, 1.0, Lift) + 5.5 * WristSwing);
+					+ FoldSign * FMath::DegreesToRadians(6.5 * FMath::SmoothStep(0.065, 0.55, Lift) + 5.5 * WristSwing);
 				const double RaisedShin = Pose.ReturnShinOffset + FoldSign * FMath::DegreesToRadians(8.5 * WristSwing);
 				double WristWeight;
-				FVector4d AttackAngles = GetBulldozerClosingHinges(SideIndex, Raised, BarWeight, WristWeight);
+				FVector4d AttackAngles = GetBulldozerClosingHinges(SideIndex, Raised, BarWeight, BulldozerPosePhase, WristWeight);
 				const double Pull = BarWeight == 1.0 ? FMath::Clamp(-FrontBarLiftPose, 0.0, 1.0) : 0.0;
 				double PullAnkle = 0.0;
 				if (Pull > 0.0)
@@ -1785,22 +1859,15 @@ FRigUnit_MuleMechanism_Execute()
 					const FTransform& World = ExecuteContext.GetToWorldSpaceTransform();
 					if (Pose.FrontLiftWeight <= 0.0) Pose.ReleaseToeWorld = World.TransformPosition(TargetTransform.GetLocation());
 					const FVector PlantedToe = World.InverseTransformPosition(Pose.ReleaseToeWorld);
-					// Roll off the tread before keeping the extended hinge pose. The free toe
-					// trails that pose by up to 14 cm and catches it as the elbow takes over.
-					const bool bRolling = Lift < 0.035;
+					// The shoe peels off its last planted point as the elbow gathers.
 					const double Rise = FMath::Max(0.0, ClosingToe.Z - PlantedToe.Z);
-					constexpr double MaxToeTrail = 14.0;
-					const double Trail = bRolling ? 1.0 - FMath::SmoothStep(0.0, 0.24, Lift)
-						: MaxToeTrail * FMath::InvSqrt(FMath::Square(MaxToeTrail) + FMath::Square(Rise))
-							* (1.0 - FMath::SmoothStep(0.14, 0.24, Lift));
+					constexpr double MaxToeTrail = 7.0;
+					const double FreeTrail = MaxToeTrail * FMath::InvSqrt(FMath::Square(MaxToeTrail) + FMath::Square(Rise));
+					const double Trail = FMath::Lerp(1.0, FreeTrail, FMath::SmoothStep(0.0, 0.10, Lift))
+						* (1.0 - FMath::SmoothStep(0.10, 0.24, Lift));
 					const FVector Toe = FMath::Lerp(ClosingToe, PlantedToe, Trail);
 					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, GetToeTipRest(SideIndex),
 						Toe, Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion, false, INDEX_NONE, true);
-					if (bRolling)
-					{
-						Pose.ReturnAngles = LegAngles(Hierarchy, UpperBone, MidBone, Lower00Bone);
-						Pose.ReleaseToeWorld = World.TransformPosition(CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)));
-					}
 				}
 				else if (BarWeight > 0.0 && BarWeight < 1.0 && LiftWeight > 0.0 && ClosingToe.Z < Pose.FrontPlantHeight + 12.0)
 				{
@@ -1810,8 +1877,7 @@ FRigUnit_MuleMechanism_Execute()
 					SolveLegToPoint(Hierarchy, UpperBone, MidBone, Lower00Bone, Lower01Bone, GetToeTipRest(SideIndex),
 						Clearance, Iterations, Precision, FVector::UpVector, 0.0, nullptr, Motion, false, INDEX_NONE, true);
 				}
-				// Once locked, the whole crossed assembly descends with the torso. Preserve the
-				// fitted hinges instead of chasing a toe marker on the way to armor contact.
+				// Keep the rendered toe offset for a possible interruption during the shoulder stroke.
 				const FVector ToeOffset = CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)) - TargetTransform.GetLocation();
 				Pose.BulldozerToeOffset = ToeOffset / (BarWeight + LiftWeight);
 				MaxLegError = FMath::Max(MaxLegError, ToeOffset.Size());
@@ -1837,9 +1903,10 @@ FRigUnit_MuleMechanism_Execute()
 
 				// (a) Foot shape. Lower04 folds by the full angle, Lower05/brk_Lower03 by half each,
 				// so their alternating bends roughly cancel and the fold changes shape, not shin direction.
-				const double ArmLoad = SideIndex == 1 && ComboStompTime >= 0.0 ? ComboStomp::RightArmLoad(ComboStompTime) : 0.0;
+				const double StampTime = SweepTime >= 0.0 && SweepTime < Sweep::LastStamp + 0.43 ? Sweep::StampSourceTime(SweepTime) : ComboStompTime;
+				const double ArmLoad = SideIndex == 1 && StampTime >= 0.0 ? ComboStomp::RightArmLoad(StampTime) : 0.0;
 				const bool bLeftFrontDiagonal = SideIndex == 0 || SideIndex == 3;
-				const double SupportFold = FMath::Max(0.0, ComboStomp::SupportLoad(ComboStompTime) * (bLeftFrontDiagonal ? 1.0 : -1.0));
+				const double SupportFold = FMath::Max(0.0, ComboStomp::SupportLoad(SweepTime < Sweep::LastStamp ? StampTime : -1.0) * (bLeftFrontDiagonal ? 1.0 : -1.0));
 				const double PlantReturn = SideIndex < 2 && StompClosure <= -1.0 ? HeavyPlant::Replant(SideIndex, -1.0 - StompClosure) : 0.0;
 				const double ReturnToStance = SideIndex == 1 && ComboStompTime >= 0.0
 					? FMath::SmoothStep(ComboStomp::HeavyImpact + 1.85, ComboStomp::HeavyImpact + 2.40, ComboStompTime) : PlantReturn;
@@ -2111,7 +2178,7 @@ FRigUnit_MuleMechanism_Execute()
 					Hierarchy->SetGlobalTransformByIndex(FootControlElement, TargetTransform, false, true);
 				}
 			}
-			if (ComboStompTime >= 0.0 && !bBroken && bUseLocomotorTargets && bTargetsAreFootTips)
+			if ((ComboStompTime >= 0.0 || (SweepTime >= 0.0 && SweepTime < Sweep::Launch)) && !bBroken && bUseLocomotorTargets && bTargetsAreFootTips)
 				Pose.ComboTipWorld = ExecuteContext.GetToWorldSpaceTransform().TransformPosition(
 					CurrentRestPoint(Hierarchy, Lower01Bone, GetToeTipRest(SideIndex)));
 
