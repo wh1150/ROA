@@ -147,6 +147,13 @@ bool ATerRifleWalkerCharacter::TraceCombatLine(const FVector& Start, const FVect
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RifleWalkerShot), false, this);
 	QueryParams.bReturnPhysicalMaterial = true;
 	if (IgnoredActor) QueryParams.AddIgnoredActor(IgnoredActor);
+	// 플레이어에 붙은 액터(유체 상호작용 볼륨 등)가 총알을 막지 않게 한다.
+	if (IsValid(TargetPlayer))
+	{
+		TArray<AActor*> PlayerAttachedActors;
+		TargetPlayer->GetAttachedActors(PlayerAttachedActors, true, true);
+		QueryParams.AddIgnoredActors(PlayerAttachedActors);
+	}
 
 	while (GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, TerTraceChannel::Combat, QueryParams))
 	{

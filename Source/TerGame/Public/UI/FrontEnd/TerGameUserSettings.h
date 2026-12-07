@@ -117,16 +117,16 @@ public:
 	float CameraZoomSpeed = 1.f;
 
 	UPROPERTY()
-	TSoftObjectPtr<USoundMix> UserSoundMix = TSoftObjectPtr<USoundMix>(FSoftObjectPath(TEXT("/Game/Ter/Audio/UserSettings/SM_TerUserSettings.SM_TerUserSettings")));
+	TSoftObjectPtr<USoundMix> UserSoundMix = TSoftObjectPtr<USoundMix>(FSoftObjectPath(TEXT("/Game/Ter/Sound/UserSettings/SM_TerUserSettings.SM_TerUserSettings")));
 	/** Parent of the music/effects/dialogue classes; MasterVolume scales it and, through it, all three. */
 	UPROPERTY()
-	TSoftObjectPtr<USoundClass> MasterSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Audio/UserSettings/SC_TerMaster.SC_TerMaster")));
+	TSoftObjectPtr<USoundClass> MasterSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Sound/UserSettings/SC_TerMaster.SC_TerMaster")));
 	UPROPERTY()
-	TSoftObjectPtr<USoundClass> MusicSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Audio/UserSettings/SC_TerMusic.SC_TerMusic")));
+	TSoftObjectPtr<USoundClass> MusicSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Sound/UserSettings/SC_TerMusic.SC_TerMusic")));
 	UPROPERTY()
-	TSoftObjectPtr<USoundClass> EffectsSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Audio/UserSettings/SC_TerEffects.SC_TerEffects")));
+	TSoftObjectPtr<USoundClass> EffectsSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Sound/UserSettings/SC_TerEffects.SC_TerEffects")));
 	UPROPERTY()
-	TSoftObjectPtr<USoundClass> DialogueSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Audio/UserSettings/SC_TerDialogue.SC_TerDialogue")));
+	TSoftObjectPtr<USoundClass> DialogueSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Sound/UserSettings/SC_TerDialogue.SC_TerDialogue")));
 
 private:
 	UPROPERTY(Transient)

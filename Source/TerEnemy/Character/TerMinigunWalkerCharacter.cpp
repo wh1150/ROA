@@ -497,6 +497,10 @@ bool ATerMinigunWalkerCharacter::IsAimBlockedByWorld(const FVector& Start, const
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MinigunAimObstacle), false, this);
 	QueryParams.AddIgnoredActor(&Player);
+	// 플레이어에 붙은 액터(유체 상호작용 볼륨 등)는 플레이어의 일부로 보고 무시한다.
+	TArray<AActor*> PlayerAttachedActors;
+	Player.GetAttachedActors(PlayerAttachedActors, true, true);
+	QueryParams.AddIgnoredActors(PlayerAttachedActors);
 
 	TArray<FHitResult> Hits;
 	GetWorld()->LineTraceMultiByObjectType(Hits, Start, End, ObjectParams, QueryParams);
