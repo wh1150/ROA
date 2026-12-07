@@ -31,6 +31,44 @@
 #include "MessageLogModule.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
+#include "EditorBuildUtils.h"
+
+// 비활성: UE 5.8의 FStaticLightingSystem::FinishLightmassProcess는 결과 적용 전에 레벨 BuiltData 전체를 무효화한다.
+// 라이팅 시나리오가 없는 단일 레벨에서는 선택하지 않은 메시의 라이트맵이 모두 지워지므로 실행을 막는다.
+static constexpr bool bTerSelectedLightingBuildEnabled = false;
+
+static bool CanBuildSelectedLighting()
+{
+	return bTerSelectedLightingBuildEnabled && GEditor && !GEditor->PlayWorld && !GEditor->IsLightingBuildCurrentlyRunning()
+		&& GEditor->GetSelectedActorCount() > 0;
+}
+
+// 엔진 Build 메뉴는 OnlyBuildSelected를 매번 끄므로, 선택 빌드 옵션을 잠시 기록하고 빌드를 시작한 뒤 원래 값으로 되돌린다.
+static void BuildSelectedLighting(ELightingBuildQuality Quality)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World || !CanBuildSelectedLighting())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("선택 라이팅 빌드는 비활성화되어 있습니다: 단일 레벨에서 선택하지 않은 라이트맵이 모두 지워집니다."));
+		return;
+	}
+	int32 PrevQuality = Quality_Preview;
+	GConfig->GetInt(TEXT("LightingBuildOptions"), TEXT("QualityLevel"), PrevQuality, GEditorPerProjectIni);
+	GConfig->SetBool(TEXT("LightingBuildOptions"), TEXT("OnlyBuildSelected"), true, GEditorPerProjectIni);
+	GConfig->SetInt(TEXT("LightingBuildOptions"), TEXT("QualityLevel"), Quality, GEditorPerProjectIni);
+	FEditorBuildUtils::EditorBuild(World, FBuildOptions::BuildLighting, false);
+	GConfig->SetBool(TEXT("LightingBuildOptions"), TEXT("OnlyBuildSelected"), false, GEditorPerProjectIni);
+	GConfig->SetInt(TEXT("LightingBuildOptions"), TEXT("QualityLevel"), PrevQuality, GEditorPerProjectIni);
+}
+
+static FAutoConsoleCommand GTerBuildSelectedLightingCmd(
+	TEXT("Ter.BuildSelectedLighting"),
+	TEXT("선택한 액터만 라이팅 빌드. 인자: 0=Preview 1=Medium 2=High 3=Production"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		const int32 Quality = Args.Num() > 0 ? FMath::Clamp(FCString::Atoi(*Args[0]), 0, 3) : 0;
+		BuildSelectedLighting(static_cast<ELightingBuildQuality>(Quality));
+	}));
 
 static void OpenSugetFaceEditor()
 {
@@ -162,6 +200,26 @@ private:
 			FText::FromString(TEXT("Fluid Trail Author")),
 			FText::FromString(TEXT("주먹 궤도를 추출하고 안개 반응 범위와 복구를 미리 봅니다.")), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateRaw(this, &FTerEditorModule::OpenFluidTrailAuthor)));
+		if (UToolMenu* BuildMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Build"))
+		{
+			BuildMenu->FindOrAddSection("LevelEditorLighting").AddSubMenu("TerBuildSelectedLighting",
+				FText::FromString(TEXT("선택한 것만 라이팅 빌드")),
+				FText::FromString(TEXT("비활성: UE 5.8 단일 레벨에서는 선택하지 않은 라이트맵이 모두 지워집니다.")),
+				FNewToolMenuDelegate::CreateLambda([](UToolMenu* SubMenu)
+				{
+					FToolMenuSection& Section = SubMenu->AddSection("Quality");
+					const TPair<ELightingBuildQuality, const TCHAR*> Levels[] = {
+						{ Quality_Preview, TEXT("Preview") }, { Quality_Medium, TEXT("Medium") },
+						{ Quality_High, TEXT("High") }, { Quality_Production, TEXT("Production") } };
+					for (const auto& Level : Levels)
+					{
+						Section.AddMenuEntry(FName(Level.Value), FText::FromString(Level.Value),
+							FText::FromString(TEXT("선택한 액터만 이 품질로 라이팅을 빌드합니다.")), FSlateIcon(),
+							FUIAction(FExecuteAction::CreateStatic(&BuildSelectedLighting, Level.Key),
+								FCanExecuteAction::CreateStatic(&CanBuildSelectedLighting)));
+					}
+				}));
+		}
 		FTerBlueprintLevelPasteTool::RegisterMenus();
 		FTerMeshBlendEditorMenu::RegisterMenus();
 	}

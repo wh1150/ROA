@@ -1,0 +1,344 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_6_Elixir",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G6F006F9C4BEEA8DD4C1640843B3D86C9"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G853701E741A218F2689B26B1796A1E46",
+			"type": "Action",
+			"actionId": "Check Acquire Elixir",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Pickup",
+				"bWait": true
+			},
+			"next": "Node.G7E27163A4C3572FDADFDBD82CE41264F"
+		},
+		{
+			"nodeId": "Node.G3FCB841D41F56615C4D811BBBEF2197F",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G3FCB841D41F56615C4D811BBBEF2197F",
+				"source": "치료킷을 사용해서 회복할 수 있어. 다친 부위에 사용해봐."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 8,
+			"next": "Node.G23991DAB4AE92A6011E1459A6D2536A1"
+		},
+		{
+			"nodeId": "Node.G2DFB8D954B69D8E6BA59A4A6368844C5",
+			"type": "Action",
+			"actionId": "Show Heal Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Heal"
+			},
+			"next": "Node.G3FCB841D41F56615C4D811BBBEF2197F"
+		},
+		{
+			"nodeId": "Node.G7693528E4FE6878D06AFEFAA329B0860",
+			"type": "Action",
+			"actionId": "Enemy Spawn",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Enemy"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.GC55B516D42299D236BF82F9AFD5DE522"
+		},
+		{
+			"nodeId": "Node.GE2B39926467C2338465E5E93B00B5E0D",
+			"type": "Action",
+			"actionId": "Assign Potion",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Item.AssignQuickBarItem",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ItemDefinition": "/Game/Ter/Item/Definition/Consumable/DA_Medikit.DA_Medikit",
+				"SlotIndex": 0
+			},
+			"next": "Node.G2DFB8D954B69D8E6BA59A4A6368844C5"
+		},
+		{
+			"nodeId": "Node.G5C88BBC04C467B5E59D8E5B6A98BB4AF",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G5C88BBC04C467B5E59D8E5B6A98BB4AF",
+				"source": "역시 이상해. 원래 사양보다 더 많이 등장하고 있어."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G2EADDA4B41F63D35A1ACEC91FFF9816B"
+		},
+		{
+			"nodeId": "Node.G2EADDA4B41F63D35A1ACEC91FFF9816B",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G2EADDA4B41F63D35A1ACEC91FFF9816B",
+				"source": "빨리 훈련을 마치고 확인 해봐야겠어."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 3,
+			"next": "Node.G65CBE72448CC7EA941DCC7B6490FC471"
+		},
+		{
+			"nodeId": "Node.GE50B1DC5484884958ADC7A8339022C60",
+			"type": "Action",
+			"actionId": "Issue Combat3",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat3",
+				"bResetProgress": false
+			},
+			"next": "Node.G1535C9AC4F5BFF9397BEFEA37AE6CA96"
+		},
+		{
+			"nodeId": "Node.G65CBE72448CC7EA941DCC7B6490FC471",
+			"type": "Action",
+			"actionId": "Check Combat3",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat3",
+				"bWait": true
+			},
+			"next": "Node.GAB15A5644865A812A9219DAD889FE23B"
+		},
+		{
+			"nodeId": "Node.G093AE1D24EDC160062151EA9EAB462A8",
+			"type": "Action",
+			"actionId": "Active Door",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Door"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G23991DAB4AE92A6011E1459A6D2536A1",
+			"type": "Delay",
+			"seconds": 8,
+			"next": "Node.GE50B1DC5484884958ADC7A8339022C60"
+		},
+		{
+			"nodeId": "Node.G554A10EC42A381900CE556BFE7186836",
+			"type": "Action",
+			"actionId": "Show Combat3 Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Combat_3"
+			},
+			"next": "Node.G5C88BBC04C467B5E59D8E5B6A98BB4AF"
+		},
+		{
+			"nodeId": "Node.G37D7A263478FE460C7745CBCC8D644F6",
+			"type": "Action",
+			"actionId": "Erase Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.G093AE1D24EDC160062151EA9EAB462A8"
+		},
+		{
+			"nodeId": "Node.G1535C9AC4F5BFF9397BEFEA37AE6CA96",
+			"type": "Action",
+			"actionId": "Enemy Focus",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Focus"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.G7693528E4FE6878D06AFEFAA329B0860"
+		},
+		{
+			"nodeId": "Node.GFFE7214B432A4F8E87666F9E24078174",
+			"type": "Delay",
+			"seconds": 3,
+			"next": "Node.G37D7A263478FE460C7745CBCC8D644F6"
+		},
+		{
+			"nodeId": "Node.GC55B516D42299D236BF82F9AFD5DE522",
+			"type": "Action",
+			"actionId": "Erase Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.G554A10EC42A381900CE556BFE7186836"
+		},
+		{
+			"nodeId": "Node.G7E27163A4C3572FDADFDBD82CE41264F",
+			"type": "Action",
+			"actionId": "Door Lock",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Lock"
+				},
+				"bActive": false,
+				"bImmediate": false
+			},
+			"next": "Node.GE2B39926467C2338465E5E93B00B5E0D"
+		},
+		{
+			"nodeId": "Node.GAB15A5644865A812A9219DAD889FE23B",
+			"type": "Action",
+			"actionId": "Spawn Next Room",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Next Enemy"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.GFFE7214B432A4F8E87666F9E24078174"
+		},
+		{
+			"nodeId": "Node.G6F006F9C4BEEA8DD4C1640843B3D86C9",
+			"type": "Action",
+			"actionId": "Focus Crate",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Focus Crate"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.G853701E741A218F2689B26B1796A1E46"
+		}
+	]
+}

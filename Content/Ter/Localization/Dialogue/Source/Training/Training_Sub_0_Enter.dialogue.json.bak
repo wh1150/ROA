@@ -1,0 +1,181 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_Enter",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G980FFBF246A06F6B0108D382D4C6F1FC"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G0040D87A4C0E23AD4EA55DAEE0CC08AD",
+			"type": "Action",
+			"actionId": "Transition To Training",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.TransitionArea",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Definition": "/Game/Ter/Data/Transition/DA_Transition_ToTraining.DA_Transition_ToTraining",
+				"MoveTargetRole":
+				{
+					"key": "Destination_Training"
+				}
+			},
+			"next": "Node.G91E44C164435EEBA237E9DB5D4BA1D2F"
+		},
+		{
+			"nodeId": "Node.GEF864EB44E28A45034B68EAF245FB5F1",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GEF864EB44E28A45034B68EAF245FB5F1",
+				"source": "다행이야. 동작한다."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 3,
+			"next": "Node.G68D41EDB40DE1FD70C92B0923C91C8BD"
+		},
+		{
+			"nodeId": "Node.G91E44C164435EEBA237E9DB5D4BA1D2F",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G91E44C164435EEBA237E9DB5D4BA1D2F",
+				"source": "잠시 뒤 시뮬레이션이 시작될 거야. 준비해"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 3,
+			"next": "Node.G4297425C459188EE41EC268C0C10D59B"
+		},
+		{
+			"nodeId": "Node.G4297425C459188EE41EC268C0C10D59B",
+			"type": "Action",
+			"actionId": "Wait Transition",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.Wait",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Phase": "Finished"
+			},
+			"next": "Node.GEF864EB44E28A45034B68EAF245FB5F1"
+		},
+		{
+			"nodeId": "Node.G68D41EDB40DE1FD70C92B0923C91C8BD",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G68D41EDB40DE1FD70C92B0923C91C8BD",
+				"source": "자, 엘리 한번 앞으로 이동해볼래?"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 5,
+			"next": "Node.GFEF52E6D400E1F437FEB268282CA9277"
+		},
+		{
+			"nodeId": "Node.GFEF52E6D400E1F437FEB268282CA9277",
+			"type": "Action",
+			"actionId": "Hint_Move",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Move_1"
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G9ED7DE8041AAFC490DBB71B4582AC0B5",
+			"type": "Action",
+			"actionId": "Lock Inventory",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Feature.Lock",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Feature":
+				{
+					"tagName": "Ter.Feature.Inventory"
+				}
+			},
+			"next": "Node.GB7C5F00C4BCB8A21EAA39EB78EB638CE"
+		},
+		{
+			"nodeId": "Node.GB7C5F00C4BCB8A21EAA39EB78EB638CE",
+			"type": "Action",
+			"actionId": "Lock Skill",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Feature.Lock",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Feature":
+				{
+					"tagName": "Ter.Feature.SkillTree"
+				}
+			},
+			"next": "Node.G0040D87A4C0E23AD4EA55DAEE0CC08AD"
+		},
+		{
+			"nodeId": "Node.G980FFBF246A06F6B0108D382D4C6F1FC",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Player.DeathOutcome",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Outcome": "ReturnToTitle"
+			},
+			"next": "Node.G9ED7DE8041AAFC490DBB71B4582AC0B5"
+		}
+	]
+}

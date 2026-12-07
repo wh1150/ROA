@@ -102,6 +102,11 @@ bool UAIAttackTraceComponent::GetTracePositions(const FActiveTracePart& Part, FV
 	Base = BaseTransform.TransformPosition(Definition.BaseOffset + BaseOffset);
 	Rotation = Definition.Shape == EAIAttackTraceShape::Box
 		? (BaseTransform.GetRotation() * Definition.BoxRotation.Quaternion()).GetNormalized() : FQuat::Identity;
+	if (Definition.Shape == EAIAttackTraceShape::Sector)
+	{
+		const AActor* Owner = Mesh->GetOwner();
+		Rotation = FRotator(0.0, Owner ? Owner->GetActorRotation().Yaw : Mesh->GetComponentRotation().Yaw, 0.0).Quaternion();
+	}
 	if (Definition.GetQueryCount() == 1)
 	{
 		Tip = Base;
@@ -151,8 +156,8 @@ bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimN
 		}
 		FActiveTracePart& Part = ActiveParts.AddDefaulted_GetRef();
 		Part.Definition = Definition;
-		Part.Shape = Definition.Shape == EAIAttackTraceShape::Box
-			? FCollisionShape::MakeBox(Definition.BoxHalfExtent) : FCollisionShape::MakeSphere(Definition.TraceRadius);
+		Part.Shape = Definition.Shape == EAIAttackTraceShape::Box ? FCollisionShape::MakeBox(Definition.BoxHalfExtent)
+			: FCollisionShape::MakeSphere(Definition.Shape == EAIAttackTraceShape::Sector ? Definition.SectorRadius : Definition.TraceRadius);
 		Part.FirstSample = PreviousPoints.Num();
 		Part.BaseSocketIndex = SocketIndex++;
 		Part.TipSocketIndex = Definition.GetQueryCount() > 1 ? SocketIndex++ : Part.BaseSocketIndex;
@@ -364,6 +369,11 @@ void UAIAttackTraceComponent::SweepTrace()
 			for (const FHitResult& Hit : SweepHits)
 			{
 				AActor* Actor = Hit.GetActor();
+				if (Part.Definition.Shape == EAIAttackTraceShape::Sector &&
+					!Part.Definition.IsHitInSector(CurrentPoints[Index], Rotation, Hit))
+				{
+					continue;
+				}
 				const double* LastHit = IsValid(Actor) ? HitActors.Find(Actor) : nullptr;
 				if (IsValid(Actor) && Actor != GetOwner()
 					&& (!LastHit || (RehitInterval > 0.0f && Now - *LastHit >= RehitInterval)))
@@ -391,6 +401,10 @@ void UAIAttackTraceComponent::SweepTrace()
 				{
 					DrawDebugBox(World, CurrentPoints[Index], Part.Definition.BoxHalfExtent, Rotation, FColor::Green, false, 0.1f);
 					DrawDebugLine(World, PreviousPoints[Index], CurrentPoints[Index], FColor::Green, false, 0.1f);
+				}
+				else if (Part.Definition.Shape == EAIAttackTraceShape::Sector)
+				{
+					Part.Definition.DrawDebugSector(World, CurrentPoints[Index], Rotation, FColor::Green, 0.1f);
 				}
 				else
 				{

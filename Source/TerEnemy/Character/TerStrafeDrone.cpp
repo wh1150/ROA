@@ -21,6 +21,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Physics/TerPhysics.h"
+#include "Combat/Ride/TerRideWall.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -1446,6 +1447,9 @@ void ATerStrafeDrone::NotifySwordPlanted(const FVector& SwordGripLocation)
 	if (!bRideActive || State != ETerStrafeDroneState::Startled) return;
 	EnterRidden();
 	if (!CachedDroneMesh) return;
+	// The physics asset query indexes the local pose directly when there is no leader.
+	if (!CachedDroneMesh->LeaderPoseComponent.IsValid() &&
+		CachedDroneMesh->GetComponentSpaceTransforms().Num() < CachedDroneMesh->GetNumBones()) return;
 
 	// 기체 메시는 NoCollision이므로 물리 바디 트레이스 대신 PhysicsAsset의 표면을 직접 찾는다.
 	// 검을 쥔 손에서 가장 가까운 지점을 한 번만 구하고, 이후에는 해당 본을 따라간다.
@@ -1566,6 +1570,39 @@ double ATerStrafeDrone::GetRideCeilingZ() const
 	return AvoidRadius > 0.0f ? AvoidCenter.Z + AvoidRadius : RideStartZ + StartledRiseHeight;
 }
 
+void ATerStrafeDrone::MoveDuringRide(FVector Delta, const FRotator& Rotation)
+{
+	const ACharacter* Rider = bRiderMounted ? Cast<ACharacter>(RideRider.Get()) : nullptr;
+	const FCollisionShape Body = FCollisionShape::MakeSphere(ThrowHitRadius);
+	for (int32 Pass = 0; Pass < 2 && !Delta.IsNearlyZero(); ++Pass)
+	{
+		const FVector Start = GetActorLocation();
+		FHitResult Hit;
+		bool bBlocked = TerRideWall::Sweep(*GetWorld(), Start, Start + Delta, Body, Hit);
+		FHitResult RiderHit;
+		if (Rider && TerRideWall::SweepRider(*Rider, Rider->GetActorLocation() + Delta, RiderHit) &&
+			(!bBlocked || RiderHit.Time < Hit.Time))
+		{
+			Hit = RiderHit;
+			bBlocked = true;
+		}
+		if (!bBlocked)
+		{
+			SetActorLocation(Start + Delta);
+			break;
+		}
+		SetActorLocation(Start + Delta * Hit.Time);
+		Delta = FVector::VectorPlaneProject(Delta * (1.0 - Hit.Time), Hit.Normal);
+	}
+	if (Rider)
+	{
+		const FVector Offset = GetActorQuat().UnrotateVector(Rider->GetActorLocation() - GetActorLocation());
+		FHitResult Hit;
+		if (TerRideWall::SweepRider(*Rider, GetActorLocation() + Rotation.RotateVector(Offset), Hit)) return;
+	}
+	SetActorRotation(Rotation);
+}
+
 void ATerStrafeDrone::TickStartled(const float DeltaSeconds)
 {
 	// 기총소사 뒤 복귀(TickRecover)와 같이 관성을 이어받아 대형 쪽으로 선회하며 감속한다.
@@ -1596,14 +1633,13 @@ void ATerStrafeDrone::TickStartled(const float DeltaSeconds)
 	const double DesiredClimb = FMath::Clamp((CeilingZ - Location.Z) * 2.0, 0.0, MaxClimb);
 	const double Climb = FMath::FInterpTo(Velocity.Z, DesiredClimb, DeltaSeconds, StartledClimbInterpSpeed);
 	Velocity = Heading * HorizontalSpeed + FVector(0.0, 0.0, Climb);
-	SetActorLocation(Location + Velocity * DeltaSeconds);
 
 	// 상승각만큼 기수를 들고, 선회만큼 기울이며, 당황해서 조금 흔들린다.
 	const double Time = StateTime;
 	const double Pitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Climb, FMath::Max(HorizontalSpeed, 1.0))), -40.0, 40.0);
 	const double Bank = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(HorizontalSpeed * TurnRate / 980.0)), -40.0, 40.0);
 	const FRotator Desired(Pitch + FMath::Sin(Time * 9.0) * 6.0, Heading.Rotation().Yaw, Bank + FMath::Sin(Time * 7.3) * 8.0);
-	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, 6.0f));
+	MoveDuringRide(Velocity * DeltaSeconds, FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, 6.0f));
 
 	// 검이 꽂히지 않아도(어빌리티가 알리지 않아도) 일정 시간 뒤엔 동력을 잃는다.
 	if (StateTime >= StartledMaxTime) EnterRidden();
@@ -1637,7 +1673,6 @@ void ATerStrafeDrone::TickRidden(const float DeltaSeconds)
 		RideHeading = RideHeading.RotateAngleAxis(TurnDegrees, FVector::UpVector);
 		RideHorizontalSpeed = FMath::FInterpTo(RideHorizontalSpeed, (double)RideDriftMinSpeed, DeltaSeconds, RideDriftSlowdown);
 		Velocity = RideHeading * RideHorizontalSpeed + FVector(0.0, 0.0, Descent);
-		SetActorLocation(Location + Velocity * DeltaSeconds);
 	}
 
 	// 기수는 탑승자가 마우스로 조준한 방향을 따라 돈다(조준이 아직 안 왔으면 사선으로 내린 채 흔들린다).
@@ -1682,7 +1717,7 @@ void ATerStrafeDrone::TickRidden(const float DeltaSeconds)
 	{
 		Desired = FRotator(-RideNoseDownPitch, RideHeading.Rotation().Yaw + FMath::Sin(Time * 1.7) * 17.5, Roll);
 	}
-	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, RideAimTurnSpeed));
+	MoveDuringRide(Velocity * DeltaSeconds, FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, RideAimTurnSpeed));
 	UpdateRideLaser();
 
 	// 던지면 바로 바닥에 닿을 높이(던진 드론의 충돌 반경)까지 내려왔거나 너무 오래 걸리면 끝난다.

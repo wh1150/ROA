@@ -26,6 +26,12 @@ float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pa
 	{
 		return 0.0f;
 	}
+	// 보스별 국면 규칙(예: 스토커 존 감독)이 막은 패턴은 후보가 아니다.
+	if (const ABossAIController* Controller = Cast<ABossAIController>(Boss->GetController());
+		Controller && !Controller->IsPatternAllowed(Pattern))
+	{
+		return 0.0f;
+	}
 	const UBossAttackAbility* Attack = Cast<UBossAttackAbility>(Pattern->AbilityClass->GetDefaultObject());
 	// 해당 거리에서 준비 이동이 가능한 공격은 하드 범위 밖에서도 예약할 수 있다.
 	const bool bCanPrepare = Attack && Attack->CanPrepareAtDistance(DistanceToTarget);

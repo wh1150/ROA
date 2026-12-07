@@ -1,0 +1,26 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Sub_7_Scan",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 336,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -368,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.GACA85F6A4D014E2EFD40EA9682A4448C",
+			"x": -96,
+			"y": -112
+		},
+		{
+			"nodeId": "Node.GCA34C459423C91475DA8E3B8BE1DC375",
+			"x": -96,
+			"y": -16
+		}
+	]
+}

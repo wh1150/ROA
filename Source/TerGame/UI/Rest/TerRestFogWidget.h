@@ -24,6 +24,7 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	// RenderOpacity controls transparency. FogCover/FogReveal and Blueprint Receive* events drive coverage through the material's Progress parameter.
 	UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
 	TObjectPtr<UImage> FogImage;
 	UPROPERTY(Transient, BlueprintReadOnly, meta=(BindWidgetAnim))

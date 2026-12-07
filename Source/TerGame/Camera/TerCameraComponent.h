@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagContainer.h"
+#include "Misc/Optional.h"
 #include "TerCameraComponent.generated.h"
 
 class APlayerController;
@@ -217,7 +218,7 @@ private:
 	FGameplayTag GetSelectedProfileTag(TSubclassOf<UTerCameraMode> ModeClass) const;
 	void PruneInvalidStateSources();
 	void RebuildActiveStates();
-	void UpdateCameraModes();
+	bool UpdateCameraModes(APlayerController* PlayerController = nullptr);
 	void NotifyProfilePresentationComplete();
 	float UpdateSpeedFieldOfViewOffset(float DeltaTime);
 	float GetTargetZoomArmLengthMultiplier() const;
@@ -249,6 +250,7 @@ private:
 	FGameplayMessageListenerHandle SetRequestProfileListener;
 
 	TWeakObjectPtr<APlayerController> LastRotationController;
+	TOptional<FRotator> LastFocusViewRotation;
 	FRotator LastWrittenControlRotation = FRotator::ZeroRotator;
 	FRotator ExternalControlRotationDelta = FRotator::ZeroRotator;
 

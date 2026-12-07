@@ -21,6 +21,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void SetCombatAnimUpdate(bool bInCombat) override;
 	
 	bool GetMuzzleRay(FVector& OutStart, FVector& OutDirection) const;
 	void PlayMuzzleFlash(const FVector& ShotStart, const FVector& ShotDirection);

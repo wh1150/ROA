@@ -25,6 +25,7 @@
 #include "Save/TerSaveGameSubsystem.h"
 #include "TerLogChannels.h"
 #include "TimerManager.h"
+#include "UI/Style/TerUIStyleSettings.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
@@ -34,6 +35,8 @@
 
 namespace TerGameMode_RespawnPrivate
 {
+	constexpr float DeathReturnToTitleFadeGraceSeconds = 2.0f;
+
 	// Longer than WorldStreaming's own placement deadline (60s), so its error is reported first when it can be.
 	constexpr double PlacementWaitSeconds = 75.0;
 
@@ -986,6 +989,8 @@ void ATerGameMode::NotifyTransitionPawnChanging(ATerPlayerController* Controller
 void ATerGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bRespawnInputShuttingDown = true;
+	GetWorldTimerManager().ClearTimer(InLevelGameplayPreparationTimer);
+	InLevelGameplayReady.Unbind();
 	if (ULoadingScreenManager* Loading = UGameInstance::GetSubsystem<ULoadingScreenManager>(GetGameInstance()))
 		Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
 	
@@ -1068,7 +1073,14 @@ void ATerGameMode::CancelRespawnInput()
 	{
 		World->GetTimerManager().ClearTimer(RespawnInputTimer);
 	}
+	ATerPlayerController* FadingController = DeathReturnToTitleController.Get();
+	ClearDeathReturnToTitle();
+	bDeathReturnToTitleFallback = false;
 	SetRespawnInputReady(false);
+	if (FadingController)
+	{
+		FadingController->CancelScreenFadeInternal();
+	}
 }
 
 void ATerGameMode::HandleRespawnInputDeadChanged(FGameplayTag Tag, int32 Count)
@@ -1097,6 +1109,11 @@ void ATerGameMode::UpdateRespawnInput()
 		CancelRespawnInput();
 		return;
 	}
+	if (bHandlingDeathReturnToTitle || DeathReturnToTitleController.IsValid())
+	{
+		SetRespawnInputReady(false);
+		return;
+	}
 	if (!bRespawnInputDelayElapsed && !World->GetTimerManager().IsTimerActive(RespawnInputTimer))
 	{
 		if (!FMath::IsFinite(AutoRespawnDelay) || AutoRespawnDelay < 0.0f)
@@ -1110,9 +1127,151 @@ void ATerGameMode::UpdateRespawnInput()
 			FMath::Max(AutoRespawnDelay, KINDA_SMALL_NUMBER), false);
 	}
 	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
-	SetRespawnInputReady(bRespawnInputDelayElapsed && !bRespawnRequestInProgress
+	const bool bReady = bRespawnInputDelayElapsed && !bRespawnRequestInProgress
 		&& !IsPlayerTransitionPending() && !bTransitionFinishing && !Controller->IsLeaveGamePending()
-		&& !Controller->IsTransitionInputBlocked() && !(Save && Save->IsRuntimeLoadPending()));
+		&& !Controller->IsTransitionInputBlocked() && !(Save && Save->IsRuntimeLoadPending());
+	if (bReady && GetDeathOutcome() == ETerDeathOutcome::ReturnToTitle && !bDeathReturnToTitleFallback)
+	{
+		BeginDeathReturnToTitle(Controller);
+		return;
+	}
+	SetRespawnInputReady(bReady);
+}
+
+void ATerGameMode::SetDeathOutcome(ETerDeathOutcome NewOutcome)
+{
+	if (HasAuthority())
+	{
+		DeathOutcome = NewOutcome;
+	}
+}
+
+ETerDeathOutcome ATerGameMode::GetDeathOutcome() const
+{
+	return DeathOutcome;
+}
+
+void ATerGameMode::BeginDeathReturnToTitle(ATerPlayerController* Controller)
+{
+	{
+		TGuardValue<bool> HandlingGuard(bHandlingDeathReturnToTitle, true);
+		SetRespawnInputReady(false);
+		if (RespawnInputController != Controller || !bRespawnInputDelayElapsed || bRespawnInputPawnChanged
+			|| IsPlayerTransitionPending() || Controller->IsLeaveGamePending())
+		{
+			return;
+		}
+
+		const TSoftObjectPtr<UWorld> TitleMap = UTerUIStyleSettings::Get().MainMenuMap;
+		if (TitleMap.IsNull())
+		{
+			UE_LOG(LogTer, Warning, TEXT("Death return to title: MainMenuMap is missing. Enabling respawn input."));
+		}
+		else if (!Controller->RequestScreenFadeInternal(true, RespawnFadeOutDuration, true))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Death return to title: screen fade was rejected. Enabling respawn input."));
+		}
+		else
+		{
+			// Deactivating the death screen can call back into the controller during fade setup.
+			if (RespawnInputController != Controller || !bRespawnInputDelayElapsed || bRespawnInputPawnChanged)
+			{
+				Controller->CancelScreenFadeInternal();
+				return;
+			}
+
+			DeathReturnToTitleController = Controller;
+			DeathReturnToTitleMap = TitleMap;
+			if (UGameplayMessageSubsystem::HasInstance(this))
+			{
+				DeathReturnToTitleFadeListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+					TerRespawnTags::Message_ScreenFade_Completed, this, &ThisClass::HandleDeathReturnToTitleFade);
+			}
+
+			// Use the authored death fade duration and the same real-time clock as the screen fade.
+			DeathReturnToTitleTimeout = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateWeakLambda(this, [this](float)
+				{
+					DeathReturnToTitleTimeout.Reset();
+					CompleteDeathReturnToTitle(nullptr);
+					return false;
+				}),
+				Controller->ScreenFadeDuration + TerGameMode_RespawnPrivate::DeathReturnToTitleFadeGraceSeconds);
+			return;
+		}
+
+		bDeathReturnToTitleFallback = true;
+	}
+	UpdateRespawnInput();
+}
+
+void ATerGameMode::HandleDeathReturnToTitleFade(FGameplayTag, const FTerScreenFadeMessage& Message)
+{
+	if (Message.PlayerController != DeathReturnToTitleController.Get())
+	{
+		return;
+	}
+
+	const TCHAR* FadeFailure = nullptr;
+	if (Message.bCancelled)
+	{
+		FadeFailure = TEXT("screen fade was cancelled");
+	}
+	else if (!Message.bCovered)
+	{
+		FadeFailure = TEXT("screen fade completed without covering the screen");
+	}
+	CompleteDeathReturnToTitle(FadeFailure);
+}
+
+void ATerGameMode::CompleteDeathReturnToTitle(const TCHAR* FadeFailure)
+{
+	{
+		TGuardValue<bool> HandlingGuard(bHandlingDeathReturnToTitle, true);
+		ATerPlayerController* Controller = DeathReturnToTitleController.Get();
+		const TSoftObjectPtr<UWorld> TitleMap = DeathReturnToTitleMap;
+		ClearDeathReturnToTitle();
+		if (!Controller)
+		{
+			return;
+		}
+
+		if (!FadeFailure)
+		{
+			if (Controller->RequestLeaveGame(ETerLeaveGameAction::ReturnToTitle, false, this, nullptr, TitleMap))
+			{
+				bDeathReturnToTitleFallback = false;
+				return;
+			}
+			FadeFailure = TEXT("leave request was rejected");
+		}
+
+		UE_LOG(LogTer, Warning, TEXT("Death return to title: %s. Attempting respawn."), FadeFailure);
+		bDeathReturnToTitleFallback = true;
+		if (RequestPlayerRespawn(Controller))
+		{
+			return;
+		}
+
+		if (RespawnInputController != Controller || !bRespawnInputDelayElapsed || bRespawnInputPawnChanged)
+		{
+			return;
+		}
+		// RequestPlayerRespawn cancels the input state before validating the request.
+		bDeathReturnToTitleFallback = true;
+		Controller->CancelScreenFadeInternal();
+		Controller->RefreshDeathPresentation();
+	}
+	UpdateRespawnInput();
+}
+
+void ATerGameMode::ClearDeathReturnToTitle()
+{
+	DeathReturnToTitleFadeListener.Unregister();
+	FTSTicker::GetCoreTicker().RemoveTicker(DeathReturnToTitleTimeout);
+	DeathReturnToTitleTimeout.Reset();
+	DeathReturnToTitleController.Reset();
+	DeathReturnToTitleMap.Reset();
 }
 
 void ATerGameMode::HandleRespawnInputDelayElapsed()

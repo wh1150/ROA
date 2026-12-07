@@ -13,6 +13,7 @@ namespace TerObjectiveViewModelPrivate
 		Arguments.Add(TEXT("RequiredCount"), FText::AsNumber(Entry.RequiredCount));
 		Entry.Title = FText::Format(Row.Title, Arguments);
 		Entry.Description = FText::Format(Row.Description, Arguments);
+		Entry.MarkerTargetId = Row.MarkerTargetId.IsNone() ? Row.TargetId : Row.MarkerTargetId;
 
 		switch (Row.CountDisplay)
 		{

@@ -7,6 +7,7 @@
 #include "TerCinematicTextWidget.generated.h"
 
 class UWidget;
+struct FTerCinematicSkipState;
 
 /** Message sent on Ter.Message.Cinematic.Text: show / hide one named widget of the cinematic text WBP. */
 USTRUCT(BlueprintType)
@@ -68,10 +69,16 @@ private:
 	};
 
 	void HandleMessage(FGameplayTag Channel, const FTerCinematicTextMessage& Message);
+	/** A skipped sequence never reaches its hide events: hide every shown target when the player's cinematic ends. */
+	void HandleCinematicState(FGameplayTag Channel, const FTerCinematicSkipState& State);
 	bool TickFades(float DeltaTime);
 	static void ApplyOpacity(UWidget* Widget, float Opacity);
 
 	FGameplayMessageListenerHandle Listener;
+	FGameplayMessageListenerHandle CinematicListener;
 	FTSTicker::FDelegateHandle FadeTicker;
 	TArray<FFade> Fades;
+	/** Targets shown by a message since the last hide-all. */
+	TArray<TWeakObjectPtr<UWidget>> ShownTargets;
+	bool bCinematicActive = false;
 };

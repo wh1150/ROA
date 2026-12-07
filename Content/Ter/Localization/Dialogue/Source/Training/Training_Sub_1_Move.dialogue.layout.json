@@ -1,0 +1,31 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Sub_Move",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 1312,
+			"y": 16
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G0518423A4637D0342AC10CB71023F3AC",
+			"x": 928,
+			"y": -64
+		},
+		{
+			"nodeId": "Node.G525C83514C02D1ECCDBBF19E6E11D159",
+			"x": 224,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.GC40D72D0419A27780C76D5AD270D6A71",
+			"x": 576,
+			"y": -64
+		}
+	]
+}

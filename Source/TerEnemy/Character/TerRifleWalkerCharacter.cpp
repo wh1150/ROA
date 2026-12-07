@@ -407,3 +407,15 @@ void ATerRifleWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	EndFireWarning();
 	Super::EndPlay(EndPlayReason);
 }
+
+// 인식 중에는 화면 밖에서도 총구 소켓이 실제 조준 포즈를 따라야 한다(조준 보정·미니건 바닥 전조·탄 시작점).
+void ATerRifleWalkerCharacter::SetCombatAnimUpdate(const bool bInCombat)
+{
+	Super::SetCombatAnimUpdate(bInCombat);
+	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	{
+		MeshComp->VisibilityBasedAnimTickOption = bInCombat
+			? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
+			: DefaultAnimTickOption;
+	}
+}

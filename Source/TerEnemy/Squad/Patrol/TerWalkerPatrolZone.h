@@ -7,12 +7,16 @@
 class ATerCharacter;
 class ATerWalkerCharacter;
 class ATerEnemySpawner;
+class UTerDropshipComponent;
 
 USTRUCT(BlueprintType)
 struct FTerWalkerPatrolSquad
 {
 	GENERATED_BODY()
 
+	// 플레이어가 멀어 평시 이동을 멈춘 상태
+	bool bSleeping = false;
+	
 	// 이 스쿼드에 속한 walker. 레벨에 배치된 walker를 지정한다. 게임 중에는 AddMember / RemoveMember 로 바뀐다.
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
 	TArray<TObjectPtr<ATerWalkerCharacter>> Members;
@@ -80,11 +84,36 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
 	TArray<FTerWalkerPatrolSquad> Squads;
 
+	// TerEnemy -> TerGame 모듈 의존 방향을 유지하기 위해 드랍쉽 연결은 Zone에서 처리한다. 투하된 워커는 자동 생성한 전용 스쿼드에 모은다.
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Patrol")
+	TArray<TObjectPtr<AActor>> Dropships;
+
+	// 스쿼드 전원이 플레이어에게서 이 거리보다 멀면 평시 이동을 멈춘다. 0 이면 쓰지 않는다.
+	// 시야(1500)·놓침(1800)·소리 인식(1000) 거리보다 충분히 커야 한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Patrol|Optimization", meta=(Units="cm", ClampMin="0.0"))
+	float SleepDistance = 6000.f;
+
+	// 멈춘 스쿼드를 다시 움직이는 거리. SleepDistance 보다 작게 두어 경계에서 켜졌다 꺼지지 않게 한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Patrol|Optimization", meta=(Units="cm", ClampMin="0.0"))
+	float WakeDistance = 5000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Patrol|Optimization", meta=(Units="s", ClampMin="0.1"))
+	float SleepCheckInterval = 0.5f;
+
+	bool IsSquadSleeping(int32 SquadIndex) const { return Squads.IsValidIndex(SquadIndex) && Squads[SquadIndex].bSleeping; }
+	// 잠듦/깸 직후. 스플라인이 지휘 상태를 정리한다.
+	virtual void OnSquadSleepChanged(int32 SquadIndex, bool bSleeping) {}
+	
 private:
 	bool RegisterMember(ATerWalkerCharacter* Walker, int32 SquadIndex);
 	void RemoveMemberInternal(ATerWalkerCharacter* Walker, bool bRestartIdleMovement);
 	static void RestartIdleMovement(ATerWalkerCharacter* Walker);
 	void HandleSpawnerStateChanged(ATerEnemySpawner* Spawner);
-
+	void HandleCargoDropped(UTerDropshipComponent* Dropship);
+	void UpdateSquadSleep();
+	void SetSquadSleeping(int32 SquadIndex, bool bSleeping);
+	
+	FTimerHandle SleepCheckTimerHandle;
+	int32 DropshipSquadIndex = INDEX_NONE;
 	bool bPropagatingDetection = false;
 };

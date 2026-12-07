@@ -40,6 +40,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Combat", meta=(Categories="Ter.Character.Type.Enemy"))
 	FGameplayTag TargetRankTag;
 
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="AI|Combat")
+	virtual bool ForceDetectPlayer(ATerCharacter* Player) override;
+	
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	float GetKillNuxReward() const;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
@@ -54,14 +57,15 @@ public:
 	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	virtual bool OnSquadJoined(ATerCharacter* Player);
-	virtual bool ForceDetectPlayer(ATerCharacter* Player) override;
 	virtual bool StartAttack() { return true; }
 	virtual bool CanDodge() const { return true; }
 	virtual bool StartDodge();
 	virtual bool IsAttackActive() const { return false; };
 	virtual void CancelCombatAbilities() {};
+	virtual void SetCombatAnimUpdate(bool bInCombat);
 	
 	bool StartTurn(const float TargetYaw);
+	
 	// StartTurn 이 쓸 Turn 몽타주 묶음. 자세에 따라 다른 Turn 을 쓰는 Walker 가 재정의한다.
 	virtual const UTerCommonEnemyMontageData* GetTurnMontageData() const { return CommonMontageData; }
 	bool UpdateTurnToYaw(float DeltaTime);
@@ -178,6 +182,10 @@ protected:
 
 	virtual void InitAbilitySystemComponent();
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const { return true; }
+	
+	// BeginPlay 시점의 메시 설정. 인식이 끝나면 이 값으로 되돌린다(BP 에서 바꾼 값 존중).
+	EVisibilityBasedAnimTickOption DefaultAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
+	bool bDefaultUpdateRateOptimizations = true;
 	
 private:
 	virtual void SetPendingDrop(const FTerPendingDrop& Drop) override;

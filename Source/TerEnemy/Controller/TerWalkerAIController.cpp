@@ -22,6 +22,7 @@
 #include "Perception/AISense_Hearing.h"
 #include "NavigationSystem.h"
 #include "Squad/Patrol/TerWalkerPatrolZone.h"
+#include "Kismet/GameplayStatics.h"
 
 ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
@@ -89,9 +90,11 @@ bool ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 	ClearPlayerDeathSubscription();
 	GetWorld()->GetTimerManager().ClearTimer(PlayerDeathReturnHomeTimerHandle);
 	TargetPlayer = NewTarget;
+	SetIdleMovementPaused(false);   // 멀리서 멈춰 있던 순찰 멤버가 인식 즉시 움직이도록
 	if (IsValid(ControlledEnemy))
 	{
 		ControlledEnemy->bPlayerDead = false;
+		ControlledEnemy->SetCombatAnimUpdate(true);
 		if (UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement())
 		{
 			CM->bOrientRotationToMovement = false;
@@ -143,7 +146,7 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		// 순찰 액터가 새 목적지를 주며 이전 이동을 끊은 경우는 무시한다.
 		if (Result.HasFlag(FPathFollowingResultFlags::NewRequest)) return;
 		IdleMoveRequestID = FAIRequestID::InvalidRequest;
-		if (bIdleMovementActive && bWandering) ScheduleWanderMove();
+		if (bIdleMovementActive && bWandering && !bIdleMovementPaused) ScheduleWanderMove();
 		return;
 	}
 
@@ -257,6 +260,13 @@ void ATerWalkerAIController::StartIdleMovement()
 	bWandering = !Zone || !Zone->DrivesMemberMovement();
 	if (!bWandering) return;
 
+	// 순찰 스쿼드에 없는 개체는 스스로 플레이어와의 거리를 보고 멀면 멈춘다. 스쿼드 개체는 순찰 액터가 판단한다.
+	if (!Zone && LoneSleepDistance > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(LoneSleepCheckTimerHandle, this, &ThisClass::UpdateLoneSleep,
+			0.5f, true, FMath::FRandRange(0.f, 0.5f));
+	}
+
 	// 배회 영역 밖(전투 뒤, 박스 밖)이면 바로 들어가고, 안이면 잠시 쉬었다가 움직인다.
 	const FVector Location = ControlledEnemy->GetActorLocation();
 	const bool bInArea = Zone ? Zone->IsInWanderArea(Location)
@@ -267,6 +277,9 @@ void ATerWalkerAIController::StartIdleMovement()
 
 void ATerWalkerAIController::StopIdleMovement()
 {
+	// 멈춘 채 Idle 을 나가거나 순찰 스쿼드에 합류해도 CMC 가 꺼진 채 남지 않게 먼저 푼다.
+	GetWorldTimerManager().ClearTimer(LoneSleepCheckTimerHandle);
+	SetIdleMovementPaused(false);
 	if (!bIdleMovementActive) return;
 	bIdleMovementActive = false;
 	bWandering = false;
@@ -316,7 +329,7 @@ void ATerWalkerAIController::SwitchCrowdSimulation(const ECrowdSimulationState N
 bool ATerWalkerAIController::RequestIdleMoveTo(const FVector& Goal, const float Speed, const bool bStopOnFinish)
 {
 	// 플레이어를 발견한 뒤 Idle 을 나가기 전(한 틱 사이)에 배회 타이머 등이 불러도 전투 포커스를 지우지 않게 한다.
-	if (!bIdleMovementActive || !IsValid(ControlledEnemy) || IsValid(TargetPlayer)) return false;
+	if (!bIdleMovementActive || bIdleMovementPaused || !IsValid(ControlledEnemy) || IsValid(TargetPlayer)) return false;
 
 	ApplyIdleMoveSettings(Speed);
 	IdleMoveRequestID = FAIRequestID::InvalidRequest;
@@ -327,6 +340,60 @@ bool ATerWalkerAIController::RequestIdleMoveTo(const FVector& Goal, const float 
 		GetPathFollowingComponent()->SetStopMovementOnFinish(bStopOnFinish);
 	}
 	return Result != EPathFollowingRequestResult::Failed;
+}
+
+void ATerWalkerAIController::SetIdleMovementPaused(const bool bPaused)
+{
+	if (bIdleMovementPaused == bPaused) return;
+	bIdleMovementPaused = bPaused;
+
+	if (bPaused)
+	{
+		GetWorldTimerManager().ClearTimer(WanderWaitTimerHandle);
+		if (IdleMoveRequestID.IsValid())
+		{
+			const bool bIdleMoveRunning = GetCurrentMoveRequestID() == IdleMoveRequestID;
+			IdleMoveRequestID = FAIRequestID::InvalidRequest;   // OnMoveCompleted 가 다시 배회를 예약하지 않게 먼저 지운다
+			if (bIdleMoveRunning) StopMovement();
+		}
+	}
+
+	UCharacterMovementComponent* CM = IsValid(ControlledEnemy) ? ControlledEnemy->GetCharacterMovement() : nullptr;
+	if (bPaused)
+	{
+		if (CM)
+		{
+			// 남은 속도·가속도로 AnimBP 가 제자리 걷기를 하지 않게 속도를 지우고, 가속도도 0 으로 갱신될 만큼 더 Tick 한 뒤 끈다.
+			CM->StopMovementImmediately();
+			GetWorldTimerManager().SetTimer(IdleSleepTickOffTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				if (bIdleMovementPaused && IsValid(ControlledEnemy)) ControlledEnemy->GetCharacterMovement()->SetComponentTickEnabled(false);
+			}), 0.2f, false);
+		}
+	}
+	else
+	{
+		GetWorldTimerManager().ClearTimer(IdleSleepTickOffTimerHandle);
+		if (CM) CM->SetComponentTickEnabled(true);
+	}
+
+	// 각자 배회는 깨어날 때 다시 예약한다. 스플라인 순찰은 액터가 다음 갱신에서 다시 지휘한다.
+	if (!bPaused && bIdleMovementActive && bWandering) ScheduleWanderMove();
+}
+
+void ATerWalkerAIController::UpdateLoneSleep()
+{
+	if (!bIdleMovementActive || !IsValid(ControlledEnemy) || ControlledEnemy->GetPatrolZone()) return;
+
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	// 로직이 멈춘 동안은 외부(드롭십 투하 등)가 직접 이동시키므로 CMC 를 끄지 않는다.
+	if (!IsValid(Player) || StateTreeAIComponent->IsPaused())
+	{
+		SetIdleMovementPaused(false);
+		return;
+	}
+	const float Threshold = bIdleMovementPaused ? LoneWakeDistance : LoneSleepDistance;
+	SetIdleMovementPaused(FVector::DistSquared(ControlledEnemy->GetActorLocation(), Player->GetActorLocation()) > FMath::Square(Threshold));
 }
 
 void ATerWalkerAIController::ApplyIdleMoveSettings(const float Speed)
@@ -347,7 +414,7 @@ void ATerWalkerAIController::ScheduleWanderMove()
 
 void ATerWalkerAIController::RequestWanderMove()
 {
-	if (!bIdleMovementActive || !bWandering || !IsValid(ControlledEnemy)) return;
+	if (!bIdleMovementActive || bIdleMovementPaused || !bWandering || !IsValid(ControlledEnemy)) return;
 
 	const ATerWalkerPatrolZone* Zone = ControlledEnemy->GetPatrolZone();
 	const UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
@@ -473,6 +540,7 @@ void ATerWalkerAIController::CleanupPossession()
 	ClearSpawnAppearanceSubscription();
 	if (IsValid(StateTreeAIComponent)) StateTreeAIComponent->StopLogic(TEXT("Unpossess"));
 	StopIdleMovement();
+	SetIdleMovementPaused(false);
 	PlayerAttackListener.Unregister();
 	ClearPlayerDeathSubscription();
 	CancelCombatMovement();
@@ -500,6 +568,7 @@ void ATerWalkerAIController::ClearTargetPlayer()
 	if (IsValid(ControlledEnemy))
 	{
 		ControlledEnemy->TargetPlayer = nullptr;
+		ControlledEnemy->SetCombatAnimUpdate(false);
 	}
 	TargetPlayer = nullptr;
 	UTerWalkerSquadSubsystem::LeaveSquad(ControlledEnemy);
@@ -629,8 +698,9 @@ bool ATerWalkerAIController::ReturnHome()
 	
 	ControlledEnemy->CancelCombatAbilities();
 
-	// 평시 이동을 하는 개체는 제자리에서 복귀를 끝내고, Idle 의 배회·순찰이 첫 지점 반경이나 스플라인으로 데려간다.
-	const EPathFollowingRequestResult::Type Result = UsesIdleMovement() ? EPathFollowingRequestResult::AlreadyAtGoal
+	// 순찰 스쿼드 개체는 제자리에서 복귀를 끝내고, Idle 의 순찰·배회가 스플라인이나 박스로 데려간다.
+	// 스쿼드에 없는 개체는 첫 지점으로 돌아간 뒤 Idle 에서 배회를 재개한다.
+	const EPathFollowingRequestResult::Type Result = UsesIdleMovement() && ControlledEnemy->GetPatrolZone() ? EPathFollowingRequestResult::AlreadyAtGoal
 		: MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
 	
 	if (Result == EPathFollowingRequestResult::RequestSuccessful)

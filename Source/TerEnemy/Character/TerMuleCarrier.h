@@ -11,7 +11,6 @@
 #include "VFX/TerArmorVFXProfile.h"
 #include "Curves/CurveFloat.h"
 #include "Character/TerMuleShockwaveComponent.h"
-#include "Rigs/RigHierarchyPose.h"
 #include "TerMuleCarrier.generated.h"
 
 class UAIHurtboxComponent;
@@ -49,6 +48,10 @@ enum class ETerMuleDeploymentPhase : uint8
 	SpiderWindup,
 	SpiderRecovery
 };
+
+/** Fixed switch inputs of SC_Mule_Joint. */
+UENUM()
+enum class ETerMuleMotorPattern : uint8 { Jump, Combo, Plant, Push, Sweep };
 
 /** 점프 내려찍기: 웅크림 → 공중 → 착지 후 회복. 근접 앞발 내려찍기: 앞발 들기 → 내려찍기 → 회복. */
 UENUM(BlueprintType)
@@ -211,6 +214,7 @@ protected:
 	/** 몸 전체(피직스 에셋 바디)가 플레이어를 막고, 겹치면 수평으로 밀어낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<class UTerMuleBodyBlockComponent> BodyBlock;
 	UPROPERTY(VisibleAnywhere, Category="MULE") TObjectPtr<class UTerMuleDiveCollider> DiveCollider;
+	UPROPERTY() TObjectPtr<class UCameraShakeSourceComponent> BulldozerRumbleSource;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TArray<TObjectPtr<UAIHurtboxComponent>> LegHurtboxes;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UControlRigComponent> ProceduralRig;
 	UPROPERTY(EditDefaultsOnly, Category="MULE") TSubclassOf<UControlRig> ProceduralRigClass;
@@ -467,12 +471,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp") FName StompHitId = TEXT("MuleStomp");
 	/** 전용 앞다리 모으기 → 내려찍기 → 지면 돌진 → 회복. */
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerGatherTime = 0.46f;
-	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerWindupTime = 0.6f;
-	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerPushTime = 0.3f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerWindupTime = 0.75f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerPushTime = 0.58f;
 	/** Delay only the front-foot release; body rise and impact timing stay unchanged. */
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="s")) float BulldozerFootReleaseDelay = 0.0f;
-	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerStrikeTime = 0.14f;
-	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerHoldTime = 0.55f / 1.3f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerStrikeTime = 0.12f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerHoldTime;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerDashTime = 0.55f;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="cm")) float BulldozerDashDistance = 650.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="s")) float BulldozerCooldown = 10.0f;
@@ -497,9 +501,10 @@ protected:
 	UFUNCTION(BlueprintCallable, Category="MULE|Combat") void FinishExecution();
 	UFUNCTION() void MapRig(UControlRigComponent* Component);
 	UFUNCTION() void UpdateRigPresentation(UControlRigComponent* Component);
-	void BlendJumpExitPose(UControlRig& Rig);
 
 private:
+	friend class UTerMuleControlRigComponent;
+	FTransform GetBulldozerSurfaceBody(const FVector& Pose) const;
 	/** bExecutionFinale: 처형 마무리. 메시를 머리·다리 넷·몸체 여섯 덩어리로 나눠 날린다. */
 	void DestroyMule(bool bExecutionFinale = false, bool bPlayerKill = false);
 	/** ExecutionDebris 덩어리를 지금 자세 그대로 용접 덩어리로 날린다. OnlyEntry가 있으면 그 덩어리만.
@@ -524,7 +529,7 @@ private:
 
 	void SpawnPartDebris(const FTerMuleLegDebris& Part, const FVector& Origin, const FVector& Away, const FVector& Velocity) const;
 	void SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, float Scale, float WidthScale = 1.0f,
-		const FRotator& Rotation = FRotator::ZeroRotator) const;
+		const FRotator& Rotation = FRotator::ZeroRotator);
 	void ApplyExecutionPose(double& Pitch, double& Roll, FVector& Offset, float DeltaSeconds);
 	void EnterDownedState();
 	void CheckBrokenLegs(const FHitResult* Hit);
@@ -545,6 +550,7 @@ private:
 	void BeginStomp(AActor* Target);
 	void BeginHeavyPlant(AActor* Target);
 	void BeginComboStomp(AActor* Target);
+	void CacheStompContacts();
 	void ComboStompImpact(int32 Beat);
 	void BeginStompSweep(AActor* Target);
 	UFUNCTION() void CheckSweepContacts(UControlRigComponent* Component);
@@ -555,11 +561,14 @@ private:
 	void UpdateBulldozer(float DeltaSeconds);
 	void UpdateBulldozerBlock(double Expansion);
 	void BulldozerImpact();
-	void UpdateBulldozerSoil(double Before, double After, bool bLanding);
+	/** A positive duration starts the localized push shake. Zero stops this MULE's shake. */
+	UFUNCTION(NetMulticast, Reliable) void MulticastSetBulldozerRumble(float Duration);
+	void UpdateBulldozerSoil(const FVector (&PreviousPlates)[2], const FVector (&Plates)[2], double Before, double After, bool bLanding);
+	void UpdateBulldozerRidge(const FHitResult& Floor, double Width, double Growth);
 	void FinishBulldozerSoil();
-	TWeakObjectPtr<AStaticMeshActor> SoilHeaps[2];
+	TWeakObjectPtr<AStaticMeshActor> SoilRidge;
 	TWeakObjectPtr<UNiagaraComponent> SoilLoops[2];
-	void GetBulldozerFootprint(FVector (&Feet)[2]) const;
+	void GetBulldozerFootprint(FVector (&Feet)[2], double DashProgress = 0.0) const;
 	bool IsInBulldozerReach(const FVector& Location) const;
 	FTerCombatHitDispatchParams MakeBulldozerHit(AActor* Target, const FVector& Ground, bool bDash) const;
 	void UpdateBulldozerDash(float DeltaSeconds);
@@ -595,13 +604,20 @@ private:
 	void BeginSlam(AActor* Target);
 	float SetJumpPlaybackTime(float Elapsed);
 	void StopJumpPlayback();
-	FVector GetJumpTravelTo(const AActor& Target) const;
+	FVector GetJumpTravelTo(const AActor& Target, const FVector& Heading) const;
 	FVector GetSlamImpactDirection() const;
 	bool IsInJumpImpactReach(const FVector& Location) const;
 	void UpdateSlam(float DeltaSeconds);
 	void FinishAttack();
 	void LandSlam(float RecoveryElapsed = 0.0f);
-	void SpawnJumpContactEffects(double Before, double Now) const;
+	void SpawnJumpContactEffects(double Before, double Now);
+	void StampGroundCrater(const FVector& Point, const FVector& Normal, double Extent, bool bHeavy, double Roll = 0.0);
+	void StampFrontCrater(const FVector& Point, double Extent);
+	void BeginGroundScrape(const FVector& Start, const FVector& Direction, const FSphere& Elbow, const FSphere& Tip);
+	void ExtendGroundScrape(const FVector& End, bool bLast);
+	void StampGroundScrapeEdge(const FVector& Center, const FVector& Direction, bool bTrailing);
+	UFUNCTION(NetMulticast, Reliable) void MulticastGroundDecal(UMaterialInterface* Material, FVector_NetQuantize10 Point,
+		FRotator Rotation, FVector_NetQuantize10 HalfSize, uint8 Layer, float ScrapeStart = 0.f, float ScrapeEnd = 0.f, bool bLast = false);
 	/** 진행 중인 내려찍기를 그만두고 지면 상태로 돌린다. 공중이면 바로 아래 바닥에 내려놓는다. */
 	void CancelSlam();
 	/** 장갑이 터지는 반응에 맞춰 공격을 캔슬하고 공격 대기시간을 새로 건다. */
@@ -708,6 +724,29 @@ private:
 	bool bHasRearToe = false;
 	FVector RearKickOffset = FVector::ZeroVector;
 	UPROPERTY() TObjectPtr<class USoundBase> EscapeVentSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> WindupSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> DriveSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> StompSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> SlamSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> PushDirtSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> SlideDirtSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> JointMotionSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> SoilBurstSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Explosion Audio") TObjectPtr<USoundBase> ArmorBreakSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Explosion Audio") TObjectPtr<USoundBase> ChainBlastSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Explosion Audio") TObjectPtr<USoundBase> FinalBlastSound;
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastBlastFX(UNiagaraSystem* System, USoundBase* Sound, FVector_NetQuantize10 Location, FRotator Rotation, float Scale);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastSoilBurst(FVector_NetQuantize10 Location);
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastJointStroke(ETerMuleMotorPattern Pattern, float Gain, float Duration, float SourceOffset);
+	void StopJointStroke();
+	FTimerHandle JointStopTimer;
+	float LastSoilSoundTime = -1.0f;
+	UPROPERTY() TObjectPtr<class UAudioComponent> JointVoice;
+	TWeakObjectPtr<class UAudioComponent> AttackMotorVoice;
+	TWeakObjectPtr<class UAudioComponent> AttackDragVoice;
+	UFUNCTION(NetMulticast, Reliable) void MulticastAttackSound(USoundBase* Sound, FVector_NetQuantize10 Location);
 	double NextEmergencySpiderTime = 0.0;
 	float EmergencyElapsed = 0.0f;
 	bool bEmergencyLightOn = false;
@@ -722,13 +761,14 @@ private:
 	UPROPERTY(Replicated) double JumpPlaybackStart = -1.0;
 	bool bShowingJumpPose = false;
 	bool bRestoreJumpRig = false;
-	float JumpPoseBlendRemaining = 0.0f;
-	FRigPose JumpExitPose;
+	double JumpBodyReturnRemaining = 0.0;
+	FTransform JumpExitBody = FTransform::Identity;
 	float SlamElapsed = 0.0f;
 	float SlamRiseFraction = 0.0f;
 	double SlamAirApexAlpha = 0.5;
 	double SlamTakeoffSpeed = 0.0;
 	double SlamTravelFraction = 0.0;
+	double SlamAimStartYaw = 0.0;
 	double SlamFullRangeDrive = 0.0;
 	double SlamAirBodyLift = 0.0;
 	FVector SlamStart = FVector::ZeroVector;
@@ -747,7 +787,9 @@ private:
 	FVector RigBulldozerPose = FVector(0, 0, -1);
 	double NextBulldozerTime = 0.0;
 	FVector BulldozerDirection = FVector::ForwardVector;
+	FTransform BulldozerSurface = FTransform::Identity;
 	bool bMeleeLoopForCheat = false;
+	bool bResetGaitOnLoopReturn = false;
 	ETerMuleSlamPhase PreviewMeleeAttack = ETerMuleSlamPhase::BulldozerWindup;
 	FRotator SweepStartRotation = FRotator::ZeroRotator;
 	double SweepSampleTime = 0.0;
@@ -758,6 +800,14 @@ private:
 	FTerHeldParryAttackState SweepParry;
 	ETerMuleSlamPhase LastMeleeAttack = ETerMuleSlamPhase::None;
 	FVector ComboContacts[2] = {};
+	FVector ComboFloorNormals[2] = {};
+	UPROPERTY() TObjectPtr<UMaterialInterface> ComboCraterMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ComboFinisherCraterMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GroundScrapeMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GroundScrapeUnderlay;
+	FVector GroundScrapeCursor = FVector::ZeroVector;
+	double GroundScrapeHalfWidth = 0.0;
+	double GroundScrapeDistance = 0.0;
 	TWeakObjectPtr<AActor> BulldozerLoopTarget;
 	FTransform BulldozerLoopStart = FTransform::Identity;
 	UPROPERTY(Transient) TArray<TObjectPtr<UNiagaraComponent>> AttackWarningComponents;

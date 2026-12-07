@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Prologue.Prologue_Scene2_SendToTutorial",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 300,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -336,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G78F1027040C51497A9214F99147212A2",
+			"x": -112,
+			"y": -80
+		}
+	]
+}

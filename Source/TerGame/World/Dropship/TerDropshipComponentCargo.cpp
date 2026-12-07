@@ -268,6 +268,20 @@ void UTerDropshipComponent::SpawnNextCargo()
 	DroppedEnemies.Add(Enemy);
 }
 
+TArray<APawn*> UTerDropshipComponent::GetSpawnedCargoEnemies() const
+{
+	TArray<APawn*> Enemies;
+	Enemies.Reserve(WalkingCargo.Num());
+	for (const FCargoWalk& Walk : WalkingCargo)
+	{
+		if (ACharacter* Character = Walk.Character.Get())
+		{
+			Enemies.AddUnique(Character);
+		}
+	}
+	return Enemies;
+}
+
 void UTerDropshipComponent::UpdateCargoWalks(float DeltaTime)
 {
 	const FTransform MeshTransform = Mesh->GetComponentTransform();

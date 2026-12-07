@@ -69,6 +69,10 @@ private:
 	void OnListenerEndOverlap(UPrimitiveComponent* Component, AActor* OtherActor, UPrimitiveComponent* OtherComponent,
 		int32 OtherBodyIndex);
 
+	// Restarts a sound that ended on its own (e.g. a non-looping wave) while playback is still requested.
+	UFUNCTION()
+	void OnAudioFinished();
+
 	UPROPERTY(VisibleAnywhere, Category = "Ambient|Shape")
 	TObjectPtr<UBoxComponent> Box;
 

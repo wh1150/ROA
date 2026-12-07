@@ -35,7 +35,6 @@ namespace Ter::MuleRig::HeavyPlant
 		constexpr double FallTime = Impact - Apex;
 		constexpr double DriveTime = ToeOff - Loaded;
 		// The chassis begins coasting while the front legs finish pushing through the planted soles.
-		constexpr double FrontPushEnd = ToeOff + 0.030;
 		const double FrontToeRelease = LegPoseTime(FrontPushEnd);
 		const double HalfGravity = (TopHeight - ContactHeight) / (FallTime * FallTime);
 		const double ReleaseHeight = TopHeight - HalfGravity * RiseTime * RiseTime;
@@ -103,6 +102,15 @@ namespace Ter::MuleRig::HeavyPlant
 		if (AttackTime <= Loaded || AttackTime >= Apex) return AttackTime;
 		if (AttackTime <= ToeOff) return Loaded + (AttackTime - Loaded) * GroundDriveRate;
 		return FMath::CubicInterp(Release, GroundDriveRate * RiseTime, Apex, RiseTime, (AttackTime - ToeOff) / RiseTime);
+	}
+
+	double RiseTimeAtHeight(double HeightFraction)
+	{
+		const double Height = FMath::Clamp(HeightFraction, 0.0, 1.0);
+		const double Stroke = TopHeight - LoadedHeight;
+		if (Height * Stroke < ReleaseHeight - LoadedHeight)
+			return Loaded + DriveTime * FMath::Pow(Height * Stroke / (ReleaseHeight - LoadedHeight), 1.0 / PushPower);
+		return Apex - FMath::Sqrt((1.0 - Height) * Stroke / HalfGravity);
 	}
 
 	FTransform BodyPose(double Time)

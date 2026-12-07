@@ -14,6 +14,7 @@ struct FTerRestPlacement;
 class ATerPlayerState;
 class APlayerController;
 class ATerPlayerController;
+class ATerTitleSequenceDirector;
 class ATerCharacter;
 class ACharacter;
 class UTerPlayerAbilitySystemComponent;
@@ -38,6 +39,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	bool RequestPlayerRespawn(ATerPlayerController* Controller);
 	bool RequestPlayerRespawnFromInput(ATerPlayerController* Controller);
+	void SetDeathOutcome(ETerDeathOutcome NewOutcome);
+	ETerDeathOutcome GetDeathOutcome() const;
 	bool IsRespawnInputReadyFor(const ATerPlayerController* Controller) const
 	{
 		return bRespawnInputReady && RespawnInputController.Get() == Controller;
@@ -50,6 +53,8 @@ public:
 	ETerPlayerTransitionState GetPlayerTransitionState() const { return TransitionState; }
 	bool PrepareLoadingWorld(const UTerExperienceDefinition* Experience, FString& Reason, FString& Error);
 	bool ValidateLoadingPlacement(ACharacter* Character, const FTransform& Transform, FString& Error) const;
+	bool RegisterInLevelTitle(ATerTitleSequenceDirector* Director);
+	bool RequestInLevelNewGame(ATerTitleSequenceDirector* Director, FSimpleDelegate OnGameplayReady);
 
 protected:
 	void HandleMatchAssignmentIfNotExpectingOne();
@@ -77,7 +82,8 @@ private:
 	friend class FTerLoadingPlacementTest;
 	UFUNCTION()
 	void HandlePendingLoadFailed(const FString& SlotName);
-	void ReturnToTitleAfterPendingLoadFailure();
+	void ReturnToTitleAfterStartupFailure();
+	void PollInLevelGameplayPreparation();
 	bool bPendingLoadFailureTravelRequested = false;
 	bool PrepareSaveRuntime(FString& Reason, FString& Error);
 	bool WaitForRestCatalog(FString& Reason, FString& Error);
@@ -91,6 +97,10 @@ private:
 	bool bInitialPlacementStarted = false;
 	bool bInitialPlacementSucceeded = false;
 	bool bSaveRuntimeOpened = false;
+	TWeakObjectPtr<ATerTitleSequenceDirector> InLevelTitleDirector;
+	FTimerHandle InLevelGameplayPreparationTimer;
+	FSimpleDelegate InLevelGameplayReady;
+	bool bInLevelNewGameRequested = false;
 	TMap<TWeakObjectPtr<ACharacter>, TPair<uint8, uint8>> StartupMovementModes;
 	double CatalogWaitDeadline = 0.0;
 	void RegisterRespawnInput(ATerPlayerState* PlayerState);
@@ -101,6 +111,17 @@ private:
 	void SetRespawnInputReady(bool bReady);
 	UFUNCTION()
 	void HandleRespawnInputControllerEndPlay(AActor* Actor, EEndPlayReason::Type Reason);
+	void BeginDeathReturnToTitle(ATerPlayerController* Controller);
+	void HandleDeathReturnToTitleFade(FGameplayTag Channel, const FTerScreenFadeMessage& Message);
+	void CompleteDeathReturnToTitle(const TCHAR* FadeFailure);
+	void ClearDeathReturnToTitle();
+	ETerDeathOutcome DeathOutcome = ETerDeathOutcome::Respawn;
+	TWeakObjectPtr<ATerPlayerController> DeathReturnToTitleController;
+	TSoftObjectPtr<UWorld> DeathReturnToTitleMap;
+	FGameplayMessageListenerHandle DeathReturnToTitleFadeListener;
+	FTSTicker::FDelegateHandle DeathReturnToTitleTimeout;
+	bool bHandlingDeathReturnToTitle = false;
+	bool bDeathReturnToTitleFallback = false;
 	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> RespawnInputASC;
 	TWeakObjectPtr<ATerPlayerController> RespawnInputController;
 	FDelegateHandle RespawnInputDeadHandle;

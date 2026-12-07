@@ -1,0 +1,195 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_9_Armor",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G926899554611BA5579FC26A849D953AD"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.GFBD54ED943326FEB1EF8308BAA32854C",
+			"type": "Action",
+			"actionId": "Show Armor Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Armor"
+			},
+			"next": "Node.G9CB028AE485D07A328AA78AC1A5EB272"
+		},
+		{
+			"nodeId": "Node.GD4B51A444F3CA23CE9D8C3ABF04AAD8F",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GD4B51A444F3CA23CE9D8C3ABF04AAD8F",
+				"source": "장갑형 기체는 일반적인 워커들보다 훨씬 까다로울거야. 조심해."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.GFBD54ED943326FEB1EF8308BAA32854C"
+		},
+		{
+			"nodeId": "Node.G75DB1580421E5EE0B8F7A4A7419DFF53",
+			"type": "Action",
+			"actionId": "Issue Combat5",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat5",
+				"bResetProgress": false
+			},
+			"next": "Node.G936C9B21477E18D1313B77A2FF1EC615"
+		},
+		{
+			"nodeId": "Node.G9CB028AE485D07A328AA78AC1A5EB272",
+			"type": "Action",
+			"actionId": "Check Combat5",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 99999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat5",
+				"bWait": true
+			},
+			"next": "Node.G011D5A57471065CB361213B46E783570"
+		},
+		{
+			"nodeId": "Node.G39F1E37948509F0159D780A6908CA797",
+			"type": "Action",
+			"actionId": "Active Actor",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Active"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G9D1483834EE54FC6430907A0706FBDBA",
+			"type": "Action",
+			"actionId": "Erase Hint",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.G39F1E37948509F0159D780A6908CA797"
+		},
+		{
+			"nodeId": "Node.G936C9B21477E18D1313B77A2FF1EC615",
+			"type": "Action",
+			"actionId": "Spawn Enemy",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Enemy"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.G0608B770488D3B7B8CC3FA9446EBCC9B"
+		},
+		{
+			"nodeId": "Node.G0608B770488D3B7B8CC3FA9446EBCC9B",
+			"type": "Action",
+			"actionId": "Focus",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Focus"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.GD4B51A444F3CA23CE9D8C3ABF04AAD8F"
+		},
+		{
+			"nodeId": "Node.G926899554611BA5579FC26A849D953AD",
+			"type": "Action",
+			"actionId": "Lock Door",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Lock"
+				},
+				"bActive": false,
+				"bImmediate": false
+			},
+			"next": "Node.G75DB1580421E5EE0B8F7A4A7419DFF53"
+		},
+		{
+			"nodeId": "Node.G011D5A57471065CB361213B46E783570",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.G9D1483834EE54FC6430907A0706FBDBA"
+		}
+	]
+}
