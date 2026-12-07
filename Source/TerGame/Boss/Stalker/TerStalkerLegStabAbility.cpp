@@ -18,7 +18,7 @@ void UStalkerLegStabAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	LegIndex = INDEX_NONE;
 	bHit = false;
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
-	if (!IsActive() || IsRepositioning()) { return; }
+	if (!IsActive() || IsRepositioning() || !UsesStabLeg()) { return; }
 
 	AStalkerBossCharacter* Boss = Cast<AStalkerBossCharacter>(GetAvatarActorFromActorInfo());
 	const ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;
@@ -121,6 +121,7 @@ void UStalkerLegStabAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
 void UStalkerLegStabAbility::HandleBossEvent(const FGameplayEventData& EventData)
 {
 	Super::HandleBossEvent(EventData);
+	if (!UsesStabLeg()) { return; }
 	// Commit에서 목표를 고정하고, 꽂히는 순간(AttackWindow.Begin) 한 번 판정한다.
 	if (EventData.EventTag == BossGameplayTags::Event_Commit) { StopTracking(); }
 	if (EventData.EventTag == BossGameplayTags::Event_AttackWindow_Begin && !bHit)

@@ -3,7 +3,6 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/TerBossAIController.h"
-#include "Boss/TerBossAnimNotifyState.h"
 #include "Boss/TerBossBaseCharacter.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -86,24 +85,6 @@ void UStalkerLegSweepAbility::UpdateWindupApproach(float DeltaSeconds)
 	const float MaxSpeed = FMath::Max(1.0f, Boss->GetCharacterMovement()->GetMaxSpeed());
 	Boss->AddMovementInput(Direction, FMath::Min(1.0f, FMath::Min(AlignSpeed, WantedSpeed) / MaxSpeed));
 	bAligning = true;
-}
-
-float UStalkerLegSweepAbility::GetTimeToCommit(const ABossBaseCharacter* Boss) const
-{
-	const UAnimInstance* Anim = Boss && Boss->GetMesh() ? Boss->GetMesh()->GetAnimInstance() : nullptr;
-	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
-	if (!Montage) { return -1.0f; }
-	const float Position = Anim->Montage_GetPosition(Montage);
-	for (const FAnimNotifyEvent& Event : Montage->Notifies)
-	{
-		const UBossAnimNotifyState* Window = Cast<UBossAnimNotifyState>(Event.NotifyStateClass);
-		if (Window && Window->EndEventTag == BossGameplayTags::Event_Commit
-			&& Position >= Event.GetTriggerTime() - UE_KINDA_SMALL_NUMBER && Position < Event.GetEndTriggerTime())
-		{
-			return Event.GetEndTriggerTime() - Position;
-		}
-	}
-	return -1.0f;
 }
 
 void UStalkerLegSweepAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

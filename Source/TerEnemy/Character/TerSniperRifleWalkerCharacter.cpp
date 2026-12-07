@@ -293,6 +293,10 @@ bool ATerSniperRifleWalkerCharacter::IsAimBlockedByWorld(const FVector& Start, c
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(SniperAimObstacle), false, this);
 	QueryParams.AddIgnoredActor(&Player);
+	// 플레이어에 붙은 액터(유체 상호작용 볼륨 등)는 플레이어의 일부로 보고 무시한다.
+	TArray<AActor*> PlayerAttachedActors;
+	Player.GetAttachedActors(PlayerAttachedActors, true, true);
+	QueryParams.AddIgnoredActors(PlayerAttachedActors);
 
 	TArray<FHitResult> Hits;
 	GetWorld()->LineTraceMultiByObjectType(Hits, Start, End, ObjectParams, QueryParams);
@@ -313,6 +317,13 @@ bool ATerSniperRifleWalkerCharacter::IsAimBlockedByWorld(const FVector& Start, c
 bool ATerSniperRifleWalkerCharacter::TraceLaserLine(const FVector& Start, const FVector& End, FHitResult& OutHit) const
 {
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(SniperLaser), false, this);
+	// 플레이어에 붙은 액터를 지나 플레이어 몸에 닿게 한다. 막히면 레이저가 플레이어에 닿지 않아 경고가 진행되지 않는다.
+	if (IsValid(TargetPlayer))
+	{
+		TArray<AActor*> PlayerAttachedActors;
+		TargetPlayer->GetAttachedActors(PlayerAttachedActors, true, true);
+		QueryParams.AddIgnoredActors(PlayerAttachedActors);
+	}
 	while (GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, TerTraceChannel::Combat, QueryParams))
 	{
 		const ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(OutHit.GetActor());

@@ -11,6 +11,7 @@
 #include "VFX/TerArmorVFXProfile.h"
 #include "Curves/CurveFloat.h"
 #include "Character/TerMuleShockwaveComponent.h"
+#include "World/Spawn/TerDeathDropSource.h"
 #include "TerMuleCarrier.generated.h"
 
 class UAIHurtboxComponent;
@@ -108,7 +109,8 @@ struct TERENEMY_API FTerMuleFlyingPartSettings
 /** 머리에서 실크트랩을 살포하는 MULE. 몸체 + 관절 네 곳을 독립적으로 락온한다. */
 UCLASS()
 class TERENEMY_API ATerMuleCarrier : public ACharacter, public IAbilitySystemInterface,
-	public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable, public ITerExecutionTarget
+	public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider,
+	public ITerInteractable, public ITerExecutionTarget, public ITerDeathDropSource
 {
 	GENERATED_BODY()
 	friend class UTerMuleExecutionComponent;
@@ -504,6 +506,13 @@ protected:
 
 private:
 	friend class UTerMuleControlRigComponent;
+
+	virtual void SetPendingDrop(const FTerPendingDrop& Drop) override;
+	virtual FTerPendingDrop ConsumePendingDrop() override;
+
+	UPROPERTY(Transient)
+	FTerPendingDrop PendingDrop;
+
 	FTransform GetBulldozerSurfaceBody(const FVector& Pose) const;
 	/** bExecutionFinale: 처형 마무리. 메시를 머리·다리 넷·몸체 여섯 덩어리로 나눠 날린다. */
 	void DestroyMule(bool bExecutionFinale = false, bool bPlayerKill = false);

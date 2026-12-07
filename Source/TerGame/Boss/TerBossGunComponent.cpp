@@ -16,6 +16,8 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Components/AudioComponent.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace BossGunPrivate
@@ -86,6 +88,7 @@ void UBossGunComponent::StartFiring(const FBossGunFireSettings& Settings, float 
 	if (!Settings.bLaser) { ClearLasers(); }
 	SetComponentTickEnabled(true);
 	PushAnimState();
+	UpdateFireSound(false);
 }
 
 void UBossGunComponent::StopFiringFrom(const UObject* Source)
@@ -99,6 +102,27 @@ void UBossGunComponent::StopFiring()
 	bFiring = false;
 	ClearLasers();
 	PushAnimState();
+	UpdateFireSound(true);
+}
+
+void UBossGunComponent::UpdateFireSound(const bool bSpinDown)
+{
+	const bool bShooting = bFiring && !FireSettings.bHoldFire;
+	UAudioComponent* Loop = FireLoopSound.Get();
+	if (bShooting == (Loop != nullptr)) { return; }
+	UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this);
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+	if (Loop)
+	{
+		Loop->Stop();
+		FireLoopSound.Reset();
+		if (bSpinDown && Sound && Mesh && SpinDownSoundTag.IsValid()) { Sound->SpawnAttached(SpinDownSoundTag, Mesh, LeftMuzzleBone); }
+	}
+	else if (Sound && Mesh && FireLoopSoundTag.IsValid())
+	{
+		FireLoopSound = Sound->SpawnAttached(FireLoopSoundTag, Mesh, LeftMuzzleBone);
+	}
 }
 
 void UBossGunComponent::SetOverheated(bool bOverheated)
@@ -115,6 +139,10 @@ void UBossGunComponent::SetOverheated(bool bOverheated)
 				Side == 0 ? LeftMuzzleBone : RightMuzzleBone, FVector::ZeroVector, FRotator::ZeroRotator,
 				EAttachLocation::SnapToTarget, true);
 		}
+	}
+	if (bOverheated && !bOverheatedNow && OverheatSoundTag.IsValid() && Mesh)
+	{
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this)) { Sound->SpawnAttached(OverheatSoundTag, Mesh, LeftMuzzleBone); }
 	}
 	bOverheatedNow = bOverheated;
 	ApplyWeakPointMultiplier();
@@ -174,6 +202,8 @@ void UBossGunComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Bullets.Reset();
 	bFiring = false;
 	ClearLasers();
+	if (UAudioComponent* Loop = FireLoopSound.Get()) { Loop->Stop(); }
+	FireLoopSound.Reset();
 	for (TWeakObjectPtr<UNiagaraComponent>& Smoke : OverheatSmoke)
 	{
 		if (Smoke.IsValid()) { Smoke->DestroyComponent(); }
@@ -363,9 +393,11 @@ void UBossGunComponent::UpdateAimPitch(float DeltaTime)
 	if (Target && Owner && GetBarrel(true, Muzzle, Direction) && FireSettings.Aim == EBossGunAim::Stitch)
 	{
 		// 바닥의 조준점: 보스에서 총열 방향으로 Range만큼. 구간 동안 Range가 늘어 탄착이 걸어 나간다.
-		const float Alpha = FireDuration > 0.0f ? FMath::Clamp(FireElapsed / FireDuration, 0.0f, 1.0f) : 1.0f;
-		const float Range = FMath::Max(MinStitchRange,
-			StitchBaseDistance + FMath::Lerp(FireSettings.StitchFromOffset, FireSettings.StitchToOffset, Alpha));
+		const bool bFromOwner = FireSettings.StitchStartDistance > 0.0f;
+		const float Alpha = bFromOwner && FireSettings.bHoldFire ? 0.0f
+			: FireDuration > 0.0f ? FMath::Clamp(FireElapsed / FireDuration, 0.0f, 1.0f) : 1.0f;
+		const float From = bFromOwner ? FireSettings.StitchStartDistance : StitchBaseDistance + FireSettings.StitchFromOffset;
+		const float Range = FMath::Max(MinStitchRange, FMath::Lerp(From, StitchBaseDistance + FireSettings.StitchToOffset, Alpha));
 		const FVector Flat = Direction.GetSafeNormal2D();
 		const float MuzzleAhead = static_cast<float>(FVector::DotProduct(Muzzle - Owner->GetActorLocation(), Flat));
 		const float GroundZ = static_cast<float>(Owner->GetActorLocation().Z - Owner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
@@ -415,6 +447,20 @@ void UBossGunComponent::FireShot(bool bLeft)
 	{
 		// 두 총구가 나란히 붙어 있어 가까운 타겟은 총열 방향으로는 빗나간다: 각 총구에서 타겟으로 모은다.
 		if (const AActor* Target = GetAimTarget()) { Aim = (Target->GetActorLocation() - Muzzle).Rotation(); }
+	}
+	const ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	if (FireSettings.LaneWidth > 0.0f && OwnerCharacter)
+	{
+		// 조준선이 바닥에 닿는 점을 조준 방향의 옆으로 흩는다: 탄착이 레인 폭의 가로 앞줄로 깔린다.
+		const FVector Direction = Aim.Vector();
+		const double GroundZ = OwnerCharacter->GetActorLocation().Z - OwnerCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		if (Direction.Z < -0.01)
+		{
+			const FVector Side = FRotationMatrix(FRotator(0.0, Aim.Yaw, 0.0)).GetUnitAxis(EAxis::Y);
+			const FVector Point = Muzzle + Direction * ((GroundZ - Muzzle.Z) / Direction.Z)
+				+ Side * (FMath::FRandRange(-0.5f, 0.5f) * FireSettings.LaneWidth);
+			Aim = (Point - Muzzle).Rotation();
+		}
 	}
 	FBullet& Bullet = Bullets.AddDefaulted_GetRef();
 	Bullet.Location = Muzzle;
@@ -507,6 +553,11 @@ bool UBossGunComponent::MoveBullet(FBullet& Bullet, float DeltaTime)
 		{
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Impact, GroundHit.ImpactPoint,
 				GroundHit.ImpactNormal.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+		}
+		if (ImpactSoundTag.IsValid() && World->GetTimeSeconds() >= NextImpactSoundTime)
+		{
+			NextImpactSoundTime = World->GetTimeSeconds() + ImpactSoundInterval;
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this)) { Sound->PlayAtLocation(ImpactSoundTag, GroundHit.ImpactPoint, GetOwner()); }
 		}
 		return false;
 	}

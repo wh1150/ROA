@@ -238,18 +238,21 @@ bool AStalkerAIController::TryZoneDashBack()
 		->ExtractRootMotionFromTrackRange(0.0f, ZoneDashBackMontage->GetPlayLength(), FAnimExtractContext()).GetTranslation()).Size2D();
 	const float Needed = (GreenRange.X + GreenRange.Y) * 0.5f - DistanceToTarget;
 	if (Authored < 1.0f || Needed <= 0.0f) { return false; }
-	const float Scale = FMath::Clamp(Needed / Authored, ZoneDashBackScaleRange.X, ZoneDashBackScaleRange.Y);
-	// 정면을 타겟에 맞춘 뒤 뒤로 빠진다. 뒤쪽 바닥이 없으면 대시하지 않는다(시간이 지나면 지금 거리에서 고른다).
+	// 지금 몸 방향 그대로 뒤로 빠진다(타겟 쪽으로 순간 회전하면 텔레포트처럼 보인다, user 2026-12-07).
+	// 타겟이 비스듬하면 뒤로 간 만큼 거리가 덜 벌어지므로 그만큼 더 민다. 정면 맞추기는 대시 뒤 평소 회전이 걸으며 한다.
 	const FVector ToTarget = (TargetActor->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal2D();
+	const FVector Back = -Boss->GetActorForwardVector().GetSafeNormal2D();
+	const float Radial = FMath::Max(0.25f, static_cast<float>(FVector::DotProduct(Back, -ToTarget)));
+	const float Scale = FMath::Clamp(Needed / (Authored * Radial), ZoneDashBackScaleRange.X, ZoneDashBackScaleRange.Y);
+	// 뒤쪽 바닥이 없으면 대시하지 않는다(시간이 지나면 지금 거리에서 고른다).
 	const FVector Location = Boss->GetActorLocation();
 	if (ToTarget.IsNearlyZero() || !BossMovementSafety::GroundPath(Boss, Location,
-		Location - ToTarget * FMath::Max(ZoneDashBackClearance, Authored * Scale)))
+		Location + Back * FMath::Max(ZoneDashBackClearance, Authored * Scale)))
 	{
 		NextDashBackAt = GetWorld()->GetTimeSeconds() + 1.0f;
 		return false;
 	}
 	StopMovement();
-	Boss->SetActorRotation(FRotator(0.0f, ToTarget.Rotation().Yaw, 0.0f));
 	SavedRootMotionScale = Boss->GetAnimRootMotionTranslationScale();
 	Boss->SetAnimRootMotionTranslationScale(Scale);
 	if (Anim->Montage_Play(ZoneDashBackMontage) <= 0.0f)

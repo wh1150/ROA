@@ -15,6 +15,7 @@ ATerMissileImpactIndicator::ATerMissileImpactIndicator()
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.bStartWithTickEnabled = false;
     SetActorEnableCollision(false);
+    WarningSoundTag = BossGameplayTags::Sound_Crunch_Missile_Warning;
 }
 
 void ATerMissileImpactIndicator::Initialize(const float Radius, const FVector& GroundNormal, const float Duration)
@@ -43,7 +44,7 @@ void ATerMissileImpactIndicator::Initialize(const float Radius, const FVector& G
         Effect->Activate(true);
         if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
         {
-            Sound->PlayAtLocation(BossGameplayTags::Sound_Crunch_Missile_Warning, GetActorLocation());
+            Sound->PlayAtLocation(WarningSoundTag, GetActorLocation());
         }
         return;
     }

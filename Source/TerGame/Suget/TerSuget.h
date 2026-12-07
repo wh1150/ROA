@@ -267,6 +267,7 @@ private:
 	FVector GetReturnLocation();
 	void UpdateFollowStuckRecovery();
 	void UpdateFollowDistanceRecovery();
+	void UpdateHardLeashRecovery();
 
 	/** Nearest reachable spot around the player that the player's camera cannot see. */
 	bool TeleportNearLeaderOffscreen();
@@ -374,6 +375,14 @@ private:
 	 *  Entering a boss fight from farther than this teleports at once. */
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
 	float FollowTeleportDistance = 1500.0f;
+
+	/** Farther than this from the player teleports near them at once, regardless of behavior, combat or ping.
+	 *  Skipped while a cinematic owns the player's camera. */
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
+	float HardLeashTeleportDistance = 5000.0f;
+
+	/** Throttles retries while every spot near the player is obstructed or on screen. */
+	double NextHardLeashAttemptTime = 0.0;
 
 	float FollowTeleportDelay = 1.5f;
 	float ResumeFollowDistance = 60.0f;

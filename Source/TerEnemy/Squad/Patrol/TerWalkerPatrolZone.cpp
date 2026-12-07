@@ -221,16 +221,20 @@ void ATerWalkerPatrolZone::UpdateSquadSleep()
 
 void ATerWalkerPatrolZone::SetSquadSleeping(const int32 SquadIndex, const bool bSleeping)
 {
-	if (!Squads.IsValidIndex(SquadIndex) || Squads[SquadIndex].bSleeping == bSleeping) return;
+	if (!Squads.IsValidIndex(SquadIndex)) return;
+	const bool bChanged = Squads[SquadIndex].bSleeping != bSleeping;
+	if (!bChanged && !bSleeping) return;
 	Squads[SquadIndex].bSleeping = bSleeping;
 	for (ATerWalkerCharacter* Member : Squads[SquadIndex].Members)
 	{
-		if (ATerWalkerAIController* Controller = IsValid(Member) ? Cast<ATerWalkerAIController>(Member->GetController()) : nullptr)
+		ATerWalkerAIController* Controller = IsValid(Member) ? Cast<ATerWalkerAIController>(Member->GetController()) : nullptr;
+		// 슬립이 이어지는 동안에는 잠든 뒤 합류했거나 Idle 로 돌아오며 깨어난 평시 이동 멤버만 다시 재운다.
+		if (Controller && (bChanged || Controller->IsIdleMovementActive()))
 		{
 			Controller->SetIdleMovementPaused(bSleeping);
 		}
 	}
-	OnSquadSleepChanged(SquadIndex, bSleeping);
+	if (bChanged) OnSquadSleepChanged(SquadIndex, bSleeping);
 }
 
 // 평시 이동 중이면 새 소속(순찰 지휘 / 각자 배회)에 맞게 다시 시작한다.

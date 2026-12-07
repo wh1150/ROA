@@ -827,7 +827,9 @@ void ATerSplineActor::Reroll()
 {
 	Modify();
 	RandomSeed = FMath::Rand();
+#if WITH_EDITOR
 	RerunConstructionScripts();
+#endif
 }
 
 void ATerSplineActor::ApplyPointTypes()
@@ -905,7 +907,9 @@ void ATerSplineActor::SnapPointsToGroundNow()
 	{
 		SnapPointsToGround();
 	}
+#if WITH_EDITOR
 	RerunConstructionScripts();
+#endif
 }
 
 void ATerSplineActor::Rebuild()

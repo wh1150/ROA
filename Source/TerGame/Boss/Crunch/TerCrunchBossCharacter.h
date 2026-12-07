@@ -9,6 +9,7 @@ class UMaterialInstanceDynamic;
 class UAnimMontage;
 class UNiagaraComponent;
 class UAudioComponent;
+class USoundBase;
 class UTerCinematicEffectsComponent;
 
 // BP_Boss_Crunch에서 Crunch 메시, AnimBP, 패턴 데이터와 초기 수치를 설정한다.
@@ -83,6 +84,9 @@ public:
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Cinematic", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCinematicEffectsComponent> CinematicEffects;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> HitSound;
 
 	UFUNCTION()
 	void OnRep_ArmGlowActive();

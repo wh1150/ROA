@@ -7,6 +7,7 @@ class AStalkerHookActor;
 class ATerCharacter;
 class APlayerController;
 class UInputComponent;
+class UAudioComponent;
 
 UENUM(BlueprintType)
 enum class EStalkerHookResult : uint8 { None, Missed, Deflected, Hooked, BrokeFree, Dragged };
@@ -130,6 +131,8 @@ private:
 	TObjectPtr<UInputComponent> PullInput;
 	FGuid PullSessionId;
 	FTimerHandle PullTick;
+	// Chain winch loop (Hook.Reel) for exactly as long as the drag lasts; faded out in EndPull.
+	TWeakObjectPtr<UAudioComponent> ReelSound;
 	double PullStartTime = 0.0;
 	double LastPullTime = 0.0;
 	FVector GetPullTarget() const;

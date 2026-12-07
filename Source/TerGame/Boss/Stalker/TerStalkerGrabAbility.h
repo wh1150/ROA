@@ -180,6 +180,9 @@ private:
 	float GunFireWindowSeconds = 0.0f;
 	FTimerHandle MashTick;
 	FTimerHandle GunSpinUp;
+	// MachineGun.SpinUp while the gun readies on the captive (user 2026-12-07); cut when it fires or the grab ends.
+	TWeakObjectPtr<class UAudioComponent> GunSpinUpSound;
+	void StopGunSpinUpSound();
 	UPROPERTY(Transient)
 	TObjectPtr<class UInputComponent> MashInput;
 	TWeakObjectPtr<class APlayerController> MashController;

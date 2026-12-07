@@ -11,6 +11,7 @@ class TERGAME_API AStalkerMissileActor : public ABossMissileActor
 	GENERATED_BODY()
 
 public:
+	AStalkerMissileActor();
 	virtual void Tick(float DeltaSeconds) override;
 
 	// 착탄점(지면)과 법선을 정하고 경고를 띄운다. ExpectedLeadTime은 발사까지 예상 시간(경고 진행 속도의 기준).

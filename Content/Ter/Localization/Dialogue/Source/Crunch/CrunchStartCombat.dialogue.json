@@ -13,38 +13,16 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.GC81643724455F923165184934A97F3C1"
+			"next": "Node.G6D6BD9A04F023983FFE02B8339027BCB"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
 		},
 		{
-			"nodeId": "Node.GC81643724455F923165184934A97F3C1",
-			"type": "Action",
-			"actionId": "None",
-			"allowSkip": true,
-			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.Cinematic.PlayCinematic",
-			"waitPolicy": "WaitForCompletion",
-			"timeoutSeconds": 30,
-			"payloadVersion": 1,
-			"payload":
-			{
-				"Sequence": "/Game/Ter/Cinematic/LS_Crunch_CombatStart.LS_Crunch_CombatStart",
-				"OriginRole":
-				{
-					"key": "Boss"
-				},
-				"ReturnFadeDuration": 0.20000000298023224,
-				"LoadingTargets": "None"
-			},
-			"next": "Node.G1F30D72D4D9430174B860382F1F05E20"
-		},
-		{
 			"nodeId": "Node.G1F30D72D4D9430174B860382F1F05E20",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "Start BossCombat",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Combat.StartBossCombat",
@@ -56,9 +34,71 @@
 				"Role":
 				{
 					"key": "Boss"
-				}
+				},
+				"bForceDetectPlayerAfterSpawn": false
 			},
 			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G6D6BD9A04F023983FFE02B8339027BCB",
+			"type": "Action",
+			"actionId": "Check Cinematic",
+			"resultKey": "ObjectiveCheck",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Crunch_Cinematic",
+				"bWait": false
+			},
+			"next": "Node.GA5161B38474A8A04F1FA2B9E73F9BB43"
+		},
+		{
+			"nodeId": "Node.GA5161B38474A8A04F1FA2B9E73F9BB43",
+			"type": "Branch",
+			"cases": [
+				{
+					"caseId": "Completed",
+					"condition":
+					{
+						"source": "ActionResult",
+						"negate": false,
+						"type": "ActionResult",
+						"result":
+						{
+							"resultKey": "ObjectiveCheck",
+							"field": "OutcomeTag",
+							"comparison": "Equal",
+							"value": "Ter.Dialogue.Result.Objective.Completed",
+							"tolerance": 0.0001
+						}
+					},
+					"target": "Node.G1F30D72D4D9430174B860382F1F05E20"
+				},
+				{
+					"caseId": "InCompleted",
+					"condition":
+					{
+						"source": "ActionResult",
+						"negate": false,
+						"type": "ActionResult",
+						"result":
+						{
+							"resultKey": "ObjectiveCheck",
+							"field": "OutcomeTag",
+							"comparison": "Equal",
+							"value": "Ter.Dialogue.Result.Objective.Incomplete",
+							"tolerance": 0.0001
+						}
+					},
+					"target": "Node.End"
+				}
+			],
+			"default": "Node.End"
 		}
 	]
 }
