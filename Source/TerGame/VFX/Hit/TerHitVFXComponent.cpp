@@ -9,6 +9,8 @@
 #include "NiagaraEmitter.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "VFX/BulletTime/TerBulletTimeNiagaraComponent.h"
+#include "VFX/Hit/TerHitColorActor.h"
+#include "VFX/Hit/TerHitColorProfile.h"
 
 UTerHitVFXComponent::UTerHitVFXComponent()
 {
@@ -132,25 +134,36 @@ void UTerHitVFXComponent::PlayEffect(const FTerHitVFXSettings& Effect,
 			}
 		}
 	}
-	UTerBulletTimeNiagaraComponent* Component;
+	const FTerHitColorLayers* Layers = Effect.ColorPreservation
+		? Effect.ColorPreservation->Systems.Find(Effect.System) : nullptr;
+	ATerHitColorActor* ColorCapture = Layers && Layers->ColorSystem
+		? ATerHitColorActor::GetOrCreate(IsValid(SourceActor) ? SourceActor->GetWorld() : nullptr, Effect.ColorPreservation)
+		: nullptr;
 	UPrimitiveComponent* HitComponent = Hit.GetComponent();
-	if (Effect.bAttachToHitComponent && HitComponent)
+	const bool bAttach = Effect.bAttachToHitComponent && HitComponent;
+	FTransform SpawnTransform = bAttach
+		? Transform.GetRelativeTransform(HitComponent->GetSocketTransform(Hit.BoneName)) : Transform;
+	SpawnTransform.SetScale3D(Transform.GetScale3D());
+	auto SpawnLayer = [&](UNiagaraSystem* System, bool bColorLayer)
 	{
-		FTransform RelativeTransform = Transform.GetRelativeTransform(HitComponent->GetSocketTransform(Hit.BoneName));
-		RelativeTransform.SetScale3D(Transform.GetScale3D());
-		Component = UTerBulletTimeNiagaraComponent::Spawn(Effect.System, SourceActor,
-			RelativeTransform, HitComponent, Hit.BoneName, true, !bScreenSpaceRotation);
+		if (!System) return;
+		UTerBulletTimeNiagaraComponent* Component = UTerBulletTimeNiagaraComponent::Spawn(System, SourceActor,
+			SpawnTransform, bAttach ? HitComponent : nullptr, bAttach ? Hit.BoneName : NAME_None, true, false);
+		if (!Component) return;
+		if (bScreenSpaceRotation) Component->SetVariableFloat(SlashRotationParameter, SlashRotationDegrees);
+		if (bColorLayer) ColorCapture->RegisterEffect(Component);
+		Component->Activate(true);
+	};
+	if (ColorCapture)
+	{
+		SpawnLayer(Layers->SceneSystem, false);
+		SpawnLayer(Layers->ColorSystem, true);
 	}
 	else
 	{
-		Component = UTerBulletTimeNiagaraComponent::Spawn(Effect.System, SourceActor,
-			Transform, nullptr, NAME_None, true, !bScreenSpaceRotation);
+		SpawnLayer(Effect.System, false);
 	}
-	if (Component && bScreenSpaceRotation)
-	{
-		Component->SetVariableFloat(SlashRotationParameter, SlashRotationDegrees);
-		Component->Activate(true);
-	}
+
 }
 
 UTerHitVFXComponent* UTerHitVFXComponent::Find(AActor* Actor)

@@ -753,7 +753,8 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 	if (GuardEffect)
 	{
 		const bool bMovingParryAttack = ReactionCombat && ReactionCombat->IsMovingParryAttack();
-		GuardEffect->PlayGuardEffect(ActiveGuardMotion, Reaction == ETerCombatReaction::PerfectGuard, Avatar->GetActorRotation(), bMovingParryAttack);
+		const bool bRangedParryAttack = ReactionCombat && ReactionCombat->IsRangedParryAttack();
+		GuardEffect->PlayGuardEffect(ActiveGuardMotion, Reaction == ETerCombatReaction::PerfectGuard, Avatar->GetActorRotation(), bMovingParryAttack, bRangedParryAttack);
 	}
 }
 

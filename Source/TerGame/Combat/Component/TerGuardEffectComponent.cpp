@@ -4,7 +4,7 @@
 #include "Player/Combat/Data/TerGuardMotionData.h"
 
 void UTerGuardEffectComponent::PlayGuardEffect(const UTerGuardMotionData* GuardMotion, const bool bPerfectGuard,
-	const FRotator& FacingRotation, const bool bMovingParryAttack)
+	const FRotator& FacingRotation, const bool bMovingParryAttack, const bool bRangedParryAttack)
 {
 	if (!GuardMotion)
 	{
@@ -15,6 +15,10 @@ void UTerGuardEffectComponent::PlayGuardEffect(const UTerGuardMotionData* GuardM
 	{
 		Effect = bMovingParryAttack && GuardMotion->MovingPerfectGuardEffect
 			? GuardMotion->MovingPerfectGuardEffect.Get() : GuardMotion->PerfectGuardEffect.Get();
+		if (bRangedParryAttack && GuardMotion->RangedPerfectGuardEffect)
+		{
+			Effect = GuardMotion->RangedPerfectGuardEffect.Get();
+		}
 	}
 	PlayEffect(Effect, FacingRotation);
 }

@@ -8,12 +8,33 @@
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraParameterMapHistory.h"
+#include "NiagaraRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSystem.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+
+bool UTerNiagaraEditorLibrary::RebuildNiagaraSystem(UNiagaraSystem* System)
+{
+	if (!System) return false;
+	for (FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		const FVersionedNiagaraEmitterData* Data = Handle.GetInstance().GetEmitterData();
+		if (!Data || !Handle.GetIsEnabled()) continue;
+		bool bHasRenderer = false;
+		for (const UNiagaraRendererProperties* Renderer : Data->GetRenderers())
+		{
+			bHasRenderer |= Renderer && Renderer->GetIsEnabled();
+		}
+		if (!bHasRenderer) Handle.SetIsEnabled(false, *System, false);
+	}
+	System->RequestCompile(true);
+	System->WaitForCompilationComplete(true);
+	System->MarkPackageDirty();
+	return System->IsReadyToRun();
+}
 
 namespace TerNiagaraEdit
 {

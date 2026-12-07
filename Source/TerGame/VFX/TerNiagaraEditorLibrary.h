@@ -19,6 +19,9 @@ class TERGAME_API UTerNiagaraEditorLibrary : public UBlueprintFunctionLibrary
 
 public:
 #if WITH_EDITOR
+	/** Rebuild duplicated Niagara systems after renderer-only authoring changes. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Niagara|Editor")
+	static bool RebuildNiagaraSystem(UNiagaraSystem* System);
 	/** 이미터·단계별 모듈 순서, 모듈 입력의 덮어쓴 값·연결, 로컬 상수 값, 사용자 파라미터를 글로 정리한다. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Niagara|Editor")
 	static FString DescribeNiagaraSystem(UNiagaraSystem* System);

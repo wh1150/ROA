@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "UI/TargetInfo/TerTargetInfoProfile.h"
 #include "TerTargetInfoProfileComponent.generated.h"
 
 class UTerTargetInfoProfile;
