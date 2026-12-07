@@ -98,7 +98,7 @@
 		{
 			"nodeId": "Node.G151E877745B69BA8F38CED8A7DB51103",
 			"type": "Delay",
-			"seconds": 1,
+			"seconds": 3,
 			"next": "Node.G12CDD0BE445D359CA2D75CA32579DE33"
 		},
 		{

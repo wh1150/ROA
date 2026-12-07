@@ -3,6 +3,7 @@
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Engine/World.h"
+#include "GameModes/TerGameMode.h"
 #include "Player/Feature/TerFeatureAccessComponent.h"
 #include "Player/TerControlHintMessage.h"
 #include "Player/TerPlayerController.h"
@@ -41,6 +42,8 @@ void UTerEventUIReceiverComponent::BeginPlay()
 		TerEventTags::Action_FeatureLock, this, &ThisClass::HandleAction);
 	FeatureUnlockListener = Messages.RegisterListener(
 		TerEventTags::Action_FeatureUnlock, this, &ThisClass::HandleAction);
+	DeathOutcomeListener = Messages.RegisterListener(
+		TerEventTags::Action_DeathOutcome, this, &ThisClass::HandleAction);
 	AckListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Acknowledged, this, &ThisClass::HandleAcknowledged);
 	ClosedListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Closed, this, &ThisClass::HandleClosed);
 	ResetListener = Messages.RegisterListener(TerWorldResetTags::Message_Reset, this, &ThisClass::HandleReset);
@@ -49,6 +52,7 @@ void UTerEventUIReceiverComponent::BeginPlay()
 	Tags.AddTag(TerEventTags::Action_ShowHint);
 	Tags.AddTag(TerEventTags::Action_FeatureLock);
 	Tags.AddTag(TerEventTags::Action_FeatureUnlock);
+	Tags.AddTag(TerEventTags::Action_DeathOutcome);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
@@ -56,6 +60,7 @@ void UTerEventUIReceiverComponent::BeginPlay()
 		HintActionListener.Unregister();
 		FeatureLockListener.Unregister();
 		FeatureUnlockListener.Unregister();
+		DeathOutcomeListener.Unregister();
 		AckListener.Unregister();
 		ClosedListener.Unregister();
 		ResetListener.Unregister();
@@ -96,6 +101,7 @@ void UTerEventUIReceiverComponent::ShutdownReceiver()
 	HintActionListener.Unregister();
 	FeatureLockListener.Unregister();
 	FeatureUnlockListener.Unregister();
+	DeathOutcomeListener.Unregister();
 	AckListener.Unregister();
 	ClosedListener.Unregister();
 	ResetListener.Unregister();
@@ -122,6 +128,11 @@ void UTerEventUIReceiverComponent::HandleAction(FGameplayTag Channel, const FTer
 	if (Channel == TerEventTags::Action_FeatureLock || Channel == TerEventTags::Action_FeatureUnlock)
 	{
 		HandleFeatureLock(Copy);
+		return;
+	}
+	if (Channel == TerEventTags::Action_DeathOutcome)
+	{
+		HandleDeathOutcome(Copy);
 		return;
 	}
 	const FTerEventShowPopupPayload* Payload = Copy.Payload.GetPtr<FTerEventShowPopupPayload>();
@@ -222,6 +233,39 @@ void UTerEventUIReceiverComponent::HandleFeatureLock(const FTerDialogueActionReq
 		FeatureAccess->UnlockFeatures(Feature);
 	}
 
+	Finish(Request, true);
+}
+
+void UTerEventUIReceiverComponent::HandleDeathOutcome(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventDeathOutcomePayload* Payload = Request.Payload.GetPtr<FTerEventDeathOutcomePayload>();
+	if (Request.PayloadVersion != 1 || !Payload
+		|| (Payload->Outcome != ETerDeathOutcome::Respawn && Payload->Outcome != ETerDeathOutcome::ReturnToTitle))
+	{
+		Finish(Request, false, FText::FromString(TEXT("DeathOutcome requires a version 1 payload with a valid Outcome.")));
+		return;
+	}
+
+	APlayerController* Player = Host->GetSessionPlayerController(Request.SessionId);
+	ATerPlayerState* PlayerState = nullptr;
+	if (IsValid(Player) && Player->IsLocalController())
+	{
+		PlayerState = Player->GetPlayerState<ATerPlayerState>();
+	}
+	if (!IsValid(PlayerState) || !PlayerState->HasAuthority())
+	{
+		Finish(Request, false, FText::FromString(TEXT("DeathOutcome requires a local authority PlayerState.")));
+		return;
+	}
+
+	ATerGameMode* GameMode = GetWorld()->GetAuthGameMode<ATerGameMode>();
+	if (!IsValid(GameMode) || !GameMode->HasAuthority())
+	{
+		Finish(Request, false, FText::FromString(TEXT("DeathOutcome requires an authority TerGameMode.")));
+		return;
+	}
+
+	GameMode->SetDeathOutcome(Payload->Outcome);
 	Finish(Request, true);
 }
 

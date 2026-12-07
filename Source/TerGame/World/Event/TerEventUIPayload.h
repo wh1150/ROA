@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "Player/TerRespawnTypes.h"
 #include "TerEventUIPayload.generated.h"
 
 USTRUCT(BlueprintType)
@@ -31,4 +32,13 @@ struct TERGAME_API FTerEventFeatureLockPayload
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feature Access Action", meta=(Categories="Ter.Feature"))
 	FGameplayTag Feature;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventDeathOutcomePayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Death Outcome Action")
+	ETerDeathOutcome Outcome = ETerDeathOutcome::Respawn;
 };

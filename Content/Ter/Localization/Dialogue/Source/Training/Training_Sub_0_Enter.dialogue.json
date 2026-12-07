@@ -13,7 +13,7 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.G9ED7DE8041AAFC490DBB71B4582AC0B5"
+			"next": "Node.G980FFBF246A06F6B0108D382D4C6F1FC"
 		},
 		{
 			"nodeId": "Node.End",
@@ -126,7 +126,7 @@
 		{
 			"nodeId": "Node.G9ED7DE8041AAFC490DBB71B4582AC0B5",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "Lock Inventory",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Feature.Lock",
@@ -145,7 +145,7 @@
 		{
 			"nodeId": "Node.GB7C5F00C4BCB8A21EAA39EB78EB638CE",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "Lock Skill",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Feature.Lock",
@@ -160,6 +160,22 @@
 				}
 			},
 			"next": "Node.G0040D87A4C0E23AD4EA55DAEE0CC08AD"
+		},
+		{
+			"nodeId": "Node.G980FFBF246A06F6B0108D382D4C6F1FC",
+			"type": "Action",
+			"actionId": "Respawn Title",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Player.DeathOutcome",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Outcome": "ReturnToTitle"
+			},
+			"next": "Node.G9ED7DE8041AAFC490DBB71B4582AC0B5"
 		}
 	]
 }
