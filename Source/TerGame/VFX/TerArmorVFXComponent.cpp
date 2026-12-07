@@ -556,7 +556,12 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 			}
 			if (!Primitive->ComponentHasTag(DeathWeaponTag))
 			{
-				Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				// Parts the DropWeapon notify already dropped (e.g. the sword sheath) keep falling: NoCollision would
+				// destroy their physics body and freeze them in mid-air.
+				if (!Primitive->IsSimulatingPhysics())
+				{
+					Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
 				continue;
 			}
 			// A drawn weapon was already dropped by the montage. A sheathed one stays in its sheath, which follows the

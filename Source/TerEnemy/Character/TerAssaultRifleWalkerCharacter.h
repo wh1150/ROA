@@ -27,7 +27,7 @@ public:
 	virtual bool StartDodge() override;
 	virtual float GetPlayerLoseDistance() const override { return LoseSightDistance; }
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
-	
+
 	void UpdateAimOffset(float DeltaTime);
 	void InitializeAimReference(const FVector& MuzzleStart, const FVector& MuzzleDirection);
 	FRotator GetAimPoseRotation(const FVector& AimPoint, float AimYaw) const;
