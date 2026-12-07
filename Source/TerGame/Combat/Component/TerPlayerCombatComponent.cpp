@@ -673,12 +673,40 @@ void UTerPlayerCombatComponent::HandlePerfectGuardMontageEnded(UAnimMontage* Mon
 	}
 }
 
+UNiagaraSystem* UTerPlayerCombatComponent::GetBulletSliceEffect() const
+{
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	return Data && !Data->BulletSliceMontages.IsEmpty() ? Data->BulletSliceEffect.Get() : nullptr;
+}
+
+UNiagaraSystem* UTerPlayerCombatComponent::GetBulletDeflectionTrailEffect() const
+{
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	return Data ? Data->BulletDeflectionTrailEffect.Get() : nullptr;
+}
+
+UNiagaraSystem* UTerPlayerCombatComponent::GetBulletDeflectionSmokeEffect() const
+{
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	return Data ? Data->BulletDeflectionSmokeEffect.Get() : nullptr;
+}
+
 UAnimMontage* UTerPlayerCombatComponent::SelectPerfectGuardMontage(const bool bUpperBody, const bool bRight) const
 {
 	const UTerGuardMotionData* Data = GuardMotionData.Get();
 	if (!Data)
 	{
 		return nullptr;
+	}
+	if (bResolvingBulletSlice)
+	{
+		TArray<UAnimMontage*, TInlineAllocator<4>> Candidates;
+		for (UAnimMontage* Candidate : Data->BulletSliceMontages)
+		{
+			if (Candidate) Candidates.AddUnique(Candidate);
+		}
+		const int32 Index = UTerUtilLibrary::RandomIndexExcluding(Candidates.Num(), Candidates.Find(LastBulletSliceMontage.Get()));
+		if (Candidates.IsValidIndex(Index)) return Candidates[Index];
 	}
 	const TArray<TObjectPtr<UAnimMontage>>& Left = bUpperBody ? Data->MovingPerfectGuardLeftMontages : Data->PerfectGuardLeftMontages;
 	const TArray<TObjectPtr<UAnimMontage>>& Right = bUpperBody ? Data->MovingPerfectGuardRightMontages : Data->PerfectGuardRightMontages;
@@ -738,7 +766,7 @@ bool UTerPlayerCombatComponent::PlayPerfectGuardReaction(const FVector& AttackDi
 	const bool bAllowsMovement = IsMovingParryAttack();
 	const bool bMoving = Character && (!Character->GetRawMoveInput().IsNearlyZero()
 		|| !Character->GetPendingMovementInputVector().IsNearlyZero() || Character->GetVelocity().SizeSquared2D() > 1.0f);
-	const bool bUpperBody = bAllowsMovement && bMoving;
+	const bool bUpperBody = bResolvingBulletSlice || (bAllowsMovement && bMoving);
 	UAnimMontage* Montage = SelectPerfectGuardMontage(bUpperBody, bRight);
 	if (AnimInstance && Data && Montage && bContinuing)
 	{
@@ -787,6 +815,7 @@ bool UTerPlayerCombatComponent::PlayPerfectGuardReaction(const FVector& AttackDi
 		AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, Montage);
 		AnimInstance->OnMontageEnded.AddUniqueDynamic(this, &ThisClass::HandlePerfectGuardMontageEnded);
 		PerfectGuardSequenceStartTime = SequenceStartTime;
+		if (bResolvingBulletSlice) LastBulletSliceMontage = Montage;
 		if (bUpperBody)
 		{
 			(bRight ? LastMovingPerfectGuardRightMontage : LastMovingPerfectGuardLeftMontage) = Montage;
@@ -985,6 +1014,14 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		&& CombatHitData.GetReactionStage() != TerCombatGameplayTags::Reaction_Falldown_GuardKnockback_Forced
 		&& GuardMotion->AllowsMovingParry(CombatHitData.GetReactionStage());
 	TGuardValue<bool> ResolvingMovingParry(bResolvingMovingParryAttack, bMovingParryAttack);
+	static const FName RifleShot(TEXT("RifleShot"));
+	static const FName MinigunShot(TEXT("MinigunShot"));
+	const bool bRangedParryAttack = CombatHitData.GetHitId() == RifleShot || CombatHitData.GetHitId() == MinigunShot;
+	TGuardValue<bool> ResolvingRangedParry(bResolvingRangedParryAttack, bRangedParryAttack);
+	const bool bBulletSlice = GuardMotion && !GuardMotion->BulletSliceMontages.IsEmpty()
+		&& Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
+		&& bRangedParryAttack;
+	TGuardValue<bool> ResolvingBulletSlice(bResolvingBulletSlice, bBulletSlice);
 	const bool bDirectionalGuard = CombatHitData.UsesAttackDirectionForGuard() && !Resolution.bKilled
 		&& (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded
 			|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard);

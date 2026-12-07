@@ -8,6 +8,7 @@
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
+#include "MovieSceneSpawnRegister.h"
 #include "TimerManager.h"
 #include "World/Spawn/TerSpawnAppearance_SpawnAnim.h"
 
@@ -188,6 +189,27 @@ void ATerDropPod::FinishSequence(bool bJump, uint64 Generation)
 		}
 	}
 
+	// External VFX finish their own fade instead of being destroyed with the sequence player.
+	static const FName PersistentVFXTag(TEXT("PersistentVFX"));
+	for (const FMovieSceneObjectBindingID& Binding : SequenceActor->GetSequence()->FindBindingsByTag(PersistentVFXTag))
+	{
+		for (UObject* Object : Player->GetBoundObjects(Binding))
+		{
+			if (IsValid(Object))
+			{
+				Player->PreAnimatedState.DiscardAndRemoveEntityTokensForObject(*Object);
+				if (AActor* VFXActor = Cast<AActor>(Object))
+				{
+					TInlineComponentArray<UActorComponent*> Components(VFXActor);
+					for (UActorComponent* Component : Components)
+					{
+						Player->PreAnimatedState.DiscardAndRemoveEntityTokensForObject(*Component);
+					}
+				}
+			}
+		}
+	}
+	static_cast<IMovieScenePlayer*>(Player)->GetSpawnRegister().ForgetExternallyOwnedSpawnedObjects(Player->GetSharedPlaybackState());
 	StopSequence();
 	if (Phase != EAppearancePhase::Readying || !IsCurrent(Generation))
 	{

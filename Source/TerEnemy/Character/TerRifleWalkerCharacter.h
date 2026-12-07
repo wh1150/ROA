@@ -9,6 +9,7 @@ struct FTerPlayerActionStateMessage;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UMeshComponent;
+class UTerBulletSurfaceProfile;
 
 UCLASS(Abstract)
 class TERENEMY_API ATerRifleWalkerCharacter : public ATerWalkerCharacter
@@ -31,6 +32,8 @@ public:
 	bool TraceCombatLine(const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor = nullptr) const;
 	void BreakBreakablesAlongShot(const FVector& Start, const FVector& End) const;
 	void PlayShotVFX(const FVector& ShotStart, const FVector& TraceEnd, const FVector& ShotDirection, const FHitResult& ShotVFXHit);
+	/** Cosmetic ricochet after a successful bullet parry; never dispatches damage. */
+	void PlayDeflectedShotVFX(const FHitResult& GuardHit);
 	
 protected:
 	static const FName MuzzleSocket;
@@ -48,6 +51,10 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
 	TObjectPtr<UNiagaraSystem> ObstacleImpactVFX;
+
+	/** Surface-dependent environment VFX and decals. Empty keeps the legacy obstacle effect. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")
+	TObjectPtr<UTerBulletSurfaceProfile> BulletSurfaceProfile;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1.0"))
 	float BulletSpeed = 6000.f;

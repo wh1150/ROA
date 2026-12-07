@@ -6,7 +6,11 @@
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraSystem.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraMeshRendererProperties.h"
 #include "VFX/BulletTime/TerBulletTimeNiagaraComponent.h"
+#include "VFX/Hit/TerHitColorActor.h"
+#include "VFX/Hit/TerHitColorProfile.h"
 
 UTerHitVFXComponent::UTerHitVFXComponent()
 {
@@ -35,10 +39,68 @@ bool UTerHitVFXComponent::PlayHitVFX(const FTerHitVFXRequest& Request,
 	{
 		return false;
 	}
-	const FTerHitVFXSettings Effect = ResolveEffect(Request);
-	PlayEffect(Effect, SourceActor, Hit, ImpactTransform,
-		Request.bAlignAttackEffectToWeaponTrace
-			? Request.WeaponTraceDirection : FVector::ZeroVector);
+	FTerHitVFXSettings Effect = ResolveEffect(Request);
+	FVector SlashDirection = FVector::ZeroVector;
+	if (Request.bAlignAttackEffectToWeaponTrace)
+	{
+		// The hit retains the sweep of the blade sample that made contact.
+		// Keep receiver sparks on their existing direction; only the weapon slash uses this tangent.
+		SlashDirection = Hit.TraceEnd - Hit.TraceStart;
+		if (SlashDirection.ContainsNaN() || SlashDirection.IsNearlyZero())
+		{
+			SlashDirection = Request.WeaponTraceDirection;
+		}
+	}
+	if (Effect.System && !SlashDirection.ContainsNaN() && !SlashDirection.IsNearlyZero())
+	{
+		const FQuat AuthoredRotation = Effect.Offset.GetRotation();
+		bool bHasMesh = false;
+		bool bHasArc = false;
+		for (const FNiagaraEmitterHandle& Handle : Effect.System->GetEmitterHandles())
+		{
+			const FVersionedNiagaraEmitterData* Data = Handle.GetInstance().GetEmitterData();
+			if (!Handle.GetIsEnabled() || !Data) continue;
+			for (const UNiagaraRendererProperties* Renderer : Data->GetRenderers())
+			{
+				bHasMesh |= Renderer && Renderer->GetIsEnabled() && Renderer->IsA<UNiagaraMeshRendererProperties>();
+				bHasArc |= Handle.GetName() == TEXT("Arc") && Renderer && Renderer->GetIsEnabled()
+					&& Renderer->IsA<UNiagaraMeshRendererProperties>();
+			}
+		}
+		if (bHasMesh)
+		{
+			// X follows the contacted blade sample; Y points back toward the weapon pivot.
+			// This fixes the arc's roll as well as its tangent, including reverse slashes.
+			const FVector Inward = GetOwner()->GetActorLocation() - Hit.ImpactPoint;
+			if (!FVector::VectorPlaneProject(Inward, SlashDirection.GetSafeNormal()).IsNearlyZero())
+			{
+				const FQuat SwingFrame = FRotationMatrix::MakeFromXY(SlashDirection, Inward).ToQuat();
+				Effect.Offset.SetRotation(SlashDirection.ToOrientationQuat().Inverse() * SwingFrame * Effect.Offset.GetRotation());
+			}
+		}
+		if (bHasArc)
+		{
+			if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(SourceActor, 0))
+			{
+				// The authored arc lies in XY. Keep its travel axis in the view plane
+				// and its normal toward the camera, frozen at impact rather than ticking.
+				const FVector ViewNormal = -Camera->GetCameraRotation().Vector();
+				FVector ScreenDirection = FVector::VectorPlaneProject(SlashDirection.GetSafeNormal(), ViewNormal);
+				if (ScreenDirection.SizeSquared() < 0.0025f)
+				{
+					ScreenDirection = FVector::VectorPlaneProject(Request.WeaponTraceDirection.GetSafeNormal(), ViewNormal);
+				}
+				if (ScreenDirection.SizeSquared() >= 0.0025f)
+				{
+					const FQuat ScreenFrame = FRotationMatrix::MakeFromXZ(ScreenDirection, ViewNormal).ToQuat();
+					// Replace the swing frame while retaining the authored correction.
+					Effect.Offset.SetRotation(SlashDirection.ToOrientationQuat().Inverse()
+						* ScreenFrame * AuthoredRotation);
+				}
+			}
+		}
+	}
+	PlayEffect(Effect, SourceActor, Hit, ImpactTransform, SlashDirection);
 	return true;
 }
 
@@ -72,25 +134,36 @@ void UTerHitVFXComponent::PlayEffect(const FTerHitVFXSettings& Effect,
 			}
 		}
 	}
-	UTerBulletTimeNiagaraComponent* Component;
+	const FTerHitColorLayers* Layers = Effect.ColorPreservation
+		? Effect.ColorPreservation->Systems.Find(Effect.System) : nullptr;
+	ATerHitColorActor* ColorCapture = Layers && Layers->ColorSystem
+		? ATerHitColorActor::GetOrCreate(IsValid(SourceActor) ? SourceActor->GetWorld() : nullptr, Effect.ColorPreservation)
+		: nullptr;
 	UPrimitiveComponent* HitComponent = Hit.GetComponent();
-	if (Effect.bAttachToHitComponent && HitComponent)
+	const bool bAttach = Effect.bAttachToHitComponent && HitComponent;
+	FTransform SpawnTransform = bAttach
+		? Transform.GetRelativeTransform(HitComponent->GetSocketTransform(Hit.BoneName)) : Transform;
+	SpawnTransform.SetScale3D(Transform.GetScale3D());
+	auto SpawnLayer = [&](UNiagaraSystem* System, bool bColorLayer)
 	{
-		FTransform RelativeTransform = Transform.GetRelativeTransform(HitComponent->GetSocketTransform(Hit.BoneName));
-		RelativeTransform.SetScale3D(Transform.GetScale3D());
-		Component = UTerBulletTimeNiagaraComponent::Spawn(Effect.System, SourceActor,
-			RelativeTransform, HitComponent, Hit.BoneName, true, !bScreenSpaceRotation);
+		if (!System) return;
+		UTerBulletTimeNiagaraComponent* Component = UTerBulletTimeNiagaraComponent::Spawn(System, SourceActor,
+			SpawnTransform, bAttach ? HitComponent : nullptr, bAttach ? Hit.BoneName : NAME_None, true, false);
+		if (!Component) return;
+		if (bScreenSpaceRotation) Component->SetVariableFloat(SlashRotationParameter, SlashRotationDegrees);
+		if (bColorLayer) ColorCapture->RegisterEffect(Component);
+		Component->Activate(true);
+	};
+	if (ColorCapture)
+	{
+		SpawnLayer(Layers->SceneSystem, false);
+		SpawnLayer(Layers->ColorSystem, true);
 	}
 	else
 	{
-		Component = UTerBulletTimeNiagaraComponent::Spawn(Effect.System, SourceActor,
-			Transform, nullptr, NAME_None, true, !bScreenSpaceRotation);
+		SpawnLayer(Effect.System, false);
 	}
-	if (Component && bScreenSpaceRotation)
-	{
-		Component->SetVariableFloat(SlashRotationParameter, SlashRotationDegrees);
-		Component->Activate(true);
-	}
+
 }
 
 UTerHitVFXComponent* UTerHitVFXComponent::Find(AActor* Actor)

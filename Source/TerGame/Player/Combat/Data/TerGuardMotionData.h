@@ -39,6 +39,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="이동 허용 패링", meta=(DisplayName="이펙트"))
 	TObjectPtr<UNiagaraSystem> MovingPerfectGuardEffect = nullptr;
 
+	/** 탄환 퍼펙트 가드 전용입니다. 비우면 기존 퍼펙트 가드 이펙트를 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="원거리 퍼펙트 가드", meta=(DisplayName="이펙트"))
+	TObjectPtr<UNiagaraSystem> RangedPerfectGuardEffect = nullptr;
+
+	/** 비우면 공격자의 기존 탄환 트레일을 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="원거리 퍼펙트 가드|도탄", meta=(DisplayName="도탄 트레일"))
+	TObjectPtr<UNiagaraSystem> BulletDeflectionTrailEffect = nullptr;
+
+	/** 도탄이 바닥에 도착한 순간 추가하는 잔연기입니다. 비우면 생략합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="원거리 퍼펙트 가드|도탄", meta=(DisplayName="착탄 잔연기"))
+	TObjectPtr<UNiagaraSystem> BulletDeflectionSmokeEffect = nullptr;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="가드 브레이크", meta=(DisplayName="이펙트"))
 	TObjectPtr<UNiagaraSystem> GuardBreakEffect = nullptr;
 
@@ -83,6 +95,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="이동 허용 패링|이동 중 상체 모션", meta=(DisplayName="오른쪽 몽타주 목록"))
 	TArray<TObjectPtr<UAnimMontage>> MovingPerfectGuardRightMontages;
+
+	/** Bullet perfect guards only. Empty restores the normal perfect-guard selection. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="원거리 퍼펙트 가드|탄환 절단")
+	TArray<TObjectPtr<UAnimMontage>> BulletSliceMontages;
+
+	/** Cosmetic halves flying past the defender; replaces the ground ricochet when configured. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="원거리 퍼펙트 가드|탄환 절단")
+	TObjectPtr<UNiagaraSystem> BulletSliceEffect = nullptr;
 
 	/** 일반 가드 성공 시 무작위로 재생할 몽타주 목록입니다. 재생 중에는 가드 경직이 유지됩니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="일반 가드", meta=(DisplayName="일반 피격 몽타주 목록"))

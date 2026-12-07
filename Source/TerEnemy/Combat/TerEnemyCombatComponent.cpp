@@ -33,6 +33,19 @@ void UTerEnemyCombatComponent::UninitializeFromAbilitySystem()
 	Super::UninitializeFromAbilitySystem();
 }
 
+void UTerEnemyCombatComponent::HandleAttackResolved(const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution)
+{
+	Super::HandleAttackResolved(EffectContext, CombatHitData, Resolution);
+	static const FName RifleShot(TEXT("RifleShot"));
+	static const FName MinigunShot(TEXT("MinigunShot"));
+	if (Resolution.bArmorOnly || Resolution.DefenseResult != ETerDamageDefenseResult::PerfectGuard
+		|| (CombatHitData.GetHitId() != RifleShot && CombatHitData.GetHitId() != MinigunShot)) return;
+	ATerRifleWalkerCharacter* Rifle = Cast<ATerRifleWalkerCharacter>(GetOwner());
+	const FHitResult* Hit = EffectContext.GetHitResult();
+	if (Rifle && Hit) Rifle->PlayDeflectedShotVFX(*Hit);
+}
+
 // 적 피격 시 추가 동작
 void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution)
 {

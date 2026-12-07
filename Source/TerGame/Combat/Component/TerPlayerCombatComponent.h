@@ -12,6 +12,7 @@
 class ATerCharacter;
 class ATerJustDodgeDetector;
 class UTerGuardMotionData;
+class UNiagaraSystem;
 struct FOnAttributeChangeData;
 struct FGameplayEffectSpec;
 struct FActiveGameplayEffectHandle;
@@ -62,9 +63,13 @@ public:
 	bool IsHeavyReacting() const;
 	bool DoesReactionBlockMovement() const;
 	void SetGuardMotionData(const UTerGuardMotionData* Data);
+	UNiagaraSystem* GetBulletSliceEffect() const;
+	UNiagaraSystem* GetBulletDeflectionTrailEffect() const;
+	UNiagaraSystem* GetBulletDeflectionSmokeEffect() const;
 	bool IsLightGuardReaction() const;
 	/** Incoming attack classification, valid while HandleDamageResolved dispatches the guard reaction. */
 	bool IsMovingParryAttack() const { return bResolvingMovingParryAttack; }
+	bool IsRangedParryAttack() const { return bResolvingRangedParryAttack; }
 	bool IsResolvingDirectionalGuard() const { return bResolvingDirectionalGuard; }
 	bool IsPerfectGuardMontagePlaying() const;
 	void ResetPerfectGuardSequence();
@@ -179,6 +184,9 @@ private:
 	int32 PerfectGuardMontageInstanceId = INDEX_NONE;
 	double PerfectGuardSequenceStartTime = 0.0;
 	bool bResolvingMovingParryAttack = false;
+	bool bResolvingRangedParryAttack = false;
+	bool bResolvingBulletSlice = false;
+	TWeakObjectPtr<UAnimMontage> LastBulletSliceMontage;
 	bool bResolvingDirectionalGuard = false;
 	bool bPerfectGuardAllowsMovement = false;
 	bool bPerfectGuardUsesUpperBody = false;

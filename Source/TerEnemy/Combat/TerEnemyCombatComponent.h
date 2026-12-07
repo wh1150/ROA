@@ -14,6 +14,7 @@ class TERENEMY_API UTerEnemyCombatComponent : public UTerCombatComponent {
 public:
 	UTerEnemyCombatComponent();
 	virtual void UninitializeFromAbilitySystem() override;
+	virtual void HandleAttackResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) override;
 	virtual void HandleDamageResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void EndKnockback();

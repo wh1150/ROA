@@ -37,6 +37,7 @@ public class TerEnemy : ModuleRules
 			"GameplayMessageRuntime",
 			"NavigationSystem",
 			"ProceduralMeshComponent",
+			"PhysicsCore",
 			"Niagara"
 		});
 	}

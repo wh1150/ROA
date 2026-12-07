@@ -1,4 +1,5 @@
 #include "TerRifleWalkerCharacter.h"
+#include "TerSniperRifleWalkerCharacter.h"
 #include "Engine/World.h"
 #include "Physics/TerPhysics.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -12,8 +13,23 @@
 #include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "VFX/TerBulletSurfaceProfile.h"
+#include "Combat/Component/TerGuardEffectComponent.h"
+#include "Player/Component/TerWeaponPresentationComponent.h"
+#include "TransformMotion/TerPresentationActor.h"
 
 const FName ATerRifleWalkerCharacter::MuzzleSocket(TEXT("Muzzle"));
+
+namespace
+{
+	float ShotVisualTravelTime(const ATerRifleWalkerCharacter* Shooter, float Distance, float Speed)
+	{
+		// Sniper damage is hitscan: arrive almost immediately, then let the VFX fade its wake.
+		return Shooter->IsA<ATerSniperRifleWalkerCharacter>()
+			? FMath::Clamp(Distance / Speed, 0.025f, 0.05f)
+			: FMath::Clamp(Distance / Speed, 0.08f, 0.5f);
+	}
+}
 
 ATerRifleWalkerCharacter::ATerRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -129,6 +145,7 @@ bool ATerRifleWalkerCharacter::EndFireWarning(const ATerCharacter* ShotTarget)
 bool ATerRifleWalkerCharacter::TraceCombatLine(const FVector& Start, const FVector& End, FHitResult& OutHit, const AActor* IgnoredActor) const
 {
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RifleWalkerShot), false, this);
+	QueryParams.bReturnPhysicalMaterial = true;
 	if (IgnoredActor) QueryParams.AddIgnoredActor(IgnoredActor);
 
 	while (GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, TerTraceChannel::Combat, QueryParams))
@@ -199,7 +216,7 @@ void ATerRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, const FVect
 	const FVector TrailStart = ShotStart + ShotPath.GetSafeNormal() * TrailStartOffset;
 	
 	// 근거리에서도 위치 이벤트가 트레일을 그릴 시간을 확보한다.
-	const float TravelTime = FMath::Clamp(ShotDistance / BulletSpeed, 0.08f, 0.5f);
+	const float TravelTime = ShotVisualTravelTime(this, ShotDistance, BulletSpeed);
 
 	UNiagaraComponent* Trail = nullptr;
 	if (IsValid(BulletVFX) && !ShotPath.IsNearlyZero())
@@ -220,39 +237,145 @@ void ATerRifleWalkerCharacter::PlayShotVFX(const FVector& ShotStart, const FVect
 		}
 	}
 
-	// WorldStatic, WorldDynamic, Obstacle 오브젝트 타입에 콘크리트 착탄 VFX 적용
+	// Reuse the combat trace for environment impacts; never duplicate character hit reactions.
 	const UPrimitiveComponent* HitComponent = ShotVFXHit.GetComponent();
 	UNiagaraSystem* ImpactSystem = nullptr;
-	if (ShotVFXHit.bBlockingHit && IsValid(HitComponent))
+	UTerBulletSurfaceProfile* SurfaceProfile = nullptr;
+	if (ShotVFXHit.bBlockingHit && IsValid(HitComponent) && !Cast<APawn>(ShotVFXHit.GetActor()))
 	{
 	    const ECollisionChannel ObjectType = HitComponent->GetCollisionObjectType();
 	    if (ObjectType == ECC_WorldStatic || ObjectType == ECC_WorldDynamic || ObjectType == TerObjectType::Obstacle)
 	    {
-	        ImpactSystem = ObstacleImpactVFX.Get();
+	        SurfaceProfile = BulletSurfaceProfile.Get();
+	        if (!SurfaceProfile) ImpactSystem = ObstacleImpactVFX.Get();
 	    }
 	}
 
 	const TWeakObjectPtr<UNiagaraSystem> WeakImpactSystem(ImpactSystem);
+	const TWeakObjectPtr<UTerBulletSurfaceProfile> WeakSurfaceProfile(SurfaceProfile);
 	const FVector ImpactPoint = ShotVFXHit.ImpactPoint;
 	const FRotator ImpactRotation = ShotVFXHit.ImpactNormal.Rotation();
 
-	const auto FinishShotVFX = [World, WeakImpactSystem, ImpactPoint, ImpactRotation]()
+	const auto FinishShotVFX = [World, WeakImpactSystem, WeakSurfaceProfile, ShotVFXHit, ImpactPoint, ImpactRotation]()
 	{
+		if (const UTerBulletSurfaceProfile* Profile = WeakSurfaceProfile.Get())
+		{
+			Profile->PlayImpact(World, ShotVFXHit);
+			return;
+		}
 	    if (UNiagaraSystem* System = WeakImpactSystem.Get())
 	    {
 	        UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, ImpactPoint, ImpactRotation, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 	    }
 	};
 
-	if (IsValid(Trail))
+	if (IsValid(Trail) && (SurfaceProfile || ImpactSystem))
 	{
 	    FTimerHandle TrailTimerHandle;
 	    World->GetTimerManager().SetTimer(TrailTimerHandle, FTimerDelegate::CreateWeakLambda(World, FinishShotVFX), TravelTime, false);
 	}
-	else if (IsValid(ImpactSystem))
+	else if (SurfaceProfile || IsValid(ImpactSystem))
 	{
 	    FinishShotVFX();
 	}
+}
+
+void ATerRifleWalkerCharacter::PlayDeflectedShotVFX(const FHitResult& GuardHit)
+{
+	UWorld* World = GetWorld();
+	const ATerCharacter* Defender = Cast<ATerCharacter>(GuardHit.GetActor());
+	if (!World || !Defender) return;
+	const auto* Presentation = Defender->FindComponentByClass<UTerWeaponPresentationComponent>();
+	const auto* Weapon = Presentation ? Presentation->GetActionPresentedActor() : nullptr;
+	const auto* Guard = Weapon ? Weapon->FindComponentByClass<UTerGuardEffectComponent>() : nullptr;
+	const FVector Start = Guard ? Guard->GetComponentLocation() : FVector(GuardHit.ImpactPoint);
+	const auto* PlayerCombat = Defender->GetPlayerCombatComponent();
+	if (UNiagaraSystem* SliceSystem = PlayerCombat ? PlayerCombat->GetBulletSliceEffect() : nullptr)
+	{
+		FVector Muzzle, IncomingDirection;
+		const bool bHasMuzzle = GetMuzzleRay(Muzzle, IncomingDirection);
+		const FVector ThroughDirection = bHasMuzzle ? (Start - Muzzle).GetSafeNormal() : -Defender->GetActorForwardVector();
+		const float ArrivalDelay = bHasMuzzle
+			? ShotVisualTravelTime(this, static_cast<float>(FVector::Distance(Muzzle, GuardHit.ImpactPoint)), BulletSpeed) : .08f;
+		const TWeakObjectPtr<UNiagaraSystem> WeakSlice(SliceSystem);
+		FTimerHandle SliceTimer;
+		World->GetTimerManager().SetTimer(SliceTimer, FTimerDelegate::CreateWeakLambda(World,
+			[World, WeakSlice, Start, ThroughDirection]()
+		{
+			if (UNiagaraSystem* System = WeakSlice.Get())
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Start, ThroughDirection.Rotation(),
+					FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+		}), ArrivalDelay, false);
+		return;
+	}
+	const float Side = FMath::RandBool() ? 1.f : -1.f;
+	const FVector GroundTarget = Defender->GetActorLocation()
+		+ Defender->GetActorRightVector() * Side * FMath::FRandRange(180.f, 320.f)
+		+ Defender->GetActorForwardVector() * FMath::FRandRange(80.f, 180.f);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	Objects.AddObjectTypesToQuery(TerObjectType::Obstacle);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(BulletDeflection), true, this);
+	Query.bReturnPhysicalMaterial = true;
+	Query.AddIgnoredActor(Defender);
+	if (Weapon) Query.AddIgnoredActor(Weapon);
+	FHitResult Ground;
+	if (!World->LineTraceSingleByObjectType(Ground, GroundTarget + FVector(0, 0, 100),
+		GroundTarget - FVector(0, 0, 600), Objects, Query)) return;
+	FHitResult Impact;
+	const FVector Direction = (Ground.ImpactPoint - Start).GetSafeNormal();
+	if (Direction.IsNearlyZero()) return;
+	// A nearby wall can intercept the deflected path before the chosen ground point.
+	if (!World->LineTraceSingleByObjectType(Impact, Start, Ground.ImpactPoint + Direction * 5.f, Objects, Query)) Impact = Ground;
+	const FVector End = Impact.ImpactPoint;
+	const float Duration = FMath::Clamp(static_cast<float>(FVector::Distance(Start, End)) / BulletSpeed, .06f, .14f);
+	FVector Muzzle, IncomingDirection;
+	const float ArrivalDelay = GetMuzzleRay(Muzzle, IncomingDirection)
+		? ShotVisualTravelTime(this, static_cast<float>(FVector::Distance(Muzzle, GuardHit.ImpactPoint)), BulletSpeed) : .08f;
+	UNiagaraSystem* DeflectionTrail = PlayerCombat ? PlayerCombat->GetBulletDeflectionTrailEffect() : nullptr;
+	const TWeakObjectPtr<UNiagaraSystem> WeakTrail(DeflectionTrail ? DeflectionTrail : BulletVFX.Get());
+	const TWeakObjectPtr<UNiagaraSystem> WeakSmoke(PlayerCombat ? PlayerCombat->GetBulletDeflectionSmokeEffect() : nullptr);
+	const TWeakObjectPtr<UTerBulletSurfaceProfile> WeakProfile(BulletSurfaceProfile);
+	const TWeakObjectPtr<UNiagaraSystem> WeakFallback(ObstacleImpactVFX);
+	FTimerHandle ArrivalTimer;
+	World->GetTimerManager().SetTimer(ArrivalTimer, FTimerDelegate::CreateWeakLambda(World,
+		[World, WeakTrail, WeakSmoke, WeakProfile, WeakFallback, Start, End, Duration, Impact]()
+	{
+		if (UNiagaraSystem* System = WeakTrail.Get())
+		{
+			UNiagaraComponent* Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Start,
+				(End - Start).Rotation(), FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
+			if (Trail)
+			{
+				static const FName StartParameter(TEXT("User.ShotStart"));
+				static const FName EndParameter(TEXT("User.ShotEnd"));
+				static const FName TimeParameter(TEXT("User.TravelTime"));
+				static const FName ScaleParameter(TEXT("User.BulletScaleFactor"));
+				Trail->SetVariablePosition(StartParameter, Start);
+				Trail->SetVariablePosition(EndParameter, End);
+				Trail->SetVariableFloat(TimeParameter, Duration);
+				Trail->SetVariableFloat(ScaleParameter, 1.f);
+				Trail->Activate(true);
+			}
+		}
+		FTimerHandle ImpactTimer;
+		World->GetTimerManager().SetTimer(ImpactTimer, FTimerDelegate::CreateWeakLambda(World,
+			[World, WeakSmoke, WeakProfile, WeakFallback, Impact]()
+		{
+			if (!Impact.GetComponent()) return;
+			if (const UTerBulletSurfaceProfile* Profile = WeakProfile.Get()) Profile->PlayImpact(World, Impact);
+			else if (UNiagaraSystem* System = WeakFallback.Get())
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Impact.ImpactPoint,
+					Impact.ImpactNormal.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+			if (Impact.ImpactNormal.Z > .5f)
+			{
+				if (UNiagaraSystem* Smoke = WeakSmoke.Get())
+					UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Smoke, Impact.ImpactPoint + Impact.ImpactNormal * 2.f,
+						FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+			}
+		}), Duration, false);
+	}), ArrivalDelay, false);
 }
 
 void ATerRifleWalkerCharacter::HandleWarningDash(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)

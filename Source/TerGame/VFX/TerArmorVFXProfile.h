@@ -111,6 +111,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") FTerArmorVFXEffect BreakEffect;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") FTerArmorVFXEffect SmokeEffect;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") FTerArmorVFXEffect SparksEffect;
+	/** Optional body embers while a living walker's health is at or below 20%. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") FTerArmorVFXEffect CriticalEmbersEffect;
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif

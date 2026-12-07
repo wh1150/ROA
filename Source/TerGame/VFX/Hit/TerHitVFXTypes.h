@@ -6,6 +6,7 @@
 #include "TerHitVFXTypes.generated.h"
 
 class UNiagaraSystem;
+class UTerHitColorProfile;
 class UTerAttackVFXProfile;
 
 USTRUCT(BlueprintType)
@@ -16,6 +17,10 @@ struct TERGAME_API FTerHitVFXSettings
 	/** 순간 타격 효과로 생성할 나이아가라 시스템입니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX")
 	TObjectPtr<UNiagaraSystem> System;
+
+	/** Optional selected-hit color layer. Clear to use the original system without color preservation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX")
+	TObjectPtr<UTerHitColorProfile> ColorPreservation;
 
 	/** 타격 위치와 공격 방향을 기준으로 적용할 위치, 회전, 크기 보정입니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX")
