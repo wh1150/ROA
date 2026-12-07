@@ -606,7 +606,14 @@ private:
 	void UpdateSlam(float DeltaSeconds);
 	void FinishAttack();
 	void LandSlam(float RecoveryElapsed = 0.0f);
-	void SpawnJumpContactEffects(double Before, double Now) const;
+	void SpawnJumpContactEffects(double Before, double Now);
+	void StampGroundCrater(const FVector& Point, const FVector& Normal, double Extent, bool bHeavy, double Roll = 0.0);
+	void StampFrontCrater(const FVector& Point, double Extent);
+	void BeginGroundScrape(const FVector& Start, const FVector& Direction, const FSphere& Elbow, const FSphere& Tip);
+	void ExtendGroundScrape(const FVector& End, bool bLast);
+	void StampGroundScrapeEdge(const FVector& Center, const FVector& Direction, bool bTrailing);
+	UFUNCTION(NetMulticast, Reliable) void MulticastGroundDecal(UMaterialInterface* Material, FVector_NetQuantize10 Point,
+		FRotator Rotation, FVector_NetQuantize10 HalfSize, uint8 Layer, float ScrapeStart = 0.f, float ScrapeEnd = 0.f, bool bLast = false);
 	/** 진행 중인 내려찍기를 그만두고 지면 상태로 돌린다. 공중이면 바로 아래 바닥에 내려놓는다. */
 	void CancelSlam();
 	/** 장갑이 터지는 반응에 맞춰 공격을 캔슬하고 공격 대기시간을 새로 건다. */
@@ -769,6 +776,11 @@ private:
 	FVector ComboFloorNormals[2] = {};
 	UPROPERTY() TObjectPtr<UMaterialInterface> ComboCraterMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ComboFinisherCraterMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GroundScrapeMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GroundScrapeUnderlay;
+	FVector GroundScrapeCursor = FVector::ZeroVector;
+	double GroundScrapeHalfWidth = 0.0;
+	double GroundScrapeDistance = 0.0;
 	TWeakObjectPtr<AActor> BulldozerLoopTarget;
 	FTransform BulldozerLoopStart = FTransform::Identity;
 	UPROPERTY(Transient) TArray<TObjectPtr<UNiagaraComponent>> AttackWarningComponents;

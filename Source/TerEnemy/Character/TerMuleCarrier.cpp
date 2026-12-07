@@ -76,7 +76,10 @@ namespace TerMulePrivate
 	constexpr float EscapeSpiderFlightTime = 0.68f;
 	constexpr int32 EscapeDurationSeconds = 20;
 	constexpr float MeleeStampRadiusScale = 1.35f;
+constexpr float ComboFinisherHitRadiusScale = 2.6f;
 	constexpr double BulldozerSlamForwardReach = 60.0;
+	constexpr double LightCraterExtent = 80.0;
+	constexpr double HeavyCraterExtent = 240.0;
 	constexpr double JumpReleasePitch = -8.0;
 	constexpr double JumpBraceTravelFraction = 0.014;
 	double JumpGroundPushTime(float CrouchTime)
@@ -154,6 +157,10 @@ ATerMuleCarrier::ATerMuleCarrier()
 	ComboCraterMaterial = Crater.Object;
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FinisherCrater(TEXT("/Game/Crater_Decals/Decals/Concrete/MI_Decal_Crater_Concrete_08"));
 	ComboFinisherCraterMaterial = FinisherCrater.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Scrape(TEXT("/Game/Ter/Enemy/MULE/Effects/M_MuleGroundScrape"));
+	GroundScrapeMaterial = Scrape.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Underlay(TEXT("/Game/Ter/Enemy/MULE/Effects/M_MuleGroundScrapeUnderlay"));
+	GroundScrapeUnderlay = Underlay.Object;
 	static ConstructorHelpers::FObjectFinder<USoundWave> Vent(TEXT("/Game/Ter/Boss/Crunch/Sound/SW/SW_Steam01"));
 	EscapeVentSound = Vent.Object;
 	ExecutionPresentation = CreateDefaultSubobject<UTerMuleExecutionComponent>(TEXT("ExecutionPresentation"));
@@ -2916,6 +2923,7 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 			if (Previous >= StampTimes[Beat] || SlamElapsed < StampTimes[Beat]) continue;
 			const int32 Side = Ter::MuleRig::ComboStomp::IsRight(Beat) ? 1 : 0;
 			const FVector& Contact = ComboContacts[Side];
+			StampGroundCrater(Contact, ComboFloorNormals[Side], TerMulePrivate::LightCraterExtent, false, Beat * 67.0);
 			SweepGroundImpact(Contact, false);
 			TriggerImpactMines(MakeArrayView(&Contact, 1), StompRadius, Side);
 			if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
@@ -3104,8 +3112,28 @@ FVector ATerMuleCarrier::GetSlamImpactDirection() const
 	return TravelDirection.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : TravelDirection;
 }
 
-void ATerMuleCarrier::SpawnJumpContactEffects(const double Before, const double Now) const
+void ATerMuleCarrier::SpawnJumpContactEffects(const double Before, const double Now)
 {
+	// The front soles plant at frame 86. The rear pair takes the load at frame 90.
+	constexpr double RearContact = 4.0 / 60.0;
+	const bool bFront = Before < 0.0 && Now >= 0.0;
+	const bool bRear = Before < RearContact && Now >= RearContact;
+	FVector Feet[4];
+	if ((bFront || bRear) && ComboFinisherCraterMaterial && GetLandingFootprint(Feet))
+	{
+		const FVector Forward = GetActorForwardVector();
+		const FVector Right = GetActorRightVector();
+		for (int32 I = 0; I < 4; ++I)
+		{
+			if (!(I < 2 ? bFront : bRear)) continue;
+			// Size the painted cracks against the stance; their feathered borders occupy only part of the projection.
+			const double Extent = 0.74 * FMath::Abs((Feet[I] - Feet[I ^ 1]).Dot(Right));
+			FVector Floor, Normal;
+			if (Extent > 0.0 && FindLandingLocation(Feet[I], Floor, &Normal))
+				MulticastGroundDecal(ComboFinisherCraterMaterial, Floor - FVector(0, 0, 37),
+					FRotationMatrix::MakeFromXZ(-Normal, Forward).Rotator(), FVector(18, Extent, Extent), 1);
+		}
+	}
 	if (!GroundImpactFX && !SlamFootDustFX) return;
 	const FVector ImpactDirection = GetSlamImpactDirection();
 	for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(TerMulePrivate::JumpDustFootOrder); ++Beat)
@@ -3582,9 +3610,15 @@ void ATerMuleCarrier::CheckSweepContacts(UControlRigComponent* Component)
 	if (SweepSampleTime < Crash && SlamElapsed >= Crash)
 	{
 		const FVector AtHead = SweepSampleTime < Launch ? Head : FMath::Lerp(SweepPreviousHead, Head, (Crash - SweepSampleTime) / Dt);
+		BeginGroundScrape(AtHead + (LeftArm[1].Center - Head) * 0.55, SweepStartRotation.Vector(), LeftArm[1], LeftArm[3]);
 		const bool bContactAtLanding = bTouches && FirstContact <= Crash && LastContact >= Crash;
 		SweepGroundImpact(AtHead, true, bContactAtLanding ? &Contact : nullptr);
 		if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
+	}
+	if (SlamElapsed >= Crash)
+	{
+		const FVector Drag = FMath::Lerp(Head, LeftArm[1].Center, 0.55);
+		ExtendGroundScrape(Drag, SlamElapsed >= SlideEnd);
 	}
 	if (bTouches && SlamElapsed >= Crash)
 	{
@@ -3639,6 +3673,117 @@ void ATerMuleCarrier::CacheStompContacts()
 	}
 }
 
+void ATerMuleCarrier::MulticastGroundDecal_Implementation(UMaterialInterface* Material, FVector_NetQuantize10 Point,
+	FRotator Rotation, FVector_NetQuantize10 HalfSize, uint8 Layer, float ScrapeStart, float ScrapeEnd, bool bLast)
+{
+	if (GetNetMode() == NM_DedicatedServer || !Material) return;
+	const bool bScrape = Material == GroundScrapeMaterial;
+	const FLinearColor Span(ScrapeStart, ScrapeEnd, bLast ? 1.f : 0.f);
+	if (bScrape && GroundScrapeUnderlay)
+	{
+		if (UDecalComponent* Underlay = UGameplayStatics::SpawnDecalAtLocation(this, GroundScrapeUnderlay, HalfSize, Point, Rotation, 12.0f))
+		{
+			Underlay->SetSortOrder(2);
+			Underlay->SetDecalColor(Span);
+			Underlay->SetFadeOut(10.0f, 2.0f, false);
+		}
+	}
+	if (UDecalComponent* Mark = UGameplayStatics::SpawnDecalAtLocation(this, Material, HalfSize, Point, Rotation, 12.0f))
+	{
+		Mark->SetSortOrder(Layer);
+		if (bScrape) Mark->SetDecalColor(Span);
+		Mark->SetFadeOut(10.0f, 2.0f, false);
+	}
+}
+
+void ATerMuleCarrier::StampGroundCrater(const FVector& Point, const FVector& Normal, double Extent, bool bHeavy, double Roll)
+{
+	UMaterialInterface* Material = bHeavy ? ComboFinisherCraterMaterial.Get() : ComboCraterMaterial.Get();
+	if (!Material || Normal.IsNearlyZero()) return;
+	FRotator Rotation = (-Normal).Rotation();
+	Rotation.Roll = Roll;
+	MulticastGroundDecal(Material, Point, Rotation, FVector(18, Extent, Extent), bHeavy ? 1 : 0);
+}
+
+void ATerMuleCarrier::StampFrontCrater(const FVector& FootCenter, double Extent)
+{
+	// Use the impact depth; only the lateral offset compensates the asymmetric crater artwork.
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	const FVector Origin = GetActorLocation();
+	const double Depth = (FootCenter - Origin).Dot(Forward);
+	FVector Point = Origin + Forward * Depth + Right * (0.14 * Extent);
+	Point.Z = FootCenter.Z;
+	FVector Floor, Normal;
+	if (ComboFinisherCraterMaterial && FindLandingLocation(Point, Floor, &Normal))
+		MulticastGroundDecal(ComboFinisherCraterMaterial, Floor - FVector(0, 0, 37),
+			FRotationMatrix::MakeFromXZ(-Normal, Forward).Rotator(), FVector(18, Extent, Extent), 1);
+}
+
+void ATerMuleCarrier::BeginGroundScrape(const FVector& Start, const FVector& Direction, const FSphere& Elbow, const FSphere& Tip)
+{
+	const FVector Across = FVector::CrossProduct(FVector::UpVector, Direction).GetSafeNormal2D();
+	const double ElbowOffset = FVector::DotProduct(Elbow.Center - Start, Across);
+	const double TipOffset = FVector::DotProduct(Tip.Center - Start, Across);
+	const double MinEdge = FMath::Min(ElbowOffset - Elbow.W, TipOffset - Tip.W);
+	const double MaxEdge = FMath::Max(ElbowOffset + Elbow.W, TipOffset + Tip.W);
+	GroundScrapeCursor = Start + Across * ((MinEdge + MaxEdge) * 0.5);
+	GroundScrapeDistance = 0.0;
+	// The scrape material feathers its outer edge beyond the arm's bearing surface.
+	constexpr double VisibleWidthFraction = 0.82;
+	GroundScrapeHalfWidth = (MaxEdge - MinEdge) * 0.5 / VisibleWidthFraction;
+}
+
+void ATerMuleCarrier::ExtendGroundScrape(const FVector& End, bool bLast)
+{
+	// Accumulate real contact travel so blocked motion leaves no mark beyond the obstacle.
+	const FVector Direction = (SlamPhase == ETerMuleSlamPhase::StompSweep ? SweepStartRotation.Vector() : BulldozerDirection).GetSafeNormal2D();
+	const double Distance = (End - GroundScrapeCursor).Dot(Direction);
+	if (!GroundScrapeMaterial) return;
+	if (Distance < (bLast ? 5.0 : 55.0))
+	{
+		if (bLast && GroundScrapeDistance > 0.0) StampGroundScrapeEdge(GroundScrapeCursor, Direction, true);
+		return;
+	}
+	const FVector SectionStart = GroundScrapeCursor;
+	const FVector Middle = GroundScrapeCursor + Direction * (Distance * 0.5);
+	GroundScrapeCursor += Direction * Distance;
+	GroundScrapeCursor.Z = End.Z;
+	const double Start = GroundScrapeDistance;
+	GroundScrapeDistance += Distance;
+	FVector Floor, Normal;
+	if (!FindLandingLocation(Middle, Floor, &Normal)) return;
+	if (Start == 0.0) StampGroundScrapeEdge(SectionStart, Direction, false);
+	if (bLast) StampGroundScrapeEdge(GroundScrapeCursor, Direction, true);
+	const FVector Along = FVector::VectorPlaneProject(Direction, Normal).GetSafeNormal();
+	const double Length = Distance / FMath::Max(Along.Size2D(), UE_SMALL_NUMBER);
+	// Sample one continuous soil pattern in travelled metres, even across differently sized sections.
+	constexpr double Overlap = 0.5;
+	MulticastGroundDecal(GroundScrapeMaterial, Floor - FVector(0, 0, 37),
+		FRotationMatrix::MakeFromXZ(-Normal, Along).Rotator(), FVector(24, GroundScrapeHalfWidth, Length * 0.5 + Overlap), 4,
+		(Start - Overlap) * 0.01, (GroundScrapeDistance + Overlap) * 0.01, bLast);
+}
+
+void ATerMuleCarrier::StampGroundScrapeEdge(const FVector& Center, const FVector& Direction, bool bTrailing)
+{
+	if (!ComboCraterMaterial) return;
+	const FVector Across = FVector::CrossProduct(FVector::UpVector, Direction);
+	const double Facing = bTrailing ? 1.0 : -1.0;
+	// Overlap three flattened dirt impressions across the contact edge, beneath the furrows.
+	constexpr double AcrossOffsets[] = { -0.54, -0.02, 0.53 };
+	constexpr double AlongOffsets[] = { 0.015, 0.085, -0.025 };
+	constexpr double Depths[] = { 0.36, 0.43, 0.33 };
+	for (int32 I = 0; I < UE_ARRAY_COUNT(AcrossOffsets); ++I)
+	{
+		const FVector Point = Center + (Across * AcrossOffsets[I] + Direction * AlongOffsets[I]) * (GroundScrapeHalfWidth * Facing);
+		FVector Floor, Normal;
+		if (!FindLandingLocation(Point, Floor, &Normal)) continue;
+		const FVector Along = FVector::VectorPlaneProject(Direction * Facing, Normal).GetSafeNormal();
+		MulticastGroundDecal(ComboCraterMaterial, Floor - FVector(0, 0, 37),
+			FRotationMatrix::MakeFromXZ(-Normal, Along).Rotator(), FVector(24, 0.45 * GroundScrapeHalfWidth, Depths[I] * GroundScrapeHalfWidth), 3);
+	}
+}
+
 void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
 {
 	using namespace Ter::MuleRig::ComboStomp;
@@ -3647,24 +3792,13 @@ void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
 	const FVector& Contact = ComboContacts[Side];
 	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * (bHeavy ? 1.8f : 0.63f));
 	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * (bHeavy ? 1.76f : 0.6f));
-	UMaterialInterface* CraterMaterial = bHeavy ? ComboFinisherCraterMaterial.Get() : ComboCraterMaterial.Get();
-	if (CraterMaterial && GetNetMode() != NM_DedicatedServer && !ComboFloorNormals[Side].IsNearlyZero())
-	{
-		const double Extent = bHeavy ? 240.0 : 80.0;
-		FRotator Projection = (-ComboFloorNormals[Side]).Rotation();
-		Projection.Roll = Beat * 67.0;
-		if (UDecalComponent* Crater = UGameplayStatics::SpawnDecalAtLocation(this, CraterMaterial,
-			FVector(18.0, Extent, Extent), Contact, Projection, 12.0f))
-		{
-			Crater->SetSortOrder(bHeavy ? 1 : 0);
-			Crater->SetFadeOut(10.0f, 2.0f, false);
-		}
-	}
-	const float Radius = StompRadius * (bHeavy ? 1.0f : 0.85f);
+	StampGroundCrater(Contact, ComboFloorNormals[Side], bHeavy ? TerMulePrivate::HeavyCraterExtent : TerMulePrivate::LightCraterExtent, bHeavy, Beat * 67.0);
+	const float FootRadius = StompRadius * (bHeavy ? 1.0f : 0.85f);
 	if (AActor* Target = SlamTarget.Get())
 	{
 		const FVector Location = Target->GetActorLocation();
-		if (IsInStompFootReach(Location, Contact, Radius * TerMulePrivate::MeleeStampRadiusScale))
+		const float HitRadius = FootRadius * (bHeavy ? TerMulePrivate::ComboFinisherHitRadiusScale : TerMulePrivate::MeleeStampRadiusScale);
+		if (IsInStompFootReach(Location, Contact, HitRadius))
 		{
 			static const FName HitIds[] = {TEXT("MuleComboRight"), TEXT("MuleComboLeft"), TEXT("MuleComboFinisher")};
 			static_assert(UE_ARRAY_COUNT(HitIds) == UE_ARRAY_COUNT(ImpactTimes));
@@ -3680,7 +3814,7 @@ void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
 			FTerCombatHitDispatcher::Dispatch(Hit);
 		}
 	}
-	TriggerImpactMines(MakeArrayView(&Contact, 1), Radius, Side);
+	TriggerImpactMines(MakeArrayView(&Contact, 1), FootRadius, Side);
 }
 
 void ATerMuleCarrier::BeginHeavyPlant(AActor* Target)
@@ -3826,6 +3960,13 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 			SlamPhase = ETerMuleSlamPhase::BulldozerDash;
 			SlamElapsed = 0.0f;
 			RigBulldozerPose.Z = 0.0;
+			FVector Plates[2];
+			GetBulldozerFootprint(Plates);
+			static const FName ElbowBone(TEXT("Leg_FL_Lower00")), TipBone(TEXT("Leg_FL_Lower01"));
+			const FTransform& World = ProceduralRig->GetComponentTransform();
+			const FSphere Elbow(World.TransformPosition(ProceduralRig->GetBoneTransform(ElbowBone).GetLocation()), 65);
+			const FSphere Tip(World.TransformPosition(ProceduralRig->GetBoneTransform(TipBone).GetLocation()), 34);
+			BeginGroundScrape((Plates[0] + Plates[1]) * 0.5, BulldozerDirection, Elbow, Tip);
 			MulticastSetBulldozerRumble(FMath::Max(BulldozerDashTime, 0.05f));
 		}
 	}
@@ -4054,6 +4195,7 @@ void ATerMuleCarrier::BulldozerImpact()
 	FVector Feet[2];
 	GetBulldozerFootprint(Feet);
 	PlayGroundImpactShake(Feet[0]);
+	StampFrontCrater(Feet[0], 320.0);
 	UpdateBulldozerSoil(Feet, Feet, 0, 0, true);
 	AActor* Target = SlamTarget.Get();
 	if (IsValid(Target))
@@ -4113,6 +4255,8 @@ void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
 	SetActorLocation(GetActorLocation() + BulldozerDirection * (FMath::Max(BulldozerDashDistance, 0.0f) * (After - Before)), true, &Block);
 	FVector AfterFeet[2];
 	GetBulldozerFootprint(AfterFeet, SlamElapsed / Duration);
+	ExtendGroundScrape((AfterFeet[0] + AfterFeet[1]) * 0.5,
+		Block.bBlockingHit || SlamElapsed >= Duration);
 	const double Traveled = Block.bBlockingHit ? FMath::Lerp(Before, After, Block.Time) : After;
 	UpdateBulldozerSoil(BeforeFeet, AfterFeet, Before, Traveled, false);
 	AActor* Target = SlamTarget.Get();
@@ -4296,7 +4440,10 @@ void ATerMuleCarrier::StompImpact()
 		SpawnExecutionFX(SlamFootDustFX, Foot, SlamFootDustScale);
 	}
 	if (SlamPhase == ETerMuleSlamPhase::HeavyPlant)
+	{
+		StampFrontCrater((Feet[0] + Feet[1]) * 0.5, TerMulePrivate::HeavyCraterExtent);
 		PlayGroundImpactShake((Feet[0] + Feet[1]) * 0.5);
+	}
 	AActor* Target = SlamTarget.Get();
 	const bool bHitTarget = IsValid(Target) && IsInStompFootprint(Target->GetActorLocation(), Feet);
 	bool bGuarded = false;
