@@ -77,6 +77,7 @@ namespace TerMulePrivate
 		TEXT("Include the legacy stationary two-foot stomp in the MULE's automatic attack selection."), ECVF_Cheat);
 	constexpr float EscapeSpiderFlightTime = 0.68f;
 	constexpr int32 EscapeDurationSeconds = 20;
+	constexpr double RewardDropRearOffset = 170.0;
 	constexpr float MeleeStampRadiusScale = 1.35f;
 constexpr float ComboFinisherHitRadiusScale = 2.6f;
 	constexpr double BulldozerSlamForwardReach = 60.0;
@@ -1331,6 +1332,19 @@ void ATerMuleCarrier::SpawnPartDebris(const FTerMuleLegDebris& Part, const FVect
 	Presentation->SpawnDebris(Pieces, GetMesh(), Origin, Velocity, true);
 }
 
+void ATerMuleCarrier::SetPendingDrop(const FTerPendingDrop& Drop)
+{
+	if (!bDestroyed)
+	{
+		PendingDrop = Drop;
+	}
+}
+
+FTerPendingDrop ATerMuleCarrier::ConsumePendingDrop()
+{
+	return MoveTemp(PendingDrop);
+}
+
 void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlayerKill)
 {
 	if (bDestroyed) return;
@@ -1344,7 +1358,16 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlaye
 	StopArmorSpiderDeployment();
 	LegDamageFlinchElapsed = -1.0f;
 	bDestroyed = true;
-	if (bDropBounty) DropEscapeNux(300);
+
+	if (bDropBounty)
+	{
+		DropEscapeNux(300);
+
+		PendingDrop.DeathTransform = GetActorTransform();
+		PendingDrop.DeathTransform.AddToTranslation(-GetActorForwardVector() * TerMulePrivate::RewardDropRearOffset);
+		ReleaseDeathDrop(this, nullptr, NAME_None);
+	}
+
 	AbilitySystem->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), 0);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Dead, 1);
 	FTerDamageResolution Resolution;
@@ -2115,7 +2138,7 @@ void ATerMuleCarrier::DropEscapeNux(const int32 Amount)
 	const double Side = EscapeDropCount % 2 == 0 ? 1.0 : -1.0;
 	const FVector Rear = -GetActorForwardVector();
 	const FVector Out = GetActorRightVector() * Side;
-	const FVector Origin = GetActorLocation() + Rear * 170.0 + Out * 82.0;
+	const FVector Origin = GetActorLocation() + Rear * TerMulePrivate::RewardDropRearOffset + Out * 82.0;
 	const FTransform Transform(GetActorRotation(), Origin);
 	if (ATerMuleNuxDrop* Chip = GetWorld()->SpawnActorDeferred<ATerMuleNuxDrop>(ATerMuleNuxDrop::StaticClass(),
 		Transform, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))

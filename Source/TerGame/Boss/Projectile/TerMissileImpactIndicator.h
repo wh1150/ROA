@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "GameplayTagContainer.h"
 #include "TerMissileImpactIndicator.generated.h"
 
 class UCurveFloat;
@@ -42,6 +43,9 @@ public:
     // --- 착탄 후 켜짐/꺼짐 반복 횟수.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Indicator|Exit", meta=(ClampMin="1"))
     int32 BlinkCount = 3;
+
+    // 경고 시작 소리. 미사일이 Initialize 전에 자신의 태그로 덮어쓴다.
+    FGameplayTag WarningSoundTag;
 
     void Initialize(float Radius, const FVector& GroundNormal, float Duration = 1.6f);
     void SetFlightProgress(float Progress);

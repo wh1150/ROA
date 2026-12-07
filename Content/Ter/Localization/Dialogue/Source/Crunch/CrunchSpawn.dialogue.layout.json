@@ -1,0 +1,31 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Crunch.CrunchSpawn",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 1136,
+			"y": 32
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G99D5265245769574FEDC10ACDCC34152",
+			"x": 672,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.GBFE61E2B4558F0CCB1994897B72B25D5",
+			"x": 224,
+			"y": 64
+		},
+		{
+			"nodeId": "Node.GE865A47D402B2BFEC51C17BC3D2E8380",
+			"x": 224,
+			"y": -48
+		}
+	]
+}

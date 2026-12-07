@@ -111,6 +111,7 @@ void ATerSuget::Tick(float DeltaSeconds)
 		UpdateInterestSight(DeltaSeconds);
 	}
 	Super::Tick(DeltaSeconds);
+	UpdateHardLeashRecovery();
 	if (!HasPingDestination()) BehaviorStateTree->SelectBehavior();
 	if (HitReactionUntil > 0.0)
 	{
@@ -488,6 +489,28 @@ void ATerSuget::UpdateFollowDistanceRecovery()
 	// Retry after another delay if every candidate near the player is obstructed or on screen.
 	FarFromLeaderSince = -1.0;
 	TeleportNearLeaderOffscreen();
+}
+
+void ATerSuget::UpdateHardLeashRecovery()
+{
+	// Never pop into view while a cinematic owns the camera; the leash resumes once it ends.
+	const ATerPlayerController* LeaderController = RegisteredLeaderController.Get();
+	if (LeaderController && (LeaderController->bCinematicMode || LeaderController->HasCinematicOwner())) return;
+	const AActor* Leader = GetCompanionLeader();
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!IsValid(Leader) || Now < NextHardLeashAttemptTime ||
+		FVector::DistSquared(GetActorLocation(), Leader->GetActorLocation()) <= FMath::Square(HardLeashTeleportDistance))
+	{
+		return;
+	}
+	NextHardLeashAttemptTime = Now + 0.5;
+	if (HasPingDestination()) RecallToLeader();
+	if (TeleportNearLeaderOffscreen() && bEncounterActive)
+	{
+		// Hide from the new position instead of the cover chosen far away.
+		EncounterEscapeComponent->CancelSearch();
+		EncounterEscapeComponent->RequestCoverReevaluation();
+	}
 }
 
 void ATerSuget::SyncLeaderCombat()

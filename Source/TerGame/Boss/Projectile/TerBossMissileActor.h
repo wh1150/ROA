@@ -99,6 +99,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="ScreenEffect", meta=(ClampMin="0", Units="cm"))
 	float ScreenEffectOuterRadius = 1000.0f;
 
+	// 보스별 사운드 카탈로그 태그. 기본값은 크런치 태그다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Sound", meta=(Categories="Ter.Sound"))
+	FGameplayTag LaunchSoundTag;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Sound", meta=(Categories="Ter.Sound"))
+	FGameplayTag WarningSoundTag;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Sound", meta=(Categories="Ter.Sound"))
+	FGameplayTag ExplodeSoundTag;
+
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Indicator")
 	TObjectPtr<UStaticMeshComponent> ImpactIndicator;
 

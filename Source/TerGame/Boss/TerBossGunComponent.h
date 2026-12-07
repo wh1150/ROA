@@ -4,6 +4,7 @@
 #include "GameplayTagContainer.h"
 #include "TerBossGunComponent.generated.h"
 
+class UAudioComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
 
@@ -56,6 +57,15 @@ struct FBossGunFireSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Gun", meta=(EditCondition="Aim==EBossGunAim::Stitch", Units="cm"))
 	float StitchToOffset = 400.0f;
+
+	// Stitch: 0보다 크면 탄착 앞줄이 타겟 기준(StitchFromOffset) 대신 보스에서 이 거리에서 시작한다(보스 바로 앞부터 밀고 나감).
+	// 쏘지 않는 구간(bHoldFire)은 이 시작선을 겨누고 기다린다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Gun", meta=(EditCondition="Aim==EBossGunAim::Stitch", ClampMin="0", Units="cm"))
+	float StitchStartDistance = 0.0f;
+
+	// 0보다 크면 탄마다 바닥 조준점을 조준 방향의 옆으로 이 폭 안에서 흩는다. 탄착이 부채꼴이 아니라 가로 앞줄로 깔린다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Gun", meta=(ClampMin="0", Units="cm"))
+	float LaneWidth = 0.0f;
 
 	// 착탄 이펙트를 큰 것(HeavyImpactFX)으로 쓴다. 바닥을 따라 오는 먼지 줄이 잘 보이게.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Gun")
@@ -209,6 +219,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|Overheat", meta=(ClampMin="1"))
 	float OverheatWeakPointMultiplier = 2.0f;
 
+	// 사운드 카탈로그 태그. 비우면 그 소리를 내지 않는다.
+	// 연사 루프: 실제로 쏘는 동안(bHoldFire 제외) 총구에 붙어 돈다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|Sound", meta=(Categories="Ter.Sound"))
+	FGameplayTag FireLoopSoundTag;
+	// 사격이 완전히 끝날 때(StopFiring) 한 번.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|Sound", meta=(Categories="Ter.Sound"))
+	FGameplayTag SpinDownSoundTag;
+	// 바닥 착탄. ImpactSoundInterval마다 최대 한 번만 낸다(연사 탄마다 내면 뭉갠다).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|Sound", meta=(Categories="Ter.Sound"))
+	FGameplayTag ImpactSoundTag;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|Sound", meta=(ClampMin="0", Units="s"))
+	float ImpactSoundInterval = 0.12f;
+	// 과열 시작 때 한 번.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Gun|Sound", meta=(Categories="Ter.Sound"))
+	FGameplayTag OverheatSoundTag;
+
 	// 디버그: 탄 경로와 총열 방향을 그린다.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Boss|Gun")
 	bool bDrawDebug = false;
@@ -237,6 +263,10 @@ private:
 	// 플레이어(또는 저스트 회피 감지기)에게 피해를 보낸다. 탄을 멈춰야 하면(플레이어 명중) true.
 	bool TryHitVictim(const FHitResult& Hit, const FVector& Direction);
 	void PushAnimState() const;
+	// 쏘는 중이면 연사 루프를 켜고, 아니면 끈다. StopFiring에서는 스핀다운을 낸다.
+	void UpdateFireSound(bool bSpinDown);
+	TWeakObjectPtr<UAudioComponent> FireLoopSound;
+	double NextImpactSoundTime = 0.0;
 	bool GetBarrel(bool bLeft, FVector& OutMuzzle, FVector& OutDirection) const;
 	AActor* GetAimTarget() const;
 

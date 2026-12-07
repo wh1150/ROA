@@ -67,9 +67,6 @@ protected:
 	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const override;
 
 private:
-	// 지금 재생 중인 몽타주에서 현재 추적 구간(끝 이벤트가 Commit인 Boss Gameplay Window)이 끝날 때까지 남은 시간. 없으면 -1.
-	float GetTimeToCommit(const class ABossBaseCharacter* Boss) const;
-
 	void RestoreMaxWalkSpeed(class ABossBaseCharacter* Boss);
 
 	bool bAligning = false;

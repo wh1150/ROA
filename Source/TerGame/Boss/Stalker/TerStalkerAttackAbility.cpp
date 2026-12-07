@@ -6,6 +6,7 @@
 #include "Boss/TerBossGameplayTags.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/TerBossAIController.h"
+#include "Boss/TerBossAnimNotifyState.h"
 #include "Boss/TerBossBaseCharacter.h"
 #include "Boss/TerBossMovementSafety.h"
 #include "Boss/TerBossPatternData.h"
@@ -330,4 +331,22 @@ void UStalkerAttackAbility::TickAttackMove(int32 Serial)
 		static_cast<FRootMotionSource_ConstantForce*>(Source.Get())->Force = AttackMoveVelocity;
 	}
 	Boss->GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &ThisClass::TickAttackMove, Serial));
+}
+
+float UStalkerAttackAbility::GetTimeToCommit(const ABossBaseCharacter* Boss) const
+{
+	const UAnimInstance* Anim = Boss && Boss->GetMesh() ? Boss->GetMesh()->GetAnimInstance() : nullptr;
+	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+	if (!Montage) { return -1.0f; }
+	const float Position = Anim->Montage_GetPosition(Montage);
+	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		const UBossAnimNotifyState* Window = Cast<UBossAnimNotifyState>(Event.NotifyStateClass);
+		if (Window && Window->EndEventTag == BossGameplayTags::Event_Commit
+			&& Position >= Event.GetTriggerTime() - UE_KINDA_SMALL_NUMBER && Position < Event.GetEndTriggerTime())
+		{
+			return Event.GetEndTriggerTime() - Position;
+		}
+	}
+	return -1.0f;
 }
