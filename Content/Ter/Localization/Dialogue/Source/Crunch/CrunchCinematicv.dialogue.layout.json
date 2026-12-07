@@ -1,0 +1,36 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Crunch.CrunchCinematicv",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 640,
+			"y": 32
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -64,
+			"y": 32
+		},
+		{
+			"nodeId": "Node.G179614EE42F48AF095963CA672F7342F",
+			"x": 224,
+			"y": 80
+		},
+		{
+			"nodeId": "Node.G40EC80694E4A411EF3C3DC84DDB6CFAC",
+			"x": 224,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.G46784ECD45C99135150F4D8BE9E11C99",
+			"x": 224,
+			"y": 176
+		},
+		{
+			"nodeId": "Node.G9A69D8A84C06BBF56F7804ABA361245A",
+			"x": 224,
+			"y": -112
+		}
+	]
+}
