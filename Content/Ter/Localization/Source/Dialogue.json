@@ -516,7 +516,7 @@
 				},
 				{
 					"key": "Text.G345C838147E9E82377599A8FDF723AE6",
-					"source": "우리를 추적하기 위해 아이기스가 병력 증원을 요청했나봐.\r\n이쪽으로는 못갈 것 같아. 돌아가보자.",
+					"source": "우리를 추적하기 위해 아이기스가 병력 증원을 요청했나봐. \r\n조심해서 진입해보자.",
 					"metadata":
 					{
 						"DialogueId": "Prologue.Prologue_3_Spawn_Dropship",
