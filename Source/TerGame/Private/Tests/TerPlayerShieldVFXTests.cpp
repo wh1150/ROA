@@ -16,6 +16,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "VFX/TerPlayerShieldVFXComponent.h"
+#include "NiagaraComponent.h"
+#include "UObject/UObjectIterator.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerPlayerShieldVFXIntegrationTest,
 	"Ter.VFX.PlayerShield.GameplayTransitions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -82,9 +84,20 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Real combat dispatcher accepts shielded hit"), Hit(10.0f));
 	TestTrue(TEXT("Shield presence is captured before damage"), LastResolution.bHadRegenerativeArmor);
 	TestTrue(TEXT("Armor decreased"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) < Maximum);
+	auto CountShieldChips = [&]()
+	{
+		int32 Count = 0;
+		for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World && It->GetAsset() == VFX->ShockwaveSystem && It->IsActive()) ++Count;
+		}
+		return Count;
+	};
+	const int32 ChipsBeforeBreak = CountShieldChips();
 	TestTrue(TEXT("Real combat dispatcher accepts breaking hit"), Hit(Maximum * 2.0f));
 	TestTrue(TEXT("Breaking hit retains pre-hit armor presence"), LastResolution.bHadRegenerativeArmor);
 	TestEqual(TEXT("Shield exhausted"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()), 0.0f);
+	TestTrue(TEXT("Shield break spawns the configured Niagara chips in PIE"), CountShieldChips() > ChipsBeforeBreak);
 	TestTrue(TEXT("Armorless hit still resolves"), Hit(1.0f));
 	TestFalse(TEXT("Armorless hit reports no prior armor"), LastResolution.bHadRegenerativeArmor);
 
