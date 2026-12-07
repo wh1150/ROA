@@ -386,7 +386,8 @@ void ATerWalkerAIController::UpdateLoneSleep()
 	if (!bIdleMovementActive || !IsValid(ControlledEnemy) || ControlledEnemy->GetPatrolZone()) return;
 
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
-	if (!IsValid(Player))
+	// 로직이 멈춘 동안은 외부(드롭십 투하 등)가 직접 이동시키므로 CMC 를 끄지 않는다.
+	if (!IsValid(Player) || StateTreeAIComponent->IsPaused())
 	{
 		SetIdleMovementPaused(false);
 		return;
