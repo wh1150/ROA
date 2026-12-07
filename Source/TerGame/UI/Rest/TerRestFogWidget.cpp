@@ -47,7 +47,6 @@ void UTerRestFogWidget::ClearVisuals()
 	StopVisuals();
 	if (FogImage)
 	{
-		FogImage->SetRenderOpacity(0.0f);
 		FogImage->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	ReceiveClear();
@@ -110,18 +109,10 @@ void UTerRestFogWidget::HandleFogPresentation(UObject* Session, ETerRestPresenta
 		if (Event == ETerRestPresentationEvent::Covered)
 		{
 			Playback = EPlayback::Covered;
-			if (FogImage)
-			{
-				FogImage->SetRenderOpacity(1.0f);
-			}
 			ReceiveSetCovered();
 			return;
 		}
 		Playback = EPlayback::Cover;
-		if (FogImage)
-		{
-			FogImage->SetRenderOpacity(0.0f);
-		}
 		ReceiveCover();
 		if (FogCover && ActiveSession == Session && Playback == EPlayback::Cover)
 		{

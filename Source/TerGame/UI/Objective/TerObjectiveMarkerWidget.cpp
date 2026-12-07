@@ -91,9 +91,9 @@ void UTerObjectiveMarkerWidget::RebuildTargetCache()
 		TArray<TWeakObjectPtr<UTerObjectiveTargetComponent>> Found;
 		for (const FTerObjectiveViewEntry& Entry : ObjectiveViewModel->Entries)
 		{
-			if (Entry.bShowMarker && !Entry.bCompleted && !Entry.TargetId.IsNone())
+			if (Entry.bShowMarker && !Entry.bCompleted && !Entry.MarkerTargetId.IsNone())
 			{
-				Source->FindTargets(Entry.TargetId, Found);
+				Source->FindTargets(Entry.MarkerTargetId, Found);
 				for (const TWeakObjectPtr<UTerObjectiveTargetComponent>& Target : Found)
 				{
 					Targets.AddUnique(Target);

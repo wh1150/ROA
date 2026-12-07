@@ -2,6 +2,7 @@
 
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 
+#include "Animation/RigUnits/TerMuleHeavyPlant.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Rigs/RigHierarchy.h"
 
@@ -23,6 +24,7 @@ namespace Ter::MuleGaitPrivate
 	constexpr double StanceFoldRelaxTime = 0.4;
 	constexpr double TeleportDistance = 1000.0;
 	constexpr double TurnRampTime = 0.5;
+	constexpr double RearWalkingOffset = 25.0;
 
 	static double EaseOut(const double X)
 	{
@@ -238,13 +240,27 @@ FRigUnit_MuleGait_Execute()
 		{
 			Feet[FootIndex] = FMuleGaitFootState();
 			Feet[FootIndex].PlantWorld = BodyWorld.TransformPosition(RestTips[FootIndex]);
+			Feet[FootIndex].bCapturePlantOnResume = bReset;
 		}
 		bInitialized = true;
 		bWasStepping = false;
 		PreviousBrokenLegMask = 0;
 		DamageActivity = 0.0;
-		bWasDowned = false;
-		bWasLeaping = false;
+		PreviousDownedTime = -1.0;
+		AttackState = FMuleGaitAttackState();
+	}
+	if (!bReset && Feet[0].bCapturePlantOnResume)
+	{
+		static const FName FootControls[] = {TEXT("CTRL_Foot_FL"), TEXT("CTRL_Foot_FR"), TEXT("CTRL_Foot_BL"), TEXT("CTRL_Foot_BR")};
+		for (int32 Index = 0; Index < MuleFootCount; ++Index)
+		{
+			Feet[Index].bCapturePlantOnResume = false;
+			const FRigElementKey Control(FootControls[Index], ERigElementType::Control);
+			if (Hierarchy->GetIndex(Control) != INDEX_NONE)
+				Feet[Index].PlantWorld = ToWorld.TransformPosition(Hierarchy->GetGlobalTransform(Control, false).GetLocation());
+			Feet[Index].LiftWorld = Feet[Index].LandWorld = Feet[Index].PlantWorld;
+			Feet[Index].bSwinging = Feet[Index].bNeedsPlant = false;
+		}
 	}
 	if (PreviousBrokenLegMask != BrokenLegMask)
 	{
@@ -265,49 +281,154 @@ FRigUnit_MuleGait_Execute()
 		bWasStepping = false;
 	}
 
-	if (LeapTuck >= 0.0 || StompClosure > 0.0)
+	const bool bHeavyPlant = StompClosure <= -1.0;
+	const bool bStationaryStomp = StompClosure > 0.0 || bHeavyPlant;
+	double& StationaryStompTime = AttackState.StationaryStompTime;
+	const bool bStartingStomp = bStationaryStomp && (StationaryStompTime < 0.0 || bHeavyPlant != AttackState.bWasHeavyPlant);
+	if (AttackState.bWasHeavyPlant && !bHeavyPlant)
 	{
-		// Airborne: the body rides the goal exactly and the feet hang from it, tucking inward and up by LeapTuck.
-		bWasLeaping = true;
+		AttackState.bSettlingHeavyPlant = true;
+		for (FMuleGaitFootState& Foot : Feet) Foot.LiftWorld = Foot.PlantWorld;
+	}
+	AttackState.bWasHeavyPlant = bHeavyPlant;
+	if (bHeavyPlant) StationaryStompTime = -1.0 - StompClosure;
+	else StationaryStompTime = bStationaryStomp ? (bStartingStomp ? 0.0 : StationaryStompTime + DeltaTime) : -1.0;
+	const bool bJumpBracing = LeapTuck == JumpBrace;
+	if (bJumpBracing) AttackState.JumpStanceWeight = 1.0;
+	else if (LeapTuck < 0.0 || bStationaryStomp || FrontLift > 0.0) AttackState.JumpStanceWeight = 0.0;
+	if (LeapTuck >= 0.0 || bStationaryStomp || JumpLandingTime >= 0.0)
+	{
+		// A stationary stomp keeps its support contacts for the gait handoff; an airborne leap replants on landing.
+		AttackState.bWasLeaping = !bStationaryStomp;
+		AttackState.bSettlingHeavyPlant = false;
 		BodyWorld = GoalWorld;
 		BodyVelocity = FVector::ZeroVector;
 		BodyYawRate = DamageActivity = Speed = Phase = 0.0;
 		bWasStepping = false;
-		const double Tuck = FMath::Clamp(LeapTuck, 0.0, 1.0);
+		const double AirSpread = FMath::Clamp(LeapTuck, 0.0, 1.0);
+		const FVector Forward = Planar((RestTips[0] + RestTips[1]) - (RestTips[2] + RestTips[3])).GetSafeNormal();
+		const double Lift = FMath::Clamp(FrontLift, 0.0, 2.0);
+		const double Preload = FMath::Clamp(-BodyPresentation.GetTranslation().Z / 20.0, 0.0, 1.0);
+		// Returning to the landing footprint must not restore the old launch stance.
+		AttackState.JumpStanceWeight = FMath::Min(AttackState.JumpStanceWeight, 1.0 - AirSpread);
+		const FVector Extension = FVector::UpVector * (BodyPresentation.GetTranslation().Z - JumpReleaseHeight);
+		// Keep part of the clearance in reserve for the final downward stroke.
+		const double HullLift = FMath::Clamp(BodyPresentation.GetTranslation().Z / JumpReleaseHeight, 0.0, 1.0);
+		const double SoleLift = AirSpread * FMath::Lerp(0.45, 1.0, HullLift);
 		for (int32 Index = 0; Index < MuleFootCount; ++Index)
 		{
+			FMuleGaitFootState& Foot = Feet[Index];
+			if (bStationaryStomp)
+			{
+				if (bStartingStomp)
+				{
+					// Preserve the exact stance. A foot caught in a walking step finishes planting directly below it.
+					Foot.LiftWorld = Foot.bSwinging ? ToWorld.TransformPosition(FootTargets[Index].GetLocation()) : Foot.PlantWorld;
+					Foot.LandWorld = Foot.LiftWorld;
+					Foot.LandWorld.Z = Foot.PlantWorld.Z;
+					Foot.bSwinging = Foot.bNeedsPlant = false;
+					Foot.TimeSinceLanding = 0.0;
+				}
+				FVector TipWorld = FMath::Lerp(Foot.LiftWorld, Foot.LandWorld, FMath::SmoothStep(0.0, 0.12, StationaryStompTime));
+				if (bHeavyPlant)
+				{
+					using namespace Ter::MuleRig::HeavyPlant;
+					const FVector Entry = GoalWorld.InverseTransformPosition(TipWorld);
+					const FVector Tip = ToeTarget(Index, StationaryStompTime, Entry, RestTips[Index]);
+					Foot.PlantWorld = GoalWorld.TransformPosition(Tip);
+					FootTargets[Index] = FTransform(GoalDelta.GetRotation(), GoalDelta.TransformPosition(Tip));
+					AnkleCompressions[Index] = AnkleLoad(StationaryStompTime, Index);
+					FootFolds[Index] = FootFold(StationaryStompTime, Index);
+					Foot.TimeSinceLanding = StanceFoldRelaxTime + LandingCompressTime + LandingRecoverTime;
+					continue;
+				}
+				double Fold = 0.0;
+				double Compression = LeapTuck >= 0.0 ? 0.50 * Preload + 0.38 * FMath::Min(Lift, 1.0) : 0.0;
+				if (bFootIsFront[Index])
+				{
+					const FVector Impact = GoalWorld.TransformPosition(Ter::MuleRig::GetStompToeTip(Index));
+					if (LeapTuck >= 0.0)
+					{
+						TipWorld = FMath::Lerp(TipWorld, Impact, StompClosure)
+							+ GoalWorld.TransformVector((Forward * 40.0 + FVector::UpVector * 150.0) * Lift);
+						Compression = 0.32 * Preload * (1.0 - FMath::Min(Lift, 1.0));
+						Fold = -0.28 * FMath::Min(Lift, 1.0);
+						Foot.TimeSinceLanding = 0.0;
+					}
+					else
+					{
+						// Absorb the blow with planted toes. Then lift and set down one toe while the other still bears weight.
+						const double Open = 1.0 - StompClosure;
+						const double Step = Index == 1 ? FMath::SmoothStep(0.0, 0.5, Open) : FMath::SmoothStep(0.5, 1.0, Open);
+						const double Arc = 16.0 * FMath::Square(Step * (1.0 - Step));
+						TipWorld = FMath::Lerp(Impact, GoalWorld.TransformPosition(RestTips[Index]), Step)
+							+ GoalWorld.TransformVector(FVector::UpVector * (34.0 * Arc));
+						Compression = LandingCompression(Foot.TimeSinceLanding, 0.075, 0.18);
+						Fold = 0.52 * Compression - 0.20 * Arc;
+						Foot.TimeSinceLanding += DeltaTime;
+					}
+				}
+				else
+				{
+					Foot.TimeSinceLanding = StanceFoldRelaxTime + LandingCompressTime + LandingRecoverTime;
+				}
+				Foot.PlantWorld = TipWorld;
+				FootTargets[Index] = FTransform(GoalDelta.GetRotation(), ToWorld.InverseTransformPosition(TipWorld));
+				FootFolds[Index] = Fold;
+				AnkleCompressions[Index] = Compression;
+				continue;
+			}
 			FVector Tip = RestTips[Index];
-			const FVector Tucked = FVector(Tip.X * 0.75, Tip.Y * 0.75, Tip.Z + 70.0);
-			Tip = FMath::Lerp(Tip, Tucked, Tuck);
+			// Bring the unweighted soles toward the hips as the airborne hinges gather.
+			Tip.X += (bFootIsLeft[Index] ? -25.0 : 25.0) * AirSpread;
+			Tip.Y += (bFootIsFront[Index] ? -20.0 : 20.0) * AirSpread;
+			Tip.Z += (bFootIsFront[Index] ? 116.0 : 100.0) * SoleLift;
+			if (JumpLandingTime > -1.0)
+			{
+				// Share the main strike. Only its last few centimeters differ between soles.
+				const double TimeLeft = FMath::Max(0.0, JumpContactTimes[Index] - FMath::Max(JumpLandingTime, 0.0));
+				Tip.Z += 155.0 * TimeLeft * (1.0 - AirSpread);
+			}
 			// Rearing: the front feet come up off the ground and reach forward with the lifted chest.
 			if (bFootIsFront[Index])
 			{
-				if (StompClosure > 0.0)
-				{
-					Tip = FMath::Lerp(Tip, Ter::MuleRig::GetStompToeTip(Index), StompClosure);
-					if (LeapTuck < 0.0)
-						Tip.Z += 72.0 * StompClosure * (1.0 - StompClosure);
-				}
-				const FVector Forward = Planar((RestTips[0] + RestTips[1]) - (RestTips[2] + RestTips[3])).GetSafeNormal();
-				const double Lift = FMath::Clamp(FrontLift, 0.0, 2.0);
 				Tip += Forward * (40.0 * Lift) + FVector(0, 0, 150.0 * Lift);
 			}
-			Feet[Index].PlantWorld = GoalWorld.TransformPosition(Tip);
-			Feet[Index].bSwinging = Feet[Index].bNeedsPlant = false;
+			Tip += (Foot.JumpContactOffset + Extension) * AttackState.JumpStanceWeight;
+			Foot.PlantWorld = GoalWorld.TransformPosition(Tip);
+			Foot.bSwinging = Foot.bNeedsPlant = false;
 			FootTargets[Index] = FTransform(GoalDelta.GetRotation(), GoalDelta.TransformPosition(Tip));
-			FootFolds[Index] = AnkleCompressions[Index] = 0.0;
+			FootFolds[Index] = 0.0;
+			AnkleCompressions[Index] = 0.0;
 		}
 		FTransform Pelvis = Hierarchy->GetGlobalTransform(PelvisKey, false) * GoalDelta;
+		if (bStationaryStomp)
+		{
+			// Carry the last walking suspension pose into the brace, then hand a settled chassis back to the gait.
+			const double Carry = 1.0 - FMath::SmoothStep(0.0, 0.12, StationaryStompTime);
+			if (Carry > 0.0)
+			{
+				const FVector Up = ToWorld.InverseTransformVectorNoScale(FVector::UpVector).GetSafeNormal();
+				const FVector RigForward = GoalDelta.GetRotation().RotateVector(Forward);
+				const FVector Left = FVector::CrossProduct(RigForward, Up).GetSafeNormal();
+				Pelvis.SetRotation(FQuat(Left, PitchAngle * Carry) * FQuat(RigForward, RollAngle * Carry) * Pelvis.GetRotation());
+				Pelvis.AddToTranslation(Up * (DipOffset * Carry));
+			}
+			else
+			{
+				DipOffset = DipVelocity = PitchAngle = PitchVelocity = RollAngle = RollVelocity = 0.0;
+			}
+		}
 		Pelvis.SetRotation((BodyPresentation.GetRotation() * Pelvis.GetRotation()).GetNormalized());
 		Pelvis.AddToTranslation(BodyPresentation.GetTranslation());
 		Hierarchy->SetGlobalTransform(PelvisKey, Pelvis, false, true);
 		return;
 	}
-	if (bWasLeaping)
+	if (AttackState.bWasLeaping)
 	{
 		// Touchdown: every foot plants around the landed body and the gait resumes from rest.
 		// Collapsing straight out of it (rearing into the downed pose) keeps the raised feet as the collapse start.
-		bWasLeaping = false;
+		AttackState.bWasLeaping = false;
 		BodyWorld = GoalWorld;
 		BodyVelocity = FVector::ZeroVector;
 		BodyYawRate = 0.0;
@@ -319,9 +440,10 @@ FRigUnit_MuleGait_Execute()
 	}
 	if (DownedTime >= 0.0)
 	{
+		AttackState.bSettlingHeavyPlant = false;
 		const double Alpha = FMath::SmoothStep(0.0, 1.1, DownedTime);
 		const double Struggle = FMath::SmoothStep(1.1, 1.6, DownedTime);
-		if (!bWasDowned)
+		if (PreviousDownedTime < 0.0)
 		{
 			for (int32 Index = 0; Index < MuleFootCount; ++Index)
 			{
@@ -329,8 +451,18 @@ FRigUnit_MuleGait_Execute()
 				Feet[Index].LandWorld = GoalWorld.TransformPosition(RestTips[Index]);
 				Feet[Index].bSwinging = Feet[Index].bNeedsPlant = false;
 			}
-			bWasDowned = true;
 		}
+		if (DownedTime < PreviousDownedTime)
+		{
+			// Recovery rewinds the collapse clock, but the broken front contacts must not rewind into the air.
+			for (int32 Index = 0; Index < 2; ++Index)
+			{
+				if ((BrokenLegMask & (1 << Index)) == 0) continue;
+				Feet[Index].LiftWorld = Feet[Index].PlantWorld = Feet[Index].LandWorld;
+				Feet[Index].bSwinging = Feet[Index].bNeedsPlant = false;
+			}
+		}
+		PreviousDownedTime = DownedTime;
 		BodyWorld = GoalWorld;
 		BodyVelocity = FVector::ZeroVector;
 		BodyYawRate = DamageActivity = Speed = Phase = 0.0;
@@ -366,6 +498,7 @@ FRigUnit_MuleGait_Execute()
 		Hierarchy->SetGlobalTransform(PelvisKey, Pelvis, false, true);
 		return;
 	}
+	PreviousDownedTime = -1.0;
 	if (WakeProgress < 1.0)
 	{
 		// Spread the rest contacts outward; draw them back in smoothly as the body rises.
@@ -403,6 +536,20 @@ FRigUnit_MuleGait_Execute()
 
 	// Body motion. Velocity is taken at the rest-foot centroid and yaw rate about world up,
 	// so turning in place counts as motion and predicted footholds rotate with the body.
+	const bool bLoweringAfterHeavyPlant = AttackState.bSettlingHeavyPlant;
+	if (bLoweringAfterHeavyPlant)
+	{
+		// An interrupted lift can hand airborne toes directly back to idle. Finish lowering them in place.
+		AttackState.bSettlingHeavyPlant = false;
+		for (int32 Index = 0; Index < MuleFootCount; ++Index)
+		{
+			FMuleGaitFootState& Foot = Feet[Index];
+			if (Foot.bSwinging || (BrokenLegMask & (1 << Index)) != 0) continue;
+			const double DropSpeed = FMath::Max(650.0, FMath::Abs(Foot.LiftWorld.Z - Foot.LandWorld.Z) / 0.45);
+			Foot.PlantWorld.Z = FMath::FInterpConstantTo(Foot.PlantWorld.Z, Foot.LandWorld.Z, DeltaTime, DropSpeed);
+			AttackState.bSettlingHeavyPlant |= !FMath::IsNearlyEqual(Foot.PlantWorld.Z, Foot.LandWorld.Z);
+		}
+	}
 	FVector FootCentroid = FVector::ZeroVector;
 	for (const FVector& RestTip : RestTips)
 	{
@@ -415,9 +562,17 @@ FRigUnit_MuleGait_Execute()
 	}
 	const FVector RestForward = Planar(
 		(RestTips[0] + RestTips[1]) - (RestTips[2] + RestTips[3])).GetSafeNormal();
+	auto WalkingRestTip = [&](const int32 FootIndex)
+	{
+		return RestTips[FootIndex] - (FootIndex >= 2 ? RestForward * RearWalkingOffset : FVector::ZeroVector);
+	};
 	const FVector PreviousPivot = BodyWorld.TransformPosition(FootCentroid);
 	const FQuat PreviousRotation = BodyWorld.GetRotation();
-	if (MaxBodySpeed > 0.0)
+	// Once the front armor is gone the carrier drives its own escape speed and turn.
+	// Follow that component using the existing half-life; a second speed cap leaves the rendered hull metres behind its capsule.
+	const bool bEscaping = (BrokenLegMask & 3) == 3;
+	const bool bSeekBody = MaxBodySpeed > 0.0 && !bEscaping;
+	if (bSeekBody)
 	{
 		// Seek: walk the foot centroid toward the goal's at a capped speed and acceleration, braking to
 		// stop on it, and turn toward the goal heading (or the travel direction) at a capped rate.
@@ -471,7 +626,7 @@ FRigUnit_MuleGait_Execute()
 		BodyWorld.SetScale3D(GoalWorld.GetScale3D());
 	}
 	const FVector Pivot = BodyWorld.TransformPosition(FootCentroid);
-	if (MaxBodySpeed <= 0.0 && DeltaTime > 0.0)
+	if (!bSeekBody && DeltaTime > 0.0)
 	{
 		const double SmoothAlpha = HalfLifeAlpha(DeltaTime, VelocitySmoothingHalfLife);
 		BodyVelocity = FMath::Lerp(BodyVelocity, (Pivot - PreviousPivot) / DeltaTime, SmoothAlpha);
@@ -492,6 +647,46 @@ FRigUnit_MuleGait_Execute()
 	};
 
 	const bool bMoving = EffectiveSpeed > MinMoveSpeed;
+	// Keep front steps on their own side of the visible body's heading, including stationary aim yaw.
+	const FVector FrontRestCenter = (RestTips[0] + RestTips[1]) * 0.5;
+	const FVector RestSide = Planar(RestTips[0] - RestTips[1]).GetSafeNormal();
+	const double FrontHalfWidth = Planar(RestTips[0] - RestTips[1]).Size() * 0.5;
+	const FQuat AimYaw(FVector::UpVector, FMath::DegreesToRadians(BodyPresentation.Rotator().Yaw));
+	const FQuat StanceRotation = ToWorld.GetRotation() * AimYaw * ToWorld.GetRotation().Inverse() * BodyWorld.GetRotation();
+	const FVector FrontCenter = BodyWorld.GetLocation() + StanceRotation.RotateVector(BodyWorld.GetScale3D() * FrontRestCenter)
+		+ ToWorld.TransformVectorNoScale(BodyPresentation.GetTranslation());
+	const FVector FrontSide = StanceRotation.RotateVector(RestSide).GetSafeNormal();
+	const double FrontWidthScale = BodyWorld.TransformVector(RestSide).Size();
+	const double MinFrontSide = 0.65 * FrontHalfWidth * FrontWidthScale;
+	const double FrontLandingSide = 0.9 * FrontHalfWidth * FrontWidthScale;
+	auto FrontSideDistance = [&](const int32 Index, const FVector& Position)
+	{
+		return FVector::DotProduct(Position - FrontCenter, FrontSide) * (Index == 0 ? 1.0 : -1.0);
+	};
+	auto ConstrainFrontLanding = [&](const int32 Index, const FVector& Position)
+	{
+		return Position + FrontSide * (Index == 0 ? 1.0 : -1.0)
+			* FMath::Max(0.0, FrontLandingSide - FrontSideDistance(Index, Position));
+	};
+	// Reposition a threatened planted foot before the body turns over it. Finish any active step first.
+	const double ReplantLookAhead = 0.25 * FMath::Max(0.1, FMath::Min(CycleTimeMin, CycleTimeMax));
+	const FQuat PredictedTurn(FVector::UpVector, BodyYawRate * ReplantLookAhead);
+	const FVector PredictedCenter = Pivot + PredictedTurn.RotateVector(FrontCenter - Pivot) + PlanarVelocity * ReplantLookAhead;
+	const FVector PredictedSide = PredictedTurn.RotateVector(FrontSide);
+	double FrontReplantRisk[2];
+	int32 PriorityFrontFoot = INDEX_NONE;
+	double LargestFrontRisk = 0.0;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const double FutureSide = FVector::DotProduct(Feet[Index].PlantWorld - PredictedCenter, PredictedSide) * (Index == 0 ? 1.0 : -1.0);
+		FrontReplantRisk[Index] = 0.75 * FrontHalfWidth * FrontWidthScale
+			- FMath::Min(FrontSideDistance(Index, Feet[Index].PlantWorld), FutureSide);
+		if (!Feet[Index].bSwinging && FrontReplantRisk[Index] > LargestFrontRisk)
+		{
+			LargestFrontRisk = FrontReplantRisk[Index];
+			PriorityFrontFoot = Index;
+		}
+	}
 	DamageActivity = FMath::Lerp(DamageActivity, BrokenLegMask != 0 && bMoving ? 1.0 : 0.0,
 		HalfLifeAlpha(DeltaTime, bMoving ? 0.12 : 0.3));
 	int32 BrokenFoot = INDEX_NONE;
@@ -500,12 +695,12 @@ FRigUnit_MuleGait_Execute()
 		if ((BrokenLegMask & (1 << Index)) == 0) continue;
 		BrokenFoot = Index;
 		FMuleGaitFootState& Foot = Feet[Index];
-		if (!bMoving && (Foot.bNeedsPlant || Foot.bSwinging))
+		if (!bMoving && (Foot.bNeedsPlant || Foot.bSwinging) && (Index >= 2 || FrontReplantRisk[Index] <= 0.0))
 		{
 			// Lower the visible cut end to its ground contact, then keep it planted while idle.
 			if (Foot.bSwinging)
 				Foot.PlantWorld = ToWorld.TransformPosition(FootTargets[Index].GetLocation());
-			const FVector Ground = BodyWorld.TransformPosition(RestTips[Index]);
+			const FVector Ground = BodyWorld.TransformPosition(WalkingRestTip(Index));
 			Foot.PlantWorld = FMath::Lerp(Foot.PlantWorld, Ground, HalfLifeAlpha(DeltaTime, 0.18));
 			Foot.bSwinging = false;
 			Foot.bNeedsPlant = FVector::DistSquared(Foot.PlantWorld, Ground) > 0.25;
@@ -520,8 +715,9 @@ FRigUnit_MuleGait_Execute()
 	{
 		const FMuleGaitFootState& Foot = Feet[FootIndex];
 		bAnySwinging |= Foot.bSwinging;
-		const FVector Offset = Foot.PlantWorld - BodyWorld.TransformPosition(RestTips[FootIndex]);
-		Drift[FootIndex] = Foot.bSwinging || (!bMoving && (BrokenLegMask & (1 << FootIndex)) != 0)
+		const FVector Offset = Foot.PlantWorld - BodyWorld.TransformPosition(WalkingRestTip(FootIndex));
+		Drift[FootIndex] = Foot.bSwinging || (!bMoving && (BrokenLegMask & (1 << FootIndex)) != 0
+			&& (FootIndex >= 2 || FrontReplantRisk[FootIndex] <= 0.0))
 			? 0.0 : Planar(Offset).Size();
 		if (Drift[FootIndex] > Drift[MostDriftedFoot])
 		{
@@ -534,16 +730,44 @@ FRigUnit_MuleGait_Execute()
 	const double MaxCycle = FMath::Max(CycleTimeMin, CycleTimeMax);
 	const double MinCycle = FMath::Max(FMath::Min(CycleTimeMin, CycleTimeMax), 0.1);
 	const double Urgency = FMath::Max(1.0, Drift[MostDriftedFoot] / FMath::Max(MaxFootOffset, 1.0));
-	const double CycleTime = FMath::Max(
+	const double BaseCycleTime = FMath::Max(
 		(EffectiveSpeed > UE_DOUBLE_KINDA_SMALL_NUMBER
 			? FMath::Clamp(StrideLength / EffectiveSpeed, MinCycle, MaxCycle)
 			: MaxCycle) / Urgency,
 		0.5 * MinCycle);
+	const double TurnWeight = EffectiveSpeed > UE_DOUBLE_KINDA_SMALL_NUMBER
+		? FMath::Clamp(FMath::Abs(BodyYawRate) * FootRadius / EffectiveSpeed, 0.0, 1.0) : 0.0;
+	const double FrontScale = FMath::Lerp(1.0, FMath::Clamp(TurnStrideScales.X, 0.1, 2.0), TurnWeight);
+	const double RearScale = FMath::Lerp(1.0, FMath::Clamp(TurnStrideScales.Y, 0.1, 2.0), TurnWeight);
 	const double Duty = FMath::Clamp(DutyFactor, 0.75, 0.95);
+	double CycleTime = FMath::Max(BaseCycleTime * FrontScale, 0.5 * MinCycle);
+	if (bEscaping && bMoving)
+	{
+		// The outside leg travels farther during a turn. Limit how far the hull can carry a planted leg.
+		const double OutsideSpeed = Speed + FMath::Abs(BodyYawRate) * FootRadius;
+		const double SupportTravel = FMath::Max(1.0, FMath::Min(MaxFootOffset, 0.45 * StrideLength));
+		CycleTime = FMath::Min(CycleTime, FMath::Max(0.5, SupportTravel / (Duty * OutsideSpeed)));
+	}
 	const double SwingFraction = 1.0 - Duty;
 	const double StanceTime = Duty * CycleTime;
-	const bool bShouldStep = bMoving || bAnySwinging || Drift[MostDriftedFoot] > IdleStepTolerance;
-	if (bShouldStep && !bWasStepping && !bAnySwinging)
+	auto PredictLanding = [&](const int32 FootIndex, const double RemainingTime)
+	{
+		const double Scale = FootIndex < 2 ? FrontScale : RearScale;
+		const double SupportTime = bEscaping || FootIndex < 2 ? StanceTime : Duty * BaseCycleTime * RearScale;
+		const FVector Tip = WalkingRestTip(FootIndex);
+		const FVector Neutral = PredictFoothold(Tip, RemainingTime);
+		const FVector Lead = Planar(PredictFoothold(Tip, RemainingTime + 0.5 * SupportTime) - Neutral)
+			.GetClampedToMaxSize(0.5 * Duty * StrideLength * Scale
+				* ((BrokenLegMask & (1 << FootIndex)) != 0 ? 0.45 : FMath::Lerp(1.0, 0.55, DamageActivity)));
+		return Neutral + Lead;
+	};
+	const bool bShouldStep = bMoving || bAnySwinging
+		|| (!bLoweringAfterHeavyPlant && (PriorityFrontFoot != INDEX_NONE || Drift[MostDriftedFoot] > IdleStepTolerance));
+	if (!bAnySwinging && PriorityFrontFoot != INDEX_NONE)
+	{
+		GaitPhase = FootPhaseOffsets[PriorityFrontFoot];
+	}
+	else if (bShouldStep && !bWasStepping && !bAnySwinging)
 	{
 		// Resume with the most displaced foot exactly at the start of its swing window.
 		GaitPhase = FootPhaseOffsets[bMoving && BrokenFoot != INDEX_NONE ? BrokenFoot : MostDriftedFoot];
@@ -598,11 +822,18 @@ FRigUnit_MuleGait_Execute()
 			if (bBroken) RollVelocity += (bFootIsLeft[FootIndex] ? 1.0 : -1.0)
 				* FMath::DegreesToRadians(SwingRollAngle * 0.75) * ImpulseScale;
 		}
-		else if (!Foot.bSwinging && bInWindow && bShouldStep && (!bBroken || bMoving))
+		else if (!bJumpBracing && !Foot.bSwinging && bInWindow && bShouldStep && (!bBroken || bMoving || FootIndex == PriorityFrontFoot))
 		{
 			// Idle feet already near rest skip their turn; never start with too little window left.
-			const bool bSettled = !bMoving && !Foot.bNeedsPlant && Drift[FootIndex] < IdleStepTolerance * 0.5;
-			if (!bSettled && SwingFraction - FootPhase > 0.2 * SwingFraction)
+			const bool bSettled = FootIndex != PriorityFrontFoot && !bMoving && !Foot.bNeedsPlant && Drift[FootIndex] < IdleStepTolerance * 0.5;
+			// Rear feet need not shuffle every time the shorter front cycle reaches their phase.
+			// Keep a planted contact fixed until the next foothold is far enough away; an overstretched
+			// foot still replants immediately, and recovery contacts are never delayed.
+			const bool bShortRearStep = !bEscaping && FootIndex >= 2 && RearScale > 1.0 && bMoving && !Foot.bNeedsPlant
+				&& Drift[FootIndex] < MaxFootOffset
+				&& Planar(PredictLanding(FootIndex, (SwingFraction - FootPhase) * CycleTime) - Foot.PlantWorld).Size()
+					< 0.75 * EffectiveSpeed * BaseCycleTime * RearScale;
+			if (!bSettled && !bShortRearStep && SwingFraction - FootPhase > 0.2 * SwingFraction)
 			{
 				Foot.bSwinging = true;
 				Foot.SwingStartPhase = FootPhase;
@@ -623,20 +854,30 @@ FRigUnit_MuleGait_Execute()
 				// Land at the rest foothold of the predicted body (translation and yaw), leading by half
 				// the stance travel so the foot passes under its rest placement mid-stance.
 				const double RemainingTime = (SwingFraction - FootPhase) * CycleTime;
-				const FVector Neutral = PredictFoothold(RestTips[FootIndex], RemainingTime);
-				const FVector Lead = Planar(PredictFoothold(RestTips[FootIndex], RemainingTime + 0.5 * StanceTime) - Neutral)
-					.GetClampedToMaxSize(0.5 * Duty * StrideLength * (bBroken ? 0.45 : FMath::Lerp(1.0, 0.55, DamageActivity)));
-				Foot.LandWorld = Neutral + Lead;
+				Foot.LandWorld = PredictLanding(FootIndex, RemainingTime);
 				const double StepDistance = Planar(Foot.LandWorld - Foot.LiftWorld).Size();
 				Foot.StepHeight = Foot.bNeedsPlant ? 0.0 : FMath::Lerp(
 					StepHeightMin,
 					StepHeightMax,
 					FMath::Clamp(StepDistance / FMath::Max(StrideLength, 1.0), 0.0, 1.0)) * (bBroken ? 0.15 : FMath::Lerp(1.0, 0.12, DamageActivity));
 			}
+			if (FootIndex < 2)
+			{
+				// Only the lateral landing coordinate follows the safety corridor during the final descent.
+				Foot.LandWorld = ConstrainFrontLanding(FootIndex, Foot.LandWorld);
+			}
 
 			const double Vertical = SwingVertical(S);
 			FootWorld = FMath::Lerp(Foot.LiftWorld, Foot.LandWorld, SwingHorizontal(S));
 			FootWorld.Z += Foot.StepHeight * Vertical;
+			if (FootIndex < 2)
+			{
+				// A foot already inside the corridor lifts out smoothly rather than sliding a planted contact.
+				const double StartSide = FMath::Min(MinFrontSide, FrontSideDistance(FootIndex, Foot.LiftWorld));
+				const double PathSide = FMath::Lerp(StartSide, MinFrontSide, FMath::SmoothStep(0.0, LiftEnd, S));
+				FootWorld += FrontSide * (FootIndex == 0 ? 1.0 : -1.0)
+					* FMath::Max(0.0, PathSide - FrontSideDistance(FootIndex, FootWorld));
+			}
 			FootFolds[FootIndex] = SwingFold(S, FootExtend, LandingFold);
 			AnkleCompressions[FootIndex] = 0.0;
 			RollTarget += (bFootIsLeft[FootIndex] ? -1.0 : 1.0) * Vertical;
@@ -648,6 +889,8 @@ FRigUnit_MuleGait_Execute()
 			Foot.TimeSinceLanding += DeltaTime;
 		}
 
+		if (bJumpBracing)
+			Foot.JumpContactOffset = GoalWorld.InverseTransformPosition(FootWorld) - RestTips[FootIndex];
 		FootTargets[FootIndex] = FTransform(
 			GoalDelta.GetRotation(),
 			ToWorld.InverseTransformPosition(FootWorld));
@@ -672,7 +915,8 @@ FRigUnit_MuleGait_Execute()
 
 	FTransform Pelvis = Hierarchy->GetGlobalTransform(PelvisKey, false) * BodyDelta;
 	// +Pitch about Left raises the front; +Roll about Forward lowers the left side.
-	const FQuat Sway = FQuat(Left, PitchAngle) * FQuat(Forward, RollAngle);
+	const double TiltScale = (BrokenLegMask & 3) == 3 ? 0.7 : 1.0;
+	const FQuat Sway = FQuat(Left, PitchAngle * TiltScale) * FQuat(Forward, RollAngle * TiltScale);
 	Pelvis.SetRotation((BodyPresentation.GetRotation() * Sway * Pelvis.GetRotation()).GetNormalized());
 	Pelvis.AddToTranslation(Up * DipOffset + BodyPresentation.GetTranslation());
 	Hierarchy->SetGlobalTransform(PelvisKey, Pelvis, false, true);

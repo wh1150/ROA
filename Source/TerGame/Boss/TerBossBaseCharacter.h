@@ -192,6 +192,8 @@ public:
 	void OnBossDied();
 
 	bool ActivatePattern(UBossPatternData* Pattern, FGameplayAbilitySpecHandle& OutHandle);
+	// 진행 중인 패턴을 끊는다(다른 패턴을 바로 시작해야 할 때, 예: 스토커 앞다리 발악).
+	void CancelActivePattern();
 	bool WasLastPatternCancelled() const { return bLastPatternCancelled; }
 
 protected:
@@ -213,6 +215,18 @@ private:
 	void ClearStaggerState();
 	void RepeatStaggerLoop();
 	void Die();
+
+	// 같은 휘두름에서 다른 부위(다리)가 먼저 맞고 약점 HurtBox(포탑)에 늦게 닿으면, 그 휘두름의 체력 피해를
+	// 약점 배율 기준으로 채운다. 휘두름당 한 번(user 2026-12-03, 공용 리시버 대신 보스 쪽에서 처리).
+	float GetWeakPointMultiplierFor(const FHitResult* Hit) const;
+	void ApplyLateWeakPointDamage(const FTerCombatHitRequest& Request, float WeakPointMultiplier);
+	struct FLateWeakPointSwing
+	{
+		TWeakPtr<FTerCombatSwingTargetState> Swing;
+		float HealthDamage = 0.0f;
+		bool bWeakPointHit = false;
+	};
+	TArray<FLateWeakPointSwing> LateWeakPointSwings;
 
 	FGameplayMessageListenerHandle EncounterRequestListener;
 	TWeakObjectPtr<APlayerController> EncounterPlayer;

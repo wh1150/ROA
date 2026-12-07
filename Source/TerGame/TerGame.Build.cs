@@ -84,6 +84,7 @@ public class TerGame : ModuleRules
 				"GeometryCollectionEngine",
 				"CableComponent",
 				"Landscape",
+				"ImageCore",           // wet-zone footstep puddle noise (texture CPU copy)
 				"ControlRig",          // VR mocap pawn (Cinematic/VRMocap)
 				"HeadMountedDisplay",  // VR mocap pawn: motion controllers, HMD pose
 			}
@@ -95,6 +96,7 @@ public class TerGame : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd", "Foliage", "AssetRegistry", "MeshConversion", "MeshDescription", "StaticMeshDescription",
 				"AnimGraph", "BlueprintGraph", "NiagaraEditor"});
 			PrivateDependencyModuleNames.AddRange(new string[] { "TakeRecorder", "TakesCore" }); // VR mocap pawn: record toggle
+			PrivateDependencyModuleNames.AddRange(new string[] { "LevelEditor", "LevelSequenceEditor" }); // cinematic text editor preview
 		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		

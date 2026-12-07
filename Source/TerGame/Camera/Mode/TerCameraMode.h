@@ -38,6 +38,8 @@ struct FTerCameraModeView
 	FRotator Rotation;
 	FRotator ControlRotation;
 	float FieldOfView;
+	/** Use the blended view yaw as the reference for movement input. */
+	bool bUseViewYawForMovement = false;
 	/** True while an anchored camera contributes and movement should hold its previous yaw until input is released. */
 	bool bPreserveMovementReferenceYaw;
 };
@@ -72,6 +74,8 @@ public:
 	float GetBlendTime() const { return BlendTime; }
 	/** Negative keeps the next mode's authored blend time. */
 	virtual float GetBlendOutTimeOverride() const { return -1.0f; }
+	/** Curve the next mode uses while blending in over this one. False keeps the next mode's authored curve. */
+	virtual bool GetBlendOutCurveOverride(ETerCameraModeBlendFunction& OutFunction, float& OutExponent) const { return false; }
 	/** True when the player's wheel zoom scales this mode's distance. */
 	virtual bool UsesUserZoom() const { return false; }
 	float GetBlendWeight() const { return BlendWeight; }
@@ -135,7 +139,14 @@ protected:
 private:
 	friend class UTerCameraComponent;
 	friend class UTerCameraModeStack;
+	friend class FTerExecutionRideShotTest;
 	float TransitionBlendTimeOverride = -1.0f;
+	/** Set on every push from the mode it blends in over (cleared when that mode gives none). */
+	bool bTransitionCurveOverride = false;
+	ETerCameraModeBlendFunction TransitionBlendFunction = ETerCameraModeBlendFunction::EaseInOut;
+	float TransitionBlendExponent = 2.0f;
+	ETerCameraModeBlendFunction GetEffectiveBlendFunction() const { return bTransitionCurveOverride ? TransitionBlendFunction : BlendFunction; }
+	float GetEffectiveBlendExponent() const { return bTransitionCurveOverride ? TransitionBlendExponent : BlendExponent; }
 };
 
 /** Weighted stack of camera modes (ported from Lyra's ULyraCameraModeStack). */

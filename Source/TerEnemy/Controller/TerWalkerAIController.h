@@ -54,6 +54,10 @@ public:
 	bool RequestIdleMoveTo(const FVector& Goal, float Speed, bool bStopOnFinish);
 	bool HasIdleMoveRequest() const { return IdleMoveRequestID.IsValid(); }
 	
+	// 플레이어가 멀어 평시 이동을 잠시 멈출 때(순찰 액터 또는 혼자 배회 거리 판정). 멈춘 동안 CMC Tick 도 끈다.
+	void SetIdleMovementPaused(bool bPaused);
+	bool IsIdleMovementPaused() const { return bIdleMovementPaused; }
+	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 
 	/** 플레이어만 적대로 본다. 다른 Walker를 시야 대상으로 잡으면 시야 트레이스 예산을 소모해 플레이어 인식이 늦어진다. */
@@ -93,6 +97,14 @@ protected:
 	/** 켜면 벽 너머의 대시·점프는 알아차리지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category="AI|Perception")
 	bool bNoiseRequiresLineOfSight = false;
+
+	/** 순찰 스쿼드 없이 혼자 배회하는 walker 가 플레이어에게서 이 거리보다 멀면 멈춘다. 0 이면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Idle Movement", meta=(Units="cm", ClampMin="0.0"))
+	float LoneSleepDistance = 6000.f;
+
+	/** 멈춘 혼자 배회 walker 를 다시 움직이는 거리. LoneSleepDistance 보다 작게 두어 경계에서 켜졌다 꺼지지 않게 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="AI|Idle Movement", meta=(Units="cm", ClampMin="0.0"))
+	float LoneWakeDistance = 5000.f;
 	
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
@@ -124,13 +136,15 @@ private:
 	void SwitchCrowdSimulation(ECrowdSimulationState NewState);
 	void ScheduleWanderMove();
 	void RequestWanderMove();
+	void UpdateLoneSleep();
 	FTimerHandle WanderWaitTimerHandle;
+	FTimerHandle LoneSleepCheckTimerHandle;
+	FTimerHandle IdleSleepTickOffTimerHandle;
 	FAIRequestID IdleMoveRequestID = FAIRequestID::InvalidRequest;
 	bool bIdleMovementActive = false;
-	// 순찰 액터의 지휘 없이 각자 배회 중인가
-	bool bWandering = false;
-	// 평시 이동 동안 바꾼 방향 전환 값을 되돌리기 위한 원래 값
-	float SavedGroundFriction = 0.f;
+	bool bWandering = false; // 순찰 액터의 지휘 없이 각자 배회 중인가
+	bool bIdleMovementPaused = false;
+	float SavedGroundFriction = 0.f; // 평시 이동 동안 바꾼 방향 전환 값을 되돌리기 위한 원래 값
 	FRotator SavedRotationRate = FRotator::ZeroRotator;
 
 	FGameplayMessageListenerHandle PlayerAttackListener;

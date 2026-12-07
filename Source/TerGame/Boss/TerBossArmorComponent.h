@@ -90,6 +90,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	float, CurrentArmor,
 	float, MaxArmor);
 
+DECLARE_DELEGATE_OneParam(FBossArmorDepletionReactionOverride, FBossArmorHitResult&);
+
 /** Owns authored armor definitions, per-entry runtime state, and one-hit armor resolution. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UBossArmorComponent : public UActorComponent
@@ -104,7 +106,8 @@ public:
 		const UActorComponent* HitComponent,
 		float RawDamage,
 		TSet<FName>* AppliedEntries = nullptr,
-		bool bIncludeGlobalArmor = true);
+		bool bIncludeGlobalArmor = true,
+		float ArmorDamageScale = 1.0f);
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
 	bool InitArmorEntry(FName EntryId);
@@ -134,6 +137,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category="Combat|Armor")
 	FBossArmorEntryChangedDelegate OnArmorEntryChanged;
+
+	/** Native hook, called after a hit depleted any entry: may replace or suppress that hit's depletion reaction
+	 *  (Stalker leg-break gimmicks). Entry states already reflect the hit. */
+	FBossArmorDepletionReactionOverride DepletionReactionOverride;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Armor")
 	TArray<FBossArmorEntryDefinition> ArmorEntries;

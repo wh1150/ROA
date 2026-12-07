@@ -94,8 +94,64 @@ struct FTerRideShot
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shot", meta=(ClampMin="0.0", Units="s"))
 	float BlendInTime = 0.0f;
 
+	/** 키 시간·래그·핸드헬드를 실제 시간으로 진행한다(슬로우모션에도 키가 느려지지 않는다). 일시정지 중에는 멈춘다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shot|Clock")
+	bool bUseRealTime = false;
+
+	/** 카메라 위치를 샷 시작 때 한 번 정해 월드에 고정하고 시선만 따라간다. 키의 궤도·거리는 쓰지 않고 FOV·TargetFocusWeight만 쓴다.
+	 * 시선은 FocusLagSpeed로 늦게 따라가는 캐릭터 피벗을 본다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shot|Fixed")
+	bool bFixedWorldCamera = false;
+
+	/** 고정 카메라 자리: 샷 시작 때 캐릭터 피벗 기준(샷 기준 방향 프레임, X 앞, Y 오른쪽)의 수평 오프셋과 바닥 위 높이(Z). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shot|Fixed", meta=(EditCondition="bFixedWorldCamera", Units="cm"))
+	FVector FixedCameraOffset = FVector(-500.0, 0.0, 60.0);
+
+	/** 시선이 목표를 따라가는 스프링 진동수. 작을수록 한 박자 늦게 따라온다. 0이면 지연 없음. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shot|Operator", meta=(ClampMin="0.0", ClampMax="10.0", Units="Hz"))
+	float LookSpringFrequency = 0.0f;
+
+	/** 시선 스프링 감쇠비. 1보다 작으면 살짝 지나쳤다가 자리를 잡는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shot|Operator", meta=(ClampMin="0.3", ClampMax="2.0"))
+	float LookDampingRatio = 0.8f;
+
+	/** 컷 직후 시선이 이만큼 어긋난 곳에서 출발해 스프링으로 프레이밍을 다시 잡는다(카메라맨 보정). LookSpringFrequency가 0이면 쓰지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shot|Operator", meta=(ClampMin="0.0", Units="cm"))
+	float ReframeDistance = 0.0f;
+
+	/** 모드의 핸드헬드 떨림에 곱하는 세기. 0이면 떨지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shot|Operator", meta=(ClampMin="0.0"))
+	float HandheldScale = 0.0f;
+
 	float GetDuration() const { return Keys.Num() > 0 ? Keys.Last().Time : 0.0f; }
 	bool IsValidShot() const { return bFollowTargetLook || Keys.Num() > 0; }
+};
+
+/** 사람이 들고 찍는 카메라의 잔 떨림. 느린 흔들림(호흡·자세)과 빠른 떨림(손)을 Perlin 노이즈로 섞는다. */
+USTRUCT(BlueprintType)
+struct FTerRideShotHandheld
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Handheld", meta=(ClampMin="0.01", Units="Hz"))
+	float LowFrequency = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Handheld", meta=(ClampMin="0.01", Units="Hz"))
+	float HighFrequency = 2.8f;
+
+	/** 느린 흔들림의 최대 회전(피치, 요, 롤). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Handheld")
+	FRotator LowRotation = FRotator(0.45, 0.6, 0.35);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Handheld")
+	FRotator HighRotation = FRotator(0.08, 0.1, 0.05);
+
+	/** 느린 흔들림의 최대 위치 이동(카메라 기준 X 앞, Y 오른쪽, Z 위). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Handheld", meta=(Units="cm"))
+	FVector LowTranslation = FVector(1.0, 2.0, 1.5);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Handheld", meta=(Units="cm"))
+	FVector HighTranslation = FVector(0.1, 0.25, 0.2);
 };
 
 /**
@@ -113,6 +169,8 @@ public:
 
 	virtual void OnActivation() override;
 	virtual bool HasProfile(FGameplayTag ProfileTag) const override;
+	virtual float GetBlendOutTimeOverride() const override { return BlendOutTime; }
+	virtual bool GetBlendOutCurveOverride(ETerCameraModeBlendFunction& OutFunction, float& OutExponent) const override;
 
 	/** 프로필 샷의 길이(마지막 키 시각). 없으면 0. */
 	float GetShotDuration(FGameplayTag ProfileTag) const;
@@ -131,8 +189,30 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Ride Shot", meta=(Categories="Ter.Camera.Profile"))
 	TMap<FGameplayTag, FTerRideShot> Shots;
 
+	/** 샷의 HandheldScale이 곱해지는 떨림 프로필. */
+	UPROPERTY(EditDefaultsOnly, Category="Ride Shot")
+	FTerRideShotHandheld Handheld;
+
+	/** 요청이 모두 빠져 다음 카메라 모드로 돌아갈 때 섞는 시간. 음수면 돌아가는 모드의 기본 블렌드를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Ride Shot", meta=(Units="s"))
+	float BlendOutTime = -1.0f;
+
+	/** BlendOutTime을 쓸 때 돌아가는 카메라의 블렌드 곡선(느리게 출발해 자연스럽게 감속하려면 EaseInOut). */
+	UPROPERTY(EditDefaultsOnly, Category="Ride Shot")
+	ETerCameraModeBlendFunction BlendOutFunction = ETerCameraModeBlendFunction::EaseInOut;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ride Shot", meta=(ClampMin="1.0"))
+	float BlendOutExponent = 2.0f;
+
 private:
 	friend class FTerDroneKickCameraReturnTest;
+	friend class FTerExecutionRideShotTest;
+	/** 떨림 회전·위치(카메라 기준)를 Time 시각에 표본으로 뽑는다. */
+	static void SampleHandheld(const FTerRideShotHandheld& Profile, double Time, float Scale, FRotator& OutRotation, FVector& OutTranslation);
+	/** 2차 스프링을 dt ≤ 1/120초로 나눠 진행한다(한 번에 최대 0.1초). */
+	static void StepSpring(FVector& Position, FVector& Velocity, const FVector& Target, float Frequency, float DampingRatio, float DeltaTime);
+	/** 이번 프레임 샷 시계의 진행량. 실제 시간 샷이면 월드 실제 시간 차이(일시정지 중 0), 아니면 DeltaTime. */
+	float ResolveShotDelta(float DeltaTime, double RealTimeSeconds, bool bPaused);
 	/** Shots에 있으면 그것을, 없으면 기본 샷을 OutShot에 담는다. 둘 다 없으면 false. */
 	bool ResolveShot(FGameplayTag ProfileTag, FTerRideShot& OutShot) const;
 	void StartShot(const FTerRideShot& Shot, int32 RequestId, AActor* Target);
@@ -150,6 +230,15 @@ private:
 	bool bHasLastTargetLocation = false;
 	bool bHasStartKey = false;
 	FTerRideShotKey StartKey;
+
+	// 고정 카메라, 시선 스프링, 핸드헬드.
+	FVector FixedCameraLocation = FVector::ZeroVector;
+	FVector LookPoint = FVector::ZeroVector;
+	FVector LookVelocity = FVector::ZeroVector;
+	bool bLookInitialized = false;
+	float ReframeAngle = 0.0f;
+	double NoiseTime = 0.0;
+	double LastRealTimeSeconds = -1.0;
 
 	/** 샷이 바뀔 때 이전 뷰에서 섞는다. 위치는 캐릭터 기준 오프셋으로 들고 있어 캐릭터가 빨리 움직여도 뒤처지지 않는다. */
 	bool bShotBlending = false;

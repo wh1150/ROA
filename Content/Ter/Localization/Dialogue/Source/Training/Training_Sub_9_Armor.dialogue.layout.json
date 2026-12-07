@@ -1,0 +1,66 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Sub_9_Armor",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 1152,
+			"y": -48
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -16,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.G011D5A57471065CB361213B46E783570",
+			"x": 752,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G0608B770488D3B7B8CC3FA9446EBCC9B",
+			"x": 304,
+			"y": -32
+		},
+		{
+			"nodeId": "Node.G39F1E37948509F0159D780A6908CA797",
+			"x": 752,
+			"y": 224
+		},
+		{
+			"nodeId": "Node.G75DB1580421E5EE0B8F7A4A7419DFF53",
+			"x": 304,
+			"y": -224
+		},
+		{
+			"nodeId": "Node.G926899554611BA5579FC26A849D953AD",
+			"x": 304,
+			"y": -320
+		},
+		{
+			"nodeId": "Node.G936C9B21477E18D1313B77A2FF1EC615",
+			"x": 304,
+			"y": -128
+		},
+		{
+			"nodeId": "Node.G9CB028AE485D07A328AA78AC1A5EB272",
+			"x": 752,
+			"y": -112
+		},
+		{
+			"nodeId": "Node.G9D1483834EE54FC6430907A0706FBDBA",
+			"x": 752,
+			"y": 112
+		},
+		{
+			"nodeId": "Node.GD4B51A444F3CA23CE9D8C3ABF04AAD8F",
+			"x": 304,
+			"y": 80
+		},
+		{
+			"nodeId": "Node.GFBD54ED943326FEB1EF8308BAA32854C",
+			"x": 752,
+			"y": -208
+		}
+	]
+}

@@ -4,7 +4,7 @@
 	"nodes": [
 		{
 			"nodeId": "Node.End",
-			"x": 480,
+			"x": 640,
 			"y": 0
 		},
 		{
@@ -14,8 +14,13 @@
 		},
 		{
 			"nodeId": "Node.GDF5D2FAF43EAF11C0B47079287CD17CA",
-			"x": 160,
-			"y": 112
+			"x": 240,
+			"y": -64
+		},
+		{
+			"nodeId": "Node.GF2BB818A4FD3B169415931BD0B061435",
+			"x": 240,
+			"y": 48
 		}
 	]
 }

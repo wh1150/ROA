@@ -2,6 +2,7 @@
 
 #include "Camera/Mode/TerCameraMode.h"
 #include "GameplayTagContainer.h"
+#include "Misc/Optional.h"
 #include "TerCameraMode_Focus.generated.h"
 
 class AActor;
@@ -10,7 +11,9 @@ UENUM(BlueprintType)
 enum class ETerFocusPlacementRule : uint8
 {
 	Orbit,
-	Anchor
+	Anchor,
+	/** Place the player between the focus point and the camera, keeping the entry distance and height. */
+	PlayerRelative
 };
 
 UENUM(BlueprintType)
@@ -154,7 +157,8 @@ private:
 
 	ERequestContextChange UpdateRequestContext();
 	AActor* ResolveFocusTarget() const;
-	FVector ResolveProfileFocusPoint(const FTerFocusCameraProfile& Profile, AActor* FocusTarget, float DeltaTime);
+	FVector ResolveProfileFocusPoint(const FTerFocusCameraProfile& Profile, AActor* FocusTarget, float DeltaTime,
+		FVector& OutTargetFocusPoint);
 	FVector ResolveTargetFocusPoint(const FTerFocusCameraProfile& Profile, const AActor& FocusTarget, float DeltaTime);
 	bool TryResolveSocketLocation(const AActor* FocusTarget, FName SocketName, FVector& OutLocation) const;
 	const FTerFocusCameraProfile& ResolveProfile(const FGameplayTag& ProfileTag) const;
@@ -174,6 +178,7 @@ private:
 	FVector CurrentFocusPoint = FVector::ZeroVector;
 	FVector BlendFromFocusPoint = FVector::ZeroVector;
 	bool bFocusPointInitialized = false;
+	TOptional<FVector> PlayerRelativeOffset;
 
 	FVector LaggedSocketWorldLocation = FVector::ZeroVector;
 	bool bSocketLagInitialized = false;

@@ -140,6 +140,10 @@ public:
 	void MarkPendingTurnDone() { bPendingTurnDone = true; }
 	float GetPendingFacingTolerance() const;
 	virtual float GetSpacingDistance(float Margin) const;
+	// false면 이번 결정에서 공격 패턴을 고르지 않고 간격 이동(GetSpacingDistance)만 한다. 후방 재배치 패턴은 막지 않는다.
+	virtual bool CanSelectPattern() const { return true; }
+	// false면 이 패턴을 지금 후보에서 뺀다(선택과 "이 거리에서 쓸 패턴이 있나" 검사 모두). 보스별 국면 규칙용.
+	virtual bool IsPatternAllowed(const UBossPatternData* Pattern) const { return true; }
 	// 0보다 크면 너무 가깝다: 이 거리까지 물러나야 준비된 패턴을 쓸 수 있다.
 	float GetBackOffDistance() const;
 

@@ -1,0 +1,41 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Prologue.Prologue_Scene2_SendToTutorial",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G78F1027040C51497A9214F99147212A2"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G78F1027040C51497A9214F99147212A2",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G78F1027040C51497A9214F99147212A2",
+				"source": "자, 시뮬레이션 준비해줄게."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 3,
+			"next": "Node.End"
+		}
+	]
+}

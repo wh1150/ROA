@@ -1,0 +1,193 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_11_Boss",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.GCCBC60FD4045052CD451719F01D4044F"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.GCCBC60FD4045052CD451719F01D4044F",
+			"type": "Action",
+			"actionId": "Lock Door",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Lock"
+				},
+				"bActive": false,
+				"bImmediate": false
+			},
+			"next": "Node.G42D4ACD04428FA2B444B6F99A7CA5914"
+		},
+		{
+			"nodeId": "Node.G2B9FBA184563834771095CBC47AEA1D2",
+			"type": "Action",
+			"actionId": "Issue Boss",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Boss",
+				"bResetProgress": false
+			},
+			"next": "Node.G68D0B5454ABD835B6135D28834FF56D7"
+		},
+		{
+			"nodeId": "Node.G8722414D409E6A8A1E5DDEAC90281FB0",
+			"type": "Action",
+			"actionId": "Check Boss",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 100000000,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Boss",
+				"bWait": true
+			},
+			"next": "Node.G276199234F5B45B6FB9A88B80CB57166"
+		},
+		{
+			"nodeId": "Node.GF43740B248472BABC015109FE2DCCA18",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GF43740B248472BABC015109FE2DCCA18",
+				"source": "강력한 상대니까 조심해서..."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.GCE06E05A4EA4B3286FB4338A7BCE577C"
+		},
+		{
+			"nodeId": "Node.GCE06E05A4EA4B3286FB4338A7BCE577C",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GCE06E05A4EA4B3286FB4338A7BCE577C",
+				"source": "......"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G18EAB77F46E1073FCBDE33A8E68B9C53"
+		},
+		{
+			"nodeId": "Node.G18EAB77F46E1073FCBDE33A8E68B9C53",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G18EAB77F46E1073FCBDE33A8E68B9C53",
+				"source": "... 이런! 엘리 지금 당장...!"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G43E1E5BE4AD8156F21BEEE9CE0192DEA"
+		},
+		{
+			"nodeId": "Node.G42D4ACD04428FA2B444B6F99A7CA5914",
+			"type": "Action",
+			"actionId": "Spawn Boss",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Boss"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.G2B9FBA184563834771095CBC47AEA1D2"
+		},
+		{
+			"nodeId": "Node.G43E1E5BE4AD8156F21BEEE9CE0192DEA",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G43E1E5BE4AD8156F21BEEE9CE0192DEA",
+				"source": "(통신이 끊어진다.)"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G8722414D409E6A8A1E5DDEAC90281FB0"
+		},
+		{
+			"nodeId": "Node.G68D0B5454ABD835B6135D28834FF56D7",
+			"type": "Action",
+			"actionId": "Start Boss Combat",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Combat.StartBossCombat",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Boss"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.GF43740B248472BABC015109FE2DCCA18"
+		},
+		{
+			"nodeId": "Node.G276199234F5B45B6FB9A88B80CB57166",
+			"type": "Delay",
+			"seconds": 1,
+			"next": "Node.End"
+		}
+	]
+}

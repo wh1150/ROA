@@ -47,9 +47,9 @@ void ATerAmbientVolume::BeginPlay()
 	Super::BeginPlay();
 	UShapeComponent* Trigger = Shape == ETerAmbientVolumeShape::Box
 		? static_cast<UShapeComponent*>(Box) : static_cast<UShapeComponent*>(Sphere);
-	Trigger->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::OnListenerBeginOverlap);
-	Trigger->OnComponentEndOverlap.AddDynamic(this, &ThisClass::OnListenerEndOverlap);
-	Audio->OnAudioFinished.AddDynamic(this, &ThisClass::OnAudioFinished);
+	Trigger->OnComponentBeginOverlap.AddUniqueDynamic(this, &ThisClass::OnListenerBeginOverlap);
+	Trigger->OnComponentEndOverlap.AddUniqueDynamic(this, &ThisClass::OnListenerEndOverlap);
+	Audio->OnAudioFinished.AddUniqueDynamic(this, &ThisClass::OnAudioFinished);
 	Manager = Cast<ATerAmbientManager>(UGameplayStatics::GetActorOfClass(this, ATerAmbientManager::StaticClass()));
 	if (ATerAmbientManager* AmbientManager = Manager.Get())
 	{

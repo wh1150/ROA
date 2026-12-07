@@ -60,6 +60,10 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	CombatComponent = CreateDefaultSubobject<UTerEnemyCombatComponent>(TEXT("CombatComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerAdaptivePoiseComponent>(TEXT("PoiseComponent"));
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
+	
+	// 화면 밖에서는 몽타주(루트모션·몽타주 노티파이)만 갱신한다. 평시에는 거리·화면 크기에 따라 갱신 빈도를 낮춘다.
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
+	GetMesh()->bEnableUpdateRateOptimizations = true;
 }
 
 UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
@@ -74,6 +78,7 @@ float ATerWalkerCharacter::GetKillNuxReward() const
 
 bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
+	if (IsValid(AIController)) AIController->SetIdleMovementPaused(false);
 	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
 }
 
@@ -81,6 +86,8 @@ void ATerWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	DefaultAnimTickOption = GetMesh()->VisibilityBasedAnimTickOption;
+	bDefaultUpdateRateOptimizations = GetMesh()->bEnableUpdateRateOptimizations;
 	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
 	
@@ -219,6 +226,15 @@ bool ATerWalkerCharacter::ForceDetectPlayer(ATerCharacter* Player)
 	// OnSquadJoined 는 실패해도 캐릭터 TargetPlayer 를 먼저 채우므로, 성공 시에만 설정되는 컨트롤러 타깃으로 판정한다.
 	UTerWalkerSquadSubsystem::JoinSquad(this, Player);
 	return AIController->TargetPlayer == Player;
+}
+
+// 플레이어 인식 시작/종료 때 컨트롤러가 부른다. 화면 밖 애니메이션 갱신 정책을 바꾼다.
+void ATerWalkerCharacter::SetCombatAnimUpdate(const bool bInCombat)
+{
+	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	{
+		MeshComp->bEnableUpdateRateOptimizations = bInCombat ? false : bDefaultUpdateRateOptimizations;
+	}
 }
 
 bool ATerWalkerCharacter::StartTurn(const float TargetYaw)

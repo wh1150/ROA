@@ -1,5 +1,6 @@
 #include "GameModes/TerGameMode.h"
 
+#include "Cinematic/TerTitleSequenceDirector.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -17,6 +18,7 @@
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
+#include "TerLogChannels.h"
 #include "TimerManager.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
@@ -25,6 +27,7 @@
 namespace TerGameMode_LoadingPrivate
 {
 	constexpr double CatalogWaitSeconds = 75.0;
+	constexpr float InLevelPreparationPollInterval = 0.05f;
 }
 
 bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experience, FString& Reason, FString& Error)
@@ -69,7 +72,18 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 		RegisterSaveSectionBundle(PC->GetPlayerState<ATerPlayerState>());
 	}
 	if (!bHasPlayer) { Reason = TEXT("Waiting for the local player controller"); return false; }
-	if (!WaitForRestCatalog(Reason, Error) || !PrepareSaveRuntime(Reason, Error))
+	if (!WaitForRestCatalog(Reason, Error))
+	{
+		return false;
+	}
+
+	// Experience and UI can become ready while the player and enemy spawning remain on hold.
+	if (InLevelTitleDirector.IsValid() && !bInLevelNewGameRequested)
+	{
+		return true;
+	}
+
+	if (!PrepareSaveRuntime(Reason, Error))
 	{
 		return false;
 	}
@@ -104,6 +118,59 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 	}
 	bInitialWorldPrepared = true;
 	return true;
+}
+
+bool ATerGameMode::RegisterInLevelTitle(ATerTitleSequenceDirector* Director)
+{
+	if (GetNetMode() != NM_Standalone || bIsTitleWorld || bSaveRuntimeOpened || bInitialPlacementStarted
+		|| bInitialWorldPrepared || InLevelTitleDirector.IsValid() || !IsValid(Director) || Director->GetWorld() != GetWorld())
+	{
+		return false;
+	}
+
+	InLevelTitleDirector = Director;
+	return true;
+}
+
+bool ATerGameMode::RequestInLevelNewGame(ATerTitleSequenceDirector* Director, FSimpleDelegate OnGameplayReady)
+{
+	if (!IsValid(Director) || Director != InLevelTitleDirector.Get() || bInLevelNewGameRequested
+		|| !LoadedExperience || !IsExperienceLoaded() || bSaveRuntimeFailureLatched || GetWorld()->bIsTearingDown)
+	{
+		return false;
+	}
+
+	bInLevelNewGameRequested = true;
+	InLevelGameplayReady = MoveTemp(OnGameplayReady);
+	PollInLevelGameplayPreparation();
+	return true;
+}
+
+void ATerGameMode::PollInLevelGameplayPreparation()
+{
+	FString Reason;
+	FString Error;
+	if (!bInitialWorldPrepared)
+	{
+		PrepareLoadingWorld(LoadedExperience, Reason, Error);
+	}
+
+	if (bSaveRuntimeFailureLatched || !Error.IsEmpty())
+	{
+		bSaveRuntimeFailureLatched = true;
+		InLevelGameplayReady.Unbind();
+		UE_LOG(LogTer, Error, TEXT("Could not start an in-level new game: %s. Returning to the title."),
+			Error.IsEmpty() ? TEXT("Initial player placement failed") : *Error);
+		GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ReturnToTitleAfterStartupFailure);
+		return;
+	}
+
+	TryStartGameplayRuntime();
+	if (!bGameplayRuntimeStarted)
+	{
+		GetWorldTimerManager().SetTimer(InLevelGameplayPreparationTimer, this, &ThisClass::PollInLevelGameplayPreparation,
+			TerGameMode_LoadingPrivate::InLevelPreparationPollInterval, false);
+	}
 }
 
 bool ATerGameMode::WaitForRestCatalog(FString& Reason, FString& Error)

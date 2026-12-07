@@ -12,6 +12,17 @@ namespace Ter::MuleRig
 	TERENEMY_API FVector GetToeTipRest(int32 FootIndex);
 	/** Shared front stomp targets, used by the gait and the impact footprint. */
 	TERENEMY_API FVector GetStompToeTip(int32 FrontFootIndex);
+	/** Front-bar contacts for the independent bulldozer attack. */
+	TERENEMY_API FVector GetBulldozerToeTip(int32 FrontFootIndex);
+	/** Front shoulder wheel centers/axles measured from the reviewed mesh, in rig reference space. */
+	TERENEMY_API FVector GetFrontShoulderPivotRest(int32 FrontFootIndex);
+	TERENEMY_API FVector GetFrontShoulderAxisRest(int32 FrontFootIndex);
+	/** Independent housing roll bearing above the shoulder linkage. */
+	TERENEMY_API FVector GetFrontHousingPivotRest(int32 FrontFootIndex);
+	TERENEMY_API FVector GetFrontHousingAxisRest(int32 FrontFootIndex);
+	/** Steering link's bearing inside the pitch base. */
+	TERENEMY_API FVector GetFrontSteeringPivotRest(int32 FrontFootIndex);
+	TERENEMY_API FVector GetFrontSteeringAxisRest(int32 FrontFootIndex);
 	/** Cut at Lower05, carried by the surviving Lower08 segment. */
 	TERENEMY_API FVector GetStumpContactRest(int32 FootIndex);
 }
@@ -28,12 +39,46 @@ struct FTerMuleLooseHingeState
 	UPROPERTY() bool bInitialized = false;
 };
 
+/** Local powered-joint solution, retained across ControlRigComponent's per-frame bone reset. */
+USTRUCT()
+struct FTerMuleLegPoseState
+{
+	GENERATED_BODY()
+	UPROPERTY() FQuat UpperRotation = FQuat::Identity;
+	UPROPERTY() FQuat SteeringRotation = FQuat::Identity;
+	UPROPERTY() FQuat MidRotation = FQuat::Identity;
+	UPROPERTY() FQuat KneeRotation = FQuat::Identity;
+	UPROPERTY() double AnkleOffset = 0.0;
+	UPROPERTY() double ShinOffset = 0.0;
+	UPROPERTY() double PassiveAnkleAngle = 0.0;
+	UPROPERTY() FVector4 ReturnAngles = FVector4(0, 0, 0, 0);
+	UPROPERTY() FVector RearPushAnchorWorld = FVector::ZeroVector;
+	UPROPERTY() FVector SweepAnchorWorld = FVector::ZeroVector;
+	UPROPERTY() bool bHasSweepAnchor = false;
+	UPROPERTY() bool bDrivingSweepArm = false;
+	UPROPERTY() FQuat RearSlideStartRotation = FQuat::Identity;
+	UPROPERTY() FVector4 LiftAngles = FVector4(0, 0, 0, 0);
+	UPROPERTY() double ReturnAnkleOffset = 0.0;
+	UPROPERTY() double ReturnShinOffset = 0.0;
+	UPROPERTY() double FrontBarWeight = 0.0;
+	UPROPERTY() double FrontLiftWeight = 0.0;
+	UPROPERTY() double FrontPlantHeight = 0.0;
+	UPROPERTY() double RecoveryStep = -1.0;
+	UPROPERTY() FVector4 RecoveryEndAngles = FVector4(0, 0, 0, 0);
+	UPROPERTY() double RearSlideWeight = 0.0;
+	UPROPERTY() bool bRearSlideReturning = false;
+	UPROPERTY() bool bInitialized = false;
+	UPROPERTY() bool bBroken = false;
+	UPROPERTY() bool bFootTips = false;
+};
+
 /**
  * Solves the MULE's imported Blender mechanism in Control Rig global space.
  *
- * Body and lower-leg links are deliberately solved as local-X hinges. Upper
- * leg bones remain ball joints, while Mid bones preserve only their local-Y
- * axial twist. The four optional target transforms are normally supplied by
+ * Body and lower-leg links are deliberately solved as local-X hinges. Front
+ * shoulder linkage and housing use separate measured bearings; Lower00 bends
+ * only around the cylinder axle. Rear steering retains its yaw/neck-roll solve.
+ * The four optional target transforms are normally supplied by
  * a gait node; disabling bUseLocomotorTargets uses CTRL_Foot_*.
  *
  * With bTargetsAreFootTips the targets are toe tips (Lower01 tail): the foot
@@ -80,6 +125,25 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	/** Weight of the moving stump support pose; idle preserves its planted contact. */
 	UPROPERTY(meta = (Input))
 	double BrokenSupportAlpha = 0.0;
+	/** Front legs prefer a transverse, horizontal bar instead of the walking support pose. */
+	UPROPERTY(meta = (Input))
+	double FrontBarPose = 0.0;
+	/** Upward knee/pitch tuck before the front bar closes inward. */
+	UPROPERTY(meta = (Input)) double FrontBarLiftPose = 0.0;
+	/** Negative outside recovery; 0..1 places right foot, left foot, then stands on both contacts. */
+	UPROPERTY(meta = (Input)) double FrontRecoveryProgress = -1.0;
+	/** Authored prone slide on both hind legs; decreases as they replant for standing. */
+	UPROPERTY(meta = (Input)) double RearSlidePose = 0.0;
+	/** Seconds into the stomp combo. Drives the embedded right arm's physical hinges. */
+	UPROPERTY(meta = (Input)) double ComboStompTime = -1.0;
+	/** Gait stomp input. Values at or below -1 encode the stationary heavy plant leg clock. */
+	UPROPERTY(meta = (Input)) double StompClosure = 0.0;
+	/** The jump brace drives the powered pitch hinges against planted soles. */
+	UPROPERTY(meta = (Input)) double LeapTuck = -1.0;
+	/** Seconds into the stomp, airborne left sweep and hull landing. */
+	UPROPERTY(meta = (Input)) double SweepTime = -1.0;
+	/** Component-space toe offset. Signed height selects left (+) or right (-). */
+	UPROPERTY(meta = (Input)) FVector RearKickOffset = FVector::ZeroVector;
 
 	/** Resting legs may extend the ankle instead of retaining an upright shin. */
 	UPROPERTY(meta = (Input))
@@ -182,5 +246,7 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 
 	UPROPERTY() FTerMuleLooseHingeState LooseAnkle;
 	UPROPERTY() FTerMuleLooseHingeState LooseCylinder;
+	UPROPERTY() bool bDrivingJumpExtension = false;
+	UPROPERTY() TArray<FTerMuleLegPoseState> LegPoses;
 };
 

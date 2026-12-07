@@ -24,6 +24,8 @@ struct TERGAME_API FTerObjectiveViewEntry
 	UPROPERTY(BlueprintReadOnly)
 	FName TargetId;
 	UPROPERTY(BlueprintReadOnly)
+	FName MarkerTargetId;
+	UPROPERTY(BlueprintReadOnly)
 	bool bShowMarker = false;
 
 	UPROPERTY(BlueprintReadOnly)

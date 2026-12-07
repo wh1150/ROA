@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Boss/Stalker/TerStalkerAttackAbility.h"
+#include "Boss/TerBossMontageSectionLoop.h"
 #include "TerStalkerLegSweepAbility.generated.h"
 
 // 스토커 앞다리 쓸기. 선딜 추적 구간(Tracking.Begin ~ Commit) 동안 타겟이 StrikePoint(다리가 내려찍는 지점)에
@@ -30,6 +31,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm/s"))
 	float AlignSpeed = 400.0f;
 
+	// 맞춤 걷기 중에만 걷기 최대 속도(MaxWalkSpeed, 시트 MoveSpeed)를 AlignSpeed까지 올린다. 끄면 AlignSpeed가
+	// MaxWalkSpeed에서 막힌다. 걷기가 끝나거나 능력이 끝나면 원래 값으로 돌린다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep")
+	bool bAlignRaisesMaxWalkSpeed = false;
+
+	virtual bool WalksDuringTracking() const override { return AlignSpeed > 0.0f; }
+
 	// 이 거리 안이면 맞춘 것으로 보고 멈춘다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="cm"))
 	float AlignTolerance = 30.0f;
@@ -47,6 +55,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="0", Units="s"))
 	float SidePredictTime = 1.0f;
 
+	// 몽타주에 이 이름의 섹션이 있으면 HoldLoopCount번 반복한 뒤 다음 섹션으로 넘어간다(발악 StompFrenzy: 부서진 앞다리가
+	// 박힌 채 버둥대는 구간. 한 번이 약 3초라 4면 약 12초). 섹션이 없는 몽타주는 그대로 재생한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep")
+	FName HoldLoopSection = TEXT("Struggle");
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegSweep", meta=(ClampMin="1"))
+	int32 HoldLoopCount = 4;
+
 protected:
 	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const override;
 
@@ -54,8 +70,13 @@ private:
 	// 지금 재생 중인 몽타주에서 현재 추적 구간(끝 이벤트가 Commit인 Boss Gameplay Window)이 끝날 때까지 남은 시간. 없으면 -1.
 	float GetTimeToCommit(const class ABossBaseCharacter* Boss) const;
 
+	void RestoreMaxWalkSpeed(class ABossBaseCharacter* Boss);
+
 	bool bAligning = false;
+	float SavedMaxWalkSpeed = -1.0f;
 	bool bMirror = false;
 	bool bWasTracking = false;
 	float AlignPastCommitLeft = 0.0f;
+	FBossMontageSectionLoop HoldLoop;
+	bool bHoldLoopStarted = false;
 };

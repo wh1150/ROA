@@ -1,0 +1,26 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Training.Training_Sub_10_Boss",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 560,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G5829E43B4D136F9AE28A4C8100530227",
+			"x": 208,
+			"y": 16
+		},
+		{
+			"nodeId": "Node.GB842C62247639C2B59A400A02CC9B707",
+			"x": 208,
+			"y": -96
+		}
+	]
+}

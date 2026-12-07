@@ -73,6 +73,7 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	Request.AttackVFXActor = Params.AttackVFXActor;
 	Request.SwingTargetState = Params.SwingTargetState;
 	Request.DroneParryAttack = Params.DroneParryAttack;
+	Request.HeldParryAttack = Params.HeldParryAttack;
 	Request.DroneBulletInterval = Params.DroneBulletInterval;
 	if (Params.bArmorOnly)
 	{

@@ -34,6 +34,10 @@ ATerSniperRifleWalkerCharacter::ATerSniperRifleWalkerCharacter(const FObjectInit
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	
+	// 레이저는 저격 Walker 가 화면 밖이어도 보이므로 항상 실제 포즈로 갱신한다.
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	GetMesh()->bEnableUpdateRateOptimizations = false;
 }
 
 void ATerSniperRifleWalkerCharacter::BeginPlay()

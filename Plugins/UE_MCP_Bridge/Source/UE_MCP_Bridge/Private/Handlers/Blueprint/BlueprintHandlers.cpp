@@ -288,7 +288,7 @@ void FBlueprintHandlers::RegisterHandlers(FMCPHandlerRegistry& Registry)
 		SpecGraphName,
 		SpecGraphSelector,
 		SpecNodeId,
-		MCPParam::Optional(TEXT("breakOrphanedPins"), EType::Boolean, TEXT("Also break the links holding orphaned pins alive, which removes those pins")),
+		MCPParam::Optional(TEXT("breakOrphanedPins"), EType::Boolean, TEXT("Also break the links and reset the values holding orphaned pins alive, which removes those pins")),
 	});
 	Registry.RegisterHandler(TEXT("disconnect_pins"), &DisconnectPins, {
 		SpecAssetPath,

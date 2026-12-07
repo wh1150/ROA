@@ -4,6 +4,7 @@
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/TerCameraSettings.h"
 #include "Camera/Mode/TerCameraMode.h"
+#include "Camera/Mode/TerCameraMode_Focus.h"
 #include "Camera/Mode/TerCameraMode_Shoulder.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
@@ -112,7 +113,7 @@ FTerCameraRequestHandle UTerCameraComponent::AddCameraRequest(
 	Request.ProfileTag = ProfileTag;
 	Request.RequestKind = RequestKind;
 	Request.Id = NextRequestId++;
-	Request.Requester = Requester;
+	Request.Requester = Requester;	
 	Request.TargetActor = TargetActor;
 	Request.AnchorActor = AnchorActor;
 	Request.bRequesterBound = Requester != nullptr;
@@ -404,7 +405,7 @@ const FTerCameraRequest* UTerCameraComponent::GetWinningRequestForMode(TSubclass
 	return SelectWinningRequest(CameraRequests, GetDefault<UTerCameraSettings>()->RequestKindOrder, NormalizedMode);
 }
 
-void UTerCameraComponent::UpdateCameraModes()
+bool UTerCameraComponent::UpdateCameraModes(APlayerController* PlayerController)
 {
 	PruneInvalidStateSources();
 	PruneInvalidRequesterRequests();
@@ -423,7 +424,19 @@ void UTerCameraComponent::UpdateCameraModes()
 		}
 	}
 #endif
-	CameraModeStack->PushCameraMode(TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass);
+	const TSubclassOf<UTerCameraMode> ModeClass = TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass;
+	const bool bIsFocusMode = ModeClass && ModeClass->IsChildOf(UTerCameraMode_Focus::StaticClass());
+	if (!bIsFocusMode && PlayerController && LastRotationController.Get() == PlayerController
+		&& LastFocusViewRotation.IsSet())
+	{
+		// Seed the incoming mode before activation or view evaluation reads the controller.
+		FRotator ExitRotation = (LastFocusViewRotation.GetValue() + ExternalControlRotationDelta).GetNormalized();
+		ExitRotation.Roll = 0.0f;
+		PlayerController->SetControlRotation(ExitRotation);
+	}
+
+	CameraModeStack->PushCameraMode(ModeClass);
+	return bIsFocusMode;
 }
 
 float UTerCameraComponent::UpdateSpeedFieldOfViewOffset(float DeltaTime)
@@ -498,6 +511,7 @@ void UTerCameraComponent::UpdateZoom(float DeltaTime)
 void UTerCameraComponent::ResetAfterTeleport()
 {
 	LastRotationController.Reset();
+	LastFocusViewRotation.Reset();
 	ExternalControlRotationDelta = FRotator::ZeroRotator;
 	// Teleport overlaps may have selected a different mode; reset the destination stack, not the previous one.
 	UpdateCameraModes();
@@ -518,9 +532,10 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 		? (PlayerController->GetControlRotation() - LastWrittenControlRotation).GetNormalized()
 		: FRotator::ZeroRotator;
 
-	UpdateCameraModes();
+	const bool bIsFocusMode = UpdateCameraModes(PlayerController);
 	UpdateZoom(DeltaTime);
 
+	LastFocusViewRotation.Reset();
 	FTerCameraModeView CameraModeView;
 	if (!CameraModeStack->EvaluateStack(DeltaTime, CameraModeView))
 	{
@@ -531,12 +546,21 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	// Keep the controller in sync with the view so movement input stays camera relative.
 	if (PlayerController)
 	{
+		if (bIsFocusMode)
+		{
+			LastFocusViewRotation = CameraModeView.Rotation;
+		}
+
 		if (ATerCharacter* Character = Cast<ATerCharacter>(GetTargetActor()))
 		{
 			if (UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement())
 			{
+				const float MovementReferenceYaw = CameraModeView.bUseViewYawForMovement
+					? CameraModeView.Rotation.Yaw
+					: CameraModeView.ControlRotation.Yaw;
+
 				Movement->UpdateMovementReferenceYaw(
-					CameraModeView.ControlRotation.Yaw,
+					MovementReferenceYaw,
 					CameraModeView.bPreserveMovementReferenceYaw);
 				Movement->SetFixedCameraMovementFacing(CameraModeView.bPreserveMovementReferenceYaw);
 			}
@@ -718,8 +742,14 @@ void UTerCameraComponent::DrawDebug(UCanvas* Canvas) const
 
 void UTerCameraComponent::ApplySpatialTransition(const FTransform& Transform)
 {
-	LastWrittenControlRotation.Yaw = FRotator::NormalizeAxis(
-		LastWrittenControlRotation.Yaw + Transform.Rotator().Yaw);
+	const double DeltaYaw = Transform.Rotator().Yaw;
+	LastWrittenControlRotation.Yaw = FRotator::NormalizeAxis(LastWrittenControlRotation.Yaw + DeltaYaw);
+	if (LastFocusViewRotation.IsSet())
+	{
+		FRotator& FocusRotation = LastFocusViewRotation.GetValue();
+		FocusRotation.Yaw = FRotator::NormalizeAxis(FocusRotation.Yaw + DeltaYaw);
+	}
+
 	if (CameraModeStack)
 	{
 		CameraModeStack->ApplySpatialTransition(Transform);

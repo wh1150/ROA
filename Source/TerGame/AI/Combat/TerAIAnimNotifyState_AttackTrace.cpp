@@ -119,6 +119,13 @@ void UAIAnimNotifyState_AttackTrace::DrawPreview(USkeletalMeshComponent* MeshCom
 			}
 			continue;
 		}
+		if (Part.Shape == EAIAttackTraceShape::Sector)
+		{
+			const AActor* Owner = Mesh->GetOwner();
+			const FQuat Rotation = FRotator(0.0, Owner ? Owner->GetActorRotation().Yaw : Mesh->GetComponentRotation().Yaw, 0.0).Quaternion();
+			Part.DrawDebugSector(MeshComp->GetWorld(), Base, Rotation, FColor::Green, 0.1f);
+			continue;
+		}
 		FVector Tip = Base;
 		if (Part.SampleCount > 1)
 		{

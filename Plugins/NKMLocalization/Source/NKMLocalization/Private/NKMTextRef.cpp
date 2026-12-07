@@ -275,11 +275,26 @@ bool FNKMTextRef::ExportTextItem(
 
 bool FNKMTextRef::ImportTextItem(const TCHAR*& Buffer, const int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
 {
+	// An unset ref exports as "", and Blueprint compiles an empty struct literal as "()": both import as unset.
+	if (FCString::Strncmp(Buffer, TEXT("()"), 2) == 0)
+	{
+		*this = FNKMTextRef();
+		Buffer += 2;
+		return true;
+	}
+
 	FString Imported;
 	const TCHAR* NewBuffer = FPropertyHelpers::ReadToken(Buffer, Imported, true);
 	if (!NewBuffer)
 	{
 		return false;
+	}
+
+	if (Imported.TrimStartAndEnd().IsEmpty())
+	{
+		*this = FNKMTextRef();
+		Buffer = NewBuffer;
+		return true;
 	}
 
 	FNKMTextRef Parsed;

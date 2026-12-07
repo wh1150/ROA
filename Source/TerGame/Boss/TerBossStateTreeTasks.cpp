@@ -260,7 +260,8 @@ EStateTreeRunStatus FBossObserveTask::Tick(FStateTreeExecutionContext& Context, 
 	}
 	Data.Elapsed += DeltaTime;
 	// 루트모션 이동은 Actor 방향 기준이라, 타겟을 계속 바라보면 옆걸음이 타겟 주위를 도는 원이 된다.
-	if (Data.AIController->ShouldTurnBodyToTarget())
+	// StateTree 밖에서 시작된 패턴(스토커 발악 등)이 재생 중이면 몸 방향은 그 패턴이 맡는다(user 2026-12-03: 박힌 채 회전).
+	if (!Boss->IsPatternActive() && Data.AIController->ShouldTurnBodyToTarget())
 	{
 		FRotator Rotation = Boss->GetActorRotation();
 		Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw,

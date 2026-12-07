@@ -25,7 +25,8 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnSquadMembersChanged(int32 SquadIndex) override;
-
+	virtual void OnSquadSleepChanged(int32 SquadIndex, bool bSleeping) override;
+	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Patrol")
 	TObjectPtr<USplineComponent> Spline;
 

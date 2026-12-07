@@ -283,7 +283,8 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 	const UActorComponent* HitComponent,
 	const float RawDamage,
 	TSet<FName>* AppliedEntries,
-	const bool bIncludeGlobalArmor)
+	const bool bIncludeGlobalArmor,
+	const float ArmorDamageScale)
 {
 	if (RuntimeStates.Num() != ArmorEntries.Num())
 	{
@@ -328,7 +329,9 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 		Result.HitVFXOverrideProfile = ArmorHitVFXProfile.Get();
 	}
 
-	const float ArmorDamage = FMath::IsFinite(RawDamage) ? FMath::Max(0.0f, RawDamage) : 0.0f;
+	// ArmorDamageScale only changes how much armor breaks; the HP damage above keeps RawDamage.
+	const float ArmorScale = FMath::IsFinite(ArmorDamageScale) ? FMath::Max(0.0f, ArmorDamageScale) : 1.0f;
+	const float ArmorDamage = (FMath::IsFinite(RawDamage) ? FMath::Max(0.0f, RawDamage) : 0.0f) * ArmorScale;
 	TArray<int32, TInlineAllocator<8>> ChangedEntryIndices;
 	TArray<int32, TInlineAllocator<8>> DepletedEntryIndices;
 	for (const int32 EntryIndex : AppliedEntryIndices)
@@ -381,6 +384,10 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 	for (const int32 EntryIndex : ChangedEntryIndices)
 	{
 		BroadcastEntryAtIndex(EntryIndex);
+	}
+	if (Result.bAnyEntryDepleted)
+	{
+		DepletionReactionOverride.ExecuteIfBound(Result);
 	}
 	return Result;
 }

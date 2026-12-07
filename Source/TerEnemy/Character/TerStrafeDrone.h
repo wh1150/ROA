@@ -715,6 +715,7 @@ private:
 	void FireShot();
 	/** 일반 사격·탑승 사격에서 공통으로 쓰는 총구 섬광, 탄 궤적, 탄피 배출. */
 	void PlayShotFX(const FVector& Start, const FVector& End);
+	void MoveDuringRide(FVector Delta, const FRotator& Rotation);
 	void TickStartled(float DeltaSeconds);
 	void TickRidden(float DeltaSeconds);
 	void EnterRidden();

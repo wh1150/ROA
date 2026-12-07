@@ -1,0 +1,74 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_Move",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G525C83514C02D1ECCDBBF19E6E11D159"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G525C83514C02D1ECCDBBF19E6E11D159",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.GC40D72D0419A27780C76D5AD270D6A71"
+		},
+		{
+			"nodeId": "Node.GC40D72D0419A27780C76D5AD270D6A71",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GC40D72D0419A27780C76D5AD270D6A71",
+				"source": "좋아, 문제 없는 것 같네."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G0518423A4637D0342AC10CB71023F3AC"
+		},
+		{
+			"nodeId": "Node.G0518423A4637D0342AC10CB71023F3AC",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G0518423A4637D0342AC10CB71023F3AC",
+				"source": "앞으로 계속 이동해봐."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 5,
+			"next": "Node.End"
+		}
+	]
+}

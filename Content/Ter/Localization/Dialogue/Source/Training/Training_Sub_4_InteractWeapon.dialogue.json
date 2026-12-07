@@ -1,0 +1,520 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Training.Training_Sub_InteractWeapon",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.GE4DE814C446EFE140F7B72B9678704CA"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.GAF23D8F3450BADFD354FE5892AA25091",
+			"type": "Action",
+			"actionId": "Force Equip Katana",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Item.EquipItem",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 2,
+			"payload":
+			{
+				"ItemDefinition": "/Game/Ter/Item/Definition/Equipment/Weapon/DA_Katana_1.DA_Katana_1",
+				"bEquipImmediately": true,
+				"Slot":
+				{
+					"slotType":
+					{
+						"tagName": "Ter.Item.Equipment.Slot.Weapon.Katana"
+					},
+					"slotIndex": 0
+				}
+			},
+			"next": "Node.GE8F5E52D47491C7731256798AB8B6D7B"
+		},
+		{
+			"nodeId": "Node.GE4DE814C446EFE140F7B72B9678704CA",
+			"type": "Action",
+			"actionId": "Check_Training_Interact",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 100000000,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Interact",
+				"bWait": true
+			},
+			"next": "Node.GAF23D8F3450BADFD354FE5892AA25091"
+		},
+		{
+			"nodeId": "Node.GBB96E914490C4453281F3D83816EDCB9",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GBB96E914490C4453281F3D83816EDCB9",
+				"source": "훈련용 워커야. 무기를 사용해서 처치해봐."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.GF95B597F483A20BFB5E8D5860757FF20"
+		},
+		{
+			"nodeId": "Node.GDDB6355340817F207E0266B08A5FFE3F",
+			"type": "Action",
+			"actionId": "Issue_Training_Combat1",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat1",
+				"bResetProgress": false
+			},
+			"next": "Node.GB1481F014AEEB395159D0EBEB02C802B"
+		},
+		{
+			"nodeId": "Node.GF95B597F483A20BFB5E8D5860757FF20",
+			"type": "Action",
+			"actionId": "Check_Training_Combat1",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat1",
+				"bWait": true
+			},
+			"next": "Node.GACFDEF7C4111293D49F50AB265A171DC"
+		},
+		{
+			"nodeId": "Node.GACFDEF7C4111293D49F50AB265A171DC",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GACFDEF7C4111293D49F50AB265A171DC",
+				"source": "좋아. 잘했어."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 3,
+			"next": "Node.GEF8781A0451092EE210F97BCC4482EA3"
+		},
+		{
+			"nodeId": "Node.G73B21E1E4EF2757F6A71C08ECECCDCE5",
+			"type": "Action",
+			"actionId": "Spawn Combat 1",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Enemies1"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.GDDB6355340817F207E0266B08A5FFE3F"
+		},
+		{
+			"nodeId": "Node.GB1481F014AEEB395159D0EBEB02C802B",
+			"type": "Action",
+			"actionId": "Hint_Attack",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Combat_1"
+			},
+			"next": "Node.G0CFBC62F4CDFBA8D7B5977824890A975"
+		},
+		{
+			"nodeId": "Node.GBD57B74A4D2331A4ADE5FBB3DD1255C3",
+			"type": "Action",
+			"actionId": "Force Equip Default Wing",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Item.EquipItem",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 2,
+			"payload":
+			{
+				"ItemDefinition": "/Game/Ter/Item/Definition/Equipment/Frame/DA_Frame_Wing3.DA_Frame_Wing3",
+				"bEquipImmediately": true,
+				"Slot":
+				{
+					"slotType":
+					{
+						"tagName": "Ter.Item.Equipment.Slot.Static.Back"
+					},
+					"slotIndex": 0
+				}
+			},
+			"next": "Node.G69AF87C94666AF374A80CF84176F96E8"
+		},
+		{
+			"nodeId": "Node.GF885F5A84166EA8745A4FB81EEBCBF0E",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.GF885F5A84166EA8745A4FB81EEBCBF0E",
+				"source": "원래 여기서 세 기나 등장했나?"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G34E08E0741EA71208F6FEDA732ACA57F"
+		},
+		{
+			"nodeId": "Node.G34E08E0741EA71208F6FEDA732ACA57F",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G34E08E0741EA71208F6FEDA732ACA57F",
+				"source": "이상하네..."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 3,
+			"next": "Node.G098F580C46B1D2708DCB548BAFD4866F"
+		},
+		{
+			"nodeId": "Node.G6E94E4D64CAE76E6C14198863447D154",
+			"type": "Action",
+			"actionId": "Spawn Combat 2",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Enemies2"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.GAB652E7547D497168DA434BA5A411464"
+		},
+		{
+			"nodeId": "Node.G409683944FD3F9D20B61A0B195B1FE13",
+			"type": "Action",
+			"actionId": "Door Active",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Door"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.GAD59E7394F8D8DA31F1C63A1245A9D95",
+			"type": "Action",
+			"actionId": "WeaponRack Event",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "WeaponRack"
+				},
+				"bActive": false,
+				"bImmediate": false
+			},
+			"next": "Node.G73B21E1E4EF2757F6A71C08ECECCDCE5"
+		},
+		{
+			"nodeId": "Node.G60F7E0724218D71BFBF1BBAB949C2BF7",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G60F7E0724218D71BFBF1BBAB949C2BF7",
+				"source": "이제 다음 방으로... 어?"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 2,
+			"next": "Node.G43C0E4D343A2E2E5C85A538BCC9246AB"
+		},
+		{
+			"nodeId": "Node.G43C0E4D343A2E2E5C85A538BCC9246AB",
+			"type": "Action",
+			"actionId": "Issue_Training_Combat2",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.IssueObjective",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat2",
+				"bResetProgress": false
+			},
+			"next": "Node.G8177F8F54B518BCDD2C6AFBAFD3ED236"
+		},
+		{
+			"nodeId": "Node.G47A524E74EE8A4A6768BF0AE487F20C7",
+			"type": "Action",
+			"actionId": "Check_Training_Combat2",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Training_Combat2",
+				"bWait": true
+			},
+			"next": "Node.G5041E4944769A8F805C653B24BB11340"
+		},
+		{
+			"nodeId": "Node.G9CFC687D49A7A1EDA1EC8BB933756873",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G9CFC687D49A7A1EDA1EC8BB933756873",
+				"source": "여러 대도 문제 없네. 다음 방으로 이동하자."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 5,
+			"next": "Node.GA75B72C84BD742CE243A6F8700952C33"
+		},
+		{
+			"nodeId": "Node.GEF8781A0451092EE210F97BCC4482EA3",
+			"type": "Action",
+			"actionId": "Hint_Erase",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.G60F7E0724218D71BFBF1BBAB949C2BF7"
+		},
+		{
+			"nodeId": "Node.G098F580C46B1D2708DCB548BAFD4866F",
+			"type": "Line",
+			"speakerId": "Ark",
+			"text":
+			{
+				"textId": "Text.G098F580C46B1D2708DCB548BAFD4866F",
+				"source": "어렵지 않으니 일단 처리하자."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G47A524E74EE8A4A6768BF0AE487F20C7"
+		},
+		{
+			"nodeId": "Node.GAB652E7547D497168DA434BA5A411464",
+			"type": "Action",
+			"actionId": "Hint_LockOn",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "Combat_2"
+			},
+			"next": "Node.GF885F5A84166EA8745A4FB81EEBCBF0E"
+		},
+		{
+			"nodeId": "Node.G5041E4944769A8F805C653B24BB11340",
+			"type": "Action",
+			"actionId": "Hint_Erase",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowHint",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"HintId": "None"
+			},
+			"next": "Node.G9CFC687D49A7A1EDA1EC8BB933756873"
+		},
+		{
+			"nodeId": "Node.G8177F8F54B518BCDD2C6AFBAFD3ED236",
+			"type": "Action",
+			"actionId": "Focus Spawn",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Focus"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.G6E94E4D64CAE76E6C14198863447D154"
+		},
+		{
+			"nodeId": "Node.GA75B72C84BD742CE243A6F8700952C33",
+			"type": "Delay",
+			"seconds": 3,
+			"next": "Node.G409683944FD3F9D20B61A0B195B1FE13"
+		},
+		{
+			"nodeId": "Node.G0CFBC62F4CDFBA8D7B5977824890A975",
+			"type": "Action",
+			"actionId": "Lock",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Lock"
+				},
+				"bActive": false,
+				"bImmediate": false
+			},
+			"next": "Node.GBB96E914490C4453281F3D83816EDCB9"
+		},
+		{
+			"nodeId": "Node.G69AF87C94666AF374A80CF84176F96E8",
+			"type": "Action",
+			"actionId": "Focus Spawn",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SetActive",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Spawn1 Focus"
+				},
+				"bActive": true,
+				"bImmediate": false
+			},
+			"next": "Node.GAD59E7394F8D8DA31F1C63A1245A9D95"
+		},
+		{
+			"nodeId": "Node.GE8F5E52D47491C7731256798AB8B6D7B",
+			"type": "Action",
+			"actionId": "Force Equip GreatSword",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Item.EquipItem",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 2,
+			"payload":
+			{
+				"ItemDefinition": "/Game/Ter/Item/Definition/Equipment/Weapon/DA_GreatSword_1.DA_GreatSword_1",
+				"bEquipImmediately": true,
+				"Slot":
+				{
+					"slotType":
+					{
+						"tagName": "Ter.Item.Equipment.Slot.Weapon.GreatSword"
+					},
+					"slotIndex": 0
+				}
+			},
+			"next": "Node.GBD57B74A4D2331A4ADE5FBB3DD1255C3"
+		}
+	]
+}

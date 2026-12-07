@@ -20,6 +20,8 @@ class TERGAME_API UStalkerParryRushAbility : public UStalkerAttackAbility
 	GENERATED_BODY()
 
 public:
+	// 공격 중 이동(UStalkerAttackAbility)을 쓰지 않는다. ParryRush: 연타 중 추적을 자체로 한다.
+	virtual bool AllowsAttackMove() const override { return false; }
 	UStalkerParryRushAbility();
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;

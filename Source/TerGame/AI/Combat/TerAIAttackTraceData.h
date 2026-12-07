@@ -5,8 +5,10 @@
 #include "Physics/TerPhysics.h"
 #include "TerAIAttackTraceData.generated.h"
 
+struct FHitResult;
+
 UENUM(BlueprintType)
-enum class EAIAttackTraceShape : uint8 { Sphere, Box };
+enum class EAIAttackTraceShape : uint8 { Sphere, Box, Sector };
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FAIAttackTracePart
@@ -42,8 +44,23 @@ struct TERGAME_API FAIAttackTracePart
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace", meta=(EditCondition="Shape == EAIAttackTraceShape::Box", EditConditionHides))
 	FRotator BoxRotation = FRotator::ZeroRotator;
 
+	// Sector: a horizontal fan whose apex is BaseSocket + BaseOffset, opening along the owner actor's forward.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace", meta=(ClampMin="0.1", Units="cm", EditCondition="Shape == EAIAttackTraceShape::Sector", EditConditionHides))
+	float SectorRadius = 600.0f;
+
+	// Half of the fan's opening angle.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace", meta=(ClampMin="1", ClampMax="180", Units="deg", EditCondition="Shape == EAIAttackTraceShape::Sector", EditConditionHides))
+	float SectorHalfAngle = 60.0f;
+
+	// Half of the fan's vertical thickness around the apex height.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace", meta=(ClampMin="0.1", Units="cm", EditCondition="Shape == EAIAttackTraceShape::Sector", EditConditionHides))
+	float SectorHalfHeight = 150.0f;
+
 	bool IsConfigurationValid() const;
-	int32 GetQueryCount() const { return Shape == EAIAttackTraceShape::Box ? 1 : SampleCount; }
+	int32 GetQueryCount() const { return Shape == EAIAttackTraceShape::Sphere ? SampleCount : 1; }
+	// Filters a hit from the SectorRadius sphere query; the target's bounds count, not only its centre.
+	bool IsHitInSector(const FVector& Apex, const FQuat& Rotation, const FHitResult& Hit) const;
+	void DrawDebugSector(const UWorld* World, const FVector& Apex, const FQuat& Rotation, FColor Color, float LifeTime) const;
 };
 
 UCLASS(BlueprintType)

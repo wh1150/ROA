@@ -114,4 +114,47 @@ bool FTerDroneBulletPushTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSilkTrapSpiderMeleePushTest, "Ter.SilkTrap.SpiderMeleePush",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerSilkTrapSpiderMeleePushTest::RunTest(const FString& Parameters)
+{
+	// A melee spider hit staggers Elly back; guarding, dodging or dying does not.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ACharacter* Character = World->SpawnActor<ACharacter>();
+	UTerPlayerCombatComponent* Combat = NewObject<UTerPlayerCombatComponent>(Character);
+	Combat->RegisterComponent();
+	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	FTerGameplayEffectContext Context;
+	FTerCombatHitData Data;
+	Data.SetHitId(TEXT("SilkTrapSpiderMelee"));
+	Data.SetAttackDirection(FVector(0.0f, 1.0f, 0.2f));
+	FTerDamageResolution Resolution;
+	Resolution.HealthDamage = 7.0f;
+	for (ETerDamageDefenseResult Defense : { ETerDamageDefenseResult::Guarded, ETerDamageDefenseResult::PerfectGuard,
+		ETerDamageDefenseResult::Dodged })
+	{
+		Resolution.DefenseResult = Defense;
+		Combat->ApplyChargeHitFeedback(Context, Data, Resolution);
+		TestFalse(TEXT("A defended spider hit does not push"), Movement->GetRootMotionSource(TEXT("ChargePush")).IsValid());
+	}
+	Resolution.DefenseResult = ETerDamageDefenseResult::None;
+	Combat->ApplyChargeHitFeedback(Context, Data, Resolution);
+	TSharedPtr<FRootMotionSource> Source = Movement->GetRootMotionSource(TEXT("ChargePush"));
+	if (TestTrue(TEXT("An unguarded spider hit pushes Elly back"), Source.IsValid()))
+	{
+		const auto Push = StaticCastSharedPtr<FRootMotionSource_ConstantForce>(Source);
+		TestTrue(TEXT("The spider push is horizontal along the attack"), Push->Force.Equals(FVector(0.0f, 700.0f, 0.0f)));
+		TestEqual(TEXT("The spider push lasts a quarter second"), Push->Duration, 0.25f);
+	}
+	Combat->StopChargePush();
+	Movement->CurrentRootMotion.Clear();
+	Resolution.bKilled = true;
+	Combat->ApplyChargeHitFeedback(Context, Data, Resolution);
+	TestFalse(TEXT("A killing spider hit does not launch the corpse"), Movement->GetRootMotionSource(TEXT("ChargePush")).IsValid());
+	Combat->StopChargePush();
+	World->DestroyWorld(false);
+	return true;
+}
+
 #endif

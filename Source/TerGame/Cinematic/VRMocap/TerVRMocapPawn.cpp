@@ -18,6 +18,7 @@
 #include "IXRTrackingSystem.h"
 #include "MotionControllerComponent.h"
 #include "Rigs/RigHierarchy.h"
+#include "TerLogChannels.h"
 #include "TimerManager.h"
 #if WITH_EDITOR
 #include "LevelSequence.h"
@@ -26,6 +27,41 @@
 #include "Recorder/TakeRecorderSubsystem.h"
 #include "TakeRecorderSources.h"
 #endif
+
+namespace TerVRMocap
+{
+	/** HMD pose for this frame from the XR system; the lock-to-HMD camera only catches up when the view is built. */
+	static FTransform HMDWorld(const USceneComponent* TrackingOrigin, const UCameraComponent* Fallback)
+	{
+		FQuat Orientation;
+		FVector Position;
+		if (GEngine && GEngine->XRSystem.IsValid()
+			&& GEngine->XRSystem->GetCurrentPose(IXRTrackingSystem::HMDDeviceId, Orientation, Position))
+		{
+			return FTransform(Orientation, Position) * TrackingOrigin->GetComponentTransform();
+		}
+		// The camera's relative transform is the HMD pose; its parent may be moved for third person views.
+		return Fallback->GetRelativeTransform() * TrackingOrigin->GetComponentTransform();
+	}
+
+	static bool RefBoneComponentSpace(const USkeletalMeshComponent* Mesh, FName Bone, FTransform& Out)
+	{
+		const USkeletalMesh* Asset = Mesh->GetSkeletalMeshAsset();
+		const int32 Index = Asset ? Asset->GetRefSkeleton().FindBoneIndex(Bone) : INDEX_NONE;
+		if (Index == INDEX_NONE)
+		{
+			return false;
+		}
+		Out = FAnimationRuntime::GetComponentSpaceTransformRefPose(Asset->GetRefSkeleton(), Index);
+		return true;
+	}
+
+	/** Skeleton of the mesh for mesh -> skeleton bone index lookups (the lookup is non-const but only reads). */
+	static USkeleton* MeshSkeleton(const USkeletalMesh* Mesh)
+	{
+		return Mesh ? const_cast<USkeleton*>(Mesh->GetSkeleton()) : nullptr;
+	}
+}
 
 ATerVRMocapPawn::ATerVRMocapPawn()
 {
@@ -72,7 +108,7 @@ void ATerVRMocapPawn::BeginPlay()
 	// Scale the animations' hip movement to this mesh: reference pelvis offset / StandAnim's pelvis offset.
 	HipScale = 1.f;
 	const USkeletalMesh* Mesh = Body->GetSkeletalMeshAsset();
-	if (USkeleton* Skeleton = Mesh && StandAnim ? const_cast<USkeleton*>(Mesh->GetSkeleton()) : nullptr)
+	if (USkeleton* Skeleton = StandAnim ? TerVRMocap::MeshSkeleton(Mesh) : nullptr)
 	{
 		const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
 		int32 Pelvis = INDEX_NONE;
@@ -98,7 +134,7 @@ void ATerVRMocapPawn::BeginPlay()
 	StandHeadHeight = AnimBoneComponentSpace(StandAnim, HeadBone).GetLocation().Z;
 	SitHeadHeight = SitAnim ? AnimBoneComponentSpace(SitAnim, HeadBone).GetLocation().Z : StandHeadHeight;
 
-	UE_LOG(LogTemp, Log, TEXT("TerVRMocapPawn: root %s at %s, head height stand %.1f sit %.1f, hip scale %.2f"), *GetNameSafe(GetRootComponent()),
+	UE_LOG(LogTer, Log, TEXT("TerVRMocapPawn: root %s at %s, head height stand %.1f sit %.1f, hip scale %.2f"), *GetNameSafe(GetRootComponent()),
 		*GetActorTransform().ToString(), StandHeadHeight, SitHeadHeight, HipScale);
 }
 
@@ -162,41 +198,12 @@ void ATerVRMocapPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 	}
 }
 
-namespace TerVRMocap
-{
-	/** HMD pose for this frame from the XR system; the lock-to-HMD camera only catches up when the view is built. */
-	static FTransform HMDWorld(const USceneComponent* TrackingOrigin, const UCameraComponent* Fallback)
-	{
-		FQuat Orientation;
-		FVector Position;
-		if (GEngine && GEngine->XRSystem.IsValid()
-			&& GEngine->XRSystem->GetCurrentPose(IXRTrackingSystem::HMDDeviceId, Orientation, Position))
-		{
-			return FTransform(Orientation, Position) * TrackingOrigin->GetComponentTransform();
-		}
-		// The camera's relative transform is the HMD pose; its parent may be moved for third person views.
-		return Fallback->GetRelativeTransform() * TrackingOrigin->GetComponentTransform();
-	}
-
-	static bool RefBoneComponentSpace(const USkeletalMeshComponent* Mesh, FName Bone, FTransform& Out)
-	{
-		const USkeletalMesh* Asset = Mesh->GetSkeletalMeshAsset();
-		const int32 Index = Asset ? Asset->GetRefSkeleton().FindBoneIndex(Bone) : INDEX_NONE;
-		if (Index == INDEX_NONE)
-		{
-			return false;
-		}
-		Out = FAnimationRuntime::GetComponentSpaceTransformRefPose(Asset->GetRefSkeleton(), Index);
-		return true;
-	}
-}
-
 bool ATerVRMocapPawn::CalibrateBody()
 {
 	FTransform HeadRef;
 	if (!TerVRMocap::RefBoneComponentSpace(Body, HeadBone, HeadRef))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("TerVRMocapPawn: Body mesh is missing %s"), *HeadBone.ToString());
+		UE_LOG(LogTer, Warning, TEXT("TerVRMocapPawn: Body mesh is missing %s"), *HeadBone.ToString());
 		return false;
 	}
 	HeadRef = AnimBoneComponentSpace(StandAnim, HeadBone); // standing base pose (reference pose without StandAnim)
@@ -220,7 +227,7 @@ void ATerVRMocapPawn::Calibrate()
 	if (!TerVRMocap::RefBoneComponentSpace(Body, LeftHandBone, LeftRef)
 		|| !TerVRMocap::RefBoneComponentSpace(Body, RightHandBone, RightRef))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("TerVRMocapPawn: Body mesh is missing %s / %s"),
+		UE_LOG(LogTer, Warning, TEXT("TerVRMocapPawn: Body mesh is missing %s / %s"),
 			*LeftHandBone.ToString(), *RightHandBone.ToString());
 		return;
 	}
@@ -244,10 +251,11 @@ void ATerVRMocapPawn::MeasureUser()
 {
 	UserArmScale = UserTorsoScale = 1.f;
 	FTransform HeadRef, ShoulderRef[2], WristRef[2];
-	if (!CachedHierarchy || LeftArm.Hand == INDEX_NONE || RightArm.Hand == INDEX_NONE
+	const URigHierarchy* Hierarchy = CachedHierarchy.Get();
+	if (!Hierarchy || LeftArm.Hand == INDEX_NONE || RightArm.Hand == INDEX_NONE
 		|| !TerVRMocap::RefBoneComponentSpace(Body, HeadBone, HeadRef)
-		|| !TerVRMocap::RefBoneComponentSpace(Body, CachedHierarchy->GetKey(LeftArm.UpperArm).Name, ShoulderRef[0])
-		|| !TerVRMocap::RefBoneComponentSpace(Body, CachedHierarchy->GetKey(RightArm.UpperArm).Name, ShoulderRef[1])
+		|| !TerVRMocap::RefBoneComponentSpace(Body, Hierarchy->GetKey(LeftArm.UpperArm).Name, ShoulderRef[0])
+		|| !TerVRMocap::RefBoneComponentSpace(Body, Hierarchy->GetKey(RightArm.UpperArm).Name, ShoulderRef[1])
 		|| !TerVRMocap::RefBoneComponentSpace(Body, LeftHandBone, WristRef[0])
 		|| !TerVRMocap::RefBoneComponentSpace(Body, RightHandBone, WristRef[1]))
 	{
@@ -281,7 +289,7 @@ void ATerVRMocapPawn::MeasureUser()
 			UserArmScale = Arm;
 		}
 	}
-	UE_LOG(LogTemp, Log, TEXT("TerVRMocapPawn: user arm scale %.2f, torso scale %.2f"), UserArmScale, UserTorsoScale);
+	UE_LOG(LogTer, Log, TEXT("TerVRMocapPawn: user arm scale %.2f, torso scale %.2f"), UserArmScale, UserTorsoScale);
 }
 
 void ATerVRMocapPawn::SetAvatarOffset(const FVector& NewOffset)
@@ -368,7 +376,7 @@ void ATerVRMocapPawn::CycleView()
 			ViewRoot->SetRelativeTransform(FTransform(Ellie - Facing * ThirdPersonDistance - Head));
 		}
 	}
-	UE_LOG(LogTemp, Log, TEXT("TerVRMocapPawn: view %d"), ViewMode);
+	UE_LOG(LogTer, Log, TEXT("TerVRMocapPawn: view %d"), ViewMode);
 	Pulse(EControllerHand::Right, 0.05f);
 }
 
@@ -410,13 +418,13 @@ void ATerVRMocapPawn::ToggleRecording()
 	UTakeRecorderSubsystem* Recorder = GEngine ? GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>() : nullptr;
 	if (!Recorder)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("TerVRMocapPawn: Take Recorder subsystem unavailable"));
+		UE_LOG(LogTer, Warning, TEXT("TerVRMocapPawn: Take Recorder subsystem unavailable"));
 		return;
 	}
 	if (Recorder->IsRecording())
 	{
 		Recorder->StopRecording();
-		UE_LOG(LogTemp, Log, TEXT("TerVRMocapPawn: recording stopped"));
+		UE_LOG(LogTer, Log, TEXT("TerVRMocapPawn: recording stopped"));
 		Pulse(EControllerHand::Left, 0.1f);
 		return;
 	}
@@ -451,7 +459,7 @@ void ATerVRMocapPawn::ToggleRecording()
 	// Error toast on: StartRecording does not log why it failed.
 	const bool bStarted = Recorder->StartRecording(false, true);
 	UTakeRecorderBlueprintLibrary::SetDefaultParameters(Saved);
-	UE_LOG(LogTemp, Log, TEXT("TerVRMocapPawn: start recording %s (source %s; sequence %s, reviewing %d, other recorder active %d)"),
+	UE_LOG(LogTer, Log, TEXT("TerVRMocapPawn: start recording %s (source %s; sequence %s, reviewing %d, other recorder active %d)"),
 		bStarted ? TEXT("ok") : TEXT("failed"), bHasSource ? TEXT("existing") : TEXT("added"), *GetNameSafe(Recorder->GetLevelSequence()),
 		Recorder->IsReviewing(), !bStarted && UTakeRecorder::GetActiveRecorder() != nullptr);
 	Pulse(EControllerHand::Left, bStarted ? 0.4f : 0.05f);
@@ -480,7 +488,7 @@ void ATerVRMocapPawn::Pulse(EControllerHand Hand, float Duration)
 FTransform ATerVRMocapPawn::AnimBoneComponentSpace(const UAnimSequence* Anim, FName Bone) const
 {
 	const USkeletalMesh* Mesh = Body->GetSkeletalMeshAsset();
-	USkeleton* Skeleton = Mesh ? const_cast<USkeleton*>(Mesh->GetSkeleton()) : nullptr; // lookup is non-const but only reads
+	USkeleton* Skeleton = TerVRMocap::MeshSkeleton(Mesh);
 	if (!Skeleton)
 	{
 		return FTransform::Identity;
@@ -522,7 +530,7 @@ void ATerVRMocapPawn::CacheRig(URigHierarchy* Hierarchy)
 	RigBoneIndices.Reset();
 	SkeletonBoneIndices.Reset();
 	const USkeletalMesh* Mesh = Body->GetSkeletalMeshAsset();
-	USkeleton* Skeleton = Mesh ? const_cast<USkeleton*>(Mesh->GetSkeleton()) : nullptr; // lookup is non-const but only reads
+	USkeleton* Skeleton = TerVRMocap::MeshSkeleton(Mesh);
 	if (!Skeleton)
 	{
 		return;
