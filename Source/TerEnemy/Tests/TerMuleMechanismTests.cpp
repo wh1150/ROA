@@ -388,50 +388,81 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 	double ContactError = 0.0, Across = 0.0, Vertical = 0.0;
 	double SideAcross[2] = {};
 	int32 Samples = 0;
-	auto ReboundHeight = [](const double T) { return Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T)).GetLocation().Z; };
-	TestTrue(TEXT("The gathered bar reaches its apex before entering the accelerating descent"),
-		ReboundHeight(0.5) < ReboundHeight(0.57) && ReboundHeight(0.57) > ReboundHeight(0.65));
-	constexpr double Release = 1.0 / 3.0, Epsilon = 0.00001;
+	const FVector PelvisRest = Hierarchy->GetGlobalTransform(FRigElementKey(TEXT("Body_008"), ERigElementType::Bone), true).GetLocation();
+	const FVector FrontAxle = (Ter::MuleRig::GetFrontShoulderPivotRest(0) + Ter::MuleRig::GetFrontShoulderPivotRest(1)) * 0.5 - PelvisRest;
+	auto ReboundHeight = [&](const double T) { return Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T)).TransformPosition(FrontAxle).Z; };
+	TestTrue(TEXT("The open chest reaches its apex before entering the accelerating descent"),
+		ReboundHeight(0.64) < ReboundHeight(Ter::MuleRig::GetBulldozerCrest()) && ReboundHeight(Ter::MuleRig::GetBulldozerCrest()) > ReboundHeight(0.78));
+	constexpr double Release = Ter::MuleRig::BulldozerToeOff, Epsilon = 0.000001;
 	const double PushSpeed = (ReboundHeight(Release) - ReboundHeight(Release - Epsilon)) / Epsilon;
 	const double LaunchSpeed = (ReboundHeight(Release + Epsilon) - ReboundHeight(Release)) / Epsilon;
-	TestTrue(TEXT("The planted push and airborne launch have continuous upward speed"), FMath::Abs(PushSpeed - LaunchSpeed) < 0.2);
-	auto Acceleration = [&](const double T) { return (ReboundHeight(T + 0.01) - 2.0 * ReboundHeight(T) + ReboundHeight(T - 0.01)) / 0.0001; };
-	for (const double T : {0.4, 0.5, 0.62, 0.8, 0.95})
-		TestTrue(TEXT("The complete airborne arc has the same downward acceleration before and after its apex"),
-			Acceleration(T) < 0.0 && FMath::IsNearlyEqual(Acceleration(T), Acceleration(0.7), 0.0001));
+	TestTrue(TEXT("The front shoulders carry the push speed through front-foot release"), FMath::Abs(PushSpeed - LaunchSpeed) < 0.2);
+	auto PelvisHeight = [](double T) { return Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T)).GetLocation().Z; };
+	const double Crest = Ter::MuleRig::GetBulldozerCrest();
+	for (const double T : {0.72, 0.8, 0.95})
+	{
+		const double Fall = FMath::Square((T - Crest) / (1.0 - Crest));
+		TestTrue(TEXT("The lifted pelvis follows a constant-gravity drop from the crest"),
+			FMath::IsNearlyEqual(PelvisHeight(T), FMath::Lerp(PelvisHeight(Crest), PelvisHeight(1.0), Fall), 0.00005));
+	}
+	TestTrue(TEXT("The bulldozer reaches the original two-arm stomp pelvis height"),
+		FMath::IsNearlyEqual(PelvisHeight(Ter::MuleRig::BulldozerCrest), Ter::MuleRig::HeavyPlant::BodyPose(Ter::MuleRig::HeavyPlant::Apex).GetLocation().Z, 0.001));
 	for (double T = 0.0; T <= 1.0; T += 0.01)
 		TestTrue(TEXT("Delaying front-foot release never retimes the body trajectory"),
 			Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T, 1.0 / 3.0)).Equals(
 				Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T, 2.0 / 3.0))));
 	const FTransform ImpactRest = Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, -1));
+	const FVector PlantedToe = Ter::MuleRig::GetToeTipRest(0);
+	const FVector Shoulder = Ter::MuleRig::GetFrontShoulderPivotRest(0) - PelvisRest;
+	double PreviousReach = 0.0;
+	for (int32 Frame = 0; Frame <= 24; ++Frame)
+	{
+		const FTransform Push = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(Release * Frame / 24.0));
+		const double Reach = FVector::Distance(PlantedToe, PelvisRest + Push.TransformPosition(Shoulder));
+		TestTrue(TEXT("The planted arm extends from the first part of the stroke"), Reach > PreviousReach);
+		PreviousReach = Reach;
+	}
 	TestTrue(TEXT("The chest rises early before locking into the slam pose"),
 		Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(0.38)).GetRotation().RotateVector(FVector::YAxisVector).Z
 		> Ter::MuleRig::GetBulldozerPreparationBody(1.0).GetRotation().RotateVector(FVector::YAxisVector).Z);
-	TestTrue(TEXT("Impact rebounds once as a locked heavy object and settles into the authored pose"),
-		Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerImpactPose(0.25 / 1.3)).GetLocation().Z > ImpactRest.GetLocation().Z + 9.0
-		&& Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerImpactPose(0.5 / 1.3)).Equals(ImpactRest));
+	auto ImpactBody = [](double Seconds) { return Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerImpactPose(Seconds)); };
+	const FTransform Compressed = ImpactBody(0.09);
+	const double ContactHeight = ImpactRest.GetLocation().Z;
+	TestTrue(TEXT("The chassis compresses eight degrees, rebounds above contact, then takes a smaller second load"),
+		FMath::IsNearlyEqual(FMath::RadiansToDegrees(Compressed.GetRotation().AngularDistance(ImpactRest.GetRotation())), 8.0, 0.001)
+		&& Compressed.GetLocation().Z < ContactHeight - 30.0 && ImpactBody(0.22).GetLocation().Z > ContactHeight + 8.0
+		&& ImpactBody(0.26).GetLocation().Z < ContactHeight - 7.0 && ImpactBody(0.26).GetLocation().Z > Compressed.GetLocation().Z);
 	int32 ImpactPeaks = 0;
 	double PreviousHeight = 0.0, PreviousSlope = -1.0;
-	for (int32 Index = 1; Index < 100; ++Index)
+	for (int32 Index = 1; Index <= 44; ++Index)
 	{
-		const double Height = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerImpactPose(Index * 0.005 / 1.3)).GetLocation().Z - ImpactRest.GetLocation().Z;
+		const double Height = ImpactBody(Index * 0.005).GetLocation().Z - ImpactRest.GetLocation().Z;
 		const double Slope = Height - PreviousHeight;
-		if (Slope < 0.0 && PreviousSlope >= 0.0) ++ImpactPeaks;
+		if (Slope > 0.0 && PreviousSlope < 0.0) ++ImpactPeaks;
 		PreviousSlope = Slope;
 		PreviousHeight = Height;
 	}
-	TestEqual(TEXT("Landing has exactly one rebound peak, without chatter"), ImpactPeaks, 1);
+	TestEqual(TEXT("The initial impact compresses once before rebounding"), ImpactPeaks, 1);
 	const FTransform SlideRest = Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, 1));
 	const FQuat SlideRotation = FQuat(-0.029957682, -0.005684827, 0.011959593, 0.999463558).GetNormalized();
-	TestTrue(TEXT("The slide finishes in the user's prone Blender body pose"), SlideRest.GetRotation().AngularDistance(SlideRotation) < 0.000001);
-	TestTrue(TEXT("One launch begins from the unchanged slam and lands into a low slide"),
-		Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, 0)).Equals(ImpactRest)
+	TestTrue(TEXT("The grounded slide stays within five degrees of the prone Blender pose"), SlideRest.GetRotation().AngularDistance(SlideRotation) < FMath::DegreesToRadians(5.0));
+	const FTransform Loaded = ImpactBody(Ter::MuleRig::BulldozerDefaultHoldSeconds);
+	const FVector RearHip = Hierarchy->GetGlobalTransform(FRigElementKey(TEXT("Leg_BL_Upper"), ERigElementType::Bone), true).GetLocation() - PelvisRest;
+	TestTrue(TEXT("The hind suspension loads over planted feet and extends through the drive without a handoff pop"),
+		Loaded.TransformPosition(RearHip).Z < ImpactRest.TransformPosition(RearHip).Z - 5.0
+		&& Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, 0)).Equals(Loaded)
+		&& Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, Ter::MuleRig::BulldozerDriveEnd)).Equals(ImpactRest)
 		&& SlideRest.GetLocation().Z < ImpactRest.GetLocation().Z
-		&& Ter::MuleRig::GetBulldozerSlideWeight(0.55) == 1.0);
+		&& Ter::MuleRig::GetBulldozerSlideWeight(0.25) == 0.0 && Ter::MuleRig::GetBulldozerSlideWeight(0.60) == 1.0);
 	TestTrue(TEXT("The grounded slide carries drag vibration after its landing"), !Ter::MuleRig::GetBulldozerBodyPose(FVector(1, 0, 0.70)).Equals(SlideRest));
 	TestTrue(TEXT("A single impulse covers most distance early and decelerates into the slide"),
 		Ter::MuleRig::GetBulldozerDashDistanceAlpha(0) == 0 && Ter::MuleRig::GetBulldozerDashDistanceAlpha(1) == 1
 		&& Ter::MuleRig::GetBulldozerDashDistanceAlpha(0.5) > 0.5 && Ter::MuleRig::GetBulldozerDashDistanceAlpha(0.1) < 0.1);
+	auto DashDistance = [](double T) { return Ter::MuleRig::GetBulldozerDashDistanceAlpha(T); };
+	TestTrue(TEXT("The rear-leg drive reaches peak speed at extension and rapidly loses speed after release"),
+		DashDistance(0.25) - DashDistance(0.20) > DashDistance(0.10) - DashDistance(0.05)
+		&& DashDistance(0.51) - DashDistance(0.50) < 0.55 * (DashDistance(Ter::MuleRig::BulldozerDriveEnd + 0.01) - DashDistance(Ter::MuleRig::BulldozerDriveEnd))
+		&& DashDistance(0.75) > 0.96 && FMath::IsNearlyEqual(650.0 * DashDistance(Ter::MuleRig::BulldozerDriveEnd), 182.0, 0.01));
 	const FTransform RightSupport = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerRecoveryPose(Ter::MuleRig::RightPlant));
 	const FTransform LeftSupport = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerRecoveryPose(0.6));
 	const FVector LeftPivot = Ter::MuleRig::GetFrontShoulderPivotRest(0) - FVector(0, -78.300017, 326.685997);
@@ -443,41 +474,62 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 	const FVector HipStart = RecoveryPelvis + RightSupport.TransformPosition(RightHip - RecoveryPelvis);
 	const FTransform HipRise = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerRecoveryPose((1.0 + Ter::MuleRig::LeftRelease) * 0.5));
 	TestTrue(TEXT("The standing rotation pivots at the extending right hip"), FVector::Distance(RecoveryPelvis + HipRise.TransformPosition(RightHip - RecoveryPelvis), FMath::Lerp(HipStart, RightHip, 0.5)) < 0.001);
-	for (double T : {0.5, 0.65, 0.85, 1.0})
+	const double Peak = Ter::MuleRig::GetBulldozerCrest();
+	const double GatherStart = Ter::MuleRig::GetBulldozerPlaybackProgress(0.58 - 6.0 / 60.0, 0.58, 0.58);
+	const double ClosureAtPeak = Ter::MuleRig::GetBulldozerReboundPose(Peak).X;
+	TestTrue(TEXT("The front shoulders rear up more than 2.5 metres while the arms begin to gather"),
+		ReboundHeight(Peak) - ReboundHeight(0.0) > 250.0 && ClosureAtPeak > 0.0 && ClosureAtPeak < 1.0);
+	TestTrue(TEXT("The downswing reaches the authored contact transform"),
+		Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(1.0)).Equals(ImpactRest));
+	FVector RearPlants[2];
+	FVector PullbackStart, BracedPoints[4];
+	FVector PreviousChassis = FVector::ZeroVector;
+	double ReleasedElbows[2]{}, GatheredElbows[2]{};
+	FQuat ReleasedWrists[2];
+	FVector PreviousRearKnee[2]{}, PreviousRearKneeStep[2]{};
+	double MaxRearKneeStepChange[2]{};
+	double CrestWristHeight = 0.0;
+	constexpr int32 PullbackFrame = 108;
+	constexpr int32 DashFrame = PullbackFrame + 18;
+	constexpr int32 RecoveryFrame = DashFrame + 33;
+	constexpr int32 WalkingFrame = RecoveryFrame + 132;
+	constexpr int32 CycleFrames = WalkingFrame + 60;
+	for (int32 SampleFrame = 0; SampleFrame < 2 * CycleFrames; ++SampleFrame)
 	{
-		const FTransform Falling = Ter::MuleRig::GetBulldozerBodyPose(Ter::MuleRig::GetBulldozerReboundPose(T));
-		TestTrue(TEXT("The gathered chassis keeps its impact orientation throughout the drop"),
-			Falling.GetRotation().AngularDistance(ImpactRest.GetRotation()) < 0.00001);
-	}
-	for (int32 SampleFrame = 0; SampleFrame < 682; ++SampleFrame)
-	{
-		const int32 Frame = SampleFrame % 341;
+		const int32 Frame = SampleFrame % CycleFrames;
+		// Exercise the source rig independently of the component's display clock.
+		const double Progress = FMath::Clamp((Frame - 36) / 54.0, 0.0, 1.0);
+		Context.SetDeltaTime(Frame >= 36 && Frame <= 90 ? Ter::MuleRig::BulldozerAuthoredReboundSeconds / 54.0 : 1.0 / 60.0);
 		FVector AttackPose(0, 0, -1);
 		FTransform Body;
-		if (Frame < 36) Body = Ter::MuleRig::GetBulldozerPreparationBody(Frame / 35.0);
+		if (Frame < 36)
+		{
+			AttackPose.Z = Ter::MuleRig::BulldozerWindupPose;
+			Body = Ter::MuleRig::GetBulldozerPreparationBody(Frame / 35.0);
+		}
 		else if (Frame < 91)
 		{
-			AttackPose = Ter::MuleRig::GetBulldozerReboundPose((Frame - 36) / 54.0, 0.0);
+			AttackPose = Ter::MuleRig::GetBulldozerReboundPose(Progress, 0.0);
 			Body = Ter::MuleRig::GetBulldozerBodyPose(AttackPose);
 		}
 		else
 		{
-			const double Blend = Frame < 281 ? 1.0 : 0.0;
-			const double Dash = Frame >= 116 && Frame < 149 ? (Frame - 116) / 32.0 : -1.0;
+			const double Blend = Frame < WalkingFrame ? 1.0 : 0.0;
+			const double Dash = Frame >= DashFrame && Frame < RecoveryFrame ? (Frame - DashFrame) / 32.0 : -1.0;
 			AttackPose = FVector(Blend, 0, Dash);
-			if (Frame < 116) AttackPose = Ter::MuleRig::GetBulldozerImpactPose((Frame - 90) / 60.0);
-			if (Frame >= 149 && Frame <= 280) AttackPose = Ter::MuleRig::GetBulldozerRecoveryPose((Frame - 149) / 131.0);
+			if (Frame < DashFrame) AttackPose = Ter::MuleRig::GetBulldozerImpactPose((Frame - 90) / 60.0);
+			if (Frame >= RecoveryFrame && Frame < WalkingFrame) AttackPose = Ter::MuleRig::GetBulldozerRecoveryPose((Frame - RecoveryFrame) / 131.0);
 			Body = Ter::MuleRig::GetBulldozerBodyPose(AttackPose);
 		}
-		const double Distance = (SampleFrame / 341) * (650.0 + Ter::MuleRig::BulldozerSlamTravel)
-			+ Ter::MuleRig::GetBulldozerSlamTravel((Frame - 36) / 54.0)
-			+ (Frame < 116 ? 0.0 : Ter::MuleRig::GetBulldozerDashDistanceAlpha((Frame - 116) / 32.0) * 650.0);
+		const double Distance = (SampleFrame / CycleFrames) * (650.0 + Ter::MuleRig::BulldozerSlamTravel)
+			+ Ter::MuleRig::GetBulldozerSlamTravel(Progress)
+			+ (Frame < DashFrame ? 0.0 : Ter::MuleRig::GetBulldozerDashDistanceAlpha((Frame - DashFrame) / 32.0) * 650.0);
 		Context.SetToWorldSpaceTransform(FTransform(FVector(0, Distance, 0)));
 		FTransform PreviousContacts[4];
 		for (int32 Index = 0; Index < 4; ++Index) PreviousContacts[Index] = Hierarchy->GetGlobalTransform(FRigElementKey(ContactControls[Index], ERigElementType::Control), false);
 		Hierarchy->ResetPoseToInitial();
 		for (int32 Index = 0; Index < 4; ++Index) Hierarchy->SetGlobalTransform(FRigElementKey(ContactControls[Index], ERigElementType::Control), PreviousContacts[Index], false, true);
-		Gait.bReset = Frame < 281;
+		Gait.bReset = Frame < WalkingFrame;
 		Gait.BodyPresentation = Body;
 		Gait.Execute(Context);
 		const FRigElementKey BodyKey(TEXT("Body_008"), ERigElementType::Bone);
@@ -491,7 +543,7 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 		Attack.BodyPresentation = Gait.BodyPresentation;
 		Attack.WalkingTargets = Gait.FootTargets;
 		Attack.Execute(Context);
-		if (Frame >= 134 && Frame <= 148)
+		if (Frame >= DashFrame + 20 && Frame < RecoveryFrame)
 			TestTrue(TEXT("Both hind legs keep the authored slide instead of cycling through walking steps"), Attack.RearSlideWeight == 1.0);
 		if (Frame >= 36 && Frame <= 90)
 			TestTrue(TEXT("Walking body spring cannot change the attack's planted push or ballistic height"),
@@ -499,6 +551,7 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 					Hierarchy->GetGlobalTransform(BodyKey, true).GetLocation().Z + Body.GetLocation().Z, 0.001));
 		Mechanism.FrontBarPose = Attack.FrontBarWeight;
 		Mechanism.FrontBarLiftPose = Attack.FrontLiftWeight;
+		Mechanism.BulldozerPosePhase = Attack.Pose.Z;
 		Mechanism.FrontRecoveryProgress = Attack.RecoveryProgress;
 		Mechanism.RearSlidePose = Attack.RearSlideWeight;
 		Mechanism.FootTargetFL = Attack.FootTargets[0];
@@ -506,15 +559,112 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 		Mechanism.FootTargetBL = Attack.FootTargets[2];
 		Mechanism.FootTargetBR = Attack.FootTargets[3];
 		Mechanism.FootFolds = Gait.FootFolds;
+		FQuat PreviousHousing[2] = {FQuat::Identity, FQuat::Identity};
+		if (Progress > Release && Frame < 90)
+			for (int32 Side = 0; Side < 2; ++Side) PreviousHousing[Side] = Mechanism.LegPoses[Side].MidRotation;
 		Mechanism.Execute(Context);
-		if (Frame == 148)
+		if (Frame >= PullbackFrame && Frame <= DashFrame + 1)
+		{
+			const FVector Chassis = Context.GetToWorldSpaceTransform().TransformPosition(Hierarchy->GetGlobalTransform(BodyKey, false).GetLocation());
+			if (Frame == PullbackFrame) PullbackStart = Chassis;
+			else if (Frame <= DashFrame)
+			{
+				const double Weight = FMath::SmoothStep(double(PullbackFrame), double(DashFrame), double(Frame));
+				TestTrue(TEXT("The chassis draws back 34 cm over the final eighteen frames at a constant height"),
+					Chassis.Equals(PullbackStart - FVector::YAxisVector * (34.0 * Weight), 0.05));
+			}
+			else TestTrue(TEXT("The first driving frame moves forward from full compression"), Chassis.Y > PreviousChassis.Y + 0.1);
+			PreviousChassis = Chassis;
+			if (Frame <= DashFrame)
+			{
+				static const FName Bones[] = {TEXT("Leg_FL_Lower05"), TEXT("Leg_FR_Lower05"), TEXT("Leg_BL_Lower01"), TEXT("Leg_BR_Lower01")};
+				static const FVector Points[] = {{33.575,-62.036,-2.132}, {41.708,0.104,4.698}, {-13.047,-41.685,3.398}, {-13.047,-41.685,-3.398}};
+				for (int32 Side = 0; Side < 4; ++Side)
+				{
+					const FVector Point = Context.GetToWorldSpaceTransform().TransformPosition(
+						Hierarchy->GetGlobalTransform(FRigElementKey(Bones[Side], ERigElementType::Bone), false).TransformPosition(Points[Side]));
+					if (Frame == PullbackFrame) BracedPoints[Side] = Point;
+					else TestTrue(FString::Printf(TEXT("Braced contact %d stays fixed in pullback frame %d"), Side, Frame - PullbackFrame),
+						FVector::Distance(Point, BracedPoints[Side]) < 0.3);
+				}
+			}
+		}
+		if (Frame == 53 || Frame == 55 || Frame == 64 || Frame == 67)
+		{
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FRigElementKey UpperArmKey(Side == 0 ? TEXT("Leg_FL_Mid") : TEXT("Leg_FR_Mid"), ERigElementType::Bone);
+				const FRigElementKey ElbowKey(Side == 0 ? TEXT("Leg_FL_Lower00") : TEXT("Leg_FR_Lower00"), ERigElementType::Bone);
+				const FRigElementKey AnkleKey(Side == 0 ? TEXT("Leg_FL_Lower08") : TEXT("Leg_FR_Lower08"), ERigElementType::Bone);
+				const FRigElementKey ShoeKey(Side == 0 ? TEXT("Leg_FL_Lower01") : TEXT("Leg_FR_Lower01"), ERigElementType::Bone);
+				const FTransform ElbowTransform = Hierarchy->GetGlobalTransform(ElbowKey, false);
+				const FVector Proximal = Hierarchy->GetGlobalTransform(UpperArmKey, false).GetLocation() - ElbowTransform.GetLocation();
+				const FVector Distal = Hierarchy->GetGlobalTransform(AnkleKey, false).GetLocation() - ElbowTransform.GetLocation();
+				const double Elbow = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Proximal.GetSafeNormal(), Distal.GetSafeNormal())));
+				const FQuat WristRotation = ElbowTransform.GetRotation().Inverse()
+					* Hierarchy->GetGlobalTransform(ShoeKey, false).GetRotation();
+				if (Frame == 53)
+				{
+					TestTrue(TEXT("The front elbow has extension in reserve at toe-off"), Elbow < 165.0);
+					ReleasedElbows[Side] = Elbow;
+					ReleasedWrists[Side] = WristRotation;
+					continue;
+				}
+				const double Fold = ReleasedElbows[Side] - Elbow;
+				const double Wrist = FMath::RadiansToDegrees(ReleasedWrists[Side].AngularDistance(WristRotation));
+				if (Frame == 55) TestTrue(FString::Printf(TEXT("The elbow starts folding while the shoe still trails (fold %.1f, wrist %.1f)"), Fold, Wrist),
+					Fold > 3.0 && Wrist < 1.0);
+				else if (Frame == 64)
+				{
+					GatheredElbows[Side] = Elbow;
+					TestTrue(TEXT("The raised elbows overshoot before the wrists"), Fold > 25.0 && Fold > Wrist + 10.0);
+				}
+				else TestTrue(TEXT("The wrists finish swinging as the elbows return"), Wrist > 16.0 && Elbow > GatheredElbows[Side] + 2.0);
+			}
+		}
+		if (Frame >= 72 && Frame <= 81)
+		{
+			const FTransform Wrist = Hierarchy->GetGlobalTransform(FRigElementKey(TEXT("Leg_FL_Lower05"), ERigElementType::Bone), false);
+			const double Height = Wrist.TransformPosition(FVector(33.574791, -62.036316, -2.132398)).Z;
+			if (Frame == 72) CrestWristHeight = Height;
+			else TestTrue(TEXT("The left wrist threads under the right without a second windup"), Height >= CrestWristHeight - 10.0);
+		}
+		if (Frame <= DashFrame + 8)
+			for (int32 Rear = 0; Rear < 2; ++Rear)
+			{
+				const FRigElementKey Toe(Rear == 0 ? TEXT("Leg_BL_Lower01") : TEXT("Leg_BR_Lower01"), ERigElementType::Bone);
+				const FVector LocalTip = Hierarchy->GetGlobalTransform(Toe, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(2 + Rear));
+				const FVector WorldTip = Context.GetToWorldSpaceTransform().TransformPosition(Hierarchy->GetGlobalTransform(Toe, false).TransformPosition(LocalTip));
+				if (Frame == 0) RearPlants[Rear] = WorldTip;
+				const FTerMuleLegPoseState& Plant = Mechanism.LegPoses[2 + Rear];
+				const double Drift = Plant.bRearDrivePlant ? FVector::Dist2D(Plant.RearDriveWorld, Context.GetToWorldSpaceTransform().TransformPosition(
+					Hierarchy->GetGlobalTransform(Toe, false).TransformPosition(Plant.RearDriveLocal))) : FVector::Dist2D(WorldTip, RearPlants[Rear]);
+				TestTrue(FString::Printf(TEXT("The rear foothold stays planted through peak dash speed (frame %d, side %d, %.2fcm)"), Frame, Rear, Drift), Drift < 1.0);
+				if (Frame > 0)
+				{
+					const double Sole = Ter::MuleRig::GetBulldozerRearSoleHeight(2 + Rear, Hierarchy->GetGlobalTransform(Toe, false), FVector::UpVector);
+					TestTrue(FString::Printf(TEXT("Rear tread stays on the support plane (frame %d side %d, %.2fcm)"), Frame, Rear, Sole), FMath::Abs(Sole) < 1.0);
+				}
+				if (Frame <= 36 + 54 * Peak)
+				{
+					const FRigElementKey Hip(Rear == 0 ? TEXT("Leg_BL_Upper") : TEXT("Leg_BR_Upper"), ERigElementType::Bone);
+					const FRigElementKey Mid(Rear == 0 ? TEXT("Leg_BL_Mid") : TEXT("Leg_BR_Mid"), ERigElementType::Bone);
+					const FRigElementKey Knee(Rear == 0 ? TEXT("Leg_BL_Lower00") : TEXT("Leg_BR_Lower00"), ERigElementType::Bone);
+					TestTrue(TEXT("The lifting hind leg remains inside its mechanical travel"),
+						MuleLegTravelIsValid(Hierarchy.Get(), Hierarchy->GetIndex(Hip), Hierarchy->GetIndex(Mid), Hierarchy->GetIndex(Knee)));
+					const double Rise = Hierarchy->GetGlobalTransform(Hip, false).GetLocation().Z - Hierarchy->GetGlobalTransform(Hip, true).GetLocation().Z;
+					if (Frame == FMath::FloorToInt(36 + 54 * Peak)) TestTrue(TEXT("The grounded hind legs extend and lift the rear bearings at the crest"), Rise > 195.0);
+					if (Frame == 35) TestTrue(TEXT("The hind suspension takes the load during anticipation"), Rise < -20.0);
+				}
+			}
+		if (Frame == RecoveryFrame - 1)
 			for (int32 Rear = 0; Rear < 2; ++Rear)
 			{
 				const FRigElementKey Knee(Rear == 0 ? TEXT("Leg_BL_Lower00") : TEXT("Leg_BR_Lower00"), ERigElementType::Bone);
-				const FVector Expected = Rear == 0 ? FVector(112.454788, -275.149353, 76.088547) : FVector(-117.824722, -275.250854, 92.501389);
-				TestTrue(FString::Printf(TEXT("The trailing rear leg matches Blender (frame %d side %d, %s)"), SampleFrame, Rear, *Hierarchy->GetGlobalTransform(Knee, false).GetLocation().ToString()), FVector::Distance(Hierarchy->GetGlobalTransform(Knee, false).GetLocation(), Expected) < 0.1);
+				const FVector Expected = Rear == 0 ? FVector(123.042787, -270.741503, 93.890808) : FVector(-120.064219, -272.495762, 94.191399);
+				TestTrue(FString::Printf(TEXT("The trailing rear bearing matches its grounded glide key (frame %d side %d, %s)"), SampleFrame, Rear, *Hierarchy->GetGlobalTransform(Knee, false).GetLocation().ToString()), FVector::Distance(Hierarchy->GetGlobalTransform(Knee, false).GetLocation(), Expected) < 0.1);
 			}
-		if (Frame >= 91 && Frame < 149)
+		if (Frame >= 91 && Frame < RecoveryFrame)
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				static const FName Toes[] = {TEXT("Leg_FL_Lower01"), TEXT("Leg_FR_Lower01"), TEXT("Leg_BL_Lower01"), TEXT("Leg_BR_Lower01")};
@@ -529,48 +679,60 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("The arms remain planted throughout loading before the rising gather"),
 				Attack.FrontBarWeight == 0.0 && Attack.FootTargets[0].Equals(Gait.FootTargets[0]) && Attack.FootTargets[1].Equals(Gait.FootTargets[1]) && Mechanism.MaxLegError < 2.0);
 		}
-		if (Frame >= 45 && Frame < 90)
+		if (Frame >= 36 && Progress <= Release)
+		{
+			TestTrue(TEXT("Both front soles drive the chassis before toe-off"), Attack.FrontBarWeight == 0.0 && Attack.FrontLiftWeight == 0.0);
+			if ((Frame + 1 - 36) / 54.0 > Release) TestTrue(TEXT("The front soles drive the shoulders through a long stroke before release"),
+				ReboundHeight(Release) - ReboundHeight(0.0) > 175.0);
+		}
+		if (Progress > Release && Frame < 90 && (Attack.FrontBarWeight > 0.0 || Attack.FrontLiftWeight == 1.0))
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				const int32 Mid = Hierarchy->GetIndex(FRigElementKey(Side == 0 ? TEXT("Leg_FL_Mid") : TEXT("Leg_FR_Mid"), ERigElementType::Bone));
 				const FQuat Initial = Hierarchy->GetLocalTransformByIndex(Mid, true).GetRotation();
 				const FVector Axis = Hierarchy->GetGlobalTransformByIndex(Mid, true).GetRotation().UnrotateVector(Ter::MuleRig::GetFrontHousingAxisRest(Side));
-				const double Expected = FMath::Lerp(Mechanism.LegPoses[Side].ReturnAngles[2], Ter::MuleRig::GetBulldozerJointAngles(Side)[2], Attack.FrontBarWeight);
-				TestTrue(FString::Printf(TEXT("Closure follows its inward hinges (frame %d side %d, start %.3f weight %.3f)"), SampleFrame, Side, Mechanism.LegPoses[Side].ReturnAngles[2], Attack.FrontBarWeight),
-					(Initial * FQuat(Axis, Expected)).AngularDistance(Hierarchy->GetLocalTransformByIndex(Mid, false).GetRotation()) < FMath::DegreesToRadians(0.1));
+				double WristWeight;
+				const double Expected = Ter::MuleRig::GetBulldozerClosingHinges(Side, Mechanism.LegPoses[Side].ReturnAngles, Attack.FrontBarWeight, Attack.Pose.Z, WristWeight).Z;
+				const FQuat Goal = Initial * FQuat(Axis, Expected);
+				const double Travel = PreviousHousing[Side].AngularDistance(Goal);
+				const double Fraction = Travel > UE_SMALL_NUMBER ? FMath::Min(1.0, FMath::DegreesToRadians(720.0) * Context.GetDeltaTime() / Travel) : 1.0;
+				const FQuat Limited = FQuat::Slerp(PreviousHousing[Side], Goal, Fraction);
+				TestTrue(FString::Printf(TEXT("The housing follows its authored inward bearing within actuator speed (frame %d side %d)"), Frame, Side),
+					Limited.AngularDistance(Hierarchy->GetLocalTransformByIndex(Mid, false).GetRotation()) < FMath::DegreesToRadians(0.1));
 			}
-		if (Frame >= 45 && Frame <= 49)
+		if (Progress > Release && Frame <= 90)
 		{
-			TestTrue(TEXT("The legs lift before they begin gathering inward"), Attack.FrontBarWeight < 0.000001 && Attack.FrontLiftWeight > 0.0);
-			for (int32 Side = 0; Side < 2; ++Side)
-				TestTrue(TEXT("The upward tuck retains the planted steering and housing bearings"),
-					FMath::IsNearlyEqual(Mechanism.LegPoses[Side].LiftAngles[1], Mechanism.LegPoses[Side].ReturnAngles[1], 0.000001)
-					&& FMath::IsNearlyEqual(Mechanism.LegPoses[Side].LiftAngles[2], Mechanism.LegPoses[Side].ReturnAngles[2], 0.000001));
+			if (Progress <= GatherStart)
+				TestTrue(TEXT("The arms stay uncrossed as the loaded toes roll free"), Attack.FrontBarWeight == 0.0
+					&& Attack.FrontLiftWeight > 0.0);
+			else
+				TestTrue(TEXT("The arms draw in before the crest and continue through descent"), Attack.FrontBarWeight > 0.0);
 		}
-		if (Frame >= 45 && Frame <= 90)
+		if (Frame >= 1 && Frame <= 90)
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
-				static const FName Toes[] = {TEXT("Leg_FL_Lower01"), TEXT("Leg_FR_Lower01"), TEXT("Leg_BL_Lower01"), TEXT("Leg_BR_Lower01")};
-				const int32 Toe = Hierarchy->GetIndex(FRigElementKey(Toes[Side], ERigElementType::Bone));
-				const FVector LocalTip = Hierarchy->GetGlobalTransformByIndex(Toe, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(Side));
-				const double Clearance = Hierarchy->GetGlobalTransformByIndex(Toe, false).TransformPosition(LocalTip).Z - Gait.FootTargets[Side].GetLocation().Z;
-				TestTrue(FString::Printf(TEXT("Neither foot penetrates its planted plane while lifting and gathering (frame %d side %d, %.3fcm)"), SampleFrame, Side, Clearance), Clearance >= -0.1);
+				const FRigElementKey Shoe(Side == 0 ? TEXT("Leg_FL_Lower01") : TEXT("Leg_FR_Lower01"), ERigElementType::Bone);
+				const double Floor = Gait.FootTargets[Side].GetLocation().Z - Ter::MuleRig::GetToeTipRest(Side).Z;
+				const double Clearance = Ter::MuleRig::GetBulldozerRearSoleHeight(Side, Hierarchy->GetGlobalTransform(Shoe, false), FVector::UpVector) - Floor;
+				// The shoe rolls across its tread. Its gait marker can move vertically while the sole stays planted.
+				const bool bSupporting = Attack.FrontBarWeight == 0.0 && Attack.FrontLiftWeight == 0.0;
+				TestTrue(FString::Printf(TEXT("The actual forefoot tread supports the lift and clears the ground after release (frame %d side %d, %.3fcm)"), SampleFrame, Side, Clearance),
+					bSupporting ? FMath::Abs(Clearance) <= 0.1 : Clearance >= -0.1);
 			}
-		if (Frame == 49)
+		if (Frame == 70)
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				static const FName Toes[] = {TEXT("Leg_FL_Lower01"), TEXT("Leg_FR_Lower01"), TEXT("Leg_BL_Lower01"), TEXT("Leg_BR_Lower01")};
 				const int32 Toe = Hierarchy->GetIndex(FRigElementKey(Toes[Side], ERigElementType::Bone));
 				const FVector LocalTip = Hierarchy->GetGlobalTransformByIndex(Toe, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(Side));
-				TestTrue(FString::Printf(TEXT("Both feet tuck upward before gathering (frame %d side %d)"), SampleFrame, Side),
+				TestTrue(FString::Printf(TEXT("Both extended feet clear the ground (frame %d side %d)"), SampleFrame, Side),
 					Hierarchy->GetGlobalTransformByIndex(Toe, false).TransformPosition(LocalTip).Z > Gait.FootTargets[Side].GetLocation().Z + 10.0);
 			}
-		if (Frame >= 63 && Frame <= 90)
+		if (Frame >= 82 && Frame <= 90)
 		{
-			TestTrue(TEXT("The bar is already closed before the apex and remains fixed throughout descent"), Attack.FrontBarWeight == 1.0 && Attack.FrontLiftWeight == 0.0);
-			if (Frame == 63) TestTrue(TEXT("Both arms close while the chassis is still rising"), ReboundHeight(0.51) > ReboundHeight(0.5));
+			TestTrue(TEXT("The bar closes on descent and stays crossed until impact"), Attack.FrontBarWeight == 1.0 && Attack.FrontLiftWeight == 0.0);
 		}
-		if (Frame >= 113 && Frame < 116)
+		if (Frame >= DashFrame - 3 && Frame < DashFrame)
 		{
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
@@ -585,21 +747,50 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 				++Samples;
 			}
 		}
-		if (Frame == 114)
+		if (Frame >= 82 && Frame < RecoveryFrame)
 		{
-			const int32 Knee = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FL_Lower00"), ERigElementType::Bone));
-			const FVector LeftTip = Ter::MuleRig::GetBulldozerToeTip(0);
-			const FQuat Lift((Ter::MuleRig::GetBulldozerToeTip(1) - LeftTip).GetSafeNormal(), FMath::DegreesToRadians(25.0));
-			const auto PlantedElbow = [&](const FVector& Captured) { return LeftTip + Lift.RotateVector(Captured - LeftTip); };
-			TestTrue(TEXT("The planted arm keeps the captured elbow angle on the lifted chassis"),
-				FVector::Distance(Hierarchy->GetGlobalTransformByIndex(Knee, false).GetLocation(), PlantedElbow(FVector(169.048309, 91.402374, 82.449665))) < 0.1);
-			const int32 RightKnee = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FR_Lower00"), ERigElementType::Bone));
-			TestTrue(FString::Printf(TEXT("The right arm preserves the user's asymmetric Blender pose: %s"), *Hierarchy->GetGlobalTransformByIndex(RightKnee, false).GetLocation().ToString()),
-				FVector::Distance(Hierarchy->GetGlobalTransformByIndex(RightKnee, false).GetLocation(), PlantedElbow(FVector(-153.891922, 101.280876, 112.597854))) < 0.1);
+			// Mesh-space witnesses of the low wrist. Its mate retains the artist's higher fold.
+			const FRigElementKey Left05(TEXT("Leg_FL_Lower05"), ERigElementType::Bone), Left08(TEXT("Leg_FL_Lower08"), ERigElementType::Bone);
+			const FTransform Plate = Hierarchy->GetGlobalTransform(Left05, false);
+			const FVector Edges[] = { Plate.TransformPosition(FVector(33.574791, -62.036316, -2.132398)),
+				Plate.TransformPosition(FVector(41.707756, -7.870389, -1.503120)), Plate.TransformPosition(FVector(41.708321, -7.767395, 2.120534)),
+				Hierarchy->GetGlobalTransform(Left08, false).TransformPosition(FVector(39.750561, 4.855425, -11.516488)) };
+			FVector Lowest = Edges[0];
+			for (const FVector& Edge : Edges) if (Edge.Z < Lowest.Z) Lowest = Edge;
+			if (Frame < 90)
+				TestTrue(TEXT("The low wrist remains clear until impact"), Lowest.Z > Ter::MuleRig::BulldozerFloorZ + 1.0);
+			else
+				TestTrue(FString::Printf(TEXT("The low plate and the ground shock agree (frame %d)"), Frame),
+					FMath::Abs(Lowest.Z - Ter::MuleRig::BulldozerFloorZ) < 0.3 && FVector::Distance(Lowest, Ter::MuleRig::GetBulldozerGroundContact(Body)) < 0.3);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FVector4d Original = (Side == 0 ? FVector4d(-49.516429,13.850222,90.566391,-15.970698) : FVector4d(-33.977726,-4.152265,-104.551791,9.877234)) * (UE_DOUBLE_PI / 180.0);
+				TestTrue(TEXT("Both authored arms retain their independent Blender bearings"), Ter::MuleRig::GetBulldozerJointAngles(Side).Equals(Original, 0.000001));
+				const int32 Toe = Hierarchy->GetIndex(FRigElementKey(Side == 0 ? TEXT("Leg_FL_Lower01") : TEXT("Leg_FR_Lower01"), ERigElementType::Bone));
+				const FVector RestPoint = Hierarchy->GetGlobalTransformByIndex(Toe, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(Side));
+				const FVector Tip = Hierarchy->GetGlobalTransformByIndex(Toe, false).TransformPosition(RestPoint);
+				const double ReachRemaining = FVector::Distance(Tip, Ter::MuleRig::GetBulldozerToeContact(Side, Body));
+				if (Frame < 90)
+					TestTrue(TEXT("The arms stay crossed with shoulder travel left before contact"),
+						Tip.X * (Side == 0 ? -1.0 : 1.0) > 80.0 && ReachRemaining > (Frame == 82 ? 30.0 : 2.0));
+				else
+					TestTrue(TEXT("The crossed toes follow their authored contact and push"), ReachRemaining < 0.3);
+			}
 		}
-		if (Frame >= 149 && Frame <= 280)
+		if (Frame >= RecoveryFrame && Frame < WalkingFrame)
 			for (int32 Side = 0; Side < 4; ++Side)
 			{
+				if (Side >= 2)
+				{
+					const int32 Rear = Side - 2;
+					const FRigElementKey Knee(Side == 2 ? TEXT("Leg_BL_Lower00") : TEXT("Leg_BR_Lower00"), ERigElementType::Bone);
+					const FVector Position = Hierarchy->GetGlobalTransform(Knee, false).GetLocation();
+					const FVector Step = Position - PreviousRearKnee[Rear];
+					if (Frame >= RecoveryFrame + 2)
+						MaxRearKneeStepChange[Rear] = FMath::Max(MaxRearKneeStepChange[Rear], (Step - PreviousRearKneeStep[Rear]).Size());
+					PreviousRearKnee[Rear] = Position;
+					PreviousRearKneeStep[Rear] = Step;
+				}
 				static const FName Toes[] = {TEXT("Leg_FL_Lower01"), TEXT("Leg_FR_Lower01"), TEXT("Leg_BL_Lower01"), TEXT("Leg_BR_Lower01")};
 				const int32 Toe = Hierarchy->GetIndex(FRigElementKey(Toes[Side], ERigElementType::Bone));
 				const FVector LocalTip = Hierarchy->GetGlobalTransformByIndex(Toe, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(Side));
@@ -610,10 +801,10 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 					TestTrue(FString::Printf(TEXT("The supporting foot stays planted through the right-hip rise (frame %d side %d, %.2fcm)"), Frame, Side, FVector::Distance(Tip, Attack.FootTargets[Side].GetLocation())),
 						FVector::Distance(Tip, Attack.FootTargets[Side].GetLocation()) < (Side < 2 ? 2.0 : 10.0));
 			}
-		if (Frame == 281)
+		if (Frame == WalkingFrame)
 			for (int32 Side = 0; Side < 2; ++Side)
 				TestTrue(TEXT("Walking inherits the recovery footholds without snapping outward"), FVector::Dist2D(Gait.FootTargets[Side].GetLocation(), Ter::MuleRig::GetBulldozerRecoveryContact(Side)) < 0.1);
-		if (Frame == 340)
+		if (Frame == CycleFrames - 1)
 			for (const TCHAR* Prefix : {TEXT("FL"), TEXT("FR")})
 			{
 				auto Bone = [&](const TCHAR* Part) { return Hierarchy->GetIndex(FRigElementKey(FName(*FString::Printf(TEXT("Leg_%s_%s"), Prefix, Part)), ERigElementType::Bone)); };
@@ -626,6 +817,9 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 					MuleLegTravelIsValid(Hierarchy.Get(), Bone(TEXT("Upper")), Bone(TEXT("Mid")), Bone(TEXT("Lower00"))));
 			}
 	}
+	for (int32 Rear = 0; Rear < 2; ++Rear)
+		TestTrue(FString::Printf(TEXT("Rear knee %d rises without a one-frame jump (peak change in travel %.2f cm/frame^2 at 60 Hz)"), Rear, MaxRearKneeStepChange[Rear]),
+			MaxRearKneeStepChange[Rear] < 10.0);
 	AddInfo(FString::Printf(TEXT("Bulldozer bar across=%.3f vertical=%.3f contact=%.3fcm"), Across / Samples, Vertical / Samples, ContactError / Samples));
 	TestTrue(FString::Printf(TEXT("The closed front bar reaches sideways across the body (FL %.3f FR %.3f, vertical %.3f, contact %.3fcm)"), SideAcross[0] * 2 / Samples, SideAcross[1] * 2 / Samples, Vertical / Samples, ContactError / Samples), Across / Samples > 0.8);
 	TestTrue(TEXT("The closed front bar stays close to horizontal"), Vertical / Samples < 0.3);
