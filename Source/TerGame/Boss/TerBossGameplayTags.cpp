@@ -120,6 +120,8 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_ArmorBreak, "Ter.Sound.Boss.Stalker.ArmorBreak");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_LegBreak, "Ter.Sound.Boss.Stalker.LegBreak");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Fall, "Ter.Sound.Boss.Stalker.Fall");
+	// 넘어진 채 버둥거림. SideFall_L/R의 Struggle 구간(반복)마다 한 번.
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Struggle, "Ter.Sound.Boss.Stalker.Struggle");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Death, "Ter.Sound.Boss.Stalker.Death");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Desperate, "Ter.Sound.Boss.Stalker.Desperate");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_BGM, "Ter.Sound.Boss.Stalker.BGM");
