@@ -77,5 +77,50 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Mash, "Ter.ScreenEffect.Boss.Stalker.Grab.Mash");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Escape, "Ter.ScreenEffect.Boss.Stalker.Grab.Escape");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_Stalker_Grab_Throw, "Ter.ScreenEffect.Boss.Stalker.Grab.Throw");
-	
+
+	// 스토커 사운드 (DA_StalkerSound 카탈로그 키). 몽타주의 Ter Sound notify가 태그로 고른다.
+	// 지금은 C++에서 쓰는 곳이 없어 STATIC으로 등록만 한다(C++에서 쓰게 되면 헤더에 선언으로 옮긴다).
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_Footstep, "Ter.Sound.Boss.Stalker.Footstep");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_FootstepSmall, "Ter.Sound.Boss.Stalker.FootstepSmall");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Turn, "Ter.Sound.Boss.Stalker.Turn");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_EngineLoop, "Ter.Sound.Boss.Stalker.EngineLoop");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Dash, "Ter.Sound.Boss.Stalker.Dash");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Slide, "Ter.Sound.Boss.Stalker.Slide");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Land, "Ter.Sound.Boss.Stalker.Land");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Windup, "Ter.Sound.Boss.Stalker.Windup");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_ClawOpen, "Ter.Sound.Boss.Stalker.ClawOpen");
+	// 눈 반짝 전조: 빨강 = 피해야 함(가드 불가), 노랑 = 쳐낼 수 있음.
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_EyeGlint, "Ter.Sound.Boss.Stalker.EyeGlint");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_EyeGlintParry, "Ter.Sound.Boss.Stalker.EyeGlintParry");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_ClawSwing, "Ter.Sound.Boss.Stalker.ClawSwing");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_ClawSwingFast, "Ter.Sound.Boss.Stalker.ClawSwingFast");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_ClawSnap, "Ter.Sound.Boss.Stalker.ClawSnap");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Stab, "Ter.Sound.Boss.Stalker.Stab");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_LegSwing, "Ter.Sound.Boss.Stalker.LegSwing");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_GroundImpact, "Ter.Sound.Boss.Stalker.GroundImpact");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_GroundImpactSmall, "Ter.Sound.Boss.Stalker.GroundImpactSmall");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_ClawImpact, "Ter.Sound.Boss.Stalker.ClawImpact");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_LegImpact, "Ter.Sound.Boss.Stalker.LegImpact");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_LegScrape, "Ter.Sound.Boss.Stalker.LegScrape");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_GroundRupture, "Ter.Sound.Boss.Stalker.GroundRupture");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_MachineGun_SpinUp,"Ter.Sound.Boss.Stalker.MachineGun.SpinUp");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_MachineGun_Fire, "Ter.Sound.Boss.Stalker.MachineGun.Fire");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_MachineGun_SpinDown, "Ter.Sound.Boss.Stalker.MachineGun.SpinDown");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_MachineGun_Impact, "Ter.Sound.Boss.Stalker.MachineGun.Impact");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_MachineGun_Overheat, "Ter.Sound.Boss.Stalker.MachineGun.Overheat");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_Missile_Launcher, "Ter.Sound.Boss.Stalker.Missile.Launcher");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_Missile_Warning, "Ter.Sound.Boss.Stalker.Missile.Warning");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_Missile_Explode, "Ter.Sound.Boss.Stalker.Missile.Explode");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Hook_Launch, "Ter.Sound.Boss.Stalker.Hook.Launch");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_Hook_Reel, "Ter.Sound.Boss.Stalker.Hook.Reel");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Hook_Retract, "Ter.Sound.Boss.Stalker.Hook.Retract");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_Hook_Hit, "Ter.Sound.Boss.Stalker.Hook.Hit");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Grab, "Ter.Sound.Boss.Stalker.Grab");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_ArmorHit, "Ter.Sound.Boss.Stalker.ArmorHit");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_ArmorBreak, "Ter.Sound.Boss.Stalker.ArmorBreak");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_LegBreak, "Ter.Sound.Boss.Stalker.LegBreak");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Fall, "Ter.Sound.Boss.Stalker.Fall");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Death, "Ter.Sound.Boss.Stalker.Death");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Desperate, "Ter.Sound.Boss.Stalker.Desperate");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_BGM, "Ter.Sound.Boss.Stalker.BGM");
 }

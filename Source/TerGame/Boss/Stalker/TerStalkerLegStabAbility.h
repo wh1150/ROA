@@ -60,6 +60,9 @@ protected:
 	virtual bool ShouldFollowTarget() const { return bFollowTarget; }
 	// 이번 판정의 피해/경직 배율(시트 값에 곱한다).
 	virtual float GetHitScale() const { return 1.0f; }
+	// false면 절차적 공격 다리(다리 고르기/목표 추적/발끝 구체 판정)를 쓰지 않는다. 애니에 키로 찍은 다리와
+	// 몽타주 공격 판정 노티파이를 쓰는 GA(MissileStab)가 덮어쓴다.
+	virtual bool UsesStabLeg() const { return true; }
 
 	void StartTracking();
 	void StopTracking();

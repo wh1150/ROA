@@ -23,6 +23,9 @@ ABossMissileActor::ABossMissileActor()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	ExplosionEffectTag = TerCombatGameplayTags::VFX_Hit_None;
+	LaunchSoundTag = BossGameplayTags::Sound_Crunch_Missile_Launcher;
+	WarningSoundTag = BossGameplayTags::Sound_Crunch_Missile_Warning;
+	ExplodeSoundTag = BossGameplayTags::Sound_Crunch_Missile_Explode;
 	Collision = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
 	SetRootComponent(Collision);
 	Collision->InitSphereRadius(8.0f);
@@ -53,7 +56,7 @@ bool ABossMissileActor::Launch(FVector InTargetLocation, FVector InGroundNormal)
 	SetActorTickEnabled(true);
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
-		FlightSoundComponent = Sound->SpawnAttached(BossGameplayTags::Sound_Crunch_Missile_Launcher, Collision);
+		FlightSoundComponent = Sound->SpawnAttached(LaunchSoundTag, Collision);
 	}
 	if (FlightSmoke && GetNetMode() != NM_DedicatedServer)
 	{
@@ -76,7 +79,11 @@ bool ABossMissileActor::Launch(FVector InTargetLocation, FVector InGroundNormal)
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		IndicatorActor = GetWorld()->SpawnActor<ATerMissileImpactIndicator>(ImpactIndicatorClass,
 			TargetLocation + Normal * ImpactIndicatorHeight, FRotator::ZeroRotator, Spawn);
-		if (IndicatorActor) { IndicatorActor->Initialize(ExplosionRadius, Normal, FlightDuration); }
+		if (IndicatorActor)
+		{
+			IndicatorActor->WarningSoundTag = WarningSoundTag;
+			IndicatorActor->Initialize(ExplosionRadius, Normal, FlightDuration);
+		}
 		return true;
 	}
 	// 모양/머테리얼은 BP가 구성하며, 발사 시 착탄면 위치와 반경만 적용한다.
@@ -203,7 +210,7 @@ void ABossMissileActor::Impact(const FHitResult& Hit)
 	StopFlightSound();
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
-		Sound->PlayAtLocation(BossGameplayTags::Sound_Crunch_Missile_Explode, Hit.ImpactPoint);
+		Sound->PlayAtLocation(ExplodeSoundTag, Hit.ImpactPoint);
 	}
 	if (IndicatorActor)
 	{

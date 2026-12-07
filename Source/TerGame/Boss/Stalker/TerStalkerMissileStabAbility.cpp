@@ -7,10 +7,14 @@
 #include "Boss/Projectile/TerStalkerMissileActor.h"
 #include "Boss/Stalker/TerStalkerBossCharacter.h"
 #include "Boss/TerBossAIController.h"
+#include "Boss/TerBossAnimNotifyState.h"
+#include "Boss/TerBossMovementSafety.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 void UStalkerMissileStabAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
@@ -21,8 +25,6 @@ void UStalkerMissileStabAbility::ActivateAbility(const FGameplayAbilitySpecHandl
 	ClearArmedMissiles();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	if (!IsActive() || IsRepositioning()) { return; }
-	// 더블스탭 부모가 활성화 때 다리 추적을 시작하지만, 이 패턴은 미사일부터 쏘므로 Stab 섹션에 들어갈 때 새로 시작한다.
-	StopTracking();
 	EnterSection(MissileSection);
 }
 
@@ -59,11 +61,6 @@ const FStalkerMissileCycle& UStalkerMissileStabAbility::GetCycle() const
 	return Cycles.IsEmpty() ? Default : Cycles[FMath::Clamp(StabsStarted, 0, Cycles.Num() - 1)];
 }
 
-float UStalkerMissileStabAbility::GetHitScale() const
-{
-	return CurrentSection == FinaleSection && StrikeIndex > 0 ? FinaleHitScale : 1.0f;
-}
-
 void UStalkerMissileStabAbility::UpdateWindupApproach(float DeltaSeconds)
 {
 	if (!IsActive()) { return; }
@@ -82,13 +79,71 @@ void UStalkerMissileStabAbility::UpdateWindupApproach(float DeltaSeconds)
 		UpdateApproach(DeltaSeconds);
 		return;
 	}
-	// 온 체중 찍기의 쏟아지는 전진과 다리를 뽑고 휘청이며 물러나는 루트 모션은 그대로 쓴다.
-	if (Section == FinaleSection && StrikeIndex > 0)
+	// 찍기 섹션: 내딛는 전진, 온 체중 찍기의 쏟아짐과 다리를 뽑고 물러나는 루트 모션은 그대로 쓰고(바닥이 끊기면
+	// 이동 안전 검사가 이 뒤에 0으로 막는다), 추적 구간에만 맞춤 이동을 더한다.
+	Boss->SetAnimRootMotionTranslationScale(1.0f);
+	UpdateStrikeAlign(DeltaSeconds);
+}
+
+void UStalkerMissileStabAbility::UpdateStrikeAlign(float DeltaSeconds)
+{
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	const ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;
+	const UAnimInstance* Anim = Boss ? Boss->GetMesh()->GetAnimInstance() : nullptr;
+	UCharacterMovementComponent* Movement = Boss ? Boss->GetCharacterMovement() : nullptr;
+	if (!Anim || !Movement) { return; }
+	FVector Desired = FVector::ZeroVector;
+	const float TimeToCommit = GetTimeToCommit(Boss);
+	if (AlignSpeed > 0.0f && AI && IsValid(AI->TargetActor) && Boss->IsTrackingAttackTarget() && TimeToCommit > 0.0f
+		&& !Boss->IsDead() && !Boss->IsStaggered() && Movement->IsMovingOnGround())
 	{
-		Boss->SetAnimRootMotionTranslationScale(1.0f);
-		return;
+		// 찍는 순간의 몸 위치 = 지금 + 그때까지 남은 루트 모션(마지막 찍기는 확정 뒤에도 앞으로 쏟아진다).
+		const float Position = Anim->Montage_GetPosition(AttackMontage);
+		const float StrikeTime = GetNextStrikeTime(Position);
+		FVector RootAhead = FVector::ZeroVector;
+		if (StrikeTime > Position)
+		{
+			RootAhead = Boss->GetMesh()->GetComponentTransform().TransformVector(AttackMontage->ExtractRootMotionFromTrackRange(
+				Position, StrikeTime, FAnimExtractContext(static_cast<double>(Position), true)).GetTranslation())
+				* Boss->GetAnimRootMotionTranslationScale();
+		}
+		const FVector Location = Boss->GetActorLocation();
+		FVector Delta = AI->TargetActor->GetActorLocation() - Boss->GetActorForwardVector() * StrikePoint.X
+			- Boss->GetActorRightVector() * StrikePoint.Y - (Location + RootAhead);
+		Delta.Z = 0.0f;
+		const float Distance = static_cast<float>(Delta.Size());
+		if (Distance > AlignTolerance)
+		{
+			const FVector Direction = Delta / Distance;
+			if (BossMovementSafety::GroundPath(Boss, Location, Location + Direction * FMath::Min(Distance, 200.0f)))
+			{
+				Desired = Direction * FMath::Min(AlignSpeed, Distance / FMath::Max(TimeToCommit, 0.1f));
+			}
+		}
 	}
-	Super::UpdateWindupApproach(DeltaSeconds);
+	AlignVelocity = FMath::VInterpConstantTo(AlignVelocity, Desired, DeltaSeconds, AlignSpeed / AlignAccelTime);
+	if (AlignVelocity.IsNearlyZero() || DeltaSeconds <= 0.0f) { return; }
+	// 몽타주 루트 모션이 캐릭터 무브먼트 속도를 덮어쓰므로(이동 입력/더하기 루트 모션 소스가 무시된다) 직접 쓸어 옮긴다.
+	FHitResult Hit;
+	Movement->SafeMoveUpdatedComponent(AlignVelocity * DeltaSeconds, Boss->GetActorQuat(), true, Hit);
+	if (Hit.IsValidBlockingHit()) { AlignVelocity = FVector::ZeroVector; }
+}
+
+float UStalkerMissileStabAbility::GetNextStrikeTime(float Position) const
+{
+	float Best = -1.0f;
+	if (!AttackMontage) { return Best; }
+	for (const FAnimNotifyEvent& Event : AttackMontage->Notifies)
+	{
+		const UBossAnimNotifyState* Window = Cast<UBossAnimNotifyState>(Event.NotifyStateClass);
+		const float Time = Event.GetTriggerTime();
+		if (Window && Window->BeginEventTag == BossGameplayTags::Event_AttackWindow_Begin && Time > Position
+			&& (Best < 0.0f || Time < Best))
+		{
+			Best = Time;
+		}
+	}
+	return Best;
 }
 
 void UStalkerMissileStabAbility::EnterSection(FName Section)
@@ -99,7 +154,6 @@ void UStalkerMissileStabAbility::EnterSection(FName Section)
 	if (!Boss) { return; }
 	if (Section == MissileSection)
 	{
-		StopTracking();
 		Boss->SetAttackTracking(false);
 		SetNextSection(MissileSection, ApproachSection);
 		SetPlayRate(GetCycle().PlayRate);
@@ -124,14 +178,10 @@ void UStalkerMissileStabAbility::EnterSection(FName Section)
 		Boss->SetAnimRootMotionTranslationScale(1.0f);
 		SetPlayRate(1.0f);
 		AttackPhase = EBossAttackPhase::Windup;
-		ResetWindupApproach();
+		AlignVelocity = FVector::ZeroVector;
 		++StabsStarted;
 		// Stab 뒤에는 Finale가 이어져 있으므로 다음 사이클로 명시해 돌린다(Approach에서 거리를 보고 Missile로). Finale는 몽타주 끝까지 간다.
 		SetNextSection(Section, Section == StabSection ? ApproachSection : NAME_None);
-		bHit = false;
-		StrikeIndex = 0;
-		const ABossAIController* AI = Cast<ABossAIController>(Boss->GetController());
-		if (AI && IsValid(AI->TargetActor) && UseLeg(ChooseLeg(AI->TargetActor->GetActorLocation()))) { StartTracking(); }
 	}
 }
 
@@ -218,9 +268,12 @@ void UStalkerMissileStabAbility::ArmMissiles(const FStalkerMissileCycle& Cycle)
 	if (!World || !TargetCharacter || !MissileClass || !Boss->HasAuthority()) { return; }
 	const FVector Center = TargetCharacter->GetActorLocation();
 	const FRotator Rotation = (Center - Boss->GetActorLocation()).GetSafeNormal2D().Rotation();
+	const FVector Forward = Rotation.Vector();
 	const TArray<FVector2D> Layout = GetLayoutOffsets(Cycle, static_cast<float>(FVector::Dist2D(Center, Boss->GetActorLocation())));
 	const float Rate = FMath::Max(0.1f, Cycle.PlayRate);
 	const int32 Count = Layout.IsEmpty() ? Cycle.Missiles : Layout.Num();
+	struct FSpot { FVector Point; FVector Normal; double Depth; };
+	TArray<FSpot> Spots;
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		FHitResult Ground;
@@ -232,6 +285,51 @@ void UStalkerMissileStabAbility::ArmMissiles(const FStalkerMissileCycle& Cycle)
 				&& !BossMissileLanding::FindPoint(World, Boss, TargetCharacter, Point, Rotation, FVector2D(300.0f), Ground)) { continue; }
 		}
 		else if (!BossMissileLanding::FindPoint(World, Boss, TargetCharacter, Center, Rotation, ImpactAreaSize, Ground)) { continue; }
+		// 깊이: 보스->타겟 방향으로 얼마나 먼가. 배치형은 정한 줄(X)을 써서 같은 줄이 함께 뜨게 한다.
+		const double Depth = Layout.IsValidIndex(Index) ? Layout[Index].X : FVector::DotProduct(Ground.ImpactPoint - Center, Forward);
+		Spots.Add({ Ground.ImpactPoint, Ground.ImpactNormal, bArmFarFirst ? -Depth : Depth });
+	}
+	Spots.StableSort([](const FSpot& A, const FSpot& B) { return A.Depth < B.Depth; });
+	int32 Step = 0;
+	for (int32 Index = 0; Index < Spots.Num(); ++Index)
+	{
+		if (Index > 0 && Spots[Index].Depth - Spots[Index - 1].Depth > 1.0) { ++Step; }
+		// 이 미사일을 쏠 노티파이(좌우 한 쌍씩 0.1초 간격, 재생 속도 배) 기준의 예상 대기 시간. 경고가 차오르는 속도에만 쓴다.
+		const int32 Volley = Index * VolleyNotifyCount / Spots.Num();
+		PendingMissiles.Add({ Spots[Index].Point, Spots[Index].Normal, Step, (MissileLeadTime + 0.1f * (Volley / 2)) / Rate });
+	}
+	ArmedMissiles.SetNum(PendingMissiles.Num());
+	PendingFlightDuration = Cycle.FlightDuration;
+	ArmStartTime = World->GetTimeSeconds();
+	ArmNextStep();
+	const float StepInterval = ArmInterval / Rate;
+	if (PendingMissiles.IsValidIndex(NextToArm))
+	{
+		if (StepInterval <= 0.0f) { while (PendingMissiles.IsValidIndex(NextToArm)) { ArmNextStep(); } }
+		else { World->GetTimerManager().SetTimer(ArmTimer, FTimerDelegate::CreateUObject(this, &UStalkerMissileStabAbility::ArmNextStep), StepInterval, true); }
+	}
+}
+
+void UStalkerMissileStabAbility::ArmNextStep()
+{
+	while (PendingMissiles.IsValidIndex(NextToArm) && PendingMissiles[NextToArm].Step <= ArmStep) { ArmMissileAt(NextToArm); }
+	++ArmStep;
+	if (!PendingMissiles.IsValidIndex(NextToArm))
+	{
+		if (UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(ArmTimer); }
+	}
+}
+
+void UStalkerMissileStabAbility::ArmMissileAt(int32 Index)
+{
+	// 순서대로만 띄운다: Index까지 밀린 발을 모두 띄운다.
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	UWorld* World = Boss ? Boss->GetWorld() : nullptr;
+	while (NextToArm <= Index && PendingMissiles.IsValidIndex(NextToArm))
+	{
+		const int32 Current = NextToArm++;
+		if (!World || !MissileClass) { continue; }
+		const FPendingMissile& Pending = PendingMissiles[Current];
 		FActorSpawnParameters Spawn;
 		Spawn.Owner = Boss;
 		Spawn.Instigator = Boss;
@@ -243,15 +341,14 @@ void UStalkerMissileStabAbility::ArmMissiles(const FStalkerMissileCycle& Cycle)
 		Missile->ExplosionDamage = MissileDamage;
 		Missile->ExplosionPoiseDamage = MissilePoiseDamage;
 		if (MissileReactionStage.IsValid()) { Missile->ExplosionReactionStage = MissileReactionStage; }
-		Missile->FlightDuration = Cycle.FlightDuration;
-		// 이 미사일을 쏠 노티파이(좌우 한 쌍씩 0.1초 간격, 재생 속도 배) 기준의 예상 대기 시간. 경고가 차오르는 속도에만 쓴다.
-		const int32 Volley = Index * VolleyNotifyCount / Count;
-		if (!Missile->Arm(Ground.ImpactPoint, Ground.ImpactNormal, (MissileLeadTime + 0.1f * (Volley / 2)) / Rate))
+		Missile->FlightDuration = PendingFlightDuration;
+		const float Elapsed = World->GetTimeSeconds() - ArmStartTime;
+		if (!Missile->Arm(Pending.Point, Pending.Normal, FMath::Max(0.0f, Pending.FireTime - Elapsed)))
 		{
 			Missile->Destroy();
 			continue;
 		}
-		ArmedMissiles.Add(Missile);
+		ArmedMissiles[Current] = Missile;
 	}
 }
 
@@ -266,6 +363,8 @@ void UStalkerMissileStabAbility::FireMissile(bool bLeft)
 	const int32 Count = (Volley + 1) * Total / VolleyNotifyCount - Volley * Total / VolleyNotifyCount;
 	for (int32 Shot = 0; Shot < Count && ArmedMissiles.IsValidIndex(FiredMissiles); )
 	{
+		// 경고가 아직 안 떴으면(줄 간격이 노티파이보다 느릴 때) 이 발까지 당겨 띄운다.
+		ArmMissileAt(FiredMissiles);
 		AStalkerMissileActor* Missile = ArmedMissiles[FiredMissiles++];
 		if (!IsValid(Missile) || !Missile->IsArmed()) { continue; }
 		int32& Shots = bLeft ? LeftShots : RightShots;
@@ -284,6 +383,10 @@ void UStalkerMissileStabAbility::ClearArmedMissiles()
 		if (IsValid(Missile) && Missile->IsArmed()) { Missile->Destroy(); }
 	}
 	ArmedMissiles.Reset();
+	PendingMissiles.Reset();
+	if (UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(ArmTimer); }
+	NextToArm = 0;
+	ArmStep = 0;
 	FiredMissiles = 0;
 	VolleyIndex = 0;
 	LeftShots = 0;

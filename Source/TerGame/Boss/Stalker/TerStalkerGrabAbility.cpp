@@ -13,8 +13,10 @@
 #include "Boss/TerBossGameplayTags.h"
 #include "Boss/TerBossGunComponent.h"
 #include "Boss/TerBossPatternData.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Player/TerPlayerTags.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "QTE/TerQTEGate.h"
 #include "TimerManager.h"
 #include "Components/InputComponent.h"
@@ -142,6 +144,13 @@ void UStalkerGrabAbility::StartMash()
 	Timers.SetTimer(MashTick, this, &ThisClass::TickMash, 1.0f / 60.0f, true);
 	Timers.SetTimer(QTEDeadline, this, &ThisClass::HandleQTETimeout, QTETimeLimit, false);
 	Timers.SetTimer(GunSpinUp, this, &ThisClass::StartGunFire, FMath::Max(0.01f, GunSpinUpTime), false);
+	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	const UBossGunComponent* Gun = Boss ? Boss->FindComponentByClass<UBossGunComponent>() : nullptr;
+	UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(Player);
+	if (Gun && Sound)
+	{
+		GunSpinUpSound = Sound->SpawnAttached(BossGameplayTags::Sound_Stalker_MachineGun_SpinUp, Boss->GetMesh(), Gun->LeftMuzzleBone);
+	}
 	PublishMashGauge(true, QTETimeLimit, true);
 	TickMash();
 }
@@ -192,6 +201,7 @@ void UStalkerGrabAbility::StartGunFire()
 	ACharacter* Player = GetCapturedPlayer();
 	AActor* Boss = GetAvatarActorFromActorInfo();
 	UBossGunComponent* Gun = Boss ? Boss->FindComponentByClass<UBossGunComponent>() : nullptr;
+	StopGunSpinUpSound();   // the fire loop takes over
 	if (!bMashActive || !Player || !Gun) { return; }
 	// Keep movement disabled, but let the bullet sweeps hit the captive capsule.
 	Player->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -210,12 +220,19 @@ void UStalkerGrabAbility::StartGunFire()
 	}
 }
 
+void UStalkerGrabAbility::StopGunSpinUpSound()
+{
+	if (UAudioComponent* SpinUp = GunSpinUpSound.Get()) { SpinUp->FadeOut(0.08f, 0.0f); }
+	GunSpinUpSound.Reset();
+}
+
 void UStalkerGrabAbility::EndMash()
 {
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
 	Timers.ClearTimer(MashTick);
 	Timers.ClearTimer(GunSpinUp);
 	Timers.ClearTimer(QTEDeadline);
+	StopGunSpinUpSound();
 	if (MashInput)
 	{
 		if (APlayerController* PC = MashController.Get()) { PC->PopInputComponent(MashInput); }

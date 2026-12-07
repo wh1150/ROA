@@ -145,6 +145,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|AttackMove", meta=(ClampMin="0", ClampMax="1", EditCondition="bAttackMoveKeepDistance"))
 	float AttackMoveKeepBackScale = 0.5f;
 
+protected:
+	// 지금 재생 중인 몽타주에서 현재 추적 구간(끝 이벤트가 Commit인 Boss Gameplay Window)이 끝날 때까지 남은 시간. 없으면 -1.
+	// 선딜 맞춤 걷기(LegSweep, MissileStab)가 남은 거리를 이 시간에 나눠 걷는다.
+	float GetTimeToCommit(const class ABossBaseCharacter* Boss) const;
+
 private:
 	bool IsRedZonePattern() const;
 	void StartAttackMove();
