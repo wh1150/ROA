@@ -8,9 +8,11 @@
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "GameplayEffect.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Sound/TerSoundSubsystem.h"
@@ -63,6 +65,8 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	HitPhysicalAnimation = CreateDefaultSubobject<UPhysicalAnimationComponent>(TEXT("HitPhysicalAnimation"));
 	FluidInteraction = CreateDefaultSubobject<UTerFluidInteractionComponent>(TEXT("FluidInteraction"));
 	CombatMusicTag = TerSoundTags::Music_Boss_Crunch;
+	static ConstructorHelpers::FObjectFinder<USoundBase> WalkerHitCue(TEXT("/Game/Ter/Enemy/Sound/WalkerHit/SC_Walker_Hit"));
+	HitSound = WalkerHitCue.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FaultSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Groggy/NS_TerGroggy_JointFault"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SmokeSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerBlackMachinerySmoke"));
 	auto AddGroggyEffect = [this](FName Name, UNiagaraSystem* System, FName Socket,
@@ -397,6 +401,16 @@ bool ACrunchBossCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 		? Request.SwingTargetState->ArmorDamage : FMath::Max(0.0f, HealthBefore - Attributes->GetHealth());
 	const FTerGameplayEffectContext* Context = GetCombatHitContext(Request);
 	const FHitResult* Hit = Context ? Context->GetHitResult() : nullptr;
+	if (bResolved && !Request.bArmorOnly && HealthDamage > 0.0f && Hit && HitSound && GetNetMode() != NM_DedicatedServer)
+	{
+		const FTerCombatHitData* HitData = Context->GetCombatHitData();
+		if (HitData && HitData->GetAttackSource() == TerCombatGameplayTags::AttackSource_Player)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, HitSound, Hit->ImpactPoint, FRotator::ZeroRotator,
+				1.0f, 1.0f, 0.0f, nullptr, nullptr, this);
+		}
+	}
+
 	const EAIHitRegion Region = Hit ? UAIHurtboxComponent::GetHitRegion(*Hit) : EAIHitRegion::Unknown;
 	USkeletalMeshComponent* BossMesh = GetMesh();
 	int32 LimbIndex = INDEX_NONE;
