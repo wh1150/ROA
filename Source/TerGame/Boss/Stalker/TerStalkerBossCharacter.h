@@ -42,6 +42,10 @@ private:
 	// 받아 두었다가(저장값 갱신) 끄고, 경직이 끝나면 받아 둔 값으로 되돌린다. Anchored 구간(땅에 박힘)에도 같은 잠금을 건다.
 	void OnStaggeredTagChanged(const FGameplayTag Tag, int32 Count);
 
+	// 절차적 걸음으로 들렸던 다리가 땅에 닿으면 그 발 뼈에 붙여 발소리를 낸다. 공격·몽타주가 맡은 다리는 오지 않는다.
+	UFUNCTION()
+	void HandleLegPlanted(int32 LegIndex);
+
 	bool bStaggerRotationLocked = false;
 	bool bSavedOrientRotationToMovement = false;
 	bool bSavedUseControllerDesiredRotation = false;

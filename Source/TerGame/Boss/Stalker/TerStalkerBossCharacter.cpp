@@ -4,6 +4,7 @@
 #include "Boss/TerBossGunComponent.h"
 #include "Boss/Stalker/TerStalkerLegBreakComponent.h"
 #include "Boss/TerBossGameplayTags.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "AbilitySystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -67,6 +68,17 @@ void AStalkerBossCharacter::BeginPlay()
 	}
 	// 잠금 Tick이 같은 프레임의 이동 회전보다 먼저 돌게 한다.
 	GetCharacterMovement()->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
+	GaitState->OnLegPlanted.AddDynamic(this, &ThisClass::HandleLegPlanted);
+}
+
+void AStalkerBossCharacter::HandleLegPlanted(const int32 LegIndex)
+{
+	FTerGaitLegState Leg;
+	if (IsDead() || !GaitState->GetLegState(LegIndex, Leg)) { return; }
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->SpawnAttached(BossGameplayTags::Sound_Stalker_Footstep, GetMesh(), Leg.FootBone);
+	}
 }
 
 void AStalkerBossCharacter::OnStaggeredTagChanged(const FGameplayTag Tag, int32 Count)

@@ -1,7 +1,16 @@
 #include "Boss/Projectile/TerStalkerMissileActor.h"
 
 #include "Boss/Projectile/TerMissileImpactIndicator.h"
+#include "Boss/TerBossGameplayTags.h"
 #include "Engine/World.h"
+
+AStalkerMissileActor::AStalkerMissileActor()
+{
+	// 소리 에셋은 크런치와 같고, 스토커 카탈로그의 태그로 찾는다.
+	LaunchSoundTag = BossGameplayTags::Sound_Stalker_Missile_Launcher;
+	WarningSoundTag = BossGameplayTags::Sound_Stalker_Missile_Warning;
+	ExplodeSoundTag = BossGameplayTags::Sound_Stalker_Missile_Explode;
+}
 
 bool AStalkerMissileActor::Arm(const FVector& InTargetLocation, const FVector& InGroundNormal, float ExpectedLeadTime)
 {
@@ -21,7 +30,11 @@ bool AStalkerMissileActor::Arm(const FVector& InTargetLocation, const FVector& I
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		IndicatorActor = GetWorld()->SpawnActor<ATerMissileImpactIndicator>(ImpactIndicatorClass,
 			ArmedTarget + ArmedNormal * ImpactIndicatorHeight, FRotator::ZeroRotator, Spawn);
-		if (IndicatorActor) { IndicatorActor->Initialize(ExplosionRadius, ArmedNormal, ExpectedLead + FlightDuration); }
+		if (IndicatorActor)
+		{
+			IndicatorActor->WarningSoundTag = WarningSoundTag;
+			IndicatorActor->Initialize(ExplosionRadius, ArmedNormal, ExpectedLead + FlightDuration);
+		}
 	}
 	SetActorTickEnabled(true);
 	return true;

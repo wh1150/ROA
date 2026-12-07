@@ -10,6 +10,7 @@
 #include "Character/TerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -20,6 +21,7 @@
 #include "Player/TerPlayerTags.h"
 #include "QTE/TerQTETags.h"
 #include "QTE/TerQTETypes.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "TimerManager.h"
 
 namespace StalkerHookPrivate
@@ -145,6 +147,10 @@ bool UStalkerHookAbility::HandleHookContact(AStalkerHookActor* Hook, AActor* Act
 	Hook->Latch(bHasBone ? static_cast<USceneComponent*>(Body) : Player->GetRootComponent(), bHasBone ? LatchBone : NAME_None);
 	LatchedHook = Hook;
 	RetractHooks(Hook);
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(Player))
+	{
+		Sound->PlayAtLocation(BossGameplayTags::Sound_Stalker_Hook_Hit, Hit.ImpactPoint, GetAvatarActorFromActorInfo());
+	}
 	JumpToSection(ReelSection);
 	StartPull(Player);
 	return true;
@@ -192,6 +198,12 @@ void UStalkerHookAbility::StartPull(ATerCharacter* Player)
 	const float Distance = FVector::Dist2D(Player->GetActorLocation(), GetPullTarget());
 	const float MinDuration = PullQTETime + 0.3f;
 	PullSpeedThisTime = FMath::Min(PullSpeed, FMath::Max(Distance - ArriveDistance, 1.0f) / MinDuration);
+	// The chain winch runs for the whole drag, however long it lasts (user 2026-12-07).
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(Player))
+	{
+		ReelSound = Sound->SpawnAttachedFadeIn(BossGameplayTags::Sound_Stalker_Hook_Reel, Boss->GetMesh(), 0.06f,
+			HookSockets.IsEmpty() ? NAME_None : HookSockets[0]);
+	}
 
 	PlayerASC->BlockAbilitiesWithTags(StalkerHookPrivate::MakeBlockedActions());
 	FGameplayTagContainer Blocked = StalkerHookPrivate::MakeBlockedActions();
@@ -318,6 +330,8 @@ void UStalkerHookAbility::EndPull()
 {
 	if (!bPulling) { return; }
 	bPulling = false;
+	if (UAudioComponent* Reel = ReelSound.Get()) { Reel->FadeOut(0.12f, 0.0f); }
+	ReelSound.Reset();
 	if (UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(PullTick); }
 	if (bPullQTEOpen || PullSessionId.IsValid()) { PublishPullGauge(false); }
 	bPullQTEOpen = false;
