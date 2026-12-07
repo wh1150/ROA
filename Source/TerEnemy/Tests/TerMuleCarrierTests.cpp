@@ -2,6 +2,7 @@
 
 #include "Character/TerMuleCarrier.h"
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
+#include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerMuleSweep.h"
@@ -605,25 +606,65 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			&& SlamHit.FixedDamage == Mule->BulldozerDamage && DashHit.FixedDamage == Mule->BulldozerDamage);
 		Mule->UpdateSlam(Mule->BulldozerWindupTime);
 		TestTrue(TEXT("Loading transitions directly into the rebound"), Mule->SlamPhase == ETerMuleSlamPhase::BulldozerPush);
+		const double RiseTime = Mule->BulldozerPushTime;
+		const double FallTime = Mule->BulldozerGatherTime + Mule->BulldozerStrikeTime;
+		const auto PlaybackPose = [RiseTime, FallTime](double Seconds)
+		{
+			using namespace Ter::MuleRig;
+			return GetBulldozerReboundPose(GetBulldozerPlaybackProgress(Seconds, RiseTime, FallTime), 0.0, RiseTime);
+		};
+		const auto ChassisHeight = [&](double Seconds)
+		{
+			return Ter::MuleRig::GetBulldozerBodyPose(PlaybackPose(Seconds)).GetLocation().Z;
+		};
+		TestTrue(TEXT("The default rise and fall take equal time"), FMath::IsNearlyEqual(RiseTime, FallTime, 1.e-6));
+		const double Top = ChassisHeight(RiseTime);
+		const double Stroke = Top - ChassisHeight(RiseTime + FallTime);
+		for (double Time : {0.25, 0.5, 0.75, 0.9})
+		{
+			const double Down = (Top - ChassisHeight(RiseTime + FallTime * Time)) / Stroke;
+			TestTrue(TEXT("The chassis accelerates through contact on the gameplay clock"), FMath::IsNearlyEqual(Down, Time * Time, 1.e-5));
+		}
+		const double RigFrame = 1.0 / 60.0;
+		const double GatherStart = RiseTime - 6.0 * RigFrame;
+		const double LockTime = RiseTime + 0.5 * FallTime;
+		TestTrue(TEXT("The cross starts six frames before the crest and reaches full closure at the original time"),
+			PlaybackPose(GatherStart).X <= UE_SMALL_NUMBER && PlaybackPose(GatherStart + RigFrame).X > UE_SMALL_NUMBER
+			&& PlaybackPose(LockTime - RigFrame).X < 1.0 && FMath::IsNearlyEqual(PlaybackPose(LockTime).X, 1.0, 1.e-6));
 		Mule->UpdateSlam(Mule->BulldozerPushTime * 0.25f);
 		TestTrue(TEXT("The front feet brace while the chest starts rising"), Mule->RigBulldozerPose.Y == 0.0
 			&& Mule->RigBulldozerPose.Z < -2.0);
 		Mule->UpdateSlam(Mule->BulldozerPushTime * 0.75f);
-		TestTrue(TEXT("The feet release and gather while the chest is still rising"), Mule->RigBulldozerPose.X > 0.0 && Mule->SlamPhase == ETerMuleSlamPhase::BulldozerGather && Mule->SlamElapsed > 0.0f);
+		TestTrue(TEXT("The arms are gathering as the chassis reaches its original transition to descent"),
+			FMath::IsNearlyEqual(Mule->RigBulldozerPose.X, PlaybackPose(RiseTime).X, 1.e-5)
+			&& Mule->RigBulldozerPose.X > 0.0 && Mule->RigBulldozerPose.X < 1.0
+			&& Mule->SlamPhase == ETerMuleSlamPhase::BulldozerGather && Mule->SlamElapsed > 0.0f);
 		Mule->UpdateSlam(Mule->BulldozerGatherTime);
 		TestTrue(TEXT("The slam perimeter opens during descent"), Mule->DiveCollider->IsQueryCollisionEnabled());
 		Mule->UpdateSlam(Mule->BulldozerStrikeTime + 0.001f);
 		TestTrue(TEXT("The bulldozer holds its closed feet down after the first impact instead of recovering or jumping"),
 			Mule->SlamPhase == ETerMuleSlamPhase::BulldozerHold && Mule->RigBulldozerPose.X == 1.0 && Mule->RigStompClosure == 0.0
 			&& Mule->RigFrontLift == 0.0 && Mule->RigLeapTuck < 0.0 && !Mule->bStompFollowUpPending);
-		Mule->UpdateSlam(Mule->BulldozerHoldTime);
+		const FVector PullbackOrigin = Mule->GetActorLocation();
+		Mule->UpdateSlam(26.0f / 60.0f);
+		TestTrue(TEXT("At the old dash frame the chassis is still loading over stationary contacts"),
+			Mule->SlamPhase == ETerMuleSlamPhase::BulldozerHold && Mule->RigBulldozerPose.Y < 0.0
+			&& Mule->GetActorLocation().Equals(PullbackOrigin) && !Mule->bBulldozerDashHit);
+		Mule->UpdateSlam(Mule->BulldozerHoldTime - Mule->SlamElapsed);
 		TestTrue(TEXT("The grounded arms keep their blocking surface as the dash begins"), Mule->DiveCollider->IsQueryCollisionEnabled());
 		const FVector DashFrom = Mule->GetActorLocation();
 		const FRotator DashFacing = Mule->GetActorRotation();
-		StompDummy->SetActorLocation((StompFeet[0] + StompFeet[1]) * 0.5
-			+ Mule->BulldozerDirection * (Mule->BulldozerDashDistance * 0.5) + FVector(0, 0, 90));
-		Mule->UpdateSlam(Mule->BulldozerDashTime);
-		TestTrue(TEXT("A fast dash sweeps its front bar across the target even in one long frame"), Mule->bBulldozerDashHit);
+		Mule->GetBulldozerFootprint(StompFeet);
+		StompDummy->SetActorLocation((StompFeet[0] + StompFeet[1]) * 0.5 + FVector(0, 0, 90));
+		for (int32 Frame = 1; Frame <= 5; ++Frame)
+		{
+			Mule->UpdateSlam(1.0f / 60.0f);
+			TestFalse(TEXT("A target touching the bar takes no dash hit during the first five moving frames"), Mule->bBulldozerDashHit);
+		}
+		Mule->UpdateSlam(1.0f / 60.0f);
+		TestTrue(TEXT("The nearby target takes the dash hit on frame six, after the arms advance"),
+			Mule->bBulldozerDashHit && FVector::Dist2D(DashFrom, Mule->GetActorLocation()) >= 48.75);
+		Mule->UpdateSlam(Mule->BulldozerDashTime - Mule->SlamElapsed);
 		TestFalse(TEXT("The bar releases its perimeter when recovery begins"), Mule->DiveCollider->IsQueryCollisionEnabled());
 		TestTrue(TEXT("The one-shot dash keeps its facing, travels the requested distance and finishes in recovery"),
 			Mule->GetActorRotation().Equals(DashFacing, 0.01)
@@ -641,6 +682,19 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Interrupting the bulldozer removes its held pose and pending dash"),
 			Mule->SlamPhase == ETerMuleSlamPhase::None && Mule->RigBulldozerPose.X == 0.0
 			&& !Mule->bBulldozerDashHit && Mule->RigStompClosure == 0.0);
+		Mule->BeginBulldozer(StompDummy);
+		Mule->UpdateSlam(Mule->BulldozerWindupTime + Mule->BulldozerPushTime + Mule->BulldozerGatherTime + Mule->BulldozerStrikeTime + 0.001f);
+		Mule->UpdateSlam(Mule->BulldozerHoldTime);
+		Mule->GetBulldozerFootprint(StompFeet);
+		const FVector DashCenter = (StompFeet[0] + StompFeet[1]) * 0.5 + FVector(0, 0, 90);
+		const double DashRadius = Mule->BulldozerRadius + 0.5 * FVector::Dist2D(StompFeet[0], StompFeet[1]);
+		StompDummy->SetActorLocation(DashCenter - Mule->BulldozerDirection * (DashRadius - 10.0));
+		Mule->UpdateSlam(0.12f);
+		TestFalse(TEXT("A tick crossing activation cannot hit a target left behind during the harmless part of the sweep"), Mule->bBulldozerDashHit);
+		StompDummy->SetActorLocation(DashCenter + Mule->BulldozerDirection * (Mule->BulldozerDashDistance * 0.5));
+		Mule->UpdateSlam(Mule->BulldozerDashTime - Mule->SlamElapsed);
+		TestTrue(TEXT("A fast dash still sweeps its active path across a target even in one long frame"), Mule->bBulldozerDashHit);
+		Mule->UpdateSlam(Mule->BulldozerRecoverTime);
 		const float SavedWake = Mule->WakeProgress;
 		const float SavedWakeElapsed = Mule->WakeElapsed;
 		const bool bSavedEngaged = Mule->bEngaged;
@@ -1321,14 +1375,16 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			CheckStrike(*FString::Printf(TEXT("Combo beat %d"), Beat + 1), Attacker, Attacker->ComboContacts[Leg] + Out,
 				Combo::ImpactTimes[Beat] - Attacker->SlamElapsed);
 		}
+		namespace Sweep = Ter::MuleRig::Sweep;
+		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(Sweep::StampTimes); ++Beat)
 		{
-			namespace Sweep = Ter::MuleRig::Sweep;
 			auto* Attacker = SpawnAttacker();
 			Attacker->BeginStompSweep(nullptr);
-			const FVector Plant = Sweep::Foot(1, Sweep::Stomp, FVector::ZeroVector);
-			TestEqual(TEXT("The sweep opener is halfway up at the old apex"), Sweep::Foot(1, 0.44, FVector::ZeroVector).Z, 101.5, 0.01);
-			TestEqual(TEXT("The sweep opener reaches full height after the longer lift"), Sweep::Foot(1, 0.78, FVector::ZeroVector).Z, 203.0, 0.01);
-			CheckStrike(TEXT("Sweep right stomp"), Attacker, Attacker->ProceduralRig->GetComponentTransform().TransformPosition(Plant), Sweep::Stomp);
+			const int32 Side = Beat == 1 ? 0 : 1;
+			if (Beat > 0) Attacker->UpdateSlam(static_cast<float>(Sweep::StampTimes[Beat - 1] + 0.01));
+			const FVector Out = Attacker->GetActorRightVector() * (Side == 1 ? 110.0 : -110.0);
+			CheckStrike(*FString::Printf(TEXT("Sweep stamp %d"), Beat + 1), Attacker, Attacker->ComboContacts[Side] + Out,
+				Sweep::StampTimes[Beat] - Attacker->SlamElapsed);
 		}
 		{
 			auto* Attacker = SpawnAttacker();
@@ -2081,14 +2137,70 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			Arm.Execute(Context);
 			return Arm.Result.GetLocation().Z;
 		};
-		TestEqual(TEXT("The opening right arm is halfway up at its former apex"), HeightAt(0.400), 101.0, 0.01);
-		TestEqual(TEXT("The opening right arm reaches full height after a 0.59 second lift"), HeightAt(0.695), 202.0, 0.01);
-		TestEqual(TEXT("The opening downstroke takes 0.15 seconds"), HeightAt(0.845), 0.0, 0.01);
+		TestEqual(TEXT("The opening right arm is halfway up in the windup"), HeightAt(0.380), 170.0, 0.01);
+		TestEqual(TEXT("The right hand is high and drawn behind the shoulder"), HeightAt(0.655), 340.0, 0.01);
+		TestTrue(TEXT("The opening backhand clears the attack line"), Arm.Result.GetLocation().X < -100.0 && Arm.Result.GetLocation().Y < -60.0);
+		TestEqual(TEXT("The opening strike lands on its hit frame"), HeightAt(0.845), 0.0, 0.01);
+		namespace Combo = Ter::MuleRig::ComboStomp;
+		Arm.Contact = FVector(-82.0, 336.0, 0.0);
+		HeightAt(Combo::ImpactTimes[1] - 0.155);
+		TestTrue(TEXT("The right toe still carries the chassis at the left apex"), Arm.Result.GetLocation().Equals(Arm.Contact));
+		Arm.bRight = false;
+		TestEqual(TEXT("The left hand rises above three metres"), HeightAt(Combo::ImpactTimes[1] - 0.155), 310.0, 0.01);
+		TestTrue(TEXT("The chassis catches the first hit then drives up into the second"),
+			Combo::BodyPose(Combo::FirstImpact + 0.105).GetLocation().Z < -20.0
+			&& Combo::BodyPose(Combo::ImpactTimes[1] - 0.22).GetLocation().Z > 15.0);
+		Arm.bRight = true;
+		const double Hang = Combo::HeavyImpact - 0.28;
+		const double Drive = Combo::HeavyImpact - 0.22;
+		const double RisingHeight = HeightAt(Hang);
+		TestTrue(TEXT("The finishing wrist keeps climbing into the reversal"), HeightAt(Drive) > RisingHeight + 40.0);
+		TestEqual(TEXT("The finishing wrist reaches its full extension"), HeightAt(Drive), 525.0, 0.01);
+		TestEqual(TEXT("The buried toe holds under tension"), HeightAt(Combo::HeavyImpact + 1.55), -28.0, 0.01);
+		TestTrue(TEXT("The released toe kicks high off the ground"), HeightAt(Combo::HeavyImpact + 1.81) > 165.0);
+		TestTrue(TEXT("The chassis leads the finishing arm into the strike"),
+			Combo::BodyPose(Drive).GetLocation().Y > Combo::BodyPose(Hang).GetLocation().Y + 3.0);
+		for (int32 Beat = 0; Beat <= Combo::Finisher; ++Beat)
+		{
+			const int32 Free = Combo::IsRight(Beat) ? 2 : 3;
+			const double Time = Combo::ImpactTimes[Beat] - 0.21;
+			TestTrue(TEXT("One hind leg drives while the other folds back"), Combo::RearFootOffset(Free, Time).Z > 55.0
+				&& Combo::RearFootOffset(5 - Free, Time).IsNearlyZero());
+			TestTrue(TEXT("The hind toe replants before contact"), Combo::RearFootOffset(Free, Combo::ImpactTimes[Beat] - 0.02).IsNearlyZero());
+		}
 	}
 	Launcher->CancelSlam();
 	Launcher->NextStompTime = World->GetTimeSeconds();
 	Launcher->Tick(0.1f);
 	TestTrue(TEXT("The combo leads into the sweep"), Launcher->SlamPhase == ETerMuleSlamPhase::StompSweep);
+	{
+		namespace Sweep = Ter::MuleRig::Sweep;
+		namespace Combo = Ter::MuleRig::ComboStomp;
+		TestTrue(TEXT("The sweep pauses after the first stamp, then uses the combo's fast interval"),
+			FMath::IsNearlyEqual(Sweep::StampTimes[1] - Sweep::StampTimes[0], 0.77) &&
+			FMath::IsNearlyEqual(Sweep::LastStamp - Sweep::StampTimes[1], 0.50));
+		const double Apex[] = {Combo::FirstImpact - 0.19, Sweep::StampTimes[1] - 0.155,
+			Sweep::StampTimes[1] + 0.50 * (Combo::FirstImpact - 0.19) / Combo::FirstImpact};
+		FControlRigExecuteContext Context;
+		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(Apex); ++Beat)
+		{
+			FRigUnit_MuleComboStompFoot Arm;
+			Arm.bRight = Beat != 1;
+			Arm.Contact = FVector(Arm.bRight ? -82.0 : 82.0, 336.0, 4.0);
+			Arm.SweepTime = Apex[Beat];
+			Arm.Execute(Context);
+			const FVector Raised = Arm.Result.GetLocation();
+			Arm.SweepTime = -1.0;
+			Arm.Time = Arm.bRight ? Combo::FirstImpact - 0.19 : Combo::ImpactTimes[1] - 0.155;
+			Arm.Execute(Context);
+			TestTrue(TEXT("The sweep borrows the regular hand arc at each apex"), Arm.Result.GetLocation().Equals(Raised, 0.001));
+			Arm.Time = -1.0;
+			Arm.SweepTime = Sweep::StampTimes[Beat];
+			Arm.Execute(Context);
+			TestTrue(TEXT("Each sweep stamp lands at the same contact used for damage"), Arm.Result.GetLocation().Equals(Arm.Contact, 0.001));
+		}
+		TestEqual(TEXT("All three stamps finish before the forward lunge"), Sweep::Travel(Sweep::LastStamp), 0.0);
+	}
 	Launcher->CancelSlam();
 	Launcher->NextStompTime = World->GetTimeSeconds();
 	Launcher->Tick(0.1f);
@@ -2763,7 +2875,7 @@ static FAutoConsoleCommandWithWorldAndArgs GMuleHeavyPlantLoopPIE(
 }));
 
 static FAutoConsoleCommandWithWorldAndArgs GMuleStompSweepLoopPIE(
-	TEXT("Ter.Test.MuleStompSweepLoop"), TEXT("1: loop the right stamp, left sweep and hull landing. 0: resume AI. PIE only."),
+	TEXT("Ter.Test.MuleStompSweepLoop"), TEXT("1: loop the right-left-right stamps, lunging left sweep and hull landing. 0: resume AI. PIE only."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE) return;

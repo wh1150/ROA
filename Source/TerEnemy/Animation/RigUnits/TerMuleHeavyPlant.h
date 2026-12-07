@@ -11,6 +11,7 @@ namespace Ter::MuleRig::HeavyPlant
 	inline constexpr double Loaded = 0.19;
 	inline constexpr double GroundDriveRate = 1.40;
 	inline constexpr double ToeOff = Loaded + (Release - Loaded) / GroundDriveRate;
+	inline constexpr double FrontPushEnd = ToeOff + 0.030;
 	inline constexpr double Apex = 0.82;
 	// Extra playback seconds on each side of the chassis apex.
 	inline constexpr double ApexExtension = 0.065;
@@ -24,6 +25,7 @@ namespace Ter::MuleRig::HeavyPlant
 	double LegPoseTime(double AttackTime);
 	double Replant(int32 Index, double Time);
 	FTransform BodyPose(double Time);
+	double RiseTimeAtHeight(double HeightFraction);
 	FVector ImpactTip(int32 Index);
 	/** Absolute toe position in goal space. Entry is the current ground anchor in that space. */
 	FVector ToeTarget(int32 Index, double Time, const FVector& Entry, const FVector& Rest);
