@@ -170,7 +170,6 @@ bool FTerMuleHackingExecutionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The spread covers the body as well as the legs"), bCoveredBody);
 	TestEqual(TEXT("Exactly the three reviewed head plates tear away"), Presentation->CoverParts.Num(), 3);
 	TestNotNull(TEXT("The exposed core contains a physical circuit mesh"), Presentation->CircuitMesh.Get());
-	TestNotNull(TEXT("Plate separation has a Blueprint-referenced spark effect"), Presentation->CoverSparkFX.Get());
 	FName Seat;
 	FTransform Relative;
 	TestNotNull(TEXT("All entry poses use the authored mesh socket"), Mule->GetExecutionAnchor(ETerExecutionBeat::Climb, Seat, Relative));

@@ -918,13 +918,22 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Mule->GetActorLocation() + FVector(0, -700, 0), FRotator::ZeroRotator) : nullptr;
 	TestNotNull(TEXT("The carrier deploys its own mine"), CarrierMine);
 	TestNotNull(TEXT("A foreign mine is placed next to the carrier"), ForeignMine);
+	auto GroundNux = [&](ATerMuleCarrier* Owner)
+	{
+		int32 Total = 0;
+		for (TActorIterator<ATerMuleNuxDrop> It(World); It; ++It)
+			if (It->GetOwner() == Owner) Total += It->GetAmount();
+		return Total;
+	};
 	FTerCombatHitDispatchParams FinishHit;
 	FinishHit.SourceAbilitySystem = Source->GetAbilitySystemComponent();
 	FinishHit.Target = Mule;
+	FinishHit.AttackSource = TerCombatGameplayTags::AttackSource_Player;
 	FinishHit.FixedDamage = 20000;
 	FinishHit.HitResult.Component = Mule->BodyHurtbox;
 	TestTrue(TEXT("Ordinary combat damage can kill the exposed body"), FTerCombatHitDispatcher::Dispatch(FinishHit));
 	TestTrue(TEXT("HP depletion, rather than the second leg, destroys the carrier"), Mule->IsDestroyed());
+	TestEqual(TEXT("An ordinary player kill drops 300 NUX"), GroundNux(Mule), 300);
 	TestTrue(TEXT("Carrier enters shared combat death state"), Mule->Combat->IsDead());
 	TestEqual(TEXT("Death clears health"), Mule->Attributes->GetHealth(), 0.0f);
 	TestFalse(TEXT("Dead MULE cannot be locked on"), Mule->TryGetLockOnLocation(Location));
@@ -2614,13 +2623,6 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("It limps while walking on the stumps and stands steady otherwise"),
 				Walking.Equals(Launcher->BodyPresentation.GetRotation(), 1e-4));
 		}
-		auto GroundNux = [&](ATerMuleCarrier* Owner)
-		{
-			int32 Total = 0;
-			for (TActorIterator<ATerMuleNuxDrop> It(World); It; ++It)
-				if (It->GetOwner() == Owner) Total += It->GetAmount();
-			return Total;
-		};
 		const double Now = World->GetTimeSeconds();
 		TestEqual(TEXT("The escape starts with twenty seconds and no immediate drop"), Launcher->EscapeDeadline - Now, 20.0, 0.001);
 		TestEqual(TEXT("No NUX is dropped at escape start"), GroundNux(Launcher), 0);
@@ -2654,12 +2656,11 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Launcher->DamageReceiver->InitializeWithAbilitySystem(Launcher->AbilitySystem);
 		FTerCombatHitDispatchParams PursuitHit = FinishHit;
 		PursuitHit.Target = Launcher;
-		PursuitHit.AttackSource = TerCombatGameplayTags::AttackSource_Player;
 		PursuitHit.HitId = TEXT("PlayerPursuitFinisher");
 		PursuitHit.HitResult.Component = Launcher->BodyHurtbox;
 		TestTrue(TEXT("Player combat damage finishes the fleeing carrier"), FTerCombatHitDispatcher::Dispatch(PursuitHit) && Launcher->IsDestroyed());
 		Launcher->KillForCheat();
-		TestEqual(TEXT("A last-second kill drops its fixed bounty exactly once"), GroundNux(Launcher), 195);
+		TestEqual(TEXT("A last-second kill drops its fixed bounty exactly once"), GroundNux(Launcher), 395);
 		int32 StillAlive = 0;
 		for (const TWeakObjectPtr<ATerSilkTrap>& Trap : Laid) StillAlive += Trap.IsValid() && Trap->GetTrapState() != ETerSilkTrapState::Dead;
 		TestTrue(FString::Printf(TEXT("Death starts a staggered chain instead of clearing every mine and spider at once (%d still armed)"), StillAlive),
