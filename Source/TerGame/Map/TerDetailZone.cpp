@@ -106,7 +106,9 @@ ATerDetailZone::ATerDetailZone()
 	Area->bShouldVisualizeScale = false;
 #endif
 	Tags.Add(TEXT("DetailZone"));
+#if WITH_EDITORONLY_DATA
 	bIsSpatiallyLoaded = false;   // the zone graphs and the terrain need every zone, wherever the camera is
+#endif
 }
 
 void ATerDetailZone::OnConstruction(const FTransform& Transform)

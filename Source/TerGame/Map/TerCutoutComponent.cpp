@@ -145,6 +145,12 @@ namespace TerCutout
 		return Points;
 	}
 
+	/** Cutout id from a key: kept within 23 bits so the float in custom primitive data holds it exactly. Never 0 (free). */
+	static int32 MakeId(const FString& Key)
+	{
+		return FMath::Max(static_cast<int32>(FCrc::StrCrc32(*Key) & ((1u << 23) - 1)), 1);
+	}
+
 #if WITH_EDITOR
 	static FString VariantFolder()
 	{
@@ -235,12 +241,6 @@ namespace TerCutout
 		FAssetRegistryModule::AssetCreated(Variant);
 		SaveVariant(Variant);
 		return Variant;
-	}
-
-	/** Cutout id from a key: kept within 23 bits so the float in custom primitive data holds it exactly. Never 0 (free). */
-	static int32 MakeId(const FString& Key)
-	{
-		return FMath::Max(static_cast<int32>(FCrc::StrCrc32(*Key) & ((1u << 23) - 1)), 1);
 	}
 
 	/** Guid of the SCS node that created Component (its own Blueprint or a parent's), or an invalid guid. */

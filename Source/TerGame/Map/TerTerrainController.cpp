@@ -89,7 +89,9 @@ ATerTerrainController::ATerTerrainController()
 	AffectedArea->EditorUnselectedSplineSegmentColor = FLinearColor(0.2f, 0.6f, 1.f);
 	PlateauArea->EditorUnselectedSplineSegmentColor = FLinearColor(1.f, 0.5f, 0.1f);
 #endif
+#if WITH_EDITORONLY_DATA
 	bIsSpatiallyLoaded = false;
+#endif
 }
 
 float ATerTerrainController::GetRuleHeight(FVector2D Q) const
