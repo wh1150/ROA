@@ -11,6 +11,7 @@ class UAIHurtboxComponent;
 class UAnimSequence;
 class UMaterialInterface;
 class UNiagaraSystem;
+class USoundBase;
 
 UENUM(BlueprintType)
 enum class ETerSilkTrapState : uint8
@@ -135,6 +136,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Explosion")
 	TObjectPtr<UNiagaraSystem> ExplosionFX;
+
+	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Explosion")
+	TObjectPtr<USoundBase> ExplosionSound;
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastExplosionFX(UNiagaraSystem* System, FVector_NetQuantize10 Location, float Scale);
+	bool bPresentedExplosion = false;
 
 	UPROPERTY(EditAnywhere, Category="SilkTrap|Explosion", meta=(ClampMin="0"))
 	float ExplosionRadius = 250.0f;

@@ -49,6 +49,10 @@ enum class ETerMuleDeploymentPhase : uint8
 	SpiderRecovery
 };
 
+/** Fixed switch inputs of SC_Mule_Joint. */
+UENUM()
+enum class ETerMuleMotorPattern : uint8 { Jump, Combo, Plant, Push, Sweep };
+
 /** 점프 내려찍기: 웅크림 → 공중 → 착지 후 회복. 근접 앞발 내려찍기: 앞발 들기 → 내려찍기 → 회복. */
 UENUM(BlueprintType)
 enum class ETerMuleSlamPhase : uint8
@@ -525,7 +529,7 @@ private:
 
 	void SpawnPartDebris(const FTerMuleLegDebris& Part, const FVector& Origin, const FVector& Away, const FVector& Velocity) const;
 	void SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, float Scale, float WidthScale = 1.0f,
-		const FRotator& Rotation = FRotator::ZeroRotator) const;
+		const FRotator& Rotation = FRotator::ZeroRotator);
 	void ApplyExecutionPose(double& Pitch, double& Roll, FVector& Offset, float DeltaSeconds);
 	void EnterDownedState();
 	void CheckBrokenLegs(const FHitResult* Hit);
@@ -720,6 +724,29 @@ private:
 	bool bHasRearToe = false;
 	FVector RearKickOffset = FVector::ZeroVector;
 	UPROPERTY() TObjectPtr<class USoundBase> EscapeVentSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> WindupSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> DriveSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> StompSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> SlamSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> PushDirtSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> SlideDirtSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> JointMotionSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> SoilBurstSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Explosion Audio") TObjectPtr<USoundBase> ArmorBreakSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Explosion Audio") TObjectPtr<USoundBase> ChainBlastSound;
+	UPROPERTY(EditDefaultsOnly, Category="MULE|Explosion Audio") TObjectPtr<USoundBase> FinalBlastSound;
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastBlastFX(UNiagaraSystem* System, USoundBase* Sound, FVector_NetQuantize10 Location, FRotator Rotation, float Scale);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastSoilBurst(FVector_NetQuantize10 Location);
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastJointStroke(ETerMuleMotorPattern Pattern, float Gain, float Duration, float SourceOffset);
+	void StopJointStroke();
+	FTimerHandle JointStopTimer;
+	float LastSoilSoundTime = -1.0f;
+	UPROPERTY() TObjectPtr<class UAudioComponent> JointVoice;
+	TWeakObjectPtr<class UAudioComponent> AttackMotorVoice;
+	TWeakObjectPtr<class UAudioComponent> AttackDragVoice;
+	UFUNCTION(NetMulticast, Reliable) void MulticastAttackSound(USoundBase* Sound, FVector_NetQuantize10 Location);
 	double NextEmergencySpiderTime = 0.0;
 	float EmergencyElapsed = 0.0f;
 	bool bEmergencyLightOn = false;

@@ -27,6 +27,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/DecalComponent.h"
+#include "Components/AudioComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Components/PointLightComponent.h"
 #include "Character/TerCharacter.h"
@@ -42,6 +43,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Physics/TerPhysics.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
@@ -163,6 +165,31 @@ ATerMuleCarrier::ATerMuleCarrier()
 	GroundScrapeUnderlay = Underlay.Object;
 	static ConstructorHelpers::FObjectFinder<USoundWave> Vent(TEXT("/Game/Ter/Boss/Crunch/Sound/SW/SW_Steam01"));
 	EscapeVentSound = Vent.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> WindupCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_Windup"));
+	WindupSound = WindupCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DriveCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_Drive"));
+	DriveSound = DriveCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> StompCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_Stomp"));
+	StompSound = StompCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> SlamCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_Slam"));
+	SlamSound = SlamCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> PushDirtCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_PushDirt"));
+	PushDirtSound = PushDirtCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> SlideDirtCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_SlideDirt"));
+	SlideDirtSound = SlideDirtCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> JointCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_Joint"));
+	JointMotionSound = JointCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> ArmorBreakCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Explosions/SC_Mule_ArmorBreak"));
+	ArmorBreakSound = ArmorBreakCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> ChainBlastCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Explosions/SC_Mule_ChainBlast"));
+	ChainBlastSound = ChainBlastCue.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> FinalBlastCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Explosions/SC_Mule_FinalBlast"));
+	FinalBlastSound = FinalBlastCue.Object;
+	JointVoice = CreateDefaultSubobject<UAudioComponent>(TEXT("JointDriveAudio"));
+	JointVoice->SetupAttachment(GetRootComponent());
+	JointVoice->bAutoActivate = false;
+	static ConstructorHelpers::FObjectFinder<USoundBase> BurstCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_SoilBurst"));
+	SoilBurstSound = BurstCue.Object;
 	ExecutionPresentation = CreateDefaultSubobject<UTerMuleExecutionComponent>(TEXT("ExecutionPresentation"));
 	BodyBlock = CreateDefaultSubobject<UTerMuleBodyBlockComponent>(TEXT("BodyBlock"));
 	BodyBlock->SetupAttachment(GetCapsuleComponent());
@@ -468,6 +495,7 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 void ATerMuleCarrier::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
+	GetWorldTimerManager().ClearTimer(JointStopTimer);
 	DiveCollider->EndDive(*this);
 	FinishBulldozerSoil();
 	GetWorldTimerManager().ClearTimer(FirstMineImpactTimer);
@@ -1064,10 +1092,23 @@ UTerMuleShockwaveComponent* ATerMuleCarrier::SpawnBlastShockwave(const FVector& 
 	return Wave;
 }
 
-void ATerMuleCarrier::SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, const float Scale, const float WidthScale,
-	const FRotator& Rotation) const
+void ATerMuleCarrier::MulticastBlastFX_Implementation(UNiagaraSystem* System, USoundBase* Sound,
+	FVector_NetQuantize10 Location, FRotator Rotation, float Scale)
 {
-	if (System) UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation,
+	if (!System || GetNetMode() == NM_DedicatedServer) return;
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation,
+		FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+	if (Sound) UGameplayStatics::PlaySoundAtLocation(this, Sound, Location);
+}
+
+void ATerMuleCarrier::SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, const float Scale, const float WidthScale,
+	const FRotator& Rotation)
+{
+	if (!System) return;
+	// Paired rock and dust emitters represent one burst at the same contact.
+	if (HasAuthority() && (System == GroundImpactFX || (!GroundImpactFX && System == SlamFootDustFX)))
+		MulticastSoilBurst(Location);
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation,
 		FVector(Scale, Scale * WidthScale, Scale), true, true, ENCPoolMethod::AutoRelease);
 }
 
@@ -1261,8 +1302,7 @@ void ATerMuleCarrier::PresentLegBreak(const int32 LegIndex, const FHitResult* Hi
 	LegBreakPushWorld = Away;
 	LegBreakReactionElapsed = 0.0f;
 	StopNavigationFollow();
-	if (LegBreakFX) UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), LegBreakFX,
-		Origin, Away.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	MulticastBlastFX(LegBreakFX, ArmorBreakSound, Origin, Away.Rotation(), 1.0f);
 	if (UTerArmorPresentationSubsystem* Presentation = GetWorld()->GetSubsystem<UTerArmorPresentationSubsystem>())
 	{
 		const ThisClass* Defaults = GetClass()->GetDefaultObject<ThisClass>();
@@ -1317,7 +1357,7 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlaye
 		SetActorEnableCollision(false);
 		// 큰 폭발과 함께 머리가 목에서, 네 다리가 골반에서 떨어져 나가고 남은 몸체가 무너진다.
 		// 덩어리들이 지금 자세를 넘겨받으므로 메시는 숨기고 리그·포즈 갱신도 멈춘다.
-		SpawnExecutionFX(ExplosionFX, GetDefaultLockOnPivotLocation(), 5.0f);
+		MulticastBlastFX(ExplosionFX, FinalBlastSound, GetDefaultLockOnPivotLocation(), FRotator::ZeroRotator, 5.0f);
 		SpawnBlastShockwave(GetDefaultLockOnPivotLocation(), 1.0f);
 		SpawnWreckChunks(NAME_None, true);
 		GetMesh()->SetVisibility(false, true);
@@ -1403,7 +1443,8 @@ void ATerMuleCarrier::UpdateCorpse(const float DeltaSeconds)
 		constexpr int32 BurstCount = UE_ARRAY_COUNT(BurstTimes);
 		while (!bEscapeTimedOut && PowerDownBursts < BurstCount && CorpseElapsed >= BurstTimes[PowerDownBursts])
 		{
-			SpawnExecutionFX(LegBreakFX, GetDefaultLockOnPivotLocation() + FMath::VRand() * FMath::FRandRange(20.0f, 90.0f), 1.1f);
+			const FVector Burst = GetDefaultLockOnPivotLocation() + FMath::VRand() * FMath::FRandRange(20.0f, 90.0f);
+			MulticastBlastFX(LegBreakFX, ChainBlastSound, Burst, FRotator::ZeroRotator, 1.1f);
 			++PowerDownBursts;
 		}
 		FTransform Pose = PowerDownFromPose;
@@ -1464,7 +1505,7 @@ void ATerMuleCarrier::UpdateCorpse(const float DeltaSeconds)
 		SpawnExecutionFX(GroundImpactFX, Ground, 1.6f);
 		if (!bDiedWhileDown && !bEscapeTimedOut)
 		{
-			SpawnExecutionFX(ExplosionFX, GetDefaultLockOnPivotLocation(), 2.0f);
+			MulticastBlastFX(ExplosionFX, FinalBlastSound, GetDefaultLockOnPivotLocation(), FRotator::ZeroRotator, 2.0f);
 			SpawnBlastShockwave(GetDefaultLockOnPivotLocation(), DeathShockwaveScale);
 		}
 	}
@@ -1750,7 +1791,12 @@ void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry, const bool bLaunch
 		Root->SetPhysicsLinearVelocity(Velocity);
 		Root->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * (Id == TEXT("Body") ? 40.0f : 220.0f));
 		Actor->SetLifeSpan(FMath::Max(ExecutionWreckLifeSpan, 0.1f));
-		if (!bExecutionActive && Id != TEXT("Body")) SpawnExecutionFX(Id == TEXT("Head") ? ExplosionFX : LegBreakFX, Chunk.Center, Id == TEXT("Head") ? 2.5f : 1.5f);
+		if (!bExecutionActive && Id != TEXT("Body"))
+		{
+			const bool bHead = Id == TEXT("Head");
+			MulticastBlastFX(bHead ? ExplosionFX : LegBreakFX, bHead ? FinalBlastSound : ArmorBreakSound,
+				Chunk.Center, FRotator::ZeroRotator, bHead ? 2.5f : 1.5f);
+		}
 		// The groggy death's head blast is the MULE blowing up too.
 		if (!bExecutionActive && Id == TEXT("Head")) SpawnBlastShockwave(Chunk.Center, DeathShockwaveScale);
 	}
@@ -2157,6 +2203,7 @@ void ATerMuleCarrier::UpdateEscapeMovement(APawn& Player, float DeltaSeconds)
 		RearKickLeg = Relative.Y <= 0.0 ? 2 : 3;
 		RearKickLateral = FMath::Clamp(-Relative.Y - Ter::MuleRig::GetToeTipRest(RearKickLeg).X, -140.0, 140.0);
 		RearKickElapsed = RearKickSampleTime = 0.0;
+		MulticastAttackSound(WindupSound, GetActorLocation());
 		LastRearKickHit = INDEX_NONE;
 		bHasRearToe = false;
 	}
@@ -2164,6 +2211,8 @@ void ATerMuleCarrier::UpdateEscapeMovement(APawn& Player, float DeltaSeconds)
 	{
 		RearKickElapsed += DeltaSeconds;
 		const double T = RearKickElapsed;
+		for (const double Kick : RearKickStarts)
+			if (T - DeltaSeconds < Kick && T >= Kick) MulticastAttackSound(DriveSound, GetActorLocation());
 		const double Lift = FMath::SmoothStep(0.12, RearKickStarts[0], T) * (1.0 - FMath::SmoothStep(RearKickPlant, RearKickEnd, T));
 		const double First = T - RearKickStarts[0], Second = T - RearKickStarts[1];
 		const double FlickOut = FMath::SmoothStep(0.0, 0.19, First) * (1.0 - FMath::SmoothStep(0.19, 0.54, First));
@@ -2763,6 +2812,7 @@ void ATerMuleCarrier::UpdateDeployment(const float DeltaSeconds)
 	else if (DeploymentPhase == ETerMuleDeploymentPhase::MineRecovery && PhaseElapsed >= FMath::Max(MineRecoveryTime, 0.4f))
 	{
 		DeploymentPhase = bQueueSpiders ? ETerMuleDeploymentPhase::SpiderWindup : ETerMuleDeploymentPhase::Idle;
+		if (bQueueSpiders) MulticastAttackSound(WindupSound, GetActorLocation());
 		PhaseElapsed = 0;
 	}
 	else if (DeploymentPhase == ETerMuleDeploymentPhase::SpiderWindup && PhaseElapsed >= FMath::Max(SpiderWindupTime, 0.05f))
@@ -2880,6 +2930,7 @@ void ATerMuleCarrier::BeginSlam(AActor* Target)
 		SetJumpPlaybackTime(0.0f);
 		ForceNetUpdate();
 	}
+	MulticastAttackSound(WindupSound, GetActorLocation());
 	StartAttackWarning();
 	bSlamPendingDown = false;
 	SlamSettleEndTime = 0.0;
@@ -2900,6 +2951,8 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		SlamElapsed += DeltaSeconds * PlayRate;
 		const double Time = MotionTime(SlamElapsed);
 		const double PreviousTime = MotionTime(Previous);
+		if (PreviousTime < Loaded && Time >= Loaded) MulticastJointStroke(ETerMuleMotorPattern::Plant, 0.68f, 0.57f, 0.0f);
+		if (PreviousTime < Apex && Time >= Apex) MulticastJointStroke(ETerMuleMotorPattern::Plant, 0.98f, 0.66f, 1.64f);
 		if (Time < Apex) UpdateAttackWarning(DeltaSeconds);
 		else if (PreviousTime < Apex) StopAttackWarning();
 		if (PreviousTime < Impact && Time >= Impact)
@@ -2920,6 +2973,14 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		UpdateAttackWarning(DeltaSeconds);
 		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(StampTimes); ++Beat)
 		{
+			// The second stroke includes the pause after the opener.
+			const double Lift = StampTimes[Beat] - (Beat == 1 ? 0.50 : 0.36);
+			if (Beat > 0 && Previous < Lift && SlamElapsed >= Lift) MulticastAttackSound(DriveSound, GetActorLocation());
+			constexpr float StampLead[] = {0.48f, 0.39f, 0.36f};
+			constexpr float StampGain[] = {0.65f, 0.70f, 0.78f};
+			const double Stroke = StampTimes[Beat] - StampLead[Beat];
+			if (Previous < Stroke && SlamElapsed >= Stroke)
+				MulticastJointStroke(ETerMuleMotorPattern::Sweep, StampGain[Beat], StampLead[Beat], Beat * 1.64f);
 			if (Previous >= StampTimes[Beat] || SlamElapsed < StampTimes[Beat]) continue;
 			const int32 Side = Ter::MuleRig::ComboStomp::IsRight(Beat) ? 1 : 0;
 			const FVector& Contact = ComboContacts[Side];
@@ -2928,7 +2989,17 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 			TriggerImpactMines(MakeArrayView(&Contact, 1), StompRadius, Side);
 			if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
 		}
-		if (SlamElapsed >= Launch && Previous < Launch) DiveCollider->BeginDive(*this);
+		if (Previous < RaiseLeft && SlamElapsed >= RaiseLeft) MulticastAttackSound(WindupSound, GetActorLocation());
+		const double ShoulderDrive = RaiseLeft + 0.14;
+		if (Previous < ShoulderDrive && SlamElapsed >= ShoulderDrive)
+			MulticastJointStroke(ETerMuleMotorPattern::Sweep, 0.65f, 0.69f, 4.92f);
+		if (Previous < Launch && SlamElapsed >= Launch)
+		{
+			MulticastJointStroke(ETerMuleMotorPattern::Sweep, 1.0f, static_cast<float>(StrikeEnd - Launch + 0.05), 6.56f);
+			MulticastAttackSound(DriveSound, GetActorLocation());
+			DiveCollider->BeginDive(*this);
+		}
+		if (Previous < SlideEnd && SlamElapsed >= SlideEnd) MulticastAttackSound(nullptr, GetActorLocation());
 		if (Previous >= SlideEnd || SlamElapsed >= End) DiveCollider->EndDive(*this);
 		if (SlamElapsed > Launch && Previous < SlideEnd)
 		{
@@ -2950,6 +3021,16 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		UpdateAttackWarning(DeltaSeconds);
 		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(ImpactTimes); ++Beat)
 		{
+			if (Beat > 0)
+			{
+				const double Lift = ImpactTimes[Beat - 1] + WeightTransfer;
+				if (Previous < Lift && SlamElapsed >= Lift) MulticastAttackSound(DriveSound, GetActorLocation());
+			}
+			constexpr float StrikeLead[] = {0.50f, 0.36f, 0.57f};
+			constexpr float StrikeGain[] = {0.67f, 0.74f, 0.98f};
+			const double Stroke = ImpactTimes[Beat] - StrikeLead[Beat];
+			if (Previous < Stroke && SlamElapsed >= Stroke)
+				MulticastJointStroke(ETerMuleMotorPattern::Combo, StrikeGain[Beat], StrikeLead[Beat], Beat * 1.64f);
 			if (Previous < ImpactTimes[Beat] && SlamElapsed >= ImpactTimes[Beat])
 			{
 				ComboStompImpact(Beat);
@@ -3017,6 +3098,9 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 			CancelSlam();
 			return;
 		}
+		const float LegDrive = SlamCrouchTime * 0.43f;
+		if (Previous < LegDrive && SlamElapsed >= LegDrive)
+			MulticastJointStroke(ETerMuleMotorPattern::Jump, 0.71f, SlamCrouchTime - LegDrive, 0.0f);
 		// Finish turning before the rear feet take the load.
 		const double AimTime = FMath::Max(0.4 * SlamCrouchTime, double(UE_SMALL_NUMBER));
 		if (Previous < AimTime)
@@ -3055,6 +3139,8 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 			NextSlamTime = Now + FMath::Max(SlamCooldown, 0.0f) * 0.5;
 			return;
 		}
+		MulticastAttackSound(DriveSound, GetActorLocation());
+		MulticastJointStroke(ETerMuleMotorPattern::Jump, 0.96f, FMath::Min(0.48f, SlamAirTime * SlamAirApexAlpha), 1.64f);
 		SlamPhase = ETerMuleSlamPhase::Air;
 		// Use the airborne remainder of the takeoff frame so the hull never holds at full extension.
 		SlamElapsed -= SlamCrouchTime;
@@ -3182,6 +3268,7 @@ void ATerMuleCarrier::LandSlam(const float RecoveryElapsed)
 	SlamElapsed = RecoveryElapsed;
 	SlamSettleEndTime = GetWorld()->GetTimeSeconds() + FMath::Max(SlamRecoverTime, 0.0f) + FMath::Max(SlamSettleTime, 0.0f);
 	const FVector Ground = SlamEnd - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	MulticastAttackSound(SlamSound, Ground);
 	PlayGroundImpactShake(Ground);
 	SpawnJumpContactEffects(-1.0, RecoveryElapsed);
 	AActor* Target = SlamTarget.Get();
@@ -3419,6 +3506,7 @@ void ATerMuleCarrier::CancelAttackForArmorBreak()
 
 void ATerMuleCarrier::CancelSlam()
 {
+	if (HasAuthority() && SlamPhase != ETerMuleSlamPhase::None) MulticastAttackSound(nullptr, GetActorLocation());
 	if (SlamPhase == ETerMuleSlamPhase::BulldozerDash) MulticastSetBulldozerRumble(0.0f);
 	StopJumpPlayback();
 	DiveCollider->EndDive(*this);
@@ -3459,6 +3547,7 @@ void ATerMuleCarrier::BeginStompSweep(AActor* Target)
 	bSweepArmHit = false;
 	SweepParry = {};
 	CacheStompContacts();
+	MulticastAttackSound(WindupSound, GetActorLocation());
 	StartAttackWarning();
 }
 
@@ -3466,6 +3555,7 @@ void ATerMuleCarrier::SweepGroundImpact(FVector Contact, bool bHull, const FVect
 {
 	FVector Floor;
 	if (FindLandingLocation(Contact, Floor)) Contact.Z = Floor.Z - 37.0;
+	MulticastAttackSound(bHull ? SlamSound : StompSound, Contact);
 	const float Scale = bHull ? 1.18f : 0.70f;
 	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * Scale);
 	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * Scale);
@@ -3613,6 +3703,8 @@ void ATerMuleCarrier::CheckSweepContacts(UControlRigComponent* Component)
 		BeginGroundScrape(AtHead + (LeftArm[1].Center - Head) * 0.55, SweepStartRotation.Vector(), LeftArm[1], LeftArm[3]);
 		const bool bContactAtLanding = bTouches && FirstContact <= Crash && LastContact >= Crash;
 		SweepGroundImpact(AtHead, true, bContactAtLanding ? &Contact : nullptr);
+		if (SlamPhase == ETerMuleSlamPhase::StompSweep && SlamElapsed < SlideEnd)
+			MulticastAttackSound(SlideDirtSound, LeftArm[1].Center);
 		if (SlamPhase != ETerMuleSlamPhase::StompSweep) return;
 	}
 	if (SlamElapsed >= Crash)
@@ -3655,6 +3747,7 @@ void ATerMuleCarrier::BeginComboStomp(AActor* Target)
 	StopNavigationFollow();
 	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
 	CacheStompContacts();
+	MulticastAttackSound(WindupSound, GetActorLocation());
 	StartAttackWarning();
 }
 
@@ -3790,6 +3883,7 @@ void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
 	const bool bHeavy = Beat == Finisher;
 	const int32 Side = IsRight(Beat) ? 1 : 0;
 	const FVector& Contact = ComboContacts[Side];
+	MulticastAttackSound(bHeavy ? SlamSound : StompSound, Contact);
 	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * (bHeavy ? 1.8f : 0.63f));
 	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * (bHeavy ? 1.76f : 0.6f));
 	StampGroundCrater(Contact, ComboFloorNormals[Side], bHeavy ? TerMulePrivate::HeavyCraterExtent : TerMulePrivate::LightCraterExtent, bHeavy, Beat * 67.0);
@@ -3825,6 +3919,7 @@ void ATerMuleCarrier::BeginHeavyPlant(AActor* Target)
 	bStompFollowUpPending = false;
 	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
 	StopNavigationFollow();
+	MulticastAttackSound(WindupSound, GetActorLocation());
 	StartAttackWarning();
 }
 
@@ -3839,6 +3934,7 @@ void ATerMuleCarrier::BeginStomp(AActor* Target)
 	RigFrontLift = 0.0;
 	// 양수이면 리그가 제자리 찍기의 디딘 위치를 잡는다. 처음에는 앞발 간격을 그대로 둔다.
 	RigStompClosure = UE_KINDA_SMALL_NUMBER;
+	MulticastAttackSound(WindupSound, GetActorLocation());
 	StartAttackWarning();
 	bSlamPendingDown = false;
 	SlamSettleEndTime = 0.0;
@@ -3871,6 +3967,7 @@ void ATerMuleCarrier::BeginBulldozer(AActor* Target)
 	}
 	NextBulldozerTime = GetWorld()->GetTimeSeconds() + FMath::Max(BulldozerCooldown, 0.0f);
 	StopNavigationFollow();
+	MulticastAttackSound(WindupSound, GetActorLocation());
 	StartAttackWarning();
 }
 
@@ -3905,6 +4002,7 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 		if (SlamElapsed < FMath::Max(BulldozerWindupTime, 0.05f)) return;
 		SlamElapsed -= FMath::Max(BulldozerWindupTime, 0.05f);
 		SlamPhase = ETerMuleSlamPhase::BulldozerPush;
+		MulticastAttackSound(WindupSound, GetActorLocation());
 	}
 	if (SlamPhase == ETerMuleSlamPhase::BulldozerPush || SlamPhase == ETerMuleSlamPhase::BulldozerGather || SlamPhase == ETerMuleSlamPhase::BulldozerStrike)
 	{
@@ -3913,10 +4011,19 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 		const float GatherEnd = PushTime + GatherTime;
 		const float FallTime = GatherTime + FMath::Max(BulldozerStrikeTime, 0.05f);
 		const float ImpactTime = PushTime + FallTime;
+		const float Previous = SlamElapsed - DeltaSeconds;
+		const float LiftDrive = PushTime * 0.24f;
+		if (Previous < LiftDrive && SlamElapsed >= LiftDrive)
+			MulticastJointStroke(ETerMuleMotorPattern::Push, 0.69f, PushTime - LiftDrive, 0.0f);
+		const float StrikeLead = FMath::Min(0.47f, FallTime);
+		if (Previous < ImpactTime - StrikeLead && SlamElapsed >= ImpactTime - StrikeLead)
+			MulticastJointStroke(ETerMuleMotorPattern::Push, 0.94f, StrikeLead, 1.64f);
 		const auto Playback = [PushTime, FallTime](double Seconds)
 		{
 			return Ter::MuleRig::GetBulldozerPlaybackProgress(Seconds, PushTime, FallTime);
 		};
+		if (SlamElapsed - DeltaSeconds < PushTime && SlamElapsed >= PushTime)
+			MulticastAttackSound(DriveSound, GetActorLocation());
 		const double Progress = Playback(SlamElapsed);
 		// Expand the perimeter from the chassis crest through descent.
 		const double Expansion = FMath::SmoothStep(Ter::MuleRig::GetBulldozerCrest(), 1.0, Progress);
@@ -3954,6 +4061,9 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 	{
 		UpdateBulldozerBlock(1.0);
 		const float HoldTime = FMath::Max(BulldozerHoldTime, 0.05f);
+		const double Pullback = FMath::Max(HoldTime * 0.5, HoldTime - Ter::MuleRig::BulldozerPullbackSeconds);
+		if (SlamElapsed - DeltaSeconds < Pullback && SlamElapsed >= Pullback)
+			MulticastAttackSound(WindupSound, GetActorLocation());
 		RigBulldozerPose = Ter::MuleRig::GetBulldozerImpactPose(SlamElapsed, HoldTime);
 		if (SlamElapsed >= HoldTime)
 		{
@@ -3966,6 +4076,9 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 			const FTransform& World = ProceduralRig->GetComponentTransform();
 			const FSphere Elbow(World.TransformPosition(ProceduralRig->GetBoneTransform(ElbowBone).GetLocation()), 65);
 			const FSphere Tip(World.TransformPosition(ProceduralRig->GetBoneTransform(TipBone).GetLocation()), 34);
+			MulticastAttackSound(DriveSound, GetActorLocation());
+			MulticastJointStroke(ETerMuleMotorPattern::Push, 0.85f, FMath::Min(BulldozerDashTime, 0.50f), 3.28f);
+			MulticastAttackSound(PushDirtSound, (Plates[0] + Plates[1]) * 0.5);
 			BeginGroundScrape((Plates[0] + Plates[1]) * 0.5, BulldozerDirection, Elbow, Tip);
 			MulticastSetBulldozerRumble(FMath::Max(BulldozerDashTime, 0.05f));
 		}
@@ -4186,7 +4299,11 @@ void ATerMuleCarrier::UpdateBulldozerSoil(const FVector (&PreviousPlates)[2], co
 		const double First = Side == 0 ? 0.16 : 0.42;
 		const double Second = Side == 0 ? 0.67 : 0.87;
 		if (BulldozerSoilBurst && ((Before < First && After >= First) || (Before < Second && After >= Second)))
-			SpawnSpray(BulldozerSoilBurst, Lip + F * 10.0, true);
+		{
+			const FVector AtBurst = Lip + F * 10.0;
+			SpawnSpray(BulldozerSoilBurst, AtBurst, true);
+			MulticastSoilBurst(AtBurst);
+		}
 	}
 }
 
@@ -4194,6 +4311,7 @@ void ATerMuleCarrier::BulldozerImpact()
 {
 	FVector Feet[2];
 	GetBulldozerFootprint(Feet);
+	MulticastAttackSound(SlamSound, Feet[0]);
 	PlayGroundImpactShake(Feet[0]);
 	StampFrontCrater(Feet[0], 320.0);
 	UpdateBulldozerSoil(Feet, Feet, 0, 0, true);
@@ -4284,6 +4402,7 @@ void ATerMuleCarrier::UpdateBulldozerDash(const float DeltaSeconds)
 	UpdateBulldozerBlock(1.0);
 	if (Block.bBlockingHit || SlamElapsed >= Duration)
 	{
+		MulticastAttackSound(nullptr, GetActorLocation());
 		MulticastSetBulldozerRumble(0.0f);
 		DiveCollider->EndDive(*this);
 		FinishBulldozerSoil();
@@ -4314,6 +4433,65 @@ void ATerMuleCarrier::EnsureAttackWarningComponents()
 		Warning->SetAbsolute(false, false, true);
 		Warning->RegisterComponent();
 		AttackWarningComponents.Add(Warning);
+	}
+}
+
+void ATerMuleCarrier::MulticastSoilBurst_Implementation(FVector_NetQuantize10 Location)
+{
+	if (GetNetMode() == NM_DedicatedServer || !SoilBurstSound) return;
+	const float Now = GetWorld()->GetTimeSeconds();
+	// Keep each foot spatialized without quadrupling the level of a single landing.
+	const float Gain = Now - LastSoilSoundTime < 0.10f ? 0.42f : 1.0f;
+	UGameplayStatics::PlaySoundAtLocation(this, SoilBurstSound, Location, Gain);
+	LastSoilSoundTime = Now;
+}
+
+void ATerMuleCarrier::MulticastJointStroke_Implementation(const ETerMuleMotorPattern Pattern, const float Gain,
+	const float Duration, const float SourceOffset)
+{
+	if (!JointMotionSound || GetNetMode() == NM_DedicatedServer) return;
+	// Each stroke has a fixed timbre, source position and gain, independent of pose jitter.
+	static const FName PatternParameter(TEXT("MotorPattern"));
+	JointVoice->Stop();
+	JointVoice->SetSound(JointMotionSound);
+	JointVoice->SetIntParameter(PatternParameter, static_cast<int32>(Pattern));
+	JointVoice->FadeIn(0.025f, Gain, SourceOffset);
+	GetWorldTimerManager().SetTimer(JointStopTimer, this, &ThisClass::StopJointStroke,
+		FMath::Max(Duration - 0.06f, 0.01f));
+}
+
+void ATerMuleCarrier::StopJointStroke()
+{
+	GetWorldTimerManager().ClearTimer(JointStopTimer);
+	if (JointVoice->IsPlaying()) JointVoice->FadeOut(0.06f, 0.0f);
+}
+
+void ATerMuleCarrier::MulticastAttackSound_Implementation(USoundBase* Sound, FVector_NetQuantize10 Location)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	if (!Sound || Sound == SlamSound || Sound == StompSound) StopJointStroke();
+	const bool bDrag = Sound && (Sound == PushDirtSound || Sound == SlideDirtSound);
+	if (!bDrag && AttackMotorVoice.IsValid())
+	{
+		AttackMotorVoice->FadeOut(0.045f, 0.0f);
+		AttackMotorVoice.Reset();
+	}
+	if ((bDrag || !Sound) && AttackDragVoice.IsValid())
+	{
+		AttackDragVoice->FadeOut(0.07f, 0.0f);
+		AttackDragVoice.Reset();
+	}
+	if (!Sound) return;
+	if (bDrag || Sound == WindupSound || Sound == DriveSound)
+	{
+		UAudioComponent* Voice = UGameplayStatics::SpawnSoundAttached(Sound, GetRootComponent(), NAME_None, Location,
+			FRotator::ZeroRotator, EAttachLocation::KeepWorldPosition, true);
+		if (bDrag) AttackDragVoice = Voice;
+		else AttackMotorVoice = Voice;
+	}
+	else
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location);
 	}
 }
 
@@ -4430,6 +4608,7 @@ void ATerMuleCarrier::StompImpact()
 {
 	FVector Feet[2];
 	GetStompFootprint(Feet, SlamPhase == ETerMuleSlamPhase::HeavyPlant);
+	MulticastAttackSound(SlamSound, (Feet[0] + Feet[1]) * 0.5);
 	// 두 앞발이 찍은 자리마다 지면이 부서지고 흙이 터진다.
 	const double GroundZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	for (FVector& Foot : Feet)
@@ -4583,6 +4762,7 @@ void ATerMuleCarrier::DeployMines()
 		|| (HasLiveTraps() && !bMineRefillPending) || !UGameplayStatics::GetPlayerPawn(this, 0)) return;
 	BeginEngagement();
 	DeploymentPhase = ETerMuleDeploymentPhase::MineWindup;
+	MulticastAttackSound(WindupSound, GetActorLocation());
 	PhaseElapsed = 0;
 	bQueueSpiders = false;
 	StopNavigationFollow();
@@ -4598,6 +4778,7 @@ void ATerMuleCarrier::DeploySpiders()
 		return Trap.IsValid() && Trap->IsA<ATerSilkTrapSpider>() && Trap->GetTrapState() != ETerSilkTrapState::Dead;
 	})) return;
 	DeploymentPhase = ETerMuleDeploymentPhase::SpiderWindup;
+	MulticastAttackSound(WindupSound, GetActorLocation());
 	PhaseElapsed = 0;
 	bQueueSpiders = false;
 	StopNavigationFollow();

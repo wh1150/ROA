@@ -334,14 +334,23 @@ void ATerSilkTrap::Explode(const bool bDamagePlayer, const bool bDamageEnemies, 
 
 	if (UNiagaraSystem* FX = FXOverride ? FXOverride : ExplosionFX.Get())
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), FX, Location, FRotator::ZeroRotator,
-			FVector(ExplosionFXScale), true, true, ENCPoolMethod::AutoRelease);
+		MulticastExplosionFX(FX, Location, ExplosionFXScale);
 	}
 	if (bDamagePlayer) DamageInRadius(Location, true);
 	if (bDamageEnemies) DamageInRadius(Location, false);
 
 	// 피격 처리 콜스택 안에서 불릴 수 있으므로 즉시 파괴하지 않는다.
 	SetLifeSpan(0.2f);
+}
+
+void ATerSilkTrap::MulticastExplosionFX_Implementation(UNiagaraSystem* System, FVector_NetQuantize10 Location, float Scale)
+{
+	// A locally simulated fuse can reach the same explosion before the server event arrives.
+	if (bPresentedExplosion || !System || GetNetMode() == NM_DedicatedServer) return;
+	bPresentedExplosion = true;
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, FRotator::ZeroRotator,
+		FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+	if (ExplosionSound) UGameplayStatics::PlaySoundAtLocation(this, ExplosionSound, Location);
 }
 
 void ATerSilkTrap::ApplyCarrierScale(const float Scale)
