@@ -36,7 +36,7 @@
 					"key": "Lock"
 				},
 				"bActive": false,
-				"bImmediate": false
+				"bImmediate": true
 			},
 			"next": "Node.G9C3D10BE4E71DAB4E2343BB95A9C61AD"
 		},

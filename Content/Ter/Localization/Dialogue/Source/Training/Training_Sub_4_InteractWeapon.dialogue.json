@@ -466,7 +466,7 @@
 					"key": "Lock"
 				},
 				"bActive": false,
-				"bImmediate": false
+				"bImmediate": true
 			},
 			"next": "Node.GBB96E914490C4453281F3D83816EDCB9"
 		},
