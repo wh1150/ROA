@@ -698,8 +698,9 @@ bool ATerWalkerAIController::ReturnHome()
 	
 	ControlledEnemy->CancelCombatAbilities();
 
-	// 평시 이동을 하는 개체는 제자리에서 복귀를 끝내고, Idle 의 배회·순찰이 첫 지점 반경이나 스플라인으로 데려간다.
-	const EPathFollowingRequestResult::Type Result = UsesIdleMovement() ? EPathFollowingRequestResult::AlreadyAtGoal
+	// 순찰 스쿼드 개체는 제자리에서 복귀를 끝내고, Idle 의 순찰·배회가 스플라인이나 박스로 데려간다.
+	// 스쿼드에 없는 개체는 첫 지점으로 돌아간 뒤 Idle 에서 배회를 재개한다.
+	const EPathFollowingRequestResult::Type Result = UsesIdleMovement() && ControlledEnemy->GetPatrolZone() ? EPathFollowingRequestResult::AlreadyAtGoal
 		: MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
 	
 	if (Result == EPathFollowingRequestResult::RequestSuccessful)
