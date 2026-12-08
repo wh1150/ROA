@@ -103,6 +103,36 @@ public:
 	UTerGameplayEffect_SkillMaxShield();
 };
 
+/** 최대 체력을 늘린다. 현재 체력은 늘리지 않는다. 파라미터: {0} 추가 체력. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillMaxHealth : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillMaxHealth();
+};
+
+/** 공격력을 늘린다. 파라미터: {0} 추가 공격력. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillAttackPower : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillAttackPower();
+};
+
+/** 버스트 공격 데미지를 늘린다. 파라미터: {0} 증가율(%). */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillBurstDamage : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillBurstDamage();
+};
+
 /**
  * 공통 해금 효과다. 자체 수치 변경은 없으며, LearnSkill에서 효과 스펙에 해당 스킬 태그를 부여한다.
  * 해금 스킬은 이 클래스를 사용하고, 게임 로직에서 스킬 태그(예: Ter.Skill.Burst.Unlock2)를 확인한다.

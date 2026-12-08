@@ -95,6 +95,9 @@ public:
 	FGameplayAttributeData BossTargetDamageBonus;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(BossTargetDamageBonus)
 
+	UPROPERTY(BlueprintReadOnly, Category="Player|Damage", meta=(ToolTip="버스트 공격 데미지 증가율(%)입니다. 30이면 버스트 공격의 데미지 배율이 1.3배가 됩니다."))
+	FGameplayAttributeData BurstDamageBonusPercent;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(BurstDamageBonusPercent)
 private:
 	void ClampGearAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
 	void ClampRegenerativeArmor();

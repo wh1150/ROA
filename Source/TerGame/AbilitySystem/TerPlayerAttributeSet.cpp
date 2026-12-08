@@ -18,7 +18,7 @@ UTerPlayerAttributeSet::UTerPlayerAttributeSet()
 	InitNormalTargetDamageBonus(0.0f);
 	InitEliteTargetDamageBonus(0.0f);
 	InitBossTargetDamageBonus(0.0f);
-}
+	InitBurstDamageBonusPercent(0.0f);}
 
 void UTerPlayerAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const
 {
@@ -59,7 +59,7 @@ void UTerPlayerAttributeSet::ClampGearAttribute(const FGameplayAttribute& Attrib
 		Maximum = 100.0f;
 	}
 	else if (Attribute == GetRegenerativeArmorRecoveryRateBonusPercentAttribute()
-		|| Attribute == GetPerfectGuardDurationBonusPercentAttribute())
+		|| Attribute == GetPerfectGuardDurationBonusPercentAttribute() || Attribute == GetBurstDamageBonusPercentAttribute())
 	{
 		Maximum = 1000.0f;
 	}
