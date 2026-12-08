@@ -216,6 +216,8 @@ void ATerImpactSwitch::UpdateLights() const
 			Material->SetVectorParameterValue(TEXT("BaseColor"), bOn ? Color : Color * 0.08f);
 			Material->SetVectorParameterValue(TEXT("EmissiveColor"), Color);
 			Material->SetScalarParameterValue(TEXT("EmissiveStrength"), bOn ? OnStrength : 0.0f);
+			// M_Crate16-based light MIs (textured version) read EmissiveIntensity; their blink comes from the MI.
+			Material->SetScalarParameterValue(TEXT("EmissiveIntensity"), bOn ? OnStrength : 0.0f);
 		}
 	};
 	SetLight(ButtonMaterial, IdleLightColor, IdleLightStrength, !bActivated);
