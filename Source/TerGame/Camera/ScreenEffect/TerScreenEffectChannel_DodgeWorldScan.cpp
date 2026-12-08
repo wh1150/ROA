@@ -12,6 +12,7 @@
 #include "Suget/TerSuget.h"
 #include "Rendering/TerCustomStencil.h"
 #include "UObject/UObjectIterator.h"
+#include "VFX/Hit/TerHitColorActor.h"
 
 const FName UTerScreenEffectChannel_DodgeWorldScan::ExclusionTag(TEXT("DodgeWorldScan.Exclude"));
 
@@ -194,6 +195,7 @@ void UTerScreenEffectChannel_DodgeWorldScan::Submit(const FTerScreenEffectContex
 		Entry.Opacity = Opacity;
 	}
 	Entry.bInitialized = true;
+	ATerHitColorActor::SetPreservationActive(SessionWorld.Get(), Progress > 0.0f && Opacity > 0.0f);
 	if (Progress > 0.0f && Opacity > 0.0f)
 	{
 		Context.SubmitPostProcess(PostProcess, 1.0f);
@@ -349,6 +351,7 @@ void UTerScreenEffectChannel_DodgeWorldScan::UpdatePendingMasks()
 
 void UTerScreenEffectChannel_DodgeWorldScan::Stop()
 {
+	ATerHitColorActor::SetPreservationActive(SessionWorld.Get(), false);
 	if (UWorld* World = SessionWorld.Get(); World && SpawnHandle.IsValid())
 	{
 		World->RemoveOnActorSpawnedHandler(SpawnHandle);

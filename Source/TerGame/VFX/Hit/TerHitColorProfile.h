@@ -6,6 +6,7 @@
 class UNiagaraSystem;
 class UMaterialInterface;
 class UTextureRenderTarget2D;
+class UMaterialParameterCollection;
 
 USTRUCT(BlueprintType)
 struct FTerHitColorLayers
@@ -27,4 +28,6 @@ public:
 	UPROPERTY(EditAnywhere) TObjectPtr<UMaterialInterface> CompositeMaterial;
 	UPROPERTY(EditAnywhere) TObjectPtr<UTextureRenderTarget2D> DepthTarget;
 	UPROPERTY(EditAnywhere) TObjectPtr<UTextureRenderTarget2D> ColorTarget;
+	// CaptureActive bypasses the capture-only depth mask during normal scene rendering.
+	UPROPERTY(EditAnywhere) TObjectPtr<UMaterialParameterCollection> CaptureSettings;
 };
