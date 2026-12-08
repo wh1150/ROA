@@ -69,10 +69,6 @@ public:
 	UFUNCTION(BlueprintPure, Category="Stalker|Grab|Mash")
 	float GetEscapeGauge() const { return Gauge; }
 
-	// Unused since the mash QTE (kept for old data).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|Grab", meta=(ClampMin="0.1", Units="s"))
-	float PunishFireDuration = 1.5f;
-
 	// Montage sections played after the QTE; Boss.Event.Grab.Release inside each lets the player go.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|Grab")
 	FName EscapeSection = TEXT("GrabEscape");

@@ -18,6 +18,7 @@
 #include "NiagaraSystem.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Sound/SoundBase.h"
+#include "Sound/TerMusicRegionSubsystem.h"
 #include "Sound/TerFootstepVFXData.h"
 #include "Sound/TerSoundCatalog.h"
 #include "Sound/TerSoundCatalogComponent.h"
@@ -196,6 +197,13 @@ bool UTerSoundSubsystem::RegisterCatalog(UTerSoundCatalog* Catalog)
 		Registration.Tags.Add(Pair.Key);
 		ReportedMissingTags.Remove(Pair.Key);
 	}
+	if (UWorld* World = GetWorld())
+	{
+		if (UTerMusicRegionSubsystem* Regions = World->GetSubsystem<UTerMusicRegionSubsystem>())
+		{
+			Regions->NotifyCatalogChanged();
+		}
+	}
 	return true;
 }
 
@@ -209,6 +217,13 @@ void UTerSoundSubsystem::UnregisterCatalog(UTerSoundCatalog* Catalog)
 
 	for (const FGameplayTag Tag : Registration.Tags) SoundsByTag.Remove(Tag);
 	RegisteredCatalogs.RemoveAtSwap(Index);
+	if (UWorld* World = GetWorld())
+	{
+		if (UTerMusicRegionSubsystem* Regions = World->GetSubsystem<UTerMusicRegionSubsystem>())
+		{
+			Regions->NotifyCatalogChanged();
+		}
+	}
 	if (CurrentMusicTag.IsValid() && !IsSoundRegistered(CurrentMusicTag)) StopMusic(0.0f);
 }
 

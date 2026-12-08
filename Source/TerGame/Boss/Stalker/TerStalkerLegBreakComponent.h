@@ -57,9 +57,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stalker|LegBreak")
 	TArray<FName> FrontLegEntries = { TEXT("LF_Leg"), TEXT("RF_Leg") };
 
-	UFUNCTION(BlueprintPure, Category="Stalker|LegBreak")
-	bool IsFallen() const { return bFallen; }
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

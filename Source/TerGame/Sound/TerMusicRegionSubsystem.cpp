@@ -1,10 +1,12 @@
 #include "Sound/TerMusicRegionSubsystem.h"
 
 #include "Components/AudioComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Sound/SoundBase.h"
@@ -16,21 +18,52 @@ bool UTerMusicRegionSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) 
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
 }
 
-void UTerMusicRegionSubsystem::RegisterRegion(ATerMusicRegion* Region)
+void UTerMusicRegionSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
-	if (!bEndingWorld && GetWorld()->GetNetMode() != NM_DedicatedServer)
+	if (UGameInstance* Instance = InWorld.GetGameInstance(); Instance && InWorld.GetNetMode() != NM_DedicatedServer)
 	{
-		Regions.AddUnique(Region);
-		UpdateTimer();
+		Instance->GetOnPawnControllerChanged().AddUniqueDynamic(this, &ThisClass::OnPawnControllerChanged);
+		QueueRefresh();
 	}
 }
 
-void UTerMusicRegionSubsystem::UnregisterRegion(ATerMusicRegion* Region)
+void UTerMusicRegionSubsystem::QueueRefresh()
 {
-	Regions.Remove(Region);
-	if (!bEndingWorld && !GetWorld()->bIsTearingDown)
+	if (!bEndingWorld && !GetWorld()->bIsTearingDown && !RefreshTimer.IsValid())
 	{
-		RefreshMusic();
+		// 같은 이동에서 여러 박스가 만드는 이벤트를 한 번만 반영한다.
+		RefreshTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::FlushRefresh);
+	}
+}
+
+void UTerMusicRegionSubsystem::FlushRefresh()
+{
+	RefreshTimer.Invalidate();
+	RefreshMusic();
+}
+
+void UTerMusicRegionSubsystem::NotifyOverlap(const AActor* OtherActor)
+{
+	if (OtherActor && OtherActor == GetLocalPawn())
+	{
+		QueueRefresh();
+	}
+}
+
+void UTerMusicRegionSubsystem::OnPawnControllerChanged(APawn* Pawn, AController* Controller)
+{
+	if (Pawn && Pawn->GetWorld() == GetWorld()
+		&& (Pawn == ObservedPawn.Get() || (Controller && Controller->IsLocalPlayerController())))
+	{
+		QueueRefresh();
+	}
+}
+
+void UTerMusicRegionSubsystem::NotifyCatalogChanged()
+{
+	if (BossTag.IsValid())
+	{
+		QueueRefresh();
 	}
 }
 
@@ -59,25 +92,11 @@ void UTerMusicRegionSubsystem::ClearBossMusic(const APawn* Pawn)
 	}
 }
 
-const APawn* UTerMusicRegionSubsystem::GetLocalPawn() const
+APawn* UTerMusicRegionSubsystem::GetLocalPawn() const
 {
 	const UGameInstance* Instance = GetWorld()->GetGameInstance();
 	const APlayerController* Controller = Instance ? Instance->GetFirstLocalPlayerController(GetWorld()) : nullptr;
 	return Controller ? Controller->GetPawn() : nullptr;
-}
-
-void UTerMusicRegionSubsystem::UpdateTimer()
-{
-	FTimerManager& Timers = GetWorld()->GetTimerManager();
-	if (Regions.IsEmpty() && !BossTag.IsValid())
-	{
-		Timers.ClearTimer(RefreshTimer);
-	}
-	else if (!Timers.IsTimerActive(RefreshTimer))
-	{
-		// 스폰, 순간이동, 빙의 변경도 같은 위치 판정으로 처리한다.
-		Timers.SetTimer(RefreshTimer, this, &ThisClass::RefreshMusic, RegionCheckIntervalSeconds, true);
-	}
 }
 
 void UTerMusicRegionSubsystem::RefreshMusic()
@@ -87,14 +106,13 @@ void UTerMusicRegionSubsystem::RefreshMusic()
 		return;
 	}
 
-	const APawn* Pawn = GetLocalPawn();
+	APawn* Pawn = GetLocalPawn();
+	ObservedPawn = Pawn;
 	if (!Pawn || BossMusicPawn.Get() != Pawn)
 	{
 		BossMusicPawn.Reset();
 		BossTag = FGameplayTag();
 	}
-	UpdateTimer();
-
 	UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this);
 	if (!Sound)
 	{
@@ -114,11 +132,12 @@ void UTerMusicRegionSubsystem::RefreshMusic()
 	ATerMusicRegion* Best = nullptr;
 	if (Pawn)
 	{
-		const FVector Location = Pawn->GetActorLocation();
-		for (const TWeakObjectPtr<ATerMusicRegion>& Entry : Regions)
+		TArray<UPrimitiveComponent*> Overlaps;
+		Pawn->GetOverlappingComponents(Overlaps);
+		for (const UPrimitiveComponent* Component : Overlaps)
 		{
-			ATerMusicRegion* Region = Entry.Get();
-			if (Region && !Region->Music.IsNull() && Region->ContainsLocation(Location)
+			ATerMusicRegion* Region = Component ? Cast<ATerMusicRegion>(Component->GetOwner()) : nullptr;
+			if (IsValid(Region) && !Region->Music.IsNull() && Region->IsMusicBounds(Component)
 				&& (!Best || Region->Priority > Best->Priority
 					|| (Region->Priority == Best->Priority && Region == SelectedRegion.Get())))
 			{
@@ -141,7 +160,8 @@ void UTerMusicRegionSubsystem::RefreshMusic()
 		RequestedRegionPath = Path;
 		if (!Best->Music.IsValid())
 		{
-			RegionLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path);
+			RegionLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,
+				FStreamableDelegate::CreateUObject(this, &ThisClass::QueueRefresh));
 		}
 	}
 	if (RegionLoad && !RegionLoad->HasLoadCompleted())
@@ -190,6 +210,10 @@ void UTerMusicRegionSubsystem::OnWorldEndPlay(UWorld& InWorld)
 {
 	bEndingWorld = true;
 	InWorld.GetTimerManager().ClearTimer(RefreshTimer);
+	if (UGameInstance* Instance = InWorld.GetGameInstance())
+	{
+		Instance->GetOnPawnControllerChanged().RemoveDynamic(this, &ThisClass::OnPawnControllerChanged);
+	}
 	CancelRegionLoad();
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
