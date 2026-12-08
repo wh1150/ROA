@@ -55,7 +55,7 @@
 		{
 			"nodeId": "Node.G9964E5BF4738BBEC1289578FF874DCC2",
 			"type": "Action",
-			"actionId": "Reset Health",
+			"actionId": "Restore Health",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Player.RestoreHealth",
