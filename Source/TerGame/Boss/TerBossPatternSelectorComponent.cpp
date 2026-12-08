@@ -89,6 +89,11 @@ void UBossPatternSelectorComponent::RecordSpatialFailure(const UBossPatternData*
 
 UBossPatternData* UBossPatternSelectorComponent::SelectPattern(float DistanceToTarget, EBossPatternPurpose Purpose)
 {
+	if (RestPattern && RestEveryPatternCount > 0 && PatternsSinceRest >= RestEveryPatternCount
+		&& GetPatternWeight(RestPattern, DistanceToTarget, Purpose) > 0.0f)
+	{
+		return RestPattern;
+	}
 	TArray<UBossPatternData*> Candidates;
 	TArray<float> Weights;
 	float TotalWeight = 0.0f;
@@ -125,6 +130,8 @@ UBossPatternData* UBossPatternSelectorComponent::SelectPattern(float DistanceToT
 
 void UBossPatternSelectorComponent::RecordPattern(UBossPatternData* Pattern)
 {
+	if (Pattern && Pattern == RestPattern) { PatternsSinceRest = 0; }
+	else if (Pattern && Pattern->Purpose == EBossPatternPurpose::Attack) { ++PatternsSinceRest; }
 	if (Pattern && Pattern->CooldownTime > 0.0f)
 	{
 		NextAllowedTimes.Add(Pattern, GetWorld()->GetTimeSeconds() + Pattern->CooldownTime);
