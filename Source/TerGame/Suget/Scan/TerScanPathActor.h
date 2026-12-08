@@ -49,16 +49,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|ScanPath", meta=(ClampMin="0.0", Units="cm"))
 	float SurfaceOffset = 2.0f;
 
-	// --- 스캔 시작부터 길이 완전히 사라질 때까지의 시간.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|ScanPath", meta=(ClampMin="0.5", Units="s"))
-	float DisplayDuration = 8.0f;
-
-	// --- 표시 수명 마지막의 종료 점멸. 스캔 오브젝트 표시와 같은 방식이다.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|ScanPath", meta=(ClampMin="1"))
-	int32 ExitBlinkCount = 3;
-
+	// --- 파동이 닿은 지점이 등장 커브(CRV_ScanPathAppear)를 끝까지 재생하는 시간.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|ScanPath", meta=(ClampMin="0.01", Units="s"))
-	float ExitBlinkDuration = 0.24f;
+	float AppearDuration = 0.3f;
+
+	// --- 스캔 시작 후 퇴장 파동이 원점에서 출발하는 시각. 등장과 같은 속도로 퍼진다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|ScanPath", meta=(ClampMin="0.0", Units="s"))
+	float ExitStartTime = 6.0f;
+
+	// --- 퇴장 파동이 닿은 지점이 퇴장 커브(CRV_ScanPathExit)를 끝까지 재생하는 시간.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|ScanPath", meta=(ClampMin="0.01", Units="s"))
+	float ExitDuration = 0.5f;
 
 private:
 	void HidePath();

@@ -11,10 +11,10 @@
 namespace TerScanPathMaterial
 {
 	static const FName ScanOrigin{TEXT("ScanOrigin")};
-	// --- X: 스캔 시작 게임 시각, Y: 파동 속도(cm/s), Z: 표시 반경(cm), W: 표시 시간(s). W가 0이면 미리보기로 항상 표시.
+	// --- X: 스캔 시작 게임 시각, Y: 파동 속도(cm/s), Z: 표시 반경(cm), W: 등장 시간(s). W가 0이면 미리보기로 항상 표시.
 	static const FName ScanPathReveal{TEXT("ScanPathReveal")};
-	// --- X: 점멸 횟수, Y: 점멸 기간, Z: 점멸 시작 시각(스캔 시작 기준).
-	static const FName ScanExitBlink{TEXT("ScanExitBlink")};
+	// --- X: 퇴장 파동 출발 시각(스캔 시작 기준), Y: 퇴장 시간(s).
+	static const FName ScanPathExit{TEXT("ScanPathExit")};
 }
 
 ATerScanPathActor::ATerScanPathActor()
@@ -82,26 +82,38 @@ void ATerScanPathActor::BeginScanReveal(const FVector& ScanOrigin, float ScanRad
 		return;
 	}
 
-	if (!PathMaterialInstance)
+	const bool bCreateMaterial = !PathMaterialInstance;
+	if (bCreateMaterial)
 	{
 		PathMaterialInstance = UMaterialInstanceDynamic::Create(PathMaterial, this);
-		TInlineComponentArray<USplineMeshComponent*> Segments(this);
-		for (USplineMeshComponent* Segment : Segments)
+	}
+
+	// --- 긴 길에서도 표시 반경에 걸친 구간만 그린다. 반경 밖 구간은 다음 스캔까지 꺼 둔다.
+	const double RadiusSquared = FMath::Square(static_cast<double>(ScanRadius));
+	TInlineComponentArray<USplineMeshComponent*> Segments(this);
+	for (USplineMeshComponent* Segment : Segments)
+	{
+		if (bCreateMaterial)
 		{
 			Segment->SetMaterial(0, PathMaterialInstance);
 		}
+		Segment->SetVisibility(FMath::SphereAABBIntersection(ScanOrigin, RadiusSquared, Segment->Bounds.GetBox()));
 	}
 
-	// --- 고정값만 스캔마다 한 번 넘기고, 등장·범위·점멸은 셰이더가 게임 시간으로 계산한다.
-	const float BlinkDuration = FMath::Min(ExitBlinkDuration, DisplayDuration);
+	// --- 고정값만 스캔마다 한 번 넘기고, 등장·퇴장 파동과 커브 재생은 셰이더가 게임 시간으로 계산한다.
+	const float Speed = FMath::Max(WaveSpeed, 1.0f);
+	const float Appear = FMath::Max(AppearDuration, 0.01f);
+	const float Exit = FMath::Max(ExitDuration, 0.01f);
 	PathMaterialInstance->SetVectorParameterValue(TerScanPathMaterial::ScanOrigin, FLinearColor(ScanOrigin));
 	PathMaterialInstance->SetVectorParameterValue(TerScanPathMaterial::ScanPathReveal,
-		FLinearColor(static_cast<float>(World->GetTimeSeconds()), FMath::Max(WaveSpeed, 1.0f), ScanRadius, DisplayDuration));
-	PathMaterialInstance->SetVectorParameterValue(TerScanPathMaterial::ScanExitBlink,
-		FLinearColor(FMath::Max(1, ExitBlinkCount), BlinkDuration, DisplayDuration - BlinkDuration, 0.0f));
+		FLinearColor(static_cast<float>(World->GetTimeSeconds()), Speed, ScanRadius, Appear));
+	PathMaterialInstance->SetVectorParameterValue(TerScanPathMaterial::ScanPathExit,
+		FLinearColor(ExitStartTime, Exit, 0.0f, 0.0f));
 
+	// --- 퇴장 파동이 표시 반경 끝까지 가서 마지막 지점이 사라진 뒤 숨긴다.
 	SetActorHiddenInGame(false);
-	World->GetTimerManager().SetTimer(HideTimer, this, &ATerScanPathActor::HidePath, DisplayDuration, false);
+	World->GetTimerManager().SetTimer(HideTimer, this, &ATerScanPathActor::HidePath,
+		ExitStartTime + ScanRadius / Speed + Exit, false);
 }
 
 void ATerScanPathActor::HidePath()
