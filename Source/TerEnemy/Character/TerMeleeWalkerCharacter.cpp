@@ -356,7 +356,7 @@ bool ATerMeleeWalkerCharacter::StartSheathe()
 // 회피 몽타주는 칼을 뽑은 자세 하나뿐이므로, 칼을 아직 뽑지 않은 Walker 는 회피하지 않는다.
 bool ATerMeleeWalkerCharacter::CanDodge() const
 {
-	return !IsWeaponSheathed();
+	return !IsWeaponSheathed() && Super::CanDodge();
 }
 
 bool ATerMeleeWalkerCharacter::StartCharge()

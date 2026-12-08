@@ -570,7 +570,7 @@ void UTerGA_MinigunWalkerAttack::FireOnce(ATerMinigunWalkerCharacter& Enemy)
 	// 사격 소리는 탄마다 내지 않고 사격하는 동안 루프로 낸다(캐릭터 SetFiring).
 }
 
-// 탄 하나가 플레이어에게 맞음: 피해·경직(약) + 맞을 때마다 짧게 미는 넉백.
+// 탄 하나가 플레이어에게 맞으면 피해를 적용하고, 강인도 파괴 시 중간 경직을 요청한다.
 void UTerGA_MinigunWalkerAttack::ApplyShotHit(ATerMinigunWalkerCharacter& Enemy, ATerCharacter& HitPlayerRef, const FHitResult& Hit, const FVector& ShotDirection, float DamageScale)
 {
 	ATerCharacter* HitPlayer = &HitPlayerRef;
@@ -585,9 +585,9 @@ void UTerGA_MinigunWalkerAttack::ApplyShotHit(ATerMinigunWalkerCharacter& Enemy,
 	Params.FixedDamage = Damage * DamageScale;
 	Params.PoiseDamage = PoiseDamage;
 	Params.bCanBeGuarded = true;
-	Params.ReactionStage = TerCombatGameplayTags::Reaction_Light;
+	Params.ReactionStage = TerCombatGameplayTags::Reaction_Medium;
 
-	// 약한 넉백: 피격 반응(약)은 그대로 두고, 맞은 플레이어를 탄이 날아온 수평 방향으로 살짝 민다.
+	// 경직과 별도로 맞은 플레이어를 탄이 날아온 수평 방향으로 살짝 민다.
 	// 가드 중에도 민다. 퍼펙트 가드·회피 무적이면 밀지 않는다(맞기 전 상태로 판단). 사망하면 밀지 않는다.
 	const UAbilitySystemComponent* PlayerAbilitySystem = HitPlayer->GetAbilitySystemComponent();
 	const bool bProtected = PlayerAbilitySystem && (PlayerAbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)

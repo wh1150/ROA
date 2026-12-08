@@ -26,7 +26,6 @@ public:
 	virtual void CancelCombatAbilities() override;
 	virtual bool StartAttack() override;
 	virtual bool CanDodge() const override;
-	virtual bool StartDodge() override;
 	virtual float GetPlayerLoseDistance() const override { return LoseSightDistance; }
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 
@@ -143,9 +142,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet", meta = (ClampMin = "0.0", Units = "cm"))
 	float MissMargin = 15.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0"))
-	float DodgeCoolTime = 30.f;
-	
 	// 거리 별 명중률 - near, far
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Bullet")
 	FVector2D BulletSpreadDistanceRange = FVector2D(300.0, 1800.0);
@@ -223,7 +219,6 @@ private:
 	bool bHasAimFeedbackSample = false;
 	bool bAimReferenceCaptured = false;
 	double AimReferenceReadyTime = 0.0;
-	double NextAllowedDodgeTime = 0.0;
 	FVector AimReferenceOffset = FVector::ZeroVector;
 	FVector LastSeenAimLocation = FVector::ZeroVector;
 	double NextAimVisibilityCheckTime = 0.0;

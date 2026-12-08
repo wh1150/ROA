@@ -61,7 +61,7 @@ public:
 	float MaxChaseDistance = 2000.f;
 
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float Aggressiveness = 0.5f;
+	float Aggressiveness = 0.7f;
 
 	UPROPERTY()
 	TObjectPtr<UAnimMontage> ReservedAttackMontage;
