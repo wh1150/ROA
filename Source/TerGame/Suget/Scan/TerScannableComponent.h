@@ -27,8 +27,13 @@ public:
 	FLinearColor GetOutlineColor() const { return OutlineColor; }
 	void SetOutlineColor(const FLinearColor& Color);
 	float GetOutlineThickness() const { return OutlineThickness; }
+	// --- Off while the owner is dead or pooled; the scan skips it and drops any shown marker.
+	bool IsScanEnabled() const { return bScanEnabled; }
+	void SetScanEnabled(bool bEnabled) { bScanEnabled = bEnabled; }
 
 protected:
+	bool bScanEnabled = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan")
 	FTerScannableInfo ScannableInfo;
 

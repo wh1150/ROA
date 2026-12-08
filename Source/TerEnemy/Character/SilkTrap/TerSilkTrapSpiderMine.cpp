@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NiagaraComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "TimerManager.h"
 
 ATerSilkTrapSpiderMine::ATerSilkTrapSpiderMine(const FObjectInitializer& ObjectInitializer)
@@ -17,6 +18,11 @@ ATerSilkTrapSpiderMine::ATerSilkTrapSpiderMine(const FObjectInitializer& ObjectI
 	WarningEffect = CreateDefaultSubobject<UNiagaraComponent>(TEXT("WarningEffect"));
 	WarningEffect->SetupAttachment(GetMesh(), TEXT("body"));
 	WarningEffect->SetAutoActivate(false);
+
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "SpiderMineScanName", "Spider Mine"), FText::GetEmpty());
+	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
+	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 }
 
 void ATerSilkTrapSpiderMine::BeginPlay()

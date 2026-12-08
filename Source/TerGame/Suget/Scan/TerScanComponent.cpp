@@ -233,7 +233,7 @@ TArray<FTerScanResult> UTerScanComponent::GatherScanResults(APlayerController* R
 		ProcessedActors.Add(Candidate);
 
 		UTerScannableComponent* Scannable = Candidate->FindComponentByClass<UTerScannableComponent>();
-		if (!Scannable)
+		if (!Scannable || !Scannable->IsScanEnabled())
 		{
 			continue;
 		}
@@ -749,7 +749,7 @@ void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 	while (NextResultIndex < PendingResults.Num() && PendingResults[NextResultIndex].Distance <= CurrentRadius)
 	{
 		const FTerScanResult& Result = PendingResults[NextResultIndex++];
-		if (!IsValid(Result.TargetActor) || !IsValid(Result.ScannableComponent))
+		if (!IsValid(Result.TargetActor) || !IsValid(Result.ScannableComponent) || !Result.ScannableComponent->IsScanEnabled())
 		{
 			continue;
 		}
