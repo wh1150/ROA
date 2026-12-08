@@ -8,6 +8,7 @@
 #include "Interaction/TerInteractable.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/TerPlayerTags.h"
 
 #if !UE_BUILD_SHIPPING
 #include "DrawDebugHelpers.h"
@@ -115,7 +116,9 @@ void UTerAbilityTask_InteractionApproach::Activate()
 	Character = Cast<ATerCharacter>(GetAvatarActor());
 	ATerCharacter* Player = Character.Get();
 	AActor* Target = ActiveOption.Target.Get();
-	if (!IsValid(Player) || !IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
+	const UAbilitySystemComponent* ASC = AbilitySystemComponent.Get();
+	if (!ASC || ASC->HasMatchingGameplayTag(TerPlayerTags::State_InCombat)
+		|| !IsValid(Player) || !IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
 	{
 		Complete(false);
 		return;
@@ -243,6 +246,7 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 	Elapsed += DeltaTime;
 	if (!Movement || !IsValid(Target) || Target->IsActorBeingDestroyed() || !Player->GetController()
 		|| (!bFacingOnly && !Movement->IsMovingOnGround()) || Elapsed > 5.0f || !ASC
+		|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_InCombat)
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Reacting)
 		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun)

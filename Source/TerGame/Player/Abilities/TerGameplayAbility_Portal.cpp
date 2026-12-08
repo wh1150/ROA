@@ -28,6 +28,7 @@ UTerGameplayAbility_Portal::UTerGameplayAbility_Portal()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
 	SetAssetTags(FGameplayTagContainer(TerPlayerTags::State_Action_Portal));
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Portal);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_InCombat);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Portal);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
@@ -84,15 +85,16 @@ bool UTerGameplayAbility_Portal::IsSessionCurrent() const
 	const ATerCharacter* Character = PortalCharacter.Get();
 	const UAbilitySystemComponent* ASC = PortalASC.Get();
 	const UWorld* World = PortalWorld.Get();
+	const bool bBeforeCoverAcknowledgement = Phase == EPhase::Approaching || Phase == EPhase::Covering;
 	return IsActive() && !bEnding && IsValid(Character) && World && !World->bIsTearingDown
 		&& PortalTarget.IsValid() && IsValid(PortalAction)
-		&& ((Phase != EPhase::Approaching && Phase != EPhase::Covering)
-			|| ITerInteractable::Execute_CanInteract(PortalTarget.Get(), Character))
 		&& ASC && ASC->GetAvatarActor() == Character && Character->GetController() == PortalController.Get()
 		&& PortalController.IsValid() && Character->HasAuthority() && Character->IsLocallyControlled()
 		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
 		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Reacting)
-		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun);
+		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun)
+		&& (!bBeforeCoverAcknowledgement || (!ASC->HasMatchingGameplayTag(TerPlayerTags::State_InCombat)
+			&& ITerInteractable::Execute_CanInteract(PortalTarget.Get(), Character)));
 }
 
 void UTerGameplayAbility_Portal::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -199,6 +201,7 @@ void UTerGameplayAbility_Portal::NotifyFogCovered()
 	FTransform Destination;
 	// Holding already claims the cover acknowledgement; admission still applies before teleporting.
 	if (!IsSessionCurrent()
+		|| PortalASC->HasMatchingGameplayTag(TerPlayerTags::State_InCombat)
 		|| !ITerInteractable::Execute_CanInteract(PortalTarget.Get(), PortalCharacter.Get())
 		|| !PortalAction->TryGetDestination(PortalCharacter.Get(), PortalTarget.Get(), Destination))
 	{

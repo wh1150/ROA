@@ -24,6 +24,7 @@ UTerGameplayAbility_Interact::UTerGameplayAbility_Interact()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	SetAssetTags(FGameplayTagContainer(TerPlayerTags::State_Action_Interact));
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Interact);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_InCombat);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
