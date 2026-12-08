@@ -32,6 +32,7 @@ class AStaticMeshActor;
 class UTerAbilitySystemComponent;
 class UTerEnemyAttributeSet;
 class UTerMonsterDamageReceiverComponent;
+class UTerSoundCatalogComponent;
 class ATerSilkTrapBouncingBetty;
 class UTerCombatComponent;
 class UTerAdaptivePoiseComponent;
@@ -206,6 +207,8 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerAbilitySystemComponent> AbilitySystem;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerEnemyAttributeSet> Attributes;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerMonsterDamageReceiverComponent> DamageReceiver;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
+	FDelegateHandle HitSoundDelegateHandle;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerCombatComponent> Combat;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerAdaptivePoiseComponent> Poise;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UBossArmorComponent> Armor;

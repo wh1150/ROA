@@ -12,6 +12,7 @@ class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UTerArmorVFXEffects;
+class USoundBase;
 class UStaticMesh;
 class UStaticMeshComponent;
 class USplineMeshComponent;
@@ -198,6 +199,22 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|FX")
 	TArray<TObjectPtr<UNiagaraSystem>> FinalExplosionFX;
+
+	/** 탑승 미니건 한 발이 장갑에 맞을 때(동시 재생 수는 사운드의 Concurrency로 제한). */
+	UPROPERTY(EditDefaultsOnly, Category="Death|Sound")
+	TObjectPtr<USoundBase> MinigunHitSound;
+
+	/** 장갑 조각이 떨어져 나갈 때(미니건 파괴·사망 중 순차 파열 모두). */
+	UPROPERTY(EditDefaultsOnly, Category="Death|Sound")
+	TObjectPtr<USoundBase> ArmorBreakSound;
+
+	/** 사망 연출의 떨림이 시작될 때. */
+	UPROPERTY(EditDefaultsOnly, Category="Death|Sound")
+	TObjectPtr<USoundBase> MalfunctionSound;
+
+	/** 바닥에서 마지막으로 터질 때. */
+	UPROPERTY(EditDefaultsOnly, Category="Death|Sound")
+	TObjectPtr<USoundBase> FinalExplosionSound;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|FX")
 	float FinalExplosionScale = 1.5f;

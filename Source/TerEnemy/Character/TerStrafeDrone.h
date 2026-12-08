@@ -30,6 +30,9 @@ class UAbilitySystemComponent;
 class ATerStrafeDrone;
 class ATerDroneCarrierSphere;
 class UTerDroneStandaloneComponent;
+class UTerSoundCatalogComponent;
+class UAudioComponent;
+class USoundBase;
 class UPrimitiveComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerStrafeDroneEvent, ATerStrafeDrone*);
@@ -183,6 +186,9 @@ protected:
 	/** 플레이어 피해의 출처(가드 방향 판정이 드론 기준이 된다). 속성은 없다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
 	float KillNuxReward = 0.0f;
@@ -594,6 +600,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Throw")
 	TObjectPtr<UNiagaraSystem> ThrowExplosionFX;
 
+	/** 던진 드론이 터질 때. */
+	UPROPERTY(EditDefaultsOnly, Category="Drone|Throw")
+	TObjectPtr<USoundBase> ThrowExplosionSound;
+
+	/** 탑승 미니건을 쏘는 동안 기체에 붙어 반복한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Drone|Ride")
+	TObjectPtr<USoundBase> RideMinigunLoopSound;
+
 	/** 탑승 중 총알이 적에게 주는 피해. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
 	float RideBulletDamage = 18.0f;
@@ -916,6 +930,8 @@ private:
 	double GroundZ = 0.0;
 	float NextFireTime = 0.0f;
 	bool bFiring = false;
+	TWeakObjectPtr<UAudioComponent> RideFireVoice;
+	void StopRideFireSound();
 	/** 조준점이 기체보다 경로상 앞선 거리. 예열이 끝나면 고정된다. */
 	float AimLead = 0.0f;
 	bool bAimLocked = false;
