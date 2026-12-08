@@ -22,6 +22,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -303,6 +304,12 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 	return true;
 }
 
+bool ATerWalkerCharacter::CanDodge() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() >= NextAllowedDodgeTime;
+}
+
 bool ATerWalkerCharacter::StartDodge()
 {
 	if (!CanDodge()) return false;
@@ -343,7 +350,8 @@ bool ATerWalkerCharacter::StartDodge()
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::OnDodgeMontageEnded);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, CommonMontageData->DodgeMontage);
-	
+
+	NextAllowedDodgeTime = GetWorld()->GetTimeSeconds() + DodgeCoolTime;
 	return true;
 }
 
