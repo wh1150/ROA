@@ -12,17 +12,22 @@
 #include "GameFramework/GameModeBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/MovementComponent.h"
+#include "GameFramework/PlayerState.h"
 #include "HAL/PlatformTime.h"
 #include "LoadingScreenManager.h"
 #include "Player/TerPlayerController.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Save/TerSaveGameSubsystem.h"
+#include "Save/TerSaveMessages.h"
+#include "Save/TerSaveTags.h"
 #include "TerLogChannels.h"
 #include "World/Event/TerAreaTransitionPresenter.h"
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Event/TerEventTransitionDefinition.h"
+#include "World/Progress/TerGlobalWorldProgressSubsystem.h"
 #include "World/Streaming/TerWorldStreamingSubsystem.h"
 
 UTerEventTransitionReceiverComponent::UTerEventTransitionReceiverComponent()
@@ -95,9 +100,12 @@ void UTerEventTransitionReceiverComponent::ShutdownReceiver()
 	WaitListener.Unregister();
 	MoveListener.Unregister();
 	OpenLevelListener.Unregister();
+	OpenLevelSaveListener.Unregister();
+	OpenLevelSaveRequestId.Invalidate();
 	if (World)
 	{
 		World->GetTimerManager().ClearTimer(OpenLevelTimer);
+		World->GetTimerManager().ClearTimer(OpenLevelSaveTimeout);
 	}
 	Cleanup(true);
 	WaitRequests.Reset();
@@ -214,7 +222,7 @@ void UTerEventTransitionReceiverComponent::HandleOpenLevel(const FTerDialogueAct
 {
 	const FTerEventOpenLevelPayload* Payload = Request.Payload.GetPtr<FTerEventOpenLevelPayload>();
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
-	if (Timers.IsTimerActive(OpenLevelTimer))
+	if (bOpenLevelStarted)
 	{
 		// Another lane (e.g. a skipped cinematic) already started the same travel.
 		Complete(Request, true, FText());
@@ -232,7 +240,10 @@ void UTerEventTransitionReceiverComponent::HandleOpenLevel(const FTerDialogueAct
 	{
 		Options = TEXT("Experience=") + UGameplayStatics::ParseOption(GameMode->OptionsString, TEXT("Experience"));
 	}
-	const TSoftObjectPtr<UWorld> Map = Payload->Map;
+	bOpenLevelStarted = true;
+	bOpenLevelFadeDone = false;
+	PendingOpenLevelMap = Payload->Map;
+	PendingOpenLevelOptions = Options;
 	const float Duration = Payload->FadeOutDuration;
 	APlayerController* Controller = Host->GetSessionPlayerController(Request.SessionId);
 	if (Controller && Controller->PlayerCameraManager)
@@ -240,10 +251,89 @@ void UTerEventTransitionReceiverComponent::HandleOpenLevel(const FTerDialogueAct
 		// Zero duration cuts straight to black until the loading screen takes over.
 		Controller->PlayerCameraManager->StartCameraFade(Duration > 0.0f ? 0.0f : 1.0f, 1.0f, Duration, FLinearColor::Black, false, true);
 	}
-	Timers.SetTimer(OpenLevelTimer, FTimerDelegate::CreateWeakLambda(this, [this, Map, Options]()
+
+	// Carry the player (skills, items, equipment, ...) over by auto-saving now and queueing that save
+	// for the next map's runtime, the same path Continue uses. Register before requesting: rejection can be synchronous.
+	// Continue must resume on the destination map, not on the last rest point's map.
+	if (UTerGlobalWorldProgressSubsystem* Progress = GetWorld()->GetGameInstance()->GetSubsystem<UTerGlobalWorldProgressSubsystem>();
+		!Progress || !Progress->SetCurrentMap(PendingOpenLevelMap.ToSoftObjectPath().GetLongPackageName()))
 	{
-		UGameplayStatics::OpenLevelBySoftObjectPtr(this, Map, true, Options);
+		UE_LOG(LogTer, Warning, TEXT("OpenLevel: could not record the destination map for Continue."));
+	}
+	OpenLevelSaveRequestId = FGuid::NewGuid();
+	const FGuid SaveRequestId = OpenLevelSaveRequestId;
+	OpenLevelSaveListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+		TerSaveTags::Message_SaveCompleted, this, &ThisClass::HandleOpenLevelSaveCompleted);
+	UTerSaveGameSubsystem* Save = GetWorld()->GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+	if ((!Save || !Save->RequestAutoSaveWithId(SaveRequestId)) && OpenLevelSaveRequestId == SaveRequestId)
+	{
+		UE_LOG(LogTer, Warning, TEXT("OpenLevel: carry-over auto save was not accepted; travelling without player state."));
+		FinishOpenLevelSave(false);
+	}
+	else if (OpenLevelSaveRequestId == SaveRequestId)
+	{
+		constexpr float SaveTimeoutSeconds = 10.0f;
+		Timers.SetTimer(OpenLevelSaveTimeout, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			UE_LOG(LogTer, Warning, TEXT("OpenLevel: carry-over auto save timed out; travelling without player state."));
+			FinishOpenLevelSave(false);
+		}), SaveTimeoutSeconds, false);
+	}
+
+	Timers.SetTimer(OpenLevelTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		bOpenLevelFadeDone = true;
+		TryOpenLevel();
 	}), FMath::Max(Duration, UE_KINDA_SMALL_NUMBER), false);
+}
+
+void UTerEventTransitionReceiverComponent::HandleOpenLevelSaveCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message)
+{
+	if (!OpenLevelSaveRequestId.IsValid() || Message.RequestId != OpenLevelSaveRequestId)
+	{
+		return;
+	}
+	const bool bSaved = Message.Result == ETerSaveOperationResult::Success;
+	if (!bSaved)
+	{
+		UE_LOG(LogTer, Warning, TEXT("OpenLevel: carry-over auto save failed (%s); travelling without player state."), *Message.DiagnosticMessage);
+	}
+	FinishOpenLevelSave(bSaved);
+}
+
+void UTerEventTransitionReceiverComponent::FinishOpenLevelSave(const bool bQueueLoad)
+{
+	OpenLevelSaveListener.Unregister();
+	OpenLevelSaveRequestId.Invalidate();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(OpenLevelSaveTimeout);
+		UTerSaveGameSubsystem* Save = World->GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+		if (bQueueLoad && Save)
+		{
+			// A load can only be queued once this map's runtime (owned by the player state) has closed;
+			// close it now rather than at world teardown, since nothing may save after the carry-over save.
+			const APlayerController* LocalController = UGameplayStatics::GetPlayerController(this, 0);
+			if (LocalController && LocalController->PlayerState)
+			{
+				Save->EndRuntime(LocalController->PlayerState);
+			}
+		}
+		if (bQueueLoad && (!Save || !Save->RequestLoadForNextRuntime(UTerSaveGameSubsystem::GetAutoSaveSlotName())))
+		{
+			UE_LOG(LogTer, Warning, TEXT("OpenLevel: could not queue the carry-over save for the next map."));
+		}
+	}
+	TryOpenLevel();
+}
+
+void UTerEventTransitionReceiverComponent::TryOpenLevel()
+{
+	if (!bOpenLevelFadeDone || OpenLevelSaveRequestId.IsValid() || bShuttingDown)
+	{
+		return;
+	}
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, PendingOpenLevelMap, true, PendingOpenLevelOptions);
 }
 
 void UTerEventTransitionReceiverComponent::HandleWaitTransition(const FTerDialogueActionRequest& Request)

@@ -22,6 +22,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Physics/TerPhysics.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "TimerManager.h"
 
 namespace TerSilkTrapPrivate
@@ -321,6 +322,8 @@ void ATerSilkTrap::FaceTowards(const FVector& Location, const float DeltaSeconds
 void ATerSilkTrap::Shutdown()
 {
 	SetState(ETerSilkTrapState::Dead);
+	// 터지거나 죽은 지뢰는 스캔에서 빠지고, 이미 떠 있던 표시도 지워진다.
+	if (UTerScannableComponent* Scannable = FindComponentByClass<UTerScannableComponent>()) Scannable->SetScanEnabled(false);
 	GetWorldTimerManager().ClearAllTimersForObject(this);
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();

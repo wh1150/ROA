@@ -210,6 +210,7 @@ ATerMuleCarrier::ATerMuleCarrier()
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("MuleCapsule"));
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "MuleCarrier", "MULE"), FText::GetEmpty());
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
@@ -1414,7 +1415,8 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlaye
 
 void ATerMuleCarrier::BeginPowerDown()
 {
-	// 맞을 판정은 모두 끄고, 캡슐은 폰만 막는 시체로 남긴다.
+	// 맞을 판정은 모두 끄고, 캡슐은 폰만 막는 시체로 남긴다. 시체는 스캔에도 잡히지 않는다.
+	if (ScannableComponent) ScannableComponent->SetScanEnabled(false);
 	BodyHurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	for (UAIHurtboxComponent* Leg : LegHurtboxes) Leg->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ExecutionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);

@@ -73,6 +73,7 @@ ATerDroneCarrierSphere::ATerDroneCarrierSphere()
 	PowerUpPromptText = NSLOCTEXT("TerEnemy", "DroneCarrierPowerUp", "Power On");
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	DormantScanDescription = NSLOCTEXT("TerEnemy", "DroneCarrierDormantScan", "Dormant. Can be powered on.");
 
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));

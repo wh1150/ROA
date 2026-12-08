@@ -31,6 +31,9 @@ public:
 	bool SetLastRest(const FString& MapPackage, FGuid Id);
 	const FTerWorldProgressRestPoint& GetLastRest() const { return LastRest; }
 	bool ReadLastRestFromSlot(const FString& SlotName, FTerWorldProgressRestPoint& OutRestPoint) const;
+	/** Records the persistent map a level transition is about to open, so Continue resumes there. */
+	bool SetCurrentMap(const FString& MapPackage);
+	bool ReadCurrentMapFromSlot(const FString& SlotName, FString& OutMapPackage) const;
 
 	FTerGlobalProgressSnapshotReady OnSnapshotReady;
 	FTerGlobalProgressChanged OnProgressChanged;
@@ -39,7 +42,7 @@ public:
 	virtual FName GetSaveSectionName() const override { return FName(TEXT("Progress")); }
 	virtual int32 GetSaveSectionVersion() const override
 	{
-		return 3;
+		return 4;
 	}
 	virtual bool MigrateSaveData(int32 FromVersion, FString& InOutDataJson, FString& OutError) override;
 	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
@@ -53,6 +56,7 @@ public:
 private:
 	friend class UTerWorldProgressSubsystem;
 
+	bool ReadSaveDataFromSlot(const FString& SlotName, FTerGlobalWorldProgressSaveData& OutData) const;
 	int32 GetDropCount(const FString& MapPackage, const FString& DropKey) const;
 	void RecordDrop(const FString& MapPackage, const FString& DropKey);
 
@@ -69,6 +73,7 @@ private:
 	TMap<FString, TMap<FString, int32>> DropCountsByMap;
 	uint64 DropSnapshotGeneration = 0;
 	FTerWorldProgressRestPoint LastRest;
+	FString CurrentMap;
 	TOptional<FTerGlobalWorldProgressSaveData> PreparedData;
 	bool bSessionActive = false;
 	bool bSnapshotReady = false;

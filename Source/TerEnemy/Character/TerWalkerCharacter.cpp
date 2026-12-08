@@ -56,6 +56,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	Hurtbox->SetupAttachment(GetCapsuleComponent());
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "WalkerScanName", "Walker"), FText::GetEmpty());
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
@@ -448,6 +449,8 @@ void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, 
 	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::Death)
 	{
+		// 시체가 스캔에 잡히지 않게 한다.
+		if (ScannableComponent) ScannableComponent->SetScanEnabled(false);
 		PendingDrop.DeathTransform = GetActorTransform();
 		USceneComponent* Anchor = DropAttachSocket.IsNone() ? nullptr : GetMesh();
 		ReleaseDeathDrop(this, Anchor, DropAttachSocket);
