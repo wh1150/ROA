@@ -21,7 +21,7 @@ protected:
 
 	/** Fixed MaxPoise increase per break, rather than a percentage of the base value. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Poise|Adaptive", meta=(ClampMin="0.0"))
-	float PoiseIncreasePerStack = 20.0f;
+	float PoiseIncreasePerStack = 10.0f;
 
 	/** Seconds since the last break; independent of the last-hit RecoveryDelay. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Poise|Adaptive", meta=(ClampMin="0.01"))

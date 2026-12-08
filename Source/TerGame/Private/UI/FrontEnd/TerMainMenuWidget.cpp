@@ -54,10 +54,12 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
+#include "World/Progress/TerWorldProgressTags.h"
 #include "Misc/PackageName.h"
 #include "World/Rest/TerRestCatalogSubsystem.h"
 #include "World/Rest/TerRestCatalog.h"
 #include "Save/TerSaveGameSubsystem.h"
+#include "Save/TerSaveSectionSerialization.h"
 
 #include "Player/Input/TerUIInput.h"
 #include "Player/TerPlayerTags.h"
@@ -1917,6 +1919,33 @@ FReply UTerSettingsWidget::NativeOnKeyUp(const FGeometry& Geometry, const FKeyEv
 
 UTerMainMenuWidget::UTerMainMenuWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 { InputConfig = ETerUIWidgetInputMode::Menu; SetIsFocusable(true); }
+
+void UTerMainMenuWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	UPanelWidget* Layout = StartButton ? StartButton->GetParent() : nullptr;
+	APlayerController* PlayerController = GetOwningPlayer();
+	if (!Layout || !PlayerController)
+	{
+		return;
+	}
+
+	MeridianTrainingButton = CreateWidget<UTerMenuTabWidget>(PlayerController, StartButton->GetClass());
+	if (!MeridianTrainingButton)
+	{
+		return;
+	}
+
+	MeridianTrainingButton->SetLabel(LOCTEXT("MeridianTraining", "메리디언 훈련"));
+	MeridianTrainingButton->LabelJustification = StartButton->LabelJustification;
+	MeridianTrainingButton->SetVisibility(ESlateVisibility::Collapsed);
+
+	const int32 ContinueIndex = Layout->GetChildIndex(ContinueButton);
+	const int32 PreviousIndex = FMath::Max(Layout->GetChildIndex(StartButton), ContinueIndex);
+	Layout->InsertChildAt(PreviousIndex + 1, MeridianTrainingButton, StartButton->Slot);
+	MeridianTrainingButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenMeridianTraining);
+}
+
 void UTerMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -1925,7 +1954,15 @@ void UTerMainMenuWidget::NativeConstruct()
 	ExitButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::ExitGame);
 
 	bContinueAvailable = false;
-	bContinueTravelRequested = false;
+	bLevelTravelRequested = false;
+	if (MeridianTrainingButton)
+	{
+		MeridianTrainingButton->SetVisibility(IsMeridianTrainingAvailable()
+			? ESlateVisibility::Visible
+			: ESlateVisibility::Collapsed);
+		MeridianTrainingButton->SetTabEnabled(true);
+	}
+
 	if (ContinueButton && ContinueButton->GetButton())
 	{
 		const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
@@ -1948,7 +1985,7 @@ void UTerMainMenuWidget::NativeConstruct()
 
 void UTerMainMenuWidget::HandleCatalogReady()
 {
-	if (!bContinueAvailable || bContinueTravelRequested || !ContinueButton || !ContinueButton->GetButton())
+	if (!bContinueAvailable || bLevelTravelRequested || !ContinueButton || !ContinueButton->GetButton())
 	{
 		return;
 	}
@@ -1959,13 +1996,21 @@ void UTerMainMenuWidget::HandleCatalogReady()
 void UTerMainMenuWidget::RefreshMenuNavigation()
 {
 	const UPanelWidget* Layout = StartButton->GetParent();
-	if (!Layout) { return; }
+	if (!Layout)
+	{
+		return;
+	}
 
-	TArray<UButton*, TInlineAllocator<4>> Buttons;
+	TArray<UButton*, TInlineAllocator<5>> Buttons;
 	for (int32 Index = 0; Index < Layout->GetChildrenCount(); ++Index)
 	{
 		UWidget* Entry = Layout->GetChildAt(Index);
-		if (Entry != StartButton.Get() && Entry != ContinueButton.Get() && Entry != SettingsButton.Get() && Entry != ExitButton.Get()) { continue; }
+		if (Entry != StartButton.Get() && Entry != ContinueButton.Get() && Entry != MeridianTrainingButton.Get()
+			&& Entry != SettingsButton.Get() && Entry != ExitButton.Get())
+		{
+			continue;
+		}
+
 		const UTerMenuTabWidget* Tab = Cast<UTerMenuTabWidget>(Entry);
 		if (UButton* Button = Tab ? Tab->GetButton() : nullptr;
 			Button && IsEffectivelyVisible(Entry) && Entry->GetIsEnabled() && Button->GetIsEnabled())
@@ -2043,13 +2088,14 @@ UWidget* UTerMainMenuWidget::NativeGetDesiredFocusTarget() const
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
 		UButton* Continue = ContinueButton ? ContinueButton->GetButton() : nullptr;
+		UButton* Training = MeridianTrainingButton ? MeridianTrainingButton->GetButton() : nullptr;
 		for (UButton* Button :
 		{
-			Continue, StartButton->GetButton(), SettingsButton->GetButton(), ExitButton->GetButton()
+			Continue, Training, StartButton->GetButton(), SettingsButton->GetButton(), ExitButton->GetButton()
 		}
 		)
 		{
-			if (Button && Button->IsVisible() && Button->GetIsEnabled() && Button->HasUserFocus(PlayerController))
+			if (Button && IsEffectivelyVisible(Button) && Button->GetIsEnabled() && Button->HasUserFocus(PlayerController))
 			{
 				return Button;
 			}
@@ -2092,6 +2138,11 @@ void UTerMainMenuWidget::NativeDestruct()
 }
 void UTerMainMenuWidget::StartGame()
 {
+	if (bLevelTravelRequested)
+	{
+		return;
+	}
+
 	const auto TryStartNewGame = [this]()
 	{
 		UGameInstance* GameInstance = GetGameInstance();
@@ -2115,12 +2166,13 @@ void UTerMainMenuWidget::StartGame()
 	for (const auto& Pair : StartExperience->ExtraArgs) { Options += TEXT("?") + Pair.Key + TEXT("=") + Pair.Value; }
 	StartButton->SetIsEnabled(false);
 	if (!TryStartNewGame()) { StartButton->SetIsEnabled(true); return; }
+	bLevelTravelRequested = true;
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TSoftObjectPtr<UWorld>(Map), true, Options);
 }
 
 void UTerMainMenuWidget::ContinueGame()
 {
-	if (!bContinueAvailable || bContinueTravelRequested)
+	if (!bContinueAvailable || bLevelTravelRequested)
 	{
 		return;
 	}
@@ -2185,10 +2237,91 @@ void UTerMainMenuWidget::ContinueGame()
 	{
 		Options += TEXT("?") + Pair.Key + TEXT("=") + Pair.Value;
 	}
-	bContinueTravelRequested = true;
+	bLevelTravelRequested = true;
 	ContinueButton->SetIsEnabled(false);
 	StartButton->SetIsEnabled(false);
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TSoftObjectPtr<UWorld>(Map), true, Options);
+}
+
+bool UTerMainMenuWidget::IsMeridianTrainingAvailable() const
+{
+	if (GetWorld() && GetWorld()->IsPlayInEditor())
+	{
+		return true;
+	}
+
+	UGameInstance* GameInstance = GetGameInstance();
+	const UTerSaveGameSubsystem* Save = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
+	UTerGlobalWorldProgressSubsystem* Progress = GameInstance ? GameInstance->GetSubsystem<UTerGlobalWorldProgressSubsystem>() : nullptr;
+	FString Json;
+	int32 Version = 0;
+	if (!Save || !Progress || !Save->ReadSlotSection(UTerSaveGameSubsystem::GetAutoSaveSlotName(),
+		Progress->GetSaveCategory(), Progress->GetSaveSectionName(), Json, Version))
+	{
+		return false;
+	}
+
+	FString Error;
+	const int32 CurrentVersion = Progress->GetSaveSectionVersion();
+	for (; Version < CurrentVersion; ++Version)
+	{
+		if (!Progress->MigrateSaveData(Version, Json, Error))
+		{
+			return false;
+		}
+	}
+
+	FTerGlobalWorldProgressSaveData Data;
+	if (Version != CurrentVersion
+		|| !FTerSaveSectionSerialization::JsonToStruct(Json, FTerGlobalWorldProgressSaveData::StaticStruct(), &Data, Error))
+	{
+		return false;
+	}
+
+	const FTerWorldProgressMapSaveData* MapData = Data.Maps.Find(TEXT("/Game/Ter/Map/M2_UnderGround/L_M2_Underground_P"));
+	// PersistentId of the story map's Boss_Crunch spawner.
+	const FTerWorldProgressKey CrunchDefeated
+	{
+		TerWorldProgressTags::Kind_Defeated,
+		FGuid(0xD544F708, 0xDEAEBB16, 0x6DB5B34E, 0x6AB753B5)
+	};
+	return MapData && MapData->Completed.Contains(CrunchDefeated);
+}
+
+void UTerMainMenuWidget::OpenMeridianTraining()
+{
+	const UWorld* World = GetWorld();
+	if (!World || bLevelTravelRequested || !MeridianTrainingButton || !IsEffectivelyVisible(MeridianTrainingButton))
+	{
+		return;
+	}
+
+	if (World->IsPlayInEditor())
+	{
+		UTerGlobalWorldProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UTerGlobalWorldProgressSubsystem>();
+		if (!Progress || !Progress->StartNewGame())
+		{
+			MenuStatus->SetText(LOCTEXT("MeridianTrainingBusy", "저장·불러오기 중에는 메리디언 훈련을 시작할 수 없습니다."));
+			return;
+		}
+	}
+	else
+	{
+		// The training map uses the main Experience, so carry the campaign snapshot into its save runtime.
+		UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+		if (!Save || Save->IsSaveInProgress() || Save->IsRuntimeLoadPending()
+			|| !Save->RequestLoadForNextRuntime(UTerSaveGameSubsystem::GetAutoSaveSlotName()))
+		{
+			MenuStatus->SetText(LOCTEXT("MeridianTrainingLoadFailed", "메리디언 훈련에 사용할 자동 저장 데이터를 불러올 준비를 하지 못했습니다."));
+			return;
+		}
+	}
+
+	bLevelTravelRequested = true;
+	MeridianTrainingButton->SetTabEnabled(false);
+	const TSoftObjectPtr<UWorld> TrainingMap(
+		FSoftObjectPath(TEXT("/Game/Ter/Map/Training/Variants/L_Training_Meridian.L_Training_Meridian")));
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TrainingMap);
 }
 
 void UTerMainMenuWidget::ExitGame()

@@ -298,7 +298,12 @@ void UTerGameplayAbility_PerfectGuardExplosion::Explode(const FVector& Location)
 	}
 	if (World->GetNetMode() != NM_DedicatedServer)
 	{
-		if (auto* VFX = ExplosionVFX.Get()) UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, VFX, Location);
+		if (UNiagaraSystem* VFX = ExplosionVFX.Get())
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				World, VFX, Location, FRotator::ZeroRotator, ExplosionVFXScale);
+		}
+
 		if (auto* Sound = ExplosionSound.Get()) UGameplayStatics::PlaySoundAtLocation(World, Sound, Location);
 	}
 }
