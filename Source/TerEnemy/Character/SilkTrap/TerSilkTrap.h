@@ -12,6 +12,7 @@ class UAnimSequence;
 class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
+class UTerSoundCatalogComponent;
 
 UENUM(BlueprintType)
 enum class ETerSilkTrapState : uint8
@@ -120,6 +121,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="SilkTrap")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="SilkTrap")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
 
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|Animation")
 	TObjectPtr<UAnimSequence> IdleAnim;

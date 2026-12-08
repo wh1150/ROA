@@ -10,6 +10,7 @@
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Common/TerEnemyHitSound.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -48,6 +49,7 @@ ATerSilkTrap::ATerSilkTrap(const FObjectInitializer& ObjectInitializer)
 	Hurtbox->InitBoxExtent(FVector(45.0, 45.0, 30.0));
 
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
+	SoundCatalogComponent = TerEnemyHitSound::CreateSoundCatalog(this);
 
 	GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -236,7 +238,9 @@ bool ATerSilkTrap::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 	if (Direction.IsNearlyZero() && Attacker) Direction = (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
 	if (Direction.IsNearlyZero()) Direction = -GetActorForwardVector().GetSafeNormal2D();
 	LastAttacker = Attacker;
-	return HandleCombatHit(Direction, Attacker);
+	const bool bHandled = HandleCombatHit(Direction, Attacker);
+	if (bHandled) TerEnemyHitSound::PlayForRequest(this, Request);
+	return bHandled;
 }
 
 void ATerSilkTrap::SetState(const ETerSilkTrapState NewState)

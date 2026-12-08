@@ -24,6 +24,8 @@
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Damage/TerDamageTypes.h"
+#include "Common/TerEnemyHitSound.h"
 #include "Common/TerSilkTrapAttackGroup.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/BoxComponent.h"
@@ -273,6 +275,7 @@ ATerMuleCarrier::ATerMuleCarrier()
 	AbilitySystem = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystem"));
 	Attributes = CreateDefaultSubobject<UTerEnemyAttributeSet>(TEXT("Attributes"));
 	DamageReceiver = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiver"));
+	SoundCatalogComponent = TerEnemyHitSound::CreateSoundCatalog(this);
 	// 몸통 장갑은 일반 피격으로도 깎이지만 장갑 차감량에만 배율이 걸린다(체력 피해·장갑 감소율은 그대로).
 	// 지뢰 착지 피해(최대 장갑의 33.4%)는 장갑 컴포넌트를 직접 호출하므로 이 배율을 받지 않는다. BP의 DamageReceiver에서 조절한다.
 	DamageReceiver->bHitsConsumeArmor = true;
@@ -341,6 +344,11 @@ void ATerMuleCarrier::MapRig(UControlRigComponent* Component)
 void ATerMuleCarrier::BeginPlay()
 {
 	Super::BeginPlay();
+	HitSoundDelegateHandle = DamageReceiver->OnCombatResolved.AddWeakLambda(this,
+		[this](const FTerGameplayEffectContext& Context, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution)
+		{
+			TerEnemyHitSound::PlayResolved(this, Context, HitData, Resolution);
+		});
 	// The dash moves the capsule in actor tick. Solve planted feet against that same-frame transform.
 	ProceduralRig->AddTickPrerequisiteActor(this);
 	// The jump samples its clip in actor tick, while the normal rig prerequisite is suspended.
@@ -503,6 +511,8 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 void ATerMuleCarrier::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
+	DamageReceiver->OnCombatResolved.Remove(HitSoundDelegateHandle);
+	HitSoundDelegateHandle.Reset();
 	GetWorldTimerManager().ClearTimer(JointStopTimer);
 	DiveCollider->EndDive(*this);
 	FinishBulldozerSoil();

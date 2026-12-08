@@ -135,3 +135,16 @@ Inventory > Socket Selection: SelectionAnchorAlignment=(0.5,0), SelectionIndicat
 SelectionIndicatorOffset=(0,-4)로 소켓 상단 중앙에 배치한다. 선택 칸의 윗변과 인디케이터 아랫변을 맞춘다.
 선택 표시의 SizeBox/회전/브러시는 Designer의 SocketSelectionIndicator/SocketSelectionIndicatorImage에서 수정한다.
 기존 8x72 세로 브러시의 BP 회전 90도를 유지해 72x8의 가로 표시를 사용한다.
+
+
+## 모듈 정보 줄바꿈
+
+기준 `develop` / `55212454a`. 갱신 2026-12-08 KST. 미커밋 변경 포함.
+
+모듈 정보 카드의 설명과 효과 문구가 카드 안에서 자동 줄바꿈되도록 위젯 설정을 저장했다. 인벤토리에서 긴 설명과 효과가 있는 모듈을 골라 장착 카드와 선택 카드에서 문구가 아이콘 옆으로 이어지는지 확인한다. 기존 ViewModel과 View Binding을 사용한다.
+
+## 모듈 이름 가로 스크롤
+
+기준 `develop` / `55212454a`. 갱신 2026-12-08 KST. 미커밋 변경 포함.
+
+긴 모듈 이름은 가로 스크롤한다. 인벤토리에서 이름을 길게 설정한 `[TEST]` 모듈을 선택해 목록과 정보 카드 헤더에서 끝까지 보이는지 확인한다. 속도와 대기는 `CTSS_ModuleName` Class Defaults에서 조정한다.

@@ -5,6 +5,7 @@
 #include "TerDroneSquadComponent.generated.h"
 
 class ATerStrafeDrone;
+class USoundBase;
 
 enum class ETerDroneSquadAttackPhase : uint8
 {
@@ -66,6 +67,10 @@ protected:
 	/** 전투 시작 직후 드론을 한 대씩 내보내는 간격. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneSquad", meta=(Units="s"))
 	float LaunchInterval = 0.25f;
+
+	/** 드론을 하나 사출할 때마다. */
+	UPROPERTY(EditDefaultsOnly, Category="DroneSquad|Sound")
+	TObjectPtr<USoundBase> LaunchSound;
 
 	/** 드론이 추락한 뒤 다음 드론이 나오기까지. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneSquad", meta=(Units="s"))

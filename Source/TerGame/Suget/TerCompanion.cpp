@@ -48,7 +48,8 @@ ATerCompanion::ATerCompanion(const FObjectInitializer& ObjectInitializer)
 	AwarenessSphere->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleAwarenessBeginOverlap);
 
 	CompanionMovement = CreateDefaultSubobject<UTerCompanionMovementComponent>(TEXT("CompanionMovement"));
-	CompanionMovement->SetUpdatedComponent(CollisionComponent);
+	// Assign directly: SetUpdatedComponent broadcasts PhysicsVolumeChanged, which asserts when the actor is constructed during level PostLoad (cook).
+	CompanionMovement->UpdatedComponent = CollisionComponent;
 }
 
 void ATerCompanion::BeginPlay()

@@ -13,6 +13,8 @@
 #include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "Common/TerDroneSquadComponent.h"
 #include "Common/TerDroneCarrierDeathComponent.h"
+#include "Common/TerEnemyHitSound.h"
+#include "Combat/Damage/TerDamageTypes.h"
 #include "Data/TerEnemyAttributeSet.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -34,6 +36,10 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 ATerDroneCarrierSphere::ATerDroneCarrierSphere()
 {
@@ -72,6 +78,15 @@ ATerDroneCarrierSphere::ATerDroneCarrierSphere()
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UTerEnemyAttributeSet>(TEXT("Attributes"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	SoundCatalogComponent = TerEnemyHitSound::CreateSoundCatalog(this);
+	static ConstructorHelpers::FObjectFinder<USoundBase> PowerUpWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_PowerUp"));
+	PowerUpSound = PowerUpWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> HoverWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_HoverLoop"));
+	HoverLoopSound = HoverWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> LiftOffWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_LiftOff"));
+	LiftOffSound = LiftOffWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> AlertWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_Alert"));
+	AlertSound = AlertWave.Object;
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerAdaptivePoiseComponent>(TEXT("PoiseComponent"));
 	DroneSquad = CreateDefaultSubobject<UTerDroneSquadComponent>(TEXT("DroneSquad"));
@@ -232,6 +247,7 @@ void ATerDroneCarrierSphere::PowerUp()
 	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ApplyDormantBounds(false);
 	SetActorTickEnabled(true);
+	UGameplayStatics::PlaySoundAtLocation(this, PowerUpSound, HoverPivot->GetComponentLocation());
 }
 
 void ATerDroneCarrierSphere::ApplyDormantBounds(const bool bDormant)
@@ -285,6 +301,8 @@ void ATerDroneCarrierSphere::UpdatePowerUp(const float DeltaSeconds)
 	if (!bOutputsPowered)
 	{
 		SetOutputsPowered(true);
+		// 떠오르기 시작하는 순간 한 번. 본체와 함께 올라가도록 HoverPivot에 붙인다.
+		if (LiftOffSound) UGameplayStatics::SpawnSoundAttached(LiftOffSound, HoverPivot);
 	}
 
 	const float RiseElapsed = PowerUpElapsed - PowerUpFlickerDuration;
@@ -327,6 +345,10 @@ void ATerDroneCarrierSphere::FinishPowerUp()
 	}
 
 	SetActorTickEnabled(bHoverEnabled);
+	if (!HoverVoice.IsValid() && HoverLoopSound)
+	{
+		HoverVoice = UGameplayStatics::SpawnSoundAttached(HoverLoopSound, HoverPivot);
+	}
 
 	if (!bInCombat && !bAlerting && PerceptionRadius > 0.0f)
 	{
@@ -558,6 +580,7 @@ void ATerDroneCarrierSphere::UpdateAlert(const float DeltaSeconds)
 		bAlerting = false;
 		bInCombat = true;
 		SetHologram(HologramCombatColor, 1.0f);
+		UGameplayStatics::PlaySoundAtLocation(this, AlertSound, HoverPivot->GetComponentLocation());
 		// 전투 중에는 거리 유지 이동을 위해 항상 틱한다.
 		SetActorTickEnabled(true);
 		DroneSquad->StartSquad(PerceivedTarget.Get());
@@ -733,6 +756,11 @@ void ATerDroneCarrierSphere::PostInitializeComponents()
 void ATerDroneCarrierSphere::BeginPlay()
 {
 	Super::BeginPlay();
+	HitSoundDelegateHandle = DamageReceiverComponent->OnCombatResolved.AddWeakLambda(this,
+		[this](const FTerGameplayEffectContext& Context, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution)
+		{
+			TerEnemyHitSound::PlayResolved(this, Context, HitData, Resolution);
+		});
 
 	TInlineComponentArray<UMeshComponent*> Meshes(this);
 	for (UMeshComponent* Mesh : Meshes)
@@ -865,6 +893,10 @@ void ATerDroneCarrierSphere::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	ClearPerceivedTarget();
 	GetWorldTimerManager().ClearTimer(FluidShellBindTimer);
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
+	if (UAudioComponent* Voice = HoverVoice.Get()) Voice->Stop();
+	HoverVoice.Reset();
+	DamageReceiverComponent->OnCombatResolved.Remove(HitSoundDelegateHandle);
+	HitSoundDelegateHandle.Reset();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 	CombatComponent->UninitializeFromAbilitySystem();
@@ -956,6 +988,8 @@ void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Resul
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	bAlerting = false;
 	SetActorTickEnabled(false);
+	if (UAudioComponent* Voice = HoverVoice.Get()) Voice->FadeOut(0.5f, 0.0f);
+	HoverVoice.Reset();
 	DroneSquad->StopSquad();
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 

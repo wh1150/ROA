@@ -22,6 +22,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
 	float RecentPatternPenalty = 0.5f;
 
+	// 공격 패턴을 RestEveryPatternCount번 실행할 때마다 다음 선택으로 한 번 나간다. Patterns에는 넣지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Rest")
+	TObjectPtr<UBossPatternData> RestPattern;
+
+	// 0이면 사용하지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Rest", meta=(ClampMin="0"))
+	int32 RestEveryPatternCount = 0;
+
 	UFUNCTION(BlueprintCallable, Category="Boss")
 	UBossPatternData* SelectPattern(float DistanceToTarget, EBossPatternPurpose Purpose = EBossPatternPurpose::Attack);
 
@@ -43,4 +51,5 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBossPatternData>> RecentPatterns;
 	TMap<TWeakObjectPtr<const UBossPatternData>, double> NextAllowedTimes;
+	int32 PatternsSinceRest = 0;
 };
