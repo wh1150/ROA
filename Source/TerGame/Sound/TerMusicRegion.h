@@ -6,6 +6,7 @@
 
 class UBoxComponent;
 class USoundBase;
+class UTerMusicRegionSubsystem;
 
 /** 로컬 플레이어의 위치로 2D 배경음악을 선택하는 월드 영역. */
 UCLASS(Blueprintable)
@@ -15,7 +16,7 @@ class TERGAME_API ATerMusicRegion : public AActor
 
 public:
 	ATerMusicRegion();
-	bool ContainsLocation(const FVector& Location) const;
+	bool IsMusicBounds(const UPrimitiveComponent* Component) const;
 
 	// --- 지역 음악 설정 -----------------------------
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Music|Bounds")
@@ -40,4 +41,16 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	// --- 음악 영역 오버랩 -----------------------------
+	UFUNCTION()
+	void OnBoundsBeginOverlap(UPrimitiveComponent* Component, AActor* OtherActor,
+		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& Hit);
+
+	UFUNCTION()
+	void OnBoundsEndOverlap(UPrimitiveComponent* Component, AActor* OtherActor,
+		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex);
+
+	TWeakObjectPtr<UTerMusicRegionSubsystem> MusicRegions;
 };
