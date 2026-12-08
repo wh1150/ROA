@@ -201,6 +201,7 @@ TArray<FTerScanResult> UTerScanComponent::GatherScanResults(APlayerController* R
 	ObjectQuery.AddObjectTypesToQuery(ECC_WorldStatic);
 	ObjectQuery.AddObjectTypesToQuery(ECC_WorldDynamic);
 	ObjectQuery.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectQuery.AddObjectTypesToQuery(TerObjectType::Enemy);
 	ObjectQuery.AddObjectTypesToQuery(TerObjectType::Interactable);
 
 	FCollisionQueryParams OverlapParams(SCENE_QUERY_STAT(TerScanPulse), false, Scanner);

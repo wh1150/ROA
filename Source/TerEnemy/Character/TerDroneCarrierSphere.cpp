@@ -230,7 +230,6 @@ void ATerDroneCarrierSphere::PowerUp()
 	HoverTime = 0.0f;
 	FlickerStream.Initialize(GetTypeHash(GetFName()));
 	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	RemoveScannable();
 	ApplyDormantBounds(false);
 	SetActorTickEnabled(true);
 }
@@ -261,16 +260,6 @@ void ATerDroneCarrierSphere::ApplyDormantBounds(const bool bDormant)
 	}
 	DormantBoundsMeshes.Reset();
 	DormantBoundsOriginalScales.Reset();
-}
-
-void ATerDroneCarrierSphere::RemoveScannable()
-{
-	// 스캔은 컴포넌트 유무로만 대상을 고르므로 부팅 후에는 컴포넌트 자체를 없앤다.
-	if (ScannableComponent)
-	{
-		ScannableComponent->DestroyComponent();
-		ScannableComponent = nullptr;
-	}
 }
 
 void ATerDroneCarrierSphere::UpdatePowerUp(const float DeltaSeconds)
@@ -329,7 +318,14 @@ void ATerDroneCarrierSphere::FinishPowerUp()
 	SetShellFade(1.0f);
 	Hurtbox->SetCollisionEnabled(HurtboxCollision);
 	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	RemoveScannable();
+
+	if (ScannableComponent)
+	{
+		ScannableComponent->SetScannableInfo(DisplayName, FText::GetEmpty());
+		ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
+		ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
+	}
+
 	SetActorTickEnabled(bHoverEnabled);
 
 	if (!bInCombat && !bAlerting && PerceptionRadius > 0.0f)
@@ -962,6 +958,12 @@ void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Resul
 	SetActorTickEnabled(false);
 	DroneSquad->StopSquad();
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	if (ScannableComponent)
+	{
+		ScannableComponent->DestroyComponent();
+		ScannableComponent = nullptr;
+	}
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{

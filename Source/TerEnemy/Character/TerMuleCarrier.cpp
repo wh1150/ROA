@@ -8,6 +8,7 @@
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -205,6 +206,12 @@ ATerMuleCarrier::ATerMuleCarrier()
 	bUseControllerRotationYaw = false;
 	GetCapsuleComponent()->InitCapsuleSize(100, 180);
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("MuleCapsule"));
+
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "MuleCarrier", "MULE"), FText::GetEmpty());
+	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
+	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
+
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0, 0, -180), FRotator(0, -90, 0));
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;

@@ -25,6 +25,7 @@ public:
 	FLinearColor GetMarkerColor() const { return MarkerColor; }
 	void SetMarkerColor(const FLinearColor& Color) { MarkerColor = Color; }
 	FLinearColor GetOutlineColor() const { return OutlineColor; }
+	void SetOutlineColor(const FLinearColor& Color);
 	float GetOutlineThickness() const { return OutlineThickness; }
 
 protected:
@@ -40,9 +41,9 @@ protected:
 	FLinearColor MarkerColor = FLinearColor(1.0f, 0.75f, 0.05f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Outline")
-	FLinearColor OutlineColor = FLinearColor(0.25f, 0.8f, 1.0f);
+	FLinearColor OutlineColor = FLinearColor(0.25f, 0.8f, 1.0f, 0.5);
 
 	// --- Screen-space sampling width in pixels, independent of target distance. Zero hides the outline.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Outline", meta=(ClampMin="0.0", UIMax="8.0"))
-	float OutlineThickness = 1.5f;
+	float OutlineThickness = 0.75f;
 };

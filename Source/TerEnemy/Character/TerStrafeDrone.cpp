@@ -1,6 +1,7 @@
 #include "Character/TerStrafeDrone.h"
 #include "Character/TerDroneCarrierSphere.h"
 #include "Data/TerEnemyAttributeSet.h"
+#include "Suget/Scan/TerScannableComponent.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -114,6 +115,11 @@ ATerStrafeDrone::ATerStrafeDrone()
 	Hurtbox = CreateDefaultSubobject<UAIHurtboxComponent>(TEXT("HurtBox"));
 	Hurtbox->SetupAttachment(SceneRoot);
 	Hurtbox->InitBoxExtent(FVector(80.0, 80.0, 45.0));
+
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "StrafeDroneScanName", "Drone"), FText::GetEmpty());
+	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
+	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
 

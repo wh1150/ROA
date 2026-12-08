@@ -1,6 +1,7 @@
 #include "Boss/TerBossBaseCharacter.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "VFX/Hit/TerHitVFXComponent.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Boss/TerBossArmorComponent.h"
@@ -58,6 +59,9 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	AttackHitVFX = CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("AttackHitVFX"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
+	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 	DamageVFX = CreateDefaultSubobject<UTerDamageVFXComponent>(TEXT("DamageVFX"));
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
@@ -322,6 +326,11 @@ void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (!DisplayName.IsEmpty())
+	{
+		ScannableComponent->SetScannableInfo(DisplayName, ScannableComponent->GetScannableInfo().Description);
+	}
 
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
