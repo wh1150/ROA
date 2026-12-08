@@ -30,6 +30,7 @@ class UAbilitySystemComponent;
 class ATerStrafeDrone;
 class ATerDroneCarrierSphere;
 class UTerDroneStandaloneComponent;
+class UTerScannableComponent;
 class UPrimitiveComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerStrafeDroneEvent, ATerStrafeDrone*);
@@ -179,6 +180,9 @@ protected:
 	/** 시작 시 DroneMesh 크기에 맞춰 위치·크기를 다시 잡는다(HurtboxScale 배율 적용). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Scan")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
 
 	/** 플레이어 피해의 출처(가드 방향 판정이 드론 기준이 된다). 속성은 없다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")

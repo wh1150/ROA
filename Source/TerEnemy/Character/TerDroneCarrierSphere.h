@@ -117,7 +117,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
 	TObjectPtr<UBoxComponent> InteractionBounds;
 
-	/** 잠든 동안만 스겟 스캔(아웃라인 + HUD 마커)에 잡힌다. 부팅을 시작하면 제거한다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
 	TObjectPtr<UTerScannableComponent> ScannableComponent;
 
@@ -342,7 +341,6 @@ private:
 	void SetFlickerLightsOn(bool bOn);
 	void UpdatePowerUp(float DeltaSeconds);
 	void FinishPowerUp();
-	void RemoveScannable();
 	/** bDormant면 자기 메시들의 BoundsScale에 DormantBoundsScale을 곱하고, 아니면 원래 값으로 되돌린다. */
 	void ApplyDormantBounds(bool bDormant);
 

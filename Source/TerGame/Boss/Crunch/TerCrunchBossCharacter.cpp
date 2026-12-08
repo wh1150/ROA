@@ -1,5 +1,6 @@
 #include "Boss/Crunch/TerCrunchBossCharacter.h"
 #include "Cinematic/TerCinematicEffectsComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Animation/AnimInstance.h"
@@ -59,6 +60,8 @@ namespace CrunchBossCharacterPrivate
 
 ACrunchBossCharacter::ACrunchBossCharacter()
 {
+	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerBoss", "CrunchScanName", "Crunch"), FText::GetEmpty());
+
 	CinematicEffects = CreateDefaultSubobject<UTerCinematicEffectsComponent>(TEXT("CrunchIntro"));
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;

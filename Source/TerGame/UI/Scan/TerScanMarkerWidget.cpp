@@ -16,6 +16,11 @@
 #include "Rendering/TerCustomStencil.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
+namespace TerScanMarkerWidgetPrivate
+{
+	constexpr float OutlineOpacity = 0.5f;
+}
+
 struct UTerScanMarkerWidget::FMaterialParameters
 {
 	inline static const FName OutlineStencil{TEXT("OutlineStencil")};
@@ -64,7 +69,7 @@ void UTerScanMarkerWidget::RevealTarget(UTerScannableComponent* Target, float Du
 	Entry.Remaining = FMath::Max(Duration, 0.1f);
 	Entry.ExitBlinkDuration = FMath::Min(Entry.Remaining, FMath::Max(ExitBlinkDuration, 0.01f));
 	Entry.ExitBlinkCount = FMath::Max(1, ExitBlinkCount);
-	Entry.OutlineColor = Target->GetOutlineColor();
+	Entry.OutlineColor = Target->GetOutlineColor().CopyWithNewOpacity(TerScanMarkerWidgetPrivate::OutlineOpacity);
 	Entry.OutlineThickness = FMath::Max(Target->GetOutlineThickness(), 0.0f);
 	CreateOutline(Entry);
 }
@@ -123,6 +128,7 @@ void UTerScanMarkerWidget::CreateOutline(FTerScanMarkerEntry& Entry)
 		}
 		if (UMeshComponent* Outline = CreateOutlineMesh(Pawn, Source, Entry.OutlineStencil))
 		{
+			Outline->SetVisibility(Entry.Opacity > 0.0f);
 			Entry.OutlineMeshes.Add(Outline);
 		}
 	}
@@ -228,6 +234,15 @@ void UTerScanMarkerWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 		}
 		else
 		{
+			const FLinearColor OutlineColor =
+				Entry.Target->GetOutlineColor().CopyWithNewOpacity(TerScanMarkerWidgetPrivate::OutlineOpacity);
+			if (Entry.OutlineMaterial && Entry.OutlineColor != OutlineColor)
+			{
+				DestroyOutline(Entry);
+				Entry.OutlineColor = OutlineColor;
+				CreateOutline(Entry);
+			}
+
 			UpdateMarkerOpacity(Entry);
 		}
 	}
