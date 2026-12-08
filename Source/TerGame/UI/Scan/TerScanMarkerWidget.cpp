@@ -227,7 +227,7 @@ void UTerScanMarkerWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	{
 		FTerScanMarkerEntry& Entry = Markers[Index];
 		Entry.Remaining -= InDeltaTime;
-		if (!Entry.Target.IsValid() || !IsValid(Entry.Target->GetOwner()) || Entry.Remaining <= 0.0f)
+		if (!Entry.Target.IsValid() || !IsValid(Entry.Target->GetOwner()) || !Entry.Target->IsScanEnabled() || Entry.Remaining <= 0.0f)
 		{
 			DestroyOutline(Entry);
 			Markers.RemoveAt(Index);

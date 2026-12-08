@@ -27,10 +27,21 @@ public:
 	FLinearColor GetOutlineColor() const { return OutlineColor; }
 	void SetOutlineColor(const FLinearColor& Color);
 	float GetOutlineThickness() const { return OutlineThickness; }
+	// --- Off while the owner is dead or pooled; the scan skips it and drops any shown marker.
+	bool IsScanEnabled() const { return bScanEnabled; }
+	void SetScanEnabled(bool bEnabled) { bScanEnabled = bEnabled; }
+	float GetMaxScanDistance() const { return MaxScanDistance; }
+	void SetMaxScanDistance(float Distance) { MaxScanDistance = FMath::Max(Distance, 0.0f); }
 
 protected:
+	bool bScanEnabled = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan")
 	FTerScannableInfo ScannableInfo;
+
+	// --- Farthest distance at which a scan finds this target. Zero uses the scanner's full radius.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan", meta=(ClampMin="0.0", Units="cm"))
+	float MaxScanDistance = 0.0f;
 
 	// --- Local offset from the owning actor used for the scan marker.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan")

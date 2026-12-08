@@ -26,6 +26,7 @@ public:
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
 	virtual bool StartAttack() override;
+	virtual void SetCombatAnimUpdate(bool bInCombat) override;
 
 	UTerMeleeSquadSubsystem* GetMeleeSquadSubsystem();
 	bool StartDraw();

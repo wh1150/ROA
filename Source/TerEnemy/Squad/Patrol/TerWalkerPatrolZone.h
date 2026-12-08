@@ -112,7 +112,11 @@ private:
 	void HandleCargoDropped(UTerDropshipComponent* Dropship);
 	void UpdateSquadSleep();
 	void SetSquadSleeping(int32 SquadIndex, bool bSleeping);
-	
+	// 스쿼드 전파 인식을 한 프레임에 한 명씩 나눈다. 여러 멤버의 전투 시작(위치 탐색·경로탐색)이 한 프레임에 몰리지 않게 한다.
+	void ProcessPendingDetection();
+
+	TArray<TPair<TWeakObjectPtr<ATerWalkerCharacter>, TWeakObjectPtr<ATerCharacter>>> PendingDetections;
+	FTimerHandle PendingDetectionTimerHandle;
 	FTimerHandle SleepCheckTimerHandle;
 	int32 DropshipSquadIndex = INDEX_NONE;
 	bool bPropagatingDetection = false;

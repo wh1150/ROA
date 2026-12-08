@@ -31,7 +31,22 @@ ATerScanPathActor::ATerScanPathActor()
 void ATerScanPathActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	BuildSegments();
+}
 
+void ATerScanPathActor::BeginPlay()
+{
+	Super::BeginPlay();
+	// --- 쿠킹된 맵은 생성 단계를 다시 실행하지 않는다. 저장된 구간이 없으면 여기서 만든다.
+	TInlineComponentArray<USplineMeshComponent*> Segments(this);
+	if (Segments.IsEmpty())
+	{
+		BuildSegments();
+	}
+}
+
+void ATerScanPathActor::BuildSegments()
+{
 	const float Length = Spline->GetSplineLength();
 	if (!PathMesh || Length <= UE_KINDA_SMALL_NUMBER)
 	{

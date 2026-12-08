@@ -122,6 +122,7 @@ ATerStrafeDrone::ATerStrafeDrone()
 	Hurtbox->InitBoxExtent(FVector(80.0, 80.0, 45.0));
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "StrafeDroneScanName", "Drone"), FText::GetEmpty());
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
@@ -287,6 +288,12 @@ void ATerStrafeDrone::SetState(const ETerStrafeDroneState NewState)
 	StrafeWarning->DeactivateImmediate();
 	State = NewState;
 	StateTime = 0.0f;
+	// 풀에 있거나 추락·잔해인 드론은 스캔에 잡히지 않는다(풀 재사용 때문에 컴포넌트는 지우지 않는다).
+	if (ScannableComponent)
+	{
+		ScannableComponent->SetScanEnabled(NewState != ETerStrafeDroneState::Inactive
+			&& NewState != ETerStrafeDroneState::Crashing && NewState != ETerStrafeDroneState::Wrecked);
+	}
 	const float WarningDuration = FMath::Min(StrafeWarningDuration, StrafeTelegraphTime);
 	if (State == ETerStrafeDroneState::Strafing && StrafeWarningFX && WarningDuration > 0.0f)
 	{
