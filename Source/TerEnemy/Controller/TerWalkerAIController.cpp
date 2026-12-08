@@ -1,4 +1,5 @@
 ﻿#include "TerWalkerAIController.h"
+#include "Common/TerWalkerOptimization.h"
 #include "Perception/AISenseConfig_Sight.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -10,6 +11,7 @@
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerAttackMessage.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
@@ -367,7 +369,15 @@ void ATerWalkerAIController::SetIdleMovementPaused(const bool bPaused)
 			CM->StopMovementImmediately();
 			GetWorldTimerManager().SetTimer(IdleSleepTickOffTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
 			{
-				if (bIdleMovementPaused && IsValid(ControlledEnemy)) ControlledEnemy->GetCharacterMovement()->SetComponentTickEnabled(false);
+				if (!bIdleMovementPaused || !IsValid(ControlledEnemy)) return;
+				ControlledEnemy->GetCharacterMovement()->SetComponentTickEnabled(false);
+				// 멀리서 멈춰 선 동안에는 포즈를 갱신하지 않는다. 화면 밖이어도 메시 틱 호출 자체에 비용이 든다.
+				USkeletalMeshComponent* MeshComp = ControlledEnemy->GetMesh();
+				if (TerWalkerOptimization::IsEnabled() && MeshComp && MeshComp->IsComponentTickEnabled())
+				{
+					MeshComp->SetComponentTickEnabled(false);
+					bSleepMeshTickDisabled = true;
+				}
 			}), 0.2f, false);
 		}
 	}
@@ -375,6 +385,11 @@ void ATerWalkerAIController::SetIdleMovementPaused(const bool bPaused)
 	{
 		GetWorldTimerManager().ClearTimer(IdleSleepTickOffTimerHandle);
 		if (CM) CM->SetComponentTickEnabled(true);
+		if (bSleepMeshTickDisabled)
+		{
+			bSleepMeshTickDisabled = false;
+			if (IsValid(ControlledEnemy) && ControlledEnemy->GetMesh()) ControlledEnemy->GetMesh()->SetComponentTickEnabled(true);
+		}
 	}
 
 	// 각자 배회는 깨어날 때 다시 예약한다. 스플라인 순찰은 액터가 다음 갱신에서 다시 지휘한다.
