@@ -292,8 +292,7 @@ bool UTerInteractionComponent::IsCurrentOptionValid(const FTerInteractionOption&
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	AActor* Target = Option.Target.Get();
 	UWorld* World = GetWorld();
-	if (!Character || !Character->IsLocallyControlled() || !World
-		|| TerInteractionComponentPrivate::IsInCombat(Character) || !IsValid(Target)
+	if (!Character || !Character->IsLocallyControlled() || !World || !IsValid(Target)
 		|| !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
 	{
 		return false;
@@ -364,7 +363,7 @@ void UTerInteractionComponent::BroadcastPrompt(const bool bForceClear, const boo
 					Entry.Description = Scannable->GetScannableInfo().Description;
 				}
 				Entry.HoldDuration = Option->HoldDuration;
-				Entry.bCanInteract = !bInCombat;
+				Entry.bCanInteract = true;
 				Entry.bSelected = Option == Selected;
 			}
 		}
@@ -379,7 +378,7 @@ void UTerInteractionComponent::BroadcastPrompt(const bool bForceClear, const boo
 			Entry.Prompt = Option.Prompt;
 			Entry.HoldDuration = Option.HoldDuration;
 			Entry.bSelected = Index == SelectedIndex;
-			Entry.bCanInteract = !bInCombat;
+			Entry.bCanInteract = true;
 		}
 	}
 	if (!bForceBroadcast && bHasBroadcastPrompt && IsPromptUnchanged(Message)) return;

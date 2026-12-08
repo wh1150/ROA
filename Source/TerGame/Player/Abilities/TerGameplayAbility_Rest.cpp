@@ -83,8 +83,7 @@ bool UTerGameplayAbility_Rest::Start(ATerCharacter* Character, AActor* Target, U
 		return false;
 	}
 	if (Mode == ETerRestStartMode::Interaction
-		&& (ASC->HasMatchingGameplayTag(TerPlayerTags::State_InCombat)
-			|| !Character->GetCharacterMovement()->IsMovingOnGround()))
+		&& !Character->GetCharacterMovement()->IsMovingOnGround())
 	{
 		return false;
 	}
@@ -333,8 +332,7 @@ bool UTerGameplayAbility_Rest::IsSessionCurrent() const
 	const UWorld* World = Character ? Character->GetWorld() : nullptr;
 	return IsActive() && !bEnding && IsValid(Character) && IsValid(RestPoint.Get()) && IsValid(RestAction)
 		&& World && !World->bIsTearingDown && ASC && ASC->GetAvatarActor() == Character
-		&& Character->GetController() && !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
-		&& (bSeatedStart || bProcessedRest || !ASC->HasMatchingGameplayTag(TerPlayerTags::State_InCombat));
+		&& Character->GetController() && !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead);
 }
 
 void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
