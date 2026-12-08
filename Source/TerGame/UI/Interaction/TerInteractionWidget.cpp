@@ -90,7 +90,6 @@ void UTerInteractionTargetWidget::SetSourceModel(UTerInteractionTargetViewModel*
 		const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
 			this, &ThisClass::HandleModelChanged);
 		Model->AddFieldValueChangedDelegate(UTerInteractionTargetViewModel::FFieldNotificationClassDescriptor::bNearby, Changed);
-		Model->AddFieldValueChangedDelegate(UTerInteractionTargetViewModel::FFieldNotificationClassDescriptor::bCanInteract, Changed);
 		Model->AddFieldValueChangedDelegate(UTerInteractionTargetViewModel::FFieldNotificationClassDescriptor::bSelected, Changed);
 	}
 	if (UMVVMView* View = InteractionHint ? UMVVMSubsystem::GetViewFromUserWidget(InteractionHint) : nullptr)
@@ -111,7 +110,10 @@ AActor* UTerInteractionTargetWidget::GetTargetActor() const
 void UTerInteractionTargetWidget::HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field)
 {
 	if (!ViewModel->bNearby && ExitElapsed < 0.0f) ExitElapsed = 0.0f;
-	if (!ViewModel->bCanInteract || !ViewModel->bSelected) LeaderElapsed = 0.0f;
+	if (!ViewModel->bSelected)
+	{
+		LeaderElapsed = 0.0f;
+	}
 }
 
 void UTerInteractionTargetWidget::NativeDestruct()
@@ -174,7 +176,7 @@ void UTerInteractionTargetWidget::NativeTick(const FGeometry& Geometry, float De
 		LastBounds = FBox2D(Projected.GetCenter() - Extent, Projected.GetCenter() + Extent);
 	}
 	const float ReadyTime = BlinkTime + FMath::Max(0.0f, ShrinkDuration);
-	const bool bShowPrompt = ViewModel->bCanInteract && ViewModel->bSelected;
+	const bool bShowPrompt = ViewModel->bSelected;
 	if (ExitElapsed < 0.0f && Elapsed >= ReadyTime && bShowPrompt) LeaderElapsed += DeltaTime;
 	LeaderProgress = bShowPrompt
 		? UTerUIEffectLibrary::EvaluateTimedProgress(nullptr, LeaderElapsed, LeaderDuration) : 0.0f;
@@ -193,8 +195,9 @@ void UTerInteractionTargetWidget::NativeTick(const FGeometry& Geometry, float De
 				FMath::Max(ScreenPadding, ViewSize.Y - PromptSize.Y - ScreenPadding)));
 		LeaderEnd = Position + FVector2D(bRight ? 0.0f : PromptSize.X, PromptSize.Y * 0.5f);
 	}
+	const float PromptOpacity = ViewModel->bCanInteract ? 1.0f : DisabledPromptOpacity;
 	const float Opacity = LeaderProgress >= 1.0f && (bProjected || (ExitElapsed >= 0.0f && LastBounds.bIsValid))
-		? ExitAlpha : 0.0f;
+		? ExitAlpha * PromptOpacity : 0.0f;
 	if (Position != PromptPosition || Opacity != PromptAlpha)
 	{
 		PromptPosition = Position;
@@ -211,7 +214,8 @@ int32 UTerInteractionTargetWidget::NativePaint(const FPaintArgs& Args, const FGe
 	Layer = Super::NativePaint(Args, Geometry, Culling, Elements, Layer, Style, bEnabled);
 	if (!LastBounds.bIsValid || CornerAlpha <= 0.0f) return Layer;
 	FLinearColor Tint = (ViewModel && ViewModel->bSelected ? SelectedColor : Color) * Style.GetColorAndOpacityTint();
-	Tint.A *= CornerAlpha;
+	const float PromptOpacity = ViewModel && !ViewModel->bCanInteract ? DisabledPromptOpacity : 1.0f;
+	Tint.A *= CornerAlpha * PromptOpacity;
 	for (int32 Corner = 0; Corner < 4; ++Corner)
 	{
 		UTerUIEffectLibrary::MakeCornerStroke(Elements, Layer + 1, Geometry, LastBounds.Min, LastBounds.Max,

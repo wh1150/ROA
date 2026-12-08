@@ -401,6 +401,12 @@ void ABossBaseCharacter::BeginPlay()
 			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Pattern->AbilityClass, 1, INDEX_NONE, Pattern));
 		}
 	}
+	// 휴식 패턴은 Patterns 밖에 있으므로 따로 부여한다.
+	if (UBossPatternData* Rest = PatternSelector->RestPattern;
+		Rest && Rest->AbilityClass && !AbilitySystemComponent->FindAbilitySpecFromClass(Rest->AbilityClass))
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Rest->AbilityClass, 1, INDEX_NONE, Rest));
+	}
 	if (StaggerAbilityClass && !AbilitySystemComponent->FindAbilitySpecFromClass(StaggerAbilityClass))
 	{
 		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(StaggerAbilityClass, 1, INDEX_NONE, this));

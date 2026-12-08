@@ -130,6 +130,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", Units="cm"))
 	float SearchRadius = 1500.0f;
 
+	/** Maximum distance to automatically select a target outside the acquisition screen bounds. */
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", Units="cm"))
+	float OffScreenAcquireRadius = 500.0f;
+
 	/** Lock-on is released when the target is farther than this. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", Units="cm"))
 	float BreakDistance = 2000.0f;
