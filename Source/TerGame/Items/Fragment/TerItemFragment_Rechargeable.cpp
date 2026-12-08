@@ -6,6 +6,7 @@
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemTags.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
+#include "Player/TerPlayerState.h"
 #include "TerLogChannels.h"
 
 #if WITH_EDITOR
@@ -92,10 +93,47 @@ bool UTerItemFragment_Rechargeable::GetCurrentStage(const UTerItemInstance& Inst
 	{
 		return false;
 	}
-	if (State->CurrentCharges < 0 || State->CurrentCharges > OutStage.MaxCharges)
+	// 최대치는 플레이어 보너스에 따라 바뀌므로 초과는 에러로 막지 않는다. 보너스 변경과 충전 시 최대치로 맞춘다.
+	if (State->CurrentCharges < 0)
 	{
-		OutError = TEXT("Current charges are outside the current stage capacity.");
+		OutError = TEXT("Current charges are negative.");
 		return false;
+	}
+	return true;
+}
+
+int32 UTerItemFragment_Rechargeable::GetMaxCharges(const UTerItemInstance& Instance, const FTerItemChargeStageRow& Stage)
+{
+	// 아이템 인스턴스의 Outer는 소유 인벤토리이고, 인벤토리의 Owner가 플레이어 스테이트다.
+	const UTerInventoryManagerComponent* Inventory = Cast<UTerInventoryManagerComponent>(Instance.GetOuter());
+	const ATerPlayerState* PlayerState = Inventory ? Cast<ATerPlayerState>(Inventory->GetOwner()) : nullptr;
+	const int32 Bonus = PlayerState ? PlayerState->GetPotionMaxChargesBonus() : 0;
+	return FMath::Max(0, Stage.MaxCharges + Bonus);
+}
+
+int32 UTerItemFragment_Rechargeable::GetMaxCharges(const UTerItemInstance& Instance) const
+{
+	FTerItemChargeStageRow Stage;
+	FString Error;
+	return GetCurrentStage(Instance, Stage, Error) ? GetMaxCharges(Instance, Stage) : 0;
+}
+
+bool UTerItemFragment_Rechargeable::ApplyMaxChargesBonusChange(
+	UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance, const int32 Delta) const
+{
+	FTerItemChargeStageRow Stage;
+	FString Error;
+	if (!CanMutate(Inventory, Instance) || !GetCurrentStage(Instance, Stage, Error))
+	{
+		return false;
+	}
+	FTerItemChargeState* State = Instance.FindMutableRuntimeState<FTerItemChargeState>();
+	const FTerItemChargeState PreviousState = *State;
+	const int32 MaxCharges = GetMaxCharges(Instance, Stage);
+	State->CurrentCharges = FMath::Clamp(State->CurrentCharges + FMath::Max(0, Delta), 0, MaxCharges);
+	if (State->CurrentCharges != PreviousState.CurrentCharges)
+	{
+		BroadcastChange(Inventory, Instance, PreviousState);
 	}
 	return true;
 }
@@ -222,7 +260,7 @@ bool UTerItemFragment_Rechargeable::RefillCharges(UTerInventoryManagerComponent*
 			*GetNameSafe(Definition), State->UpgradeLevel, RefillLevel);
 	}
 	State->UpgradeLevel = RefillLevel;
-	State->CurrentCharges = Stage.MaxCharges;
+	State->CurrentCharges = GetMaxCharges(*Instance, Stage);
 	if (PreviousState.UpgradeLevel != State->UpgradeLevel || PreviousState.CurrentCharges != State->CurrentCharges)
 	{
 		BroadcastChange(*Inventory, *Instance, PreviousState);
@@ -316,7 +354,7 @@ void UTerItemFragment_Rechargeable::GetInfoRows(const UTerItemInstance& Instance
 	FTerItemInfoRow& Charges = OutRows.AddDefaulted_GetRef();
 	Charges.KeyTag = TerItemTags::Info_Charges;
 	Charges.Label = NSLOCTEXT("TerItemInfo", "Charges", "Charges");
-	Charges.Value = FText::Format(NSLOCTEXT("TerItemInfo", "ChargeFraction", "{0}/{1}"), FText::AsNumber(State->CurrentCharges), FText::AsNumber(Stage.MaxCharges));
+	Charges.Value = FText::Format(NSLOCTEXT("TerItemInfo", "ChargeFraction", "{0}/{1}"), FText::AsNumber(State->CurrentCharges), FText::AsNumber(GetMaxCharges(Instance, Stage)));
 	FTerItemInfoRow& Heal = OutRows.AddDefaulted_GetRef();
 	Heal.KeyTag = TerItemTags::Effect_Consumable_Heal;
 	Heal.Label = EffectRegistry ? EffectRegistry->GetEffectDisplayName(TerItemTags::Effect_Consumable_Heal) : FText::FromString(TerItemTags::Effect_Consumable_Heal.GetTag().ToString());

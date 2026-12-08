@@ -153,6 +153,9 @@ void ATerPlayerState::BeginPlay()
 		{
 			SaveSectionsAppliedHandle = Save->OnSaveSectionsApplied.AddUObject(this, &ThisClass::HandleSaveSectionsApplied);
 		}
+		PotionMaxChargesBonusChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+			UTerPlayerAttributeSet::GetPotionMaxChargesBonusAttribute()).AddUObject(
+				this, &ThisClass::HandlePotionMaxChargesBonusChanged);
 	}
 	// QuickBar initializes its slots during component BeginPlay, before this default assignment.
 	if (HasAuthority() && InventoryManagerComponent && QuickBarComponent && DefaultRechargeableItemDefinition)
@@ -188,6 +191,9 @@ void ATerPlayerState::BeginPlay()
 void ATerPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     StopHealthMessages();
+	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UTerPlayerAttributeSet::GetPotionMaxChargesBonusAttribute()).Remove(PotionMaxChargesBonusChangedHandle);
+	PotionMaxChargesBonusChangedHandle.Reset();
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
 	{
 		UTerSaveGameSubsystem* Save = GameInstance->GetSubsystem<UTerSaveGameSubsystem>();
@@ -218,6 +224,29 @@ void ATerPlayerState::HandleSaveSectionsApplied()
 	}
 	// 스킬·장비를 포함한 모든 저장 섹션의 최종 값이 적용된 뒤 알린다.
 	OnPlayerStateRestored.Broadcast();
+}
+
+int32 ATerPlayerState::GetPotionMaxChargesBonus() const
+{
+	return PlayerAttributes ? FMath::Max(0, FMath::FloorToInt(PlayerAttributes->GetPotionMaxChargesBonus())) : 0;
+}
+
+void ATerPlayerState::HandlePotionMaxChargesBonusChanged(const FOnAttributeChangeData& Data)
+{
+	const int32 Delta = FMath::Max(0, FMath::FloorToInt(Data.NewValue)) - FMath::Max(0, FMath::FloorToInt(Data.OldValue));
+	if (Delta == 0 || !HasAuthority() || !InventoryManagerComponent) return;
+	// 횟수 변경 메시지가 인벤토리를 바꿀 수 있으므로 스냅샷을 순회하고 소유 여부를 다시 확인한다.
+	TArray<TObjectPtr<UTerItemInstance>> Items;
+	for (const FTerInventoryEntry& Entry : InventoryManagerComponent->GetInventoryEntries()) Items.Add(Entry.GetItemInstance());
+	for (UTerItemInstance* Item : Items)
+	{
+		if (!IsValid(Item) || !InventoryManagerComponent->ContainsItem(Item)) continue;
+		const UTerItemDefinition* Definition = Item->GetDefinition();
+		if (const auto* Rechargeable = Definition ? Definition->FindFragment<UTerItemFragment_Rechargeable>() : nullptr)
+		{
+			Rechargeable->ApplyMaxChargesBonusChange(*InventoryManagerComponent, *Item, Delta);
+		}
+	}
 }
 
 void ATerPlayerState::UpdateSaveSectionBundleReady()

@@ -90,7 +90,6 @@ void ATerMinigunWalkerCharacter::BeginPlay()
 void ATerMinigunWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleMinigunCombatReaction);
-	GetWorldTimerManager().ClearTimer(ShoveContactTimerHandle);
 	StopSpinSound(0.f);
 	StopFireSound();
 	HideFireWarning();
@@ -873,7 +872,6 @@ void ATerMinigunWalkerCharacter::HandleMinigunCombatReaction(FTerCombatReactionR
 	bShoving = false;
 	bShoveTurning = false;
 	ShoveTurnMontage.Reset();
-	GetWorldTimerManager().ClearTimer(ShoveContactTimerHandle);
 	bAimOffsetEnabled = false;
 	bRaisingWeapon = false;
 	SetFiring(false);
@@ -1303,9 +1301,7 @@ bool ATerMinigunWalkerCharacter::BeginShoveMontage()
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::HandleShoveMontageEnded);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, ShoveMontage);
-	// ShoveContactTime 은 애니 시간(1배속 기준)이라 몽타주 재생 속도(RateScale)로 나눠 실제 시간으로 바꾼다.
-	const float PlayRate = FMath::Max(ShoveMontage->RateScale, 0.01f);
-	GetWorldTimerManager().SetTimer(ShoveContactTimerHandle, this, &ThisClass::ShoveImpact, FMath::Max(0.01f, ShoveContactTime / PlayRate), false);
+	// 접촉 판정은 몽타주의 UTerAnimNotify_MinigunShoveImpact 가 ShoveImpact()를 호출해 처리한다.
 	return true;
 }
 
@@ -1327,5 +1323,4 @@ void ATerMinigunWalkerCharacter::HandleShoveMontageEnded(UAnimMontage* Montage, 
 {
 	if (Montage != ShoveMontage) return;
 	bShoving = false;
-	GetWorldTimerManager().ClearTimer(ShoveContactTimerHandle);
 }
