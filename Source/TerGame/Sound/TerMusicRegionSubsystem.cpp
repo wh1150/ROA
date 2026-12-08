@@ -1,0 +1,199 @@
+#include "Sound/TerMusicRegionSubsystem.h"
+
+#include "Components/AudioComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
+#include "Engine/StreamableManager.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Sound/SoundBase.h"
+#include "Sound/TerMusicRegion.h"
+#include "Sound/TerSoundSubsystem.h"
+
+bool UTerMusicRegionSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void UTerMusicRegionSubsystem::RegisterRegion(ATerMusicRegion* Region)
+{
+	if (!bEndingWorld && GetWorld()->GetNetMode() != NM_DedicatedServer)
+	{
+		Regions.AddUnique(Region);
+		UpdateTimer();
+	}
+}
+
+void UTerMusicRegionSubsystem::UnregisterRegion(ATerMusicRegion* Region)
+{
+	Regions.Remove(Region);
+	if (!bEndingWorld && !GetWorld()->bIsTearingDown)
+	{
+		RefreshMusic();
+	}
+}
+
+bool UTerMusicRegionSubsystem::SetBossMusic(APawn* Pawn, FGameplayTag Tag, float FadeIn, float FadeOut)
+{
+	if (bEndingWorld || !Pawn || Pawn != GetLocalPawn())
+	{
+		return false;
+	}
+
+	BossMusicPawn = Pawn;
+	BossTag = Tag;
+	BossFadeIn = FadeIn;
+	BossFadeOut = FadeOut;
+	RefreshMusic();
+	return true;
+}
+
+void UTerMusicRegionSubsystem::ClearBossMusic(const APawn* Pawn)
+{
+	if (!bEndingWorld && BossMusicPawn.Get() == Pawn)
+	{
+		BossMusicPawn.Reset();
+		BossTag = FGameplayTag();
+		RefreshMusic();
+	}
+}
+
+const APawn* UTerMusicRegionSubsystem::GetLocalPawn() const
+{
+	const UGameInstance* Instance = GetWorld()->GetGameInstance();
+	const APlayerController* Controller = Instance ? Instance->GetFirstLocalPlayerController(GetWorld()) : nullptr;
+	return Controller ? Controller->GetPawn() : nullptr;
+}
+
+void UTerMusicRegionSubsystem::UpdateTimer()
+{
+	FTimerManager& Timers = GetWorld()->GetTimerManager();
+	if (Regions.IsEmpty() && !BossTag.IsValid())
+	{
+		Timers.ClearTimer(RefreshTimer);
+	}
+	else if (!Timers.IsTimerActive(RefreshTimer))
+	{
+		// 스폰, 순간이동, 빙의 변경도 같은 위치 판정으로 처리한다.
+		Timers.SetTimer(RefreshTimer, this, &ThisClass::RefreshMusic, RegionCheckIntervalSeconds, true);
+	}
+}
+
+void UTerMusicRegionSubsystem::RefreshMusic()
+{
+	if (bEndingWorld || GetWorld()->bIsTearingDown)
+	{
+		return;
+	}
+
+	const APawn* Pawn = GetLocalPawn();
+	if (!Pawn || BossMusicPawn.Get() != Pawn)
+	{
+		BossMusicPawn.Reset();
+		BossTag = FGameplayTag();
+	}
+	UpdateTimer();
+
+	UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this);
+	if (!Sound)
+	{
+		return;
+	}
+
+	if (BossTag.IsValid())
+	{
+		if (USoundBase* BossSound = Sound->FindSound(BossTag))
+		{
+			CancelRegionLoad();
+			Transition(*Sound, BossSound, BossFadeIn, BossFadeOut);
+			return;
+		}
+	}
+
+	ATerMusicRegion* Best = nullptr;
+	if (Pawn)
+	{
+		const FVector Location = Pawn->GetActorLocation();
+		for (const TWeakObjectPtr<ATerMusicRegion>& Entry : Regions)
+		{
+			ATerMusicRegion* Region = Entry.Get();
+			if (Region && !Region->Music.IsNull() && Region->ContainsLocation(Location)
+				&& (!Best || Region->Priority > Best->Priority
+					|| (Region->Priority == Best->Priority && Region == SelectedRegion.Get())))
+			{
+				Best = Region;
+			}
+		}
+	}
+	SelectedRegion = Best;
+	if (!Best)
+	{
+		CancelRegionLoad();
+		Transition(*Sound, nullptr, 0.0f, 0.0f);
+		return;
+	}
+
+	const FSoftObjectPath& Path = Best->Music.ToSoftObjectPath();
+	if (RequestedRegionPath != Path)
+	{
+		CancelRegionLoad();
+		RequestedRegionPath = Path;
+		if (!Best->Music.IsValid())
+		{
+			RegionLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path);
+		}
+	}
+	if (RegionLoad && !RegionLoad->HasLoadCompleted())
+	{
+		return;
+	}
+	Transition(*Sound, Best->Music.Get(), Best->FadeInSeconds, Best->FadeOutSeconds);
+	RegionLoad.Reset();
+}
+
+void UTerMusicRegionSubsystem::Transition(UTerSoundSubsystem& Sound, USoundBase* Music, float FadeIn, float FadeOut)
+{
+	UAudioComponent* Current = Sound.CurrentBGMComponent;
+	if (!Music)
+	{
+		if (Current && Current == OwnedMusic.Get())
+		{
+			Sound.StopMusic(ActiveFadeOut);
+		}
+		OwnedMusic.Reset();
+		return;
+	}
+	if (Current && Current == OwnedMusic.Get() && Current->GetSound() == Music && Current->IsPlaying())
+	{
+		ActiveFadeOut = FadeOut;
+		return;
+	}
+	if (Sound.PlayWorldMusic(GetWorld(), Music, FadeIn, Current && Current == OwnedMusic.Get() ? ActiveFadeOut : FadeIn))
+	{
+		OwnedMusic = Sound.CurrentBGMComponent.Get();
+		ActiveFadeOut = FadeOut;
+	}
+}
+
+void UTerMusicRegionSubsystem::CancelRegionLoad()
+{
+	if (RegionLoad)
+	{
+		RegionLoad->CancelHandle();
+		RegionLoad.Reset();
+	}
+	RequestedRegionPath.Reset();
+}
+
+void UTerMusicRegionSubsystem::OnWorldEndPlay(UWorld& InWorld)
+{
+	bEndingWorld = true;
+	InWorld.GetTimerManager().ClearTimer(RefreshTimer);
+	CancelRegionLoad();
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		ActiveFadeOut = 0.0f;
+		Transition(*Sound, nullptr, 0.0f, 0.0f);
+	}
+}

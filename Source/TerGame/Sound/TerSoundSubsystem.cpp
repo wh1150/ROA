@@ -104,7 +104,8 @@ namespace TerSoundSubsystemPrivate
 	}
 
 	bool PlayPersistentSound(UWorld* World, USoundBase* Sound, float Duration, float Volume, float FadeLevel,
-		TObjectPtr<UAudioComponent>& Current, TObjectPtr<UAudioComponent>& Fading)
+		TObjectPtr<UAudioComponent>& Current, TObjectPtr<UAudioComponent>& Fading,
+		TOptional<float> FadeOutDuration = {}, bool bPersistAcrossTravel = true)
 	{
 		if (!IsValid(Sound) || !CanPlayAudio(World)) return false;
 		const float SafeVolume = SanitizeVolume(Volume);
@@ -116,10 +117,10 @@ namespace TerSoundSubsystemPrivate
 
 		// Create first: a failed creation must not discard the current music.
 		UAudioComponent* NewComponent = UGameplayStatics::CreateSound2D(
-			World, Sound, SafeVolume, 1.0f, 0.0f, nullptr, true, true);
+			World, Sound, SafeVolume, 1.0f, 0.0f, nullptr, bPersistAcrossTravel, true);
 		if (!IsValid(NewComponent)) return false;
 
-		StopPersistentSound(Current, Fading, Duration);
+		StopPersistentSound(Current, Fading, FadeOutDuration.Get(Duration));
 		Current = NewComponent;
 		Current->bIsUISound = false;
 		Current->FadeIn(SanitizeDuration(Duration), FadeLevel);
@@ -440,6 +441,18 @@ void UTerSoundSubsystem::StopMusic(float FadeDuration)
 {
 	CurrentMusicTag = FGameplayTag();
 	TerSoundSubsystemPrivate::StopPersistentSound(CurrentBGMComponent, FadingBGMComponent, FadeDuration);
+}
+
+bool UTerSoundSubsystem::PlayWorldMusic(UWorld* World, USoundBase* Music, float FadeIn, float FadeOut)
+{
+	if (!TerSoundSubsystemPrivate::PlayPersistentSound(World, Music, FadeIn, 1.0f,
+		FMath::Max(BGMDuckMultiplier, TerSoundSubsystemPrivate::MinimumDuckFadeLevel),
+		CurrentBGMComponent, FadingBGMComponent, FadeOut, false))
+	{
+		return false;
+	}
+	CurrentMusicTag = FGameplayTag();
+	return true;
 }
 
 void UTerSoundSubsystem::PlaySFX(USoundBase* Sound, float Volume, float Pitch, float StartTime)

@@ -38,6 +38,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat", meta=(ClampMin="0.0"))
 	float ExchangeExpireSeconds = 8.0f;
 
+	/** 기존 Blueprint에 저장된 일반 전투 음악 설정. 현재 지역 음악 선택에는 사용하지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Music", meta=(Categories="Ter.Sound"))
 	FGameplayTag DefaultCombatMusicTag;
 
