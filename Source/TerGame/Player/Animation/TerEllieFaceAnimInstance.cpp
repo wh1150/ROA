@@ -62,6 +62,11 @@ void UTerEllieFaceAnimInstance::NativeInitializeAnimation()
 	// 첫 깜빡임은 짧게 기다린다(여러 캐릭터가 동시에 깜빡이지 않게 무작위).
 	WaitRemaining = FMath::FRandRange(0.5f, FMath::Max(0.5f, BlinkIntervalMax));
 	BlinkAlpha = 0.f;
+	BlinkMuscleAlpha = 0.f;
+	BlinkTime = -1.f;
+	BlinkTime2 = -1.f;
+	bDoubleBlinkPending = false;
+	bForceDoubleBlink = false;
 
 	// 같은 인스턴스가 Uninitialize -> Initialize 되는 경우(컴포넌트 재등록 등)에도 깨끗한 상태로 시작한다. 바인딩은 첫 업데이트에서.
 	UnbindSignals();
@@ -92,6 +97,7 @@ void UTerEllieFaceAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	if (BlinkOverride >= 0.f)
 	{
 		BlinkAlpha = FMath::Clamp(BlinkOverride, 0.f, 1.f);
+		BlinkMuscleAlpha = 0.f;  // 고정은 눈꺼풀만(미리보기·검사 도구가 그렇게 가정)
 		return;
 	}
 	UpdateBlink(DeltaSeconds);
@@ -101,6 +107,16 @@ void UTerEllieFaceAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 void UTerEllieFaceAnimInstance::UpdateBlink(float DeltaSeconds)
 {
+	if (HasBlinkShape())
+	{
+		UpdateShapedBlink(DeltaSeconds);
+		return;
+	}
+	BlinkMuscleAlpha = 0.f;
+	if (Phase == EBlinkPhase::Shaped)
+	{
+		Phase = EBlinkPhase::Waiting;  // 모양이 사라진 경우(에디터에서 지움): 예전 방식으로 돌아간다
+	}
 	float Remaining = FMath::Max(DeltaSeconds, 0.f);
 	// 이번 프레임 안에서 완전히 감긴 구간(Holding)을 지났는지. 프레임이 길면(PIE 58~125 ms 측정) 0.04초 유지 구간을
 	// 건너뛰어 눈이 0.96까지만 감기므로, 지났으면 이 프레임은 1.0(완전히 감음)을 보여 준다.
@@ -159,6 +175,9 @@ void UTerEllieFaceAnimInstance::UpdateBlink(float DeltaSeconds)
 			}
 			break;
 		}
+		default:  // Shaped: 위에서 Waiting으로 돌려 놓으므로 오지 않는다
+			Remaining = 0.f;
+			break;
 		}
 	}
 
@@ -180,6 +199,140 @@ float UTerEllieFaceAnimInstance::EvaluateAlpha() const
 	default:
 		return 0.f;
 	}
+}
+
+float UTerEllieFaceAnimInstance::SampleShape(const TArray<float>& Shape, float Time) const
+{
+	const int32 N = Shape.Num();
+	if (N == 0 || Time < 0.f || BlinkShapeRate <= 0.f)
+	{
+		return 0.f;
+	}
+	const float X = Time * BlinkShapeRate;
+	const int32 I = FMath::FloorToInt(X);
+	if (I >= N - 1)
+	{
+		return I == N - 1 ? FMath::Clamp(Shape[N - 1], 0.f, 1.f) : 0.f;  // 마지막 샘플 뒤는 0
+	}
+	const float A = FMath::Clamp(Shape[I], 0.f, 1.f);
+	const float B = FMath::Clamp(Shape[I + 1], 0.f, 1.f);
+	return FMath::Clamp(A + (B - A) * (X - I), 0.f, 1.f);
+}
+
+float UTerEllieFaceAnimInstance::ShapeDuration() const
+{
+	return HasBlinkShape() ? (BlinkShape.Num() - 1) / BlinkShapeRate : 0.f;
+}
+
+float UTerEllieFaceAnimInstance::ShapePeakTime() const
+{
+	int32 Best = 0;
+	for (int32 I = 1; I < BlinkShape.Num(); ++I)
+	{
+		if (BlinkShape[I] > BlinkShape[Best])
+		{
+			Best = I;
+		}
+	}
+	return BlinkShapeRate > 0.f ? Best / BlinkShapeRate : 0.f;
+}
+
+void UTerEllieFaceAnimInstance::StartShapedBlink(bool bRollDouble)
+{
+	Phase = EBlinkPhase::Shaped;
+	BlinkTime = 0.f;
+	BlinkTime2 = -1.f;
+	// 두 번 깜빡임은 시작할 때 정한다(끝날 때 다시 뽑지 않음 -> 세 번 연속 없음).
+	bDoubleBlinkPending = bForceDoubleBlink || (bRollDouble && FMath::FRand() < DoubleBlinkChance);
+	bForceDoubleBlink = false;
+}
+
+void UTerEllieFaceAnimInstance::UpdateShapedBlink(float DeltaSeconds)
+{
+	float Remaining = FMath::Max(DeltaSeconds, 0.f);
+	const float Duration = ShapeDuration();
+	const float PeakTime = ShapePeakTime();
+	const float Delay = FMath::Clamp(DoubleBlinkStartDelay, 0.f, Duration);
+	// 프레임이 길어(PIE 58~125 ms) 정점 샘플을 건너뛰면 눈이 덜 감긴다: 이번 프레임에 어느 깜빡임이든 정점을 지났으면 1.0.
+	bool bLatch = false;
+
+	if (Phase != EBlinkPhase::Shaped)
+	{
+		Phase = EBlinkPhase::Waiting;
+		if (!bAutoBlink || IsBlinkSuppressed())
+		{
+			Remaining = 0.f;
+		}
+		else if (WaitRemaining > Remaining)
+		{
+			WaitRemaining -= Remaining;
+			Remaining = 0.f;
+		}
+		else
+		{
+			Remaining -= WaitRemaining;
+			StartShapedBlink(true);
+		}
+	}
+
+	if (Phase == EBlinkPhase::Shaped)
+	{
+		// 이미 돌고 있던 두 번째 깜빡임
+		if (BlinkTime2 >= 0.f)
+		{
+			const float T0 = BlinkTime2;
+			BlinkTime2 += Remaining;
+			bLatch |= T0 < PeakTime && BlinkTime2 >= PeakTime;
+			if (BlinkTime2 >= Duration)
+			{
+				BlinkTime2 = -1.f;
+			}
+		}
+		// 첫 깜빡임(+ 예약된 두 번째를 남은 시간까지 포함해 시작: 긴 프레임에서도 간격이 정확하다)
+		if (BlinkTime >= 0.f)
+		{
+			const float T0 = BlinkTime;
+			BlinkTime += Remaining;
+			bLatch |= T0 < PeakTime && BlinkTime >= PeakTime;
+			if (bDoubleBlinkPending && BlinkTime >= Delay)
+			{
+				bDoubleBlinkPending = false;
+				if (!IsBlinkSuppressed())  // 억제는 새 깜빡임만 막는다: 아직 시작 안 한 두 번째도 새 깜빡임
+				{
+					BlinkTime2 = BlinkTime - Delay;
+					bLatch |= BlinkTime2 >= PeakTime;
+					if (BlinkTime2 >= Duration)
+					{
+						BlinkTime2 = -1.f;
+					}
+				}
+			}
+			if (BlinkTime >= Duration)
+			{
+				BlinkTime = -1.f;
+			}
+		}
+		if (BlinkTime < 0.f && BlinkTime2 < 0.f && !bDoubleBlinkPending)
+		{
+			Phase = EBlinkPhase::Waiting;
+			const float Lo = FMath::Min(BlinkIntervalMin, BlinkIntervalMax);
+			const float Hi = FMath::Max(BlinkIntervalMin, BlinkIntervalMax);
+			WaitRemaining = FMath::FRandRange(Lo, Hi);
+		}
+	}
+
+	const float Eyelid = FMath::Max(SampleShape(BlinkShape, BlinkTime), SampleShape(BlinkShape, BlinkTime2));
+	BlinkAlpha = bLatch ? 1.f : Eyelid;
+	const float Muscle = FMath::Max(SampleShape(BlinkMuscleShape, BlinkTime), SampleShape(BlinkMuscleShape, BlinkTime2));
+	// 표정 몽타주 중에는 그 클립이 얼굴 근육을 정한다: 눈꺼풀만 깜빡이고 근육은 가중치만큼 줄인다(눈썹 0.85 + 0.33 과다 방지).
+	// 이 가중치는 이번 업데이트 시점 값이라 몽타주가 막 시작한 첫 프레임은 한 프레임 늦다.
+	const float SlotWeight = FMath::Clamp(GetSlotMontageGlobalWeight(FName(TEXT("DefaultSlot"))), 0.f, 1.f);
+	BlinkMuscleAlpha = Muscle * (1.f - SlotWeight);
+}
+
+void UTerEllieFaceAnimInstance::ForceNextDoubleBlink()
+{
+	bForceDoubleBlink = true;
 }
 
 void UTerEllieFaceAnimInstance::StartBlink()
@@ -212,6 +365,10 @@ void UTerEllieFaceAnimInstance::CancelBlink()
 	Phase = EBlinkPhase::Waiting;
 	PhaseTime = 0.f;
 	bInDoubleBlink = false;
+	BlinkTime = -1.f;
+	BlinkTime2 = -1.f;
+	bDoubleBlinkPending = false;
+	BlinkMuscleAlpha = 0.f;
 	const float Lo = FMath::Min(BlinkIntervalMin, BlinkIntervalMax);
 	const float Hi = FMath::Max(BlinkIntervalMin, BlinkIntervalMax);
 	WaitRemaining = FMath::FRandRange(Lo, Hi);
@@ -226,7 +383,14 @@ void UTerEllieFaceAnimInstance::TriggerBlink()
 	if (Phase == EBlinkPhase::Waiting)
 	{
 		bInDoubleBlink = false;
-		StartBlink();
+		if (HasBlinkShape())
+		{
+			StartShapedBlink(false);
+		}
+		else
+		{
+			StartBlink();
+		}
 	}
 }
 

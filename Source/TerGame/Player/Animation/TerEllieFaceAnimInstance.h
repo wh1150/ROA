@@ -41,6 +41,8 @@ struct TERGAME_API FTerEllieFaceExpression
  * - 몸(부모 컴포넌트) 포즈를 Copy Pose From Mesh로 따라가고, 부모 다음에 틱하도록 틱 선행 조건을 건다(ABP_Ellie_PartFollow와 같음).
  * - 자동 눈 깜빡임: BlinkAlpha(0..1)를 만든다. ABP의 Modify Curve(Blend, eyeBlinkLeft/Right = 1, Alpha = BlinkAlpha)가
  *   표정 포즈의 눈 값과 1 사이를 섞는다(0 = 표정 그대로, 1 = 완전히 감음).
+ *   BlinkShape가 있으면(사용자 iPad 테이크에서 뽑은 실제 깜빡임, Ellie_Tool_FaceBlinkFromTake.py) 그 모양을 따라가고,
+ *   같이 움직이는 근육(눈썹 등)은 BlinkMuscleAlpha로 ABP의 Modify Curve(Add)를 움직인다. 비어 있으면 예전 단계식 깜빡임.
  * - 표정(3단계): 공격 시작 메시지(Ter.Player.Message.AttackStarted), 피격 반응(UTerCombatComponent::OnReactionRequested),
  *   반응 없는 피해(UTerDamageReceiverComponent::OnCombatResolved)를 듣고 AM_EllieFace_* 몽타주를 DefaultSlot에 재생한다.
  *   우선순위: 큰 피격 > 작은 피격·가드 > 공격. 전투 코드는 고치지 않고 듣기만 한다(권한 있는 쪽에서만 신호가 온다).
@@ -83,6 +85,40 @@ public:
 	/** 두 번 깜빡일 때 사이 대기 시간(초). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Face|Blink", meta=(ClampMin="0.0"))
 	float DoubleBlinkGap = 0.12f;
+
+	/** (기록된 깜빡임) 눈꺼풀 알파 0..1, BlinkShapeRate Hz 균일 샘플, 처음과 끝은 0. 3개 이상이면 위 Close/Hold/Open과
+	 *  DoubleBlinkGap 대신 이 모양을 쓴다. Ellie_Tool_FaceBlinkFromTake.py가 사용자의 테이크에서 만든다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Face|Blink|Shape")
+	TArray<float> BlinkShape;
+
+	/** (기록된 깜빡임) 같이 움직이는 근육의 공통 모양 0..1(최대 1). ABP Modify Curve(Add)의 Alpha = 이 값 x (1 - 표정 몽타주 가중치). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Face|Blink|Shape")
+	TArray<float> BlinkMuscleShape;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Face|Blink|Shape", meta=(ClampMin="1.0"))
+	float BlinkShapeRate = 60.f;
+
+	/** (기록된 깜빡임) 두 번 깜빡일 때 첫 깜빡임 시작부터 두 번째 시작까지(초). 겹치는 동안은 두 모양 중 큰 값. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Face|Blink|Shape", meta=(ClampMin="0.0"))
+	float DoubleBlinkStartDelay = 0.35f;
+
+	/** 깜빡임과 같이 움직이는 근육 Modify Curve(Add)의 Alpha. 표정 몽타주 중에는 그만큼 줄어든다. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Face|Blink")
+	float BlinkMuscleAlpha = 0.f;
+
+	/** 디버그: 기록된 깜빡임 진행 시간(초, 첫/두 번째), 쉬는 중 -1. 두 번째가 예약됐는지. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Face|Blink|Debug")
+	float BlinkTime = -1.f;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Face|Blink|Debug")
+	float BlinkTime2 = -1.f;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Face|Blink|Debug")
+	bool bDoubleBlinkPending = false;
+
+	/** 디버그·검사용: 다음 (기록된 모양) 깜빡임을 두 번 깜빡임으로 만든다. */
+	UFUNCTION(BlueprintCallable, Category="Face|Blink")
+	void ForceNextDoubleBlink();
 
 	/** 디버그·미리보기용: 0 이상이면 매 프레임 BlinkAlpha = 이 값(자동 깜빡임 무시). 기본 -1 = 꺼짐. */
 	UPROPERTY(Transient, BlueprintReadWrite, Category="Face|Blink")
@@ -189,13 +225,19 @@ protected:
 	virtual void BeginDestroy() override;
 
 private:
-	enum class EBlinkPhase : uint8 { Waiting, Closing, Holding, Opening };
+	enum class EBlinkPhase : uint8 { Waiting, Closing, Holding, Opening, Shaped };
 
 	void StartBlink();
 	void FinishBlink();
 	void CancelBlink();
 	float EvaluateAlpha() const;
 	void UpdateBlink(float DeltaSeconds);
+	bool HasBlinkShape() const { return BlinkShape.Num() >= 3 && BlinkShapeRate > 0.f; }
+	float SampleShape(const TArray<float>& Shape, float Time) const;
+	float ShapeDuration() const;
+	float ShapePeakTime() const;
+	void StartShapedBlink(bool bRollDouble);
+	void UpdateShapedBlink(float DeltaSeconds);
 	bool IsBlinkSuppressed() const { return bBlinkSuppressed || bExpressionSuppress || bDeadFace; }
 
 	void TryBindSignals();
@@ -217,6 +259,7 @@ private:
 	float WaitRemaining = 1.f;
 	bool bBlinkSuppressed = false;
 	bool bInDoubleBlink = false;
+	bool bForceDoubleBlink = false;
 
 	bool bExpressionSuppress = false;
 	bool bDeathHoldPaused = false;
