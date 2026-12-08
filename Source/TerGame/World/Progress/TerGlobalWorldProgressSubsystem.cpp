@@ -68,6 +68,7 @@ void UTerGlobalWorldProgressSubsystem::ResetSession(const bool bStartSession)
 	DropCountsByMap.Reset();
 	++DropSnapshotGeneration;
 	LastRest = {};
+	CurrentMap.Reset();
 	PreparedData.Reset();
 	bSessionActive = bStartSession;
 	bSnapshotReady = bStartSession;
@@ -113,6 +114,13 @@ bool UTerGlobalWorldProgressSubsystem::SetLastRest(const FString& MapPackage, co
 	LastRest.MapPackage = RestMap;
 	LastRest.Id = Id;
 	OnProgressChanged.Broadcast(ETerWorldProgressChange::LastRest, MapPackage, {});
+	return true;
+}
+
+bool UTerGlobalWorldProgressSubsystem::SetCurrentMap(const FString& MapPackage)
+{
+	if (!IsProgressReady() || MapPackage.IsEmpty()) return false;
+	CurrentMap = MapPackage;
 	return true;
 }
 

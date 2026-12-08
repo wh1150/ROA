@@ -54,6 +54,7 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
+#include "Misc/PackageName.h"
 #include "World/Rest/TerRestCatalogSubsystem.h"
 #include "World/Rest/TerRestCatalog.h"
 #include "Save/TerSaveGameSubsystem.h"
@@ -2151,7 +2152,13 @@ void UTerMainMenuWidget::ContinueGame()
 
 	FSoftObjectPath Map;
 	FTerWorldProgressRestPoint LastRest;
-	if (Progress && Progress->ReadLastRestFromSlot(SlotName, LastRest))
+	FString CurrentMap;
+	if (Progress && Progress->ReadCurrentMapFromSlot(SlotName, CurrentMap))
+	{
+		// A level transition saved after leaving the rest point's map; resume on its destination.
+		Map = FSoftObjectPath(FTopLevelAssetPath(FName(CurrentMap), FName(FPackageName::GetShortName(CurrentMap))));
+	}
+	else if (Progress && Progress->ReadLastRestFromSlot(SlotName, LastRest))
 	{
 		if (const FTerRestCatalogEntry* Entry = Catalog->FindRest(LastRest.Id))
 		{
