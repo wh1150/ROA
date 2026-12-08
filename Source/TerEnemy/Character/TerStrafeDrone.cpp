@@ -122,8 +122,18 @@ ATerStrafeDrone::ATerStrafeDrone()
 
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
 	SoundCatalogComponent = TerEnemyHitSound::CreateSoundCatalog(this);
-	static ConstructorHelpers::FObjectFinder<USoundBase> RideFireWave(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_RideMinigunLoop"));
-	RideMinigunLoopSound = RideFireWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> ShotWaves[] = {
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_01")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_02")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_03")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_04")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_05")) };
+	for (const ConstructorHelpers::FObjectFinder<USoundBase>& Wave : ShotWaves)
+	{
+		if (Wave.Object) ShotSounds.Add(Wave.Object);
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> FlightWave(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_FlightLoop"));
+	FlightLoopSound = FlightWave.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> ThrowExplosionWave(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_ThrowExplosion"));
 	ThrowExplosionSound = ThrowExplosionWave.Object;
 
@@ -410,6 +420,7 @@ void ATerStrafeDrone::Deactivate()
 	// 탑승자가 붙은 채 풀로 돌아가지 않게 먼저 해제한다.
 	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
 	RestoreFromBreak();
+	StopFlightSound();
 	SetState(ETerStrafeDroneState::Inactive);
 	SetActorHiddenInGame(true);
 	SetActorEnableCollision(false);
@@ -487,6 +498,22 @@ void ATerStrafeDrone::SetFansRunning(const bool bRunning)
 {
 	// 팬 회전은 메시 애님(ABP)이 돌린다. 멈추면 애님 갱신을 세운다.
 	if (CachedDroneMesh) CachedDroneMesh->bPauseAnims = !bRunning;
+	if (!bRunning)
+	{
+		StopFlightSound();
+	}
+	else if (!FlightVoice.IsValid() && FlightLoopSound)
+	{
+		// 드론마다 음높이를 조금씩 달리해 여러 대가 겹쳐도 한 소리로 뭉치지 않게 한다.
+		FlightVoice = UGameplayStatics::SpawnSoundAttached(FlightLoopSound, SceneRoot, NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, false, 1.0f, FMath::FRandRange(0.95f, 1.05f));
+	}
+}
+
+void ATerStrafeDrone::StopFlightSound()
+{
+	if (UAudioComponent* Voice = FlightVoice.Get()) Voice->FadeOut(0.3f, 0.0f);
+	FlightVoice.Reset();
 }
 
 void ATerStrafeDrone::Tick(const float DeltaSeconds)
@@ -1255,6 +1282,12 @@ void ATerStrafeDrone::PlayShotFX(const FVector& Start, const FVector& End)
 {
 	using namespace TerStrafeDronePrivate;
 	if (CachedMuzzleFlash) CachedMuzzleFlash->PlayFlash();
+	// 한 발마다 재생해 연사 속도와 맞춘다. 동시 재생 수는 드론별 SCON_Drone_Shot이 제한한다.
+	if (!ShotSounds.IsEmpty())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, ShotSounds[FMath::RandHelper(ShotSounds.Num())], Start,
+			FRotator::ZeroRotator, 1.0f, FMath::FRandRange(0.95f, 1.05f), 0.0f, nullptr, nullptr, this);
+	}
 	UWorld* World = GetWorld();
 	if (!World || !CachedMinigunMesh) return;
 
@@ -1346,14 +1379,8 @@ void ATerStrafeDrone::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(SwordSparkTimer);
 	// 탑승자가 붙은 채로 사라지면 탑승자가 허공에 매달리지 않게 끝을 알린다.
 	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
-	StopRideFireSound();
+	StopFlightSound();
 	Super::EndPlay(EndPlayReason);
-}
-
-void ATerStrafeDrone::StopRideFireSound()
-{
-	if (UAudioComponent* Voice = RideFireVoice.Get()) Voice->FadeOut(0.1f, 0.0f);
-	RideFireVoice.Reset();
 }
 
 bool ATerStrafeDrone::CanBeRidden(const AActor* Rider) const
@@ -1407,7 +1434,6 @@ void ATerStrafeDrone::BeginThrowWindup()
 		bThrowWindup = true;
 		// 차기가 시작된 순간 미니건을 멈춘다.
 		bFiring = false;
-		StopRideFireSound();
 		BarrelTarget = 0.0f;
 		GetWorldTimerManager().ClearTimer(SwordSparkTimer);
 	}
@@ -1525,7 +1551,6 @@ void ATerStrafeDrone::EndRide(const ETerRideEndReason Reason)
 	const TWeakObjectPtr<AActor> Rider = RideRider;
 	RideRider.Reset();
 	bFiring = false;
-	StopRideFireSound();
 	BarrelTarget = 0.0f;
 	const bool bThrown = Reason == ETerRideEndReason::Thrown && IsRidden();
 	const bool bGrounded = Reason == ETerRideEndReason::Grounded && State == ETerStrafeDroneState::Ridden;
@@ -1760,10 +1785,6 @@ void ATerStrafeDrone::TickRidden(const float DeltaSeconds)
 	if (!bThrowWindup && StateTime >= SpinUpTime)
 	{
 		bFiring = true;
-		if (!RideFireVoice.IsValid() && RideMinigunLoopSound)
-		{
-			RideFireVoice = UGameplayStatics::SpawnSoundAttached(RideMinigunLoopSound, SceneRoot);
-		}
 		while (StateTime >= NextFireTime)
 		{
 			FireRideShot();
@@ -2195,7 +2216,7 @@ void ATerStrafeDrone::StartCrash(const FVector& Push, const double MinHorizontal
 {
 	SetState(ETerStrafeDroneState::Crashing);
 	bFiring = false;
-	StopRideFireSound();
+	StopFlightSound();
 	BarrelTarget = 0.0f;
 	bCrashGrounded = false;
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);

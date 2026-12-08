@@ -604,9 +604,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Drone|Throw")
 	TObjectPtr<USoundBase> ThrowExplosionSound;
 
-	/** 탑승 미니건을 쏘는 동안 기체에 붙어 반복한다. */
-	UPROPERTY(EditDefaultsOnly, Category="Drone|Ride")
-	TObjectPtr<USoundBase> RideMinigunLoopSound;
+	/** 미니건 한 발마다 총구에서 하나를 무작위로 재생한다(기총소사·조준사격·탑승 사격 공통). */
+	UPROPERTY(EditDefaultsOnly, Category="Drone|Sound")
+	TArray<TObjectPtr<USoundBase>> ShotSounds;
+
+	/** 팬이 도는 동안 기체에 붙어 반복한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Drone|Sound")
+	TObjectPtr<USoundBase> FlightLoopSound;
 
 	/** 탑승 중 총알이 적에게 주는 피해. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
@@ -930,8 +934,8 @@ private:
 	double GroundZ = 0.0;
 	float NextFireTime = 0.0f;
 	bool bFiring = false;
-	TWeakObjectPtr<UAudioComponent> RideFireVoice;
-	void StopRideFireSound();
+	TWeakObjectPtr<UAudioComponent> FlightVoice;
+	void StopFlightSound();
 	/** 조준점이 기체보다 경로상 앞선 거리. 예열이 끝나면 고정된다. */
 	float AimLead = 0.0f;
 	bool bAimLocked = false;

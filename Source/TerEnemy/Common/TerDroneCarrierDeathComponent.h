@@ -7,6 +7,7 @@
 
 class ATerItemPickupActor;
 class ATerStrafeDrone;
+class UAudioComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraComponent;
@@ -200,9 +201,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|FX")
 	TArray<TObjectPtr<UNiagaraSystem>> FinalExplosionFX;
 
-	/** 탑승 미니건 한 발이 장갑에 맞을 때(동시 재생 수는 사운드의 Concurrency로 제한). */
+	/** 탑승 미니건 한 발이 장갑에 맞을 때 하나를 무작위로(동시 재생 수는 사운드의 Concurrency로 제한). */
 	UPROPERTY(EditDefaultsOnly, Category="Death|Sound")
-	TObjectPtr<USoundBase> MinigunHitSound;
+	TArray<TObjectPtr<USoundBase>> MinigunHitSounds;
 
 	/** 장갑 조각이 떨어져 나갈 때(미니건 파괴·사망 중 순차 파열 모두). */
 	UPROPERTY(EditDefaultsOnly, Category="Death|Sound")
@@ -517,4 +518,7 @@ private:
 
 	/** 띄운 이펙트와 방출을 멈출 시각(Elapsed가 아니라 월드 시간). */
 	TArray<TPair<TWeakObjectPtr<UNiagaraComponent>, float>> Bursts;
+
+	/** 떨림 시작에 튼 오작동음. 바닥에서 터지는 순간 끈다. */
+	TWeakObjectPtr<UAudioComponent> MalfunctionVoice;
 };

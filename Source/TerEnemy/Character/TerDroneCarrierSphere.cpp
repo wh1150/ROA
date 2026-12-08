@@ -83,6 +83,8 @@ ATerDroneCarrierSphere::ATerDroneCarrierSphere()
 	PowerUpSound = PowerUpWave.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> HoverWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_HoverLoop"));
 	HoverLoopSound = HoverWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> LiftOffWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_LiftOff"));
+	LiftOffSound = LiftOffWave.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> AlertWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_Alert"));
 	AlertSound = AlertWave.Object;
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
@@ -310,6 +312,8 @@ void ATerDroneCarrierSphere::UpdatePowerUp(const float DeltaSeconds)
 	if (!bOutputsPowered)
 	{
 		SetOutputsPowered(true);
+		// 떠오르기 시작하는 순간 한 번. 본체와 함께 올라가도록 HoverPivot에 붙인다.
+		if (LiftOffSound) UGameplayStatics::SpawnSoundAttached(LiftOffSound, HoverPivot);
 	}
 
 	const float RiseElapsed = PowerUpElapsed - PowerUpFlickerDuration;

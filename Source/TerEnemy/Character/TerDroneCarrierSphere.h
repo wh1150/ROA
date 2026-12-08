@@ -166,6 +166,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
 	TObjectPtr<USoundBase> HoverLoopSound;
 
+	/** 깜빡임이 끝나고 떠오르기 시작할 때 HoverPivot에 붙어 한 번 재생된다(추진음). */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> LiftOffSound;
+
 	/** 플레이어를 인지해 홀로그램이 완전히 붉어진 순간. */
 	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
 	TObjectPtr<USoundBase> AlertSound;
