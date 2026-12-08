@@ -562,6 +562,8 @@ namespace TerShanty
 	static void SetupPiece(ATerShantyHouse* House, UStaticMeshComponent* C, UStaticMesh* Mesh, TConstArrayView<UMaterialInterface*> Materials, bool bSmall)
 	{
 		C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		// NewObject registered the component as native; only this array saves it, and cooked levels do not rerun construction.
+		House->BlueprintCreatedComponents.AddUnique(C);
 		C->ComponentTags.Add(GeneratedTag);
 		C->SetMobility(EComponentMobility::Static);
 		C->SetStaticMesh(Mesh);

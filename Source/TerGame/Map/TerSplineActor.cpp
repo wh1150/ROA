@@ -1276,6 +1276,7 @@ void ATerSplineActor::AddCable(FVector A, FVector B, const FTerCableVariant& Cab
 	const float Drop = FMath::Max(Cable.MinSag, Ratio * Span);
 	UCableComponent* C = NewObject<UCableComponent>(this, NAME_None, RF_Transactional);
 	C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+	BlueprintCreatedComponents.AddUnique(C);  // saved with the actor: cooked levels do not rerun construction
 	C->ComponentTags.Add(TerSpline::GeneratedTag);
 	C->SetupAttachment(Spline);
 	C->SetRelativeLocation(A);
@@ -1310,6 +1311,7 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 		// free end: the engine's rope solver drops it and lets it rest on the ground
 		UTerBrokenCableComponent* C = NewObject<UTerBrokenCableComponent>(this, NAME_None, RF_Transactional);
 		C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		BlueprintCreatedComponents.AddUnique(C);  // saved with the actor: cooked levels do not rerun construction
 		C->ComponentTags.Add(TerSpline::GeneratedTag);
 		C->SetupAttachment(Spline);
 		C->SetRelativeLocation(Anchor);
