@@ -103,7 +103,8 @@ namespace TerEventHostComponent_EditorPrivate
 						|| Node.ActionTag == TerEventTags::Action_ShowHint
 						|| Node.ActionTag == TerEventTags::Action_FeatureLock
 						|| Node.ActionTag == TerEventTags::Action_FeatureUnlock
-						|| Node.ActionTag == TerEventTags::Action_DeathOutcome))
+						|| Node.ActionTag == TerEventTags::Action_DeathOutcome
+						|| Node.ActionTag == TerEventTags::Action_ProfileUnlock))
 					{
 						*bNeedsUI = true;
 					}
@@ -116,6 +117,8 @@ namespace TerEventHostComponent_EditorPrivate
 					&& (Node.ActionTag == TerEventTags::Action_TransitionArea
 						|| Node.ActionTag == TerEventTags::Action_MovePlayer
 						|| Node.ActionTag == TerEventTags::Action_OpenLevel
+						|| Node.ActionTag == TerEventTags::Action_SetReturnRest
+						|| Node.ActionTag == TerEventTags::Action_ReturnToTitle
 						|| Node.ActionTag == TerEventTags::Action_WaitTransition))
 				{
 					*bNeedsTransition = true;

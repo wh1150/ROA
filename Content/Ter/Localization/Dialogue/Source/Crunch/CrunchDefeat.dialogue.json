@@ -1,0 +1,93 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Crunch.CrunchDefeat",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G30578534436BA96953AA509263B25E0D"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G96D21F1F464DE8103B613FB404448FBE",
+			"type": "Action",
+			"actionId": "Popup Unlock BossChallenge",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"PopupId": "Unlock"
+			},
+			"next": "Node.GE01BF163436832D1D345419CD3A2D5CC"
+		},
+		{
+			"nodeId": "Node.GBBFF584A4C9A2E9BD5F77293A94CAC12",
+			"type": "Action",
+			"actionId": "Unlock BossChallenge",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Profile.Unlock",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Unlock":
+				{
+					"tagName": "Ter.Unlock.BossChallenge"
+				}
+			},
+			"next": "Node.G96D21F1F464DE8103B613FB404448FBE"
+		},
+		{
+			"nodeId": "Node.G30578534436BA96953AA509263B25E0D",
+			"type": "Action",
+			"actionId": "Set Return Rest",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.SetReturnRest",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"RestPoint":
+				{
+					"tagName": "Ter.Rest.Point.CrunchClearReturn"
+				}
+			},
+			"next": "Node.GBBFF584A4C9A2E9BD5F77293A94CAC12"
+		},
+		{
+			"nodeId": "Node.GE01BF163436832D1D345419CD3A2D5CC",
+			"type": "Action",
+			"actionId": "ReturnToTitle",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.ReturnToTitle",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"FadeOutDuration": 1.5
+			},
+			"next": "Node.End"
+		}
+	]
+}

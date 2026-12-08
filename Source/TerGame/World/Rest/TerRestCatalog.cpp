@@ -4,12 +4,45 @@
 #include "Misc/DataValidation.h"
 #endif
 
+namespace TerRestTags
+{
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Point_Root, "Ter.Rest.Point", "Named rest catalog entries looked up by tag (RestCatalog PointTags).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Point_CrunchClearReturn, "Ter.Rest.Point.CrunchClearReturn",
+		"[임시 사양] 크런치 처치 후 이어하기 복귀 휴식처. M2 이후 콘텐츠가 생기면 제거 — Docs/AI/Claude/2026-12-09-design-crunch-clear-return-title.md");
+}
+
 const FTerRestCatalogEntry* UTerRestCatalog::FindEntry(const FGuid& RestId) const
 {
 	return Entries.FindByPredicate([&RestId](const FTerRestCatalogEntry& Entry)
 	{
 		return Entry.RestId == RestId;
 	});
+}
+
+const FTerRestCatalogEntry* UTerRestCatalog::FindEntryByTag(const FGameplayTag& Tag) const
+{
+	if (!Tag.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FTerRestCatalogEntry* Found = nullptr;
+	for (const FTerRestCatalogEntry& Entry : Entries)
+	{
+		if (!Entry.PointTags.HasTagExact(Tag))
+		{
+			continue;
+		}
+
+		if (Found)
+		{
+			// Ambiguous: IsDataValid reports duplicates; never guess at runtime.
+			return nullptr;
+		}
+		Found = &Entry;
+	}
+
+	return Found;
 }
 
 const FTerRestRegionInfo* UTerRestCatalog::FindRegion(const FGameplayTag& Region) const
@@ -27,6 +60,7 @@ EDataValidationResult UTerRestCatalog::IsDataValid(FDataValidationContext& Conte
 	bool bHasErrors = SuperResult == EDataValidationResult::Invalid;
 	TSet<FGuid> SeenIds;
 	TSet<FGameplayTag> SeenRegions;
+	TSet<FGameplayTag> SeenPointTags;
 	for (const FTerRestRegionInfo& Info : Regions)
 	{
 		if (SeenRegions.Contains(Info.Region))
@@ -57,6 +91,17 @@ EDataValidationResult UTerRestCatalog::IsDataValid(FDataValidationContext& Conte
 		if (Entry.bMissingFromSource)
 		{
 			Context.AddWarning(FText::Format(NSLOCTEXT("TerRestCatalog", "MissingSource", "Rest {0}: missing from source. Regenerate or explicitly clean up."), Id));
+		}
+
+		for (const FGameplayTag& PointTag : Entry.PointTags)
+		{
+			if (SeenPointTags.Contains(PointTag))
+			{
+				Context.AddError(FText::Format(NSLOCTEXT("TerRestCatalog", "DuplicatePointTag", "Rest {0}: point tag {1} is already on another entry."),
+					Id, FText::FromName(PointTag.GetTagName())));
+				bHasErrors = true;
+			}
+			SeenPointTags.Add(PointTag);
 		}
 	}
 

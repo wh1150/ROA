@@ -54,12 +54,11 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
-#include "World/Progress/TerWorldProgressTags.h"
 #include "Misc/PackageName.h"
 #include "World/Rest/TerRestCatalogSubsystem.h"
 #include "World/Rest/TerRestCatalog.h"
 #include "Save/TerSaveGameSubsystem.h"
-#include "Save/TerSaveSectionSerialization.h"
+#include "Save/TerProfileSubsystem.h"
 
 #include "Player/Input/TerUIInput.h"
 #include "Player/TerPlayerTags.h"
@@ -1930,20 +1929,20 @@ void UTerMainMenuWidget::NativeOnInitialized()
 		return;
 	}
 
-	MeridianTrainingButton = CreateWidget<UTerMenuTabWidget>(PlayerController, StartButton->GetClass());
-	if (!MeridianTrainingButton)
+	BossChallengeButton = CreateWidget<UTerMenuTabWidget>(PlayerController, StartButton->GetClass());
+	if (!BossChallengeButton)
 	{
 		return;
 	}
 
-	MeridianTrainingButton->SetLabel(LOCTEXT("MeridianTraining", "메리디언 훈련"));
-	MeridianTrainingButton->LabelJustification = StartButton->LabelJustification;
-	MeridianTrainingButton->SetVisibility(ESlateVisibility::Collapsed);
+	BossChallengeButton->SetLabel(LOCTEXT("BossChallenge", "보스 챌린지"));
+	BossChallengeButton->LabelJustification = StartButton->LabelJustification;
+	BossChallengeButton->SetVisibility(ESlateVisibility::Collapsed);
 
 	const int32 ContinueIndex = Layout->GetChildIndex(ContinueButton);
 	const int32 PreviousIndex = FMath::Max(Layout->GetChildIndex(StartButton), ContinueIndex);
-	Layout->InsertChildAt(PreviousIndex + 1, MeridianTrainingButton, StartButton->Slot);
-	MeridianTrainingButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenMeridianTraining);
+	Layout->InsertChildAt(PreviousIndex + 1, BossChallengeButton, StartButton->Slot);
+	BossChallengeButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenBossChallenge);
 }
 
 void UTerMainMenuWidget::NativeConstruct()
@@ -1955,12 +1954,17 @@ void UTerMainMenuWidget::NativeConstruct()
 
 	bContinueAvailable = false;
 	bLevelTravelRequested = false;
-	if (MeridianTrainingButton)
+	if (BossChallengeButton)
 	{
-		MeridianTrainingButton->SetVisibility(IsMeridianTrainingAvailable()
-			? ESlateVisibility::Visible
-			: ESlateVisibility::Collapsed);
-		MeridianTrainingButton->SetTabEnabled(true);
+		RefreshBossChallengeVisibility();
+		BossChallengeButton->SetTabEnabled(true);
+
+		// The profile loads asynchronously; re-check the button once it is ready.
+		UTerProfileSubsystem* Profile = GetGameInstance()->GetSubsystem<UTerProfileSubsystem>();
+		if (Profile && !Profile->IsProfileReady() && !ProfileReadyHandle.IsValid())
+		{
+			ProfileReadyHandle = Profile->OnProfileReady.AddUObject(this, &ThisClass::HandleProfileReady);
+		}
 	}
 
 	if (ContinueButton && ContinueButton->GetButton())
@@ -2005,7 +2009,7 @@ void UTerMainMenuWidget::RefreshMenuNavigation()
 	for (int32 Index = 0; Index < Layout->GetChildrenCount(); ++Index)
 	{
 		UWidget* Entry = Layout->GetChildAt(Index);
-		if (Entry != StartButton.Get() && Entry != ContinueButton.Get() && Entry != MeridianTrainingButton.Get()
+		if (Entry != StartButton.Get() && Entry != ContinueButton.Get() && Entry != BossChallengeButton.Get()
 			&& Entry != SettingsButton.Get() && Entry != ExitButton.Get())
 		{
 			continue;
@@ -2088,7 +2092,7 @@ UWidget* UTerMainMenuWidget::NativeGetDesiredFocusTarget() const
 	if (APlayerController* PlayerController = GetOwningPlayer())
 	{
 		UButton* Continue = ContinueButton ? ContinueButton->GetButton() : nullptr;
-		UButton* Training = MeridianTrainingButton ? MeridianTrainingButton->GetButton() : nullptr;
+		UButton* Training = BossChallengeButton ? BossChallengeButton->GetButton() : nullptr;
 		for (UButton* Button :
 		{
 			Continue, Training, StartButton->GetButton(), SettingsButton->GetButton(), ExitButton->GetButton()
@@ -2122,6 +2126,15 @@ void UTerMainMenuWidget::HandleSettingsClosed()
 void UTerMainMenuWidget::NativeDestruct()
 {
 	bContinueAvailable = false;
+	if (ProfileReadyHandle.IsValid())
+	{
+		const UGameInstance* GameInstance = GetGameInstance();
+		if (UTerProfileSubsystem* Profile = GameInstance ? GameInstance->GetSubsystem<UTerProfileSubsystem>() : nullptr)
+		{
+			Profile->OnProfileReady.Remove(ProfileReadyHandle);
+		}
+		ProfileReadyHandle.Reset();
+	}
 	if (ContinueButton && ContinueButton->GetButton())
 	{
 		ContinueButton->GetButton()->OnClicked.RemoveDynamic(this, &ThisClass::ContinueGame);
@@ -2243,55 +2256,47 @@ void UTerMainMenuWidget::ContinueGame()
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TSoftObjectPtr<UWorld>(Map), true, Options);
 }
 
-bool UTerMainMenuWidget::IsMeridianTrainingAvailable() const
+bool UTerMainMenuWidget::IsBossChallengeAvailable() const
 {
 	if (GetWorld() && GetWorld()->IsPlayInEditor())
 	{
 		return true;
 	}
 
-	UGameInstance* GameInstance = GetGameInstance();
-	const UTerSaveGameSubsystem* Save = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
-	UTerGlobalWorldProgressSubsystem* Progress = GameInstance ? GameInstance->GetSubsystem<UTerGlobalWorldProgressSubsystem>() : nullptr;
-	FString Json;
-	int32 Version = 0;
-	if (!Save || !Progress || !Save->ReadSlotSection(UTerSaveGameSubsystem::GetAutoSaveSlotName(),
-		Progress->GetSaveCategory(), Progress->GetSaveSectionName(), Json, Version))
-	{
-		return false;
-	}
-
-	FString Error;
-	const int32 CurrentVersion = Progress->GetSaveSectionVersion();
-	for (; Version < CurrentVersion; ++Version)
-	{
-		if (!Progress->MigrateSaveData(Version, Json, Error))
-		{
-			return false;
-		}
-	}
-
-	FTerGlobalWorldProgressSaveData Data;
-	if (Version != CurrentVersion
-		|| !FTerSaveSectionSerialization::JsonToStruct(Json, FTerGlobalWorldProgressSaveData::StaticStruct(), &Data, Error))
-	{
-		return false;
-	}
-
-	const FTerWorldProgressMapSaveData* MapData = Data.Maps.Find(TEXT("/Game/Ter/Map/M2_UnderGround/L_M2_Underground_P"));
-	// PersistentId of the story map's Boss_Crunch spawner.
-	const FTerWorldProgressKey CrunchDefeated
-	{
-		TerWorldProgressTags::Kind_Defeated,
-		FGuid(0xD544F708, 0xDEAEBB16, 0x6DB5B34E, 0x6AB753B5)
-	};
-	return MapData && MapData->Completed.Contains(CrunchDefeated);
+	// The unlock lives in the account profile, not in AutoSave, so rewinding Continue keeps it.
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UTerProfileSubsystem* Profile = GameInstance ? GameInstance->GetSubsystem<UTerProfileSubsystem>() : nullptr;
+	return Profile && Profile->IsUnlocked(TerProfileTags::Unlock_BossChallenge);
 }
 
-void UTerMainMenuWidget::OpenMeridianTraining()
+void UTerMainMenuWidget::RefreshBossChallengeVisibility()
+{
+	if (!BossChallengeButton)
+	{
+		return;
+	}
+
+	BossChallengeButton->SetVisibility(IsBossChallengeAvailable()
+		? ESlateVisibility::Visible
+		: ESlateVisibility::Collapsed);
+}
+
+void UTerMainMenuWidget::HandleProfileReady()
+{
+	ProfileReadyHandle.Reset();
+	if (bLevelTravelRequested)
+	{
+		return;
+	}
+
+	RefreshBossChallengeVisibility();
+	RefreshMenuNavigation();
+}
+
+void UTerMainMenuWidget::OpenBossChallenge()
 {
 	const UWorld* World = GetWorld();
-	if (!World || bLevelTravelRequested || !MeridianTrainingButton || !IsEffectivelyVisible(MeridianTrainingButton))
+	if (!World || bLevelTravelRequested || !BossChallengeButton || !IsEffectivelyVisible(BossChallengeButton))
 	{
 		return;
 	}
@@ -2301,7 +2306,7 @@ void UTerMainMenuWidget::OpenMeridianTraining()
 		UTerGlobalWorldProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UTerGlobalWorldProgressSubsystem>();
 		if (!Progress || !Progress->StartNewGame())
 		{
-			MenuStatus->SetText(LOCTEXT("MeridianTrainingBusy", "저장·불러오기 중에는 메리디언 훈련을 시작할 수 없습니다."));
+			MenuStatus->SetText(LOCTEXT("BossChallengeBusy", "저장·불러오기 중에는 보스 챌린지를 시작할 수 없습니다."));
 			return;
 		}
 	}
@@ -2312,13 +2317,13 @@ void UTerMainMenuWidget::OpenMeridianTraining()
 		if (!Save || Save->IsSaveInProgress() || Save->IsRuntimeLoadPending()
 			|| !Save->RequestLoadForNextRuntime(UTerSaveGameSubsystem::GetAutoSaveSlotName()))
 		{
-			MenuStatus->SetText(LOCTEXT("MeridianTrainingLoadFailed", "메리디언 훈련에 사용할 자동 저장 데이터를 불러올 준비를 하지 못했습니다."));
+			MenuStatus->SetText(LOCTEXT("BossChallengeLoadFailed", "보스 챌린지에 사용할 자동 저장 데이터를 불러올 준비를 하지 못했습니다."));
 			return;
 		}
 	}
 
 	bLevelTravelRequested = true;
-	MeridianTrainingButton->SetTabEnabled(false);
+	BossChallengeButton->SetTabEnabled(false);
 	const TSoftObjectPtr<UWorld> TrainingMap(
 		FSoftObjectPath(TEXT("/Game/Ter/Map/Training/Variants/L_Training_Meridian.L_Training_Meridian")));
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TrainingMap);

@@ -1,0 +1,36 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Crunch.CrunchDefeat",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 624,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -192,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G30578534436BA96953AA509263B25E0D",
+			"x": 112,
+			"y": -128
+		},
+		{
+			"nodeId": "Node.G96D21F1F464DE8103B613FB404448FBE",
+			"x": 112,
+			"y": 64
+		},
+		{
+			"nodeId": "Node.GBBFF584A4C9A2E9BD5F77293A94CAC12",
+			"x": 112,
+			"y": -32
+		},
+		{
+			"nodeId": "Node.GE01BF163436832D1D345419CD3A2D5CC",
+			"x": 112,
+			"y": 160
+		}
+	]
+}

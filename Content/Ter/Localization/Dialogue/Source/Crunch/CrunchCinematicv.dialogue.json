@@ -95,6 +95,32 @@
 				},
 				"bForceDetectPlayerAfterSpawn": false
 			},
+			"next": "Node.G597E73A14570D9CF60FAF3A34BA32CBF"
+		},
+		{
+			"nodeId": "Node.G597E73A14570D9CF60FAF3A34BA32CBF",
+			"type": "Action",
+			"actionId": "Wait Defeat",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Combat.WaitDefeated",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Boss"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.G019B4EFD4C719033FBA4C4AA49B7736B"
+		},
+		{
+			"nodeId": "Node.G019B4EFD4C719033FBA4C4AA49B7736B",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Crunch/PDA_TerDialogue_CrunchDefeat.PDA_TerDialogue_CrunchDefeat",
 			"next": "Node.End"
 		}
 	]

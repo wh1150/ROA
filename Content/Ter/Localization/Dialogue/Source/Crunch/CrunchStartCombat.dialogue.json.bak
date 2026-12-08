@@ -37,16 +37,17 @@
 				},
 				"bForceDetectPlayerAfterSpawn": false
 			},
-			"next": "Node.End"
+			"next": "Node.G17D17125472F2177A8F9649DE729FD5E"
 		},
 		{
 			"nodeId": "Node.G6D6BD9A04F023983FFE02B8339027BCB",
 			"type": "Action",
 			"actionId": "Check Cinematic",
+			"resultKey": "ObjectiveCheck",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
-			"waitPolicy": "FireAndForget",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
@@ -54,7 +55,70 @@
 				"ObjectiveId": "Crunch_Cinematic",
 				"bWait": false
 			},
-			"next": "Node.G1F30D72D4D9430174B860382F1F05E20"
+			"next": "Node.GA5161B38474A8A04F1FA2B9E73F9BB43"
+		},
+		{
+			"nodeId": "Node.GA5161B38474A8A04F1FA2B9E73F9BB43",
+			"type": "Branch",
+			"cases": [
+				{
+					"caseId": "Completed",
+					"condition":
+					{
+						"source": "ActionResult",
+						"negate": false,
+						"type": "ActionResult",
+						"result":
+						{
+							"resultKey": "ObjectiveCheck",
+							"field": "OutcomeTag",
+							"comparison": "Equal",
+							"value": "Ter.Dialogue.Result.Objective.Completed",
+							"tolerance": 0.0001
+						}
+					},
+					"target": "Node.G1F30D72D4D9430174B860382F1F05E20"
+				},
+				{
+					"caseId": "InCompleted",
+					"condition":
+					{
+						"source": "ActionResult",
+						"negate": false,
+						"type": "ActionResult",
+						"result":
+						{
+							"resultKey": "ObjectiveCheck",
+							"field": "OutcomeTag",
+							"comparison": "Equal",
+							"value": "Ter.Dialogue.Result.Objective.Incomplete",
+							"tolerance": 0.0001
+						}
+					},
+					"target": "Node.End"
+				}
+			],
+			"default": "Node.End"
+		},
+		{
+			"nodeId": "Node.G17D17125472F2177A8F9649DE729FD5E",
+			"type": "Action",
+			"actionId": "Wait Combat",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Combat.WaitDefeated",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "Boss"
+				},
+				"bForceDetectPlayerAfterSpawn": false
+			},
+			"next": "Node.End"
 		}
 	]
 }
