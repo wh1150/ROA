@@ -19,6 +19,12 @@
 
 namespace TerAssaultRifleShot
 {
+	int32 RollBurstShotCount(int32 Minimum, int32 Maximum)
+	{
+		const int32 MinShots = FMath::Max(1, Minimum);
+		const int32 MaxShots = FMath::Max(MinShots, Maximum);
+		return MinShots == MaxShots ? MinShots : FMath::RandRange(MinShots, MaxShots);
+	}
 	// 사격 방향에 수직이고 월드 위쪽에 맞춘 평면 축
 	void GetShotPlaneAxes(const FVector& Direction, FVector& OutRight, FVector& OutUp)
 	{
@@ -115,6 +121,7 @@ bool UTerGA_AssaultRifleWalkerAttack::GrantFireOrderNow()
 	if (NewOrder.FireType != ETerARFireType::Focused && NewOrder.FireType != ETerARFireType::Perfect) return false;
 
 	FireOrder = NewOrder;
+	ShotsPerBurst = PrecisionShotsPerBurst;
 	GetWorld()->GetTimerManager().ClearTimer(StrafeEndTimerHandle);
 	StopStrafeAndSelectNextTask();
 	return true;
@@ -136,6 +143,8 @@ void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpec
 	TargetPlayer = Enemy->TargetPlayer;
 	EnemyAnimInstance = Enemy->GetMesh()->GetAnimInstance();
 	ShotsFired = 0;
+	ShotsPerBurst = TerAssaultRifleShot::RollBurstShotCount(MinShotsPerBurst, MaxShotsPerBurst);
+	PrecisionShotsPerBurst = TerAssaultRifleShot::RollBurstShotCount(MinPrecisionShotsPerBurst, MaxPrecisionShotsPerBurst);
 	FireOrder = FTerARFireOrder();
 	PlayerHitCount = 0;
 	bPausedByHitReaction = false;
@@ -170,6 +179,10 @@ void UTerGA_AssaultRifleWalkerAttack::ActivateAbility(const FGameplayAbilitySpec
 	}
 	// 서브 시스템 얻기 실패한 경우 방어 처리.
 	else FireOrder = { ETerARFireType::Normal, 1.f };
+	if (FireOrder.FireType == ETerARFireType::Focused || FireOrder.FireType == ETerARFireType::Perfect)
+	{
+		ShotsPerBurst = PrecisionShotsPerBurst;
+	}
 
 	// 정책이 Strafe 상한을 지정하면 그만큼만 이동하고 사격으로 넘어간다. 상한이 없으면(기본) 그대로 둔다.
 	if (FireOrder.MaxStrafeDuration >= 0.f && StrafeDuration > FireOrder.MaxStrafeDuration)

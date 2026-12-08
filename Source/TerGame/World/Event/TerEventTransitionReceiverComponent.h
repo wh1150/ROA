@@ -43,6 +43,7 @@ private:
 	};
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	void HandleWaitTransition(const FTerDialogueActionRequest& Request);
+	void HandleOpenLevel(const FTerDialogueActionRequest& Request);
 	TArray<FGuid> GetWaitRequestIds(FGuid SessionId, bool bRevealOnly = false) const;
 	void CompleteWaitRequests(const TArray<FGuid>& RequestIds, bool bSuccess, const FText& Error);
 	void RecordTransitionResult(const FTerDialogueActionRequest& Request, bool bSuccess, const FText& Error);
@@ -93,6 +94,8 @@ private:
 	FGameplayMessageListenerHandle TransitionListener;
 	FGameplayMessageListenerHandle WaitListener;
 	FGameplayMessageListenerHandle MoveListener;
+	FGameplayMessageListenerHandle OpenLevelListener;
+	FTimerHandle OpenLevelTimer;
 	FDelegateHandle StreamingHandle;
 	FTimerHandle PhaseTimer;
 	FTimerHandle RevealDelayTimer;

@@ -1,0 +1,119 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "M1.M1_SeawallGate_ToM2",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B301"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B301",
+			"type": "Action",
+			"actionId": "Open Seawall Gate",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.SendSignal",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"TargetRole":
+				{
+					"key": "Gate"
+				},
+				"Signal":
+				{
+					"tagName": "Ter.Event.Signal.SeawallGate.Open"
+				}
+			},
+			"next": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B302"
+		},
+		{
+			"nodeId": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B302",
+			"type": "Parallel",
+			"lanes": ["Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B303", "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B304"],
+			"join": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B306"
+		},
+		{
+			"nodeId": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B303",
+			"type": "Action",
+			"actionId": "Play Seawall Gate Cinematic",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Cinematic.PlayCinematic",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 9999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Sequence": "/Game/Ter/Cinematic/Sequence/M1/LS_M1_SeawallGateOpen.LS_M1_SeawallGateOpen",
+				"OriginRole":
+				{
+					"key": "None"
+				},
+				"ReturnFadeDuration": 0.0,
+				"LoadingTargets": "None"
+			},
+			"next": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B307"
+		},
+		{
+			"nodeId": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B304",
+			"type": "Delay",
+			"seconds": 8.0,
+			"next": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B305"
+		},
+		{
+			"nodeId": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B305",
+			"type": "Action",
+			"actionId": "Fade Out And Open M2",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.OpenLevel",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 9999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Map": "/Game/Ter/Map/M2_UnderGround/L_M2_Underground_P.L_M2_Underground_P",
+				"FadeOutDuration": 2.0
+			},
+			"next": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B306"
+		},
+		{
+			"nodeId": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B307",
+			"type": "Action",
+			"actionId": "Open M2 After Cinematic",
+			"allowSkip": false,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Transition.OpenLevel",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 9999,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Map": "/Game/Ter/Map/M2_UnderGround/L_M2_Underground_P.L_M2_Underground_P",
+				"FadeOutDuration": 0.0
+			},
+			"next": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B306"
+		},
+		{
+			"nodeId": "Node.G5E1A0C0B7F3D4A21B9C6E2D8F4A1B306",
+			"type": "Join",
+			"next": "Node.End"
+		}
+	]
+}

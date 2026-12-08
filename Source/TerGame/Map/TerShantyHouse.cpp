@@ -1,22 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Map/TerShantyHouse.h"
 #include "Map/TerSlumUtilities.h"
+#include "Map/TerCutoutComponent.h"
 
 #include "Components/ArrowComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/CullDistanceVolume.h"
+#include "EngineUtils.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectIterator.h"
+#include "UObject/Package.h"
 
 namespace TerShanty
 {
 	static const FName GeneratedTag(TEXT("TerShantyGenerated"));
 	static const FName PieceTag(TEXT("ShantyPiece"));
+	static const FName InstancedPieceTag(TEXT("ShantyInstancedPiece"));
 	static const FName GroupTag(TEXT("ShantyPieceGroup"));
 	static const FName BoundsTag(TEXT("ShantyBounds"));
 	static const FName DoorTag(TEXT("ShantyDoor"));
@@ -158,7 +164,7 @@ ATerShantyHouse::ATerShantyHouse()
 void ATerShantyHouse::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	Rebuild();
+	BuildAll();
 }
 
 void ATerShantyHouse::PreInitializeComponents()
@@ -245,6 +251,19 @@ void ATerShantyHouse::PreInitializeComponents()
 
 void ATerShantyHouse::Rebuild()
 {
+#if WITH_EDITOR
+	const UWorld* World = GetWorld();
+	if (bAuthoredPiecesInstanced && World && !World->IsGameWorld())
+	{
+		RerunConstructionScripts();
+		return;
+	}
+#endif
+	BuildAll();
+}
+
+void ATerShantyHouse::BuildAll()
+{
 	ClearGeneratedPieces();
 	UpdateAuthoredPieces();
 	BuildHouse();
@@ -265,6 +284,7 @@ bool ATerShantyHouse::UsesAuthoredPieces() const
 
 void ATerShantyHouse::UpdateAuthoredPieces()
 {
+	bAuthoredPiecesInstanced = false;
 	if (!bUseBlueprintPieces)
 	{
 		return;
@@ -293,6 +313,221 @@ void ATerShantyHouse::UpdateAuthoredPieces()
 			: bSmall ? SmallPieceCullDistance : CullDistance;
 		Component->SetCullDistance(Cull);
 	}
+	if (bActive && bUseInstancing && !bSplitInstancingForMeshBlend)
+	{
+		InstanceAuthoredPieces();
+	}
+}
+
+namespace TerShanty
+{
+	static void SetupPiece(ATerShantyHouse* House, UStaticMeshComponent* C, UStaticMesh* Mesh, TConstArrayView<UMaterialInterface*> Materials, bool bSmall);
+
+	/** World box of a piece, the same way for a component and for one instance, so both sides of a cutout check agree. */
+	static FBox GetPieceWorldBox(const UStaticMesh& Mesh, const FTransform& WorldTransform)
+	{
+		return Mesh.GetBounds().TransformBy(WorldTransform).GetBox();
+	}
+}
+
+void ATerShantyHouse::InstanceAuthoredPieces()
+{
+	UWorld* World = GetWorld();
+	// The Blueprint editor keeps the pieces as components so they can still be selected and edited.
+	if (!World || World->WorldType == EWorldType::EditorPreview || IsTemplate() || !Root)
+	{
+		return;
+	}
+
+	// A cutout writes its shape into one component's custom data and swaps that component's materials, so the pieces
+	// it can reach stay separate components.
+	TArray<FBox, TInlineAllocator<8>> CutoutBounds;
+	for (TObjectIterator<UTerCutoutComponent> It; It; ++It)
+	{
+		const UTerCutoutComponent* Cutout = *It;
+		if (Cutout->GetWorld() == World && Cutout->IsRegistered() && !Cutout->IsTemplate()
+			&& (!Cutout->bOnlyOwnerComponents || Cutout->GetOwner() == this))
+		{
+			CutoutBounds.Add(Cutout->GetWorldBounds());
+		}
+	}
+
+	// The engine sizes a cull distance volume's distance by the whole component, and a group's bounds span the house,
+	// so the distance each piece had on its own is applied per instance instead.
+	TArray<const ACullDistanceVolume*, TInlineAllocator<4>> CullVolumes;
+	for (TActorIterator<ACullDistanceVolume> It(World); It; ++It)
+	{
+		if (It->bEnabled && It->CullDistances.Num() > 0 && It->GetBrushComponent())
+		{
+			CullVolumes.Add(*It);
+		}
+	}
+	auto GetPieceCullDistance = [&CullVolumes](const UStaticMeshComponent& Piece, const UStaticMesh& Mesh, const FTransform& WorldTransform)
+	{
+		float Distance = Piece.LDMaxDrawDistance;
+		if (Piece.Mobility != EComponentMobility::Static || !Piece.bAllowCullDistanceVolume)
+		{
+			return Distance;
+		}
+		const float Size = Mesh.GetBounds().TransformBy(WorldTransform).SphereRadius * 2.f;
+		for (const ACullDistanceVolume* Volume : CullVolumes)
+		{
+			if (!Volume->EncompassesPoint(WorldTransform.GetLocation()))
+			{
+				continue;
+			}
+			float Error = FLT_MAX;
+			float VolumeDistance = 0.f;
+			for (const FCullDistanceSizePair& Pair : Volume->CullDistances)
+			{
+				if (FMath::Abs(Size - Pair.Size) < Error)
+				{
+					Error = FMath::Abs(Size - Pair.Size);
+					VolumeDistance = Pair.CullDistance;
+				}
+			}
+			Distance = Distance > 0.f ? FMath::Min(Distance, VolumeDistance) : VolumeDistance;
+		}
+		return Distance;
+	};
+
+	struct FGroup
+	{
+		float CullDistance = 0.f;
+		TArray<UStaticMeshComponent*> Pieces;
+		TArray<FTransform> Transforms;
+	};
+	TMap<FString, FGroup> Groups;
+	const FTransform RootTransform = Root->GetComponentTransform();
+	TInlineComponentArray<UStaticMeshComponent*> Components(this);
+	for (UStaticMeshComponent* Component : Components)
+	{
+		UStaticMesh* Mesh = Component->GetStaticMesh();
+		if (!Mesh || !Component->ComponentHasTag(TerShanty::PieceTag) || Component->IsA<UInstancedStaticMeshComponent>()
+			|| !Component->GetVisibleFlag() || Component->GetNumChildrenComponents() > 0)
+		{
+			continue;
+		}
+		const FTransform& WorldTransform = Component->GetComponentTransform();
+		const FTransform Transform = WorldTransform.GetRelativeTransform(RootTransform);
+		if (Transform.GetDeterminant() < 0.f
+			|| Component->GetDefaultCustomPrimitiveData().Data.ContainsByPredicate([](float Value) { return Value != 0.f; }))
+		{
+			continue;
+		}
+		const FBox Box = TerShanty::GetPieceWorldBox(*Mesh, WorldTransform);
+		if (CutoutBounds.ContainsByPredicate([&Box](const FBox& Bounds) { return Bounds.Intersect(Box); }))
+		{
+			continue;
+		}
+
+		FString Key = Mesh->GetPathName();
+		for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
+		{
+			const UMaterialInterface* Material = Component->GetMaterial(Index);
+			Key += TEXT("|");
+			Key += Material ? Material->GetPathName() : TEXT("-");
+		}
+		for (const FName Tag : Component->ComponentTags)
+		{
+			Key += TEXT("|#");
+			Key += Tag.ToString();
+		}
+		const float PieceCullDistance = GetPieceCullDistance(*Component, *Mesh, WorldTransform);
+		Key += FString::Printf(TEXT("|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%.1f"), static_cast<int32>(Component->GetCollisionEnabled()),
+			*Component->GetCollisionProfileName().ToString(), Component->CanEverAffectNavigation(), Component->CastShadow,
+			Component->bRenderCustomDepth, Component->CustomDepthStencilValue, Component->bReceivesDecals,
+			Component->bAffectDistanceFieldLighting, static_cast<int32>(Component->Mobility.GetValue()),
+			IsSmallPiece(Mesh, Transform), PieceCullDistance);
+		FGroup& Group = Groups.FindOrAdd(MoveTemp(Key));
+		Group.CullDistance = PieceCullDistance;
+		Group.Pieces.Add(Component);
+		Group.Transforms.Add(Transform);
+	}
+
+#if WITH_EDITOR
+	// Destroying components calls Modify() on the house. A build that is not a user edit (load, Blueprint recompile)
+	// must leave a clean package clean, as RefreshHousePowerDrop does.
+	UPackage* Package = GetPackage();
+	const bool bRestoreClean = !World->IsGameWorld() && Package && !Package->IsDirty();
+	ON_SCOPE_EXIT { if (bRestoreClean) { Package->SetDirtyFlag(false); } };
+#endif
+
+	for (TPair<FString, FGroup>& It : Groups)
+	{
+		FGroup& Group = It.Value;
+		if (Group.Pieces.Num() < 2)
+		{
+			continue;
+		}
+		const UStaticMeshComponent* First = Group.Pieces[0];
+		UStaticMesh* Mesh = First->GetStaticMesh();
+		TArray<UMaterialInterface*> Materials;
+		for (int32 Index = 0; Index < First->GetNumMaterials(); ++Index)
+		{
+			Materials.Add(First->GetMaterial(Index));
+		}
+		UInstancedStaticMeshComponent* Instanced = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, RF_Transactional);
+		TerShanty::SetupPiece(this, Instanced, Mesh, Materials, IsSmallPiece(Mesh, Group.Transforms[0]));
+		Instanced->ComponentTags.Add(TerShanty::InstancedPieceTag);
+		for (const FName Tag : First->ComponentTags)
+		{
+			if (Tag != TerShanty::PieceTag)
+			{
+				Instanced->ComponentTags.AddUnique(Tag);
+			}
+		}
+		Instanced->SetMobility(First->Mobility);
+		Instanced->SetCollisionProfileName(First->GetCollisionProfileName());
+		Instanced->SetCollisionEnabled(First->GetCollisionEnabled());
+		Instanced->SetCanEverAffectNavigation(First->CanEverAffectNavigation());
+		Instanced->SetCastShadow(First->CastShadow);
+		Instanced->SetRenderCustomDepth(First->bRenderCustomDepth);
+		Instanced->SetCustomDepthStencilValue(First->CustomDepthStencilValue);
+		Instanced->bReceivesDecals = First->bReceivesDecals;
+		Instanced->bAffectDistanceFieldLighting = First->bAffectDistanceFieldLighting;
+		Instanced->SetCullDistance(First->LDMaxDrawDistance);
+		if (Group.CullDistance > 0.f)
+		{
+			const int32 End = static_cast<int32>(Group.CullDistance);
+			Instanced->SetCullDistances(FMath::Max(0, End - 1000), End);
+		}
+		Instanced->RegisterComponent();
+		Instanced->AddInstances(Group.Transforms, false, false);
+		for (UStaticMeshComponent* Piece : Group.Pieces)
+		{
+			Piece->DestroyComponent();
+		}
+		bAuthoredPiecesInstanced = true;
+	}
+}
+
+bool ATerShantyHouse::IsInstancedPieceComponent(const UActorComponent* Component)
+{
+	return Component && Component->ComponentHasTag(TerShanty::InstancedPieceTag);
+}
+
+bool ATerShantyHouse::HasInstancedPieceIn(const FBox& WorldBounds) const
+{
+	TInlineComponentArray<UInstancedStaticMeshComponent*> Components(this);
+	for (const UInstancedStaticMeshComponent* Instanced : Components)
+	{
+		const UStaticMesh* Mesh = Instanced->GetStaticMesh();
+		if (!Mesh || !IsInstancedPieceComponent(Instanced) || !Instanced->Bounds.GetBox().Intersect(WorldBounds))
+		{
+			continue;
+		}
+		for (int32 Index = 0; Index < Instanced->GetInstanceCount(); ++Index)
+		{
+			FTransform WorldTransform;
+			if (Instanced->GetInstanceTransform(Index, WorldTransform, true)
+				&& TerShanty::GetPieceWorldBox(*Mesh, WorldTransform).Intersect(WorldBounds))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void ATerShantyHouse::BuildHouse_Implementation()
@@ -327,6 +562,8 @@ namespace TerShanty
 	static void SetupPiece(ATerShantyHouse* House, UStaticMeshComponent* C, UStaticMesh* Mesh, TConstArrayView<UMaterialInterface*> Materials, bool bSmall)
 	{
 		C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		// NewObject registered the component as native; only this array saves it, and cooked levels do not rerun construction.
+		House->BlueprintCreatedComponents.AddUnique(C);
 		C->ComponentTags.Add(GeneratedTag);
 		C->SetMobility(EComponentMobility::Static);
 		C->SetStaticMesh(Mesh);
