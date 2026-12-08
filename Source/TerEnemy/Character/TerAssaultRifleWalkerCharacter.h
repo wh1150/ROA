@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "TerRifleWalkerCharacter.h"
 #include "Curves/CurveFloat.h"
+#include "GameplayAbilitySpecHandle.h"
 #include "TerAssaultRifleWalkerCharacter.generated.h"
 
 class UTerARSquadSubsystem;
@@ -11,6 +12,7 @@ class UNiagaraComponent;
 class UTerGA_AssaultRifleWalkerAttack;
 class UNiagaraSystem;
 class UTerRifleEnemyMontageData;
+struct FStreamableHandle;
 
 UCLASS()
 class TERENEMY_API ATerAssaultRifleWalkerCharacter : public ATerRifleWalkerCharacter {
@@ -51,6 +53,11 @@ public:
 	bool ShouldPreserveAttackForReaction(const FTerCombatReactionResult& Result) const;
 	float GetAccuracyPlayerHealthMultiplier() const;
 	UTerARSquadSubsystem* GetARSquadSubsystem();
+
+	// --- 공격 GA 설정 -----------------------------
+	/** 연사 탄 수를 설정한 공격 GA 파생 BP. 비워 두면 네이티브 공격 GA를 사용한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Burst")
+	TSoftClassPtr<UTerGA_AssaultRifleWalkerAttack> AssaultRifleAttackAbility;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float LoseSightDistance = 1800.f;
@@ -198,6 +205,10 @@ protected:
 	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const override;
 	
 private:
+	// --- 공격 GA 준비 -----------------------------
+	void RegisterAssaultRifleAttack(UClass* AttackClass);
+	void OnAssaultRifleAttackLoaded(FSoftObjectPath RequestedPath);
+
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerRifleEnemyMontageData> MontageData;
 	
@@ -207,6 +218,8 @@ private:
 	ATerAssaultRifleWalkerAIController* GetAssaultRifleWalkerAIController() const;
 	
 	FTimerHandle CombatAimTimerHandle;
+	FGameplayAbilitySpecHandle AssaultRifleAttackHandle;
+	TSharedPtr<FStreamableHandle> AssaultRifleAttackLoad;
 	bool bHasAimFeedbackSample = false;
 	bool bAimReferenceCaptured = false;
 	double AimReferenceReadyTime = 0.0;

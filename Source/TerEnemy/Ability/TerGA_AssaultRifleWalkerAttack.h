@@ -10,7 +10,7 @@ class UAnimMontage;
 class ATerCharacter;
 class ATerAssaultRifleWalkerCharacter;
 
-UCLASS()
+UCLASS(Blueprintable)
 class TERENEMY_API UTerGA_AssaultRifleWalkerAttack : public UTerGameplayAbility
 {
 	GENERATED_BODY()
@@ -27,6 +27,25 @@ public:
 	bool GrantFireOrderNow();
 	void PauseForHitReaction();
 	bool TryRepositionPerfectFire();
+	int32 GetSelectedShotCount() const { return ShotsPerBurst; }
+	int32 GetPrecisionShotCount() const { return PrecisionShotsPerBurst; }
+
+	// --- 연사 탄 수 설정 -----------------------------
+	/** 일반 사격의 최소 탄 수. 기본값은 3발이며 최소 1발이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Burst", meta = (ClampMin = "1", DisplayName = "Minimum Shot Count"))
+	int32 MinShotsPerBurst = 3;
+
+	/** 일반 사격의 최대 탄 수. 기본값은 3발이며 최소 탄 수 이상으로 적용한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Burst", meta = (ClampMin = "1", DisplayName = "Maximum Shot Count"))
+	int32 MaxShotsPerBurst = 3;
+
+	/** 집중·필중 사격의 최소 탄 수. 기본값은 3발이며 최소 1발이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Burst", meta = (ClampMin = "1", DisplayName = "Minimum Precision Shot Count"))
+	int32 MinPrecisionShotsPerBurst = 3;
+
+	/** 집중·필중 사격의 최대 탄 수. 기본값은 3발이며 최소 탄 수 이상으로 적용한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Burst", meta = (ClampMin = "1", DisplayName = "Maximum Precision Shot Count"))
+	int32 MaxPrecisionShotsPerBurst = 3;
 	
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -89,7 +108,8 @@ private:
 	double AimWaitDeadline = 0.0;
 	double HiddenTargetDeadline = 0.0;
 	int32 ShotsFired = 0;
-	int32 ShotsPerBurst = 3;
+	int32 ShotsPerBurst = 0;
+	int32 PrecisionShotsPerBurst = 0;
 	int32 PlayerHitCount = 0;
 	float Damage = 0.f;
 	float PoiseDamage = 0.f;
