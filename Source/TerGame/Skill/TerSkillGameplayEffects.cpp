@@ -1,5 +1,6 @@
 #include "Skill/TerSkillGameplayEffects.h"
 
+#include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Skill/TerSkillTags.h"
 #if WITH_EDITOR
@@ -183,6 +184,54 @@ UTerGameplayEffect_SkillMaxShield::UTerGameplayEffect_SkillMaxShield()
 	DurationPolicy = EGameplayEffectDurationType::Infinite;
 	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
 	Modifier.Attribute = UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillMaxHealth::UTerGameplayEffect_SkillMaxHealth()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerCharacterAttributeSet::GetMaxHealthAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillAttackPower::UTerGameplayEffect_SkillAttackPower()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetAttackPowerAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillBurstDamage::UTerGameplayEffect_SkillBurstDamage()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillPotionCharge::UTerGameplayEffect_SkillPotionCharge()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetPotionMaxChargesBonusAttribute();
 	Modifier.ModifierOp = EGameplayModOp::Additive;
 	FSetByCallerFloat Magnitude;
 	Magnitude.DataTag = TerSkillTags::Data_Value;

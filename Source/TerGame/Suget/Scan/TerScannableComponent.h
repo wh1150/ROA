@@ -25,11 +25,23 @@ public:
 	FLinearColor GetMarkerColor() const { return MarkerColor; }
 	void SetMarkerColor(const FLinearColor& Color) { MarkerColor = Color; }
 	FLinearColor GetOutlineColor() const { return OutlineColor; }
+	void SetOutlineColor(const FLinearColor& Color);
 	float GetOutlineThickness() const { return OutlineThickness; }
+	// --- Off while the owner is dead or pooled; the scan skips it and drops any shown marker.
+	bool IsScanEnabled() const { return bScanEnabled; }
+	void SetScanEnabled(bool bEnabled) { bScanEnabled = bEnabled; }
+	float GetMaxScanDistance() const { return MaxScanDistance; }
+	void SetMaxScanDistance(float Distance) { MaxScanDistance = FMath::Max(Distance, 0.0f); }
 
 protected:
+	bool bScanEnabled = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan")
 	FTerScannableInfo ScannableInfo;
+
+	// --- Farthest distance at which a scan finds this target. Zero uses the scanner's full radius.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan", meta=(ClampMin="0.0", Units="cm"))
+	float MaxScanDistance = 0.0f;
 
 	// --- Local offset from the owning actor used for the scan marker.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan")
@@ -40,9 +52,9 @@ protected:
 	FLinearColor MarkerColor = FLinearColor(1.0f, 0.75f, 0.05f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Outline")
-	FLinearColor OutlineColor = FLinearColor(0.25f, 0.8f, 1.0f);
+	FLinearColor OutlineColor = FLinearColor(0.25f, 0.8f, 1.0f, 0.5);
 
 	// --- Screen-space sampling width in pixels, independent of target distance. Zero hides the outline.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Outline", meta=(ClampMin="0.0", UIMax="8.0"))
-	float OutlineThickness = 1.5f;
+	float OutlineThickness = 0.75f;
 };

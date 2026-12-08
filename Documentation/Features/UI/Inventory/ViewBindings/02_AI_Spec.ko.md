@@ -144,3 +144,16 @@ EquipmentViewModel.MakeModulePresentation은 bEquipped와 bHasSetBonus를 현지
 선택 타겟이 바뀔 때만 모듈/표시 위젯의 네 모서리를 부모 공간으로 투영해 시각 bounds를 구하고,
 bounds의 BP 정렬점끼리 맞춘 뒤 기존 Offset/보간/최초 블링크를 적용한다.
 기본 클래스 정렬점은 예전 좌측 중앙을 유지하고 Refac BP만 가로 하단 정렬로 설정한다.
+
+
+## 모듈 정보 줄바꿈
+
+기준 `develop` / `55212454a`. 갱신 2026-12-08 KST. 미커밋 변경 포함.
+
+범위는 모듈 정보의 줄바꿈이다. `/Game/Ter/UI/FrontEnd/Inventory/WBP_ModuleInfo`의 `Discription`과 세 효과 제목에 Auto Wrap Text를 설정했다. `WBP_ModuleInfoLineEntry.EffectText`는 Auto Wrap Text를 유지하고 Horizontal Box Slot의 Size와 Horizontal Alignment를 Fill로 설정했다. 일반·특수·고유 효과가 같은 행 위젯을 사용한다.
+
+## 모듈 이름 가로 스크롤
+
+기준 `develop` / `55212454a`. 갱신 2026-12-08 KST. 미커밋 변경 포함.
+
+`WBP_ModuleEntry.CommonTextBlock_32`의 `ScrollStyle`에 `/Game/Ter/UI/Style/Fonts/Inventory/CTSS_ModuleName`을 연결했다. 기존 수평 방향, 스크롤 활성화와 이름 슬롯 Fill을 사용한다. Cross-asset View Binding 수정은 없다.

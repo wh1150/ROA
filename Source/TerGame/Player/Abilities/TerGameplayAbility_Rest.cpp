@@ -82,7 +82,8 @@ bool UTerGameplayAbility_Rest::Start(ATerCharacter* Character, AActor* Target, U
 	{
 		return false;
 	}
-	if (Mode == ETerRestStartMode::Interaction && !Character->GetCharacterMovement()->IsMovingOnGround())
+	if (Mode == ETerRestStartMode::Interaction
+		&& !Character->GetCharacterMovement()->IsMovingOnGround())
 	{
 		return false;
 	}

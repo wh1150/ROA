@@ -144,6 +144,7 @@ private:
 	bool bIdleMovementActive = false;
 	bool bWandering = false; // 순찰 액터의 지휘 없이 각자 배회 중인가
 	bool bIdleMovementPaused = false;
+	bool bSleepMeshTickDisabled = false; // 잠든 동안 이 컨트롤러가 메시 틱을 껐는가 (깨울 때 이 경우만 다시 켠다)
 	float SavedGroundFriction = 0.f; // 평시 이동 동안 바꾼 방향 전환 값을 되돌리기 위한 원래 값
 	FRotator SavedRotationRate = FRotator::ZeroRotator;
 

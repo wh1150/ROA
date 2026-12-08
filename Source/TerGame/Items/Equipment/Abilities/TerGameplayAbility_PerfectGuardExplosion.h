@@ -75,6 +75,10 @@ public:
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Presentation", meta=(AssetBundles="Equipped"))
 	TSoftObjectPtr<UNiagaraSystem> ExplosionVFX;
+
+	/** Per-axis scale for the spawned Niagara effect. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Presentation", meta=(ClampMin="0.0"))
+	FVector ExplosionVFXScale = FVector::OneVector;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Presentation", meta=(AssetBundles="Equipped"))
 	TSoftObjectPtr<USoundBase> ExplosionSound;

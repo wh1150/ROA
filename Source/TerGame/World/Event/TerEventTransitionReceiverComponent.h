@@ -13,6 +13,7 @@ class ATerPlayerController;
 class APawn;
 struct FStreamableHandle;
 struct FTerEventRole;
+struct FTerSaveOperationCompletedMessage;
 enum class ETerWorldStreamingStatus : uint8;
 
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
@@ -43,6 +44,10 @@ private:
 	};
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	void HandleWaitTransition(const FTerDialogueActionRequest& Request);
+	void HandleOpenLevel(const FTerDialogueActionRequest& Request);
+	void HandleOpenLevelSaveCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
+	void FinishOpenLevelSave(bool bQueueLoad);
+	void TryOpenLevel();
 	TArray<FGuid> GetWaitRequestIds(FGuid SessionId, bool bRevealOnly = false) const;
 	void CompleteWaitRequests(const TArray<FGuid>& RequestIds, bool bSuccess, const FText& Error);
 	void RecordTransitionResult(const FTerDialogueActionRequest& Request, bool bSuccess, const FText& Error);
@@ -93,6 +98,16 @@ private:
 	FGameplayMessageListenerHandle TransitionListener;
 	FGameplayMessageListenerHandle WaitListener;
 	FGameplayMessageListenerHandle MoveListener;
+	FGameplayMessageListenerHandle OpenLevelListener;
+	FTimerHandle OpenLevelTimer;
+	// Travel waits for both the fade and the carry-over auto save (or its timeout).
+	FGameplayMessageListenerHandle OpenLevelSaveListener;
+	FTimerHandle OpenLevelSaveTimeout;
+	FGuid OpenLevelSaveRequestId;
+	TSoftObjectPtr<UWorld> PendingOpenLevelMap;
+	FString PendingOpenLevelOptions;
+	bool bOpenLevelStarted = false;
+	bool bOpenLevelFadeDone = false;
 	FDelegateHandle StreamingHandle;
 	FTimerHandle PhaseTimer;
 	FTimerHandle RevealDelayTimer;

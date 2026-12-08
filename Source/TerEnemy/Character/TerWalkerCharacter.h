@@ -26,6 +26,7 @@ class ATerWalkerAIController;
 class ATerWalkerPatrolZone;
 class UMotionWarpingComponent;
 class UAIHurtboxComponent;
+class UTerScannableComponent;
 struct FTerGameplayEffectContext;
 struct FTerCombatHitData;
 struct FTerDamageResolution;
@@ -58,7 +59,7 @@ public:
 	
 	virtual bool OnSquadJoined(ATerCharacter* Player);
 	virtual bool StartAttack() { return true; }
-	virtual bool CanDodge() const { return true; }
+	virtual bool CanDodge() const;
 	virtual bool StartDodge();
 	virtual bool IsAttackActive() const { return false; };
 	virtual void CancelCombatAbilities() {};
@@ -124,8 +125,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float MinAvoidanceDistance = 300.f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0"))
+	float DodgeCoolTime = 15.f;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Scan")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
@@ -204,6 +211,8 @@ private:
 	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	float DodgeDistance = 200.f;
+
+	double NextAllowedDodgeTime = 0.0;
 	
 	UPROPERTY(EditDefaultsOnly, Category="AI|Perception")
 	FName SightSocketName = TEXT("head");

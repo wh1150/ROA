@@ -54,7 +54,7 @@
 				"ObjectiveId": "Training_Boss",
 				"bWait": true
 			},
-			"next": "Node.GE54A80DE4654216A8799539053A3B925"
+			"next": "Node.G4B5F299D46A7F66B8BF7CA96038BE40E"
 		},
 		{
 			"nodeId": "Node.GE54A80DE4654216A8799539053A3B925",
@@ -98,7 +98,7 @@
 				"ReturnFadeDuration": 0.20000000298023224,
 				"LoadingTargets": "None"
 			},
-			"next": "Node.End"
+			"next": "Node.GB868D6CF46750A61DF84AD8348D05C53"
 		},
 		{
 			"nodeId": "Node.GDC0FFB5744CE66C618595C8361C8063C",
@@ -115,6 +115,37 @@
 				"Phase": "Finished"
 			},
 			"next": "Node.GD16353D344B997E3A2F9D7B9F7C792DC"
+		},
+		{
+			"nodeId": "Node.G4B5F299D46A7F66B8BF7CA96038BE40E",
+			"type": "Action",
+			"actionId": "Respawn Reset",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Player.DeathOutcome",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Outcome": "Respawn"
+			},
+			"next": "Node.GE54A80DE4654216A8799539053A3B925"
+		},
+		{
+			"nodeId": "Node.GB868D6CF46750A61DF84AD8348D05C53",
+			"type": "Action",
+			"actionId": "Restore Health",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Player.RestoreHealth",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+			},
+			"next": "Node.End"
 		}
 	]
 }

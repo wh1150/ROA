@@ -84,15 +84,15 @@ bool UTerGameplayAbility_Portal::IsSessionCurrent() const
 	const ATerCharacter* Character = PortalCharacter.Get();
 	const UAbilitySystemComponent* ASC = PortalASC.Get();
 	const UWorld* World = PortalWorld.Get();
+	const bool bBeforeCoverAcknowledgement = Phase == EPhase::Approaching || Phase == EPhase::Covering;
 	return IsActive() && !bEnding && IsValid(Character) && World && !World->bIsTearingDown
 		&& PortalTarget.IsValid() && IsValid(PortalAction)
-		&& ((Phase != EPhase::Approaching && Phase != EPhase::Covering)
-			|| ITerInteractable::Execute_CanInteract(PortalTarget.Get(), Character))
 		&& ASC && ASC->GetAvatarActor() == Character && Character->GetController() == PortalController.Get()
 		&& PortalController.IsValid() && Character->HasAuthority() && Character->IsLocallyControlled()
 		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
 		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Reacting)
-		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun);
+		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun)
+		&& (!bBeforeCoverAcknowledgement || ITerInteractable::Execute_CanInteract(PortalTarget.Get(), Character));
 }
 
 void UTerGameplayAbility_Portal::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

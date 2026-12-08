@@ -5,6 +5,7 @@
 #include "TerSilkTrapSpiderMine.generated.h"
 
 class UNiagaraComponent;
+class UTerScannableComponent;
 
 /**
  * 스파이더마인: 묻혀 있다가 넓은 범위에 플레이어가 들어오면 땅에서 일어나 달려온다.
@@ -31,6 +32,10 @@ protected:
 	/** 뛰어들기 직전 등의 X자 부분에서 재생하는 경고 이펙트. body 본에 붙어 있으니 위치·크기는 BP에서 맞춘다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="SilkTrap|SpiderMine")
 	TObjectPtr<UNiagaraComponent> WarningEffect;
+
+	/** 스겟 스캔에 적으로 잡힌다(묻혀 있어도). 터지거나 죽으면(Shutdown) 꺼진다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Scan")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
 
 	/** 경고 이펙트(NS_DroneStrafeWarning). */
 	UPROPERTY(EditDefaultsOnly, Category="SilkTrap|SpiderMine")

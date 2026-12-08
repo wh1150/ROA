@@ -134,6 +134,9 @@ void AStalkerHookActor::TickFlying(float DeltaSeconds)
 			Ignored.Add(Actor);
 			continue;
 		}
+		// Triggers and other overlap-only colliders don't stop the hook.
+		const UPrimitiveComponent* Component = Hit.GetComponent();
+		if (!Component || Component->GetCollisionResponseToChannel(ECC_WorldDynamic) != ECR_Block) { continue; }
 		// Ground or wall: the hook bites into it and stops.
 		UE_LOG(LogTemp, Log, TEXT("StalkerHook: stopped by %s (%s)"), *GetNameSafe(Actor), *GetNameSafe(Hit.GetComponent()));
 		SetActorLocation(Hit.Location);

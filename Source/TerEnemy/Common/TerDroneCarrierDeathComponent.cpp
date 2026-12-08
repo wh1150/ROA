@@ -2,6 +2,7 @@
 
 #include "Character/TerDroneCarrierSphere.h"
 #include "Character/TerStrafeDrone.h"
+#include "Components/AudioComponent.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -15,7 +16,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 #include "VFX/TerArmorVFXProfile.h"
 #include "World/Spawn/TerDeathDropSource.h"
 
@@ -73,6 +76,23 @@ UTerDroneCarrierDeathComponent::UTerDroneCarrierDeathComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+	static ConstructorHelpers::FObjectFinder<USoundBase> MinigunHitWaves[] = {
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_MinigunHit_01")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_MinigunHit_02")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_MinigunHit_03")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_MinigunHit_04")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_MinigunHit_05")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_MinigunHit_06")) };
+	for (const ConstructorHelpers::FObjectFinder<USoundBase>& Wave : MinigunHitWaves)
+	{
+		if (Wave.Object) MinigunHitSounds.Add(Wave.Object);
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> ArmorBreakWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_ArmorBreak"));
+	ArmorBreakSound = ArmorBreakWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> MalfunctionWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_Malfunction"));
+	MalfunctionSound = MalfunctionWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> ExplodeWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_Explode"));
+	FinalExplosionSound = ExplodeWave.Object;
 
 }
 
@@ -432,6 +452,7 @@ bool UTerDroneCarrierDeathComponent::BeginDeath(const FVector& AttackDirection)
 	}
 
 	Phase = ETerDroneCarrierDeathPhase::Shaking;
+	MalfunctionVoice = UGameplayStatics::SpawnSoundAtLocation(this, MalfunctionSound, GetCenter());
 	Elapsed = 0.0f;
 	NextHoleFXTime = 0.0f;
 	NextFlickerTime = 0.0f;
@@ -450,6 +471,11 @@ void UTerDroneCarrierDeathComponent::SetHullPower(const float Power) const
 
 void UTerDroneCarrierDeathComponent::ReceiveRideMinigunHit(const FVector& ImpactPoint, const FVector& ShotDirection)
 {
+	if (!MinigunHitSounds.IsEmpty())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, MinigunHitSounds[FMath::RandHelper(MinigunHitSounds.Num())], ImpactPoint,
+			FRotator::ZeroRotator, 1.0f, FMath::FRandRange(0.9f, 1.05f), 0.0f, nullptr, nullptr, GetOwner());
+	}
 	ApplyArmorHits(ImpactPoint, ShotDirection, 1);
 }
 
@@ -576,6 +602,7 @@ void UTerDroneCarrierDeathComponent::PopArmorPiece(UStaticMeshComponent* Panel, 
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), PanelPopFX, HolePoint, Out.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 	}
+	UGameplayStatics::PlaySoundAtLocation(this, ArmorBreakSound, HolePoint);
 	// 터지는 순간 드러난 회로에서 바로 불꽃이 튄다.
 	NextHoleFXTime = Elapsed;
 }
@@ -828,6 +855,9 @@ void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
 	UWorld* World = GetWorld();
 	ExplosionTime = World->GetTimeSeconds();
 	const FVector Center = GetCenter();
+	if (UAudioComponent* Voice = MalfunctionVoice.Get()) Voice->FadeOut(0.05f, 0.0f);
+	MalfunctionVoice.Reset();
+	UGameplayStatics::PlaySoundAtLocation(this, FinalExplosionSound, Center);
 
 	for (UNiagaraSystem* FX : FinalExplosionFX)
 	{

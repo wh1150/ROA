@@ -98,7 +98,7 @@
 				"ReturnFadeDuration": 0.20000000298023224,
 				"LoadingTargets": "None"
 			},
-			"next": "Node.End"
+			"next": "Node.GB868D6CF46750A61DF84AD8348D05C53"
 		},
 		{
 			"nodeId": "Node.GDC0FFB5744CE66C618595C8361C8063C",
@@ -131,6 +131,21 @@
 				"Outcome": "Respawn"
 			},
 			"next": "Node.GE54A80DE4654216A8799539053A3B925"
+		},
+		{
+			"nodeId": "Node.GB868D6CF46750A61DF84AD8348D05C53",
+			"type": "Action",
+			"actionId": "Restore Health",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Player.RestoreHealth",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+			},
+			"next": "Node.End"
 		}
 	]
 }

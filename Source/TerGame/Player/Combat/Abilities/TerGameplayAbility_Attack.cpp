@@ -311,6 +311,13 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	if (AttackData->AttackType == ETerAttackType::Burst)
 	{
 		ActiveBurstModifiers = TerBurstModifiers::Query(ActorInfo->OwnerActor.Get(), TerPlayerBurstEvents::GetNumber(AttackTag));
+		// 버스트 데미지 증가 스킬(%)은 버스트 모듈 배율에 곱한다.
+		if (const UAbilitySystemComponent* AbilitySystem = ActorInfo->AbilitySystemComponent.Get();
+			AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute()))
+		{
+			ActiveBurstModifiers.DamageMultiplier *= 1.0f
+				+ AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute()) / 100.0f;
+		}
 	}
 	AttackContext.EquipmentSlot = EquipmentSlot;
 	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())

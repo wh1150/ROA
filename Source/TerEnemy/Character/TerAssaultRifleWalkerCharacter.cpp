@@ -11,6 +11,8 @@
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Player/TerPlayerState.h"
@@ -20,29 +22,20 @@ ATerAssaultRifleWalkerCharacter::ATerAssaultRifleWalkerCharacter(const FObjectIn
 	: Super(ObjectInitializer)
 {
 	DisplayName = NSLOCTEXT("TerEnemy", "AssaultRifleWalker", "Assault Rifle Walker");
+	DodgeCoolTime = 30.f;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, DefaultTurnRate, 0.f);
 }
 
 bool ATerAssaultRifleWalkerCharacter::StartAttack()
 {
 	if (!IsValid(TargetPlayer) || !IsValid(AIController) || bPlayerDead) return false;
-	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_AssaultRifleWalkerAttack::StaticClass(), false);
+	return AssaultRifleAttackHandle.IsValid() && AbilitySystemComponent->TryActivateAbility(AssaultRifleAttackHandle, false);
 }
 
 bool ATerAssaultRifleWalkerCharacter::CanDodge() const
 {
 	// 피격 모션과 넉백을 회피 요청으로 끊지 않는다.
-	// Dodge 쿨타임 적용.
-	return IsValid(CombatComponent) && !CombatComponent->IsReacting() 
-		&& GetWorld()->GetTimeSeconds() >= NextAllowedDodgeTime;
-}
-
-bool ATerAssaultRifleWalkerCharacter::StartDodge()
-{
-	if (!Super::StartDodge()) return false;
-
-	NextAllowedDodgeTime = GetWorld()->GetTimeSeconds() + DodgeCoolTime;
-	return true;
+	return IsValid(CombatComponent) && !CombatComponent->IsReacting() && Super::CanDodge();
 }
 
 bool ATerAssaultRifleWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
@@ -316,7 +309,7 @@ UAnimMontage* ATerAssaultRifleWalkerCharacter::GetStandUpMontage() const
 
 UTerGA_AssaultRifleWalkerAttack* ATerAssaultRifleWalkerCharacter::GetActiveAssaultRifleAttackGA() const
 {
-	const FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_AssaultRifleWalkerAttack::StaticClass()) : nullptr;
+	const FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromHandle(AssaultRifleAttackHandle) : nullptr;
 	UTerGA_AssaultRifleWalkerAttack* AttackGA = Spec ? Cast<UTerGA_AssaultRifleWalkerAttack>(Spec->GetPrimaryInstance()) : nullptr;
 
 	return AttackGA && AttackGA->IsActive() ? AttackGA : nullptr;
@@ -363,10 +356,46 @@ bool ATerAssaultRifleWalkerCharacter::ShouldEnterHitReactState(const FTerCombatR
 void ATerAssaultRifleWalkerCharacter::InitAbilitySystemComponent()
 {
 	Super::InitAbilitySystemComponent();
-	
+	if (AssaultRifleAttackHandle.IsValid() || AssaultRifleAttackLoad)
+	{
+		return;
+	}
+
+	UClass* AttackClass = AssaultRifleAttackAbility.Get();
+	if (AttackClass || AssaultRifleAttackAbility.IsNull())
+	{
+		RegisterAssaultRifleAttack(AttackClass);
+		return;
+	}
+
+	const FSoftObjectPath Path = AssaultRifleAttackAbility.ToSoftObjectPath();
+	AssaultRifleAttackLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,
+		FStreamableDelegate::CreateUObject(this, &ThisClass::OnAssaultRifleAttackLoaded, Path));
+	if (!AssaultRifleAttackLoad)
+	{
+		RegisterAssaultRifleAttack(nullptr);
+	}
+}
+
+void ATerAssaultRifleWalkerCharacter::OnAssaultRifleAttackLoaded(FSoftObjectPath RequestedPath)
+{
+	if (RequestedPath == AssaultRifleAttackAbility.ToSoftObjectPath())
+	{
+		RegisterAssaultRifleAttack(AssaultRifleAttackAbility.Get());
+	}
+	AssaultRifleAttackLoad.Reset();
+}
+
+void ATerAssaultRifleWalkerCharacter::RegisterAssaultRifleAttack(UClass* AttackClass)
+{
+	if (!AttackClass)
+	{
+		AttackClass = UTerGA_AssaultRifleWalkerAttack::StaticClass();
+	}
+
 	// TerGA_AssaultRifleWalkerAttack 에 구글시트에서 가져온 공격력 값 세팅
-	FGameplayAbilitySpecHandle AttackHandle = AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UTerGA_AssaultRifleWalkerAttack::StaticClass(), 1, INDEX_NONE, this));
-	FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent->FindAbilitySpecFromHandle(AttackHandle);
+	AssaultRifleAttackHandle = AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AttackClass, 1, INDEX_NONE, this));
+	FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent->FindAbilitySpecFromHandle(AssaultRifleAttackHandle);
 	UTerGA_AssaultRifleWalkerAttack* EnemyAttackGA = AttackSpec ? Cast<UTerGA_AssaultRifleWalkerAttack>(AttackSpec->GetPrimaryInstance()) : nullptr;
 	if (EnemyAttackGA && !BalanceRow.IsNull())
 	{
@@ -379,13 +408,18 @@ void ATerAssaultRifleWalkerCharacter::InitAbilitySystemComponent()
 
 void ATerAssaultRifleWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (AssaultRifleAttackLoad)
+	{
+		AssaultRifleAttackLoad->CancelHandle();
+		AssaultRifleAttackLoad.Reset();
+	}
 	GetWorldTimerManager().ClearTimer(CombatAimTimerHandle);
 	Super::EndPlay(EndPlayReason);
 }
 
 bool ATerAssaultRifleWalkerCharacter::IsAttackActive() const
 {
-	const FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_AssaultRifleWalkerAttack::StaticClass()) : nullptr;
+	const FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromHandle(AssaultRifleAttackHandle) : nullptr;
 	return AttackSpec && AttackSpec->IsActive();
 }
 
@@ -393,7 +427,7 @@ void ATerAssaultRifleWalkerCharacter::CancelCombatAbilities()
 {
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
 	{
-		const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(UTerGA_AssaultRifleWalkerAttack::StaticClass());
+		const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromHandle(AssaultRifleAttackHandle);
 		UTerGA_AssaultRifleWalkerAttack* AttackGA = Spec ? Cast<UTerGA_AssaultRifleWalkerAttack>(Spec->GetPrimaryInstance()) : nullptr;
 		if (AttackGA) AttackGA->AbortAttackGA();
 	}

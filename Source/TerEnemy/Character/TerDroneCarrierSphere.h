@@ -16,7 +16,9 @@
 
 class UAIHurtboxComponent;
 class UAnimMontage;
+class UAudioComponent;
 class UBoxComponent;
+class USoundBase;
 class ULightComponent;
 class UMeshComponent;
 class UMaterialInstanceDynamic;
@@ -40,6 +42,7 @@ class UTerAdaptivePoiseComponent;
 class UTerScannableComponent;
 class UTerEnemyAttributeSet;
 class UTerMonsterDamageReceiverComponent;
+class UTerSoundCatalogComponent;
 
 /** 드론을 거느리는 부유 구체 엘리트 몬스터. 시각 컴포넌트는 BP에서 HoverPivot 아래에 붙인다. */
 UCLASS()
@@ -117,7 +120,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
 	TObjectPtr<UBoxComponent> InteractionBounds;
 
-	/** 잠든 동안만 스겟 스캔(아웃라인 + HUD 마커)에 잡힌다. 부팅을 시작하면 제거한다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
 	TObjectPtr<UTerScannableComponent> ScannableComponent;
 
@@ -149,6 +151,29 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<UTerMonsterDamageReceiverComponent> DamageReceiverComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
+
+	FDelegateHandle HitSoundDelegateHandle;
+
+	/** 잠에서 깨어날 때. */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> PowerUpSound;
+
+	/** 부팅을 마친 뒤 죽을 때까지 HoverPivot에 붙어 반복한다. */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> HoverLoopSound;
+
+	/** 깜빡임이 끝나고 떠오르기 시작할 때 HoverPivot에 붙어 한 번 재생된다(추진음). */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> LiftOffSound;
+
+	/** 플레이어를 인지해 홀로그램이 완전히 붉어진 순간. */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> AlertSound;
+
+	TWeakObjectPtr<UAudioComponent> HoverVoice;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<UTerCombatComponent> CombatComponent;
@@ -342,7 +367,6 @@ private:
 	void SetFlickerLightsOn(bool bOn);
 	void UpdatePowerUp(float DeltaSeconds);
 	void FinishPowerUp();
-	void RemoveScannable();
 	/** bDormant면 자기 메시들의 BoundsScale에 DormantBoundsScale을 곱하고, 아니면 원래 값으로 되돌린다. */
 	void ApplyDormantBounds(bool bDormant);
 

@@ -12,6 +12,7 @@ class USoundAttenuation;
 class USoundBase;
 class USoundConcurrency;
 class UTerSoundCatalog;
+class UTerMusicRegionSubsystem;
 struct FAudioParameter;
 
 /** Snapshot the tags a scope owns so later catalog edits cannot affect release. */
@@ -135,6 +136,10 @@ public:
 	void UpdateBossSoundTimeDilation(UWorld* World);
 
 private:
+	friend class UTerMusicRegionSubsystem;
+
+	// --- 월드 음악 재생 -----------------------------
+	bool PlayWorldMusic(UWorld* World, USoundBase* Music, float FadeIn, float FadeOut);
 	USoundBase* FindSound(FGameplayTag SoundTag);
 	/** SpawnAttached body; parameters are applied before Play so the first trigger sees them. */
 	UAudioComponent* SpawnAttachedWithParameters(USoundBase* Sound, USceneComponent* Component, FName SocketName,

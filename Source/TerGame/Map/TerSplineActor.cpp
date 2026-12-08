@@ -276,6 +276,15 @@ namespace TerSpline
 		return nullptr;
 	}
 
+	/** A registered Static component in a world that has begun play refuses a new mesh (SetStaticMesh only warns and keeps the old one). */
+	static bool CanChangeMesh(const UStaticMeshComponent* C)
+	{
+		const UWorld* World = C->GetWorld();
+		// Same test as the engine's protected USceneComponent::AreDynamicDataChangesAllowed.
+		return !World || !World->HasBegunPlay() || C->IsOwnerRunningUserConstructionScript()
+			|| !C->IsRegistered() || C->Mobility != EComponentMobility::Static;
+	}
+
 	/** A component made for this actor's build: Instance-created so construction reruns keep it, tagged so the next build finds it. */
 	template <typename T>
 	static T* NewGenerated(ATerSplineActor* Owner, USceneComponent* Parent)
@@ -1267,6 +1276,7 @@ void ATerSplineActor::AddCable(FVector A, FVector B, const FTerCableVariant& Cab
 	const float Drop = FMath::Max(Cable.MinSag, Ratio * Span);
 	UCableComponent* C = NewObject<UCableComponent>(this, NAME_None, RF_Transactional);
 	C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+	BlueprintCreatedComponents.AddUnique(C);  // saved with the actor: cooked levels do not rerun construction
 	C->ComponentTags.Add(TerSpline::GeneratedTag);
 	C->SetupAttachment(Spline);
 	C->SetRelativeLocation(A);
@@ -1301,6 +1311,7 @@ void ATerSplineActor::AddBrokenLine(FVector Anchor, FVector Toward, const FTerCa
 		// free end: the engine's rope solver drops it and lets it rest on the ground
 		UTerBrokenCableComponent* C = NewObject<UTerBrokenCableComponent>(this, NAME_None, RF_Transactional);
 		C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		BlueprintCreatedComponents.AddUnique(C);  // saved with the actor: cooked levels do not rerun construction
 		C->ComponentTags.Add(TerSpline::GeneratedTag);
 		C->SetupAttachment(Spline);
 		C->SetRelativeLocation(Anchor);
@@ -1678,6 +1689,13 @@ UStaticMeshComponent* ATerSplineActor::AddGeneratedMesh(UStaticMesh* Mesh, const
 	}
 	// Reused components keep whatever already matches; only what differs is set (each setter dirties render or physics state).
 	UStaticMeshComponent* C = TerSpline::TakeFromPool(this, &TerSpline::FBuildPool::StaticMeshes);
+	if (C && C->GetStaticMesh() != Mesh && !TerSpline::CanChangeMesh(C))
+	{
+		// A cell streamed in during play rebuilds after BeginPlay; a piece whose mesh differs is replaced, not reused.
+		RemoveInstanceComponent(C);
+		C->DestroyComponent();
+		C = nullptr;
+	}
 	const bool bNew = !C;
 	if (bNew)
 	{
@@ -1720,6 +1738,12 @@ USplineMeshComponent* ATerSplineActor::AddGeneratedSplineMesh(UStaticMesh* Mesh,
 		return nullptr;
 	}
 	USplineMeshComponent* C = TerSpline::TakeFromPool(this, &TerSpline::FBuildPool::SplineMeshes);
+	if (C && C->GetStaticMesh() != Mesh && !TerSpline::CanChangeMesh(C))
+	{
+		RemoveInstanceComponent(C);
+		C->DestroyComponent();
+		C = nullptr;
+	}
 	const bool bNew = !C;
 	if (bNew)
 	{
