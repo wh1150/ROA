@@ -7,5 +7,7 @@ public class TerPaintShaders : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.Add("Core");
 		PrivateDependencyModuleNames.AddRange(new[] { "Engine", "RHI", "RenderCore", "Renderer" });
+		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Private"));
+		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Internal"));
 	}
 }
