@@ -2,6 +2,7 @@
 
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
+#include "Physics/TerPhysics.h"
 #include "Sound/TerMusicRegionSubsystem.h"
 #include "Sound/SoundBase.h"
 
@@ -19,27 +20,67 @@ ATerMusicRegion::ATerMusicRegion()
 	Bounds->SetCanEverAffectNavigation(false);
 }
 
-bool ATerMusicRegion::ContainsLocation(const FVector& Location) const
+bool ATerMusicRegion::IsMusicBounds(const UPrimitiveComponent* Component) const
 {
-	const FVector Local = Bounds->GetComponentTransform().InverseTransformPosition(Location).GetAbs();
-	const FVector Extent = Bounds->GetUnscaledBoxExtent();
-	return Local.X <= Extent.X && Local.Y <= Extent.Y && Local.Z <= Extent.Z;
+	static const FName MusicBoundsTag(TEXT("MusicBounds"));
+	return MusicRegions.IsValid()
+		&& (Component == Bounds || (Cast<UBoxComponent>(Component) && Component->ComponentHasTag(MusicBoundsTag)));
 }
 
 void ATerMusicRegion::BeginPlay()
 {
 	Super::BeginPlay();
-	if (UTerMusicRegionSubsystem* Regions = GetWorld()->GetSubsystem<UTerMusicRegionSubsystem>())
+	if (Music.IsNull() || GetNetMode() == NM_DedicatedServer)
 	{
-		Regions->RegisterRegion(this);
+		return;
 	}
+	UTerMusicRegionSubsystem* Regions = GetWorld()->GetSubsystem<UTerMusicRegionSubsystem>();
+	if (!Regions)
+	{
+		return;
+	}
+	MusicRegions = Regions;
+	for (UBoxComponent* Box : TInlineComponentArray<UBoxComponent*>(this))
+	{
+		if (IsMusicBounds(Box))
+		{
+			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Box->OnComponentBeginOverlap.AddUniqueDynamic(this, &ThisClass::OnBoundsBeginOverlap);
+			Box->OnComponentEndOverlap.AddUniqueDynamic(this, &ThisClass::OnBoundsEndOverlap);
+			Box->SetCollisionObjectType(ECC_WorldDynamic);
+			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Box->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Overlap);
+			Box->SetGenerateOverlapEvents(true);
+			Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		}
+	}
+	Regions->QueueRefresh();
 }
 
 void ATerMusicRegion::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (UTerMusicRegionSubsystem* Regions = GetWorld()->GetSubsystem<UTerMusicRegionSubsystem>())
+	if (UTerMusicRegionSubsystem* Regions = MusicRegions.Get())
 	{
-		Regions->UnregisterRegion(this);
+		MusicRegions.Reset();
+		Regions->QueueRefresh();
 	}
 	Super::EndPlay(EndPlayReason);
+}
+
+void ATerMusicRegion::OnBoundsBeginOverlap(UPrimitiveComponent* Component, AActor* OtherActor,
+	UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& Hit)
+{
+	if (UTerMusicRegionSubsystem* Regions = MusicRegions.Get())
+	{
+		Regions->NotifyOverlap(OtherActor);
+	}
+}
+
+void ATerMusicRegion::OnBoundsEndOverlap(UPrimitiveComponent* Component, AActor* OtherActor,
+	UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex)
+{
+	if (UTerMusicRegionSubsystem* Regions = MusicRegions.Get())
+	{
+		Regions->NotifyOverlap(OtherActor);
+	}
 }

@@ -7,6 +7,7 @@
 #include "TerMusicRegionSubsystem.generated.h"
 
 class APawn;
+class AController;
 class ATerMusicRegion;
 class UAudioComponent;
 class USoundBase;
@@ -19,26 +20,29 @@ class TERGAME_API UTerMusicRegionSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	void RegisterRegion(ATerMusicRegion* Region);
-	void UnregisterRegion(ATerMusicRegion* Region);
+	void QueueRefresh();
+	void NotifyOverlap(const AActor* OtherActor);
+	void NotifyCatalogChanged();
 	bool SetBossMusic(APawn* Pawn, FGameplayTag Tag, float FadeIn, float FadeOut);
 	void ClearBossMusic(const APawn* Pawn);
 
 protected:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void OnWorldEndPlay(UWorld& InWorld) override;
 
 private:
 	// --- 영역 선택과 음원 전환 -----------------------------
-	const APawn* GetLocalPawn() const;
-	void UpdateTimer();
+	APawn* GetLocalPawn() const;
+	UFUNCTION()
+	void OnPawnControllerChanged(APawn* Pawn, AController* Controller);
+	void FlushRefresh();
 	void RefreshMusic();
 	void Transition(UTerSoundSubsystem& Sound, USoundBase* Music, float FadeIn, float FadeOut);
 	void CancelRegionLoad();
 
-	static constexpr float RegionCheckIntervalSeconds = 0.1f;
-	TArray<TWeakObjectPtr<ATerMusicRegion>> Regions;
 	TWeakObjectPtr<ATerMusicRegion> SelectedRegion;
+	TWeakObjectPtr<APawn> ObservedPawn;
 	TWeakObjectPtr<APawn> BossMusicPawn;
 	TWeakObjectPtr<UAudioComponent> OwnedMusic;
 	FTimerHandle RefreshTimer;
