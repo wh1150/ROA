@@ -15,6 +15,30 @@ bool UTerGlobalWorldProgressSubsystem::ReadLastRestFromSlot(const FString& SlotN
 	OutRestPoint =
 	{
 	};
+	FTerGlobalWorldProgressSaveData Data;
+	if (!ReadSaveDataFromSlot(SlotName, Data) || !Data.LastRest.Id.IsValid() || Data.LastRest.MapPackage.IsEmpty())
+	{
+		return false;
+	}
+	OutRestPoint = Data.LastRest;
+	return true;
+}
+
+bool UTerGlobalWorldProgressSubsystem::ReadCurrentMapFromSlot(const FString& SlotName, FString& OutMapPackage) const
+{
+	OutMapPackage.Reset();
+	FTerGlobalWorldProgressSaveData Data;
+	if (!ReadSaveDataFromSlot(SlotName, Data) || Data.CurrentMap.IsEmpty())
+	{
+		return false;
+	}
+	OutMapPackage = Data.CurrentMap;
+	return true;
+}
+
+bool UTerGlobalWorldProgressSubsystem::ReadSaveDataFromSlot(const FString& SlotName,
+	FTerGlobalWorldProgressSaveData& OutData) const
+{
 	const UTerSaveGameSubsystem* Save = SaveSubsystem.Get();
 	FString Json;
 	int32 Version = 0;
@@ -33,19 +57,34 @@ bool UTerGlobalWorldProgressSubsystem::ReadLastRestFromSlot(const FString& SlotN
 		}
 		++Version;
 	}
-	FTerGlobalWorldProgressSaveData Data;
-	if (Version != GetSaveSectionVersion()
-		|| !FTerSaveSectionSerialization::JsonToStruct(Json, FTerGlobalWorldProgressSaveData::StaticStruct(), &Data, Error)
-		|| !Data.LastRest.Id.IsValid() || Data.LastRest.MapPackage.IsEmpty())
-	{
-		return false;
-	}
-	OutRestPoint = Data.LastRest;
-	return true;
+	return Version == GetSaveSectionVersion()
+		&& FTerSaveSectionSerialization::JsonToStruct(Json, FTerGlobalWorldProgressSaveData::StaticStruct(), &OutData, Error);
 }
 
 bool UTerGlobalWorldProgressSubsystem::MigrateSaveData(const int32 FromVersion, FString& InOutDataJson, FString& OutError)
 {
+	if (FromVersion == 3)
+	{
+		// v4 adds the transition destination; older saves resume at their last rest's map.
+		TSharedPtr<FJsonObject> Data;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(InOutDataJson);
+		if (!FJsonSerializer::Deserialize(Reader, Data) || !Data.IsValid())
+		{
+			OutError = TEXT("World.Progress v3 is not a valid JSON object.");
+			return false;
+		}
+		Data->SetStringField(TEXT("currentMap"), FString());
+		FString MigratedJson;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&MigratedJson);
+		if (!FJsonSerializer::Serialize(Data.ToSharedRef(), Writer))
+		{
+			OutError = TEXT("World.Progress v3 migration could not write the upgraded section.");
+			return false;
+		}
+		InOutDataJson = MoveTemp(MigratedJson);
+		return true;
+	}
+
 	if (FromVersion == 2)
 	{
 		TSharedPtr<FJsonObject> Data;
@@ -153,6 +192,7 @@ bool UTerGlobalWorldProgressSubsystem::CaptureSaveData(FString& OutDataJson, FSt
 		}
 	}
 	Data.LastRest = LastRest;
+	Data.CurrentMap = CurrentMap;
 	return FTerSaveSectionSerialization::StructToJson(FTerGlobalWorldProgressSaveData::StaticStruct(), &Data, OutDataJson, OutError);
 }
 
@@ -221,6 +261,7 @@ void UTerGlobalWorldProgressSubsystem::ApplyPreparedSaveData()
 		}
 	}
 	LastRest = PreparedData->LastRest;
+	CurrentMap = PreparedData->CurrentMap;
 	// Notify only after the save subsystem has applied every section.
 }
 

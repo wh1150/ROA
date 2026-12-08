@@ -30,6 +30,7 @@
 #include "Sound/TerSoundSubsystem.h"
 #include "Squad/TerWalkerSquadSubsystem.h"
 #include "Squad/Patrol/TerWalkerPatrolZone.h"
+#include "Suget/Scan/TerScannableComponent.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -52,6 +53,12 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	MotionWarpingComponent = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarpingComponent"));
 	Hurtbox = CreateDefaultSubobject<UAIHurtboxComponent>(TEXT("HurtBox"));
 	Hurtbox->SetupAttachment(GetCapsuleComponent());
+
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
+	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "WalkerScanName", "Walker"), FText::GetEmpty());
+	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
+	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 	
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UTerEnemyAttributeSet>(TEXT("Attributes"));
@@ -85,6 +92,11 @@ bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 void ATerWalkerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (!DisplayName.IsEmpty())
+	{
+		ScannableComponent->SetScannableInfo(DisplayName, ScannableComponent->GetScannableInfo().Description);
+	}
 
 	DefaultAnimTickOption = GetMesh()->VisibilityBasedAnimTickOption;
 	bDefaultUpdateRateOptimizations = GetMesh()->bEnableUpdateRateOptimizations;

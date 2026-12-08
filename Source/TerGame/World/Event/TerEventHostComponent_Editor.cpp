@@ -115,6 +115,7 @@ namespace TerEventHostComponent_EditorPrivate
 				if (bNeedsTransition && Node.Type == ETerDialogueNodeType::Action
 					&& (Node.ActionTag == TerEventTags::Action_TransitionArea
 						|| Node.ActionTag == TerEventTags::Action_MovePlayer
+						|| Node.ActionTag == TerEventTags::Action_OpenLevel
 						|| Node.ActionTag == TerEventTags::Action_WaitTransition))
 				{
 					*bNeedsTransition = true;

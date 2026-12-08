@@ -106,3 +106,5 @@
 *.generated.h   linguist-generated=true
 *.generated.cpp linguist-generated=true
 Plugins/        linguist-vendored=true
+
+/Documentation/Optimization/20261208_034848.utrace filter=lfs diff=lfs merge=lfs -text

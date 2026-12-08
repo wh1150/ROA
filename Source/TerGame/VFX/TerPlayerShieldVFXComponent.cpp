@@ -477,7 +477,6 @@ void UTerPlayerShieldVFXComponent::SpawnSurfaceBreakChips(const FVector& Origin,
 		const USkeletalMesh* Asset = Mesh && Mesh->IsVisible() ? Mesh->GetSkeletalMeshAsset() : nullptr;
 		return Asset && Asset->GetFName() == ArmorMeshName;
 	});
-	if (!ArmorMesh) return;
 
 	struct FArmorEdge
 	{
@@ -502,11 +501,51 @@ void UTerPlayerShieldVFXComponent::SpawnSurfaceBreakChips(const FVector& Origin,
 		double DistanceSquared;
 	};
 	TArray<FChipSite, TInlineAllocator<UE_ARRAY_COUNT(Edges)>> Sites;
-	for (const FArmorEdge& Edge : Edges)
+	if (ArmorMesh)
 	{
-		const FVector Point = ArmorMesh->Mesh.Get()->GetSocketTransform(Edge.Bone).TransformPosition(Edge.Offset);
-		const double DistanceSquared = FVector::DistSquared(Origin, Point);
-		if (DistanceSquared <= FMath::Square(Radius)) Sites.Add({Point, DistanceSquared});
+		for (const FArmorEdge& Edge : Edges)
+		{
+			const FVector Point = ArmorMesh->Mesh.Get()->GetSocketTransform(Edge.Bone).TransformPosition(Edge.Offset);
+			const double DistanceSquared = FVector::DistSquared(Origin, Point);
+			if (DistanceSquared <= FMath::Square(Radius)) Sites.Add({Point, DistanceSquared});
+		}
+	}
+	else
+	{
+		// Ellie has no separate SchoolGirl armor shell. Follow her posed limbs instead.
+		struct FEllieEdge
+		{
+			FName Mesh;
+			FName Bone;
+			FName EndBone;
+			float Along;
+			float SurfaceOffset;
+		};
+		static const FEllieEdge EllieEdges[] = {
+			{ TEXT("SKM_Ellie_Arms"), TEXT("upperarm_l"), TEXT("lowerarm_l"), 0.1f, 6.0f },
+			{ TEXT("SKM_Ellie_Arms"), TEXT("upperarm_r"), TEXT("lowerarm_r"), 0.1f, 6.0f },
+			{ TEXT("SKM_Ellie_Arms"), TEXT("lowerarm_l"), TEXT("hand_l"), 0.5f, 5.0f },
+			{ TEXT("SKM_Ellie_Arms"), TEXT("lowerarm_r"), TEXT("hand_r"), 0.5f, 5.0f },
+			{ TEXT("SKM_Ellie_Legs"), TEXT("calf_l"), TEXT("foot_l"), 0.5f, 4.0f },
+			{ TEXT("SKM_Ellie_Legs"), TEXT("calf_r"), TEXT("foot_r"), 0.5f, 4.0f },
+		};
+		for (const FEllieEdge& Edge : EllieEdges)
+		{
+			const FSurfaceMesh* Binding = SurfaceMeshes.FindByPredicate([&Edge](const FSurfaceMesh& Candidate)
+			{
+				const USkeletalMeshComponent* Mesh = Candidate.Mesh.Get();
+				return Mesh && Mesh->IsVisible() && !Mesh->bHiddenInGame && Mesh->GetSkeletalMeshAsset()
+					&& Mesh->GetSkeletalMeshAsset()->GetFName() == Edge.Mesh;
+			});
+			if (!Binding) continue;
+			const USkeletalMeshComponent* Mesh = Binding->Mesh.Get();
+			if (!Mesh->DoesSocketExist(Edge.Bone) || !Mesh->DoesSocketExist(Edge.EndBone)) continue;
+			const FVector Center = FMath::Lerp(Mesh->GetSocketLocation(Edge.Bone), Mesh->GetSocketLocation(Edge.EndBone), Edge.Along);
+			const FVector Outward = (Center - GetShieldCenter()).GetSafeNormal2D();
+			const FVector Point = Center + Outward * Edge.SurfaceOffset * Mesh->GetComponentScale().GetAbsMax();
+			const double DistanceSquared = FVector::DistSquared(Origin, Point);
+			if (DistanceSquared <= FMath::Square(Radius)) Sites.Add({Point, DistanceSquared});
+		}
 	}
 	Sites.Sort([](const FChipSite& Left, const FChipSite& Right) { return Left.DistanceSquared < Right.DistanceSquared; });
 	if (Sites.IsEmpty()) return;

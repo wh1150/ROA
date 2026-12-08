@@ -11,6 +11,7 @@ class UStaticMeshComponent;
 class ATerMuleCarrier;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UTerScannableComponent;
 
 /**
  * 바운싱 베티: 묻혀 있다가 좁은 범위에 플레이어가 들어오면 플레이어 키의 1.3배까지 튀어 오르고,
@@ -42,6 +43,10 @@ public:
 	bool IsErrorBetty() const { return bErrorBetty; }
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="SilkTrap|Warning")
 	TObjectPtr<UStaticMeshComponent> BellyWarningLED;
+
+	/** 스겟 스캔에 적으로 잡힌다. 터지거나 죽으면(Shutdown) 꺼진다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Scan")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
 
 protected:
 	virtual void BeginPlay() override;

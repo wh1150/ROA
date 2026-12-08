@@ -4,11 +4,16 @@
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 UTerDroneSquadComponent::UTerDroneSquadComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+	static ConstructorHelpers::FObjectFinder<USoundBase> LaunchWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_LaunchDrone"));
+	LaunchSound = LaunchWave.Object;
 }
 
 void UTerDroneSquadComponent::StartSquad(AActor* NewTarget)
@@ -211,6 +216,7 @@ void UTerDroneSquadComponent::LaunchDrone()
 	NextLaunchTime = GetWorld()->GetTimeSeconds() + LaunchInterval;
 	Drone->SetFocusTarget(Target.Get());
 	Drone->Launch(GetBodyCenter(), SideDir);
+	UGameplayStatics::PlaySoundAtLocation(this, LaunchSound, GetBodyCenter());
 	CompactFormationSlots();
 	OnDroneLaunched.Broadcast(Drone);
 }

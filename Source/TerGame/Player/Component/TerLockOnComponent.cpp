@@ -773,7 +773,6 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 	double BestScreenCenterDistance = TNumericLimits<double>::Max();
 
 	const FVector OwnerLocation = Owner->GetActorLocation();
-	constexpr double OffScreenAcquireRadius = 500.0;
 	const FVector2D ScreenCenter(0.5, 0.5);
 	const double MaxScreenCenterDistance = ScreenCenter.Size();
 	const double DistanceWeight = FMath::Clamp(AutoTargetDistanceWeight, 0.0f, 1.0f);

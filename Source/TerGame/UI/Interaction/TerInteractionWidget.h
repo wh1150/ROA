@@ -71,6 +71,8 @@ public:
 	FLinearColor Color = FLinearColor(0.35f, 0.85f, 1.0f);
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction|Style")
 	FLinearColor SelectedColor = FLinearColor::White;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Interaction|Style", meta=(ClampMin="0.0", ClampMax="1.0", UIMin="0.0", UIMax="1.0"))
+	float DisabledPromptOpacity = 0.45f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction|Layout")
 	FVector2D BoxPadding = FVector2D(6, 6);
 	// --- 대상 외곽에 적용할 최종 박스 배율. 0.8이면 원래 외곽의 80% 크기이며 패딩은 이후 적용한다.

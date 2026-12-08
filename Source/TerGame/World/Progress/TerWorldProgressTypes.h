@@ -106,4 +106,8 @@ struct FTerGlobalWorldProgressSaveData
 
 	UPROPERTY()
 	FTerWorldProgressRestPoint LastRest;
+
+	/** Persistent map the player was last sent to by a level transition; empty means use LastRest's map. */
+	UPROPERTY()
+	FString CurrentMap;
 };

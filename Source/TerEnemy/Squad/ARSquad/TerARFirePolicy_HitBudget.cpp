@@ -1,6 +1,7 @@
 ﻿#include "TerARFirePolicy_HitBudget.h"
 #include "TerARSquadTypes.h"
 #include "TerARSquadSubsystem.h"
+#include "Ability/TerGA_AssaultRifleWalkerAttack.h"
 #include "Squad/TerWalkerSquadConfig.h"
 #include "Character/TerAssaultRifleWalkerCharacter.h"
 #include "Engine/World.h"
@@ -12,8 +13,6 @@ namespace TerARHitBudget
 	constexpr float ShotRatePriorTime = 5.f;
 	// 구간이 끝날 때 1명당 사격 속도 이동평균에 실측값을 반영하는 비율
 	constexpr float ShotRateBlend = 0.5f;
-	// 공격 1회의 탄 수. UTerGA_AssaultRifleWalkerAttack::ShotsPerBurst와 같게 유지한다.
-	constexpr int32 ShotsPerAttack = 3;
 
 	// 표준정규분포 난수 (Box-Muller)
 	float RandStandardNormal()
@@ -66,6 +65,12 @@ void UTerARFirePolicy_HitBudget::OnMemberLeft(ATerAssaultRifleWalkerCharacter* W
 // 평균 명중률은 인원·사격 속도에 따라 달라지므로, 비율로 판단해야 인원과 상관없이 사격 타입이 고르게 섞인다.
 void UTerARFirePolicy_HitBudget::FillFireOrder(const ATerAssaultRifleWalkerCharacter* Walker, FTerARFireOrder& InOutOrder)
 {
+	const UTerGA_AssaultRifleWalkerAttack* Attack = Walker ? Walker->GetActiveAssaultRifleAttackGA() : nullptr;
+	const int32 ShotsPerAttack = Attack ? FMath::Max(1, Attack->GetSelectedShotCount())
+		: GetDefault<UTerGA_AssaultRifleWalkerAttack>()->MinShotsPerBurst;
+	const int32 PrecisionShotsPerAttack = Attack ? FMath::Max(1, Attack->GetPrecisionShotCount())
+		: GetDefault<UTerGA_AssaultRifleWalkerAttack>()->MinPrecisionShotsPerBurst;
+
 	// 이전 공격의 남은 몫은 이번 지시로 대체한다.
 	ClearPendingAttack(Walker);
 
@@ -74,12 +79,13 @@ void UTerARFirePolicy_HitBudget::FillFireOrder(const ATerAssaultRifleWalkerChara
 	GetPendingTotals(PendingHits, PendingShots);
 
 	const float BaseAccuracy = GetBaseAccuracy(GetElapsedTime());
-	const float Accuracy = GetTargetAccuracy(PendingHits, PendingShots) + BaseAccuracy * AccuracyDeviationRatio * TerARHitBudget::RandStandardNormal();
+	const float Accuracy = GetTargetAccuracy(PendingHits, PendingShots, ShotsPerAttack)
+		+ BaseAccuracy * AccuracyDeviationRatio * TerARHitBudget::RandStandardNormal();
 
 	// 비율은 하한·상한을 적용하기 전 값으로 판단한다. 하한이 평균보다 높을 때 필중이 몰리지 않게 하기 위함.
-	// 필중은 3발이 모두 명중하므로, 진행 중인 몫까지 더해도 목표를 넘지 않을 때만 허가한다.
+	// 필중은 이번 공격의 모든 탄이 명중하므로, 진행 중인 몫까지 더해도 목표를 넘지 않을 때만 허가한다.
 	const float Ratio = BaseAccuracy > UE_KINDA_SMALL_NUMBER ? Accuracy / BaseAccuracy : 0.f;
-	const bool bPerfectAffordable = WindowHitCount + PendingHits + TerARHitBudget::ShotsPerAttack <= TargetHitCount;
+	const bool bPerfectAffordable = WindowHitCount + PendingHits + PrecisionShotsPerAttack <= TargetHitCount;
 	if (Ratio >= PerfectAccuracyRatio && bPerfectAffordable)
 	{
 		InOutOrder.FireType = ETerARFireType::Perfect;
@@ -91,7 +97,8 @@ void UTerARFirePolicy_HitBudget::FillFireOrder(const ATerAssaultRifleWalkerChara
 		InOutOrder.Accuracy = FMath::Clamp(Accuracy, MinAccuracy, MaxAccuracy);
 	}
 
-	PendingAttacks.Add(Walker, { InOutOrder.Accuracy, TerARHitBudget::ShotsPerAttack });
+	const int32 ReservedShots = InOutOrder.FireType == ETerARFireType::Normal ? ShotsPerAttack : PrecisionShotsPerAttack;
+	PendingAttacks.Add(Walker, { InOutOrder.Accuracy, ReservedShots });
 }
 
 // 탄 1발의 최종 명중 여부. 최대 명중 수에 도달하면 빗나감, 구간 끝에 최소 명중 수가 부족하면 강제 명중.
@@ -210,7 +217,7 @@ float UTerARFirePolicy_HitBudget::GetBaseAccuracy(float ElapsedTime) const
 // 진행률 기준 명중률: LookaheadTime 뒤의 기준선(목표 × 경과 비율)까지 필요한 명중 수 / 그동안의 예상 탄 수
 // 진행 중인 공격의 기대 명중과 탄은 이미 배정된 몫이므로 필요 명중 수와 예상 탄 수에서 뺀다.
 // 하한·상한은 FillFireOrder에서 적용한다.
-float UTerARFirePolicy_HitBudget::GetTargetAccuracy(float PendingHits, int32 PendingShots) const
+float UTerARFirePolicy_HitBudget::GetTargetAccuracy(float PendingHits, int32 PendingShots, int32 ShotsPerAttack) const
 {
 	const float ElapsedTime = GetElapsedTime();
 	const float RemainingTime = WindowDuration - ElapsedTime;
@@ -219,6 +226,6 @@ float UTerARFirePolicy_HitBudget::GetTargetAccuracy(float PendingHits, int32 Pen
 
 	// 진행 중인 탄을 빼도 이번 공격의 탄 수만큼은 남긴다.
 	const float ExpectedShots = GetSquadShotRate(ElapsedTime) * FMath::Min(LookaheadTime, RemainingTime);
-	const float FreeShots = FMath::Max(ExpectedShots - PendingShots, static_cast<float>(TerARHitBudget::ShotsPerAttack));
+	const float FreeShots = FMath::Max(ExpectedShots - PendingShots, static_cast<float>(ShotsPerAttack));
 	return NeededHits / FreeShots;
 }

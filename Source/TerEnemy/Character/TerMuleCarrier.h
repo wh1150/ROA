@@ -32,9 +32,11 @@ class AStaticMeshActor;
 class UTerAbilitySystemComponent;
 class UTerEnemyAttributeSet;
 class UTerMonsterDamageReceiverComponent;
+class UTerSoundCatalogComponent;
 class ATerSilkTrapBouncingBetty;
 class UTerCombatComponent;
 class UTerAdaptivePoiseComponent;
+class UTerScannableComponent;
 class UTerSilkTrapAttackGroup;
 class ATerSilkTrap;
 class ATerSilkTrapSpider;
@@ -206,10 +208,16 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerAbilitySystemComponent> AbilitySystem;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerEnemyAttributeSet> Attributes;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerMonsterDamageReceiverComponent> DamageReceiver;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
+	FDelegateHandle HitSoundDelegateHandle;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerCombatComponent> Combat;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UTerAdaptivePoiseComponent> Poise;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UBossArmorComponent> Armor;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UAIHurtboxComponent> BodyHurtbox;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Scan")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UBoxComponent> ExecutionBounds;
 	/** 비상 상태(두 앞다리 없이 다시 선 뒤)에 사이렌처럼 천천히 점멸하는 빨간 불. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MULE") TObjectPtr<UPointLightComponent> EmergencyLight;

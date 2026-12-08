@@ -14,12 +14,18 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Physics/TerPhysics.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "TimerManager.h"
 
 ATerSilkTrapBouncingBetty::ATerSilkTrapBouncingBetty(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	ExplosionHitId = TEXT("SilkTrapBouncingBetty");
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
+	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "BouncingBettyScanName", "Bouncing Betty"), FText::GetEmpty());
+	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
+	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 	// 쳐낸 베티가 적(워커·뮬)에게 주는 폭발 피해. 장갑이 있으면 장갑 피해 감소를 받는다.
 	EnemyExplosionDamage = 2000.0f;
 	KnockFuseTime = 10.0f;

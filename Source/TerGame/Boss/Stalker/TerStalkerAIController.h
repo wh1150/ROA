@@ -143,15 +143,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Stalker|Zone")
 	bool bShowZoneDebug = false;
 
-	UFUNCTION(BlueprintPure, Category="Boss|Stalker|Zone")
-	EStalkerZone GetTargetZone() const { return TargetZone; }
-
-	// 지금 목표 존의 거리(최소, 최대). 공격 중 이동이 타겟을 이 안에 두려고 쓴다. 존 감독이 꺼져 있으면 (0, 추적 정지 거리).
-	FVector2D GetZoneRange() const
-	{
-		return !bUseZoneDirector ? FVector2D(0.0f, ChaseStopDistance) : TargetZone == EStalkerZone::Red ? RedRange : GreenRange;
-	}
-
 private:
 	void UpdateZoneDirector(float DeltaSeconds);
 	void SetZone(EStalkerZone Zone);

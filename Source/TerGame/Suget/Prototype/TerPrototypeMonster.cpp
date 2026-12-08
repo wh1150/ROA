@@ -58,6 +58,7 @@ ATerPrototypeMonster::ATerPrototypeMonster()
 	DisengageRange->OnComponentEndOverlap.AddDynamic(this, &ThisClass::HandleDisengageEndOverlap);
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("Scannable"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetScannableInfo(
 		NSLOCTEXT("TerScan", "PrototypeMonsterName", "몬스터"),

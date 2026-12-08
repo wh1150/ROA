@@ -27,6 +27,7 @@ class UTerPoiseComponent;
 class UMeshComponent;
 class UTerTargetInfoViewModel;
 class UAIHurtboxComponent;
+class UTerScannableComponent;
 class UTerDamageVFXComponent;
 class UTerHitVFXComponent;
 struct FBossBalanceTableRow;
@@ -99,6 +100,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UTerCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Scan")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
 
 	// 파생 보스 생성자에서 AddHurtbox로 채운다.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")

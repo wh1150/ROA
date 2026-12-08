@@ -1,6 +1,7 @@
 #include "Boss/TerBossBaseCharacter.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "VFX/Hit/TerHitVFXComponent.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Boss/TerBossArmorComponent.h"
@@ -58,6 +59,10 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	AttackHitVFX = CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("AttackHitVFX"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
+	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
+	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 	DamageVFX = CreateDefaultSubobject<UTerDamageVFXComponent>(TEXT("DamageVFX"));
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
@@ -323,6 +328,11 @@ void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (!DisplayName.IsEmpty())
+	{
+		ScannableComponent->SetScannableInfo(DisplayName, ScannableComponent->GetScannableInfo().Description);
+	}
+
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Enemy"));
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
@@ -390,6 +400,12 @@ void ABossBaseCharacter::BeginPlay()
 		{
 			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Pattern->AbilityClass, 1, INDEX_NONE, Pattern));
 		}
+	}
+	// 휴식 패턴은 Patterns 밖에 있으므로 따로 부여한다.
+	if (UBossPatternData* Rest = PatternSelector->RestPattern;
+		Rest && Rest->AbilityClass && !AbilitySystemComponent->FindAbilitySpecFromClass(Rest->AbilityClass))
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Rest->AbilityClass, 1, INDEX_NONE, Rest));
 	}
 	if (StaggerAbilityClass && !AbilitySystemComponent->FindAbilitySpecFromClass(StaggerAbilityClass))
 	{

@@ -163,7 +163,7 @@ struct TERGAME_API FTerInteractionPromptEntry
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	bool bSelected = false;
 
-	// --- 주변 대상 중 실행 가능한 옵션이 있는 경우에만 리드라인·입력 안내를 표시한다.
+	// --- 현재 실행 가능 여부다. 선택된 옵션은 실행이 막혀도 흐리게 표시한다.
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	bool bCanInteract = false;
 };
@@ -176,7 +176,7 @@ struct TERGAME_API FTerInteractionPromptMessage
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	TObjectPtr<APawn> SourcePawn;
 
-	// --- 락온 또는 인벤토리 중에는 안내만 숨긴다. 실제 상호작용 옵션은 유지한다.
+	// --- 인벤토리가 열려 있거나 전투 밖에서 락온 중이면 안내를 숨긴다.
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	bool bPresentationSuppressed = false;
 
