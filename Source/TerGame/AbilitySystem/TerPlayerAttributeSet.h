@@ -98,6 +98,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="Player|Damage", meta=(ToolTip="버스트 공격 데미지 증가율(%)입니다. 30이면 버스트 공격의 데미지 배율이 1.3배가 됩니다."))
 	FGameplayAttributeData BurstDamageBonusPercent;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(BurstDamageBonusPercent)
+
+	UPROPERTY(BlueprintReadOnly, Category="Player|Potion", meta=(ToolTip="포션 최대 사용 횟수 보너스입니다. 충전 아이템 단계 테이블의 최대 횟수에 더하며 소수점은 버립니다."))
+	FGameplayAttributeData PotionMaxChargesBonus;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(PotionMaxChargesBonus)
+
 private:
 	void ClampGearAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
 	void ClampRegenerativeArmor();

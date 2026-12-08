@@ -24,4 +24,7 @@ namespace TerSkillTags
 	UE_DEFINE_GAMEPLAY_TAG(Shield_CapacityUp2, "Ter.Skill.Shield.CapacityUp2");
 	UE_DEFINE_GAMEPLAY_TAG(Shield_CapacityUp3, "Ter.Skill.Shield.CapacityUp3");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_DamageUp1, "Ter.Skill.Attack.DamageUp1");
-	UE_DEFINE_GAMEPLAY_TAG(Burst_DamageUp1, "Ter.Skill.Burst.DamageUp1");}
+	UE_DEFINE_GAMEPLAY_TAG(Burst_DamageUp1, "Ter.Skill.Burst.DamageUp1");
+	UE_DEFINE_GAMEPLAY_TAG(Potion_ChargeUp1, "Ter.Skill.Potion.ChargeUp1");
+	UE_DEFINE_GAMEPLAY_TAG(Potion_ChargeUp2, "Ter.Skill.Potion.ChargeUp2");
+}

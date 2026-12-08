@@ -65,6 +65,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Currency")
 	UTerCurrencyComponent* GetCurrencyComponent() const { return CurrencyComponent; }
 
+	/** 스킬 등으로 얻은 포션 최대 사용 횟수 보너스다. 충전 아이템의 최대 횟수에 더한다. */
+	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
+	int32 GetPotionMaxChargesBonus() const;
+
 	const FTerPlayerSpec& GetPlayerSpec() const { return Spec; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
@@ -172,6 +176,10 @@ private:
 	void UpdateSaveSectionBundleReady();
 	void HandleSaveSectionsApplied();
 	FDelegateHandle SaveSectionsAppliedHandle;
+
+	/** 포션 최대 횟수 보너스가 바뀌면 인벤토리의 충전 아이템 현재 횟수를 맞춘다. */
+	void HandlePotionMaxChargesBonusChanged(const FOnAttributeChangeData& Data);
+	FDelegateHandle PotionMaxChargesBonusChangedHandle;
 
     // --- GAS 변경만 라우터로 전달한다. HUD 및 ViewModel을 직접 참조하지 않는다.
     void StartHealthMessages();

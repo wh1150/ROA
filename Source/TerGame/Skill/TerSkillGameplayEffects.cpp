@@ -227,6 +227,18 @@ UTerGameplayEffect_SkillBurstDamage::UTerGameplayEffect_SkillBurstDamage()
 	ParameterOrder = {TerSkillTags::Data_Value};
 }
 
+UTerGameplayEffect_SkillPotionCharge::UTerGameplayEffect_SkillPotionCharge()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetPotionMaxChargesBonusAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
 UTerGameplayEffect_SkillUnlock::UTerGameplayEffect_SkillUnlock()
 {
 	DurationPolicy = EGameplayEffectDurationType::Infinite;

@@ -133,6 +133,16 @@ public:
 	UTerGameplayEffect_SkillBurstDamage();
 };
 
+/** 포션(충전 아이템) 최대 사용 횟수를 늘린다. 습득 시 현재 횟수도 같은 만큼 늘어난다. 파라미터: {0} 추가 횟수. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillPotionCharge : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillPotionCharge();
+};
+
 /**
  * 공통 해금 효과다. 자체 수치 변경은 없으며, LearnSkill에서 효과 스펙에 해당 스킬 태그를 부여한다.
  * 해금 스킬은 이 클래스를 사용하고, 게임 로직에서 스킬 태그(예: Ter.Skill.Burst.Unlock2)를 확인한다.
