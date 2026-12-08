@@ -7,6 +7,11 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Gate_MovementLoop, "Ter.Sound.World.HermeticGate.MovementLoop");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Gate_PressureRelease, "Ter.Sound.World.HermeticGate.PressureRelease");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Gate_OpenStop, "Ter.Sound.World.HermeticGate.OpenStop");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(SeawallGate_Lever, "Ter.Sound.World.SeawallGate.Lever");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(SeawallGate_DriveEngage, "Ter.Sound.World.SeawallGate.DriveEngage");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(SeawallGate_MovementLoop, "Ter.Sound.World.SeawallGate.MovementLoop");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(SeawallGate_Stop, "Ter.Sound.World.SeawallGate.Stop");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(SeawallGate_AlarmLoop, "Ter.Sound.World.SeawallGate.AlarmLoop");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Dash, "Ter.Sound.Player.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(Player_JustDodge, "Ter.Sound.Player.JustDodge");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Scrap, "Ter.Sound.Player.Scrap");

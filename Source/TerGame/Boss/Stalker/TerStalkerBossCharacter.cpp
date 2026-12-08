@@ -5,6 +5,7 @@
 #include "Boss/Stalker/TerStalkerLegBreakComponent.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "AbilitySystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -20,6 +21,8 @@ AStalkerBossCharacter::AStalkerBossCharacter(const FObjectInitializer& ObjectIni
 	: Super(ObjectInitializer)
 {
 	using namespace StalkerBossCharacterPrivate;
+	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerBoss", "StalkerScanName", "Stalker"), FText::GetEmpty());
+
 	GaitState = CreateDefaultSubobject<UTerGaitStateComponent>(TEXT("GaitState"));
 	Gun = CreateDefaultSubobject<UBossGunComponent>(TEXT("Gun"));
 	LegBreak = CreateDefaultSubobject<UStalkerLegBreakComponent>(TEXT("LegBreak"));

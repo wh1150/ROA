@@ -9,6 +9,8 @@
 #include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameFramework/MovementComponent.h"
 #include "HAL/PlatformTime.h"
 #include "LoadingScreenManager.h"
@@ -47,16 +49,19 @@ void UTerEventTransitionReceiverComponent::BeginPlay()
 	TransitionListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_TransitionArea, this, &ThisClass::HandleAction);
 	WaitListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_WaitTransition, this, &ThisClass::HandleAction);
 	MoveListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_MovePlayer, this, &ThisClass::HandleAction);
+	OpenLevelListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_OpenLevel, this, &ThisClass::HandleAction);
 	FGameplayTagContainer Tags;
 	Tags.AddTag(TerEventTags::Action_TransitionArea);
 	Tags.AddTag(TerEventTags::Action_WaitTransition);
 	Tags.AddTag(TerEventTags::Action_MovePlayer);
+	Tags.AddTag(TerEventTags::Action_OpenLevel);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
 		TransitionListener.Unregister();
 		WaitListener.Unregister();
 		MoveListener.Unregister();
+		OpenLevelListener.Unregister();
 		UE_LOG(LogTer, Warning, TEXT("Area transition Receiver registration failed: %s"), *GetPathName());
 		return;
 	}
@@ -89,6 +94,11 @@ void UTerEventTransitionReceiverComponent::ShutdownReceiver()
 	TransitionListener.Unregister();
 	WaitListener.Unregister();
 	MoveListener.Unregister();
+	OpenLevelListener.Unregister();
+	if (World)
+	{
+		World->GetTimerManager().ClearTimer(OpenLevelTimer);
+	}
 	Cleanup(true);
 	WaitRequests.Reset();
 	LastTransitionResults.Reset();
@@ -117,6 +127,11 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 	if (Copy.ActionTag == TerEventTags::Action_WaitTransition)
 	{
 		HandleWaitTransition(Copy);
+		return;
+	}
+	if (Copy.ActionTag == TerEventTags::Action_OpenLevel)
+	{
+		HandleOpenLevel(Copy);
 		return;
 	}
 	if (Copy.ActionTag == TerEventTags::Action_TransitionArea && GetWorld()->IsPartitionedWorld()
@@ -193,6 +208,42 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 	{
 		Finish(false, FText::FromString(TEXT("Could not request transition definition loading.")));
 	}
+}
+
+void UTerEventTransitionReceiverComponent::HandleOpenLevel(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventOpenLevelPayload* Payload = Request.Payload.GetPtr<FTerEventOpenLevelPayload>();
+	FTimerManager& Timers = GetWorld()->GetTimerManager();
+	if (Timers.IsTimerActive(OpenLevelTimer))
+	{
+		// Another lane (e.g. a skipped cinematic) already started the same travel.
+		Complete(Request, true, FText());
+		return;
+	}
+	if (!Payload || Request.PayloadVersion != 1 || Payload->Map.IsNull())
+	{
+		Complete(Request, false, FText::FromString(TEXT("OpenLevel requires a map.")));
+		return;
+	}
+	// The next map needs the same Experience the current one was opened with.
+	FString Options;
+	const AGameModeBase* GameMode = GetWorld()->GetAuthGameMode();
+	if (GameMode && UGameplayStatics::HasOption(GameMode->OptionsString, TEXT("Experience")))
+	{
+		Options = TEXT("Experience=") + UGameplayStatics::ParseOption(GameMode->OptionsString, TEXT("Experience"));
+	}
+	const TSoftObjectPtr<UWorld> Map = Payload->Map;
+	const float Duration = Payload->FadeOutDuration;
+	APlayerController* Controller = Host->GetSessionPlayerController(Request.SessionId);
+	if (Controller && Controller->PlayerCameraManager)
+	{
+		// Zero duration cuts straight to black until the loading screen takes over.
+		Controller->PlayerCameraManager->StartCameraFade(Duration > 0.0f ? 0.0f : 1.0f, 1.0f, Duration, FLinearColor::Black, false, true);
+	}
+	Timers.SetTimer(OpenLevelTimer, FTimerDelegate::CreateWeakLambda(this, [this, Map, Options]()
+	{
+		UGameplayStatics::OpenLevelBySoftObjectPtr(this, Map, true, Options);
+	}), FMath::Max(Duration, UE_KINDA_SMALL_NUMBER), false);
 }
 
 void UTerEventTransitionReceiverComponent::HandleWaitTransition(const FTerDialogueActionRequest& Request)

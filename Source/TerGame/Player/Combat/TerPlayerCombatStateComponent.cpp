@@ -9,11 +9,12 @@
 #include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "Player/Combat/TerCombatMessages.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerTags.h"
-#include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerMusicRegionSubsystem.h"
 #include "World/Event/TerEventTrainingDummy.h"
 
 UTerPlayerCombatStateComponent::UTerPlayerCombatStateComponent()
@@ -386,14 +387,11 @@ void UTerPlayerCombatStateComponent::SetCombatState(bool bNewInCombat)
 	}
 	else
 	{
-		const UAbilitySystemComponent* ASC = PlayerASC.Get();
-		// An old pawn must not stop music that its replacement has already selected.
-		if (LastRequestedMusicTag.IsValid()
-			&& (!ASC || !ASC->GetAvatarActor() || HasCurrentAvatar()))
+		if (LastRequestedMusicTag.IsValid() && GetWorld())
 		{
-			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+			if (UTerMusicRegionSubsystem* Regions = GetWorld()->GetSubsystem<UTerMusicRegionSubsystem>())
 			{
-				Sound->StopMusic(MusicFadeOutSeconds);
+				Regions->ClearBossMusic(Cast<APawn>(GetOwner()));
 			}
 		}
 		LastRequestedMusicTag = FGameplayTag();
@@ -495,7 +493,7 @@ void UTerPlayerCombatStateComponent::UpdateMusic()
 		return;
 	}
 
-	FGameplayTag MusicTag = DefaultCombatMusicTag;
+	FGameplayTag MusicTag;
 	bool bHasLivingEnemy = false;
 	for (const FEnemyEvidence& Entry : Enemies)
 	{
@@ -518,13 +516,25 @@ void UTerPlayerCombatStateComponent::UpdateMusic()
 		MusicTag = LastRequestedMusicTag;
 	}
 
-	if (MusicTag.IsValid() && MusicTag != LastRequestedMusicTag)
+	if (MusicTag == LastRequestedMusicTag)
 	{
-		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+		return;
+	}
+	if (UTerMusicRegionSubsystem* Regions = GetWorld()->GetSubsystem<UTerMusicRegionSubsystem>())
+	{
+		APawn* Pawn = Cast<APawn>(GetOwner());
+		if (MusicTag.IsValid())
 		{
-			Sound->PlayMusic(MusicTag, MusicFadeInSeconds);
-			LastRequestedMusicTag = MusicTag;
+			if (!Regions->SetBossMusic(Pawn, MusicTag, MusicFadeInSeconds, MusicFadeOutSeconds))
+			{
+				return;
+			}
 		}
+		else
+		{
+			Regions->ClearBossMusic(Pawn);
+		}
+		LastRequestedMusicTag = MusicTag;
 	}
 }
 

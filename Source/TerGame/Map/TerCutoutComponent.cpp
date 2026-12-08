@@ -15,6 +15,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Map/TerCutoutCollision.h"
 #include "Map/TerCutoutShapes.h"
+#include "Map/TerShantyHouse.h"
 #include "Map/TerDecalSettings.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "SceneTypes.h"
@@ -1308,14 +1309,28 @@ void UTerCutoutComponent::UpdateTargets(bool bClearOnly)
 		// Meshes this cutout must not cut are still visited, so a slot it wrote before (Only Owner Components turned on
 		// later, a power drop cut before it was tagged) is released instead of staying forever.
 		const bool bForeign = bOnlyOwnerComponents && Actor != GetOwner();
+#if WITH_EDITOR
+		// A shanty house merges repeated pieces into instanced components, which cannot hold one piece's cut. Rerunning its
+		// construction script leaves the pieces this cutout reaches as components again (a cutout inside the house is
+		// already counted when the house builds, and rerunning would destroy this component).
+		if (!bClearOnly && !bForeign && Actor != GetOwner() && !World->IsGameWorld())
+		{
+			if (ATerShantyHouse* House = Cast<ATerShantyHouse>(Actor); House && House->HasInstancedPieceIn(NewBounds))
+			{
+				House->RerunConstructionScripts();
+			}
+		}
+#endif
 		TInlineComponentArray<UStaticMeshComponent*> Meshes(Actor);
 		for (UStaticMeshComponent* Target : Meshes)
 		{
 			// Fill meshes of any cutout are never cut themselves (their custom data holds the fill box). House power drops
 			// are skipped too: the house construction script rebuilds them on every load without cut data, so cutting them
 			// rewrote (and dirtied) every house whose drop wire passed through one of its cutouts each time a map opened.
+			// Instanced house pieces are rebuilt on every load as well; the pieces a cutout reaches are never instanced.
 			if (!Target || !Target->GetStaticMesh() || Target->ComponentHasTag(TerCutout::CapTag)
-				|| Target->ComponentHasTag(TerCutoutCollision::ProxyTag) || !Target->Bounds.GetBox().Intersect(SearchBounds))
+				|| Target->ComponentHasTag(TerCutoutCollision::ProxyTag) || ATerShantyHouse::IsInstancedPieceComponent(Target)
+				|| !Target->Bounds.GetBox().Intersect(SearchBounds))
 			{
 				continue;
 			}

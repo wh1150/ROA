@@ -26,6 +26,7 @@ class ATerWalkerAIController;
 class ATerWalkerPatrolZone;
 class UMotionWarpingComponent;
 class UAIHurtboxComponent;
+class UTerScannableComponent;
 struct FTerGameplayEffectContext;
 struct FTerCombatHitData;
 struct FTerDamageResolution;
@@ -126,6 +127,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Scan")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;

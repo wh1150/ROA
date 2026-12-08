@@ -4,8 +4,8 @@
 	"nodes": [
 		{
 			"nodeId": "Node.End",
-			"x": 560,
-			"y": 0
+			"x": 720,
+			"y": 32
 		},
 		{
 			"nodeId": "Node.Entry",
@@ -16,6 +16,11 @@
 			"nodeId": "Node.G5829E43B4D136F9AE28A4C8100530227",
 			"x": 208,
 			"y": 16
+		},
+		{
+			"nodeId": "Node.G9964E5BF4738BBEC1289578FF874DCC2",
+			"x": 208,
+			"y": 192
 		},
 		{
 			"nodeId": "Node.GB842C62247639C2B59A400A02CC9B707",

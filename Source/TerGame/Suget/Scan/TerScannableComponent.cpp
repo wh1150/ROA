@@ -20,6 +20,11 @@ void UTerScannableComponent::SetScannableInfo(const FText& DisplayName, const FT
 	ScannableInfo.Description = Description;
 }
 
+void UTerScannableComponent::SetOutlineColor(const FLinearColor& Color)
+{
+	OutlineColor = Color;
+}
+
 FVector UTerScannableComponent::GetMarkerWorldLocation() const
 {
 	const AActor* Owner = GetOwner();

@@ -126,6 +126,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Shanty House|Build")
 	void ClearGeneratedPieces();
 
+	/** True if any instance of the instanced authored pieces overlaps WorldBounds (a cutout there needs them separate again). */
+	bool HasInstancedPieceIn(const FBox& WorldBounds) const;
+
+	/** True for the instanced components that hold this house's authored pieces. */
+	static bool IsInstancedPieceComponent(const UActorComponent* Component);
+
 	/** True if this mesh at this transform counts as a small piece (largest side below SmallPieceSize). */
 	UFUNCTION(BlueprintPure, Category = "Shanty House|Build")
 	bool IsSmallPiece(const UStaticMesh* Mesh, const FTransform& Transform) const;
@@ -140,7 +146,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shanty House")
 	bool bUseBlueprintPieces = false;
 
-	/** Group repeated pieces when constructing a legacy HouseType. */
+	/**
+	 * Group repeated pieces (same mesh, materials and settings) into instanced components. Authored pieces that are
+	 * grouped are removed as components in level worlds; pieces a cutout reaches, mirrored pieces and single pieces stay.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shanty House|Rendering")
 	bool bUseInstancing = true;
 
@@ -183,6 +192,11 @@ public:
 	TObjectPtr<UMaterialInterface> FoundationMaterial;
 
 private:
+	void BuildAll();
 	bool UsesAuthoredPieces() const;
 	void UpdateAuthoredPieces();
+	void InstanceAuthoredPieces();
+
+	/** Instancing removed authored piece components; only the construction script brings them back. */
+	bool bAuthoredPiecesInstanced = false;
 };
