@@ -64,7 +64,8 @@ FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) cons
 			return NextAirAttackIndex == 0 ? TerItemTags::Equipment_Katana_JumpAttack : TerItemTags::Equipment_Katana_JumpAttack2;
 		}
 		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
-		if (Movement && Movement->IsMovingOnGround() &&
+		// 콤보 중에는 스프린트 태그가 남아 있어도 대쉬 공격을 반복하지 않고 다음 콤보로 이어간다.
+		if (AttackHistory.IsEmpty() && Movement && Movement->IsMovingOnGround() &&
 			(Movement->CanDashAttack() || (AbilitySystem &&
 				AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Locomotion_Sprint))))
 		{
