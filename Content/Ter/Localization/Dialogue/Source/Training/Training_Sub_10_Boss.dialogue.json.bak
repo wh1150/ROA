@@ -35,7 +35,7 @@
 			"advancePolicy": "Timed",
 			"continueImmediately": true,
 			"minimumDisplaySeconds": 7,
-			"next": "Node.End"
+			"next": "Node.G9964E5BF4738BBEC1289578FF874DCC2"
 		},
 		{
 			"nodeId": "Node.GB842C62247639C2B59A400A02CC9B707",
@@ -51,6 +51,21 @@
 			{
 			},
 			"next": "Node.G5829E43B4D136F9AE28A4C8100530227"
+		},
+		{
+			"nodeId": "Node.G9964E5BF4738BBEC1289578FF874DCC2",
+			"type": "Action",
+			"actionId": "Reset Health",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Player.RestoreHealth",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+			},
+			"next": "Node.End"
 		}
 	]
 }

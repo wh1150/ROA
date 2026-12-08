@@ -20,6 +20,7 @@ namespace TerEventTags
 	UE_DEFINE_GAMEPLAY_TAG(Action_FeatureLock, "Ter.Dialogue.Action.Event.Feature.Lock");
 	UE_DEFINE_GAMEPLAY_TAG(Action_FeatureUnlock, "Ter.Dialogue.Action.Event.Feature.Unlock");
 	UE_DEFINE_GAMEPLAY_TAG(Action_DeathOutcome, "Ter.Dialogue.Action.Event.Player.DeathOutcome");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_RestoreHealth, "Ter.Dialogue.Action.Event.Player.RestoreHealth", "v1: restore the living event player's health to their current maximum.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_EquipItem, "Ter.Dialogue.Action.Event.Item.EquipItem", "v2: grant one if unowned, optionally request immediate equip.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_AssignQuickBarItem, "Ter.Dialogue.Action.Event.Item.AssignQuickBarItem", "v1: assign an owned or newly granted usable item to a zero-based QuickBar slot.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_RefillPotion, "Ter.Dialogue.Action.Event.Item.RefillPotion", "v1: refill the event player's owned rechargeable items to their current capacity.");
