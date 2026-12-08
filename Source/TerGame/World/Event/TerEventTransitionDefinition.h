@@ -5,6 +5,7 @@
 #include "TerEventTransitionDefinition.generated.h"
 
 class ATerAreaTransitionPresenter;
+class UWorld;
 
 UCLASS(BlueprintType)
 class TERGAME_API UTerEventTransitionDefinition : public UTerWorldStreamingDefinition
@@ -66,4 +67,18 @@ struct TERGAME_API FTerEventMovePlayerPayload
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Move Player")
 	FTerEventRole TargetRole;
+};
+
+/** Transition.OpenLevel payload (schema version 1). */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventOpenLevelPayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Open Level")
+	TSoftObjectPtr<UWorld> Map;
+
+	/** Camera fade to black before the map opens; the screen stays black until the loading screen covers it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Open Level", meta=(ClampMin="0.0", Units="s"))
+	float FadeOutDuration = 1.5f;
 };
