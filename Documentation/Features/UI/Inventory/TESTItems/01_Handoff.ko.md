@@ -11,3 +11,9 @@ WBP_InventoryPlayerWidget_Refac > Class Defaults > Inventory > TEST > TEST Grant
 에셋이 새로 생겨도 자동 추가되지는 않는다. 실제 아이템 데이터·장착 설정은 변경하지 않는다.
 기존 GrantInventoryTestItems를 재사용하며 권한 있는 플레이어만 지급한다.
 Shipping에서는 기존 개발 전용 지급 함수가 동작하지 않는다.
+
+## 줄바꿈 검증 모듈
+
+기준 `develop` / `55212454a`. 갱신 2026-12-08 KST. 미커밋 변경 포함.
+
+현재 에디터에서 다음 PIE를 시작하면 `[TEST] 줄바꿈 검증 모듈` 1개가 개발용 가방 지급 경로로 들어간다. 머리 소켓의 인벤토리에서 모듈을 선택해 설명이 카드 폭에 따라 접히는지 확인한다. 에디터를 닫으면 대기 중인 1회 지급 예약이 해제된다.
