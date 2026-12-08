@@ -439,6 +439,8 @@ void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, 
 	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::Death)
 	{
+		// 시체가 스캔에 잡히지 않게 한다.
+		if (ScannableComponent) ScannableComponent->SetScanEnabled(false);
 		PendingDrop.DeathTransform = GetActorTransform();
 		USceneComponent* Anchor = DropAttachSocket.IsNone() ? nullptr : GetMesh();
 		ReleaseDeathDrop(this, Anchor, DropAttachSocket);

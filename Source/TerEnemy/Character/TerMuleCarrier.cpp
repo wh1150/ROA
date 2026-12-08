@@ -1415,7 +1415,8 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlaye
 
 void ATerMuleCarrier::BeginPowerDown()
 {
-	// 맞을 판정은 모두 끄고, 캡슐은 폰만 막는 시체로 남긴다.
+	// 맞을 판정은 모두 끄고, 캡슐은 폰만 막는 시체로 남긴다. 시체는 스캔에도 잡히지 않는다.
+	if (ScannableComponent) ScannableComponent->SetScanEnabled(false);
 	BodyHurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	for (UAIHurtboxComponent* Leg : LegHurtboxes) Leg->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ExecutionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
