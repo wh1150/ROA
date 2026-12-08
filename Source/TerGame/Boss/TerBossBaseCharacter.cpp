@@ -60,6 +60,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));

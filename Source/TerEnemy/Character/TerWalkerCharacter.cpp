@@ -55,6 +55,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	Hurtbox->SetupAttachment(GetCapsuleComponent());
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "WalkerScanName", "Walker"), FText::GetEmpty());
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());

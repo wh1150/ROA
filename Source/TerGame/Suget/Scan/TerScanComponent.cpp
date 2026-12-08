@@ -240,7 +240,8 @@ TArray<FTerScanResult> UTerScanComponent::GatherScanResults(APlayerController* R
 
 		const FVector ScanLocation = Scannable->GetScanWorldLocation();
 		const float Distance = FVector::Distance(ScanOrigin, ScanLocation);
-		if (Distance > ScanRadius)
+		const float TargetMaxDistance = Scannable->GetMaxScanDistance();
+		if (Distance > (TargetMaxDistance > 0.0f ? FMath::Min(ScanRadius, TargetMaxDistance) : ScanRadius))
 		{
 			continue;
 		}

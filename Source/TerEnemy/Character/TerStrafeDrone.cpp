@@ -122,6 +122,7 @@ ATerStrafeDrone::ATerStrafeDrone()
 	Hurtbox->InitBoxExtent(FVector(80.0, 80.0, 45.0));
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "StrafeDroneScanName", "Drone"), FText::GetEmpty());
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
