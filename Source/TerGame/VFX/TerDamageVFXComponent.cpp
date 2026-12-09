@@ -102,18 +102,70 @@ void UTerDamageVFXComponent::ProcessHealthDamage(float HealthBefore, float Healt
 		}
 	}
 	if (SelectedStage == INDEX_NONE) return;
-	int32 SiteIndex = FindSite(Hit, SelectedStage, Profile->Stages[SelectedStage].bSpreadToUnusedSites);
-	if (SiteIndex == INDEX_NONE && Profile->Stages[SelectedStage].bSpreadToUnusedSites) SiteIndex = FindSite(Hit, SelectedStage);
-	if (SiteIndex == INDEX_NONE) return;
-	FTerDamageVFXState* State = States.FindByPredicate([SiteIndex](const auto& S) { return S.SiteIndex == SiteIndex; });
-	if (!State)
+	const auto& Stage = Profile->Stages[SelectedStage];
+	TArray<int32, TInlineAllocator<4>> SelectedSites;
+	if (Stage.RandomSiteCount > 0)
 	{
-		State = &States.AddDefaulted_GetRef();
-		State->SiteIndex = SiteIndex;
+		TArray<int32, TInlineAllocator<4>> Candidates;
+		for (int32 Index = 0; Index < Profile->Sites.Num(); ++Index)
+		{
+			const auto& Site = Profile->Sites[Index];
+			if (!Stage.AllowedSiteIds.IsEmpty() && !Stage.AllowedSiteIds.Contains(Site.SiteId)) continue;
+			if (Site.SocketName.IsNone() || !Mesh->DoesSocketExist(Site.SocketName)) continue;
+			if (States.ContainsByPredicate([Index](const auto& S) { return S.SiteIndex == Index; })) continue;
+			Candidates.Add(Index);
+		}
+		while (SelectedSites.Num() < Stage.RandomSiteCount && !Candidates.IsEmpty())
+		{
+			int32 Pick = FMath::RandHelper(Candidates.Num());
+			if (Stage.bSpreadToUnusedSites && !SelectedSites.IsEmpty())
+			{
+				double FarthestDistance = -1.0;
+				for (int32 Candidate = 0; Candidate < Candidates.Num(); ++Candidate)
+				{
+					const auto& Site = Profile->Sites[Candidates[Candidate]];
+					const FVector Location = Mesh->GetSocketTransform(Site.SocketName).TransformPosition(Site.Offset.GetLocation());
+					double NearestDistance = TNumericLimits<double>::Max();
+					for (const int32 Selected : SelectedSites)
+					{
+						const auto& Other = Profile->Sites[Selected];
+						const FVector OtherLocation = Mesh->GetSocketTransform(Other.SocketName).TransformPosition(Other.Offset.GetLocation());
+						NearestDistance = FMath::Min(NearestDistance, FVector::DistSquared(Location, OtherLocation));
+					}
+					if (NearestDistance > FarthestDistance)
+					{
+						FarthestDistance = NearestDistance;
+						Pick = Candidate;
+					}
+				}
+			}
+			SelectedSites.Add(Candidates[Pick]);
+			Candidates.RemoveAtSwap(Pick);
+		}
 	}
-	if (State->StageIndex == INDEX_NONE || Profile->Stages[SelectedStage].HealthRatio < Profile->Stages[State->StageIndex].HealthRatio)
+	else
 	{
-		State->StageIndex = SelectedStage;
+		int32 SiteIndex = FindSite(Hit, SelectedStage, Stage.bSpreadToUnusedSites);
+		if (SiteIndex == INDEX_NONE && Stage.bSpreadToUnusedSites) SiteIndex = FindSite(Hit, SelectedStage);
+		if (SiteIndex != INDEX_NONE) SelectedSites.Add(SiteIndex);
+	}
+	bool bChanged = false;
+	for (const int32 SiteIndex : SelectedSites)
+	{
+		FTerDamageVFXState* State = States.FindByPredicate([SiteIndex](const auto& S) { return S.SiteIndex == SiteIndex; });
+		if (!State)
+		{
+			State = &States.AddDefaulted_GetRef();
+			State->SiteIndex = SiteIndex;
+		}
+		if (State->StageIndex == INDEX_NONE || Stage.HealthRatio < Profile->Stages[State->StageIndex].HealthRatio)
+		{
+			State->StageIndex = SelectedStage;
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
 		RefreshPresentation();
 		GetOwner()->ForceNetUpdate();
 	}

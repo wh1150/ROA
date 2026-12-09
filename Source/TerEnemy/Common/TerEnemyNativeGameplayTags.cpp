@@ -47,6 +47,7 @@ namespace TerEnemyNativeGameplayTags
 	// Sound
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_Walker_Footstep, "Ter.Sound.Enemy.Walker.Footstep");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_Walker_Hit, "Ter.Sound.Enemy.Walker.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_Mule_Steam, "Ter.Sound.Enemy.Mule.Steam");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_AssaultRifleWalker_Fire, "Ter.Sound.Enemy.AssaultRifleWalker.Fire");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SniperWalker_Fire, "Ter.Sound.Enemy.SniperWalker.Fire");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_MinigunWalker_Fire, "Ter.Sound.Enemy.MinigunWalker.Fire");
