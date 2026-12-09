@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Containers/Ticker.h"
 #include "Interaction/TerRestTypes.h"
 #include "TerGameplayAbility_Rest.generated.h"
 
@@ -70,6 +71,8 @@ private:
 	void BeginCover();
 	void TryProcessCoveredRest();
 	void ContinueCoveredRest();
+	bool TickPlayerWorldStreaming(float DeltaTime);
+	void ClearPlayerWorldStreamingWait();
 	void HandleWorldRestored(FGuid RestorationId, bool bSuccess, FText Error);
 	bool RecordRestAndSave();
 	void BeginReveal();
@@ -121,6 +124,8 @@ private:
 	FDelegateHandle ReactingHandle;
 	FTimerHandle MontageTimer;
 	FTimerHandle FogTimer;
+	FTSTicker::FDelegateHandle PlayerWorldStreamingTicker;
+	double PlayerWorldStreamingWaitStartedAt = 0.0;
 	EPhase Phase = EPhase::Sitting;
 	uint8 PreviousMovementMode = 0;
 	uint8 PreviousCustomMode = 0;

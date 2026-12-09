@@ -59,10 +59,12 @@ public:
 	
 	virtual bool OnSquadJoined(ATerCharacter* Player);
 	virtual bool StartAttack() { return true; }
-	virtual bool CanDodge() const { return true; }
+	virtual bool CanDodge() const;
 	virtual bool StartDodge();
 	virtual bool IsAttackActive() const { return false; };
 	virtual void CancelCombatAbilities() {};
+	// 발견 지점 이탈로 복귀해야 할 때, 끝까지 마쳐야 하는 행동(돌진 등) 중이면 true. 끝난 뒤 복귀한다.
+	virtual bool ShouldDeferEngageLeash() const { return false; }
 	virtual void SetCombatAnimUpdate(bool bInCombat);
 	
 	bool StartTurn(const float TargetYaw);
@@ -119,11 +121,18 @@ public:
 	UPROPERTY()
 	TObjectPtr<ATerWalkerAIController> AIController;
 
+	// 플레이어를 발견한 자기 위치에서 이 거리보다 멀어지면 추격을 멈추고 발견 위치로 돌아간다. 0 이면 쓰지 않는다.
+	UPROPERTY(EditAnywhere, Category="AI|Combat", meta=(Units="cm", ClampMin="0.0"))
+	float MaxEngageDistance = 3000.f;
+
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AvoidanceProbability = 0.1f;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float MinAvoidanceDistance = 300.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.0"))
+	float DodgeCoolTime = 15.f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
@@ -208,6 +217,8 @@ private:
 	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	float DodgeDistance = 200.f;
+
+	double NextAllowedDodgeTime = 0.0;
 	
 	UPROPERTY(EditDefaultsOnly, Category="AI|Perception")
 	FName SightSocketName = TEXT("head");

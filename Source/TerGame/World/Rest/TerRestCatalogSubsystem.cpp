@@ -73,6 +73,16 @@ const FTerRestCatalogEntry* UTerRestCatalogSubsystem::FindRest(const FGuid& Rest
 	return LoadedCatalog ? LoadedCatalog->FindEntry(RestId) : nullptr;
 }
 
+const FTerRestCatalogEntry* UTerRestCatalogSubsystem::FindRestByTag(const FGameplayTag& Tag) const
+{
+	if (!bCatalogReady || !LoadedCatalog)
+	{
+		return nullptr;
+	}
+
+	return LoadedCatalog->FindEntryByTag(Tag);
+}
+
 const UTerRestCatalog* UTerRestCatalogSubsystem::GetCatalog() const
 {
 	return LoadedCatalog;

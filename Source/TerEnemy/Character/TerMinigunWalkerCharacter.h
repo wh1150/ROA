@@ -113,6 +113,8 @@ public:
 	void SetBarrelSpinTarget(float Target, bool bSpinDownSound = true);
 	// 밀치기가 진행 중인 사격을 끊는 중(피격으로 끊김)
 	bool IsCancellingAttackForShove() const { return bCancellingAttackForShove; }
+	// 밀치기 접촉 순간(UTerAnimNotify_MinigunShoveImpact). 밀치기 중이 아니면 무시한다.
+	void ShoveImpact();
 	void StopBarrelSpinImmediately();
 
 	// --------- 총 사운드 ---------
@@ -325,10 +327,6 @@ public:
 	// 접촉 순간 이 거리·정면 각도 안에 있어야 맞는다.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (Units = "cm", ClampMin = "0.0"))
 	float ShoveHitRange = 250.f;
-
-	// 몽타주 시작부터 총이 닿는 애니 시간(1배속 기준, AS_Minigun_Shove 접촉 0.74s). 몽타주 RateScale 로 나눠 실제 시간이 된다.
-	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (Units = "s", ClampMin = "0.0"))
-	float ShoveContactTime = 0.74f;
 
 	// 플레이어 반응 단계. Falldown = 넘어지며 약 4m 밀림, Large = 서서 약 1.8m 밀림(플레이어 피격 몽타주 기준).
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Shove", meta = (Categories = "Ter.Combat.Reaction"))
@@ -682,7 +680,6 @@ private:
 	void BuildDrivenTurnYawCurve(const UAnimMontage& Montage);
 	float SampleDrivenTurnYaw(float Position) const;
 
-	void ShoveImpact();
 	bool BeginShoveMontage();
 	void HandleShoveTurnBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 	void HandleShoveMontageEnded(UAnimMontage* Montage, bool bInterrupted);
@@ -703,7 +700,6 @@ private:
 	double LastSpinFireTime = -1000.0;
 
 	TWeakObjectPtr<UAnimMontage> ShoveTurnMontage;
-	FTimerHandle ShoveContactTimerHandle;
 	bool bShoveTurning = false;
 	bool bShoving = false;
 	bool bCancellingAttackForShove = false;

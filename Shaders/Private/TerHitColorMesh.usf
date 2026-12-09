@@ -1,0 +1,39 @@
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Generated/Material.ush"
+#include "/Engine/Generated/VertexFactory.ush"
+
+struct FHitInterpolants
+{
+	FVertexFactoryInterpolantsVSToPS Factory;
+	float3 RawPosition : TEXCOORD7;
+	float4 Position : SV_POSITION;
+};
+
+#if VERTEXSHADER
+void MainVS(FVertexFactoryInput Input, out FHitInterpolants Output, out FStereoVSOutput StereoOutput)
+{
+	StereoSetupVF(Input, StereoOutput);
+	FVertexFactoryIntermediates Intermediates = GetVertexFactoryIntermediates(Input);
+	float4 Position = VertexFactoryGetWorldPosition(Input, Intermediates);
+	Output.RawPosition = Position.xyz;
+	FMaterialVertexParameters Material = GetMaterialVertexParameters(Input, Intermediates, Position.xyz, VertexFactoryGetTangentToLocal(Input, Intermediates));
+	Position.xyz += GetMaterialWorldPositionOffset(Material);
+	Output.Position = mul(VertexFactoryGetRasterizedWorldPosition(Input, Intermediates, Position), ResolvedView.TranslatedWorldToClip);
+	Output.Factory = VertexFactoryGetInterpolantsVSToPS(Input, Intermediates, Material);
+}
+#endif
+
+#if PIXELSHADER
+void MainPS(FHitInterpolants Input, in FStereoPSInput StereoInput OPTIONAL_IsFrontFace, out float4 OutColor : SV_Target0)
+{
+	StereoSetupPS(StereoInput);
+	FMaterialPixelParameters Material = GetMaterialPixelParameters(Input.Factory, Input.Position);
+	FPixelMaterialInputs Pixel;
+#if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
+	CalcMaterialParametersEx(Material, Pixel, Input.Position, SvPositionToResolvedScreenPosition(Input.Position), bIsFrontFace, SvPositionToResolvedTranslatedWorld(Input.Position), Input.RawPosition);
+#else
+	CalcMaterialParameters(Material, Pixel, Input.Position, bIsFrontFace);
+#endif
+	OutColor = float4(max(GetMaterialEmissive(Pixel), 0), saturate(GetMaterialOpacity(Pixel)));
+}
+#endif

@@ -552,13 +552,39 @@ bool UTerSkillTreeWidget::ComputeViewTarget(FVector2D& OutOffset, float& OutZoom
             Bounds += Max;
         }
     }
+    // --- 디자이너가 지정한 캔버스 슬롯을 전체 보기의 고정 범위로 사용한다.
+    if (SkillTreeLayoutBounds)
+    {
+        if (const UCanvasPanelSlot* BoundsSlot = Cast<UCanvasPanelSlot>(SkillTreeLayoutBounds->Slot);
+            BoundsSlot && SkillTreeLayoutBounds->GetParent() == NodeCanvas)
+        {
+            const FAnchors Anchors = BoundsSlot->GetAnchors();
+            const FVector2D Size = BoundsSlot->GetSize();
+            if (Anchors.Minimum == Anchors.Maximum && Size.X > 0.0 && Size.Y > 0.0)
+            {
+                const FGeometry& CanvasGeometry = bHasPaintCanvasGeometry ? PaintCanvasGeometry : NodeCanvas->GetCachedGeometry();
+                const FVector2D Min = CanvasGeometry.GetLocalSize() * Anchors.Minimum
+                    + BoundsSlot->GetPosition() - Size * BoundsSlot->GetAlignment();
+                Bounds = FBox2D(Min, Min + Size);
+            }
+        }
+    }
     if (Bounds.bIsValid)
     {
-        const FVector2D Available = (TreeSize - FVector2D(2.0f * IdleFitPadding)).ComponentMax(FVector2D(1.0f));
+        const FVector2D FrameMin = IdleFitMin.ComponentMin(IdleFitMax).ClampAxes(0.0, 1.0) * TreeSize;
+        const FVector2D FrameMax = IdleFitMin.ComponentMax(IdleFitMax).ClampAxes(0.0, 1.0) * TreeSize;
+        const FVector2D FrameSize = FrameMax - FrameMin;
+        const FVector2D FitPadding = FVector2D(FMath::Max(0.0f, IdleFitPadding))
+            .ComponentMin(((FrameSize - FVector2D(1.0)) * 0.5).ComponentMax(FVector2D::ZeroVector));
+        const FVector2D Available = (FrameSize - FitPadding * 2.0).ComponentMax(FVector2D(1.0));
         const FVector2D BoundsSize = Bounds.GetSize().ComponentMax(FVector2D(1.0f));
         const float FitZoom = static_cast<float>(FMath::Min(Available.X / BoundsSize.X, Available.Y / BoundsSize.Y));
-        IdleViewZoom = ClampZoom(FMath::Min(FitZoom, IdleZoom));
-        IdleViewOffset = TreeSize * IdleAnchor - Origin - Bounds.GetCenter() * IdleViewZoom;
+        IdleViewZoom = FMath::Min(FitZoom, ClampZoom(IdleZoom));
+        const FVector2D CanvasAnchor = bUseIdleCanvasAnchor ? IdleCanvasAnchor : Bounds.GetCenter();
+        const FVector2D DesiredOrigin = TreeSize * IdleAnchor - CanvasAnchor * IdleViewZoom;
+        const FVector2D MinOrigin = FrameMin + FitPadding - Bounds.Min * IdleViewZoom;
+        const FVector2D MaxOrigin = (FrameMax - FitPadding - Bounds.Max * IdleViewZoom).ComponentMax(MinOrigin);
+        IdleViewOffset = DesiredOrigin.ComponentMax(MinOrigin).ComponentMin(MaxOrigin) - Origin;
         CanvasBounds = Bounds;
     }
 
@@ -638,7 +664,9 @@ FReply UTerSkillTreeWidget::NativeOnMouseWheel(const FGeometry& InGeometry, cons
     }
     BeginManualView();
     // --- 커서 아래 지점을 고정한 채 확대·축소한다. 연속으로 굴리면 목표 배율이 쌓이고 스프링으로 따라간다.
-    const float NewZoom = ClampZoom(ManualZoom * FMath::Pow(1.0f + WheelZoomStep, InMouseEvent.GetWheelDelta()));
+    const float RequestedZoom = ManualZoom * FMath::Pow(1.0f + WheelZoomStep, InMouseEvent.GetWheelDelta());
+    const float MinManualZoom = IdleViewZoom > 0.0f ? FMath::Min(ClampZoom(0.0f), IdleViewZoom) : ClampZoom(0.0f);
+    const float NewZoom = FMath::Clamp(RequestedZoom, MinManualZoom, ClampZoom(MaxZoom));
     const FVector2D CursorPosition = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()) - GetCanvasOrigin();
     const FVector2D Content = (CursorPosition - ManualOffset) / ManualZoom;
     ManualZoom = NewZoom;
@@ -972,15 +1000,30 @@ bool UTerSkillTreeWidget::BuildEdgePoints(const FGeometry& Geometry, const int32
     if (LineStyle == ETerSkillLineStyle::Trace)
     {
         // --- 중심끼리 대각선(45도)-직선-대각선 경로를 만든다. 직선은 두 노드 사이 차이가 큰 축을 따른다.
-        const FVector2D Delta = ChildCenter - ParentCenter;
+        const UTerSkillNodeWidget& Node = *Entries[EntryIndex].Widget;
+        const FVector2D RouteStart = ParentCenter + Node.TraceStartOffset * CurrentZoom;
+        const FVector2D RouteEnd = ChildCenter + Node.TraceEndOffset * CurrentZoom;
+        const FVector2D Delta = RouteEnd - RouteStart;
         const FVector2D Abs = Delta.GetAbs();
-        const FVector2D Sign(Delta.X < 0.0 ? -1.0 : 1.0, Delta.Y < 0.0 ? -1.0 : 1.0);
-        const FVector2D Diagonal = Sign * FMath::Min(Abs.X, Abs.Y);
-        const FVector2D Run = Abs.X >= Abs.Y ? FVector2D(Delta.X - Diagonal.X, 0.0) : FVector2D(0.0, Delta.Y - Diagonal.Y);
-        const double Bend = FMath::Clamp(Entries[EntryIndex].Widget->LineBend, 0.0f, 1.0f);
-        const FVector2D Corner = ParentCenter + Diagonal * Bend;
-        const FVector2D Path[] = { ParentCenter, Corner, Corner + Run, ChildCenter };
-        TArray<FVector2D, TInlineAllocator<4>> Points;
+        const bool bHorizontal = Node.TraceMiddleDirection == ETerSkillTraceMiddleDirection::Horizontal
+            || (Node.TraceMiddleDirection == ETerSkillTraceMiddleDirection::Auto && Abs.X >= Abs.Y);
+        const double Along = bHorizontal ? Abs.X : Abs.Y;
+        const double Across = bHorizontal ? Abs.Y : Abs.X;
+        // --- 지정 축의 간격이 짧으면 보조 직선으로 나머지 거리를 흡수해 45도를 유지한다.
+        const bool bNeedsCrossRun = Across >= Along && Node.TraceMiddleDirection != ETerSkillTraceMiddleDirection::Auto;
+        const double Approach = bNeedsCrossRun ? Along * 0.5 : Across;
+        const FVector2D Run = bHorizontal
+            ? FVector2D(FMath::Sign(Delta.X) * (Along - Approach), 0.0)
+            : FVector2D(0.0, FMath::Sign(Delta.Y) * (Along - Approach));
+        const FVector2D Diagonal(FMath::Sign(Delta.X) * Approach, FMath::Sign(Delta.Y) * Approach);
+        const FVector2D CrossRun = Delta - Run - Diagonal;
+        const double Bend = FMath::Clamp(Node.LineBend, 0.0f, 1.0f);
+        // --- 보조 직선이 있는 경로는 두 대각선을 남겨 직각 접합을 방지한다.
+        const double DiagonalSplit = bNeedsCrossRun ? FMath::Clamp(Bend, 0.25, 0.75) : Bend;
+        const FVector2D ApproachStart = RouteStart + CrossRun * Bend;
+        const FVector2D Corner = ApproachStart + Diagonal * DiagonalSplit;
+        const FVector2D Path[] = { RouteStart, ApproachStart, Corner, Corner + Run, RouteEnd - CrossRun * (1.0 - Bend), RouteEnd };
+        TArray<FVector2D, TInlineAllocator<6>> Points;
         for (const FVector2D& Point : Path)
         {
             if (Points.IsEmpty() || !Points.Last().Equals(Point, 0.01))

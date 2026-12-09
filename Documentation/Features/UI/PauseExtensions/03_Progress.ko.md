@@ -39,3 +39,9 @@ Saved/TEST_PauseExtension.json: success=true, 12개 런타임 검사 통과.
 MainExperience/HUDTestExperience 모두 DA_HUDTestExtensions 참조 확인. 종료 후 미저장 패키지 없음.
 키 입력 자체를 자동 주입한 검증은 아니며 동일 TogglePauseMenu/ClosePauseMenu 및 버튼 핸들러 호출로 경로를 확인했다.
 락온 Extension 에셋과 렌더링은 이번 변경에서 수정하지 않았으며 화면 외형 재검증은 하지 않았다.
+
+## 공용 UI 뷰포트 배치
+
+기준 develop / 479ccc1e6 · 2026-12-09 KST · 미커밋 변경 포함
+
+싱글 로컬 플레이어 공용 UI의 뷰포트 배치를 소스에 반영했다. 엔진 API 및 변경 범위 diff 검사 완료. C++ 빌드, PIE, HUD 레이어 간 그리기 순서의 화면 검증은 미실행이다.

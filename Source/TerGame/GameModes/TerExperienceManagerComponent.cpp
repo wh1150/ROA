@@ -1588,6 +1588,15 @@ bool UTerExperienceManagerComponent::ShouldShowLoadingScreen(FString& OutReason)
 	}
 	else
 	{
+		const UWorld* World = GetWorld();
+		const ATerGameMode* Mode = World ? World->GetAuthGameMode<ATerGameMode>() : nullptr;
+		const TCHAR* StreamingReason = Mode ? Mode->GetPlayerWorldStreamingWaitReason() : nullptr;
+		if (StreamingReason)
+		{
+			OutReason = StreamingReason;
+			return true;
+		}
+
 		return false;
 	}
 }

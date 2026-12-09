@@ -6,6 +6,8 @@
 #include "Engine/World.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Character/TerCharacter.h"
+#include "Combat/Component/TerBulletReflectComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerDamageable.h"
@@ -106,11 +108,11 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const bool bSameParryPress = Request.HeldParryAttack && PlayerASC
 		&& Request.HeldParryAttack->Defender.Get() == Owner
 		&& Request.HeldParryAttack->GuardInputSerial == PlayerASC->GetGuardInputSerial();
-	const bool bPerfectGuard = bSameParryPress
+	const bool bPerfectGuard = !CombatHitData.IsNormalGuardOnly() && (bSameParryPress
 		? bGuardHeld && CombatHitData.CanBeGuarded() && !Request.HeldParryAttack->bRequiresNewPress
 		: bInGuardArc
 		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)
-			|| bAutoPerfectGuardRifleShot || bDroneParry);
+			|| bAutoPerfectGuardRifleShot || bDroneParry));
 	// 퍼펙트 가드 전용 공격은 일반 가드로 막히지 않는다.
 	const bool bGuarding = bInGuardArc && (bPerfectGuard || (bHasGuardState && !CombatHitData.IsPerfectGuardOnly()));
 
@@ -136,6 +138,14 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 			DroneParryChain.Record(*Request.DroneParryAttack, Owner, Now, Request.DroneBulletInterval);
 		}
 		ApplyPerfectGuardCounter(EffectContext, CombatHitData);
+		// 총알 반사 스킬: 쏜 쪽이 반사 가능한 탄 정보를 넘겼으면 되돌려 보낸다. 쏜 쪽은 이 표시를 보고 튕김 연출을 생략한다.
+		const ATerCharacter* Defender = Cast<ATerCharacter>(Owner);
+		UTerBulletReflectComponent* Reflect = Defender ? Defender->GetBulletReflectComponent() : nullptr;
+		const FHitResult* GuardHit = EffectContext.GetHitResult();
+		if (Request.ReflectableShot.IsSet() && Reflect && GuardHit)
+		{
+			Resolution.bShotReflected = Reflect->TryReflect(Request.ReflectableShot.GetValue(), *GuardHit);
+		}
 		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}
@@ -187,8 +197,8 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	}
 #endif
 	ApplyResolvedAttributeDamage(
-		HealthDamageToApply,
-		RegenerativeArmorDamageToApply,
+		FMath::FloorToFloat(HealthDamageToApply),
+		FMath::FloorToFloat(RegenerativeArmorDamageToApply),
 		Resolution);
 
 	if (!bSuppressPoiseDamage && bHasPoiseSpec)

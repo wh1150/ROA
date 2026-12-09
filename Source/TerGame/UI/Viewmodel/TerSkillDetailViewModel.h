@@ -39,6 +39,10 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Skill Detail")
     FText Description;
 
+    // --- 설명 위 입력 안내(리치 텍스트 마크업). 비어 있으면 표시하지 않는다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Skill Detail")
+    FText KeyHintText;
+
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Skill Detail")
     ETerSkillNodeState State = ETerSkillNodeState::Locked;
 

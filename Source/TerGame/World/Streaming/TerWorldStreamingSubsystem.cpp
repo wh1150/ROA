@@ -10,6 +10,7 @@
 #include "Engine/LevelStreamingAlwaysLoaded.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
 #include "TerLogChannels.h"
@@ -19,12 +20,14 @@
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/WorldPartitionSubsystem.h"
 
 namespace TerWorldStreamingSubsystemPrivate
 {
 	constexpr double SettlementTimeoutSeconds = 60.0;
 	constexpr float PlacementTimeoutSeconds = 60.0f;
 	constexpr double RestorationTimeoutSeconds = 60.0;
+	constexpr double PlayerWorldStreamingTimeoutSeconds = 30.0;
 	constexpr float PollIntervalSeconds = 0.05f;
 
 	// Goals are written through engine flags that take effect on later frames. Readiness is not judged sooner.
@@ -1020,6 +1023,59 @@ void UTerWorldStreamingSubsystem::EndPlacement(UObject* Owner, FGuid RequestId, 
 	{
 		ReleaseTransition(Owner, TransitionId);
 	}
+}
+
+bool UTerWorldStreamingSubsystem::PollPlayerWorldStreaming(
+	APlayerController& Controller, double& WaitStartedAt, const TCHAR* TransitionKind)
+{
+	const UWorld* World = Controller.GetWorld();
+	const UWorldPartitionSubsystem* Partition = World && World->IsPartitionedWorld()
+		? World->GetSubsystem<UWorldPartitionSubsystem>() : nullptr;
+	if (!Partition)
+	{
+		return true;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	const bool bFirstPoll = WaitStartedAt == 0.0;
+	if (bFirstPoll)
+	{
+		WaitStartedAt = Now;
+	}
+
+	const double ElapsedSeconds = Now - WaitStartedAt;
+	APawn* Pawn = Controller.GetPawn();
+	if (bFirstPoll && IsValid(Pawn) && Controller.GetViewTarget() != Pawn)
+	{
+		// Set the destination viewpoint under cover. Let WP observe it before polling again.
+		Controller.SetViewTarget(Pawn);
+		return false;
+	}
+
+	const bool bSourceEnabled = Controller.IsStreamingSourceEnabled();
+	const bool bPawnView = IsValid(Pawn) && Controller.GetViewTarget() == Pawn;
+	const bool bTimedOut = ElapsedSeconds >= TerWorldStreamingSubsystemPrivate::PlayerWorldStreamingTimeoutSeconds;
+	if (!bTimedOut && bSourceEnabled && (!bPawnView || !Partition->IsStreamingCompleted(&Controller)))
+	{
+		return false;
+	}
+
+	if (bTimedOut)
+	{
+		UE_LOG(LogTer, Warning,
+			TEXT("%s: player world streaming timed out after %.3f s (source enabled: %s, view target is placed pawn: %s). Continuing."),
+			TransitionKind, ElapsedSeconds, bSourceEnabled ? TEXT("yes") : TEXT("no"), bPawnView ? TEXT("yes") : TEXT("no"));
+	}
+	else if (!bSourceEnabled)
+	{
+		UE_LOG(LogTer, Warning,
+			TEXT("%s: continuing after %.3f s without player world streaming readiness because the PC source is disabled."),
+			TransitionKind, ElapsedSeconds);
+	}
+
+	UE_LOG(LogTer, Log, TEXT("%s: player world streaming wait ended after %.3f s (timed out: %s)."),
+		TransitionKind, ElapsedSeconds, bTimedOut ? TEXT("yes") : TEXT("no"));
+	return true;
 }
 
 FText UTerWorldStreamingSubsystem::DescribeBlockedTargets(const FTerWorldStreamingRequest& Request) const

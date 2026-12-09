@@ -103,6 +103,96 @@ public:
 	UTerGameplayEffect_SkillMaxShield();
 };
 
+/** 최대 체력을 늘린다. 현재 체력은 늘리지 않는다. 파라미터: {0} 추가 체력. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillMaxHealth : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillMaxHealth();
+};
+
+/** 공격력을 늘린다. 파라미터: {0} 추가 공격력. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillAttackPower : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillAttackPower();
+};
+
+/** 버스트 공격 데미지를 늘린다. 파라미터: {0} 증가율(%). */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillBurstDamage : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillBurstDamage();
+};
+
+/** 포션(충전 아이템) 최대 사용 횟수를 늘린다. 습득 시 현재 횟수도 같은 만큼 늘어난다. 파라미터: {0} 추가 횟수. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillPotionCharge : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillPotionCharge();
+};
+
+/** 포션(충전 아이템) 회복량을 늘린다. 파라미터: {0} 추가 회복량. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillPotionHeal : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillPotionHeal();
+};
+
+/** 대쉬 거리 배율에 곱한다. 장비 보정과 함께 써도 비율이 유지된다. 파라미터: {0} 배율. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillDashDistance : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillDashDistance();
+};
+
+/** 대쉬 재충전 시간을 줄인다. 최소 0.25초는 유지한다. 파라미터: {0} 감소 시간(초). */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillDashRechargeTime : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillDashRechargeTime();
+};
+
+/** 적 처치 시 실드를 회복한다. 파라미터: {0} 회복량. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillKillShieldRecovery : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillKillShieldRecovery();
+};
+
+/** 충격력(포이즈 피해 기본값)을 늘린다. 파라미터: {0} 추가 충격력. */
+UCLASS()
+class TERGAME_API UTerGameplayEffect_SkillImpactPower : public UTerSkillGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayEffect_SkillImpactPower();
+};
+
 /**
  * 공통 해금 효과다. 자체 수치 변경은 없으며, LearnSkill에서 효과 스펙에 해당 스킬 태그를 부여한다.
  * 해금 스킬은 이 클래스를 사용하고, 게임 로직에서 스킬 태그(예: Ter.Skill.Burst.Unlock2)를 확인한다.

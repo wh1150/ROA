@@ -16,6 +16,7 @@ class UNiagaraSystem;
 struct FOnAttributeChangeData;
 struct FGameplayEffectSpec;
 struct FActiveGameplayEffectHandle;
+struct FTerEnemyDeathMessage;
 
 /** 빈사 판정 결과. Severity는 Warning 임계값에서 0, HP 0에서 1이다. */
 struct FTerLowHealthEvaluation
@@ -66,6 +67,7 @@ public:
 	UNiagaraSystem* GetBulletSliceEffect() const;
 	UNiagaraSystem* GetBulletDeflectionTrailEffect() const;
 	UNiagaraSystem* GetBulletDeflectionSmokeEffect() const;
+	UNiagaraSystem* GetBulletReflectImpactEffect() const;
 	bool IsLightGuardReaction() const;
 	/** Incoming attack classification, valid while HandleDamageResolved dispatches the guard reaction. */
 	bool IsMovingParryAttack() const { return bResolvingMovingParryAttack; }
@@ -90,6 +92,8 @@ public:
 	/** Guard cancellation follows the requested stage rules. */
 	bool CanEnterGuard() const;
 	bool TryInterruptReactionForGuard();
+	/** 돌진 연속 타격으로 생긴 경직은 단계와 관계없이 대시로 끊을 수 있다. */
+	virtual bool CanCancelReactionWithDash() const override;
 
 	void ApplyChargeHitFeedback(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution);
 	void StopChargePush();
@@ -247,6 +251,9 @@ private:
 	double NextArmorRecoveryTime = -1.0;
 	double BrokenArmorRecoveryEndTime = -1.0;
 	FTimerHandle ChargePushEndTimerHandle;
+	// 현재 PoiseBroken 경직이 돌진 피격으로 시작됐는가. 경직 단계와 관계없이 가드·대시로 끊을 수 있다.
+	bool bChargeReactionCancelable = false;
+	bool bBeginningChargeReaction = false;
 
 	// --- 빈사: Health 변화를 구독해 단계를 판정하고, 박동마다 효과음과 화면 연출을 함께 재생한다.
 	void HandleAbilitySystemReady();
@@ -256,6 +263,8 @@ private:
 	void HandleEffectAppliedToSelf(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec,
 		FActiveGameplayEffectHandle Handle);
 	void HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Request);
+	// --- 적 처치 메시지를 받아 KillShieldRecovery 만큼 실드를 회복한다. 파괴 상태면 파괴 대기를 끝내고 자연 회복 대기를 시작한다.
+	void HandleEnemyDeath(FGameplayTag Channel, const FTerEnemyDeathMessage& Message);
 	void UnbindLowHealth();
 	void UpdateLowHealth(bool bForceBroadcast = false);
 	void PlayHeartbeat();
@@ -273,6 +282,7 @@ private:
 	FDelegateHandle PlayerStateRestoredHandle;
 	FDelegateHandle EffectAppliedHandle;
 	FGameplayMessageListenerHandle HealthRequestListener;
+	FGameplayMessageListenerHandle EnemyDeathListener;
 	FTimerHandle HeartbeatTimerHandle;
 	FTerScreenEffectHandle LowHealthScreenEffect;
 };

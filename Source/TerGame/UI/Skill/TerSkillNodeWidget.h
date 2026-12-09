@@ -16,6 +16,14 @@ class UTerSkillDefinition;
 class UTerSkillNodeWidget;
 struct FStreamableHandle;
 
+UENUM(BlueprintType)
+enum class ETerSkillTraceMiddleDirection : uint8
+{
+    Auto,
+    Horizontal,
+    Vertical
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSkillNodeWidgetClicked,
     UTerSkillNodeWidget*, NodeWidget);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSkillNodeWidgetEvent,
@@ -61,6 +69,18 @@ public:
     // --- 부모에서 출발한 대각선 중 직선 구간 앞에 오는 비율이다. 0이면 직선부터, 1이면 대각선을 다 간 뒤 직선이 온다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|4. Line", meta=(ClampMin="0", ClampMax="1"))
     float LineBend = 0.5f;
+
+    // --- 부모에서 들어오는 Trace의 중간 구간 방향.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|4. Line")
+    ETerSkillTraceMiddleDirection TraceMiddleDirection = ETerSkillTraceMiddleDirection::Auto;
+
+    // --- 부모 쪽 연결점의 오프셋. 줌 1 기준이며 +X는 오른쪽, +Y는 아래쪽이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|4. Line")
+    FVector2D TraceStartOffset = FVector2D::ZeroVector;
+
+    // --- 이 노드 쪽 연결점의 오프셋. 시작점과 같은 좌표계를 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|4. Line")
+    FVector2D TraceEndOffset = FVector2D::ZeroVector;
 
     // --- 이 노드를 선택했을 때 설명창(SkillDetailOverlay) 위치. 노드 중심에서 설명창 왼쪽 위 모서리까지의 거리다.
     // --- 화면 Detail Placement가 Node Offset일 때 쓰며, 설명창은 ViewportOverlay 밖으로 나가지 않게 밀려 들어온다.

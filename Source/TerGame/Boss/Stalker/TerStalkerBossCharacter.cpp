@@ -4,6 +4,9 @@
 #include "Boss/TerBossGunComponent.h"
 #include "Boss/Stalker/TerStalkerLegBreakComponent.h"
 #include "Boss/TerBossGameplayTags.h"
+#include "Combat/Component/TerDamageReceiverComponent.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Sound/TerSoundSubsystem.h"
 #include "Suget/Scan/TerScannableComponent.h"
 #include "AbilitySystemComponent.h"
@@ -72,6 +75,35 @@ void AStalkerBossCharacter::BeginPlay()
 	// 잠금 Tick이 같은 프레임의 이동 회전보다 먼저 돌게 한다.
 	GetCharacterMovement()->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
 	GaitState->OnLegPlanted.AddDynamic(this, &ThisClass::HandleLegPlanted);
+	HitSoundDelegateHandle = DamageReceiverComponent->OnCombatResolved.AddUObject(this, &ThisClass::HandleHitSound);
+}
+
+void AStalkerBossCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	DamageReceiverComponent->OnCombatResolved.Remove(HitSoundDelegateHandle);
+	HitSoundDelegateHandle.Reset();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void AStalkerBossCharacter::HandleHitSound(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& HitData,
+	const FTerDamageResolution& Resolution)
+{
+	if (Resolution.bArmorOnly
+		|| Resolution.DefenseResult == ETerDamageDefenseResult::Dodged
+		|| HitData.GetAttackSource() != TerCombatGameplayTags::AttackSource_Player)
+	{
+		return;
+	}
+
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		const FHitResult* Hit = EffectContext.GetHitResult();
+		const FVector Location = Hit ? FVector(Hit->ImpactPoint) : GetActorLocation();
+		Sound->PlayAtLocation(BossGameplayTags::Sound_Stalker_Hit, Location, this);
+	}
 }
 
 void AStalkerBossCharacter::HandleLegPlanted(const int32 LegIndex)

@@ -389,10 +389,16 @@ bool UTerInventoryManagerComponent::DropItem(UTerItemInstance* ItemInstance, int
 	{
 		Grant
 	};
-	if (ATerItemPickupActor::SpawnPickupInternal(this, PickupClass, Items, SpawnTransform, [](ATerItemPickupActor& Pickup)
-	{
-		Pickup.bUseInventoryDropPresentation = true;
-	}))
+	if (ATerItemPickupActor::SpawnPickupInternal(
+		this,
+		PickupClass,
+		Items,
+		0,
+		SpawnTransform,
+		[](ATerItemPickupActor& Pickup)
+		{
+			Pickup.bUseInventoryDropPresentation = true;
+		}))
 	{
 		return true;
 	}

@@ -14,6 +14,7 @@
 #include "Items/Equipment/TerEquipmentValidation.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/DataValidation.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Physics/TerPhysics.h"
@@ -31,6 +32,9 @@ namespace TerEquipmentScriptTags
 
 namespace TerGameplayAbility_PerfectGuardExplosionPrivate
 {
+	/** User parameter name without the "User." namespace, as UNiagaraComponent::SetVariable* expects. */
+	const FName ExplosionVFXScaleParameter(TEXT("Scale"));
+
 	FFormatNamedArguments DescriptionArguments(const FTerPerfectGuardExplosionRow& Row)
 	{
 		FFormatNamedArguments Args;
@@ -38,6 +42,7 @@ namespace TerGameplayAbility_PerfectGuardExplosionPrivate
 		Args.Add(TEXT("FixedDamage"), FText::AsNumber(Row.FixedDamage));
 		Args.Add(TEXT("Radius"), FText::AsNumber(Row.Radius));
 		Args.Add(TEXT("Duration"), FText::AsNumber(Row.ArmedDuration));
+		Args.Add(TEXT("Count"), FText::AsNumber(Row.ExplosionCount));
 		Args.Add(TEXT("PoiseDamage"), FText::AsNumber(Row.PoiseDamage));
 		return Args;
 	}
@@ -76,6 +81,10 @@ namespace TerGameplayAbility_PerfectGuardExplosionPrivate
 		}
 		if (Row->Radius <= 0.0f) Errors.Add(Message(Location + TEXT(".Radius"), TEXT("양의 반경이 필요함"), LexToString(Row->Radius), TEXT("> 0")));
 		if (Row->ArmedDuration <= 0.0f) Errors.Add(Message(Location + TEXT(".ArmedDuration"), TEXT("양의 대기 기간이 필요함"), LexToString(Row->ArmedDuration), TEXT("> 0")));
+		if (Row->ExplosionCount < 1)
+		{
+			Errors.Add(Message(Location + TEXT(".ExplosionCount"), TEXT("폭발 횟수는 1 이상이어야 함"), LexToString(Row->ExplosionCount), TEXT(">= 1")));
+		}
 		if (Row->FixedDamage <= 0.0f && Row->AttackPowerMultiplier <= 0.0f) Errors.Add(Message(Location + TEXT(".FixedDamage"), TEXT("FixedDamage 또는 AttackPowerMultiplier 중 하나는 양수여야 함")));
 		return Row;
 	}
@@ -115,7 +124,7 @@ void UTerGameplayAbility_PerfectGuardExplosion::GetEquipmentInfoRows(FName ItemR
 		Info.KeyTag = TerEquipmentScriptTags::Attack_PerfectGuardExplosion;
 		Info.bUseDescription = true;
 		Info.Description = Row->Description.IsEmpty()
-			? NSLOCTEXT("TerEquipmentScript", "PerfectGuardExplosion", "퍼펙트 가드 후 다음 적중 폭발")
+			? FText::Format(NSLOCTEXT("TerEquipmentScript", "PerfectGuardExplosion", "퍼펙트 가드 후 적중 시 폭발 (최대 {0}회)"), FText::AsNumber(Row->ExplosionCount))
 			: TerGameplayAbility_PerfectGuardExplosionPrivate::FormatDescription(*Row);
 	}
 }
@@ -170,7 +179,8 @@ void UTerGameplayAbility_PerfectGuardExplosion::Arm()
 	UWorld* World = GetWorld();
 	if (!World || !IsScriptRunning()) return;
 	const uint32 Generation = GetScriptGeneration();
-	bArmed = true;
+	// A new perfect guard refills the charges and restarts the window; it never stacks.
+	RemainingExplosions = Values.ExplosionCount;
 	ArmedUntil = World->GetTimeSeconds() + Values.ArmedDuration;
 	if (!bOwnsArmedTag)
 	{
@@ -184,7 +194,7 @@ void UTerGameplayAbility_PerfectGuardExplosion::Arm()
 
 void UTerGameplayAbility_PerfectGuardExplosion::Disarm()
 {
-	bArmed = false;
+	RemainingExplosions = 0;
 	ArmedUntil = 0.0;
 	if (auto* World = GetWorld()) World->GetTimerManager().ClearTimer(ArmedTimer);
 	if (bOwnsArmedTag)
@@ -207,7 +217,7 @@ void UTerGameplayAbility_PerfectGuardExplosion::HandleScriptEvent(FGameplayTag E
 		Arm();
 		return;
 	}
-	if (!EventTag.MatchesTag(TerPlayerEventTags::Attack_Hit) || !bArmed) return;
+	if (!EventTag.MatchesTag(TerPlayerEventTags::Attack_Hit) || RemainingExplosions <= 0) return;
 	// Perfect-guard poise counters also report Attack.Hit, but cannot consume the next attack.
 	if (Payload.InstigatorTags.HasTag(TerCombatGameplayTags::Attack_PerfectGuardCounter)
 		|| (HitData && HitData->GetHitId() == TerCombatGameplayTags::Attack_PerfectGuardCounter.GetTag().GetTagName())) return;
@@ -235,7 +245,11 @@ void UTerGameplayAbility_PerfectGuardExplosion::HandleScriptEvent(FGameplayTag E
 	}
 	// Consume before tag notifications and damage can reenter this or another passive.
 	const uint32 Generation = GetScriptGeneration();
-	Disarm();
+	--RemainingExplosions;
+	if (RemainingExplosions <= 0)
+	{
+		Disarm();
+	}
 	if (bHasLocation && IsScriptRunning() && Generation == GetScriptGeneration()) Explode(Location);
 }
 
@@ -298,7 +312,22 @@ void UTerGameplayAbility_PerfectGuardExplosion::Explode(const FVector& Location)
 	}
 	if (World->GetNetMode() != NM_DedicatedServer)
 	{
-		if (auto* VFX = ExplosionVFX.Get()) UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, VFX, Location);
+		if (UNiagaraSystem* VFX = ExplosionVFX.Get())
+		{
+			UNiagaraComponent* VFXComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				World,
+				VFX,
+				Location,
+				FRotator::ZeroRotator);
+
+			if (VFXComponent)
+			{
+				VFXComponent->SetVariableFloat(
+					TerGameplayAbility_PerfectGuardExplosionPrivate::ExplosionVFXScaleParameter,
+					ExplosionVFXScale);
+			}
+		}
+
 		if (auto* Sound = ExplosionSound.Get()) UGameplayStatics::PlaySoundAtLocation(World, Sound, Location);
 	}
 }

@@ -12,6 +12,7 @@
 #include "Combat/TerEnemyCombatComponent.h"
 #include "MontageData/TerMeleeEnemyMontageData.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
+#include "Common/TerWalkerOptimization.h"
 #include "Common/TerWeaponAirTrailComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -45,6 +46,13 @@ void ATerMeleeWalkerCharacter::BeginPlay()
 		break;
 	}
 	SyncSwordAttachment();
+}
+
+// 근접 Walker는 총구 소켓이 없고, 공격 판정은 AttackTrace가 공격 동안 매 프레임 포즈 갱신으로 바꿔 처리한다.
+// 화면에 보이는 루트모션 몽타주는 URO가 켜져 있어도 매 프레임 갱신되므로, 전투 중에도 URO를 끄지 않는다.
+void ATerMeleeWalkerCharacter::SetCombatAnimUpdate(const bool bInCombat)
+{
+	Super::SetCombatAnimUpdate(bInCombat && !TerWalkerOptimization::IsEnabled());
 }
 
 void ATerMeleeWalkerCharacter::AttachSwordToHand(bool bToHand)
@@ -83,6 +91,13 @@ bool ATerMeleeWalkerCharacter::IsAttackActive() const
 {
 	const FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_MeleeWalkerAttack::StaticClass()) : nullptr;
 	return AttackSpec && AttackSpec->IsActive();
+}
+
+// 돌진은 발견 지점을 벗어나도 끝까지 마친 뒤 복귀한다.
+bool ATerMeleeWalkerCharacter::ShouldDeferEngageLeash() const
+{
+	const FGameplayAbilitySpec* ChargeSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_SpearWalkerCharge::StaticClass()) : nullptr;
+	return ChargeSpec && ChargeSpec->IsActive();
 }
 
 void ATerMeleeWalkerCharacter::CancelCombatAbilities()
@@ -356,7 +371,7 @@ bool ATerMeleeWalkerCharacter::StartSheathe()
 // 회피 몽타주는 칼을 뽑은 자세 하나뿐이므로, 칼을 아직 뽑지 않은 Walker 는 회피하지 않는다.
 bool ATerMeleeWalkerCharacter::CanDodge() const
 {
-	return !IsWeaponSheathed();
+	return !IsWeaponSheathed() && Super::CanDodge();
 }
 
 bool ATerMeleeWalkerCharacter::StartCharge()

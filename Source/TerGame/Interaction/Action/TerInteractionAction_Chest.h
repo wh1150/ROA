@@ -38,6 +38,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ChestAction")
 	TArray<FTerItemGrant> Items;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ChestAction", meta=(ClampMin="0"))
+	int32 Nux = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ChestAction")
 	TSubclassOf<ATerItemPickupActor> PickupClass;
 

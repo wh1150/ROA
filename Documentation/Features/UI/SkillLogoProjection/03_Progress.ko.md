@@ -9,3 +9,21 @@
 - 차단 없음. 다음: 사용자 빌드/재시작 후 HexDuration을 길게 두고 단계별 확인.
 
 - 2026-11-19 최신 변경: 배경 원근라인과 참조 라인은 블링크 제거. 점만 DotOpacity/닷 장식 opacity로 블링크하며 링 그룹은 유지. 스킬 노드는 PlayLineIntro와 함께 페이드 인(상세 문서 SkillLearnProgress). 빌드/PIE 미실행.
+
+## Idle 전체 보기 범위
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+Idle 영역 및 캔버스 기준점 설정을 C++에 추가했다. 변경 범위 diff 및 엔진 벡터 API 확인 완료. WBP 값 입력, 빌드 및 PIE는 미실행.
+
+## 세 시작 노드의 원호 배치
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+원본을 Saved/SkillTreeArcBackup에 백업했다. WBP 컴파일·저장 성공과 세 슬롯 좌표 재조회 완료. PIE는 미실행.
+
+## WBP Skill Tree 고정 배치 경계
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+기준 스페이서 추가, WBP 컴파일·저장과 슬롯 값 재조회 확인. C++ 빌드와 PIE 미실행.

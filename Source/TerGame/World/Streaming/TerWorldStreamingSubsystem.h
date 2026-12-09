@@ -13,6 +13,8 @@ class ULevelStreaming;
 class AActor;
 class UDataLayerAsset;
 class APlayerController;
+class ATerGameMode;
+class UTerGameplayAbility_Rest;
 struct FTerWorldResetMessage;
 struct FStreamableHandle;
 
@@ -191,6 +193,12 @@ public:
 	FTerWorldRestorationFinished OnRestorationFinished;
 
 private:
+	friend class ATerGameMode;
+	friend class UTerGameplayAbility_Rest;
+
+	static constexpr TCHAR PlayerWorldStreamingLoadingReason[] = TEXT("Waiting for player world streaming");
+	static bool PollPlayerWorldStreaming(APlayerController& Controller, double& WaitStartedAt, const TCHAR* TransitionKind);
+
 	// Requests
 	FGuid StartRequest(UObject* Owner, FGuid FlowId, UTerWorldStreamingDefinition* Definition, bool bActivation);
 	bool ValidateRequest(UObject* Owner, FGuid FlowId, const UTerWorldStreamingDefinition* Definition, bool bActivation, FText& Error) const;

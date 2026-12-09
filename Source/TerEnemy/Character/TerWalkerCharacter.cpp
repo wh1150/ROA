@@ -5,6 +5,7 @@
 #include "MotionWarpingComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
+#include "Common/TerWalkerOptimization.h"
 #include "Components/CapsuleComponent.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
@@ -21,6 +22,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -132,11 +134,20 @@ void ATerWalkerCharacter::BeginPlay()
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Block);
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
 
+	// 메시에 붙은 무기·칼집은 살아 있는 동안 충돌·오버랩이 필요 없다. 이동마다 오버랩 갱신 비용만 든다.
+	// 사망 시 DropWeapon / 장갑 사망 연출이 떨어뜨릴 무기의 충돌을 다시 설정한다.
+	const bool bOptimized = TerWalkerOptimization::IsEnabled();
 	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
 	for (UStaticMeshComponent* StaticMesh : StaticMeshes)
 	{
 		if (!StaticMesh->IsAttachedTo(GetMesh())) continue;
-		StaticMesh->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+		if (!bOptimized)
+		{
+			StaticMesh->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+			continue;
+		}
+		StaticMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		StaticMesh->SetGenerateOverlapEvents(false);
 	}
 	
 	CombatComponent->SetFinishReactionWithoutMontage(true);
@@ -293,6 +304,12 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 	return true;
 }
 
+bool ATerWalkerCharacter::CanDodge() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() >= NextAllowedDodgeTime;
+}
+
 bool ATerWalkerCharacter::StartDodge()
 {
 	if (!CanDodge()) return false;
@@ -333,7 +350,8 @@ bool ATerWalkerCharacter::StartDodge()
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::OnDodgeMontageEnded);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, CommonMontageData->DodgeMontage);
-	
+
+	NextAllowedDodgeTime = GetWorld()->GetTimeSeconds() + DodgeCoolTime;
 	return true;
 }
 
@@ -439,6 +457,8 @@ void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, 
 	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::Death)
 	{
+		// 시체가 스캔에 잡히지 않게 한다.
+		if (ScannableComponent) ScannableComponent->SetScanEnabled(false);
 		PendingDrop.DeathTransform = GetActorTransform();
 		USceneComponent* Anchor = DropAttachSocket.IsNone() ? nullptr : GetMesh();
 		ReleaseDeathDrop(this, Anchor, DropAttachSocket);
@@ -455,6 +475,8 @@ void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, 
 		return;
 	}
 
+	// ReceiveCombatHit 을 거치지 않은 반응도 잠든 메시(틱 꺼짐)에서 몽타주가 멈춰 보이지 않게 깨운다.
+	if (TerWalkerOptimization::IsEnabled()) AIController->SetIdleMovementPaused(false);
 	AIController->CancelCombatMovement();
 	if (ShouldEnterHitReactState(Result)) AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactStarted);
 }

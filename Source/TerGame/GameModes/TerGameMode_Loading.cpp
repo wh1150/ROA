@@ -105,7 +105,8 @@ bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experienc
 			&& !PlacementRequestId.IsValid());
 	if ((Save && Save->IsRuntimeLoadPending()) || !bInitialPlacementReady)
 	{
-		Reason = TEXT("Waiting for covered player placement");
+		const TCHAR* StreamingReason = GetPlayerWorldStreamingWaitReason();
+		Reason = StreamingReason ? StreamingReason : TEXT("Waiting for covered player placement");
 		return false;
 	}
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)

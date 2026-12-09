@@ -88,10 +88,14 @@ namespace TerGameplayAbilityAttackPrivate
 		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(UnlockTags[BurstNumber - 1]);
 	}
 
-	// 버스트 추가타(FollowUp 목록의 다음 공격)는 추가타 스킬을 배워야 이어진다.
-	bool IsBurstFollowUpUnlocked(const UAbilitySystemComponent* AbilitySystem)
+	// 버스트 추가타(FollowUp 목록의 다음 공격)는 해당 버스트 번호의 추가타 스킬을 배워야 이어진다.
+	bool IsBurstFollowUpUnlocked(const FGameplayTag AttackTag, const UAbilitySystemComponent* AbilitySystem)
 	{
-		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerSkillTags::Burst_FollowUp);
+		const int32 BurstNumber = TerPlayerBurstEvents::GetNumber(AttackTag);
+		if (BurstNumber == 0) return false;
+		const FGameplayTag FollowUpTags[] = {TerSkillTags::Burst_FollowUp1, TerSkillTags::Burst_FollowUp2,
+			TerSkillTags::Burst_FollowUp3, TerSkillTags::Burst_FollowUp4};
+		return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(FollowUpTags[BurstNumber - 1]);
 	}
 
 	bool IsJumpAttack(const FGameplayTag AttackTag)
@@ -311,6 +315,13 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	if (AttackData->AttackType == ETerAttackType::Burst)
 	{
 		ActiveBurstModifiers = TerBurstModifiers::Query(ActorInfo->OwnerActor.Get(), TerPlayerBurstEvents::GetNumber(AttackTag));
+		// 버스트 데미지 증가 스킬(%)은 버스트 모듈 배율에 곱한다.
+		if (const UAbilitySystemComponent* AbilitySystem = ActorInfo->AbilitySystemComponent.Get();
+			AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute()))
+		{
+			ActiveBurstModifiers.DamageMultiplier *= 1.0f
+				+ AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute()) / 100.0f;
+		}
 	}
 	AttackContext.EquipmentSlot = EquipmentSlot;
 	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())
@@ -1326,7 +1337,7 @@ void UTerGameplayAbility_Attack::OnTransitionReady()
 	UTerComboComponent* Combo = ActiveCombo.Get();
 	if (FollowUpState.Attacks.IsValidIndex(FollowUpState.NextIndex) && Combo && Combo->GetPendingAbility() == CurrentSpecHandle &&
 		!Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanMove) &&
-		TerGameplayAbilityAttackPrivate::IsBurstFollowUpUnlocked(GetAbilitySystemComponentFromActorInfo()))
+		TerGameplayAbilityAttackPrivate::IsBurstFollowUpUnlocked(AttackContext.AttackTag, GetAbilitySystemComponentFromActorInfo()))
 	{
 		const UTerAttackMotionData* FollowUpAttack = FollowUpState.Attacks[FollowUpState.NextIndex++];
 		PlayFollowUpAttack(FollowUpAttack);

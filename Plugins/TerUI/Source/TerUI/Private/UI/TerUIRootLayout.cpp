@@ -2,6 +2,7 @@
 #include "UI/TerUIRootLayout.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Components/Overlay.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "UI/TerUITagList.h"
@@ -31,6 +32,16 @@ void UTerUIRootLayout::NativeConstruct()
 			ShownHUDVisibility = InitialVisibility;
 		}
 		HUDLayer->SetRenderOpacity(1.f);
+	}
+
+	if (HUDWidgets)
+	{
+		const ESlateVisibility InitialWidgetsVisibility = HUDWidgets->GetVisibility();
+		if (InitialWidgetsVisibility != ESlateVisibility::Collapsed && InitialWidgetsVisibility != ESlateVisibility::Hidden)
+		{
+			ShownHUDWidgetsVisibility = InitialWidgetsVisibility;
+		}
+		HUDWidgets->SetRenderOpacity(1.f);
 	}
 
 	if (UGameInstance* GameInstance = GetGameInstance())
@@ -76,15 +87,15 @@ void UTerUIRootLayout::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		HUDVisibilityFadeTargetOpacity,
 		Alpha,
 		HUDVisibilityFadeExponent);
-	HUDLayer->SetRenderOpacity(Opacity);
+	SetHUDOpacity(Opacity);
 
 	if (Alpha < 1.f) return;
 
 	bHUDVisibilityFadeActive = false;
-	HUDLayer->SetRenderOpacity(HUDVisibilityFadeTargetOpacity);
+	SetHUDOpacity(HUDVisibilityFadeTargetOpacity);
 	if (HUDVisibilityFadeTargetOpacity <= 0.f)
 	{
-		HUDLayer->SetVisibility(ESlateVisibility::Collapsed);
+		SetHUDShown(false);
 	}
 }
 
@@ -101,7 +112,7 @@ void UTerUIRootLayout::ApplyGameplayHUDVisibility(bool bVisible, bool bAnimate)
 
 	if (bVisible)
 	{
-		HUDLayer->SetVisibility(ShownHUDVisibility);
+		SetHUDShown(true);
 	}
 
 	HUDVisibilityFadeStartOpacity = HUDLayer->GetRenderOpacity();
@@ -113,15 +124,56 @@ void UTerUIRootLayout::ApplyGameplayHUDVisibility(bool bVisible, bool bAnimate)
 		|| FMath::IsNearlyEqual(HUDVisibilityFadeStartOpacity, HUDVisibilityFadeTargetOpacity))
 	{
 		bHUDVisibilityFadeActive = false;
-		HUDLayer->SetRenderOpacity(HUDVisibilityFadeTargetOpacity);
+		SetHUDOpacity(HUDVisibilityFadeTargetOpacity);
 		if (!bVisible)
 		{
-			HUDLayer->SetVisibility(ESlateVisibility::Collapsed);
+			SetHUDShown(false);
 		}
 		return;
 	}
 
 	bHUDVisibilityFadeActive = true;
+}
+
+void UTerUIRootLayout::SetHUDOpacity(float Opacity)
+{
+	if (HUDLayer)
+	{
+		HUDLayer->SetRenderOpacity(Opacity);
+	}
+
+	// 레이어 밖에 직접 붙은 HUD 위젯(타겟 부위 패널 등)도 HUD와 같이 사라지고 나타난다.
+	if (HUDWidgets)
+	{
+		HUDWidgets->SetRenderOpacity(Opacity);
+	}
+}
+
+void UTerUIRootLayout::SetHUDShown(bool bShown)
+{
+	if (HUDLayer)
+	{
+		if (bShown)
+		{
+			HUDLayer->SetVisibility(ShownHUDVisibility);
+		}
+		else
+		{
+			HUDLayer->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+
+	if (HUDWidgets)
+	{
+		if (bShown)
+		{
+			HUDWidgets->SetVisibility(ShownHUDWidgetsVisibility);
+		}
+		else
+		{
+			HUDWidgets->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
 }
 
 UCommonActivatableWidgetContainerBase* UTerUIRootLayout::GetLayerWidget(FGameplayTag LayerTag) const

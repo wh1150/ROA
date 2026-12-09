@@ -132,6 +132,16 @@ private:
 	
 	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
 
+	// --------- 발견 지점 이탈 복귀 ---------
+	// 발견 위치에서 MaxEngageDistance 보다 멀어지면 복귀를 요청한다.
+	void CheckEngageLeash();
+	FTimerHandle EngageLeashTimerHandle;
+	// 플레이어를 발견한 순간의 자기 위치. 복귀 목적지로 쓴다.
+	FVector EngageOrigin = FVector::ZeroVector;
+	bool bHasEngageOrigin = false;
+	// 복귀 이동 중. 피격 외의 감지(시야·소리)로는 다시 교전하지 않는다.
+	bool bReturningHome = false;
+
 	void ApplyIdleMoveSettings(float Speed);
 	void SwitchCrowdSimulation(ECrowdSimulationState NewState);
 	void ScheduleWanderMove();
@@ -144,6 +154,7 @@ private:
 	bool bIdleMovementActive = false;
 	bool bWandering = false; // 순찰 액터의 지휘 없이 각자 배회 중인가
 	bool bIdleMovementPaused = false;
+	bool bSleepMeshTickDisabled = false; // 잠든 동안 이 컨트롤러가 메시 틱을 껐는가 (깨울 때 이 경우만 다시 켠다)
 	float SavedGroundFriction = 0.f; // 평시 이동 동안 바꾼 방향 전환 값을 되돌리기 위한 원래 값
 	FRotator SavedRotationRate = FRotator::ZeroRotator;
 

@@ -144,6 +144,9 @@ public:
 	FRotator GetExternalControlRotationDelta() const { return ExternalControlRotationDelta; }
 	const UTerCameraModeStack* GetCameraModeStack() const { return CameraModeStack.Get(); }
 
+	/** Returns the pivot when this frame's top mode opts into hiding occluding meshes. */
+	bool TryGetOcclusionPivot(FVector& OutPivotLocation) const;
+
 	/** Moves the wheel zoom one step in the sign of Direction; positive is farther. Ignored while the top
 	 * camera mode does not use zoom or a cinematic owns the view target. Returns true when the step changed. */
 	bool StepZoom(int32 Direction);
@@ -230,6 +233,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModeStack> CameraModeStack;
+
+	uint64 LastModeEvaluationFrame = MAX_uint64;
 
 	UPROPERTY(Transient)
 	TArray<FTerCameraRequest> CameraRequests;

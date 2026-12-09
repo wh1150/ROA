@@ -211,6 +211,14 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	float GetDashRechargeTimeRemaining() const { return DashRechargeTimeRemaining; }
 
+	// --- 기본 프로필에서 GAS 감소량을 뺀 재충전 시간. 0 이하면 재충전 없이 무제한이며, 감소 후에도 최소 0.25초를 유지한다.
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	float GetDashRechargeTime() const;
+
+	// --- 지금 대쉬하면 나올 속도(cm/s): 프로필 DashSpeed × GAS 대쉬 거리 배율.
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	float GetEffectiveDashSpeed() const;
+
 	virtual float GetMaxSpeed() const override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")

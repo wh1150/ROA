@@ -44,3 +44,9 @@ NativeOnDeactivated는 하위 화면 push에도 호출되므로 논리적 닫힘
 기존 저장/로드, LeaveGame, 사망/리스폰의 ClosePauseMenu 호출은 유지한다.
 
 마이그레이션 백업: Saved/Backups/PauseExtension. 무관한 카메라 왜곡/사용자 MI 수정은 보존한다.
+
+## 공용 UI 뷰포트 배치
+
+기준 develop / 479ccc1e6 · 2026-12-09 KST · 미커밋 변경 포함
+
+UTerUIPolicy::CreateLayout이 로컬 플레이어 1명일 때 AddToViewport를 사용한다. 소유 로컬 플레이어와 CommonUI 스택 및 기존 제거 경로는 유지된다. 여러 로컬 플레이어로 루트를 생성할 때는 기존 per-player 레이어를 사용한다.

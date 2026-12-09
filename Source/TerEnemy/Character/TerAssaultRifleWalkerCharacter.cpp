@@ -22,6 +22,7 @@ ATerAssaultRifleWalkerCharacter::ATerAssaultRifleWalkerCharacter(const FObjectIn
 	: Super(ObjectInitializer)
 {
 	DisplayName = NSLOCTEXT("TerEnemy", "AssaultRifleWalker", "Assault Rifle Walker");
+	DodgeCoolTime = 30.f;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, DefaultTurnRate, 0.f);
 }
 
@@ -34,17 +35,7 @@ bool ATerAssaultRifleWalkerCharacter::StartAttack()
 bool ATerAssaultRifleWalkerCharacter::CanDodge() const
 {
 	// 피격 모션과 넉백을 회피 요청으로 끊지 않는다.
-	// Dodge 쿨타임 적용.
-	return IsValid(CombatComponent) && !CombatComponent->IsReacting() 
-		&& GetWorld()->GetTimeSeconds() >= NextAllowedDodgeTime;
-}
-
-bool ATerAssaultRifleWalkerCharacter::StartDodge()
-{
-	if (!Super::StartDodge()) return false;
-
-	NextAllowedDodgeTime = GetWorld()->GetTimeSeconds() + DodgeCoolTime;
-	return true;
+	return IsValid(CombatComponent) && !CombatComponent->IsReacting() && Super::CanDodge();
 }
 
 bool ATerAssaultRifleWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)

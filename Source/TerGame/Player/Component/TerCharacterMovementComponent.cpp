@@ -854,7 +854,7 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	{
 		return false;
 	}
-	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
+	const float RechargeTime = GetDashRechargeTime();
 	auto* Time = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>();
 	if (RechargeTime > 0.0f && !Time) return false;
 	StopJumpAttackLandingSlide();
@@ -929,7 +929,36 @@ bool UTerCharacterMovementComponent::CanDashAttack() const
 int32 UTerCharacterMovementComponent::GetDashCharges() const
 {
 	return FMath::Max(0, GetMaxDashCharges()
-		- (GetLocomotionData()->DashRechargeTime > 0.0f ? UsedDashCharges : 0));
+		- (GetDashRechargeTime() > 0.0f ? UsedDashCharges : 0));
+}
+
+float UTerCharacterMovementComponent::GetDashRechargeTime() const
+{
+	const float BaseTime = GetLocomotionData()->DashRechargeTime;
+	if (BaseTime <= 0.0f)
+	{
+		return BaseTime;
+	}
+	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+	const float Reduction = AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetDashRechargeTimeReductionAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetDashRechargeTimeReductionAttribute()) : 0.0f;
+	static constexpr float MinRechargeTime = 0.25f;
+	return FMath::Max(FMath::Min(BaseTime, MinRechargeTime), BaseTime - FMath::Max(0.0f, Reduction));
+}
+
+float UTerCharacterMovementComponent::GetEffectiveDashSpeed() const
+{
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	if (!Data)
+	{
+		return 0.0f;
+	}
+	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+	const float DistanceMultiplier = AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetDashDistanceMultiplierAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetDashDistanceMultiplierAttribute()) : 1.0f;
+	return Data->DashSpeed * DistanceMultiplier;
 }
 
 int32 UTerCharacterMovementComponent::GetMaxDashCharges() const
@@ -954,7 +983,7 @@ void UTerCharacterMovementComponent::BroadcastDashCharges(bool bForce) const
 	Message.Pawn = CharacterOwner;
 	Message.MaxCharges = GetMaxDashCharges();
 	Message.Charges = FMath::Max(0, Message.MaxCharges
-		- (GetLocomotionData()->DashRechargeTime > 0.0f ? UsedDashCharges : 0));
+		- (GetDashRechargeTime() > 0.0f ? UsedDashCharges : 0));
 	if (UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
 		AbilitySystem && AbilitySystem->AbilityActorInfo.IsValid())
 	{
@@ -980,7 +1009,7 @@ void UTerCharacterMovementComponent::BroadcastDashCharges(bool bForce) const
 
 bool UTerCharacterMovementComponent::UpdateDashCharges(float)
 {
-	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
+	const float RechargeTime = GetDashRechargeTime();
 	const int32 PreviousUsedCharges = UsedDashCharges;
 	if (RechargeTime <= 0.0f)
 	{

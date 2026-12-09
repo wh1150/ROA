@@ -38,7 +38,11 @@ struct TERGAME_API FTerPerfectGuardExplosionRow : public FTableRowBase
 	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0"))
 	float ArmedDuration = 0.0f;
-	
+
+	/** Hits that explode within ArmedDuration after one perfect guard. Each Attack.Hit event (one per target) uses one. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1"))
+	int32 ExplosionCount = 1;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0"))
 	float PoiseDamage = 0.0f;
 	
@@ -46,7 +50,7 @@ struct TERGAME_API FTerPerfectGuardExplosionRow : public FTableRowBase
 	FText Description;
 };
 
-/** Content example: perfect guard arms one timed, non-stacking explosion on the next player hit. */
+/** Content example: perfect guard arms timed, non-stacking explosions on the next ExplosionCount player hits. */
 UCLASS(Blueprintable)
 class TERGAME_API UTerGameplayAbility_PerfectGuardExplosion : public UTerGameplayAbility_EquipmentScript
 {
@@ -75,6 +79,10 @@ public:
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Presentation", meta=(AssetBundles="Equipped"))
 	TSoftObjectPtr<UNiagaraSystem> ExplosionVFX;
+
+	/** Written to the spawned system's User.Scale. The component itself always spawns at scale 1. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Presentation", meta=(ClampMin="0.0"))
+	float ExplosionVFXScale = 1.0f;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Presentation", meta=(AssetBundles="Equipped"))
 	TSoftObjectPtr<USoundBase> ExplosionSound;
@@ -95,6 +103,7 @@ private:
 	
 	FTimerHandle ArmedTimer;
 	double ArmedUntil = 0.0;
-	bool bArmed = false;
+	/** Explosions left in the current armed window. Zero means disarmed. */
+	int32 RemainingExplosions = 0;
 	bool bOwnsArmedTag = false;
 };

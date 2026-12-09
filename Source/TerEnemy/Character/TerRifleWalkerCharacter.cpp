@@ -385,6 +385,17 @@ void ATerRifleWalkerCharacter::PlayDeflectedShotVFX(const FHitResult& GuardHit)
 	}), ArrivalDelay, false);
 }
 
+FTerReflectableShot ATerRifleWalkerCharacter::MakeReflectableShot(const float PoiseDamage, const FHitResult& PlayerHit) const
+{
+	FTerReflectableShot Shot;
+	Shot.PoiseDamage = PoiseDamage;
+	Shot.BulletSpeed = BulletSpeed;
+	FVector Muzzle, IncomingDirection;
+	Shot.ArrivalDelay = GetMuzzleRay(Muzzle, IncomingDirection)
+		? ShotVisualTravelTime(this, static_cast<float>(FVector::Distance(Muzzle, PlayerHit.ImpactPoint)), BulletSpeed) : .08f;
+	return Shot;
+}
+
 void ATerRifleWalkerCharacter::HandleWarningDash(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)
 {
 	ATerCharacter* Player = WarningTarget.Get();
