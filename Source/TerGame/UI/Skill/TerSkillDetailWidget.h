@@ -7,6 +7,7 @@
 
 class UCurveFloat;
 class UButton;
+class UCommonRichTextBlock;
 class UImage;
 class UProgressBar;
 class UTerUIPanelFrame;
@@ -160,7 +161,11 @@ protected:
     TObjectPtr<UTextBlock> NameText;
 
     UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
-    TObjectPtr<UTextBlock> DescriptionText;
+    TObjectPtr<UCommonRichTextBlock> DescriptionText;
+
+    // --- 설명 위 입력 안내(선택 사항). 키 힌트 데코레이터를 넣은 리치 텍스트. 내용이 없으면 접는다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UCommonRichTextBlock> KeyHintText;
 
     // --- 배우기 버튼(선택 사항). 있으면 마우스로 길게 눌러 습득한다. 없으면 키보드(Learn Key)·패드로만 습득한다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
