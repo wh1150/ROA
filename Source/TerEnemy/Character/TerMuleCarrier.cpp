@@ -3015,7 +3015,7 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 			const bool bPushing = Time < FrontPushEnd;
 			const double Scale = bPushing ? FMath::SmoothStep(PushTurnStart, FrontPushEnd, Time)
 				: 1.0 - FMath::SmoothStep(ApexPlayback, FollowThroughEnd, static_cast<double>(SlamElapsed));
-			UpdateHeavyPlantAim(DeltaSeconds, Scale, bPushing ? HeavyPlantPushTurn : HeavyPlantMaxTurn);
+			UpdateMeleeAim(DeltaSeconds, Scale, bPushing ? HeavyPlantPushTurn : HeavyPlantMaxTurn, HeavyPlantTurnSpeed, GetRestHindMidpoint());
 		}
 		if (PreviousTime < Loaded && Time >= Loaded) MulticastJointStroke(ETerMuleMotorPattern::Plant, 0.68f, 0.57f, 0.0f);
 		if (PreviousTime < Apex && Time >= Apex) MulticastJointStroke(ETerMuleMotorPattern::Plant, 0.98f, 0.66f, 1.64f);
@@ -3037,6 +3037,24 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 	{
 		using namespace Ter::MuleRig::Sweep;
 		UpdateAttackWarning(DeltaSeconds);
+		if (SlamElapsed < Launch)
+		{
+			// 2연타는 한 타마다 대상 쪽으로 한 걸음 내딛으며 돌아선다.
+			UpdateSweepStep(1, Previous);
+			UpdateSweepStep(2, Previous);
+			// 왼다리 후리기 자세부터 뛰어들기 직전까지 디딘 오른 앞발을 축으로 대상 쪽으로 돈다.
+			if (Previous < RaiseLeft && SlamElapsed >= RaiseLeft)
+			{
+				MeleeAimStartYaw = GetActorRotation().Yaw;
+				MeleeAimTurnRate = 0.0;
+			}
+			if (SlamElapsed >= RaiseLeft)
+				UpdateMeleeAim(DeltaSeconds, 1.0 - FMath::SmoothStep(Launch - 0.15, Launch, static_cast<double>(SlamElapsed)),
+					SweepMaxTurn, SweepTurnSpeed, ComboContacts[1]);
+			PushComboContactsToRig();
+		}
+		// The lunge and its authored turn follow the heading the windup ended on.
+		else if (Previous < Launch) SweepStartRotation = GetActorRotation();
 		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(StampTimes); ++Beat)
 		{
 			// The second stroke includes the pause after the opener.
@@ -3644,7 +3662,8 @@ void ATerMuleCarrier::DispatchSweepHit(AActor* Target, const FVector& Contact, F
 	FTerCombatHitDispatchParams Hit = MakeStompHit(Target, Contact);
 	Hit.HitId = HitId;
 	if (HitId != TerMulePrivate::SweepStampId) Hit.HeldParryAttack = &SweepParry;
-	Hit.AttackDirection = SweepStartRotation.Vector().GetSafeNormal2D();
+	// The flurry stamps land along the heading their steps turned to; the lunge keeps the heading it set off on.
+	Hit.AttackDirection = (HitId == TerMulePrivate::SweepStampId ? GetActorRotation() : SweepStartRotation).Vector().GetSafeNormal2D();
 	Hit.bUseAttackDirectionForGuard = true;
 	Hit.HitResult.ImpactNormal = -Hit.AttackDirection;
 	Hit.AttackType = bWeak ? ETerAttackType::Weak : ETerAttackType::Strong;
@@ -3820,16 +3839,68 @@ void ATerMuleCarrier::BeginComboStomp(AActor* Target)
 void ATerMuleCarrier::CacheStompContacts()
 {
 	GetStompFootprint(ComboContacts);
-	const FTransform& ToWorld = ProceduralRig->GetComponentTransform();
-	static const FName ContactVariables[] = {TEXT("CarrierComboContactFL"), TEXT("CarrierComboContactFR")};
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		FVector Floor;
 		ComboFloorNormals[Side] = FVector::ZeroVector;
 		if (FindLandingLocation(ComboContacts[Side], Floor, &ComboFloorNormals[Side])) ComboContacts[Side].Z = Floor.Z - 37.0;
-		if (UControlRig* Rig = ProceduralRig->GetControlRig())
-			Rig->SetPublicVariableValue<FVector>(ContactVariables[Side], ToWorld.InverseTransformPosition(ComboContacts[Side]));
+		ComboContactLocal[Side] = GetActorTransform().InverseTransformPosition(ComboContacts[Side]);
 	}
+	PushComboContactsToRig();
+}
+
+void ATerMuleCarrier::PushComboContactsToRig()
+{
+	UControlRig* Rig = ProceduralRig->GetControlRig();
+	if (!Rig) return;
+	const FTransform& ToWorld = ProceduralRig->GetComponentTransform();
+	static const FName ContactVariables[] = {TEXT("CarrierComboContactFL"), TEXT("CarrierComboContactFR")};
+	for (int32 Side = 0; Side < 2; ++Side)
+		Rig->SetPublicVariableValue<FVector>(ContactVariables[Side], ToWorld.InverseTransformPosition(ComboContacts[Side]));
+}
+
+void ATerMuleCarrier::UpdateSweepStep(const int32 Beat, const double Previous)
+{
+	using namespace Ter::MuleRig::Sweep;
+	// The step rides the striking foot's existing stroke, from its lift to its impact.
+	const double Lift = StampTimes[Beat] - (Beat == 1 ? 0.50 : 0.36);
+	const double Impact = StampTimes[Beat];
+	if (SlamElapsed < Lift || Previous >= Impact) return;
+	const int32 Side = Ter::MuleRig::ComboStomp::IsRight(Beat) ? 1 : 0;
+	if (Previous < Lift)
+	{
+		// Turn toward the target within SweepStepTurn, then step until the strike spot reaches it, at most SweepStepAdvance.
+		SweepStepStart = GetActorTransform();
+		SweepStepYaw = SweepStepDistance = 0.0;
+		const double StartYaw = SweepStepStart.Rotator().Yaw;
+		const AActor* Target = SlamTarget.Get();
+		const FVector ToTarget = IsValid(Target) ? (Target->GetActorLocation() - SweepStepStart.GetLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+		if (!ToTarget.IsNearlyZero())
+		{
+			SweepStepYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(StartYaw, ToTarget.Rotation().Yaw), -SweepStepTurn, SweepStepTurn);
+			const FTransform Turned(FRotator(0.0, StartYaw + SweepStepYaw, 0.0), SweepStepStart.GetLocation());
+			const FVector Strike = Turned.TransformPosition(ComboContactLocal[Side]);
+			SweepStepDistance = FMath::Clamp(FVector::DotProduct(Target->GetActorLocation() - Strike, Turned.GetRotation().GetForwardVector()),
+				0.0, static_cast<double>(SweepStepAdvance));
+		}
+		// The striking foot lands at its own spot under the stepped body, wherever the previous stroke left it.
+		const FRotator FinalRotation(0.0, StartYaw + SweepStepYaw, 0.0);
+		const FTransform Final(FinalRotation, SweepStepStart.GetLocation() + FinalRotation.Vector() * SweepStepDistance);
+		SweepStepFrom = ComboContacts[Side];
+		SweepStepTo = Final.TransformPosition(ComboContactLocal[Side]);
+		FVector Floor;
+		ComboFloorNormals[Side] = FVector::ZeroVector;
+		if (FindLandingLocation(SweepStepTo, Floor, &ComboFloorNormals[Side])) SweepStepTo.Z = Floor.Z - 37.0;
+	}
+	const double Step = FMath::SmoothStep(Lift, Impact, FMath::Min(static_cast<double>(SlamElapsed), Impact));
+	ComboContacts[Side] = FMath::Lerp(SweepStepFrom, SweepStepTo, Step);
+	const double Yaw = SweepStepStart.Rotator().Yaw + SweepStepYaw * Step;
+	const FVector Current = GetActorLocation();
+	FVector Location = SweepStepStart.GetLocation()
+		+ FRotator(0.0, SweepStepStart.Rotator().Yaw + SweepStepYaw, 0.0).Vector() * (SweepStepDistance * Step);
+	Location.Z = Current.Z;
+	FHitResult Hit;
+	GetCharacterMovement()->SafeMoveUpdatedComponent(Location - Current, FRotator(0.0, Yaw, 0.0), true, Hit);
 }
 
 void ATerMuleCarrier::MulticastGroundDecal_Implementation(UMaterialInterface* Material, FVector_NetQuantize10 Point,
@@ -3982,8 +4053,8 @@ void ATerMuleCarrier::BeginHeavyPlant(AActor* Target)
 	LastMeleeAttack = SlamPhase = ETerMuleSlamPhase::HeavyPlant;
 	SlamTarget = Target;
 	SlamElapsed = 0.0f;
-	HeavyPlantStartYaw = GetActorRotation().Yaw;
-	HeavyPlantTurnRate = 0.0;
+	MeleeAimStartYaw = GetActorRotation().Yaw;
+	MeleeAimTurnRate = 0.0;
 	bStompFollowUpPending = false;
 	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
 	StopNavigationFollow();
@@ -3991,11 +4062,18 @@ void ATerMuleCarrier::BeginHeavyPlant(AActor* Target)
 	StartAttackWarning();
 }
 
-void ATerMuleCarrier::UpdateHeavyPlantAim(const float DeltaSeconds, const double SpeedScale, const double MaxTurn)
+FVector ATerMuleCarrier::GetRestHindMidpoint() const
+{
+	return ProceduralRig->GetComponentTransform().TransformPosition(
+		(Ter::MuleRig::GetToeTipRest(2) + Ter::MuleRig::GetToeTipRest(3)) * 0.5);
+}
+
+void ATerMuleCarrier::UpdateMeleeAim(const float DeltaSeconds, const double SpeedScale, const double MaxTurn, const double PeakSpeed,
+	const FVector& Pivot)
 {
 	if (DeltaSeconds <= 0.0f) return;
 	const double Yaw = GetActorRotation().Yaw;
-	const double Turned = FMath::FindDeltaAngleDegrees(HeavyPlantStartYaw, Yaw);
+	const double Turned = FMath::FindDeltaAngleDegrees(MeleeAimStartYaw, Yaw);
 	// The turn still owed toward the target, kept within the cap measured from the yaw the attack started at.
 	double Wanted = 0.0;
 	const AActor* Target = SlamTarget.Get();
@@ -4005,24 +4083,25 @@ void ATerMuleCarrier::UpdateHeavyPlantAim(const float DeltaSeconds, const double
 	// Speed up and settle smoothly: approach the owed turn at a rate eased by distance, limited by speed and acceleration.
 	constexpr double SettleRate = 6.0;
 	constexpr double TurnAcceleration = 600.0;
-	const double MaxRate = HeavyPlantTurnSpeed * FMath::Clamp(SpeedScale, 0.0, 1.0);
+	const double MaxRate = PeakSpeed * FMath::Clamp(SpeedScale, 0.0, 1.0);
 	const double DesiredRate = FMath::Clamp(Wanted * SettleRate, -MaxRate, MaxRate);
-	HeavyPlantTurnRate = FMath::Clamp(FMath::FInterpConstantTo(HeavyPlantTurnRate, DesiredRate, DeltaSeconds, TurnAcceleration), -MaxRate, MaxRate);
-	double Turn = HeavyPlantTurnRate * DeltaSeconds;
+	MeleeAimTurnRate = FMath::Clamp(FMath::FInterpConstantTo(MeleeAimTurnRate, DesiredRate, DeltaSeconds, TurnAcceleration), -MaxRate, MaxRate);
+	double Turn = MeleeAimTurnRate * DeltaSeconds;
 	// Never pass the target or the cap; keep the rate consistent with what was actually turned.
 	if (Turn * Wanted <= 0.0 && FMath::Abs(Wanted) > UE_KINDA_SMALL_NUMBER) Turn = 0.0;
 	else if (FMath::Abs(Turn) > FMath::Abs(Wanted)) Turn = Wanted;
-	HeavyPlantTurnRate = Turn / DeltaSeconds;
+	MeleeAimTurnRate = Turn / DeltaSeconds;
 	if (FMath::IsNearlyZero(Turn)) return;
-	// Turn about the planted hind feet so they stay put; the rig steps them when they drift from the stance.
-	const FVector Pivot = ProceduralRig->GetComponentTransform().TransformPosition(
-		(Ter::MuleRig::GetToeTipRest(2) + Ter::MuleRig::GetToeTipRest(3)) * 0.5);
+	// Turn about the planted pivot so that support stays put; the rig steps the other feet when they drift from the stance.
+	const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(Turn));
 	const FVector Start = GetActorLocation();
-	FVector Location = Pivot + FQuat(FVector::UpVector, FMath::DegreesToRadians(Turn)).RotateVector(Start - Pivot);
+	FVector Location = Pivot + Rotation.RotateVector(Start - Pivot);
 	Location.Z = Start.Z;
 	// The character move resolves the resting floor contact that would otherwise block a plain actor sweep.
 	FHitResult Hit;
 	GetCharacterMovement()->SafeMoveUpdatedComponent(Location - Start, FRotator(0.0, Yaw + Turn, 0.0), true, Hit);
+	// A bulldozer's slam travel and dash follow the turned heading; it is re-latched when the next bulldozer begins.
+	BulldozerDirection = Rotation.RotateVector(BulldozerDirection).GetSafeNormal2D();
 }
 
 void ATerMuleCarrier::BeginStomp(AActor* Target)
@@ -4054,6 +4133,8 @@ void ATerMuleCarrier::BeginBulldozer(AActor* Target)
 	bBulldozerDashHit = false;
 	bStompFollowUpPending = false;
 	BulldozerDirection = GetActorForwardVector().GetSafeNormal2D();
+	MeleeAimStartYaw = GetActorRotation().Yaw;
+	MeleeAimTurnRate = 0.0;
 	// Pick the support plane once, at the future impact footprint. The solver, damage and
 	// first soil burst use this same frame regardless of when the render mesh last evaluated.
 	BulldozerSurface = FTransform::Identity;
@@ -4127,11 +4208,24 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 		if (SlamElapsed - DeltaSeconds < PushTime && SlamElapsed >= PushTime)
 			MulticastAttackSound(DriveSound, GetActorLocation());
 		const double Progress = Playback(SlamElapsed);
+		const double PreviousProgress = Playback(SlamElapsed - DeltaSeconds);
+		// 앞발이 지면을 박차는 동안 살짝 틀기 시작해, 앞발이 뜬 뒤 착지 직전까지 대상 쪽으로 돈다.
+		// 마지막 0.15초 동안 잦아들어 착지 순간 멈춘다. 축은 슬램 이동으로 뒤에 남은 뒷발이다.
+		const double Release = FMath::Clamp(Playback(BulldozerFootReleaseDelay), Ter::MuleRig::BulldozerToeOff, 1.0);
+		constexpr double PushTurnLead = 0.1;
+		constexpr double AimSettleSeconds = 0.15;
+		if (Progress >= Release - PushTurnLead && SlamElapsed < ImpactTime)
+		{
+			const bool bPushing = Progress < Release;
+			const double Scale = bPushing ? FMath::SmoothStep(Release - PushTurnLead, Release, Progress)
+				: 1.0 - FMath::SmoothStep(ImpactTime - AimSettleSeconds, static_cast<double>(ImpactTime), static_cast<double>(SlamElapsed));
+			UpdateMeleeAim(DeltaSeconds, Scale, bPushing ? BulldozerPushTurn : BulldozerMaxTurn, BulldozerTurnSpeed,
+				GetRestHindMidpoint() - GetActorForwardVector().GetSafeNormal2D() * Ter::MuleRig::GetBulldozerSlamTravel(PreviousProgress));
+		}
 		// Expand the perimeter from the chassis crest through descent.
 		const double Expansion = FMath::SmoothStep(Ter::MuleRig::GetBulldozerCrest(), 1.0, Progress);
 		if (Expansion > 0.0) DiveCollider->BeginDive(*this);
 		// The planted push supplies horizontal momentum; the closed bar then travels with the capsule.
-		const double PreviousProgress = Playback(SlamElapsed - DeltaSeconds);
 		const double Travel = Ter::MuleRig::GetBulldozerSlamTravel(Progress) - Ter::MuleRig::GetBulldozerSlamTravel(PreviousProgress);
 		if (Travel > 0.0)
 		{

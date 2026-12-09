@@ -27,13 +27,10 @@ namespace Ter::MuleGaitPrivate
 	constexpr double TeleportDistance = 1000.0;
 	constexpr double TurnRampTime = 0.5;
 	constexpr double RearWalkingOffset = 25.0;
-	// Hind steps while the heavy plant rears and turns: drift that triggers one, how far it lands past the stance
-	// toward the turn (a long stride rather than a shuffle; under the trigger so it does not step back), its duration
-	// and arc height. A turn of up to ~19 degrees about the hind midpoint stays planted on twisting ankles.
-	constexpr double HindStepTrigger = 60.0;
-	constexpr double HindStepLead = 55.0;
-	constexpr double HindStepDuration = 0.26;
-	constexpr double HindStepHeight = 40.0;
+	using Ter::MuleRig::HindStepTrigger;
+	using Ter::MuleRig::HindStepLead;
+	using Ter::MuleRig::HindStepDuration;
+	using Ter::MuleRig::HindStepHeight;
 
 	static double EaseOut(const double X)
 	{
@@ -354,17 +351,22 @@ FRigUnit_MuleGait_Execute()
 		if (bStartingStomp) AttackState.HeavyPlantGoal = GoalWorld;
 		// A turning heavy plant steps its hind legs: once the front toes are off the floor, step the hind foot that has
 		// drifted farthest from its stance under the turning body; it lands past the stance by HindStepLead.
-		// One hind foot swings at a time.
-		if (bHeavyPlant && !bStartingStomp && Feet[2].HindStepTime < 0.0 && Feet[3].HindStepTime < 0.0
+		// One hind foot swings at a time. The sweep's flurry steps and its windup turn step them the same way,
+		// finishing before the lunge; a hind foot the stroke is already kicking up waits for its kick to end.
+		const bool bHeavyPlantTurning = bHeavyPlant
 			&& StationaryStompTime >= Ter::MuleRig::HeavyPlant::LegPoseTime(Ter::MuleRig::HeavyPlant::FrontPushEnd)
 			&& StationaryStompTime <= Ter::MuleRig::HeavyPlant::LegPoseTime(Ter::MuleRig::HeavyPlant::MotionTime(
-				Ter::MuleRig::HeavyPlant::ApexPlayback + Ter::MuleRig::HeavyPlant::AimFollowThrough * Ter::MuleRig::HeavyPlant::PlayRate)) + 0.01)
+				Ter::MuleRig::HeavyPlant::ApexPlayback + Ter::MuleRig::HeavyPlant::AimFollowThrough * Ter::MuleRig::HeavyPlant::PlayRate)) + 0.01;
+		const bool bSweepStepping = bSweepStance && SweepTime >= Sweep::StampTimes[1] - 0.50 && SweepTime + HindStepDuration <= Sweep::Launch;
+		if ((bHeavyPlantTurning || bSweepStepping) && !bStartingStomp && Feet[2].HindStepTime < 0.0 && Feet[3].HindStepTime < 0.0)
 		{
 			int32 Stepper = INDEX_NONE;
 			double Drift = HindStepTrigger;
 			for (int32 Index = 2; Index < MuleFootCount; ++Index)
 			{
 				if ((BrokenLegMask & (1 << Index)) != 0) continue;
+				if (bSweepStepping && SweepTime < Sweep::LastStamp
+					&& !Ter::MuleRig::ComboStomp::RearFootOffset(Index, Sweep::StampSourceTime(SweepTime)).IsNearlyZero(1.0)) continue;
 				const double FootDrift = Planar(Feet[Index].LandWorld - GoalWorld.TransformPosition(Feet[Index].HindHome)).Size();
 				if (FootDrift > Drift)
 				{
@@ -378,6 +380,28 @@ FRigUnit_MuleGait_Execute()
 				Feet[Stepper].HindStepTime = 0.0;
 			}
 		}
+		// Advance a stepping hind foot. The swing lands past the stance under the body as it is now, in the direction
+		// the body moved. Returns how far into its swing the foot is, for unloading its ankle.
+		const auto StepHind = [&](FMuleGaitFootState& Foot, const int32 Index, FVector& TipWorld)
+		{
+			FVector Home = GoalWorld.TransformPosition(Foot.HindHome);
+			Home += Planar(Home - Foot.LiftWorld).GetSafeNormal() * HindStepLead;
+			Foot.HindStepTime += DeltaTime;
+			const double Alpha = FMath::Min(Foot.HindStepTime / HindStepDuration, 1.0);
+			if (Alpha >= 1.0)
+			{
+				Foot.LiftWorld = Foot.LandWorld = TipWorld = Home;
+				Foot.HindStepTime = -1.0;
+				bLandedThisFrame = true;
+				LastLanding.Foot = LandedFootIndex = Index;
+				LastLanding.WorldLocation = LandedFootLocation = Home;
+				LandingCounter = ++LastLanding.Count;
+				return 0.0;
+			}
+			TipWorld = FMath::Lerp(Foot.LiftWorld, Home, FMath::SmoothStep(0.0, 1.0, Alpha))
+				+ FVector::UpVector * (HindStepHeight * 4.0 * Alpha * (1.0 - Alpha));
+			return FMath::SmoothStep(0.0, 0.2, Alpha) * (1.0 - FMath::SmoothStep(0.8, 1.0, Alpha));
+		};
 		for (int32 Index = 0; Index < MuleFootCount; ++Index)
 		{
 			FMuleGaitFootState& Foot = Feet[Index];
@@ -402,9 +426,10 @@ FRigUnit_MuleGait_Execute()
 					FVector Offset = FVector::ZeroVector;
 					if (Index >= 2 && (BrokenLegMask & 12) == 0 && SweepTime < Sweep::LastStamp)
 						Offset = Ter::MuleRig::ComboStomp::RearFootOffset(Index, bSweepStance ? Sweep::StampSourceTime(SweepTime) : ComboStompTime);
+					const double HindSwing = Index >= 2 && Foot.HindStepTime >= 0.0 ? StepHind(Foot, Index, TipWorld) : 0.0;
 					Foot.PlantWorld = TipWorld + GoalWorld.TransformVector(Offset);
 					FootTargets[Index] = FTransform(GoalDelta.GetRotation(), ToWorld.InverseTransformPosition(Foot.PlantWorld));
-					FootFolds[Index] = -0.50 * FMath::Clamp(Offset.Z / 110.0, 0.0, 1.0);
+					FootFolds[Index] = FMath::Lerp(-0.50 * FMath::Clamp(Offset.Z / 110.0, 0.0, 1.0), -FootExtend, HindSwing);
 					AnkleCompressions[Index] = 0.0;
 					Foot.TimeSinceLanding = StanceFoldRelaxTime + LandingCompressTime + LandingRecoverTime;
 					continue;
@@ -421,28 +446,7 @@ FRigUnit_MuleGait_Execute()
 						TipWorld = FMath::Lerp(Foot.LiftWorld, Foot.LandWorld, FMath::SmoothStep(0.0, 0.12, StationaryStompTime));
 					}
 					else if (!bFootIsFront[Index] && Foot.HindStepTime >= 0.0)
-					{
-						// The swing lands past the stance under the body as it is now, in the direction the body turned.
-						FVector Home = GoalWorld.TransformPosition(Foot.HindHome);
-						Home += Planar(Home - Foot.LiftWorld).GetSafeNormal() * HindStepLead;
-						Foot.HindStepTime += DeltaTime;
-						const double Alpha = FMath::Min(Foot.HindStepTime / HindStepDuration, 1.0);
-						if (Alpha >= 1.0)
-						{
-							Foot.LiftWorld = Foot.LandWorld = TipWorld = Home;
-							Foot.HindStepTime = -1.0;
-							bLandedThisFrame = true;
-							LastLanding.Foot = LandedFootIndex = Index;
-							LastLanding.WorldLocation = LandedFootLocation = Home;
-							LandingCounter = ++LastLanding.Count;
-						}
-						else
-						{
-							TipWorld = FMath::Lerp(Foot.LiftWorld, Home, FMath::SmoothStep(0.0, 1.0, Alpha))
-								+ FVector::UpVector * (HindStepHeight * 4.0 * Alpha * (1.0 - Alpha));
-							HindSwing = FMath::SmoothStep(0.0, 0.2, Alpha) * (1.0 - FMath::SmoothStep(0.8, 1.0, Alpha));
-						}
-					}
+						HindSwing = StepHind(Foot, Index, TipWorld);
 					const FVector Entry = GoalWorld.InverseTransformPosition(TipWorld);
 					const FVector Tip = ToeTarget(Index, StationaryStompTime, Entry, RestTips[Index]);
 					Foot.PlantWorld = GoalWorld.TransformPosition(Tip);

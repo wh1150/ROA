@@ -4,6 +4,17 @@
 
 #include "CoreMinimal.h"
 
+namespace Ter::MuleRig
+{
+	// Hind steps while a reared attack turns: drift that triggers one, how far it lands past the stance toward the turn
+	// (a long stride rather than a shuffle; under the trigger so it does not step back), its duration and arc height.
+	// A turn of up to ~19 degrees about the hind midpoint stays planted on twisting ankles.
+	inline constexpr double HindStepTrigger = 60.0;
+	inline constexpr double HindStepLead = 55.0;
+	inline constexpr double HindStepDuration = 0.26;
+	inline constexpr double HindStepHeight = 40.0;
+}
+
 namespace Ter::MuleRig::HeavyPlant
 {
 	inline constexpr float PlayRate = 0.68f;

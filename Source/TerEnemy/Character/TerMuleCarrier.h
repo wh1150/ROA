@@ -487,6 +487,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp") FName StompHitId = TEXT("MuleStomp");
 	/** 전용 앞다리 모으기 → 내려찍기 → 지면 돌진 → 회복. */
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerGatherTime = 0.46f;
+	/** 불도저: 앞발을 들어 올린 뒤 착지 직전까지 뒷발을 축으로 대상 쪽으로 도는 최고 속도와, 시작 방향 기준 좌우 최대 각도. */
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="deg/s")) float BulldozerTurnSpeed = 110.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", ClampMax="180", Units="deg")) float BulldozerMaxTurn = 60.0f;
+	/** 앞발이 아직 지면을 박차는 동안 미리 트는 최대 각도. 앞다리가 비틀리므로 작게 둔다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", ClampMax="15", Units="deg")) float BulldozerPushTurn = 4.0f;
+	/** 후려치기 2연타: 한 타마다 대상 쪽으로 내딛는 최대 거리와 최대 회전. 대상이 이미 닿는 거리면 덜 내딛는다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", Units="cm")) float SweepStepAdvance = 100.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", ClampMax="90", Units="deg")) float SweepStepTurn = 20.0f;
+	/** 왼다리 후리기 자세부터 뛰어들기 직전까지 디딘 오른 앞발을 축으로 도는 최고 속도와 최대 각도. 뒷발이 한 발씩 따라 디딜 수 있는 속도로 둔다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", Units="deg/s")) float SweepTurnSpeed = 25.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", ClampMax="180", Units="deg")) float SweepMaxTurn = 60.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerWindupTime = 0.75f;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerPushTime = 0.58f;
 	/** Delay only the front-foot release; body rise and impact timing stay unchanged. */
@@ -572,10 +583,19 @@ private:
 	TConstArrayView<FVector> GetBakedJumpContacts() const;
 	void BeginStomp(AActor* Target);
 	void BeginHeavyPlant(AActor* Target);
-	/** Turns the reared MULE toward the target about its planted hind feet. */
-	void UpdateHeavyPlantAim(float DeltaSeconds, double SpeedScale, double MaxTurn);
+	/**
+	 * Turns the MULE toward the target about a planted world Pivot. Eases in and out under PeakSpeed * SpeedScale
+	 * and stays within MaxTurn of the attack's starting yaw.
+	 */
+	void UpdateMeleeAim(float DeltaSeconds, double SpeedScale, double MaxTurn, double PeakSpeed, const FVector& Pivot);
+	/** World midpoint of the hind feet at their rest stance under the body. */
+	FVector GetRestHindMidpoint() const;
 	void BeginComboStomp(AActor* Target);
 	void CacheStompContacts();
+	/** Write the world strike contacts into the rig in its current frame, so planted front feet stay put as the body moves. */
+	void PushComboContactsToRig();
+	/** Plan and apply one flurry beat's step toward the target: move the striking contact, then carry the body over it. */
+	void UpdateSweepStep(int32 Beat, double Previous);
 	void ComboStompImpact(int32 Beat);
 	void BeginStompSweep(AActor* Target);
 	UFUNCTION() void CheckSweepContacts(UControlRigComponent* Component);
@@ -794,8 +814,8 @@ private:
 	double SlamTakeoffSpeed = 0.0;
 	double SlamTravelFraction = 0.0;
 	double SlamAimStartYaw = 0.0;
-	double HeavyPlantStartYaw = 0.0;
-	double HeavyPlantTurnRate = 0.0;
+	double MeleeAimStartYaw = 0.0;
+	double MeleeAimTurnRate = 0.0;
 	double SlamFullRangeDrive = 0.0;
 	double SlamAirBodyLift = 0.0;
 	FVector SlamStart = FVector::ZeroVector;
@@ -828,6 +848,13 @@ private:
 	ETerMuleSlamPhase LastMeleeAttack = ETerMuleSlamPhase::None;
 	FVector ComboContacts[2] = {};
 	FVector ComboFloorNormals[2] = {};
+	// Each front strike contact relative to the actor as cached at the attack start, and the current flurry step's plan.
+	FVector ComboContactLocal[2] = {};
+	FTransform SweepStepStart = FTransform::Identity;
+	double SweepStepYaw = 0.0;
+	double SweepStepDistance = 0.0;
+	FVector SweepStepFrom = FVector::ZeroVector;
+	FVector SweepStepTo = FVector::ZeroVector;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ComboCraterMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ComboFinisherCraterMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> GroundScrapeMaterial;

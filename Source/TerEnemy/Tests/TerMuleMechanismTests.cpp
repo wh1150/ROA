@@ -824,6 +824,49 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("The closed front bar reaches sideways across the body (FL %.3f FR %.3f, vertical %.3f, contact %.3fcm)"), SideAcross[0] * 2 / Samples, SideAcross[1] * 2 / Samples, Vertical / Samples, ContactError / Samples), Across / Samples > 0.8);
 	TestTrue(TEXT("The closed front bar stays close to horizontal"), Vertical / Samples < 0.3);
 	TestTrue(FString::Printf(TEXT("The attack matches its authored contacts (%.3fcm)"), ContactError / Samples), ContactError / Samples < 2.0);
+	{
+		// A homing bulldozer turns about its rest hind midpoint (the carrier's pivot). Its rear feet stay planted on twisting
+		// ankles through a small turn, then step one at a time, each landing past its turned stance.
+		using namespace Ter::MuleRig;
+		FRigUnit_MuleBulldozer Turning;
+		for (int32 Index = 0; Index < 4; ++Index) Turning.WalkingTargets.Add(FTransform(GetToeTipRest(Index)));
+		Turning.Pose = GetBulldozerReboundPose(0.5);
+		Turning.BodyPresentation = GetBulldozerBodyPose(Turning.Pose);
+		const FVector Pivot = (GetToeTipRest(2) + GetToeTipRest(3)) * 0.5;
+		auto TurnedWorld = [&](double Degrees)
+		{
+			const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(Degrees));
+			return FTransform(Rotation, Pivot - Rotation.RotateVector(Pivot));
+		};
+		auto Run = [&](double Degrees)
+		{
+			Context.SetToWorldSpaceTransform(TurnedWorld(Degrees));
+			Hierarchy->ResetPoseToInitial();
+			Turning.Execute(Context);
+		};
+		Run(0.0);
+		Run(15.0);
+		TestTrue(TEXT("A 15 degree turn keeps both rear feet planted"), Turning.RearStepper == INDEX_NONE);
+		Run(30.0);
+		const int32 First = Turning.RearStepper;
+		TestTrue(TEXT("A 30 degree turn lifts one rear foot"), First == 2 || First == 3);
+		if (First == 2 || First == 3)
+		{
+			const FVector Home = TurnedWorld(30.0).TransformPosition(GetToeTipRest(First));
+			const FVector Expected = Home + (Home - GetToeTipRest(First)).GetSafeNormal2D() * HindStepLead;
+			bool bLanded = false;
+			for (int32 Frame = 0; Frame < 40 && !bLanded; ++Frame)
+			{
+				Run(30.0);
+				bLanded = Turning.bRearLandedThisFrame;
+			}
+			TestTrue(FString::Printf(TEXT("The rear foot lands past its turned stance (%.2fcm off)"), FVector::Dist(Turning.PlantWorld[First], Expected)),
+				bLanded && FVector::Dist(Turning.PlantWorld[First], Expected) < 0.5);
+			Run(30.0);
+			TestTrue(TEXT("The other rear foot follows once the first is down"), Turning.RearStepper == 5 - First);
+		}
+		Context.SetToWorldSpaceTransform(FTransform::Identity);
+	}
 	return true;
 }
 

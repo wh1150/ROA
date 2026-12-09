@@ -339,6 +339,33 @@ bool FTerMuleStationaryStompGaitTest::RunTest(const FString& Parameters)
 	for (int32 Foot = 0; Foot < 4; ++Foot)
 		TestTrue(TEXT("The next sweep plants at the new origin before lifting a foot"),
 			Unit.FootTargets[Foot].GetLocation().Equals(Ter::MuleRig::GetToeTipRest(Foot), 0.001));
+	{
+		// A body the sweep stance carried forward steps its drifted hind feet after it, one at a time, before the lunge.
+		namespace Sweep = Ter::MuleRig::Sweep;
+		const FVector HindStance = Unit.Feet[2].LandWorld;
+		const FTransform Stepped(FVector(0, 100, 0));
+		Context.SetToWorldSpaceTransform(Stepped);
+		Unit.SweepTime = Sweep::RaiseLeft;
+		Evaluate();
+		TestTrue(TEXT("One drifted hind foot steps after the sweep stance"),
+			Unit.Feet[2].HindStepTime >= 0.0 && Unit.Feet[3].HindStepTime < 0.0);
+		bool bLanded = false;
+		for (int32 Frame = 0; Frame < 40 && !bLanded; ++Frame)
+		{
+			Evaluate();
+			bLanded = Unit.bLandedThisFrame && Unit.LandedFootIndex == 2;
+		}
+		TestTrue(TEXT("The sweep's hind step lands past the stance under the moved body"),
+			bLanded && (Unit.Feet[2].LandWorld - HindStance).Equals(FVector(0, 155, 0), 0.01));
+		Evaluate();
+		TestTrue(TEXT("The other hind foot follows once the first is down"), Unit.Feet[3].HindStepTime >= 0.0);
+		for (int32 Frame = 0; Frame < 40 && Unit.Feet[3].HindStepTime >= 0.0; ++Frame) Evaluate();
+		Context.SetToWorldSpaceTransform(FTransform(FVector(0, 300, 0)));
+		Unit.SweepTime = Sweep::Launch - 0.1;
+		Evaluate();
+		TestTrue(TEXT("No hind step starts that could not land before the lunge"),
+			Unit.Feet[2].HindStepTime < 0.0 && Unit.Feet[3].HindStepTime < 0.0);
+	}
 	return true;
 }
 
