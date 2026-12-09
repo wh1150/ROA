@@ -19,6 +19,7 @@ class TERGAME_API ATerPlayerCameraManager : public APlayerCameraManager
 
 public:
 	ATerPlayerCameraManager(const FObjectInitializer& ObjectInitializer);
+	virtual void UpdateCamera(float DeltaTime) override;
 
 	/**
 	 * Source-keyed cinematic suppression. The first blocker stops active effects and shakes.

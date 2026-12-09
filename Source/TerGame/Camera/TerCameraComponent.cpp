@@ -9,6 +9,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
+#include "CoreGlobals.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -521,6 +522,24 @@ void UTerCameraComponent::ResetAfterTeleport()
 	}
 }
 
+bool UTerCameraComponent::TryGetOcclusionPivot(FVector& OutPivotLocation) const
+{
+	if (!IsActive() || LastModeEvaluationFrame != GFrameCounter
+		|| !CameraModeStack || CameraModeStack->CameraModeStack.IsEmpty() || !IsValid(GetTargetActor()))
+	{
+		return false;
+	}
+
+	const UTerCameraMode* TopMode = CameraModeStack->CameraModeStack[0];
+	if (!TopMode->bHideOccludingMeshes)
+	{
+		return false;
+	}
+
+	OutPivotLocation = TopMode->GetPivotLocation();
+	return true;
+}
+
 void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)
 {
 	check(CameraModeStack);
@@ -539,9 +558,11 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	FTerCameraModeView CameraModeView;
 	if (!CameraModeStack->EvaluateStack(DeltaTime, CameraModeView))
 	{
+		LastModeEvaluationFrame = MAX_uint64;
 		Super::GetCameraView(DeltaTime, DesiredView);
 		return;
 	}
+	LastModeEvaluationFrame = GFrameCounter;
 
 	// Keep the controller in sync with the view so movement input stays camera relative.
 	if (PlayerController)
