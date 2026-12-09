@@ -52,3 +52,5 @@ Node_Dash1 (-196,-400), Node_Burst1 (56,-546), Node_Shield (308,-400). 세 슬�
 기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
 
 직접 자식인 SkillTreeLayoutBounds의 고정 앵커 Canvas Slot을 ComputeViewTarget의 기준 사각형으로 사용한다. 유효한 슬롯이 없으면 기존 노드 범위를 사용한다.
+
+2026-12-10 KST · develop / 266a89c99 · 미커밋. SkillTreeLayoutBounds는 Canvas Slot의 고정·스트레치 앵커와 Size To Content를 해석한다. Size Box의 Width Override 및 Height Override는 Size To Content를 켜면 사용한다. WBP 에셋 복원 및 빌드·PIE는 미수행.

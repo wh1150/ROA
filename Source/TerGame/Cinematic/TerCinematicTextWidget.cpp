@@ -291,10 +291,10 @@ void UTerCinematicTextWidget::HandleCinematicState(FGameplayTag Channel, const F
 	{
 		const float Progress = State.bActive && State.bCanSkip ? FMath::Clamp(State.HoldProgress, 0.0f, 1.0f) : 0.0f;
 		const bool bShow = State.bActive && (State.bShowPrompt || Progress > 0.0f);
-		const ESlateVisibility Visibility = bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
-		if (ActiveSkipHint->GetVisibility() != Visibility)
+		const ESlateVisibility SkipHintVisibility = bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+		if (ActiveSkipHint->GetVisibility() != SkipHintVisibility)
 		{
-			ActiveSkipHint->SetVisibility(Visibility);
+			ActiveSkipHint->SetVisibility(SkipHintVisibility);
 		}
 		if (!FMath::IsNearlyEqual(ActiveSkipHint->GetProgress(), Progress))
 		{

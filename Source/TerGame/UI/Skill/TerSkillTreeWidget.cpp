@@ -559,12 +559,30 @@ bool UTerSkillTreeWidget::ComputeViewTarget(FVector2D& OutOffset, float& OutZoom
             BoundsSlot && SkillTreeLayoutBounds->GetParent() == NodeCanvas)
         {
             const FAnchors Anchors = BoundsSlot->GetAnchors();
-            const FVector2D Size = BoundsSlot->GetSize();
-            if (Anchors.Minimum == Anchors.Maximum && Size.X > 0.0 && Size.Y > 0.0)
+            const FGeometry& CanvasGeometry = bHasPaintCanvasGeometry ? PaintCanvasGeometry : NodeCanvas->GetCachedGeometry();
+            const FVector2D CanvasSize = CanvasGeometry.GetLocalSize();
+            const FMargin Offsets = BoundsSlot->GetOffsets();
+            const FVector2D Alignment = BoundsSlot->GetAlignment();
+            FVector2D Size = BoundsSlot->GetAutoSize() ? SkillTreeLayoutBounds->GetDesiredSize() : BoundsSlot->GetSize();
+            FVector2D Min = CanvasSize * Anchors.Minimum + FVector2D(Offsets.Left, Offsets.Top);
+            if (Anchors.Minimum.X != Anchors.Maximum.X)
             {
-                const FGeometry& CanvasGeometry = bHasPaintCanvasGeometry ? PaintCanvasGeometry : NodeCanvas->GetCachedGeometry();
-                const FVector2D Min = CanvasGeometry.GetLocalSize() * Anchors.Minimum
-                    + BoundsSlot->GetPosition() - Size * BoundsSlot->GetAlignment();
+                Size.X = CanvasSize.X * Anchors.Maximum.X - Min.X - Offsets.Right;
+            }
+            else
+            {
+                Min.X -= Size.X * Alignment.X;
+            }
+            if (Anchors.Minimum.Y != Anchors.Maximum.Y)
+            {
+                Size.Y = CanvasSize.Y * Anchors.Maximum.Y - Min.Y - Offsets.Bottom;
+            }
+            else
+            {
+                Min.Y -= Size.Y * Alignment.Y;
+            }
+            if (Size.X > 0.0 && Size.Y > 0.0)
+            {
                 Bounds = FBox2D(Min, Min + Size);
             }
         }
