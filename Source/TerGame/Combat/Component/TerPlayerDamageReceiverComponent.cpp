@@ -6,6 +6,8 @@
 #include "Engine/World.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Character/TerCharacter.h"
+#include "Combat/Component/TerBulletReflectComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerDamageable.h"
@@ -136,6 +138,14 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 			DroneParryChain.Record(*Request.DroneParryAttack, Owner, Now, Request.DroneBulletInterval);
 		}
 		ApplyPerfectGuardCounter(EffectContext, CombatHitData);
+		// 총알 반사 스킬: 쏜 쪽이 반사 가능한 탄 정보를 넘겼으면 되돌려 보낸다. 쏜 쪽은 이 표시를 보고 튕김 연출을 생략한다.
+		const ATerCharacter* Defender = Cast<ATerCharacter>(Owner);
+		UTerBulletReflectComponent* Reflect = Defender ? Defender->GetBulletReflectComponent() : nullptr;
+		const FHitResult* GuardHit = EffectContext.GetHitResult();
+		if (Request.ReflectableShot.IsSet() && Reflect && GuardHit)
+		{
+			Resolution.bShotReflected = Reflect->TryReflect(Request.ReflectableShot.GetValue(), *GuardHit);
+		}
 		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}

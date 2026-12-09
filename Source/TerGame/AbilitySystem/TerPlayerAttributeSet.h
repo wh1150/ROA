@@ -67,6 +67,11 @@ public:
 	FGameplayAttributeData DashDistanceMultiplier;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(DashDistanceMultiplier)
 
+	/** Seconds removed from the movement profile recharge time; the reader keeps at least 0.25 seconds. */
+	UPROPERTY(BlueprintReadOnly, Category="Player|Dash", meta=(ToolTip="대쉬 재충전 시간 감소량(초)입니다. 무브먼트 프로필의 재충전 시간에서 빼며, 최소 0.25초는 유지합니다."))
+	FGameplayAttributeData DashRechargeTimeReduction;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(DashRechargeTimeReduction)
+
 	/** Seconds of bullet time after the just dodge slow motion; zero disables just dodge. */
 	UPROPERTY(BlueprintReadOnly, Category="Player|Dash", meta=(ToolTip="저스트 회피 후 불릿타임(초)입니다. 초기 슬로우 이후 플레이어만 정상 속도로 움직이는 시간이며, 0이면 저스트 회피가 발동하지 않습니다."))
 	FGameplayAttributeData JustDodgeBulletTime;
@@ -102,6 +107,14 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="Player|Potion", meta=(ToolTip="포션 최대 사용 횟수 보너스입니다. 충전 아이템 단계 테이블의 최대 횟수에 더하며 소수점은 버립니다."))
 	FGameplayAttributeData PotionMaxChargesBonus;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(PotionMaxChargesBonus)
+
+	UPROPERTY(BlueprintReadOnly, Category="Player|Potion", meta=(ToolTip="포션 회복량 보너스입니다. 충전 아이템 단계 테이블의 회복량에 더합니다."))
+	FGameplayAttributeData PotionHealBonus;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(PotionHealBonus)
+
+	UPROPERTY(BlueprintReadOnly, Category="Player", meta=(ToolTip="적 처치 시 회복하는 실드량입니다. 0이면 회복하지 않습니다."))
+	FGameplayAttributeData KillShieldRecovery;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(KillShieldRecovery)
 
 private:
 	void ClampGearAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;

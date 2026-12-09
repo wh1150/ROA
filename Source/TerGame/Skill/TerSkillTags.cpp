@@ -27,4 +27,10 @@ namespace TerSkillTags
 	UE_DEFINE_GAMEPLAY_TAG(Burst_DamageUp1, "Ter.Skill.Burst.DamageUp1");
 	UE_DEFINE_GAMEPLAY_TAG(Potion_ChargeUp1, "Ter.Skill.Potion.ChargeUp1");
 	UE_DEFINE_GAMEPLAY_TAG(Potion_ChargeUp2, "Ter.Skill.Potion.ChargeUp2");
+	UE_DEFINE_GAMEPLAY_TAG(Potion_HealUp1, "Ter.Skill.Potion.HealUp1");
+	UE_DEFINE_GAMEPLAY_TAG(Dash_DistanceUp1, "Ter.Skill.Dash.DistanceUp1");
+	UE_DEFINE_GAMEPLAY_TAG(Dash_CooldownDown1, "Ter.Skill.Dash.CooldownDown1");
+	UE_DEFINE_GAMEPLAY_TAG(Shield_KillRecovery1, "Ter.Skill.Shield.KillRecovery1");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_ImpactUp1, "Ter.Skill.Attack.ImpactUp1");
+	UE_DEFINE_GAMEPLAY_TAG(Guard_BulletReflect, "Ter.Skill.Guard.BulletReflect");
 }

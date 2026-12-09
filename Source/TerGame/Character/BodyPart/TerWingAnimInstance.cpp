@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "FABRIK.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
@@ -640,7 +641,11 @@ void UTerWingAnimInstance::ReadControlState()
 	const UTerWeaponPresentationComponent* Weapons = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
 	const UAbilitySystemComponent* ASC = Owner ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner) : nullptr;
 	bCharging = ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
-	bDashing = ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Dash);
+	const ACharacter* Player = Cast<ACharacter>(Owner);
+	const UTerCharacterMovementComponent* Movement = Player
+		? Cast<UTerCharacterMovementComponent>(Player->GetCharacterMovement()) : nullptr;
+	bDashWingEnabled = !Movement || Movement->GetEffectiveDashSpeed() >= MinDashSpeed;
+	bDashing = bDashWingEnabled && ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Dash);
 
 	const FName Sockets[2] = {StowedSocket_L, StowedSocket_R};
 	for (int32 S = 0; S < 2; ++S)
@@ -744,7 +749,7 @@ ETerWingMechState UTerWingMechAnimInstance::ReadState(bool& bOutSprint) const
 	const AActor* Owner = GetWingCharacter();
 	const UCharacterMovementComponent* Move = Owner ? Owner->FindComponentByClass<UCharacterMovementComponent>() : nullptr;
 	const UTerCharacterMovementComponent* TerMove = Cast<UTerCharacterMovementComponent>(Move);
-	if (bDashing || (TerMove && TerMove->IsDashing()))
+	if (bDashWingEnabled && (bDashing || (TerMove && TerMove->IsDashing())))
 	{
 		return ETerWingMechState::Dash;
 	}

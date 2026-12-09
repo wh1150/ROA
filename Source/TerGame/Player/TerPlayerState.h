@@ -69,6 +69,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
 	int32 GetPotionMaxChargesBonus() const;
 
+	/** 스킬 등으로 얻은 포션 회복량 보너스다. 충전 아이템의 회복량에 더한다. */
+	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
+	float GetPotionHealBonus() const;
+
 	const FTerPlayerSpec& GetPlayerSpec() const { return Spec; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
