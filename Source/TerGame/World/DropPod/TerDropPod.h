@@ -4,6 +4,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameplayTagContainer.h"
 #include "Engine/TimerHandle.h"
+#include "World/Event/TerEventPlayerDetection.h"
 #include "World/Spawn/TerSpawnAppearanceLock.h"
 #include "World/Spawn/TerSummoningPawn.h"
 #include "TerDropPod.generated.h"
@@ -32,7 +33,8 @@ struct FTerDropPodSummon
 };
 
 UCLASS(Blueprintable)
-class TERGAME_API ATerDropPod : public APawn, public IAbilitySystemInterface, public ITerSummoningPawn
+class TERGAME_API ATerDropPod : public APawn, public IAbilitySystemInterface, public ITerSummoningPawn,
+	public ITerEventPlayerDetection
 {
 	GENERATED_BODY()
 
@@ -63,6 +65,7 @@ private:
 	friend class UTerSpawnAppearance_SpawnAnim;
 
 	virtual void InitializeSummoningContext(const FTerSummoningContext& Context) override;
+	virtual bool ForceDetectPlayer(ATerCharacter* Player) override;
 
 	enum class EAppearancePhase : uint8
 	{

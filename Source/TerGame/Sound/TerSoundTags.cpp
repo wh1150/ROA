@@ -12,6 +12,31 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(SeawallGate_MovementLoop, "Ter.Sound.World.SeawallGate.MovementLoop");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(SeawallGate_Stop, "Ter.Sound.World.SeawallGate.Stop");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(SeawallGate_AlarmLoop, "Ter.Sound.World.SeawallGate.AlarmLoop");
+
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_CoverStart, "Ter.Sound.World.AreaTransition.Physical.CoverStart");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_TileWave, "Ter.Sound.World.AreaTransition.Physical.TileWave");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_WaveLayer, "Ter.Sound.World.AreaTransition.Physical.WaveLayer");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_TileHit, "Ter.Sound.World.AreaTransition.Physical.TileHit");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_WallClose, "Ter.Sound.World.AreaTransition.Physical.WallClose");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_IsolationLock, "Ter.Sound.World.AreaTransition.Physical.IsolationLock");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_IsolationLoop, "Ter.Sound.World.AreaTransition.Physical.IsolationLoop");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_RevealStart, "Ter.Sound.World.AreaTransition.Physical.RevealStart");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_WallOpen, "Ter.Sound.World.AreaTransition.Physical.WallOpen");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_MapRestore, "Ter.Sound.World.AreaTransition.Physical.MapRestore");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_EndPulse, "Ter.Sound.World.AreaTransition.Physical.EndPulse");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_CoverStart, "Ter.Sound.World.AreaTransition.Holo.CoverStart");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_TileWave, "Ter.Sound.World.AreaTransition.Holo.TileWave");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_WaveLayer, "Ter.Sound.World.AreaTransition.Holo.WaveLayer");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_TileHit, "Ter.Sound.World.AreaTransition.Holo.TileHit");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_WallClose, "Ter.Sound.World.AreaTransition.Holo.WallClose");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_IsolationLock, "Ter.Sound.World.AreaTransition.Holo.IsolationLock");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_IsolationLoop, "Ter.Sound.World.AreaTransition.Holo.IsolationLoop");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_RevealStart, "Ter.Sound.World.AreaTransition.Holo.RevealStart");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_WallOpen, "Ter.Sound.World.AreaTransition.Holo.WallOpen");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Holo_MapRestore, "Ter.Sound.World.AreaTransition.Holo.MapRestore");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Common_CoverRise, "Ter.Sound.World.AreaTransition.Common.CoverRise");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Common_Flash, "Ter.Sound.World.AreaTransition.Common.Flash");
+
 	UE_DEFINE_GAMEPLAY_TAG(Player_Dash, "Ter.Sound.Player.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(Player_JustDodge, "Ter.Sound.Player.JustDodge");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Scrap, "Ter.Sound.Player.Scrap");
