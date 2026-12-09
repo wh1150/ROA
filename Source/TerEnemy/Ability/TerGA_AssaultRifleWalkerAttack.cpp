@@ -470,6 +470,7 @@ void UTerGA_AssaultRifleWalkerAttack::FireOnce()
 		// 실제 명중 횟수 카운트. 플레이어 회피 아닌 경우 명중 처리한다.
 		const UTerPlayerCombatComponent* TargetCombat = Player->GetPlayerCombatComponent();
 		const bool bDodging = TargetCombat && TargetCombat->IsDodgeInvulnerable();
+		Params.ReflectableShot = Enemy->MakeReflectableShot(Params.PoiseDamage, Params.HitResult);
 		bCountedHit = FTerCombatHitDispatcher::Dispatch(Params) && !bDodging;
 		if (bCountedHit) ++PlayerHitCount;
 	}
