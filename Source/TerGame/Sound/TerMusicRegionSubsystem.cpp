@@ -1,5 +1,7 @@
 #include "Sound/TerMusicRegionSubsystem.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Components/AudioComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/AssetManager.h"
@@ -9,6 +11,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/TerPlayerTags.h"
 #include "Sound/SoundBase.h"
 #include "Sound/TerMusicRegion.h"
 #include "Sound/TerSoundSubsystem.h"
@@ -61,6 +64,31 @@ void UTerMusicRegionSubsystem::OnPawnControllerChanged(APawn* Pawn, AController*
 	}
 }
 
+void UTerMusicRegionSubsystem::ObserveRestTag(UAbilitySystemComponent* AbilitySystem)
+{
+	if (ObservedRestAbilitySystem.Get() == AbilitySystem)
+	{
+		return;
+	}
+
+	if (UAbilitySystemComponent* Previous = ObservedRestAbilitySystem.Get())
+	{
+		Previous->UnregisterGameplayTagEvent(RestTagListener, TerPlayerTags::State_Action_Rest);
+	}
+	RestTagListener.Reset();
+	ObservedRestAbilitySystem = AbilitySystem;
+	if (AbilitySystem)
+	{
+		RestTagListener = AbilitySystem->RegisterGameplayTagEvent(TerPlayerTags::State_Action_Rest)
+			.AddUObject(this, &ThisClass::OnRestTagChanged);
+	}
+}
+
+void UTerMusicRegionSubsystem::OnRestTagChanged(FGameplayTag Tag, int32 Count)
+{
+	QueueRefresh();
+}
+
 void UTerMusicRegionSubsystem::NotifyCatalogChanged()
 {
 	if (BossTag.IsValid())
@@ -110,6 +138,8 @@ void UTerMusicRegionSubsystem::RefreshMusic()
 
 	APawn* Pawn = GetLocalPawn();
 	ObservedPawn = Pawn;
+	UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
+	ObserveRestTag(AbilitySystem);
 	if (!Pawn || BossMusicPawn.Get() != Pawn)
 	{
 		BossMusicPawn.Reset();
@@ -121,16 +151,8 @@ void UTerMusicRegionSubsystem::RefreshMusic()
 		return;
 	}
 
-	if (BossTag.IsValid())
-	{
-		if (USoundBase* BossSound = Sound->FindSound(BossTag))
-		{
-			CancelRegionLoad();
-			Transition(*Sound, BossSound, BossFadeIn, BossFadeOut);
-			return;
-		}
-	}
-
+	bool bSuppressCombatMusic = AbilitySystem && AbilitySystem->GetAvatarActor() == Pawn
+		&& AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest);
 	ATerMusicRegion* Best = nullptr;
 	if (Pawn)
 	{
@@ -139,14 +161,30 @@ void UTerMusicRegionSubsystem::RefreshMusic()
 		for (const UPrimitiveComponent* Component : Overlaps)
 		{
 			ATerMusicRegion* Region = Component ? Cast<ATerMusicRegion>(Component->GetOwner()) : nullptr;
-			if (IsValid(Region) && !Region->Music.IsNull() && Region->IsMusicBounds(Component)
-				&& (!Best || Region->Priority > Best->Priority
+			if (!IsValid(Region) || !Region->IsMusicBounds(Component))
+			{
+				continue;
+			}
+
+			bSuppressCombatMusic |= Region->bSuppressCombatMusic;
+			if (!Region->Music.IsNull() && (!Best || Region->Priority > Best->Priority
 					|| (Region->Priority == Best->Priority && Region == SelectedRegion.Get())))
 			{
 				Best = Region;
 			}
 		}
 	}
+
+	if (!bSuppressCombatMusic && BossTag.IsValid())
+	{
+		if (USoundBase* BossSound = Sound->FindSound(BossTag))
+		{
+			CancelRegionLoad();
+			Transition(*Sound, BossSound, BossFadeIn, BossFadeOut, true);
+			return;
+		}
+	}
+
 	SelectedRegion = Best;
 	if (!Best)
 	{
@@ -166,15 +204,20 @@ void UTerMusicRegionSubsystem::RefreshMusic()
 				FStreamableDelegate::CreateUObject(this, &ThisClass::QueueRefresh));
 		}
 	}
-	if (RegionLoad && !RegionLoad->HasLoadCompleted())
+	if (!RegionLoad || RegionLoad->HasLoadCompleted())
 	{
-		return;
+		Transition(*Sound, Best->Music.Get(), Best->FadeInSeconds, Best->FadeOutSeconds);
+		RegionLoad.Reset();
 	}
-	Transition(*Sound, Best->Music.Get(), Best->FadeInSeconds, Best->FadeOutSeconds);
-	RegionLoad.Reset();
+
+	if (bSuppressCombatMusic && bPlayingCombatMusic)
+	{
+		Transition(*Sound, nullptr, 0.0f, 0.0f);
+	}
 }
 
-void UTerMusicRegionSubsystem::Transition(UTerSoundSubsystem& Sound, USoundBase* Music, float FadeIn, float FadeOut)
+void UTerMusicRegionSubsystem::Transition(UTerSoundSubsystem& Sound, USoundBase* Music, float FadeIn, float FadeOut,
+	bool bCombatMusic)
 {
 	UAudioComponent* Current = Sound.CurrentBGMComponent;
 	if (!Music)
@@ -184,17 +227,20 @@ void UTerMusicRegionSubsystem::Transition(UTerSoundSubsystem& Sound, USoundBase*
 			Sound.StopMusic(ActiveFadeOut);
 		}
 		OwnedMusic.Reset();
+		bPlayingCombatMusic = false;
 		return;
 	}
 	if (Current && Current == OwnedMusic.Get() && Current->GetSound() == Music && Current->IsPlaying())
 	{
 		ActiveFadeOut = FadeOut;
+		bPlayingCombatMusic = bCombatMusic;
 		return;
 	}
 	if (Sound.PlayWorldMusic(GetWorld(), Music, FadeIn, Current && Current == OwnedMusic.Get() ? ActiveFadeOut : FadeIn))
 	{
 		OwnedMusic = Sound.CurrentBGMComponent.Get();
 		ActiveFadeOut = FadeOut;
+		bPlayingCombatMusic = bCombatMusic;
 	}
 }
 
@@ -212,6 +258,7 @@ void UTerMusicRegionSubsystem::OnWorldEndPlay(UWorld& InWorld)
 {
 	bEndingWorld = true;
 	InWorld.GetTimerManager().ClearTimer(RefreshTimer);
+	ObserveRestTag(nullptr);
 	if (UGameInstance* Instance = InWorld.GetGameInstance())
 	{
 		Instance->GetOnPawnControllerChanged().RemoveDynamic(this, &ThisClass::OnPawnControllerChanged);

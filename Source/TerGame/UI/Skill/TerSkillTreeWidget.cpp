@@ -1,6 +1,5 @@
 #include "UI/Skill/TerSkillTreeWidget.h"
 
-#include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Sound/TerSoundSubsystem.h"
 
@@ -114,18 +113,19 @@ void UTerSkillTreeWidget::NativePreConstruct()
 
 void TerSkillUI::PlaySound(const UObject* WorldContext, const FTerSkillUISound& UISound)
 {
-    if (UISound.SoundTag.IsValid())
+    UTerSoundSubsystem* SoundSubsystem = UTerSoundSubsystem::Get(WorldContext);
+    if (!SoundSubsystem)
     {
-        if (UTerSoundSubsystem* SoundSubsystem = UTerSoundSubsystem::Get(WorldContext))
-        {
-            SoundSubsystem->PlayUI(UISound.SoundTag);
-        }
         return;
     }
-    if (UISound.Sound)
+
+    if (UISound.SoundTag.IsValid())
     {
-        // --- bIsUISound: 일시정지 중에도 재생된다.
-        UGameplayStatics::PlaySound2D(WorldContext, UISound.Sound, 1.0f, 1.0f, 0.0f, nullptr, nullptr, true);
+        SoundSubsystem->PlayUI(UISound.SoundTag);
+    }
+    else if (UISound.Sound)
+    {
+        SoundSubsystem->PlayUISound(UISound.Sound);
     }
 }
 

@@ -592,11 +592,17 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::FindActiveExtensionWidgetForPla
 	return Widget && (bIncludeInactive || Widget->IsActivated()) ? Widget : nullptr;
 }
 
+UCommonActivatableWidgetContainerBase* UTerUIManagerSubsystem::GetLayerForPlayer(ULocalPlayer* LocalPlayer,
+	FGameplayTag LayerTag) const
+{
+	const UTerUIRootLayout* Root = CurrentPolicy && LocalPlayer ? CurrentPolicy->GetRootLayout(LocalPlayer) : nullptr;
+	return Root ? Root->GetLayerWidget(LayerTag) : nullptr;
+}
+
 bool UTerUIManagerSubsystem::IsWidgetInLayerForPlayer(ULocalPlayer* LocalPlayer, FGameplayTag LayerTag,
 	const UTerUIActivatableWidget* Widget) const
 {
-	const UTerUIRootLayout* Root = CurrentPolicy && LocalPlayer ? CurrentPolicy->GetRootLayout(LocalPlayer) : nullptr;
-	const UCommonActivatableWidgetContainerBase* Layer = Root ? Root->GetLayerWidget(LayerTag) : nullptr;
+	const UCommonActivatableWidgetContainerBase* Layer = GetLayerForPlayer(LocalPlayer, LayerTag);
 	return Widget && Layer && Layer->GetWidgetList().Contains(Widget);
 }
 

@@ -10,6 +10,7 @@
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
+#include "UI/Style/TerUIStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerAssetManager)
 
@@ -105,6 +106,8 @@ void UTerAssetManager::StartInitialLoading()
 		AudioSettings->MasterSoundClass.ToSoftObjectPath(),
 		AudioSettings->MusicSoundClass.ToSoftObjectPath(),
 		AudioSettings->EffectsSoundClass.ToSoftObjectPath(),
+		AudioSettings->AmbientSoundClass.ToSoftObjectPath(),
+		UTerUIStyleSettings::Get().UISoundClass.ToSoftObjectPath(),
 		AudioSettings->DialogueSoundClass.ToSoftObjectPath() })
 	{
 		if (Path.IsValid())
