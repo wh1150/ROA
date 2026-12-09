@@ -34,3 +34,21 @@ RingArtwork 그룹별 시작 슬롯은 FRandomStream(FPlatformTime::Cycles)로 �
 
 ## 2026-11-19 코드 정리
 기준 develop / 36ea4015bf61a184251668478a2fda10abf7b845, 미커밋 포함. 화면 전환 멤버는 TerSkillScreenTransition.cpp로 이동, 배경/링/아크는 TerSkillScreenBackdrop.cpp 유지. GetBackdropGridEnd/ContentStart 및 optionalCurve BackdropPhase로 중복식을 단일화. 공개 설정/연출 시간 의미 보존. 정리 후 빌드/PIE 미실행.
+
+## Idle 전체 보기 범위
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+ComputeViewTarget이 정규화된 Fit 영역과 패딩으로 Idle 확대율을 제한한다. 캔버스 기준점과 화면 앵커로 위치를 구한 뒤 화면 안에 노드가 들어가는 범위로 보정한다. Focus 및 배경 투영은 기존 뷰 변환을 소비한다.
+
+## 세 시작 노드의 원호 배치
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+Node_Dash1 (-196,-400), Node_Burst1 (56,-546), Node_Shield (308,-400). 세 슬롯의 기존 하단 중앙 앵커와 중앙 정렬을 보존했다. 하위 노드와 연결 관계를 그대로 사용한다.
+
+## WBP Skill Tree 고정 배치 경계
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+직접 자식인 SkillTreeLayoutBounds의 고정 앵커 Canvas Slot을 ComputeViewTarget의 기준 사각형으로 사용한다. 유효한 슬롯이 없으면 기존 노드 범위를 사용한다.

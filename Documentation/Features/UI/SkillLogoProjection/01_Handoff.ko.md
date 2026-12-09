@@ -45,3 +45,21 @@
 WBP_SkillScreen > Class Defaults > Skill UI > Open Transition > Backdrop Fade Start Progress: 기본0.85. BaseCurve는 이0.85~1 정규화 구간의 opacity 곡선으로 사용(미할당=S자). BaseDelay/BaseDuration은 이제 참조 Background가 없을 때만 쓰는 기존 바탕 fallback이다. HexDuration/HexCurve가 배경 전환 구간을 결정한다.
 Ring Entrance > Randomize Ring Reveal Order: 기본true. 매번 열 때 그룹의 기본 시작 슬롯을 섞어 비순차적으로 겹쳐 블링크. Stagger/Duration/Blink 설정 유지. 이름별 RingRevealOverrides는 자동 순서보다 우선한다. false면 원래 WBP 순서.
 현재 C++ 구현/정적 검토만 완료. 빌드/PIE 미실행. 빌드·재시작 후 HexDuration을 길게 두고0.85 이전 배경/링 숨김,0.85~1 배경만 보간,1 이후 링 비순차 등장과 재오픈/역재생 닫기를 확인한다.
+
+## Idle 전체 보기 범위
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+WBP_SkillTree의 Skill UI > View > Idle Framing에서 Idle Fit Min/Max로 전체 보기 화면 범위를 설정한다. Use Idle Canvas Anchor로 트리 기준점을 지정하고 Idle Anchor에서 화면 목표점을 잡는다. 세 갈래의 배치는 NodeCanvas 디자이너의 원래 좌표를 따른다.
+
+## 세 시작 노드의 원호 배치
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+WBP_SkillTree의 NodeCanvas에서 대시·버스트·실드 시작 노드를 원호에 맞춰 이동했다. PIE에서 전체 보기로 열어 로고 주변의 원호와 각 갈래의 연결을 확인한다.
+
+## WBP Skill Tree 고정 배치 경계
+
+기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
+
+WBP_SkillTree > NodeCanvas > SkillTreeLayoutBounds의 Canvas Slot 위치와 크기를 조정한다. 현재 기준 크기는 1810×780이다. 노드를 영역 안에서 이동하고 전체 보기의 위치와 줌이 유지되는지 확인한다.

@@ -64,11 +64,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter=SetViewZoom, Category="Skill UI|1. View", meta=(DisplayName="Focus Zoom", ClampMin="0.05", ClampMax="10"))
     float ViewZoom = 1.0f;
 
-    // --- Idle(전체 보기) 배율. 트리가 이 배율로 화면에 다 들어가지 않으면 다 들어가도록 더 줄인다(Min Zoom까지).
+    // --- Idle(전체 보기) 최대 배율. 화면에 맞출 때 필요한 경우 Min Zoom 아래까지 줄인다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter=SetIdleZoom, Category="Skill UI|1. View", meta=(ClampMin="0.05", ClampMax="10"))
     float IdleZoom = 0.75f;
 
-    // --- 모든 배율(Focus·Idle·화면 맞춤)의 하한/상한.
+    // --- Focus 및 수동 조작의 기본 배율 하한. 전체 보기에서 더 낮은 값이 필요하면 그 값까지 허용한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View", meta=(ClampMin="0.05", ClampMax="10"))
     float MinZoom = 0.25f;
 
@@ -82,6 +82,20 @@ public:
     // --- Idle 상태에서 트리 전체를 화면에 맞출 때 가장자리 여백(Slate 단위).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View", meta=(ClampMin="0"))
     float IdleFitPadding = 80.0f;
+
+    // --- 전체 보기에서 노드가 차지할 수 있는 최대 화면 영역. 0~1 비율이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View|Idle Framing")
+    FVector2D IdleFitMin = FVector2D::ZeroVector;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View|Idle Framing")
+    FVector2D IdleFitMax = FVector2D::UnitVector;
+
+    // --- 캔버스에서 지정한 기준점을 화면의 Idle Anchor에 맞춘다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View|Idle Framing")
+    bool bUseIdleCanvasAnchor = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View|Idle Framing", meta=(EditCondition="bUseIdleCanvasAnchor"))
+    FVector2D IdleCanvasAnchor = FVector2D::ZeroVector;
 
     // --- Idle↔Focus 전환 시간(초). 0이면 즉시 이동한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Skill UI|1. View", meta=(DisplayName="Mode Transition Duration", ClampMin="0", Units="s"))
@@ -483,6 +497,10 @@ protected:
     // --- 노드를 찾는 범위의 루트. 하위 전체에서 UTerSkillNodeWidget을 노드로 취급한다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
     TObjectPtr<UCanvasPanel> NodeCanvas;
+
+    // --- NodeCanvas 아래의 고정 배치 경계. 위치와 크기는 WBP 슬롯에서 설정한다.
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UWidget> SkillTreeLayoutBounds;
 
     // --- 왼쪽 가장자리 fade 이미지(선택 사항). Fade Color/Width가 적용된다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
