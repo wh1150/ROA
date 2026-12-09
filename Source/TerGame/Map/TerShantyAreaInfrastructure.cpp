@@ -316,6 +316,7 @@ void TerShanty::SpawnAreaInfrastructure(UPCGComponent &Component, const UPCGTerS
 		{
 			House->FoundationDepth = H.Foundation;
 			House->FinishSpawning(T);
+			House->Rebuild();
 #if WITH_EDITOR
 			if (!World->IsGameWorld() && !FolderPath.IsNone())
 			{
