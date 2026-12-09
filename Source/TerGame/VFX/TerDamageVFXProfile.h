@@ -41,6 +41,8 @@ struct TERGAME_API FTerDamageVFXStage
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bSpreadToUnusedSites = false;
 	/** Empty allows all sites; otherwise selection is restricted to these SiteIds, including fallback. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FName> AllowedSiteIds;
+	/** When positive, choose this many distinct unused sites. Spread selects distant sites after a random first pick. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 RandomSiteCount = 0;
 	/** Complete effect set for this stage, not just the newly added layer. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FTerDamageVFXLayer> Layers;
 };

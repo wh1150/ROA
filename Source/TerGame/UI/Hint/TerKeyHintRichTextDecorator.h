@@ -13,7 +13,7 @@ class UTerKeyHintWidget;
  * Unknown ids show "[id]". Make a Blueprint subclass, fill Actions, and add it to
  * the rich text block's decorator classes.
  */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Config=Game)
 class TERGAME_API UTerKeyHintRichTextDecorator : public URichTextBlockDecorator
 {
 	GENERATED_BODY()
@@ -30,6 +30,12 @@ public:
 	/** Markup id → input whose bound key is shown. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint")
 	TMap<FName, TObjectPtr<UInputAction>> Actions;
+
+	UPROPERTY(Config, EditDefaultsOnly, Category="Ter|KeyHint")
+	TSoftClassPtr<UTerKeyHintWidget> SkillKeyHintClass;
+
+	UPROPERTY(Config, EditDefaultsOnly, Category="Ter|KeyHint")
+	FName SkillRepeatTextWidget;
 
 	/**
 	 * Axis actions (anything but Boolean, e.g. movement) show up to this many bound keys side by side in mapping

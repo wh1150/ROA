@@ -21,6 +21,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	// 절차적 걸음 노드가 올리는 다리 상태. 공격 GA가 다리 디딤 여부를 묻는다.
@@ -36,6 +37,13 @@ protected:
 	TObjectPtr<UStalkerLegBreakComponent> LegBreak;
 
 private:
+	void HandleHitSound(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& HitData,
+		const FTerDamageResolution& Resolution);
+
+	FDelegateHandle HitSoundDelegateHandle;
+
 	// 경직(장갑 파괴, 경직 몽타주) 동안 몸이 타겟 쪽으로 돌지 않게 이동 컴포넌트의 회전을 끄고, 끝나면 되돌린다.
 	// 공격 Ability가 취소되며 회전 설정을 되돌려 놓기 때문에, 그대로 두면 쓰러진 채로 플레이어를 따라 돈다.
 	// 경직 태그가 Ability 취소/StateTree 종료보다 먼저 붙어 그쪽 복원이 잠금 뒤에 오므로, 잠긴 동안 Tick이 그 복원을

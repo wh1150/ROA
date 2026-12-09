@@ -2,6 +2,7 @@
 
 #include "Animation/RigUnits/TerMuleHeavyPlant.h"
 #include "Animation/RigUnits/TerMuleSweep.h"
+#include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Misc/AutomationTest.h"
@@ -339,6 +340,63 @@ bool FTerMuleStationaryStompGaitTest::RunTest(const FString& Parameters)
 	for (int32 Foot = 0; Foot < 4; ++Foot)
 		TestTrue(TEXT("The next sweep plants at the new origin before lifting a foot"),
 			Unit.FootTargets[Foot].GetLocation().Equals(Ter::MuleRig::GetToeTipRest(Foot), 0.001));
+	{
+		// A body the sweep stance carried forward steps its drifted hind feet after it, one at a time, before the lunge.
+		namespace Sweep = Ter::MuleRig::Sweep;
+		const FVector HindStance = Unit.Feet[2].LandWorld;
+		const FTransform Stepped(FVector(0, 100, 0));
+		Context.SetToWorldSpaceTransform(Stepped);
+		Unit.SweepTime = Sweep::RaiseLeft;
+		Evaluate();
+		TestTrue(TEXT("One drifted hind foot steps after the sweep stance"),
+			Unit.Feet[2].HindStepTime >= 0.0 && Unit.Feet[3].HindStepTime < 0.0);
+		bool bLanded = false;
+		for (int32 Frame = 0; Frame < 40 && !bLanded; ++Frame)
+		{
+			Evaluate();
+			bLanded = Unit.bLandedThisFrame && Unit.LandedFootIndex == 2;
+		}
+		TestTrue(TEXT("The sweep's hind step lands past the stance under the moved body"),
+			bLanded && (Unit.Feet[2].LandWorld - HindStance).Equals(FVector(0, 155, 0), 0.01));
+		Evaluate();
+		TestTrue(TEXT("The other hind foot follows once the first is down"), Unit.Feet[3].HindStepTime >= 0.0);
+		for (int32 Frame = 0; Frame < 40 && Unit.Feet[3].HindStepTime >= 0.0; ++Frame) Evaluate();
+		Context.SetToWorldSpaceTransform(FTransform(FVector(0, 300, 0)));
+		Unit.SweepTime = Sweep::Launch - 0.1;
+		Evaluate();
+		TestTrue(TEXT("No hind step starts that could not land before the lunge"),
+			Unit.Feet[2].HindStepTime < 0.0 && Unit.Feet[3].HindStepTime < 0.0);
+	}
+	{
+		// The combo finisher carries the body forward: the front stance the arms return to moves with it, and the hind
+		// foot the finisher is not kicking up steps after it.
+		namespace Combo = Ter::MuleRig::ComboStomp;
+		Unit.SweepTime = -1.0;
+		Unit.ComboStompTime = 1.0 / 60.0;
+		Evaluate();
+		Unit.ComboStompTime = 0.2;
+		Evaluate();
+		const FVector FrontTargets[] = {Unit.FootTargets[0].GetLocation(), Unit.FootTargets[1].GetLocation()};
+		// The opening strikes step the body while the left arm still stands on its stance: that stance stays planted.
+		const FVector LeftStance = FTransform(FVector(0, 300, 0)).TransformPosition(FrontTargets[0]);
+		for (const double Time : {0.5, 1.1})
+		{
+			const FTransform Opening(FVector(0, Time < 1.0 ? 330.0 : 350.0, 0));
+			Context.SetToWorldSpaceTransform(Opening);
+			Unit.ComboStompTime = Time;
+			Evaluate();
+			TestTrue(*FString::Printf(TEXT("The left stance stays planted while the opening strikes step (%.1fs)"), Time),
+				Opening.TransformPosition(Unit.FootTargets[0].GetLocation()).Equals(LeftStance, 0.01));
+		}
+		Context.SetToWorldSpaceTransform(FTransform(FVector(0, 400, 0)));
+		Unit.ComboStompTime = Combo::ImpactTimes[1] + Combo::WeightTransfer + 0.05;
+		Evaluate();
+		TestTrue(TEXT("The finisher's hind step waits for the kicked foot and steps the other"),
+			Unit.Feet[3].HindStepTime >= 0.0 && Unit.Feet[2].HindStepTime < 0.0);
+		TestTrue(TEXT("The front stance the combo returns to follows the stepped body"),
+			Unit.FootTargets[0].GetLocation().Equals(FrontTargets[0], 0.01) && Unit.FootTargets[1].GetLocation().Equals(FrontTargets[1], 0.01));
+		Unit.ComboStompTime = -1.0;
+	}
 	return true;
 }
 
@@ -587,6 +645,31 @@ bool FTerMuleHeavyPlantGaitTest::RunTest(const FString& Parameters)
 			&& FMath::IsNearlyEqual(Unit.FootTargets[1].GetLocation().Z, Ter::MuleRig::GetToeTipRest(1).Z, 0.01);
 	}
 	TestTrue(TEXT("Both interrupted forelegs reach the ground before the next idle step"), bBothLanded);
+	{
+		// A goal that walks forward while the chassis rears steps each drifted hind foot back under the body, one at a time.
+		Context.SetToWorldSpaceTransform(FTransform::Identity);
+		Sample(0.0);
+		const FVector HindStance = Unit.Feet[2].LandWorld;
+		const FTransform Walked(FVector(0, 100, 0));
+		Context.SetToWorldSpaceTransform(Walked);
+		Sample(Apex);
+		TestTrue(TEXT("One drifted hind foot lifts while the other keeps the support"),
+			Unit.Feet[2].HindStepTime >= 0.0 && Unit.Feet[3].HindStepTime < 0.0);
+		bool bLanded = false;
+		double Peak = 0.0;
+		for (int32 Frame = 0; Frame < 40 && !bLanded; ++Frame)
+		{
+			Sample(Apex);
+			Peak = FMath::Max(Peak, Walked.TransformPosition(Unit.FootTargets[2].GetLocation()).Z - HindStance.Z);
+			bLanded = Unit.bLandedThisFrame && Unit.LandedFootIndex == 2;
+		}
+		// A long stride: past the stance under the moved body, but not so far that the foot steps back.
+		const FVector Landed = Walked.TransformPosition(Unit.FootTargets[2].GetLocation()) - HindStance;
+		TestTrue(TEXT("The hind step arcs over the floor and strides past the stance under the moved body"), bLanded && Peak > 10.0
+			&& FMath::IsNearlyZero(Landed.X, 0.01) && FMath::IsNearlyZero(Landed.Z, 0.01) && Landed.Y > 145.0 && Landed.Y < 170.0);
+		Sample(Apex);
+		TestTrue(TEXT("The other hind foot follows once the first is down"), Unit.Feet[3].HindStepTime >= 0.0);
+	}
 	return true;
 }
 

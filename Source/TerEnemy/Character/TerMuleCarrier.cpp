@@ -26,6 +26,8 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Common/TerEnemyHitSound.h"
+#include "Common/TerEnemyNativeGameplayTags.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "Common/TerSilkTrapAttackGroup.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/BoxComponent.h"
@@ -45,6 +47,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "VFX/TerDamageVFXComponent.h"
 #include "Physics/TerPhysics.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -78,6 +81,16 @@ namespace TerMulePrivate
 {
 	static TAutoConsoleVariable<int32> CVarLegacyAttacks(TEXT("Ter.Mule.LegacyAttacks"), UE_BUILD_SHIPPING ? 1 : 0,
 		TEXT("Include the legacy stationary two-foot stomp in the MULE's automatic attack selection."), ECVF_Cheat);
+#if WITH_EDITOR
+	static TAutoConsoleVariable<FString> CVarPIEAutoLoop(TEXT("Ter.Mule.PIEAutoLoop"), TEXT(""),
+		TEXT("PIE only: every MULE that begins play loops this melee attack (HeavyPlant, ComboStomp, StompSweep, BulldozerWindup),")
+		TEXT(" or Homing to cycle through all four homing attacks. Empty: off."));
+	static TAutoConsoleVariable<FString> CVarPIEAutoLoopMap(TEXT("Ter.Mule.PIEAutoLoopMap"), TEXT(""),
+		TEXT("PIE only: when set, Ter.Mule.PIEAutoLoop applies only in the map of this name (e.g. L_EnemyTest_wh). Empty: every map."));
+#endif
+	// The melee attacks that turn and step toward their target, in the order the homing preview loop plays them.
+	constexpr ETerMuleSlamPhase HomingLoopAttacks[] = {ETerMuleSlamPhase::HeavyPlant, ETerMuleSlamPhase::ComboStomp,
+		ETerMuleSlamPhase::StompSweep, ETerMuleSlamPhase::BulldozerWindup};
 	constexpr float EscapeSpiderFlightTime = 0.68f;
 	constexpr int32 EscapeDurationSeconds = 20;
 	constexpr double RewardDropRearOffset = 170.0;
@@ -159,16 +172,16 @@ ATerMuleCarrier::ATerMuleCarrier()
 	: BulldozerHoldTime(static_cast<float>(Ter::MuleRig::BulldozerDefaultHoldSeconds))
 {
 	PrimaryActorTick.bCanEverTick = true;
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Crater(TEXT("/Game/Crater_Decals/Decals/Dirt/MI_Decal_Crater_Dirt_03"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Crater(TEXT("/Game/Ter/Enemy/MULE/Effects/Decals/MI_MuleJumpCrater_Dirt"));
 	ComboCraterMaterial = Crater.Object;
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FinisherCrater(TEXT("/Game/Crater_Decals/Decals/Concrete/MI_Decal_Crater_Concrete_08"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FinisherCrater(TEXT("/Game/Ter/Enemy/MULE/Effects/Decals/MI_MuleJumpCrater_Dirt"));
 	ComboFinisherCraterMaterial = FinisherCrater.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> GroundDebris(TEXT("/Game/Ter/Enemy/MULE/Effects/NS_MuleGroundImpact"));
+	GroundImpactFX = GroundDebris.Object;
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Scrape(TEXT("/Game/Ter/Enemy/MULE/Effects/M_MuleGroundScrape"));
 	GroundScrapeMaterial = Scrape.Object;
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Underlay(TEXT("/Game/Ter/Enemy/MULE/Effects/M_MuleGroundScrapeUnderlay"));
 	GroundScrapeUnderlay = Underlay.Object;
-	static ConstructorHelpers::FObjectFinder<USoundWave> Vent(TEXT("/Game/Ter/Boss/Crunch/Sound/SW/SW_Steam01"));
-	EscapeVentSound = Vent.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> WindupCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_Windup"));
 	WindupSound = WindupCue.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DriveCue(TEXT("/Game/Ter/Enemy/MULE/Audio/Attacks/SC_Mule_Drive"));
@@ -366,6 +379,17 @@ void ATerMuleCarrier::BeginPlay()
 	Combat->SetFinishReactionWithoutMontage(true);
 	Combat->InitializeWithAbilitySystem(AbilitySystem);
 	DamageReceiver->InitializeWithAbilitySystem(AbilitySystem);
+	TInlineComponentArray<UTerDamageVFXComponent*> DamageVFXComponents;
+	GetComponents(DamageVFXComponents);
+	for (UTerDamageVFXComponent* DamageVFX : DamageVFXComponents)
+	{
+		DamageVFX->Initialize(GetMesh());
+		AbilitySystem->GetGameplayAttributeValueChangeDelegate(UTerEnemyAttributeSet::GetHealthAttribute())
+			.AddWeakLambda(DamageVFX, [this, DamageVFX](const FOnAttributeChangeData& Change)
+			{
+				DamageVFX->ProcessHealthDamage(Change.OldValue, Change.NewValue, Attributes->GetMaxHealth(), nullptr);
+			});
+	}
 	GetCharacterMovement()->MaxWalkSpeed = FollowSpeed;
 	if (ProceduralRigClass)
 	{
@@ -374,7 +398,29 @@ void ATerMuleCarrier::BeginPlay()
 		UpdateRigBrokenLegs();
 	}
 	for (TActorIterator<ATerSilkTrapSpider> It(GetWorld()); It; ++It) It->AddMuleToAvoid(this);
+#if WITH_EDITOR
+	StartPIEAutoLoop();
+#endif
 }
+
+#if WITH_EDITOR
+void ATerMuleCarrier::StartPIEAutoLoop()
+{
+	// Same as the Ter.Test.Mule*Loop console commands, without typing them on every PIE session.
+	if (GetWorld()->WorldType != EWorldType::PIE) return;
+	const FString Map = TerMulePrivate::CVarPIEAutoLoopMap.GetValueOnGameThread();
+	if (!Map.IsEmpty() && UWorld::RemovePIEPrefix(GetWorld()->GetMapName()) != Map) return;
+	const FString AutoLoop = TerMulePrivate::CVarPIEAutoLoop.GetValueOnGameThread();
+	if (AutoLoop == TEXT("Homing"))
+	{
+		SetMeleeLoopForCheat(nullptr, true, TerMulePrivate::HomingLoopAttacks[0]);
+		HomingLoopStep = 0;
+		return;
+	}
+	const int64 Pattern = AutoLoop.IsEmpty() ? INDEX_NONE : StaticEnum<ETerMuleSlamPhase>()->GetValueByNameString(AutoLoop);
+	if (Pattern != INDEX_NONE) SetMeleeLoopForCheat(nullptr, true, static_cast<ETerMuleSlamPhase>(Pattern));
+}
+#endif
 
 void ATerMuleCarrier::GetSpiderAvoidanceContacts(TArray<FVector, TInlineAllocator<4>>& OutContacts) const
 {
@@ -511,7 +557,20 @@ void ATerMuleCarrier::UpdateRigPresentation(UControlRigComponent* Component)
 
 void ATerMuleCarrier::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (SteamVoice.IsValid()) SteamVoice->Stop();
 	bEndingPlay = true;
+	GetWorldTimerManager().ClearTimer(DeathEffectsTimer);
+	const TArray<TWeakObjectPtr<UNiagaraComponent>> RemainingEffects = MuleEffects.Array();
+	for (const auto& Weak : RemainingEffects)
+	{
+		if (UNiagaraComponent* Effect = Weak.Get())
+		{
+			Effect->OnSystemFinished.RemoveDynamic(this, &ATerMuleCarrier::OnMuleEffectFinished);
+			if (Effect->PoolingMethod == ENCPoolMethod::None) Effect->SetAutoDestroy(true);
+			Effect->Deactivate();
+		}
+	}
+	MuleEffects.Reset();
 	DamageReceiver->OnCombatResolved.Remove(HitSoundDelegateHandle);
 	HitSoundDelegateHandle.Reset();
 	GetWorldTimerManager().ClearTimer(JointStopTimer);
@@ -1115,8 +1174,8 @@ void ATerMuleCarrier::MulticastBlastFX_Implementation(UNiagaraSystem* System, US
 	FVector_NetQuantize10 Location, FRotator Rotation, float Scale)
 {
 	if (!System || GetNetMode() == NM_DedicatedServer) return;
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation,
-		FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+	TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation,
+		FVector(Scale), true, true, ENCPoolMethod::AutoRelease));
 	if (Sound) UGameplayStatics::PlaySoundAtLocation(this, Sound, Location);
 }
 
@@ -1127,8 +1186,28 @@ void ATerMuleCarrier::SpawnExecutionFX(UNiagaraSystem* System, const FVector& Lo
 	// Paired rock and dust emitters represent one burst at the same contact.
 	if (HasAuthority() && (System == GroundImpactFX || (!GroundImpactFX && System == SlamFootDustFX)))
 		MulticastSoilBurst(Location);
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation,
-		FVector(Scale, Scale * WidthScale, Scale), true, true, ENCPoolMethod::AutoRelease);
+	TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation,
+		FVector(Scale, Scale * WidthScale, Scale), true, true, ENCPoolMethod::AutoRelease));
+}
+
+void ATerMuleCarrier::SpawnGroundDebris(const FVector& Surface, const FVector& Normal, const FVector& Direction, const float Strength)
+{
+	if (!GroundImpactFX) return;
+	if (HasAuthority()) MulticastSoilBurst(Surface - FVector(0, 0, 37));
+	if (GetNetMode() == NM_DedicatedServer) return;
+	const float Scale = SlamFootImpactScale * Strength;
+	const FRotator Rotation = FRotationMatrix::MakeFromZY(Normal, Direction).Rotator();
+	if (UNiagaraComponent* Debris = TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), GroundImpactFX,
+		Surface + Normal * 8.0, Rotation, FVector(Scale, Scale * 1.8f, Scale), true, false, ENCPoolMethod::AutoRelease)))
+	{
+		static const FName CountNames[] = {TEXT("User.ChunksMin"), TEXT("User.ChunksMax"),
+			TEXT("User.Rocks80Min"), TEXT("User.Rocks80Max"), TEXT("User.Rocks30Min"), TEXT("User.Rocks30Max")};
+		constexpr int32 Counts[] = {7, 10, 4, 6, 6, 9};
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Counts); ++I)
+			Debris->SetVariableInt(CountNames[I], FMath::Max(1, FMath::RoundToInt(Counts[I] * Strength * Strength)));
+		Debris->SetVariableFloat(TEXT("User.DebrisVelocityScale"), Strength);
+		Debris->Activate();
+	}
 }
 
 void ATerMuleCarrier::ApplyExecutionPose(double& Pitch, double& Roll, FVector& Offset, const float DeltaSeconds)
@@ -1206,24 +1285,48 @@ void ATerMuleCarrier::FinishExecution()
 
 void ATerMuleCarrier::UpdateLegDamageFX(const float DeltaSeconds)
 {
-	if (bExecutionActive) return;
+	if (bExecutionActive || !(WarningLegMask | BrokenLegMask)) return;
+	LegWarningCountdown[0] -= DeltaSeconds;
+	if (LegWarningCountdown[0] <= 0.0f)
+	{
+		LegWarningCountdown[0] = FMath::FRandRange(1.2f, 2.0f);
+		// One diagonal pair per pulse: front-left/rear-right or front-right/rear-left.
+		const int32 Front = FMath::RandHelper(2);
+		const FName FrontJoint = (BrokenLegMask & (1 << Front))
+			? (Front == 0 ? StumpBoneFL : StumpBoneFR) : TerMulePrivate::LegDamageJoints[Front][1];
+		const FName SparkJoints[] = {FrontJoint, Front == 0 ? FName(TEXT("Leg_BR_Mid")) : FName(TEXT("Leg_BL_Mid"))};
+		for (const FName Joint : SparkJoints)
+		{
+			if (!LegDamageSparkFX || !GetMesh()->DoesSocketExist(Joint)) continue;
+			const FVector At = GetMesh()->GetSocketLocation(Joint);
+			const FVector Outward = (At - GetActorLocation()).GetSafeNormal();
+			TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), LegDamageSparkFX, At + Outward * 12.0f,
+				FRotationMatrix::MakeFromZ(Outward).Rotator(), FVector(FMath::Max(LegDamageFXScale, 0.0f)),
+				true, true, ENCPoolMethod::AutoRelease));
+		}
+	}
+	LegWarningCountdown[1] -= DeltaSeconds;
+	if (LegWarningCountdown[1] > 0.0f) return;
+	LegWarningCountdown[1] = FMath::FRandRange(0.8f, 1.8f);
+	if (!LegDamageSmokeFX || !CanEmitSteam() || GetWorld()->GetTimeSeconds() < AttackIdleUntil
+		|| (GetVelocity().SizeSquared2D() < 25.0 && !bTurningWithLegs)) return;
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		if (!(WarningLegMask & (1 << Index)) || (BrokenLegMask & (1 << Index))) continue;
-		LegWarningCountdown[Index] -= DeltaSeconds;
-		if (LegWarningCountdown[Index] > 0.0f) continue;
-		LegWarningCountdown[Index] = FMath::FRandRange(0.8f, 1.8f);
 		// 정강이 관절과 함께 같은 다리의 다른 관절 하나(골반·허벅지·무릎·종아리 중 무작위)에서도 튄다.
 		const FName* OtherJoints = TerMulePrivate::LegDamageJoints[Index];
-		const FName Joints[] = {TerMulePrivate::LegBones[Index], OtherJoints[FMath::RandHelper(UE_ARRAY_COUNT(TerMulePrivate::LegDamageJoints[0]))]};
+		const FName Joints[] = {TerMulePrivate::LegBones[Index],
+			OtherJoints[FMath::RandHelper(UE_ARRAY_COUNT(TerMulePrivate::LegDamageJoints[0]))]};
 		for (const FName Joint : Joints)
 		{
 			if (!GetMesh()->DoesSocketExist(Joint)) continue;
 			const FVector At = GetMesh()->GetSocketLocation(Joint);
-			const FRotator Direction = (At - GetActorLocation()).Rotation();
-			for (UNiagaraSystem* FX : {LegDamageSparkFX.Get(), LegDamageSmokeFX.Get()})
-				if (FX) UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), FX, At, Direction,
-					FVector(FMath::Max(LegDamageFXScale, 0.0f)), true, true, ENCPoolMethod::AutoRelease);
+			if (TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), LegDamageSmokeFX, At,
+				FRotationMatrix::MakeFromZ(At - GetActorLocation()).Rotator(),
+				FVector(FMath::Max(LegDamageFXScale, 0.0f)), true, true, ENCPoolMethod::AutoRelease)))
+			{
+				if (LegDamageSmokeFX == RiseSteamFX) PlaySteamSound(At);
+			}
 		}
 	}
 }
@@ -1363,6 +1466,68 @@ FTerPendingDrop ATerMuleCarrier::ConsumePendingDrop()
 	return MoveTemp(PendingDrop);
 }
 
+UNiagaraComponent* ATerMuleCarrier::TrackMuleEffect(UNiagaraComponent* Effect)
+{
+	if (!Effect) return nullptr;
+	if (!MuleEffects.Contains(Effect))
+	{
+		MuleEffects.Add(Effect);
+		Effect->OnSystemFinished.AddUniqueDynamic(this, &ATerMuleCarrier::OnMuleEffectFinished);
+	}
+	if (DeathEffectsStart >= 0.0)
+	{
+		static const FName DeathStartParameter(TEXT("User.DeathStartTime"));
+		bool bSupportsDeathFade = false;
+		const float PreviousStart = Effect->GetVariableFloat(DeathStartParameter, bSupportsDeathFade);
+		if (bSupportsDeathFade && PreviousStart != static_cast<float>(DeathEffectsStart))
+			Effect->SetVariableFloat(DeathStartParameter, static_cast<float>(DeathEffectsStart));
+	}
+	return Effect;
+}
+
+void ATerMuleCarrier::OnMuleEffectFinished(UNiagaraComponent* Effect)
+{
+	MuleEffects.Remove(Effect);
+	Effect->OnSystemFinished.RemoveDynamic(this, &ATerMuleCarrier::OnMuleEffectFinished);
+}
+
+void ATerMuleCarrier::MulticastFadeDeathEffects_Implementation()
+{
+	if (DeathEffectsStart >= 0.0 || GetNetMode() == NM_DedicatedServer) return;
+	TInlineComponentArray<UNiagaraComponent*> AttachedEffects;
+	GetComponents(AttachedEffects);
+	for (UNiagaraComponent* Effect : AttachedEffects) TrackMuleEffect(Effect);
+	DeathEffectsStart = GetWorld()->GetTimeSeconds();
+	for (const auto& Weak : MuleEffects)
+		if (UNiagaraComponent* Effect = Weak.Get()) TrackMuleEffect(Effect);
+	// Niagara computes the fade; only stop emission and final cleanup need callbacks.
+	GetWorldTimerManager().SetTimer(DeathEffectsTimer, this, &ATerMuleCarrier::UpdateDeathEffects, 17.0f, false);
+}
+
+void ATerMuleCarrier::UpdateDeathEffects()
+{
+	const float Elapsed = GetWorld()->GetTimeSeconds() - DeathEffectsStart;
+	const TArray<TWeakObjectPtr<UNiagaraComponent>> Effects = MuleEffects.Array();
+	for (const auto& Weak : Effects)
+	{
+		UNiagaraComponent* Effect = Weak.Get();
+		if (!Effect) { MuleEffects.Remove(Weak); continue; }
+		if (Elapsed >= 20.0f)
+		{
+			// Completion releases pooled components; never destroy a component reused by another effect.
+			if (Effect->PoolingMethod == ENCPoolMethod::None) Effect->DestroyComponent();
+			else Effect->DeactivateImmediate();
+			MuleEffects.Remove(Weak);
+			continue;
+		}
+		if (Effect->PoolingMethod == ENCPoolMethod::None) Effect->SetAutoDestroy(true);
+		Effect->Deactivate();
+	}
+	if (Elapsed < 20.0f)
+		GetWorldTimerManager().SetTimer(DeathEffectsTimer, this, &ATerMuleCarrier::UpdateDeathEffects,
+			FMath::Max(20.0f - Elapsed, 0.01f), false);
+}
+
 void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlayerKill)
 {
 	if (bDestroyed) return;
@@ -1394,6 +1559,7 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlaye
 	FTerDamageResolution Resolution;
 	Resolution.bKilled = true;
 	Combat->HandleDamageResolved(FTerGameplayEffectContext(), FTerCombatHitData(), Resolution);
+	MulticastFadeDeathEffects();
 	GetCharacterMovement()->DisableMovement();
 	if (bExecutionFinale)
 	{
@@ -1882,8 +2048,8 @@ void ATerMuleCarrier::SpawnWreckChunks(const FName OnlyEntry, const bool bLaunch
 			LaunchedFlyingParts.Add(Actor);
 			++Launched;
 			if (!FlyingParts.SmokeTrailFX) continue;
-			UNiagaraComponent* Smoke = UNiagaraFunctionLibrary::SpawnSystemAttached(FlyingParts.SmokeTrailFX, Root, NAME_None,
-				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true);
+			UNiagaraComponent* Smoke = TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAttached(FlyingParts.SmokeTrailFX, Root, NAME_None,
+				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true));
 			if (!Smoke) continue;
 			Smoke->SetUsingAbsoluteScale(true);
 			Smoke->SetWorldScale3D(FVector(FMath::Clamp(Source.Mesh->GetBounds().SphereRadius * FlyingParts.SmokeScalePerCm,
@@ -1959,6 +2125,13 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 				{
 					if (!GetActorTransform().Equals(BulldozerLoopStart))
 						bResetGaitOnLoopReturn = SetActorTransform(BulldozerLoopStart, false, nullptr, ETeleportType::TeleportPhysics);
+					if (HomingLoopStep != INDEX_NONE)
+					{
+						PreviewMeleeAttack = TerMulePrivate::HomingLoopAttacks[HomingLoopStep];
+						HomingLoopStep = (HomingLoopStep + 1) % UE_ARRAY_COUNT(TerMulePrivate::HomingLoopAttacks);
+						UE_LOG(LogTemp, Display, TEXT("MULE homing loop: %s"), *StaticEnum<ETerMuleSlamPhase>()->GetNameStringByValue(
+							static_cast<int64>(PreviewMeleeAttack)));
+					}
 					if (PreviewMeleeAttack == ETerMuleSlamPhase::StompSweep) BeginStompSweep(BulldozerLoopTarget.Get());
 					else if (PreviewMeleeAttack == ETerMuleSlamPhase::ComboStomp) BeginComboStomp(BulldozerLoopTarget.Get());
 					else if (PreviewMeleeAttack == ETerMuleSlamPhase::HeavyPlant) BeginHeavyPlant(BulldozerLoopTarget.Get());
@@ -2355,9 +2528,12 @@ void ATerMuleCarrier::LaunchEmergencySpiders()
 			const FVector Port = Spider->GetActorLocation();
 			Spider->SetActorRotation((Landing - Port).GetSafeNormal2D().Rotation());
 			Spider->UnfoldFromSidePort(TerMulePrivate::EscapeSpiderFlightTime);
-			if (RiseSteamFX) UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, RiseSteamFX, Port,
-				FRotationMatrix::MakeFromZ(Right * Side - FVector::UpVector * 0.3).Rotator(), FVector(0.65), true, true, ENCPoolMethod::AutoRelease);
-			if (Index == 0 && EscapeVentSound) UGameplayStatics::PlaySoundAtLocation(this, EscapeVentSound, Port, 0.55f, 1.15f);
+			if (RiseSteamFX && CanEmitSteam())
+			{
+				if (TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, RiseSteamFX, Port,
+					FRotationMatrix::MakeFromZ(Right * Side - FVector::UpVector * 0.3).Rotator(), FVector(0.65), true, true, ENCPoolMethod::AutoRelease)))
+					PlaySteamSound(Port);
+			}
 			Spider->SetAttackGroup(SpiderGroup);
 			EmergencySpiders.Add(Spider);
 		}
@@ -2775,6 +2951,13 @@ void ATerMuleCarrier::UpdateBodyPresentation(const float DeltaSeconds)
 
 }
 
+bool ATerMuleCarrier::CanEmitSteam() const
+{
+	return bEngaged && !bDestroyed && !bDowned && !bExecutionActive && WakeProgress >= 1.0f
+		&& SlamPhase == ETerMuleSlamPhase::None && DeploymentPhase == ETerMuleDeploymentPhase::Idle
+		&& !IsDeployingArmorSpiders() && GetCharacterMovement()->IsMovingOnGround();
+}
+
 void ATerMuleCarrier::UpdateSteam(const float DeltaSeconds)
 {
 	const float Yaw = GetActorRotation().Yaw;
@@ -2782,30 +2965,30 @@ void ATerMuleCarrier::UpdateSteam(const float DeltaSeconds)
 	PreviousSteamYaw = Yaw;
 	if (!bEngaged || bDestroyed || !RiseSteamFX || GetNetMode() == NM_DedicatedServer || DeltaSeconds <= 0.0f) return;
 	SteamPulseCooldown = FMath::Max(0.0f, SteamPulseCooldown - DeltaSeconds);
-	if (WakeProgress < 1.0f)
+	if (!CanEmitSteam())
 	{
-		if (SteamPulseCooldown > 0.0f) return;
-		for (int32 Index = 0; Index < 12; ++Index)
-		{
-			const uint16 Bit = 1 << Index;
-			if ((RiseSteamMask & Bit) || WakeProgress < RiseSteamProgress[Index]) continue;
-			RiseSteamMask |= Bit;
-			EmitSteamOutlet(Index);
-			SteamPulseCooldown = 0.18f;
-			return;
-		}
+		bSteamMotionActive = false;
 		return;
 	}
-	// Do not catch up overdue cosmetic rise jets after a hitch or after reaching the standing pose.
-	RiseSteamMask = 0x0fff;
-	if (!bDowned && GetVelocity().SizeSquared2D() < 25.0 && TurnDelta < 0.05f)
+	const bool bAfterAttack = GetWorld()->GetTimeSeconds() < AttackIdleUntil;
+	if (!bAfterAttack && GetVelocity().SizeSquared2D() < 25.0 && TurnDelta < 0.05f)
 	{
 		bSteamMotionActive = false;
 		return;
 	}
 	if (!bSteamMotionActive)
 	{
-		for (float& Delay : MotionSteamDelays) Delay = FMath::FRandRange(0.05f, 1.8f);
+		for (float& Delay : MotionSteamDelays) Delay = FMath::FRandRange(bAfterAttack ? 3.0f : 0.05f, bAfterAttack ? 6.0f : 1.8f);
+		if (bAfterAttack)
+		{
+			// One staggered exhaust pulse per leg during the one-second recovery.
+			for (int32 Leg = 0; Leg < 4; ++Leg)
+			{
+				const int32 Joint = FMath::RandRange((BrokenLegMask & (1 << Leg)) ? 1 : 0, 2);
+				MotionSteamDelays[Leg * 3 + Joint] = 0.03f + Leg * 0.23f;
+			}
+			SteamPulseCooldown = 0.0f;
+		}
 		bSteamMotionActive = true;
 	}
 	const int32 FirstOutlet = bDowned ? 6 : 0;
@@ -2818,11 +3001,12 @@ void ATerMuleCarrier::UpdateSteam(const float DeltaSeconds)
 	if (SteamPulseCooldown > 0.0f || MotionSteamDelays[NextOutlet] > 0.0f) return;
 	EmitSteamOutlet(NextOutlet);
 	MotionSteamDelays[NextOutlet] = FMath::FRandRange(3.0f, 6.0f);
-	SteamPulseCooldown = FMath::FRandRange(0.18f, 0.3f);
+	SteamPulseCooldown = bAfterAttack ? 0.18f : FMath::FRandRange(0.18f, 0.3f);
 }
 
 void ATerMuleCarrier::EmitSteamOutlet(const int32 OutletIndex)
 {
+	if (!CanEmitSteam()) return;
 	const int32 LegIndex = OutletIndex / 3;
 	const int32 JointIndex = OutletIndex % 3;
 	// The surviving knee/hip still carry an amputated leg; only the missing ankle is excluded.
@@ -2838,9 +3022,22 @@ void ATerMuleCarrier::EmitSteamOutlet(const int32 OutletIndex)
 	Direction = Direction * FMath::Cos(Elevation) + FVector::UpVector * FMath::Sin(Elevation);
 	const FQuat Rotation = FRotationMatrix::MakeFromZ(Direction).ToQuat();
 	static constexpr double Scales[] = {1.0, 0.7, 0.65};
-	UNiagaraFunctionLibrary::SpawnSystemAttached(RiseSteamFX, GetMesh(), Bone,
+	if (TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAttached(RiseSteamFX, GetMesh(), Bone,
 		FVector::ZeroVector, (Outlet.GetRotation().Inverse() * Rotation).Rotator(), FVector(Scales[JointIndex]),
-		EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::AutoRelease, true);
+		EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::AutoRelease, true)))
+		PlaySteamSound(Outlet.GetLocation());
+}
+
+void ATerMuleCarrier::PlaySteamSound(const FVector& Location)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	// Outlet bursts share one voice; skipped hisses are never queued or played late.
+	if (Now < NextSteamSoundTime || (SteamVoice.IsValid() && SteamVoice->IsPlaying())) return;
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		SteamVoice = Sound->SpawnAtLocation(TerEnemyNativeGameplayTags::Sound_Enemy_Mule_Steam, Location);
+		if (SteamVoice.IsValid()) NextSteamSoundTime = Now + 0.65;
+	}
 }
 
 void ATerMuleCarrier::UpdateDeployment(const float DeltaSeconds)
@@ -2996,6 +3193,16 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		SlamElapsed += DeltaSeconds * PlayRate;
 		const double Time = MotionTime(SlamElapsed);
 		const double PreviousTime = MotionTime(Previous);
+		// 앞발이 지면을 박차는 동안 살짝 틀기 시작해, 두 앞발이 뜬 뒤 정점 직후까지 대상 쪽으로 돌아선다.
+		// 정점 뒤에는 회전이 잦아들어 멈추고, 나머지 낙하는 그 방향으로 내려찍는다.
+		const double FollowThroughEnd = ApexPlayback + AimFollowThrough * PlayRate;
+		if (Time >= PushTurnStart && SlamElapsed < FollowThroughEnd)
+		{
+			const bool bPushing = Time < FrontPushEnd;
+			const double Scale = bPushing ? FMath::SmoothStep(PushTurnStart, FrontPushEnd, Time)
+				: 1.0 - FMath::SmoothStep(ApexPlayback, FollowThroughEnd, static_cast<double>(SlamElapsed));
+			UpdateMeleeAim(DeltaSeconds, Scale, bPushing ? HeavyPlantPushTurn : HeavyPlantMaxTurn, HeavyPlantTurnSpeed, GetRestHindMidpoint());
+		}
 		if (PreviousTime < Loaded && Time >= Loaded) MulticastJointStroke(ETerMuleMotorPattern::Plant, 0.68f, 0.57f, 0.0f);
 		if (PreviousTime < Apex && Time >= Apex) MulticastJointStroke(ETerMuleMotorPattern::Plant, 0.98f, 0.66f, 1.64f);
 		if (Time < Apex) UpdateAttackWarning(DeltaSeconds);
@@ -3016,6 +3223,24 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 	{
 		using namespace Ter::MuleRig::Sweep;
 		UpdateAttackWarning(DeltaSeconds);
+		if (SlamElapsed < Launch)
+		{
+			// 2연타는 한 타마다 대상 쪽으로 한 걸음 내딛으며 돌아선다.
+			UpdateSweepStep(1, Previous);
+			UpdateSweepStep(2, Previous);
+			// 왼다리 후리기 자세부터 뛰어들기 직전까지 디딘 오른 앞발을 축으로 대상 쪽으로 돈다.
+			if (Previous < RaiseLeft && SlamElapsed >= RaiseLeft)
+			{
+				MeleeAimStartYaw = GetActorRotation().Yaw;
+				MeleeAimTurnRate = 0.0;
+			}
+			if (SlamElapsed >= RaiseLeft)
+				UpdateMeleeAim(DeltaSeconds, 1.0 - FMath::SmoothStep(Launch - 0.15, Launch, static_cast<double>(SlamElapsed)),
+					SweepMaxTurn, SweepTurnSpeed, ComboContacts[1]);
+			PushComboContactsToRig();
+		}
+		// The lunge and its authored turn follow the heading the windup ended on.
+		else if (Previous < Launch) SweepStartRotation = GetActorRotation();
 		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(StampTimes); ++Beat)
 		{
 			// The second stroke includes the pause after the opener.
@@ -3064,6 +3289,13 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 	{
 		using namespace Ter::MuleRig::ComboStomp;
 		UpdateAttackWarning(DeltaSeconds);
+		// 초반 2연타는 후려치기 2연타와 같은 걸음으로 대상 쪽에 내딛으며 돈다.
+		for (int32 Beat = 0; Beat < Finisher; ++Beat)
+			UpdateStrikeStep((Beat == 0 ? 0.0 : ImpactTimes[Beat - 1]) + WeightTransfer, ImpactTimes[Beat], IsRight(Beat) ? 1 : 0, Previous,
+				SweepStepAdvance);
+		// 3타(오른발 헤비)도 대상 쪽으로 한 걸음 내딛으며 돈다. 왼발을 딛고 있어 반시계로는 덜 돈다.
+		UpdateStrikeStep(ImpactTimes[1] + WeightTransfer, HeavyImpact, 1, Previous, ComboStepAdvance);
+		PushComboContactsToRig();
 		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(ImpactTimes); ++Beat)
 		{
 			if (Beat > 0)
@@ -3286,9 +3518,7 @@ void ATerMuleCarrier::SpawnJumpContactEffects(const double Before, const double 
 		// The dust sizes its billboards from local X. Widen local Y across the stance.
 		constexpr float LandingWidth = 1.8f;
 		const FRotator LandingYaw(0.0, GetActorRotation().Yaw, 0.0);
-		// GroundBreak throws its rocks along local +Y. Project the incoming impulse onto the contact surface.
-		const FRotator BreakRotation = FRotationMatrix::MakeFromZY(FloorNormal, ImpactDirection).Rotator();
-		SpawnExecutionFX(GroundImpactFX, Foot, SlamFootImpactScale, LandingWidth, BreakRotation);
+		SpawnGroundDebris(Foot + FVector(0, 0, 37), FloorNormal, ImpactDirection, 1.0f);
 		SpawnExecutionFX(SlamFootDustFX, Foot, SlamFootDustScale, LandingWidth, LandingYaw);
 	}
 }
@@ -3602,7 +3832,7 @@ void ATerMuleCarrier::SweepGroundImpact(FVector Contact, bool bHull, const FVect
 	if (FindLandingLocation(Contact, Floor)) Contact.Z = Floor.Z - 37.0;
 	MulticastAttackSound(bHull ? SlamSound : StompSound, Contact);
 	const float Scale = bHull ? 1.18f : 0.70f;
-	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * Scale);
+	SpawnGroundDebris(Contact + FVector(0, 0, 37), FVector::UpVector, GetSlamImpactDirection(), 0.8f);
 	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * Scale);
 	AActor* Target = SlamTarget.Get();
 	if (!IsValid(Target)) return;
@@ -3623,7 +3853,8 @@ void ATerMuleCarrier::DispatchSweepHit(AActor* Target, const FVector& Contact, F
 	FTerCombatHitDispatchParams Hit = MakeStompHit(Target, Contact);
 	Hit.HitId = HitId;
 	if (HitId != TerMulePrivate::SweepStampId) Hit.HeldParryAttack = &SweepParry;
-	Hit.AttackDirection = SweepStartRotation.Vector().GetSafeNormal2D();
+	// The flurry stamps land along the heading their steps turned to; the lunge keeps the heading it set off on.
+	Hit.AttackDirection = (HitId == TerMulePrivate::SweepStampId ? GetActorRotation() : SweepStartRotation).Vector().GetSafeNormal2D();
 	Hit.bUseAttackDirectionForGuard = true;
 	Hit.HitResult.ImpactNormal = -Hit.AttackDirection;
 	Hit.AttackType = bWeak ? ETerAttackType::Weak : ETerAttackType::Strong;
@@ -3799,16 +4030,88 @@ void ATerMuleCarrier::BeginComboStomp(AActor* Target)
 void ATerMuleCarrier::CacheStompContacts()
 {
 	GetStompFootprint(ComboContacts);
-	const FTransform& ToWorld = ProceduralRig->GetComponentTransform();
-	static const FName ContactVariables[] = {TEXT("CarrierComboContactFL"), TEXT("CarrierComboContactFR")};
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		FVector Floor;
 		ComboFloorNormals[Side] = FVector::ZeroVector;
 		if (FindLandingLocation(ComboContacts[Side], Floor, &ComboFloorNormals[Side])) ComboContacts[Side].Z = Floor.Z - 37.0;
-		if (UControlRig* Rig = ProceduralRig->GetControlRig())
-			Rig->SetPublicVariableValue<FVector>(ContactVariables[Side], ToWorld.InverseTransformPosition(ComboContacts[Side]));
+		ComboContactLocal[Side] = GetActorTransform().InverseTransformPosition(ComboContacts[Side]);
 	}
+	PushComboContactsToRig();
+}
+
+void ATerMuleCarrier::PushComboContactsToRig()
+{
+	UControlRig* Rig = ProceduralRig->GetControlRig();
+	if (!Rig) return;
+	const FTransform& ToWorld = ProceduralRig->GetComponentTransform();
+	static const FName ContactVariables[] = {TEXT("CarrierComboContactFL"), TEXT("CarrierComboContactFR")};
+	for (int32 Side = 0; Side < 2; ++Side)
+		Rig->SetPublicVariableValue<FVector>(ContactVariables[Side], ToWorld.InverseTransformPosition(ComboContacts[Side]));
+}
+
+void ATerMuleCarrier::UpdateSweepStep(const int32 Beat, const double Previous)
+{
+	using namespace Ter::MuleRig::Sweep;
+	// The step rides the striking foot's existing stroke, from its lift to its impact.
+	UpdateStrikeStep(StampTimes[Beat] - (Beat == 1 ? 0.50 : 0.36), StampTimes[Beat], Ter::MuleRig::ComboStomp::IsRight(Beat) ? 1 : 0,
+		Previous, SweepStepAdvance);
+}
+
+void ATerMuleCarrier::UpdateStrikeStep(const double Lift, const double Impact, const int32 Side, const double Previous,
+	const double MaxAdvance)
+{
+	if (SlamElapsed < Lift || Previous >= Impact) return;
+	if (Previous < Lift)
+	{
+		// Turn toward the target within its caps, then step until the strike spot reaches it, at most MaxAdvance.
+		SweepStepStart = GetActorTransform();
+		SweepStepYaw = SweepStepDistance = 0.0;
+		const double StartYaw = SweepStepStart.Rotator().Yaw;
+		// A turn away from the other, planted front foot pushes that foot outward under the body, which its leg follows, so
+		// the body pivots about its hind legs and swings its front toward the target. A turn toward it pulls the foot in
+		// under the chest, so that turn stays small and pivots just behind the foot; pivoting farther back carries the foot
+		// beyond its leg's reach.
+		SweepStepPivot = ComboContacts[1 - Side] - SweepStepStart.GetRotation().GetForwardVector().GetSafeNormal2D() * StrikeStepPivotBack;
+		const AActor* Target = SlamTarget.Get();
+		const FVector ToTarget = IsValid(Target) ? (Target->GetActorLocation() - SweepStepStart.GetLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+		if (!ToTarget.IsNearlyZero())
+		{
+			const double Delta = FMath::FindDeltaAngleDegrees(StartYaw, ToTarget.Rotation().Yaw);
+			const bool bOutside = (Delta > 0.0) == (Side == 1);
+			SweepStepYaw = FMath::Sign(Delta) * FMath::Min(FMath::Abs(Delta), static_cast<double>(bOutside ? StrikeStepTurnOutside : StrikeStepTurnInside));
+			if (bOutside) SweepStepPivot = GetRestHindMidpoint();
+			const FTransform Pose = GetSweepStepPose(SweepStepYaw);
+			const FVector Strike = Pose.TransformPosition(ComboContactLocal[Side]);
+			SweepStepDistance = FMath::Clamp(FVector::DotProduct(Target->GetActorLocation() - Strike, Pose.GetRotation().GetForwardVector()),
+				0.0, MaxAdvance);
+		}
+		SweepStepPivot.Z = SweepStepStart.GetLocation().Z;
+		// The striking foot lands at its own spot under the stepped body, wherever the previous stroke left it.
+		FTransform Final = GetSweepStepPose(SweepStepYaw);
+		Final.AddToTranslation(Final.GetRotation().GetForwardVector() * SweepStepDistance);
+		SweepStepFrom = ComboContacts[Side];
+		SweepStepTo = Final.TransformPosition(ComboContactLocal[Side]);
+		FVector Floor;
+		ComboFloorNormals[Side] = FVector::ZeroVector;
+		if (FindLandingLocation(SweepStepTo, Floor, &ComboFloorNormals[Side])) SweepStepTo.Z = Floor.Z - 37.0;
+	}
+	const double Step = FMath::SmoothStep(Lift, Impact, FMath::Min(static_cast<double>(SlamElapsed), Impact));
+	ComboContacts[Side] = FMath::Lerp(SweepStepFrom, SweepStepTo, Step);
+	const FTransform Pose = GetSweepStepPose(SweepStepYaw * Step);
+	const FVector Current = GetActorLocation();
+	FVector Location = Pose.GetLocation()
+		+ FRotator(0.0, SweepStepStart.Rotator().Yaw + SweepStepYaw, 0.0).Vector() * (SweepStepDistance * Step);
+	Location.Z = Current.Z;
+	FHitResult Hit;
+	GetCharacterMovement()->SafeMoveUpdatedComponent(Location - Current, Pose.Rotator(), true, Hit);
+}
+
+FTransform ATerMuleCarrier::GetSweepStepPose(const double Yaw) const
+{
+	const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(Yaw));
+	return FTransform(FRotator(0.0, SweepStepStart.Rotator().Yaw + Yaw, 0.0),
+		SweepStepPivot + Turn.RotateVector(SweepStepStart.GetLocation() - SweepStepPivot));
 }
 
 void ATerMuleCarrier::MulticastGroundDecal_Implementation(UMaterialInterface* Material, FVector_NetQuantize10 Point,
@@ -3819,18 +4122,19 @@ void ATerMuleCarrier::MulticastGroundDecal_Implementation(UMaterialInterface* Ma
 	const FLinearColor Span(ScrapeStart, ScrapeEnd, bLast ? 1.f : 0.f);
 	if (bScrape && GroundScrapeUnderlay)
 	{
-		if (UDecalComponent* Underlay = UGameplayStatics::SpawnDecalAtLocation(this, GroundScrapeUnderlay, HalfSize, Point, Rotation, 12.0f))
+		if (UDecalComponent* Underlay = UGameplayStatics::SpawnDecalAtLocation(this, GroundScrapeUnderlay, HalfSize, Point, Rotation, 3.5f))
 		{
 			Underlay->SetSortOrder(2);
 			Underlay->SetDecalColor(Span);
-			Underlay->SetFadeOut(10.0f, 2.0f, false);
+			Underlay->SetFadeOut(2.5f, 1.0f, false);
 		}
 	}
-	if (UDecalComponent* Mark = UGameplayStatics::SpawnDecalAtLocation(this, Material, HalfSize, Point, Rotation, 12.0f))
+	if (UDecalComponent* Mark = UGameplayStatics::SpawnDecalAtLocation(this, Material, HalfSize, Point, Rotation, 3.5f))
 	{
 		Mark->SetSortOrder(Layer);
 		if (bScrape) Mark->SetDecalColor(Span);
-		Mark->SetFadeOut(10.0f, 2.0f, false);
+		// Match Crunch's pound crater: hold 1.5 seconds, then fade for one second.
+		Mark->SetFadeOut(bScrape ? 2.5f : 1.5f, 1.0f, false);
 	}
 }
 
@@ -3840,7 +4144,19 @@ void ATerMuleCarrier::StampGroundCrater(const FVector& Point, const FVector& Nor
 	if (!Material || Normal.IsNearlyZero()) return;
 	FRotator Rotation = (-Normal).Rotation();
 	Rotation.Roll = Roll;
-	MulticastGroundDecal(Material, Point, Rotation, FVector(18, Extent, Extent), bHeavy ? 1 : 0);
+	if (!bHeavy)
+	{
+		// Feather the stomp's sides while keeping the central impression unchanged.
+		const FVector Across = FRotationMatrix(Rotation).GetUnitAxis(EAxis::Y);
+		for (const double Side : { -1.0, 1.0 })
+		{
+			FRotator EdgeRotation = Rotation;
+			EdgeRotation.Roll += Side * 8.0;
+			MulticastGroundDecal(Material, Point + Across * (Extent * 0.73 * Side), EdgeRotation,
+				FVector(18, Extent * 0.42, Extent * 0.72), 0);
+		}
+	}
+	MulticastGroundDecal(Material, Point, Rotation, FVector(18, Extent, Extent), 1);
 }
 
 void ATerMuleCarrier::StampFrontCrater(const FVector& FootCenter, double Extent)
@@ -3929,8 +4245,9 @@ void ATerMuleCarrier::ComboStompImpact(const int32 Beat)
 	const int32 Side = IsRight(Beat) ? 1 : 0;
 	const FVector& Contact = ComboContacts[Side];
 	MulticastAttackSound(bHeavy ? SlamSound : StompSound, Contact);
-	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * (bHeavy ? 1.8f : 0.63f));
-	SpawnExecutionFX(GroundImpactFX, Contact, SlamFootImpactScale * (bHeavy ? 1.76f : 0.6f));
+	// Keep both one-foot bursts below the jump landing, with a stronger finisher.
+	SpawnExecutionFX(SlamFootDustFX, Contact, SlamFootDustScale * (bHeavy ? 0.75f : 0.45f));
+	SpawnGroundDebris(Contact + FVector(0, 0, 37), ComboFloorNormals[Side], GetActorForwardVector(), 0.8f);
 	StampGroundCrater(Contact, ComboFloorNormals[Side], bHeavy ? TerMulePrivate::HeavyCraterExtent : TerMulePrivate::LightCraterExtent, bHeavy, Beat * 67.0);
 	const float FootRadius = StompRadius * (bHeavy ? 1.0f : 0.85f);
 	if (AActor* Target = SlamTarget.Get())
@@ -3961,11 +4278,55 @@ void ATerMuleCarrier::BeginHeavyPlant(AActor* Target)
 	LastMeleeAttack = SlamPhase = ETerMuleSlamPhase::HeavyPlant;
 	SlamTarget = Target;
 	SlamElapsed = 0.0f;
+	MeleeAimStartYaw = GetActorRotation().Yaw;
+	MeleeAimTurnRate = 0.0;
 	bStompFollowUpPending = false;
 	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
 	StopNavigationFollow();
 	MulticastAttackSound(WindupSound, GetActorLocation());
 	StartAttackWarning();
+}
+
+FVector ATerMuleCarrier::GetRestHindMidpoint() const
+{
+	return ProceduralRig->GetComponentTransform().TransformPosition(
+		(Ter::MuleRig::GetToeTipRest(2) + Ter::MuleRig::GetToeTipRest(3)) * 0.5);
+}
+
+void ATerMuleCarrier::UpdateMeleeAim(const float DeltaSeconds, const double SpeedScale, const double MaxTurn, const double PeakSpeed,
+	const FVector& Pivot)
+{
+	if (DeltaSeconds <= 0.0f) return;
+	const double Yaw = GetActorRotation().Yaw;
+	const double Turned = FMath::FindDeltaAngleDegrees(MeleeAimStartYaw, Yaw);
+	// The turn still owed toward the target, kept within the cap measured from the yaw the attack started at.
+	double Wanted = 0.0;
+	const AActor* Target = SlamTarget.Get();
+	const FVector ToTarget = IsValid(Target) ? (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (!ToTarget.IsNearlyZero())
+		Wanted = FMath::Clamp(Turned + FMath::FindDeltaAngleDegrees(Yaw, ToTarget.Rotation().Yaw), -MaxTurn, MaxTurn) - Turned;
+	// Speed up and settle smoothly: approach the owed turn at a rate eased by distance, limited by speed and acceleration.
+	constexpr double SettleRate = 6.0;
+	constexpr double TurnAcceleration = 600.0;
+	const double MaxRate = PeakSpeed * FMath::Clamp(SpeedScale, 0.0, 1.0);
+	const double DesiredRate = FMath::Clamp(Wanted * SettleRate, -MaxRate, MaxRate);
+	MeleeAimTurnRate = FMath::Clamp(FMath::FInterpConstantTo(MeleeAimTurnRate, DesiredRate, DeltaSeconds, TurnAcceleration), -MaxRate, MaxRate);
+	double Turn = MeleeAimTurnRate * DeltaSeconds;
+	// Never pass the target or the cap; keep the rate consistent with what was actually turned.
+	if (Turn * Wanted <= 0.0 && FMath::Abs(Wanted) > UE_KINDA_SMALL_NUMBER) Turn = 0.0;
+	else if (FMath::Abs(Turn) > FMath::Abs(Wanted)) Turn = Wanted;
+	MeleeAimTurnRate = Turn / DeltaSeconds;
+	if (FMath::IsNearlyZero(Turn)) return;
+	// Turn about the planted pivot so that support stays put; the rig steps the other feet when they drift from the stance.
+	const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(Turn));
+	const FVector Start = GetActorLocation();
+	FVector Location = Pivot + Rotation.RotateVector(Start - Pivot);
+	Location.Z = Start.Z;
+	// The character move resolves the resting floor contact that would otherwise block a plain actor sweep.
+	FHitResult Hit;
+	GetCharacterMovement()->SafeMoveUpdatedComponent(Location - Start, FRotator(0.0, Yaw + Turn, 0.0), true, Hit);
+	// A bulldozer's slam travel and dash follow the turned heading; it is re-latched when the next bulldozer begins.
+	BulldozerDirection = Rotation.RotateVector(BulldozerDirection).GetSafeNormal2D();
 }
 
 void ATerMuleCarrier::BeginStomp(AActor* Target)
@@ -3997,6 +4358,8 @@ void ATerMuleCarrier::BeginBulldozer(AActor* Target)
 	bBulldozerDashHit = false;
 	bStompFollowUpPending = false;
 	BulldozerDirection = GetActorForwardVector().GetSafeNormal2D();
+	MeleeAimStartYaw = GetActorRotation().Yaw;
+	MeleeAimTurnRate = 0.0;
 	// Pick the support plane once, at the future impact footprint. The solver, damage and
 	// first soil burst use this same frame regardless of when the render mesh last evaluated.
 	BulldozerSurface = FTransform::Identity;
@@ -4070,11 +4433,24 @@ void ATerMuleCarrier::UpdateBulldozer(const float DeltaSeconds)
 		if (SlamElapsed - DeltaSeconds < PushTime && SlamElapsed >= PushTime)
 			MulticastAttackSound(DriveSound, GetActorLocation());
 		const double Progress = Playback(SlamElapsed);
+		const double PreviousProgress = Playback(SlamElapsed - DeltaSeconds);
+		// 앞발이 지면을 박차는 동안 살짝 틀기 시작해, 앞발이 뜬 뒤 착지 직전까지 대상 쪽으로 돈다.
+		// 마지막 0.15초 동안 잦아들어 착지 순간 멈춘다. 축은 슬램 이동으로 뒤에 남은 뒷발이다.
+		const double Release = FMath::Clamp(Playback(BulldozerFootReleaseDelay), Ter::MuleRig::BulldozerToeOff, 1.0);
+		constexpr double PushTurnLead = 0.1;
+		constexpr double AimSettleSeconds = 0.15;
+		if (Progress >= Release - PushTurnLead && SlamElapsed < ImpactTime)
+		{
+			const bool bPushing = Progress < Release;
+			const double Scale = bPushing ? FMath::SmoothStep(Release - PushTurnLead, Release, Progress)
+				: 1.0 - FMath::SmoothStep(ImpactTime - AimSettleSeconds, static_cast<double>(ImpactTime), static_cast<double>(SlamElapsed));
+			UpdateMeleeAim(DeltaSeconds, Scale, bPushing ? BulldozerPushTurn : BulldozerMaxTurn, BulldozerTurnSpeed,
+				GetRestHindMidpoint() - GetActorForwardVector().GetSafeNormal2D() * Ter::MuleRig::GetBulldozerSlamTravel(PreviousProgress));
+		}
 		// Expand the perimeter from the chassis crest through descent.
 		const double Expansion = FMath::SmoothStep(Ter::MuleRig::GetBulldozerCrest(), 1.0, Progress);
 		if (Expansion > 0.0) DiveCollider->BeginDive(*this);
 		// The planted push supplies horizontal momentum; the closed bar then travels with the capsule.
-		const double PreviousProgress = Playback(SlamElapsed - DeltaSeconds);
 		const double Travel = Ter::MuleRig::GetBulldozerSlamTravel(Progress) - Ter::MuleRig::GetBulldozerSlamTravel(PreviousProgress);
 		if (Travel > 0.0)
 		{
@@ -4289,8 +4665,7 @@ void ATerMuleCarrier::UpdateBulldozerSoil(const FVector (&PreviousPlates)[2], co
 				FHitResult BreakFloor;
 				if (TraceFloor(Tip + Forward * 18.0 + Out * 32.0, BreakFloor))
 				{
-					const FRotator BreakRotation = FRotationMatrix::MakeFromZY(BreakFloor.ImpactNormal, Forward + Out * 0.70).Rotator();
-					SpawnExecutionFX(GroundImpactFX, BreakFloor.ImpactPoint, SlamFootImpactScale * 0.66f, 1.25f, BreakRotation);
+					SpawnGroundDebris(BreakFloor.ImpactPoint, BreakFloor.ImpactNormal, Forward + Out * 0.70, 0.8f);
 				}
 			}
 		}
@@ -4305,12 +4680,12 @@ void ATerMuleCarrier::UpdateBulldozerSoil(const FVector (&PreviousPlates)[2], co
 		{
 			const FMatrix TravelFrame = FRotationMatrix::MakeFromZX(N, F);
 			// GroundBreak expels its debris along local +Y.
-			SpawnExecutionFX(GroundImpactFX, At, SlamFootImpactScale * 1.2f, 1.0f, FRotationMatrix::MakeFromZY(N, F).Rotator());
+			SpawnGroundDebris(At, N, F, 0.8f);
 			// The sand plume launches along local +Z; lean its column into the push.
 			const FRotator DustRotation = FRotationMatrix::MakeFromZY(N + F * 0.75, TravelFrame.GetUnitAxis(EAxis::Y)).Rotator();
 			SpawnExecutionFX(SlamFootDustFX, At + N * 4.0, SlamFootDustScale * 1.6f, 1.0f, DustRotation);
-			if (UNiagaraComponent* Dust = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), BulldozerLandingDust, At + N * 3,
-				DustRotation, FVector(1.25, 1.25, 0.7), true, false, ENCPoolMethod::AutoRelease))
+			if (UNiagaraComponent* Dust = TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), BulldozerLandingDust, At + N * 3,
+				DustRotation, FVector(1.25, 1.25, 0.7), true, false, ENCPoolMethod::AutoRelease)))
 			{
 				Dust->SetVariableFloat(TEXT("User.Size"), 2.1f);
 				Dust->SetVariableLinearColor(TEXT("User.Color"), FLinearColor(0.35f, 0.22f, 0.12f, 0.63f));
@@ -4323,8 +4698,8 @@ void ATerMuleCarrier::UpdateBulldozerSoil(const FVector (&PreviousPlates)[2], co
 		// These dirt systems were authored for bullet hits. Drive their internal particle velocity and size.
 		auto SpawnSpray = [&](UNiagaraSystem* System, const FVector& Location, bool bBurst)
 		{
-			UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System,
-				Location, Spray, FVector::OneVector, true, false, bBurst ? ENCPoolMethod::AutoRelease : ENCPoolMethod::None);
+			UNiagaraComponent* Effect = TrackMuleEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System,
+				Location, Spray, FVector::OneVector, true, false, bBurst ? ENCPoolMethod::AutoRelease : ENCPoolMethod::None));
 			if (Effect)
 			{
 				Effect->SetVariableFloat(TEXT("User.General Scale"), bBurst ? 2.8f : 1.9f);
@@ -4660,7 +5035,7 @@ void ATerMuleCarrier::StompImpact()
 	{
 		FVector Floor;
 		Foot.Z = FindLandingLocation(Foot, Floor) ? Floor.Z - 37.0 : GroundZ;
-		SpawnExecutionFX(GroundImpactFX, Foot, SlamFootImpactScale);
+		SpawnGroundDebris(Foot + FVector(0, 0, 37), FVector::UpVector, GetActorForwardVector(), 0.8f);
 		SpawnExecutionFX(SlamFootDustFX, Foot, SlamFootDustScale);
 	}
 	if (SlamPhase == ETerMuleSlamPhase::HeavyPlant)
@@ -4714,6 +5089,7 @@ void ATerMuleCarrier::SetMeleeLoopForCheat(AActor* Target, const bool bEnable, c
 	if (!HasAuthority() || bDestroyed || bExecutionActive) return;
 	bMeleeLoopForCheat = bEnable;
 	PreviewMeleeAttack = Pattern;
+	HomingLoopStep = INDEX_NONE;
 	BulldozerLoopTarget = bEnable ? Target : nullptr;
 	if (!bEnable) return;
 	CancelSlam();

@@ -50,6 +50,7 @@ bool UTerSkillSheetParser::OnParseComplete(FString& OutError)
 		FGameplayTag SkillTag;
 		FText DisplayName;
 		FText Description;
+		FText KeyHintText;
 		int32 Price = 0;
 		TSubclassOf<UGameplayEffect> EffectClass;
 		TArray<float> ParameterValues;
@@ -100,7 +101,10 @@ bool UTerSkillSheetParser::OnParseComplete(FString& OutError)
 			return false;
 		}
 		Skill.DisplayName = FText::FromString(SheetParserUtils::TrimCell(Row.FindRef(TEXT("DisplayName"))));
-		Skill.Description = FText::FromString(SheetParserUtils::TrimCell(Row.FindRef(TEXT("Description"))));
+		// 구글 시트 TSV는 셀 안 줄바꿈을 공백으로 보내므로, 시트에 적은 \n을 줄바꿈으로 바꾼다.
+		Skill.Description = FText::FromString(SheetParserUtils::TrimCell(Row.FindRef(TEXT("Description"))).Replace(TEXT("\\n"), TEXT("\n")));
+		// KeyHintText는 선택 열이다. 열이 없거나 셀이 비면 빈 값이 된다.
+		Skill.KeyHintText = FText::FromString(SheetParserUtils::TrimCell(Row.FindRef(TEXT("KeyHintText"))).Replace(TEXT("\\n"), TEXT("\n")));
 		const FString IconString = SheetParserUtils::TrimCell(Row.FindRef(TEXT("Icon")));
 		if (!SheetParserUtils::IsUnsetValue(IconString))
 		{
@@ -231,6 +235,7 @@ bool UTerSkillSheetParser::OnParseComplete(FString& OutError)
 		Definition->SkillTag = Skill.SkillTag;
 		Definition->DisplayName = Skill.DisplayName;
 		Definition->Description = Skill.Description;
+		Definition->KeyHintText = Skill.KeyHintText;
 		Definition->Price = Skill.Price;
 		// 빈 셀도 반영하여 Effect와 파라미터의 기준을 시트로 통일한다.
 		Definition->EffectClass = Skill.EffectClass;

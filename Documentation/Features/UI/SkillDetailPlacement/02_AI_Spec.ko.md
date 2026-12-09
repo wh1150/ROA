@@ -18,3 +18,18 @@ Tree Entries의 ParentIndex가 항상 부모 선행인 규칙 이용. 선택 노
 
 ## 2026-11-19 코드 정리
 기준 develop / 36ea4015bf61a184251668478a2fda10abf7b845, 미커밋 포함. 화면 배치 멤버 구현은 TerSkillScreenDetailPlacement.cpp, 트리 관계/가림 평가 멤버는 TerSkillTreeDetailPlacement.cpp로 이동. 클래스/알고리즘/BP 설정은 그대로. 정리 후 빌드/PIE 미실행.
+# 스킬 상세 키 힌트 라우팅
+
+develop / 266a89c99 · 2026-12-09 KST · 미커밋 변경 포함
+
+화면 선택 이벤트는 대상 상세 위젯을 포함한 메시지를 보낸다. 상세 위젯은 수명에 맞춰 구독하고 기존 ViewModel의 스킬 정의를 사용한다. `KeyHintText`의 기존 파싱과 리치 텍스트 문법을 유지하며 공백은 전체 힌트 레이아웃을 접는다.
+
+## 스킬 키 연속 입력 횟수
+
+기준 develop / 266a89c99 · 2026-12-09 KST · 미커밋 변경 포함
+
+스킬 상세가 기존 key 태그에 skillcount 속성을 붙인다. 데코레이터는 DefaultGame의 스킬 위젯 소프트 클래스를 사용해 중첩 키 힌트에 InputAction과 인덱스를 넘기고 횟수 SkillMultiply를 갱신한다. 상세 위젯이 비동기 로딩 핸들을 소유하고 완료 후 텍스트 레이아웃을 갱신한다.
+
+2026-12-09 KST · develop / 266a89c99 · 미커밋. GSC의 태그 직후 x4와 공백 뒤 X4를 모두 인식하고 Slate가 읽을 수 있는 속성 이름을 사용한다. 실제 Burst4 데이터와 파싱 대조 완료. 빌드·PIE 미실행.
+
+2026-12-09 KST · develop / 266a89c99 · 미커밋. 스킬 엔트리 인스턴스의 기본 mouse_left 아이콘을 해제하고 실제 액션 매핑을 적용한다. Weapon1과 Weapon2가 각각의 아이콘을 표시하는지 PIE에서 확인할 수 있다. 빌드·PIE 미실행.

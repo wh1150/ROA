@@ -7,6 +7,7 @@
 #include "TerCinematicTextWidget.generated.h"
 
 class UWidget;
+class UTerKeyHintWidget;
 struct FTerCinematicSkipState;
 
 /** Message sent on Ter.Message.Cinematic.Text: show / hide one named widget of the cinematic text WBP. */
@@ -58,6 +59,9 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category="Cinematic Text")
 	void OnCinematicText(UWidget* TargetWidget, const FTerCinematicTextMessage& Message);
 
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTerKeyHintWidget> SkipKeyHint;
+
 private:
 	struct FFade
 	{
@@ -73,6 +77,9 @@ private:
 	void HandleCinematicState(FGameplayTag Channel, const FTerCinematicSkipState& State);
 	bool TickFades(float DeltaTime);
 	static void ApplyOpacity(UWidget* Widget, float Opacity);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerKeyHintWidget> ActiveSkipHint;
 
 	FGameplayMessageListenerHandle Listener;
 	FGameplayMessageListenerHandle CinematicListener;

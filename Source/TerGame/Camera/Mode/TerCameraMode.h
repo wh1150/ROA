@@ -86,6 +86,10 @@ public:
 	bool AcceptsEffectType(FGameplayTag EffectType) const;
 
 protected:
+	/** Hide environmental meshes between the camera and player while this mode is on top. */
+	UPROPERTY(EditDefaultsOnly, Category="View")
+	bool bHideOccludingMeshes = false;
+
 	/** Exact effect kinds accepted by this mode; independent of request ordering. */
 	UPROPERTY(EditDefaultsOnly, Category="Effects", meta=(Categories="Ter.Camera.EffectType"))
 	FGameplayTagContainer AcceptedEffectTypes;
@@ -173,6 +177,8 @@ public:
 	void DrawDebug(UCanvas* Canvas) const;
 
 private:
+	friend class UTerCameraComponent;
+
 	UTerCameraMode* GetCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass);
 
 	void UpdateStack(float DeltaTime);

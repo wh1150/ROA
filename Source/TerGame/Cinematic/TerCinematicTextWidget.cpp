@@ -6,6 +6,7 @@
 #include "Player/TerCinematicTypes.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
+#include "UI/FrontEnd/TerKeyHintWidget.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/IAssetRegistry.h"
@@ -191,12 +192,34 @@ void UTerCinematicTextWidget::BroadcastCinematicText(const UObject* WorldContext
 void UTerCinematicTextWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	ActiveSkipHint = SkipKeyHint.Get();
+	if (!ActiveSkipHint)
+	{
+		ActiveSkipHint = Cast<UTerKeyHintWidget>(GetWidgetFromName(GET_MEMBER_NAME_CHECKED(ThisClass, SkipKeyHint)));
+	}
+	if (!ActiveSkipHint)
+	{
+		ActiveSkipHint = Cast<UTerKeyHintWidget>(GetWidgetFromName(TEXT("KeyHint")));
+	}
+	if (ActiveSkipHint)
+	{
+		ActiveSkipHint->SetVisibility(ESlateVisibility::Collapsed);
+		ActiveSkipHint->SetProgress(0.0f);
+	}
+
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
-		Listener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerCinematicTextMessage>(
+		UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
+		Listener = Messages.RegisterListener<FTerCinematicTextMessage>(
 			TerCinematicText::Message_CinematicText, this, &ThisClass::HandleMessage);
-		CinematicListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerCinematicSkipState>(
+		CinematicListener = Messages.RegisterListener<FTerCinematicSkipState>(
 			TerPlayerTags::Message_CinematicSkip_Changed, this, &ThisClass::HandleCinematicState);
+		if (APlayerController* Player = GetOwningPlayer())
+		{
+			FTerCinematicSkipStateRequest Request;
+			Request.Player = Player;
+			Messages.BroadcastMessage(TerPlayerTags::Message_CinematicSkip_Request, Request);
+		}
 	}
 }
 
@@ -204,6 +227,8 @@ void UTerCinematicTextWidget::NativeDestruct()
 {
 	Listener.Unregister();
 	CinematicListener.Unregister();
+	ActiveSkipHint = nullptr;
+	bCinematicActive = false;
 	ShownTargets.Reset();
 	FTSTicker::RemoveTicker(FadeTicker);
 	FadeTicker.Reset();
@@ -261,6 +286,24 @@ void UTerCinematicTextWidget::HandleCinematicState(FGameplayTag Channel, const F
 	if (GetOwningPlayer() && State.Player != GetOwningPlayer())
 	{
 		return;
+	}
+	if (ActiveSkipHint && State.Player)
+	{
+		const float Progress = State.bActive && State.bCanSkip ? FMath::Clamp(State.HoldProgress, 0.0f, 1.0f) : 0.0f;
+		const bool bShow = State.bActive && (State.bShowPrompt || Progress > 0.0f);
+		const ESlateVisibility SkipHintVisibility = bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+		if (ActiveSkipHint->GetVisibility() != SkipHintVisibility)
+		{
+			ActiveSkipHint->SetVisibility(SkipHintVisibility);
+		}
+		if (!FMath::IsNearlyEqual(ActiveSkipHint->GetProgress(), Progress))
+		{
+			if (Progress > 0.0f)
+			{
+				ActiveSkipHint->RevealProgressBar();
+			}
+			ActiveSkipHint->SetProgress(Progress);
+		}
 	}
 	const bool bWasActive = bCinematicActive;
 	bCinematicActive = State.bActive;

@@ -695,6 +695,183 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 		Mule->UpdateSlam(Mule->BulldozerDashTime - Mule->SlamElapsed);
 		TestTrue(TEXT("A fast dash still sweeps its active path across a target even in one long frame"), Mule->bBulldozerDashHit);
 		Mule->UpdateSlam(Mule->BulldozerRecoverTime);
+		{
+			// A target far to one side: a small twist while the front feet push off, then an eased turn up to the cap that
+			// settles at impact, about the planted hind feet the slam travel leaves behind. The dash follows the new heading.
+			using namespace Ter::MuleRig;
+			const FTransform TurnStart = Mule->GetActorTransform();
+			const FVector DummyStart = StompDummy->GetActorLocation();
+			StompDummy->SetActorLocation(Mule->GetActorLocation()
+				+ Mule->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(120.0, FVector::UpVector) * 900.0 + FVector(0, 0, 90));
+			const double StartYaw = Mule->GetActorRotation().Yaw;
+			auto Turned = [&] { return FMath::FindDeltaAngleDegrees(StartYaw, Mule->GetActorRotation().Yaw); };
+			const FVector RestMid = (GetToeTipRest(2) + GetToeTipRest(3)) * 0.5;
+			const auto Progress = [&] { return GetBulldozerPlaybackProgress(Mule->SlamElapsed, RiseTime, FallTime); };
+			const auto PlantedPivot = [&](double Travel)
+			{
+				return Mule->ProceduralRig->GetComponentTransform().TransformPosition(RestMid) - Mule->GetActorForwardVector().GetSafeNormal2D() * Travel;
+			};
+			Mule->BeginBulldozer(StompDummy);
+			const FVector Pivot = PlantedPivot(0.0);
+			Mule->UpdateSlam(Mule->BulldozerWindupTime * 0.5f);
+			TestEqual(TEXT("The bulldozer does not turn while it loads"), Mule->GetActorRotation().Yaw, StartYaw, 0.001);
+			Mule->UpdateSlam(Mule->BulldozerWindupTime * 0.5f);
+			int32 Frames = 0;
+			while (Progress() < BulldozerToeOff && Frames++ < 240) Mule->UpdateSlam(1.0f / 60.0f);
+			TestTrue(FString::Printf(TEXT("The bulldozer push-off starts a small twist toward the target (%.2f deg)"), Turned()),
+				Turned() > 0.5 && Turned() <= Mule->BulldozerPushTurn + 0.01);
+			while (Mule->SlamPhase != ETerMuleSlamPhase::BulldozerHold && Frames++ < 240) Mule->UpdateSlam(1.0f / 60.0f);
+			TestTrue(FString::Printf(TEXT("The lifted bulldozer turns most of the way to its cap and no further (%.2f deg)"), Turned()),
+				Mule->SlamPhase == ETerMuleSlamPhase::BulldozerHold && Turned() >= 45.0 && Turned() <= Mule->BulldozerMaxTurn + 0.01);
+			TestTrue(FString::Printf(TEXT("The bulldozer turns about its planted hind feet (%.2fcm)"), FVector::Dist2D(PlantedPivot(BulldozerSlamTravel), Pivot)),
+				FVector::Dist2D(PlantedPivot(BulldozerSlamTravel), Pivot) < 5.0);
+			TestTrue(TEXT("The slam and dash follow the turned heading"),
+				Mule->BulldozerDirection.Equals(Mule->GetActorForwardVector().GetSafeNormal2D(), 0.001));
+			const double ImpactYaw = Mule->GetActorRotation().Yaw;
+			Mule->UpdateSlam(Mule->BulldozerHoldTime * 0.5f);
+			TestEqual(TEXT("The bulldozer stops turning once the bar lands"), Mule->GetActorRotation().Yaw, ImpactYaw, 0.001);
+			Mule->CancelSlam();
+			Mule->SetActorTransform(TurnStart);
+			StompDummy->SetActorLocation(DummyStart);
+		}
+		for (const double Bearing : {75.0, -75.0})
+		{
+			// The combo's first two strikes step toward the target like the sweep's flurry. The right-footed finisher steps too,
+			// turning less counter-clockwise.
+			namespace Combo = Ter::MuleRig::ComboStomp;
+			const FTransform TurnStart = Mule->GetActorTransform();
+			const FVector DummyStart = StompDummy->GetActorLocation();
+			StompDummy->SetActorLocation(Mule->GetActorLocation()
+				+ Mule->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Bearing, FVector::UpVector) * 3000.0 + FVector(0, 0, 90));
+			const double StartYaw = Mule->GetActorRotation().Yaw;
+			auto Turned = [&] { return FMath::FindDeltaAngleDegrees(StartYaw, Mule->GetActorRotation().Yaw); };
+			int32 Frames = 0;
+			const auto RunTo = [&](double Time) { while (Mule->SlamElapsed < Time && Frames++ < 600) Mule->UpdateSlam(1.0f / 60.0f); };
+			Mule->BeginComboStomp(StompDummy);
+			const FString Dir = Bearing > 0.0 ? TEXT("clockwise") : TEXT("counter-clockwise");
+			const double Sign = Bearing > 0.0 ? 1.0 : -1.0;
+			// A strike turning away from the planted forefoot pivots about the hind legs, one turning toward it just behind
+			// that foot; either pivot keeps its place across the body while the advance carries it back.
+			const auto PivotOf = [&](int32 Planted, bool bOutside) { return bOutside ? Mule->GetRestHindMidpoint()
+				: Mule->ComboContacts[Planted] - Mule->GetActorForwardVector().GetSafeNormal2D() * Mule->StrikeStepPivotBack; };
+			const bool bClockwise = Bearing > 0.0;
+			const double Outside = Mule->StrikeStepTurnOutside;
+			const double Inside = Mule->StrikeStepTurnInside;
+			const auto Local = [&](const FVector& Point) { return Mule->GetActorTransform().InverseTransformPosition(Point); };
+			const auto CheckStep = [&](const TCHAR* Strike, const FVector& Pivot, const FVector& Before)
+			{
+				const FVector After = Local(Pivot);
+				TestEqual(*FString::Printf(TEXT("The %s %s steps toward the target"), *Dir, Strike), Before.X - After.X, 100.0, 1.0);
+				TestEqual(*FString::Printf(TEXT("The %s %s turns about its pivot behind the planted forefoot"), *Dir, Strike), After.Y, Before.Y, 1.0);
+			};
+			const FVector Opener = Mule->ComboContacts[0];
+			FVector Pivot = PivotOf(0, bClockwise);
+			FVector PivotBefore = Local(Pivot);
+			RunTo(Combo::ImpactTimes[0]);
+			CheckStep(TEXT("first strike"), Pivot, PivotBefore);
+			const double FirstTurn = bClockwise ? Outside : Inside;
+			TestEqual(*FString::Printf(TEXT("The %s first strike turns toward the target"), *Dir), Turned(), Sign * FirstTurn, 0.5);
+			TestTrue(TEXT("The planted left forefoot stays put through the first strike"), Mule->ComboContacts[0].Equals(Opener, 0.01));
+			const FVector RightPlanted = Mule->ComboContacts[1];
+			Pivot = PivotOf(1, !bClockwise);
+			PivotBefore = Local(Pivot);
+			RunTo(Combo::ImpactTimes[1]);
+			CheckStep(TEXT("second strike"), Pivot, PivotBefore);
+			TestEqual(*FString::Printf(TEXT("The %s second strike turns toward the target"), *Dir), Turned(), Sign * (Outside + Inside), 0.5);
+			TestTrue(TEXT("The planted right forefoot stays put through the second strike"), Mule->ComboContacts[1].Equals(RightPlanted, 0.01));
+			TestTrue(TEXT("The second strike lands at its spot under the stepped body"), FVector::Dist2D(
+				Mule->GetActorTransform().InverseTransformPosition(Mule->ComboContacts[0]), Mule->ComboContactLocal[0]) < 1.0);
+			const FVector Left = Mule->ComboContacts[0];
+			const double FinisherYaw = Mule->GetActorRotation().Yaw;
+			Pivot = PivotOf(0, bClockwise);
+			PivotBefore = Local(Pivot);
+			RunTo(Combo::HeavyImpact);
+			const double FinisherTurn = FMath::FindDeltaAngleDegrees(FinisherYaw, Mule->GetActorRotation().Yaw);
+			CheckStep(TEXT("finisher"), Pivot, PivotBefore);
+			TestTrue(TEXT("The planted left forefoot stays put through the finisher"), Mule->ComboContacts[0].Equals(Left, 0.01));
+			TestTrue(TEXT("The finisher lands at its spot under the stepped body"), FVector::Dist2D(
+				Mule->GetActorTransform().InverseTransformPosition(Mule->ComboContacts[1]), Mule->ComboContactLocal[1]) < 1.0);
+			TestEqual(*FString::Printf(TEXT("The %s finisher turns to its cap"), *Dir), FinisherTurn, Sign * (bClockwise ? Outside : Inside), 0.5);
+			const FTransform Struck = Mule->GetActorTransform();
+			Mule->UpdateSlam(0.5f);
+			TestTrue(TEXT("The finisher stops stepping once it lands"), Mule->GetActorTransform().Equals(Struck, 0.01));
+			Mule->CancelSlam();
+			Mule->SetActorTransform(TurnStart);
+			StompDummy->SetActorLocation(DummyStart);
+		}
+		{
+			// A target ahead and to the right: each flurry beat steps toward it and turns, the striking foot landing at its own
+			// spot under the stepped body. The left-sweep windup then turns about the planted right forefoot until the lunge.
+			namespace Sweep = Ter::MuleRig::Sweep;
+			const FTransform TurnStart = Mule->GetActorTransform();
+			const FVector DummyStart = StompDummy->GetActorLocation();
+			StompDummy->SetActorLocation(Mule->GetActorLocation()
+				+ Mule->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(45.0, FVector::UpVector) * 1200.0 + FVector(0, 0, 90));
+			const double StartYaw = Mule->GetActorRotation().Yaw;
+			auto Turned = [&] { return FMath::FindDeltaAngleDegrees(StartYaw, Mule->GetActorRotation().Yaw); };
+			int32 Frames = 0;
+			const auto RunTo = [&](double Time) { while (Mule->SlamElapsed < Time && Frames++ < 600) Mule->UpdateSlam(1.0f / 60.0f); };
+			const auto LocalContact = [&](int32 Side) { return Mule->GetActorTransform().InverseTransformPosition(Mule->ComboContacts[Side]); };
+			Mule->BeginStompSweep(StompDummy);
+			const FVector Opener = Mule->ComboContacts[1];
+			RunTo(Sweep::StampTimes[0] + 0.01);
+			TestEqual(TEXT("The sweep opener does not step"), FVector::Dist2D(Mule->GetActorLocation(), TurnStart.GetLocation()), 0.0, 0.01);
+			// The left strike turns toward the planted right forefoot and pivots just behind it; the right strike turns away
+			// from the planted left forefoot and pivots about the hind legs. Either pivot keeps its place across the body
+			// while the advance carries it back.
+			const auto PivotOf = [&](int32 Planted, bool bOutside) { return bOutside ? Mule->GetRestHindMidpoint()
+				: Mule->ComboContacts[Planted] - Mule->GetActorForwardVector().GetSafeNormal2D() * Mule->StrikeStepPivotBack; };
+			const auto Local = [&](const FVector& Point) { return Mule->GetActorTransform().InverseTransformPosition(Point); };
+			const auto CheckStep = [&](const TCHAR* Beat, const FVector& Pivot, const FVector& Before)
+			{
+				const FVector After = Local(Pivot);
+				TestEqual(*FString::Printf(TEXT("The %s flurry beat steps toward the target"), Beat), Before.X - After.X, 100.0, 1.0);
+				TestEqual(*FString::Printf(TEXT("The %s flurry beat turns about its pivot behind the planted forefoot"), Beat), After.Y, Before.Y, 1.0);
+			};
+			FVector StepPivot = PivotOf(1, false);
+			FVector PivotBefore = Local(StepPivot);
+			RunTo(Sweep::StampTimes[1]);
+			CheckStep(TEXT("first"), StepPivot, PivotBefore);
+			TestEqual(TEXT("The first flurry beat turns toward the target"), Turned(), static_cast<double>(Mule->StrikeStepTurnInside), 0.5);
+			TestTrue(TEXT("The planted right forefoot stays put while the left strikes"), Mule->ComboContacts[1].Equals(Opener, 0.01));
+			TestTrue(TEXT("The left strike lands at its spot under the stepped body"),
+				FVector::Dist2D(LocalContact(0), Mule->ComboContactLocal[0]) < 1.0);
+			StepPivot = PivotOf(0, true);
+			PivotBefore = Local(StepPivot);
+			RunTo(Sweep::StampTimes[2]);
+			CheckStep(TEXT("second"), StepPivot, PivotBefore);
+			TestEqual(TEXT("The second flurry beat turns toward the target"), Turned(),
+				static_cast<double>(Mule->StrikeStepTurnInside + Mule->StrikeStepTurnOutside), 0.5);
+			TestTrue(FString::Printf(TEXT("The right strike catches up to its spot under the stepped body (%.2fcm)"),
+				FVector::Dist2D(LocalContact(1), Mule->ComboContactLocal[1])), FVector::Dist2D(LocalContact(1), Mule->ComboContactLocal[1]) < 1.0);
+			if (UControlRig* Rig = Mule->ProceduralRig->GetControlRig())
+				TestTrue(TEXT("The rig reads the right strike contact in its own frame"),
+					Rig->GetPublicVariableValue<FVector>(TEXT("CarrierComboContactFR")).Equals(
+						Mule->ProceduralRig->GetComponentTransform().InverseTransformPosition(Mule->ComboContacts[1]), 0.1));
+			RunTo(Sweep::RaiseLeft);
+			const FVector Pivot = Mule->ComboContacts[1];
+			const double Reach = FVector::Dist2D(Mule->GetActorLocation(), Pivot);
+			const double WindupYaw = Mule->GetActorRotation().Yaw;
+			while (Mule->SlamElapsed + 1.0f / 60.0f < Sweep::Launch && Frames++ < 600) Mule->UpdateSlam(1.0f / 60.0f);
+			const double WindupTurn = FMath::FindDeltaAngleDegrees(WindupYaw, Mule->GetActorRotation().Yaw);
+			TestTrue(FString::Printf(TEXT("The sweep windup turns toward the target within its cap (%.2f deg)"), WindupTurn),
+				WindupTurn > 1.0 && WindupTurn <= Mule->SweepMaxTurn + 0.01);
+			TestTrue(TEXT("The sweep windup turns about the planted right forefoot"),
+				Mule->ComboContacts[1].Equals(Pivot, 0.01) && FMath::IsNearlyEqual(FVector::Dist2D(Mule->GetActorLocation(), Pivot), Reach, 1.0));
+			const FVector PreLaunch = Mule->GetActorLocation();
+			Mule->UpdateSlam(1.0f / 60.0f);
+			TestEqual(TEXT("The lunge sets off along the heading the windup ended on"), Mule->SweepStartRotation.Yaw, Mule->GetActorRotation().Yaw, 0.01);
+			TestTrue(FString::Printf(TEXT("The lunge starts where the windup left the body (%.2fcm)"), FVector::Dist2D(Mule->GetActorLocation(), PreLaunch)),
+				FVector::Dist2D(Mule->GetActorLocation(), PreLaunch) < 20.0);
+			const FVector LungeFrom = Mule->GetActorLocation();
+			for (int32 Frame = 0; Frame < 5; ++Frame) Mule->UpdateSlam(1.0f / 60.0f);
+			const FVector Lunge = (Mule->GetActorLocation() - LungeFrom).GetSafeNormal2D();
+			TestTrue(TEXT("The lunge travels along the turned heading"),
+				!Lunge.IsNearlyZero() && Lunge.Dot(Mule->SweepStartRotation.Vector().GetSafeNormal2D()) > 0.99);
+			Mule->CancelSlam();
+			Mule->SetActorTransform(TurnStart);
+			StompDummy->SetActorLocation(DummyStart);
+		}
 		const float SavedWake = Mule->WakeProgress;
 		const float SavedWakeElapsed = Mule->WakeElapsed;
 		const bool bSavedEngaged = Mule->bEngaged;
@@ -726,6 +903,41 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			Mule->GetActorTransform().Equals(LoopStart, 0.01) && Mule->SlamPhase == ETerMuleSlamPhase::BulldozerWindup);
 		Mule->SetBulldozerLoopForCheat(StompDummy, false);
 		TestFalse(TEXT("Loop preview can be disabled independently of attack tuning"), Mule->bMeleeLoopForCheat);
+#if WITH_EDITOR
+		{
+			// The homing preview loop starts only in its configured map, then plays the four homing attacks in turn.
+			IConsoleVariable* AutoLoop = IConsoleManager::Get().FindConsoleVariable(TEXT("Ter.Mule.PIEAutoLoop"));
+			IConsoleVariable* AutoLoopMap = IConsoleManager::Get().FindConsoleVariable(TEXT("Ter.Mule.PIEAutoLoopMap"));
+			const FString SavedLoop = AutoLoop->GetString();
+			const FString SavedMap = AutoLoopMap->GetString();
+			const EWorldType::Type SavedType = World->WorldType;
+			World->WorldType = EWorldType::PIE;
+			AutoLoop->Set(TEXT("Homing"));
+			AutoLoopMap->Set(TEXT("L_NotThisMap"));
+			Mule->StartPIEAutoLoop();
+			TestFalse(TEXT("The homing preview loop stays off outside its map"), Mule->bMeleeLoopForCheat);
+			AutoLoopMap->Set(*UWorld::RemovePIEPrefix(World->GetMapName()));
+			Mule->StartPIEAutoLoop();
+			TestTrue(TEXT("The homing preview loop starts in its map"), Mule->bMeleeLoopForCheat);
+			Mule->BulldozerLoopTarget = StompDummy;
+			const ETerMuleSlamPhase Order[] = {ETerMuleSlamPhase::HeavyPlant, ETerMuleSlamPhase::ComboStomp, ETerMuleSlamPhase::StompSweep,
+				ETerMuleSlamPhase::BulldozerWindup, ETerMuleSlamPhase::HeavyPlant};
+			for (int32 Take = 0; Take < UE_ARRAY_COUNT(Order); ++Take)
+			{
+				Mule->AttackIdleUntil = 0.0;
+				Mule->Tick(0.01f);
+				TestTrue(*FString::Printf(TEXT("Homing preview take %d plays %s"), Take,
+					*StaticEnum<ETerMuleSlamPhase>()->GetNameStringByValue(static_cast<int64>(Order[Take]))), Mule->SlamPhase == Order[Take]);
+				Mule->CancelSlam();
+			}
+			Mule->SetMeleeLoopForCheat(nullptr, false, ETerMuleSlamPhase::BulldozerWindup);
+			TestTrue(TEXT("Turning the loop off ends the homing cycle"), Mule->HomingLoopStep == INDEX_NONE);
+			Mule->SetActorTransform(LoopStart);
+			World->WorldType = SavedType;
+			AutoLoop->Set(*SavedLoop);
+			AutoLoopMap->Set(*SavedMap);
+		}
+#endif
 		Mule->CancelSlam();
 		Mule->WakeProgress = SavedWake;
 		Mule->WakeElapsed = SavedWakeElapsed;
@@ -2232,6 +2444,39 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Launcher->UpdateSlam(static_cast<float>((HeavyPlant::End - HeavyPlant::Apex + HeavyPlant::ApexExtension) / HeavyPlant::PlayRate) + 0.01f);
 	TestTrue(TEXT("The heavy plant ends in place even when a tick spans touchdown and recovery"),
 		Launcher->SlamPhase == ETerMuleSlamPhase::None && Launcher->GetActorLocation().Equals(HeavyPlantOrigin));
+	{
+		// A target far off to one side: a small twist while the front toes push off, then an eased turn up to the cap
+		// that settles just past the apex, about the planted hind feet and without walking or holding the apex.
+		const FTransform ChaseStart = Launcher->GetActorTransform();
+		const FVector HindRest = (Ter::MuleRig::GetToeTipRest(2) + Ter::MuleRig::GetToeTipRest(3)) * 0.5;
+		const FVector HindPivot = Launcher->ProceduralRig->GetComponentTransform().TransformPosition(HindRest);
+		const FVector PlayerStart = Player->GetActorLocation();
+		Player->SetActorLocation(Launcher->GetActorLocation()
+			+ Launcher->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(120.0, FVector::UpVector) * 900.0 + FVector(0, 0, 100));
+		const double StartYaw = Launcher->GetActorRotation().Yaw;
+		auto Turned = [&] { return FMath::FindDeltaAngleDegrees(StartYaw, Launcher->GetActorRotation().Yaw); };
+		Launcher->BeginHeavyPlant(Player);
+		Launcher->UpdateSlam(BeforeLift);
+		TestEqual(TEXT("The heavy plant does not turn while it loads its front legs"), Launcher->GetActorRotation().Yaw, StartYaw, 0.001);
+		int32 Frames = 0;
+		while (HeavyPlant::MotionTime(Launcher->SlamElapsed) < HeavyPlant::FrontPushEnd && Frames++ < 240) Launcher->UpdateSlam(1.0f / 60.0f);
+		TestTrue(FString::Printf(TEXT("The push-off starts a small twist toward the target (%.2f deg)"), Turned()),
+			Turned() > 0.5 && Turned() <= Launcher->HeavyPlantPushTurn + 0.01);
+		const double FollowThroughEnd = HeavyPlant::ApexPlayback + HeavyPlant::AimFollowThrough * HeavyPlant::PlayRate;
+		while (Launcher->SlamElapsed < FollowThroughEnd && Frames++ < 240) Launcher->UpdateSlam(1.0f / 60.0f);
+		TestTrue(FString::Printf(TEXT("The reared MULE turns most of the way to its cap and no further (%.2f deg)"), Turned()),
+			Turned() >= 45.0 && Turned() <= Launcher->HeavyPlantMaxTurn + 0.01);
+		TestTrue(TEXT("The turn swings about the planted hind feet instead of walking forward"),
+			FVector::Dist2D(Launcher->ProceduralRig->GetComponentTransform().TransformPosition(HindRest), HindPivot) < 5.0);
+		TestTrue(TEXT("The turn settles on the authored schedule without holding the apex"),
+			Frames <= FMath::CeilToInt(FollowThroughEnd / HeavyPlant::PlayRate * 60.0) + 1);
+		const double AimedYaw = Launcher->GetActorRotation().Yaw;
+		Launcher->UpdateSlam(static_cast<float>((HeavyPlant::End - HeavyPlant::Apex + HeavyPlant::ApexExtension) / HeavyPlant::PlayRate) + 0.01f);
+		TestTrue(TEXT("The aimed heavy plant falls without turning further and finishes"),
+			Launcher->SlamPhase == ETerMuleSlamPhase::None && FMath::IsNearlyEqual(Launcher->GetActorRotation().Yaw, AimedYaw, 0.001));
+		Launcher->SetActorTransform(ChaseStart);
+		Player->SetActorLocation(PlayerStart);
+	}
 	Launcher->AttackIdleUntil = Launcher->NextStompTime = Launcher->NextBulldozerTime = World->GetTimeSeconds();
 	FVector BulldozerFeet[2];
 	Launcher->GetBulldozerFootprint(BulldozerFeet);

@@ -345,7 +345,12 @@ FRigUnit_MuleBulldozer_Execute()
 	// The rear-supported lift must not inherit the walking body's spring or its blend weight.
 	const double BodyWeight = Pose.Z <= -2.0 ? 1.0 : ActiveWeight;
 	if (!Hierarchy || FootTargets.Num() != 4) return;
-	if (!bRearSupport) PlantWorld.Reset();
+	bRearLandedThisFrame = false;
+	if (!bRearSupport)
+	{
+		PlantWorld.Reset();
+		RearStepper = INDEX_NONE;
+	}
 	if (BodyWeight <= 0.0 && ExitTime < 0.0) return;
 	const int32 PelvisIndex = Hierarchy->GetIndex(PelvisKey);
 	if (PelvisIndex == INDEX_NONE) return;
@@ -377,12 +382,63 @@ FRigUnit_MuleBulldozer_Execute()
 	{
 		for (const FTransform& Foot : WalkingTargets)
 			PlantWorld.Add(ToWorld.TransformPosition(Foot.GetLocation()));
+		PlantAnchor = PlantWorld;
+		PlantToWorld = ToWorld;
+		RearStepper = INDEX_NONE;
+	}
+	FVector RearSwing = FVector::ZeroVector;
+	if (bRearSupport)
+	{
+		// The carrier turns a homing bulldozer about its planted hind feet: their rest midpoint in the captured frame,
+		// which its slam travel leaves behind. Each rear foot's stance under the turned body swings about that point.
+		using namespace Ter::MuleRig;
+		const FQuat Turn = ToWorld.GetRotation() * PlantToWorld.GetRotation().Inverse();
+		const FVector Pivot = PlantToWorld.TransformPosition((GetToeTipRest(2) + GetToeTipRest(3)) * 0.5);
+		auto Home = [&](int32 Index) { return Pivot + Turn.RotateVector(PlantAnchor[Index] - Pivot); };
+		// Lift through impact (Z -2..-3) covers the whole turn; a step still in the air at impact finishes in the hold.
+		if (RearStepper == INDEX_NONE && Pose.Z >= -3.0 && Pose.Z <= -2.0)
+		{
+			double Drift = HindStepTrigger;
+			for (int32 Index = 2; Index < 4; ++Index)
+			{
+				const double FootDrift = FVector::Dist2D(PlantWorld[Index], Home(Index));
+				if (FootDrift > Drift)
+				{
+					Drift = FootDrift;
+					RearStepper = Index;
+				}
+			}
+			if (RearStepper != INDEX_NONE)
+			{
+				RearStepTime = 0.0;
+				RearSwingStart = PlantWorld[RearStepper];
+			}
+		}
+		if (RearStepper != INDEX_NONE)
+		{
+			// Land past the stance in the direction the body turned, a long stride rather than a shuffle.
+			FVector Land = Home(RearStepper);
+			Land += (Land - RearSwingStart).GetSafeNormal2D() * HindStepLead;
+			RearStepTime += ExecuteContext.GetDeltaTime();
+			const double Alpha = FMath::Min(RearStepTime / HindStepDuration, 1.0);
+			if (Alpha >= 1.0)
+			{
+				PlantWorld[RearStepper] = Land;
+				RearStepper = INDEX_NONE;
+				bRearLandedThisFrame = true;
+			}
+			else
+			{
+				RearSwing = FMath::Lerp(RearSwingStart, Land, FMath::SmoothStep(0.0, 1.0, Alpha))
+					+ FVector::UpVector * (HindStepHeight * 4.0 * Alpha * (1.0 - Alpha));
+			}
+		}
 	}
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
 		if (bRearSupport && (Index >= 2 || (Pose.Z >= -3.0 && Pose.Z <= -2.0 && FrontBarWeight == 0.0)))
 		{
-			FootTargets[Index].SetLocation(ToWorld.InverseTransformPosition(PlantWorld[Index]));
+			FootTargets[Index].SetLocation(ToWorld.InverseTransformPosition(Index == RearStepper ? RearSwing : PlantWorld[Index]));
 			continue;
 		}
 		FVector Contact = Ter::MuleRig::GetToeTipRest(Index);

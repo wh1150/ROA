@@ -47,6 +47,7 @@ namespace TerEnemyNativeGameplayTags
 	// Sound
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_Walker_Footstep);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_Walker_Hit);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_Mule_Steam);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_AssaultRifleWalker_Fire);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SniperWalker_Fire);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_MinigunWalker_Fire);

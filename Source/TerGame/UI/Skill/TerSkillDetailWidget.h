@@ -2,11 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/Skill/TerSkillTreeTypes.h"
 #include "TerSkillDetailWidget.generated.h"
 
 class UCurveFloat;
 class UButton;
+class UCommonRichTextBlock;
 class UImage;
 class UProgressBar;
 class UTerUIPanelFrame;
@@ -160,7 +162,15 @@ protected:
     TObjectPtr<UTextBlock> NameText;
 
     UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
-    TObjectPtr<UTextBlock> DescriptionText;
+    TObjectPtr<UCommonRichTextBlock> DescriptionText;
+
+    // --- 설명 위 입력 안내(선택 사항). 키 힌트 데코레이터를 넣은 리치 텍스트. 내용이 없으면 접는다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UCommonRichTextBlock> KeyHintText;
+
+    // --- 키 힌트가 없을 때 여백까지 접는 상위 레이아웃.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UWidget> SkillKeyHintLayout;
 
     // --- 배우기 버튼(선택 사항). 있으면 마우스로 길게 눌러 습득한다. 없으면 키보드(Learn Key)·패드로만 습득한다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
@@ -197,6 +207,10 @@ protected:
 
 
 private:
+    void HandleDetailSelection(FGameplayTag Channel, const FTerSkillDetailSelectionMessage& Message);
+
+    FGameplayMessageListenerHandle DetailSelectionListener;
+
     UFUNCTION()
     void HandleCostPressed();
 
@@ -223,6 +237,7 @@ private:
 
     // --- Refresh가 ViewModel 여러 필드를 바꾸는 동안에는 구독 반영을 미루고 끝에 한 번 반영한다.
     bool bPushingViewModel = false;
+    TSharedPtr<FStreamableHandle> SkillKeyHintClassLoadHandle;
 
     UPROPERTY(Transient)
     TObjectPtr<UTerSkillNodeWidget> SkillNode;
