@@ -36,6 +36,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Combo", meta=(ClampMin="0.0", Units="s"))
 	float ComboGraceTime = 0.3f;
 
+	/** Time during which strong input still resolves to a burst. Measured from CanMove like ComboGraceTime (never shorter
+	 *  than it), or from a dash/guard cancel after Transition; survives movement, dash and guard, and dash adds its duration. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Combo", meta=(ClampMin="0.0", Units="s"))
+	float BurstGraceTime = 0.5f;
+
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	FGameplayTag ResolveAttack(ETerAttackInput Input) const;
 
@@ -97,7 +102,13 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnComboGraceExpired();
+	// 버스트 유예까지 끝났을 때: 기존 콤보 유예 만료 처리(기록 초기화)를 한다.
+	virtual void OnBurstGraceExpired();
+	// 약공 콤보만 끝났고 버스트 유예가 남은 상태에서 약공을 새로 시작할 때 기록을 비운다.
+	virtual void RestartWeakCombo();
+	// 콤보 유예 또는 버스트 유예 중인지.
 	bool IsComboGraceActive() const;
+	bool IsBurstGraceActive() const;
 	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
 	// 행동 상태의 세부 태그(강공 등). 바뀌면 RefreshActionDetailTags로 ASC에 반영한다.
 	virtual void GetActionDetailTags(FGameplayTagContainer& OutTags) const;
@@ -119,7 +130,14 @@ private:
 	FGameplayTagContainer ActionWindows;
 
 	void UpdateDashWindow();
+	// 약공 콤보만 끊고 버스트 기록은 남긴다.
+	void ExpireWeakCombo();
 	FTimerHandle ComboGraceTimer;
+	FTimerHandle BurstGraceTimer;
+	// 약공 콤보 유예가 끝났지만 버스트 유예가 남아 있다(약공은 1타부터, 강공은 버스트).
+	bool bWeakComboExpired = false;
+	// 플레이어의 이동/대시/가드 요청으로 공격이 취소되는 중이다.
+	bool bPlayerCancelRequested = false;
 	int32 NextAirAttackIndex = 0;
 	
 	FGameplayAbilitySpecHandle PendingAbility;
