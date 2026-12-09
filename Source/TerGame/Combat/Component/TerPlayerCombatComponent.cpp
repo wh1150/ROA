@@ -8,6 +8,7 @@
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Message/TerEnemyDeathMessage.h"
 #include "Combat/TerJustDodgeDetector.h"
 #include "Combat/TerTimeControlSubsystem.h"
 #include "Engine/World.h"
@@ -140,6 +141,11 @@ void UTerPlayerCombatComponent::HandleAbilitySystemReady()
 	{
 		HealthRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 			TerPlayerTags::UI_Health_Request, this, &ThisClass::HandleHealthRequest);
+		if (GetOwner() && GetOwner()->HasAuthority())
+		{
+			EnemyDeathListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+				TerCombatGameplayTags::Event_EnemyDeath, this, &ThisClass::HandleEnemyDeath);
+		}
 	}
 	UpdateLowHealth(true);
 	// 복원 알림보다 늦게 캐릭터가 생성되어도 현재 실드 상태를 놓치지 않는다.
@@ -236,6 +242,38 @@ void UTerPlayerCombatComponent::HandleHealthRequest(FGameplayTag Channel, const 
 	}
 }
 
+void UTerPlayerCombatComponent::HandleEnemyDeath(FGameplayTag Channel, const FTerEnemyDeathMessage& Message)
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !AbilitySystem || IsDead()
+		|| !AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetKillShieldRecoveryAttribute()))
+	{
+		return;
+	}
+	const float Amount = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetKillShieldRecoveryAttribute());
+	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
+	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	if (Amount <= 0.0f || MaxArmor <= 0.0f || CurrentArmor >= MaxArmor)
+	{
+		return;
+	}
+	const float RecoveredArmor = FMath::Min(MaxArmor, CurrentArmor + Amount);
+	AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), RecoveredArmor);
+	UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this);
+	// 실드 회복 GE와 같은 규칙: 파괴 상태면 파괴 회복 대신 자연 회복 대기를 시작한다.
+	if (bRegenerativeArmorBroken)
+	{
+		bRegenerativeArmorBroken = false;
+		ScheduleArmorRecovery();
+		if (Sound) Sound->PlayAtLocation(TerSoundTags::Player_Shield_RestoreStart, GetOwner()->GetActorLocation(), GetOwner());
+		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_RegenArmor_Restore);
+	}
+	else if (Sound)
+	{
+		Sound->PlayAtLocation(TerSoundTags::Player_Shield_Recover, GetOwner()->GetActorLocation(), GetOwner());
+	}
+}
+
 void UTerPlayerCombatComponent::UnbindLowHealth()
 {
 	if (UAbilitySystemComponent* AbilitySystem = LowHealthAbilitySystem.Get())
@@ -258,6 +296,7 @@ void UTerPlayerCombatComponent::UnbindLowHealth()
 	PlayerStateRestoredHandle.Reset();
 	EffectAppliedHandle.Reset();
 	HealthRequestListener.Unregister();
+	EnemyDeathListener.Unregister();
 	LowHealthAbilitySystem.Reset();
 	StopLowHealthPresentation();
 	LowHealthStage = ETerLowHealthStage::None;

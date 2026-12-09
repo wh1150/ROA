@@ -111,6 +111,13 @@ int32 UTerItemFragment_Rechargeable::GetMaxCharges(const UTerItemInstance& Insta
 	return FMath::Max(0, Stage.MaxCharges + Bonus);
 }
 
+float UTerItemFragment_Rechargeable::GetHealAmount(const UTerItemInstance& Instance, const FTerItemChargeStageRow& Stage)
+{
+	const UTerInventoryManagerComponent* Inventory = Cast<UTerInventoryManagerComponent>(Instance.GetOuter());
+	const ATerPlayerState* PlayerState = Inventory ? Cast<ATerPlayerState>(Inventory->GetOwner()) : nullptr;
+	return Stage.HealAmount + (PlayerState ? PlayerState->GetPotionHealBonus() : 0.0f);
+}
+
 int32 UTerItemFragment_Rechargeable::GetMaxCharges(const UTerItemInstance& Instance) const
 {
 	FTerItemChargeStageRow Stage;
@@ -161,7 +168,7 @@ bool UTerItemFragment_Rechargeable::ResolveUse(const UTerItemInstance& Instance,
 	Effect.EffectTag = TerItemTags::Effect_Consumable_Heal;
 	Effect.EffectClass = Registration->EffectClass;
 	Effect.SetByCallerTag = Registration->SetByCallerTag;
-	Effect.Magnitude = Stage.HealAmount;
+	Effect.Magnitude = GetHealAmount(Instance, Stage);
 	return true;
 }
 
@@ -358,5 +365,5 @@ void UTerItemFragment_Rechargeable::GetInfoRows(const UTerItemInstance& Instance
 	FTerItemInfoRow& Heal = OutRows.AddDefaulted_GetRef();
 	Heal.KeyTag = TerItemTags::Effect_Consumable_Heal;
 	Heal.Label = EffectRegistry ? EffectRegistry->GetEffectDisplayName(TerItemTags::Effect_Consumable_Heal) : FText::FromString(TerItemTags::Effect_Consumable_Heal.GetTag().ToString());
-	Heal.Value = FText::AsNumber(Stage.HealAmount);
+	Heal.Value = FText::AsNumber(GetHealAmount(Instance, Stage));
 }

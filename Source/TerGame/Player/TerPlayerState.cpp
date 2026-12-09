@@ -231,6 +231,11 @@ int32 ATerPlayerState::GetPotionMaxChargesBonus() const
 	return PlayerAttributes ? FMath::Max(0, FMath::FloorToInt(PlayerAttributes->GetPotionMaxChargesBonus())) : 0;
 }
 
+float ATerPlayerState::GetPotionHealBonus() const
+{
+	return PlayerAttributes ? FMath::Max(0.0f, PlayerAttributes->GetPotionHealBonus()) : 0.0f;
+}
+
 void ATerPlayerState::HandlePotionMaxChargesBonusChanged(const FOnAttributeChangeData& Data)
 {
 	const int32 Delta = FMath::Max(0, FMath::FloorToInt(Data.NewValue)) - FMath::Max(0, FMath::FloorToInt(Data.OldValue));
