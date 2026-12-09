@@ -19,7 +19,15 @@ bool ATerPlayerController::SupportsSaveBeforeLeaving() const
 {
 	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
 	const UTerExperienceManagerComponent* Experience = GameState ? GameState->FindComponentByClass<UTerExperienceManagerComponent>() : nullptr;
-	return Experience && Experience->IsExperienceLoaded() && Experience->GetCurrentExperienceChecked()->bSupportsSaveRuntime;
+	if (!Experience || !Experience->IsExperienceLoaded() || !Experience->GetCurrentExperienceChecked()->bSupportsSaveRuntime)
+	{
+		return false;
+	}
+
+	// An isolated session (the boss challenge) leaves without saving instead of failing the save.
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UTerSaveGameSubsystem* Save = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
+	return !Save || !Save->IsRuntimeSaveIsolated();
 }
 
 bool ATerPlayerController::RequestLeaveGame(const ETerLeaveGameAction Action, const bool bSaveBeforeLeaving,

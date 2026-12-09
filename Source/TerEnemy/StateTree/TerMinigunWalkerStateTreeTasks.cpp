@@ -31,7 +31,7 @@ EStateTreeRunStatus FMinigunWalkerPatrolTask::EnterState(FStateTreeExecutionCont
 	Data.AIController->TryReacquirePerceivedPlayer();
 	if (IsValid(Data.AIController->TargetPlayer)) return EStateTreeRunStatus::Succeeded;
 
-	Data.AIController->StartPatrol();
+	Data.AIController->StartIdleMovement();
 	return EStateTreeRunStatus::Running;
 }
 
@@ -45,7 +45,7 @@ EStateTreeRunStatus FMinigunWalkerPatrolTask::Tick(FStateTreeExecutionContext& C
 void FMinigunWalkerPatrolTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	const FInstanceDataType& Data = Context.GetInstanceData(*this);
-	if (IsValid(Data.AIController)) Data.AIController->StopPatrol();
+	if (IsValid(Data.AIController)) Data.AIController->StopIdleMovement();
 }
 
 // ---------------- Move To Fire Position ----------------

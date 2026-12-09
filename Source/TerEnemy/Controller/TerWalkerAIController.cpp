@@ -220,6 +220,13 @@ void ATerWalkerAIController::OnPossess(APawn* InPawn)
 	
 	ControlledEnemy = Cast<ATerWalkerCharacter>(InPawn);
 	if (!ControlledEnemy) return;
+	// 런타임 스폰은 폰 BeginPlay 전(PostInitializeComponents)에 빙의되어 아래에서 StateTree 가 먼저 시작된다.
+	// 첫 배회 목적지가 기본값(원점) HomeLocation 기준으로 잡히지 않게 여기서 먼저 채운다.
+	if (!ControlledEnemy->HasActorBegunPlay())
+	{
+		ControlledEnemy->HomeLocation = ControlledEnemy->GetActorLocation();
+		ControlledEnemy->HomeRotation = ControlledEnemy->GetActorRotation();
+	}
 	AIPerception->OnTargetPerceptionUpdated.AddUniqueDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
 	AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
 	AIPerception->SetSenseEnabled(UAISense_Hearing::StaticClass(), true);

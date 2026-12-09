@@ -2284,25 +2284,13 @@ void UTerMainMenuWidget::OpenBossChallenge()
 		return;
 	}
 
-	if (World->IsPlayInEditor())
+	// The boss challenge starts from a fresh character: its GameMode isolates the session from save data,
+	// so no campaign save is loaded into it and nothing it does is written back.
+	UTerGlobalWorldProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UTerGlobalWorldProgressSubsystem>();
+	if (!Progress || !Progress->StartNewGame())
 	{
-		UTerGlobalWorldProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UTerGlobalWorldProgressSubsystem>();
-		if (!Progress || !Progress->StartNewGame())
-		{
-			MenuStatus->SetText(LOCTEXT("BossChallengeBusy", "저장·불러오기 중에는 보스 챌린지를 시작할 수 없습니다."));
-			return;
-		}
-	}
-	else
-	{
-		// The training map uses the main Experience, so carry the campaign snapshot into its save runtime.
-		UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
-		if (!Save || Save->IsSaveInProgress() || Save->IsRuntimeLoadPending()
-			|| !Save->RequestLoadForNextRuntime(UTerSaveGameSubsystem::GetAutoSaveSlotName()))
-		{
-			MenuStatus->SetText(LOCTEXT("BossChallengeLoadFailed", "보스 챌린지에 사용할 자동 저장 데이터를 불러올 준비를 하지 못했습니다."));
-			return;
-		}
+		MenuStatus->SetText(LOCTEXT("BossChallengeBusy", "저장·불러오기 중에는 보스 챌린지를 시작할 수 없습니다."));
+		return;
 	}
 
 	bLevelTravelRequested = true;

@@ -72,8 +72,6 @@ public:
 	virtual void CancelCombatAbilities() override;
 	// 회피하지 않는다(등 뒤 연속 피격은 회전 사격이 맡는다).
 	virtual bool CanDodge() const override { return false; }
-	// 순찰·배회는 미니건 전용 순찰을 쓴다.
-	virtual bool SupportsIdleMovement() const override { return false; }
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 
 	// --------- 자세 ---------
