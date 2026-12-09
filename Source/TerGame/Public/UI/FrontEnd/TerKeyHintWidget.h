@@ -179,6 +179,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
 	void SetProgress(float InProgress);
 
+	// --- 진행 바를 별도로 숨기는 디자인에서 홀드가 시작될 때 표시한다.
+	void RevealProgressBar();
+
 	UFUNCTION(BlueprintPure, Category="Ter|KeyHint")
 	float GetProgress() const { return Progress; }
 

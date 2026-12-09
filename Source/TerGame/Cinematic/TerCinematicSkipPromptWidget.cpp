@@ -28,25 +28,7 @@ void UTerCinematicSkipPromptWidget::NativeConstruct()
 	HoldProgress = 0.0f;
 	SetVisibility(ESlateVisibility::Collapsed);
 	ApplyGauge();
-
-	if (!UGameplayMessageSubsystem::HasInstance(this))
-	{
-		return;
-	}
-
-	UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
-	SkipStateListener = Messages.RegisterListener<FTerCinematicSkipState>(
-		TerPlayerTags::Message_CinematicSkip_Changed,
-		this,
-		&ThisClass::HandleSkipState);
-
-	// 시네마틱 도중에 생성됐을 수 있으므로 현재 상태를 한 번 요청한다.
-	FTerCinematicSkipStateRequest Request;
-	Request.Player = GetOwningPlayer();
-	if (Request.Player)
-	{
-		Messages.BroadcastMessage(TerPlayerTags::Message_CinematicSkip_Request, Request);
-	}
+	// --- 기존 Extension 에셋을 읽는 동안에도 별도 프롬프트는 표시하지 않는다.
 }
 
 void UTerCinematicSkipPromptWidget::NativeDestruct()
