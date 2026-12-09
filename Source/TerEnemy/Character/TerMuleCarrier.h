@@ -577,6 +577,7 @@ private:
 	void SpawnPartDebris(const FTerMuleLegDebris& Part, const FVector& Origin, const FVector& Away, const FVector& Velocity) const;
 	void SpawnExecutionFX(UNiagaraSystem* System, const FVector& Location, float Scale, float WidthScale = 1.0f,
 		const FRotator& Rotation = FRotator::ZeroRotator);
+	void SpawnGroundDebris(const FVector& Surface, const FVector& Normal, const FVector& Direction, float Strength);
 	void ApplyExecutionPose(double& Pitch, double& Roll, FVector& Offset, float DeltaSeconds);
 	void EnterDownedState();
 	void CheckBrokenLegs(const FHitResult* Hit);
@@ -697,7 +698,9 @@ private:
 	double GetSlamAirPoseProgress(double Alpha) const;
 	void UpdateBodyPresentation(float DeltaSeconds);
 	void UpdateSteam(float DeltaSeconds);
+	bool CanEmitSteam() const;
 	void EmitSteamOutlet(int32 OutletIndex);
+	void PlaySteamSound(const FVector& Location);
 	void BeginEngagement();
 	void UpdateFacing(const FVector& Direction, float DeltaSeconds, bool bTranslating);
 	bool UpdateNavigationFollow(const AActor* Target, double Distance);
@@ -735,6 +738,8 @@ private:
 	float RiseSteamProgress[12] = {};
 	float MotionSteamDelays[12] = {};
 	float SteamPulseCooldown = 0.0f;
+	double NextSteamSoundTime = 0.0;
+	TWeakObjectPtr<class UAudioComponent> SteamVoice;
 	float PreviousSteamYaw = 0.0f;
 	bool bSteamMotionActive = false;
 	UPROPERTY(VisibleInstanceOnly, Category="MULE|Animation") float WakeProgress = 0.0f;
@@ -789,7 +794,6 @@ private:
 	FVector PreviousRearToe = FVector::ZeroVector;
 	bool bHasRearToe = false;
 	FVector RearKickOffset = FVector::ZeroVector;
-	UPROPERTY() TObjectPtr<class USoundBase> EscapeVentSound;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> WindupSound;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> DriveSound;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Attack Audio") TObjectPtr<USoundBase> StompSound;
@@ -908,6 +912,13 @@ private:
 	float LegBreakReactionElapsed = 1.2f;
 	UPROPERTY(VisibleInstanceOnly, Category="MULE|Execution") bool bExecutionActive = false;
 	bool bEndingPlay = false;
+	UNiagaraComponent* TrackMuleEffect(UNiagaraComponent* Effect);
+	UFUNCTION() void OnMuleEffectFinished(UNiagaraComponent* Effect);
+	UFUNCTION(NetMulticast, Reliable) void MulticastFadeDeathEffects();
+	void UpdateDeathEffects();
+	TSet<TWeakObjectPtr<UNiagaraComponent>> MuleEffects;
+	FTimerHandle DeathEffectsTimer;
+	double DeathEffectsStart = -1.0;
 	ETerExecutionBeat ExecutionBeat = ETerExecutionBeat::Climb;
 	float ExecutionBeatElapsed = 0.0f;
 	float ExecutionPerformanceTime = 0.0f;
