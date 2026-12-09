@@ -1114,8 +1114,21 @@ void ATerAreaTransitionEffectPresenter::TickRoom(double Now)
 		Scroll.Y += PawnLocation.Y - Anchor.Y;
 		Pawn->SetActorLocation(FVector(Anchor.X, Anchor.Y, PawnLocation.Z), false, nullptr, ETeleportType::TeleportPhysics);
 	}
-	RoomSim.Update(Now, StepDuration, Scroll / CellSize, RoomLimits);
+	const FTerTransitionRoomSim::FStepStarts StepStarts = RoomSim.Update(Now, StepDuration, Scroll / CellSize, RoomLimits);
 	WriteRoomMPC();
+
+	// Walking steps sound only while isolated; TickRoom also runs during the cover.
+	if (State == ETerAreaTransitionEffectState::Isolated && GetNetMode() != NM_DedicatedServer)
+	{
+		if (StepStarts.bOpen)
+		{
+			PlayTransitionSound(TransitionSounds.WallStepOpen);
+		}
+		if (StepStarts.bFollow)
+		{
+			PlayTransitionSound(TransitionSounds.WallStepFollow);
+		}
+	}
 }
 
 void ATerAreaTransitionEffectPresenter::WriteRoomMPC()

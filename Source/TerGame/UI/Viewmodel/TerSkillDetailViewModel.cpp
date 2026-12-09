@@ -15,6 +15,8 @@ void UTerSkillDetailViewModel::SetSkill(const UTerSkillDefinition* Definition, c
         FFieldNotificationClassDescriptor::DisplayName);
     SetTextField(Description, bValid ? Definition->GetFormattedDescription() : FText::GetEmpty(),
         FFieldNotificationClassDescriptor::Description);
+    SetTextField(KeyHintText, bValid ? Definition->KeyHintText : FText::GetEmpty(),
+        FFieldNotificationClassDescriptor::KeyHintText);
     UE_MVVM_SET_PROPERTY_VALUE(State, InState);
     UE_MVVM_SET_PROPERTY_VALUE(Price, bValid ? Definition->Price : 0);
     UE_MVVM_SET_PROPERTY_VALUE(bShowPrice, bValid && InState != ETerSkillNodeState::Learned);

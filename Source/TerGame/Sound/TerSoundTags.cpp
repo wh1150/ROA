@@ -21,6 +21,8 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_WallClose, "Ter.Sound.World.AreaTransition.Physical.WallClose");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_IsolationLock, "Ter.Sound.World.AreaTransition.Physical.IsolationLock");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_IsolationLoop, "Ter.Sound.World.AreaTransition.Physical.IsolationLoop");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_WallStepOpen, "Ter.Sound.World.AreaTransition.Physical.WallStepOpen");
+	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_WallStepFollow, "Ter.Sound.World.AreaTransition.Physical.WallStepFollow");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_RevealStart, "Ter.Sound.World.AreaTransition.Physical.RevealStart");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_WallOpen, "Ter.Sound.World.AreaTransition.Physical.WallOpen");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(AreaTransition_Physical_MapRestore, "Ter.Sound.World.AreaTransition.Physical.MapRestore");

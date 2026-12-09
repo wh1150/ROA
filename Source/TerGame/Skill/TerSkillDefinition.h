@@ -25,6 +25,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill", meta=(MultiLine=true))
 	FText Description;
 
+	/** 설명 위에 리치 텍스트로 표시하는 입력 안내(예: <key id="Weapon1"/>). 비어 있으면 표시하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill", meta=(MultiLine=true))
+	FText KeyHintText;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill", meta=(ClampMin="0"))
 	int32 Price = 0;
 

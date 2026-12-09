@@ -95,6 +95,16 @@ bool ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 	SetIdleMovementPaused(false);   // 멀리서 멈춰 있던 순찰 멤버가 인식 즉시 움직이도록
 	if (IsValid(ControlledEnemy))
 	{
+		// 복귀 중 피격으로 다시 교전하면 이전 발견 위치를 유지한다.
+		if (!bReturningHome || !bHasEngageOrigin)
+		{
+			EngageOrigin = ControlledEnemy->GetActorLocation();
+			bHasEngageOrigin = true;
+		}
+		if (ControlledEnemy->MaxEngageDistance > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(EngageLeashTimerHandle, this, &ThisClass::CheckEngageLeash, 0.25f, true);
+		}
 		ControlledEnemy->bPlayerDead = false;
 		ControlledEnemy->SetCombatAnimUpdate(true);
 		if (UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement())
@@ -103,6 +113,7 @@ bool ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 			CM->bUseControllerDesiredRotation = false;
 		}
 	}
+	bReturningHome = false;
 	SetActorTickEnabled(true);
 	SetFocus(Player, EAIFocusPriority::Gameplay);
 	
@@ -138,6 +149,7 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 	if (ReturnHomeRequestID.IsValid() && RequestID == ReturnHomeRequestID)
 	{
 		ReturnHomeRequestID = FAIRequestID::InvalidRequest;
+		bReturningHome = false;
 		if (Result.IsSuccess() && TryReacquirePerceivedPlayer()) return;
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_ReturnHomeFinished : TerEnemyNativeGameplayTags::Enemy_ReturnHomeFailed);
 		return;
@@ -155,9 +167,11 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 	HandleCombatMoveCompleted(RequestID, Result);
 }
 
-// 플레이어 감지 확인
+// 플레이어 감지 확인. 복귀가 끝난 뒤(도착, Idle 진입 등)에 부른다.
 bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
 {
+	bReturningHome = false;
+
 	const UAbilitySystemComponent* EnemyASC = IsValid(ControlledEnemy) ? ControlledEnemy->GetAbilitySystemComponent() : nullptr;
 	if (EnemyASC && EnemyASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Appearing))
 	{
@@ -506,7 +520,7 @@ void ATerWalkerAIController::ClearSpawnAppearanceSubscription()
 // 시야 밖에서 대시·점프한 플레이어. 기존 감지와 같은 경로(JoinSquad)로 교전을 시작한다.
 void ATerWalkerAIController::HandleHeardPlayer(ATerCharacter* Player, const FAIStimulus& Stimulus)
 {
-	if (IsValid(TargetPlayer) || !ControlledEnemy->IsTargetWithinSightHeight(Player)) return;
+	if (bReturningHome || IsValid(TargetPlayer) || !ControlledEnemy->IsTargetWithinSightHeight(Player)) return;
 	const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
 	if (!PlayerASC || PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
 	if (bNoiseRequiresLineOfSight && IsNoiseBlockedByWorld(Stimulus.StimulusLocation, *Player)) return;
@@ -572,6 +586,8 @@ void ATerWalkerAIController::CleanupPossession()
 	ClearFocus(EAIFocusPriority::Gameplay);
 	SetActorTickEnabled(false);
 	ClearTargetPlayer();
+	bReturningHome = false;
+	bHasEngageOrigin = false;
 	ControlledEnemy = nullptr;
 }
 
@@ -579,6 +595,7 @@ void ATerWalkerAIController::ClearTargetPlayer()
 {
 	AActor* PreviousEnemy = ControlledEnemy.Get();
 	AActor* PreviousTargetPlayer = IsValid(TargetPlayer) ? TargetPlayer.Get() : nullptr;
+	GetWorldTimerManager().ClearTimer(EngageLeashTimerHandle);
 
 	if (IsValid(ControlledEnemy))
 	{
@@ -620,6 +637,22 @@ bool ATerWalkerAIController::ShouldLosePlayer(const float Distance, const float 
 	return Distance > LoseDistance && !IsPatrolSquadTrackingPlayer();
 }
 
+// 발견 위치에서 너무 멀어지면 추격을 멈추고 복귀한다. 순찰 스쿼드는 한 명이라도 넘으면 전원 복귀한다.
+// 상태에 따라 복귀 요청을 받지 못할 수 있어, 복귀가 타깃을 지울 때까지 반복해서 요청한다.
+void ATerWalkerAIController::CheckEngageLeash()
+{
+	if (!IsValid(ControlledEnemy) || !IsValid(TargetPlayer) || !bHasEngageOrigin
+		|| !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead())
+	{
+		GetWorldTimerManager().ClearTimer(EngageLeashTimerHandle);
+		return;
+	}
+	if (FVector::DistSquared2D(ControlledEnemy->GetActorLocation(), EngageOrigin) <= FMath::Square(ControlledEnemy->MaxEngageDistance)) return;
+	if (ControlledEnemy->ShouldDeferEngageLeash()) return;
+
+	BroadcastPlayerLost();
+}
+
 void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
 	const UAbilitySystemComponent* EnemyASC = IsValid(ControlledEnemy) ? ControlledEnemy->GetAbilitySystemComponent() : nullptr;
@@ -651,7 +684,9 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 		}
 		return;
 	}
-	
+
+	// 복귀 중에는 공격당하지 않는 한 복귀를 마친다.
+	if (bReturningHome) return;
 	UTerWalkerSquadSubsystem::JoinSquad(ControlledEnemy, Player);
 }
 
@@ -713,14 +748,16 @@ bool ATerWalkerAIController::ReturnHome()
 	
 	ControlledEnemy->CancelCombatAbilities();
 
-	// 순찰 스쿼드 개체는 제자리에서 복귀를 끝내고, Idle 의 순찰·배회가 스플라인이나 박스로 데려간다.
-	// 스쿼드에 없는 개체는 첫 지점으로 돌아간 뒤 Idle 에서 배회를 재개한다.
-	const EPathFollowingRequestResult::Type Result = UsesIdleMovement() && ControlledEnemy->GetPatrolZone() ? EPathFollowingRequestResult::AlreadyAtGoal
-		: MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
-	
+	// 플레이어를 발견한 위치로 돌아간 뒤 Idle 에서 순찰·배회를 재개한다(순찰 스쿼드는 스플라인이나 박스로, 혼자면 첫 지점 둘레로).
+	// 발견 지점 이탈 복귀를 쓰지 않는 개체(저격)는 첫 지점으로 돌아간다.
+	const bool bReturnToEngageOrigin = bHasEngageOrigin && ControlledEnemy->MaxEngageDistance > 0.f;
+	const FVector ReturnLocation = bReturnToEngageOrigin ? EngageOrigin : ControlledEnemy->HomeLocation;
+	const EPathFollowingRequestResult::Type Result = MoveToLocation(ReturnLocation, 20.f, false, true, true, true);
+
 	if (Result == EPathFollowingRequestResult::RequestSuccessful)
 	{
 		ReturnHomeRequestID = GetCurrentMoveRequestID();
+		bReturningHome = true;
 	}
 	
 	ClearFocus(EAIFocusPriority::Gameplay);

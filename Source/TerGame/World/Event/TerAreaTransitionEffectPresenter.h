@@ -89,6 +89,14 @@ struct FTerAreaTransitionSounds
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Isolation", meta=(Categories="Ter.Sound.World.AreaTransition"))
 	FGameplayTag IsolationLoop;
 
+	/** Front wall opening as the player walks while isolated. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Isolation", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag WallStepOpen;
+
+	/** Back wall following the player while isolated. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Isolation", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag WallStepFollow;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reveal", meta=(Categories="Ter.Sound.World.AreaTransition"))
 	FGameplayTag RevealStart;
 
