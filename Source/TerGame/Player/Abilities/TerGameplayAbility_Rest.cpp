@@ -700,6 +700,36 @@ void UTerGameplayAbility_Rest::ContinueCoveredRest()
 		bFogActive = false;
 		return;
 	}
+
+	if (TickPlayerWorldStreaming(0.0f))
+	{
+		PlayerWorldStreamingTicker = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateUObject(this, &ThisClass::TickPlayerWorldStreaming), 0.05f);
+	}
+}
+
+bool UTerGameplayAbility_Rest::TickPlayerWorldStreaming(float DeltaTime)
+{
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return false;
+	}
+
+	APlayerController* Controller = Cast<APlayerController>(RestCharacter->GetController());
+	const bool bPlayerStreamingReady = !Controller || UTerWorldStreamingSubsystem::PollPlayerWorldStreaming(
+		*Controller, PlayerWorldStreamingWaitStartedAt, TEXT("Rest interaction"));
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return false;
+	}
+	if (!bPlayerStreamingReady)
+	{
+		return true;
+	}
+
+	ClearPlayerWorldStreamingWait();
 	Phase = EPhase::Holding;
 	const float Hold = RestAction->GetCoveredHoldDuration();
 	if (FMath::IsFinite(Hold) && Hold > 0.0f)
@@ -710,6 +740,14 @@ void UTerGameplayAbility_Rest::ContinueCoveredRest()
 	{
 		BeginReveal();
 	}
+	return false;
+}
+
+void UTerGameplayAbility_Rest::ClearPlayerWorldStreamingWait()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(PlayerWorldStreamingTicker);
+	PlayerWorldStreamingTicker.Reset();
+	PlayerWorldStreamingWaitStartedAt = 0.0;
 }
 
 bool UTerGameplayAbility_Rest::ProcessRest()
@@ -1006,6 +1044,7 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 		return;
 	}
 	bEnding = true;
+	ClearPlayerWorldStreamingWait();
 	if (UTerWorldStreamingSubsystem* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr)
 	{
 		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);

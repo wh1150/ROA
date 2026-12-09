@@ -53,6 +53,16 @@ bool ATerGameMode::IsPlayerTransitionPending() const
 	return TransitionState != ETerPlayerTransitionState::Idle && TransitionState != ETerPlayerTransitionState::Failed;
 }
 
+const TCHAR* ATerGameMode::GetPlayerWorldStreamingWaitReason() const
+{
+	if (TransitionState == ETerPlayerTransitionState::WaitingForSeat && PlayerWorldStreamingWaitStartedAt != 0.0)
+	{
+		return UTerWorldStreamingSubsystem::PlayerWorldStreamingLoadingReason;
+	}
+
+	return nullptr;
+}
+
 bool ATerGameMode::CanStartPlayerLoad() const
 {
 	const ATerPlayerController* Controller = Cast<ATerPlayerController>(UGameplayStatics::GetPlayerController(this, 0));
@@ -788,6 +798,34 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		{
 			return true;
 		}
+
+		if (PlacementRequestId.IsValid() && GetWorld()->IsPartitionedWorld())
+		{
+			return true;
+		}
+
+		const TCHAR* TransitionKind = TEXT("Death respawn");
+		if (bTransitionInitialPlacement)
+		{
+			TransitionKind = TEXT("First entry");
+		}
+		else if (bTransitionFromLoad)
+		{
+			TransitionKind = bTransitionPreparesInitialWorld ? TEXT("Continue") : TEXT("Runtime load");
+		}
+
+		const bool bPlayerStreamingReady = UTerWorldStreamingSubsystem::PollPlayerWorldStreaming(
+			*Controller, PlayerWorldStreamingWaitStartedAt, TransitionKind);
+		if (Serial != TransitionSerial || !IsPlayerTransitionPending())
+		{
+			return false;
+		}
+		if (!bPlayerStreamingReady)
+		{
+			return true;
+		}
+		PlayerWorldStreamingWaitStartedAt = 0.0;
+
 		if (!bInitialWorldPreparation)
 		{
 			bTransitionSpawnHeld = false;
@@ -897,6 +935,7 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 	ON_SCOPE_EXIT { UpdateRespawnInput(); };
 	TGuardValue<bool> FinishingGuard(bTransitionFinishing, true);
 	++TransitionSerial;
+	PlayerWorldStreamingWaitStartedAt = 0.0;
 	if (UTerWorldStreamingSubsystem* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr)
 	{
 		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);
