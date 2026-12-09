@@ -730,6 +730,12 @@ UNiagaraSystem* UTerPlayerCombatComponent::GetBulletDeflectionSmokeEffect() cons
 	return Data ? Data->BulletDeflectionSmokeEffect.Get() : nullptr;
 }
 
+UNiagaraSystem* UTerPlayerCombatComponent::GetBulletReflectImpactEffect() const
+{
+	const UTerGuardMotionData* Data = GuardMotionData.Get();
+	return Data ? Data->BulletReflectImpactEffect.Get() : nullptr;
+}
+
 UAnimMontage* UTerPlayerCombatComponent::SelectPerfectGuardMontage(const bool bUpperBody, const bool bRight) const
 {
 	const UTerGuardMotionData* Data = GuardMotionData.Get();

@@ -15,6 +15,7 @@
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Combat/Component/TerBulletReflectComponent.h"
 #include "Player/Component/TerLookAtComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -76,6 +77,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
 	PlayerCombatStateComponent = CreateDefaultSubobject<UTerPlayerCombatStateComponent>(TEXT("PlayerCombatStateComponent"));
+	BulletReflectComponent = CreateDefaultSubobject<UTerBulletReflectComponent>(TEXT("BulletReflectComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
 	ShieldVFXComponent = CreateDefaultSubobject<UTerPlayerShieldVFXComponent>(TEXT("ShieldVFXComponent"));
 

@@ -75,6 +75,7 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	Request.DroneParryAttack = Params.DroneParryAttack;
 	Request.HeldParryAttack = Params.HeldParryAttack;
 	Request.DroneBulletInterval = Params.DroneBulletInterval;
+	Request.ReflectableShot = Params.ReflectableShot;
 	if (Params.bArmorOnly)
 	{
 		Request.bArmorOnly = true;

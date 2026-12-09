@@ -67,6 +67,7 @@ public:
 	UNiagaraSystem* GetBulletSliceEffect() const;
 	UNiagaraSystem* GetBulletDeflectionTrailEffect() const;
 	UNiagaraSystem* GetBulletDeflectionSmokeEffect() const;
+	UNiagaraSystem* GetBulletReflectImpactEffect() const;
 	bool IsLightGuardReaction() const;
 	/** Incoming attack classification, valid while HandleDamageResolved dispatches the guard reaction. */
 	bool IsMovingParryAttack() const { return bResolvingMovingParryAttack; }
