@@ -245,7 +245,7 @@ bool UTerSaveGameSubsystem::IsSaveSectionParticipantRegistered(const UObject* Pa
 	});
 }
 
-bool UTerSaveGameSubsystem::BeginRuntime(UObject* InRuntimeOwner)
+bool UTerSaveGameSubsystem::BeginRuntime(UObject* InRuntimeOwner, const bool bIsolateFromSaveData)
 {
 	if (!IsValid(InRuntimeOwner))
 	{
@@ -258,6 +258,18 @@ bool UTerSaveGameSubsystem::BeginRuntime(UObject* InRuntimeOwner)
 	}
 
 	RuntimeOwner = InRuntimeOwner;
+	bRuntimeSaveIsolated = bIsolateFromSaveData;
+	if (bRuntimeSaveIsolated)
+	{
+		if (PendingLoadSlotName.IsSet())
+		{
+			UE_LOG(LogTer, Log, TEXT("Ter.SaveGame isolated runtime ignored the queued load of '%s'."), *PendingLoadSlotName.GetValue());
+			PendingLoadSlotName.Reset();
+		}
+
+		return true;
+	}
+
 	if (!PendingLoadSlotName.IsSet())
 	{
 		return true;
@@ -297,6 +309,7 @@ void UTerSaveGameSubsystem::EndRuntime(UObject* InRuntimeOwner)
 	if (RuntimeOwner.Get() == InRuntimeOwner)
 	{
 		RuntimeOwner.Reset();
+		bRuntimeSaveIsolated = false;
 		CancelRuntimeLoad();
 		if (PendingSaveRequest.IsSet())
 		{
@@ -337,6 +350,12 @@ bool UTerSaveGameSubsystem::RequestLoadForNextRuntime(const FString& SlotName)
 bool UTerSaveGameSubsystem::IsRuntimeReady() const
 {
 	return RuntimeOwner.IsValid();
+}
+
+bool UTerSaveGameSubsystem::IsRuntimeSaveIsolated() const
+{
+	// The isolation belongs to the runtime: it lapses with the owner even if EndRuntime never ran.
+	return bRuntimeSaveIsolated && RuntimeOwner.IsValid();
 }
 
 bool UTerSaveGameSubsystem::GetLastPendingLoadFailure(FTerSaveOperationCompletedMessage& OutFailure) const
@@ -611,6 +630,7 @@ void UTerSaveGameSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded
 	if (RuntimeLoadWorld.Get() == World)
 	{
 		RuntimeOwner.Reset();
+		bRuntimeSaveIsolated = false;
 		CancelRuntimeLoad();
 	}
 }
@@ -854,6 +874,10 @@ bool UTerSaveGameSubsystem::RequestSave(FPendingSaveRequest Request)
 	{
 		Request.RequestId = FGuid::NewGuid();
 	}
+	if (IsRuntimeSaveIsolated())
+	{
+		return RejectSavingDisabled(Request);
+	}
 	if (IsRuntimeLoadPending())
 	{
 		return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.RequestId);
@@ -901,6 +925,10 @@ bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 		return false;
 	}
 
+	if (IsRuntimeSaveIsolated())
+	{
+		return RejectSavingDisabled(Request);
+	}
 	if (IsRuntimeLoadPending())
 	{
 		return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.RequestId);
@@ -1800,6 +1828,25 @@ bool UTerSaveGameSubsystem::IsValidSlotName(const FString& SlotName) const
 	}
 
 	return true;
+}
+
+bool UTerSaveGameSubsystem::RejectSavingDisabled(const FPendingSaveRequest& Request)
+{
+	FTerSaveOperationCompletedMessage CompletionMessage;
+	CompletionMessage.RequestId = Request.RequestId;
+	CompletionMessage.Operation = ETerSaveOperation::Save;
+	CompletionMessage.Result = ETerSaveOperationResult::Rejected;
+	CompletionMessage.SlotName = Request.SlotName;
+	CompletionMessage.SlotIndex = GetManualSlotIndex(Request.SlotName);
+	CompletionMessage.RequestReason = Request.RequestReason;
+	CompletionMessage.SaveDataReason = Request.SaveDataReason;
+	CompletionMessage.FailureReason = ETerSaveFailureReason::SavingDisabled;
+	CompletionMessage.DiagnosticMessage = TEXT("The current runtime is isolated from save data.");
+
+	// Expected in an isolated session (for example, every learned skill requests a save), so not a warning.
+	UE_LOG(LogTer, Log, TEXT("Ter.SaveGame: %s"), *CompletionMessage.DiagnosticMessage);
+	BroadcastSaveOperationCompleted(CompletionMessage);
+	return false;
 }
 
 bool UTerSaveGameSubsystem::RejectRuntimeNotReady(const ETerSaveOperation Operation, const FString& SlotName, const FGameplayTag RequestReason, const FGameplayTag SaveDataReason, const FGuid RequestId)
