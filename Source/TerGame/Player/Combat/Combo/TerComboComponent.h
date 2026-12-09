@@ -37,7 +37,7 @@ public:
 	float ComboGraceTime = 0.3f;
 
 	/** Time during which strong input still resolves to a burst. Measured from CanMove like ComboGraceTime (never shorter
-	 *  than it), or from a dash/guard cancel after Transition; survives movement, dash and guard, and dash adds its duration. */
+	 *  than it), or from a dash/guard cancel of a weak attack; survives movement, dash and guard. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Combo", meta=(ClampMin="0.0", Units="s"))
 	float BurstGraceTime = 0.5f;
 

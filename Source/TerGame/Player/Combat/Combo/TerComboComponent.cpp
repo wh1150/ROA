@@ -9,7 +9,6 @@
 #include "Items/TerItemTags.h"
 #include "Character/TerCharacter.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
@@ -389,14 +388,6 @@ bool UTerComboComponent::RequestDash()
 	if (!IsAttacking() && IsComboGraceActive())
 	{
 		ExpireWeakCombo();
-		// 대시 중에는 강공을 낼 수 없으므로 대시 시간만큼 버스트 유예를 늘린다.
-		const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-		const UTerCharacterMovementProfile* Data = Character ? Character->GetTerCharacterMovement()->GetLocomotionData() : nullptr;
-		if (UWorld* World = GetWorld(); World && Data && IsBurstGraceActive())
-		{
-			World->GetTimerManager().SetTimer(BurstGraceTimer, this, &ThisClass::OnBurstGraceExpired,
-				World->GetTimerManager().GetTimerRemaining(BurstGraceTimer) + Data->DashDuration, false);
-		}
 	}
 	return !IsAttacking();
 }
