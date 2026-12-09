@@ -187,8 +187,8 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	}
 #endif
 	ApplyResolvedAttributeDamage(
-		HealthDamageToApply,
-		RegenerativeArmorDamageToApply,
+		FMath::FloorToFloat(HealthDamageToApply),
+		FMath::FloorToFloat(RegenerativeArmorDamageToApply),
 		Resolution);
 
 	if (!bSuppressPoiseDamage && bHasPoiseSpec)

@@ -86,6 +86,9 @@ public:
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
 	void GrantAbilitySets();
 
+	/** Refills resource bases to their current maxima on authority. */
+	bool SettleAbilitySystem();
+
 	/** Authority-only recovery after avatar initialization. Does not revive a dead avatar.
 	 * Equipment failure still refills resources/charges and returns false; unavailable/dead avatars reject.
 	 * Interrupted equipment recovery attempts reapplication, without transactional rollback. */

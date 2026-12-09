@@ -1,7 +1,6 @@
 #include "GameModes/TerGameMode.h"
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
-#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -656,17 +655,6 @@ bool ATerGameMode::PrepareTransitionPlayer(FTransform Transform, AActor* RestPoi
 	{
 		return false;
 	}
-	if (bTransitionFromLoad && bReplacePawn)
-	{
-		// AttributeSets live on PlayerState, so a new pawn still has the old zero Health.
-		// Refill only unsaved resources; retain loaded charges and effects/equipment state.
-		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(),
-			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxHealthAttribute()));
-		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPoiseAttribute(),
-			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPoiseAttribute()));
-		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
-			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()));
-	}
 	if (!bTransitionFromLoad && bReplacePawn && !PlayerState->RestoreForRestOrRespawn())
 	{
 		UE_LOG(LogTer, Warning,
@@ -678,6 +666,9 @@ bool ATerGameMode::PrepareTransitionPlayer(FTransform Transform, AActor* RestPoi
 	{
 		return false;
 	}
+
+	PlayerState->SettleAbilitySystem();
+
 	if (RestPoint)
 	{
 		UTerInteractionAction_Rest* Action = UTerInteractionAction_Rest::FindRestAction(Character, RestPoint);
