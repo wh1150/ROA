@@ -1380,7 +1380,10 @@ void ATerMuleCarrier::DestroyMule(const bool bExecutionFinale, const bool bPlaye
 	if (bDropBounty)
 	{
 		DropEscapeNux(300);
+	}
 
+	if (HasAuthority())
+	{
 		PendingDrop.DeathTransform = GetActorTransform();
 		PendingDrop.DeathTransform.AddToTranslation(-GetActorForwardVector() * TerMulePrivate::RewardDropRearOffset);
 		ReleaseDeathDrop(this, nullptr, NAME_None);
