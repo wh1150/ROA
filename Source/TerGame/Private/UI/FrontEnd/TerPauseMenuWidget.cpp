@@ -49,7 +49,11 @@ void UTerPauseMenuWidget::NativeConstruct()
 	}
 	if (AppearanceButton && AppearanceButton->GetButton())
 	{
+#if UE_BUILD_SHIPPING
+		AppearanceButton->GetButton()->SetIsEnabled(false);
+#else
 		AppearanceButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenAppearanceScreen);
+#endif
 	}
 	if (BackHint) { BackHint->SetHint(ETerUIKeyHint::Back); BackHint->SetLabel(LOCTEXT("Close", "닫기")); }
 	if (ConfirmHint) { ConfirmHint->SetLabel(LOCTEXT("Select", "선택")); }
@@ -283,6 +287,7 @@ void UTerPauseMenuWidget::OpenSkillScreen()
 
 void UTerPauseMenuWidget::OpenAppearanceScreen()
 {
+#if !UE_BUILD_SHIPPING
 	if (!IsActivated() || bClosing || SystemMenu)
 	{
 		return;
@@ -305,6 +310,7 @@ void UTerPauseMenuWidget::OpenAppearanceScreen()
 
 	CloseMenu();
 	Manager->PushExtensionWidgetForPlayer(GetOwningLocalPlayer(), UITags::UI_Layer_Menu, AppearanceExtensionTag);
+#endif
 }
 
 void UTerPauseMenuWidget::OpenMenuScreen(FGameplayTag Screen)

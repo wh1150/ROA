@@ -26,12 +26,12 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.UI.ShowPopup",
-			"waitPolicy": "FireAndForget",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
 			{
-				"PopupId": "Unlock"
+				"PopupId": "Unlock_BossChallenge"
 			},
 			"next": "Node.GE01BF163436832D1D345419CD3A2D5CC"
 		},
@@ -42,7 +42,7 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Profile.Unlock",
-			"waitPolicy": "FireAndForget",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
@@ -61,7 +61,7 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Transition.SetReturnRest",
-			"waitPolicy": "FireAndForget",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
@@ -76,11 +76,11 @@
 		{
 			"nodeId": "Node.GE01BF163436832D1D345419CD3A2D5CC",
 			"type": "Action",
-			"actionId": "None",
+			"actionId": "ReturnToTitle",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Transition.ReturnToTitle",
-			"waitPolicy": "FireAndForget",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":

@@ -13,7 +13,7 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.G30578534436BA96953AA509263B25E0D"
+			"next": "Node.G8032B90F481B3461968B95ADF1780CF0"
 		},
 		{
 			"nodeId": "Node.End",
@@ -31,7 +31,7 @@
 			"payloadVersion": 1,
 			"payload":
 			{
-				"PopupId": "Unlock"
+				"PopupId": "Unlock_BossChallenge"
 			},
 			"next": "Node.GE01BF163436832D1D345419CD3A2D5CC"
 		},
@@ -88,6 +88,12 @@
 				"FadeOutDuration": 1.5
 			},
 			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G8032B90F481B3461968B95ADF1780CF0",
+			"type": "Delay",
+			"seconds": 5,
+			"next": "Node.G30578534436BA96953AA509263B25E0D"
 		}
 	]
 }
