@@ -54,11 +54,17 @@ void UTerChargeComboComponent::EnterCanMove()
 	Super::EnterCanMove();
 }
 
-void UTerChargeComboComponent::OnComboGraceExpired()
+void UTerChargeComboComponent::OnBurstGraceExpired()
 {
 	ClearChargeOpportunity();
 	ResetCachedAttackInputs();
-	Super::OnComboGraceExpired();
+	Super::OnBurstGraceExpired();
+}
+
+void UTerChargeComboComponent::RestartWeakCombo()
+{
+	ResetCachedAttackInputs();
+	Super::RestartWeakCombo();
 }
 
 FGameplayAbilitySpecHandle UTerChargeComboComponent::FinishAttack(bool bWasCancelled)

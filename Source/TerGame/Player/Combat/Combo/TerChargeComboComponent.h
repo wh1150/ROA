@@ -59,7 +59,8 @@ public:
 	void BeginReleasedAttack(ETerAttackInput Input, bool bCharged);
 
 protected:
-	virtual void OnComboGraceExpired() override;
+	virtual void OnBurstGraceExpired() override;
+	virtual void RestartWeakCombo() override;
 	virtual void GetActionDetailTags(FGameplayTagContainer& OutTags) const override;
 
 private:
