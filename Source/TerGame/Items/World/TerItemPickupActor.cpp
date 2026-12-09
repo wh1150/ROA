@@ -102,7 +102,7 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 			continue;
 		}
 
-		if (Items.Num() > 1)
+		if (Nux > 0 || Items.Num() > 1)
 		{
 			Option.Prompt = PickupAction->GetVerb();
 		}
@@ -230,17 +230,23 @@ ATerItemPickupActor* ATerItemPickupActor::SpawnPickup(
 	const TArray<FTerItemGrant>& InItems,
 	const FTransform& SpawnTransform)
 {
-	return SpawnPickupInternal(WorldContextObject, PickupActorClass, InItems, SpawnTransform, {});
+	return SpawnPickupInternal(WorldContextObject, PickupActorClass, InItems, 0, SpawnTransform, {});
 }
 
 ATerItemPickupActor* ATerItemPickupActor::SpawnPickupInternal(
 	UObject* WorldContextObject,
 	TSubclassOf<ATerItemPickupActor> PickupActorClass,
 	const TArray<FTerItemGrant>& InItems,
+	const int32 InNux,
 	const FTransform& SpawnTransform,
 	TFunction<void(ATerItemPickupActor&)> InitializePickup)
 {
-	if (!GEngine || InItems.IsEmpty() || InItems.ContainsByPredicate([](const FTerItemGrant& Item)
+	if (!GEngine || (InItems.IsEmpty() && InNux <= 0))
+	{
+		return nullptr;
+	}
+
+	if (InItems.ContainsByPredicate([](const FTerItemGrant& Item)
 	{
 		return !IsValid(Item.Definition) || Item.Quantity <= 0;
 	}))
@@ -267,6 +273,7 @@ ATerItemPickupActor* ATerItemPickupActor::SpawnPickupInternal(
 	}
 
 	PickupActor->Items = InItems;
+	PickupActor->Nux = InNux;
 	PickupActor->bSpawning = true;
 	if (InitializePickup)
 	{
@@ -335,6 +342,19 @@ void ATerItemPickupActor::ApplyWorldMesh()
 
 void ATerItemPickupActor::SyncDefinitionText()
 {
+	if (Items.IsEmpty() && Nux > 0)
+	{
+		if (ScannableComponent)
+		{
+			const FText ScanName = FText::Format(
+				LOCTEXT("NuxScanNameFormat", "NUX ×{0}"),
+				FText::AsNumber(Nux));
+			ScannableComponent->SetScannableInfo(ScanName, DescriptionText);
+		}
+
+		return;
+	}
+
 	if (Items.Num() != 1 || !IsValid(Items[0].Definition))
 	{
 		return;

@@ -93,6 +93,13 @@ bool ATerMeleeWalkerCharacter::IsAttackActive() const
 	return AttackSpec && AttackSpec->IsActive();
 }
 
+// 돌진은 발견 지점을 벗어나도 끝까지 마친 뒤 복귀한다.
+bool ATerMeleeWalkerCharacter::ShouldDeferEngageLeash() const
+{
+	const FGameplayAbilitySpec* ChargeSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_SpearWalkerCharge::StaticClass()) : nullptr;
+	return ChargeSpec && ChargeSpec->IsActive();
+}
+
 void ATerMeleeWalkerCharacter::CancelCombatAbilities()
 {
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())

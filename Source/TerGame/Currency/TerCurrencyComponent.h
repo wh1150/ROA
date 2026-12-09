@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Currency/TerNuxGainSource.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Save/TerSaveSectionParticipant.h"
 #include "TerCurrencyComponent.generated.h"
@@ -46,8 +47,9 @@ public:
 	/** Negative or zero amounts are ignored. Clamped to int32 max. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Currency")
 	void AddNux(int32 Amount);
-	/** Grants collected currency and shows the acquisition banner. */
-	void GrantNuxPickup(int32 Amount);
+
+	/** Grants currency immediately and reports the amount actually added for presentation. */
+	void GrantNux(int32 Amount, const FTerNuxGainSource& Source);
 
 	/** Spends only when the full amount is available; returns false and changes nothing otherwise. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Currency")

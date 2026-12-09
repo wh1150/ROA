@@ -84,7 +84,13 @@ void ATerMuleNuxDrop::NotifyActorBeginOverlap(AActor* OtherActor)
 	if (!Wallet) return;
 	const int32 Collected = Amount;
 	Amount = 0;
-	Wallet->GrantNuxPickup(Collected);
+
+	const FTerNuxGainSource Source
+	{
+		GetActorLocation(),
+		ETerNuxGainPresentation::BurstOnly
+	};
+	Wallet->GrantNux(Collected, Source);
 	Destroy();
 }
 

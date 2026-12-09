@@ -92,6 +92,8 @@ public:
 	/** Guard cancellation follows the requested stage rules. */
 	bool CanEnterGuard() const;
 	bool TryInterruptReactionForGuard();
+	/** 돌진 연속 타격으로 생긴 경직은 단계와 관계없이 대시로 끊을 수 있다. */
+	virtual bool CanCancelReactionWithDash() const override;
 
 	void ApplyChargeHitFeedback(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution);
 	void StopChargePush();
@@ -249,6 +251,9 @@ private:
 	double NextArmorRecoveryTime = -1.0;
 	double BrokenArmorRecoveryEndTime = -1.0;
 	FTimerHandle ChargePushEndTimerHandle;
+	// 현재 PoiseBroken 경직이 돌진 피격으로 시작됐는가. 경직 단계와 관계없이 가드·대시로 끊을 수 있다.
+	bool bChargeReactionCancelable = false;
+	bool bBeginningChargeReaction = false;
 
 	// --- 빈사: Health 변화를 구독해 단계를 판정하고, 박동마다 효과음과 화면 연출을 함께 재생한다.
 	void HandleAbilitySystemReady();

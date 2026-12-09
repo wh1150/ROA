@@ -36,6 +36,10 @@ struct TERGAME_API FTerCombatHitData
 	void SetPerfectGuardOnly(const bool bInPerfectGuardOnly) { bPerfectGuardOnly = bInPerfectGuardOnly; }
 	bool IsPerfectGuardOnly() const { return bPerfectGuardOnly; }
 
+	/** A perfect guard is treated as a normal guard against this hit. */
+	void SetNormalGuardOnly(const bool bInNormalGuardOnly) { bNormalGuardOnly = bInNormalGuardOnly; }
+	bool IsNormalGuardOnly() const { return bNormalGuardOnly; }
+
 	void SetReactionStage(FGameplayTag InStage) { ReactionStage = TerCombatReactionStages::NormalizeAttackStage(InStage); }
 	FGameplayTag GetReactionStage() const { return TerCombatReactionStages::NormalizeAttackStage(ReactionStage); }
 	
@@ -74,6 +78,9 @@ private:
 
 	UPROPERTY()
 	bool bUseAttackDirectionForGuard = false;
+
+	UPROPERTY()
+	bool bNormalGuardOnly = false;
 };
 
 template<>

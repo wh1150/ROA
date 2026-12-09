@@ -32,6 +32,9 @@ namespace TerSniperWalkerPrivate
 ATerSniperRifleWalkerCharacter::ATerSniperRifleWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	// 이동하지 않으므로 발견 지점 이탈 복귀를 쓰지 않는다.
+	MaxEngageDistance = 0.f;
+
 	// 레이저는 애니메이션과 총구 갱신이 끝난 뒤에 실제 총열 선으로 맞춘다. 갱신할 것이 있을 때만 켠다.
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
