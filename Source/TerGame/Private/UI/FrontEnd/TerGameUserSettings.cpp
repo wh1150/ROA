@@ -20,6 +20,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
+#include "Sound/TerGameplayAudioMixData.h"
+#include "Sound/TerGameplayAudioSettings.h"
 #include "InputCoreTypes.h"
 #include "UI/Style/TerUIStyleSettings.h"
 
@@ -33,12 +35,12 @@ namespace
 
 namespace TerGameUserSettingsPrivate
 {
-	USoundMix* CreateMusicVolumeMix(UObject* Owner, USoundClass& Music, float Volume)
+	USoundMix* CreateMusicVolumeMix(UObject* Owner, USoundClass& Music, float Volume, float FadeInSeconds, float FadeOutSeconds)
 	{
 		USoundMix* Mix = NewObject<USoundMix>(Owner);
 		Mix->Duration = -1.0f;
-		Mix->FadeInTime = 0.25f;
-		Mix->FadeOutTime = 0.25f;
+		Mix->FadeInTime = FadeInSeconds;
+		Mix->FadeOutTime = FadeOutSeconds;
 
 		FSoundClassAdjuster& Adjuster = Mix->SoundClassEffects.AddDefaulted_GetRef();
 		Adjuster.SoundClassObject = &Music;
@@ -274,9 +276,20 @@ void UTerAudioSettingsSubsystem::Deinitialize()
 void UTerAudioSettingsSubsystem::BeginAudioAssetPreload()
 {
 	auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
-	if (!Settings) { return; }
+	if (!Settings)
+	{
+		return;
+	}
+
 	TArray<FSoftObjectPath> Paths;
 	Settings->GetAudioPreloadPaths(Paths);
+	const TSoftObjectPtr<UTerGameplayAudioMixData>& ConfiguredMixData = GetDefault<UTerGameplayAudioSettings>()->AudioMixData;
+	GameplayAudioMixData = ConfiguredMixData.Get();
+	if (!ConfiguredMixData.IsNull() && !GameplayAudioMixData)
+	{
+		Paths.AddUnique(ConfiguredMixData.ToSoftObjectPath());
+	}
+
 	if (Paths.IsEmpty())
 	{
 		HandleAudioAssetsLoaded();
@@ -284,15 +297,24 @@ void UTerAudioSettingsSubsystem::BeginAudioAssetPreload()
 	}
 	AudioLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		Paths, FStreamableDelegate::CreateUObject(this, &ThisClass::HandleAudioAssetsLoaded));
-	if (!AudioLoadHandle.IsValid() || AudioLoadHandle->HasLoadCompleted()) { HandleAudioAssetsLoaded(); }
+	if (!AudioLoadHandle.IsValid() || AudioLoadHandle->HasLoadCompleted())
+	{
+		HandleAudioAssetsLoaded();
+	}
 }
 
 void UTerAudioSettingsSubsystem::HandleAudioAssetsLoaded()
 {
-	AudioLoadHandle.Reset();
+	GameplayAudioMixData = GetDefault<UTerGameplayAudioSettings>()->AudioMixData.Get();
 	auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
-	if (!Settings) { return; }
+	if (!Settings)
+	{
+		AudioLoadHandle.Reset();
+		return;
+	}
+
 	Settings->CacheAudioAssets();
+	AudioLoadHandle.Reset();
 	if (bWorldHasBegunPlay)
 	{
 		Settings->ApplyAudioSettings(GetWorld());
@@ -361,14 +383,28 @@ void UTerAudioSettingsSubsystem::ApplyGameplayAudioState()
 		return;
 	}
 
+	const UTerGameplayAudioMixData* MixData = GameplayAudioMixData.Get();
+	if (!MixData)
+	{
+		if (AudioLoadHandle && !AudioLoadHandle->HasLoadCompleted())
+		{
+			return;
+		}
+		MixData = GetDefault<UTerGameplayAudioMixData>();
+	}
+
 	USoundClass* Music = Settings->MusicSoundClass.Get();
 	if (bWantsNonCombatMusicMix && !NonCombatMusicMix && Music)
 	{
-		NonCombatMusicMix = TerGameUserSettingsPrivate::CreateMusicVolumeMix(this, *Music, 0.70f);
+		NonCombatMusicMix = TerGameUserSettingsPrivate::CreateMusicVolumeMix(
+			this, *Music, MixData->NonCombatMusicVolumeMultiplier,
+			MixData->MusicVolumeFadeSeconds, MixData->MusicVolumeFadeOutSeconds);
 	}
 	if (bWantsRestMusicMix && !RestMusicMix && Music)
 	{
-		RestMusicMix = TerGameUserSettingsPrivate::CreateMusicVolumeMix(this, *Music, 0.25f);
+		RestMusicMix = TerGameUserSettingsPrivate::CreateMusicVolumeMix(
+			this, *Music, MixData->RestMusicVolumeMultiplier,
+			MixData->MusicVolumeFadeSeconds, MixData->MusicVolumeFadeOutSeconds);
 	}
 
 	USoundClass* Effects = Settings->EffectsSoundClass.Get();
@@ -376,21 +412,21 @@ void UTerAudioSettingsSubsystem::ApplyGameplayAudioState()
 	{
 		MenuAudioMix = NewObject<USoundMix>(this);
 		MenuAudioMix->Duration = -1.0f;
-		MenuAudioMix->FadeInTime = 0.2f;
-		MenuAudioMix->FadeOutTime = 0.2f;
-		const auto AddMenuFilter = [this](USoundClass* SoundClass, float Cutoff)
+		MenuAudioMix->FadeInTime = MixData->MenuFilterFadeSeconds;
+		MenuAudioMix->FadeOutTime = MixData->MenuFilterFadeOutSeconds;
+		const auto AddMenuFilter = [this, Pitch = MixData->PlaybackSpeed](USoundClass* SoundClass, float Cutoff)
 		{
 			FSoundClassAdjuster& Adjuster = MenuAudioMix->SoundClassEffects.AddDefaulted_GetRef();
 			Adjuster.SoundClassObject = SoundClass;
-			Adjuster.PitchAdjuster = 0.9f;
+			Adjuster.PitchAdjuster = Pitch;
 			Adjuster.LowPassFilterFrequency = Cutoff;
 			Adjuster.bApplyToChildren = true;
 		};
-		AddMenuFilter(Music, 1400.0f);
-		AddMenuFilter(Effects, 900.0f);
+		AddMenuFilter(Music, MixData->MusicLowPassFrequency);
+		AddMenuFilter(Effects, MixData->EffectsLowPassFrequency);
 		if (USoundClass* Ambient = Settings->AmbientSoundClass.Get())
 		{
-			AddMenuFilter(Ambient, 900.0f);
+			AddMenuFilter(Ambient, MixData->AmbienceLowPassFrequency);
 		}
 	}
 

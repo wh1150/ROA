@@ -1,15 +1,18 @@
 #include "Modules/ModuleManager.h"
 
+#include "Dialogue/TerDialogueSettings.h"
 #include "EdGraphUtilities.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "TerDialogueGraphEditorTypes.h"
 #include "TerDialogueFormatBindingCustomization.h"
+#include "PropertyEditorArchetypePolicy.h"
 #include "PropertyEditorModule.h"
 #include "SGraphNode.h"
 #include "STerDialogueGraphEditor.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -125,7 +128,7 @@ namespace
 	};
 }
 
-class FTerDialogueEditorModule final : public IModuleInterface
+class FTerDialogueEditorModule final : public IModuleInterface, private PropertyEditorPolicy::IArchetypePolicy
 {
 public:
 	virtual void StartupModule() override
@@ -141,6 +144,10 @@ public:
 
 		FPropertyEditorModule& PropertyEditor =
 			FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+		// The settings CDO's parent archetype lacks ActionSchemas. Give PropertyEditor
+		// a copy of the loaded defaults with the correct layout for payload comparisons.
+		DialogueSettingsDefaults.Reset(NewObject<UTerDialogueSettings>(GetTransientPackage(), NAME_None, RF_Transient));
+		PropertyEditorPolicy::RegisterArchetypePolicy(this);
 		PropertyEditor.RegisterCustomPropertyTypeLayout(
 			TEXT("TerDialogueFormatBinding"),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(
@@ -165,9 +172,14 @@ public:
 		}
 		if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 		{
+			if (DialogueSettingsDefaults.IsValid())
+			{
+				PropertyEditorPolicy::UnregisterArchetypePolicy(this);
+			}
 			FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"))
 				.UnregisterCustomPropertyTypeLayout(TEXT("TerDialogueFormatBinding"));
 		}
+		DialogueSettingsDefaults.Reset();
 		if (UToolMenus::Get())
 		{
 			UToolMenus::UnRegisterStartupCallback(ToolMenusHandle);
@@ -180,6 +192,16 @@ public:
 	}
 
 private:
+	UObject* GetArchetypeForObject(const UObject* Object) const override
+	{
+		if (Object && Object->HasAnyFlags(RF_ClassDefaultObject) && Object->GetClass() == UTerDialogueSettings::StaticClass())
+		{
+			return DialogueSettingsDefaults.Get();
+		}
+
+		return nullptr;
+	}
+
 	TSharedRef<SDockTab> SpawnDialogueEditorTab(const FSpawnTabArgs& Args)
 	{
 		const TSharedRef<STerDialogueGraphEditor> Editor = SNew(STerDialogueGraphEditor);
@@ -214,6 +236,7 @@ private:
 
 	FDelegateHandle ToolMenusHandle;
 	TSharedPtr<FGraphPanelNodeFactory> GraphNodeFactory;
+	TStrongObjectPtr<UTerDialogueSettings> DialogueSettingsDefaults;
 };
 
 #undef LOCTEXT_NAMESPACE

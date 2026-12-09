@@ -9,6 +9,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Sound/TerGameplayAudioSettings.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
 #include "UI/Style/TerUIStyleSettings.h"
 
@@ -107,6 +108,7 @@ void UTerAssetManager::StartInitialLoading()
 		AudioSettings->MusicSoundClass.ToSoftObjectPath(),
 		AudioSettings->EffectsSoundClass.ToSoftObjectPath(),
 		AudioSettings->AmbientSoundClass.ToSoftObjectPath(),
+		GetDefault<UTerGameplayAudioSettings>()->AudioMixData.ToSoftObjectPath(),
 		UTerUIStyleSettings::Get().UISoundClass.ToSoftObjectPath(),
 		AudioSettings->DialogueSoundClass.ToSoftObjectPath() })
 	{
@@ -135,6 +137,20 @@ void UTerAssetManager::StartInitialLoading()
 
 	PreloadItemGradeStyleSet();
 }
+
+#if WITH_EDITOR
+void UTerAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& PackagesToCook,
+	TArray<FName>& PackagesToNeverCook)
+{
+	Super::ModifyCook(TargetPlatforms, PackagesToCook, PackagesToNeverCook);
+
+	const FSoftObjectPath& MixPath = GetDefault<UTerGameplayAudioSettings>()->AudioMixData.ToSoftObjectPath();
+	if (!MixPath.IsNull())
+	{
+		PackagesToCook.AddUnique(MixPath.GetLongPackageFName());
+	}
+}
+#endif
 
 void UTerAssetManager::PreloadItemGradeStyleSet()
 {

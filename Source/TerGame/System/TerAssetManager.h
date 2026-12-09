@@ -35,6 +35,10 @@ public:
 
 protected:
 	virtual void StartInitialLoading() override;
+#if WITH_EDITOR
+	virtual void ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& PackagesToCook,
+		TArray<FName>& PackagesToNeverCook) override;
+#endif
 
 	static UObject* SynchronousLoadAsset(const FSoftObjectPath& AssetPath);
 	static bool ShouldLogAssetLoads();
