@@ -106,11 +106,11 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const bool bSameParryPress = Request.HeldParryAttack && PlayerASC
 		&& Request.HeldParryAttack->Defender.Get() == Owner
 		&& Request.HeldParryAttack->GuardInputSerial == PlayerASC->GetGuardInputSerial();
-	const bool bPerfectGuard = bSameParryPress
+	const bool bPerfectGuard = !CombatHitData.IsNormalGuardOnly() && (bSameParryPress
 		? bGuardHeld && CombatHitData.CanBeGuarded() && !Request.HeldParryAttack->bRequiresNewPress
 		: bInGuardArc
 		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)
-			|| bAutoPerfectGuardRifleShot || bDroneParry);
+			|| bAutoPerfectGuardRifleShot || bDroneParry));
 	// 퍼펙트 가드 전용 공격은 일반 가드로 막히지 않는다.
 	const bool bGuarding = bInGuardArc && (bPerfectGuard || (bHasGuardState && !CombatHitData.IsPerfectGuardOnly()));
 

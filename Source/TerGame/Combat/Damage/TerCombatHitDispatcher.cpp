@@ -60,6 +60,7 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	CombatHitData.SetAttackDirection(Params.AttackDirection.ContainsNaN() ? FVector::ZeroVector : Params.AttackDirection);
 	CombatHitData.SetCanBeGuarded(Params.bCanBeGuarded);
 	CombatHitData.SetPerfectGuardOnly(Params.bPerfectGuardOnly);
+	CombatHitData.SetNormalGuardOnly(Params.bNormalGuardOnly);
 	CombatHitData.SetUseAttackDirectionForGuard(Params.bUseAttackDirectionForGuard);
 	CombatHitData.AttackType = Params.AttackType;
 	CombatHitData.SetReactionStage(Params.ReactionStage);

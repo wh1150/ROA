@@ -503,7 +503,9 @@ bool UTerPlayerCombatComponent::BeginReaction(const FTerCombatReactionResult& Re
 		GetActiveReaction() == ETerCombatReaction::PoiseBroken)
 	{
 		StopLightReaction();
-		return Super::BeginReaction(Result, AttackDirection, OneShotMontages, bRestartSameReaction);
+		const bool bBegan = Super::BeginReaction(Result, AttackDirection, OneShotMontages, bRestartSameReaction);
+		if (bBegan) bChargeReactionCancelable = bBeginningChargeReaction;
+		return bBegan;
 	}
 	ACharacter* Character = Cast<ACharacter>(GetOwner());
 	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
@@ -1385,7 +1387,14 @@ bool UTerPlayerCombatComponent::CanEnterGuard() const
 {
 	const FTerCombatReactionStageDefinition* Definition = TerCombatReactionStages::FindDefinition(GetActiveReactionStage());
 	return !IsDead() && (GetActiveReaction() == ETerCombatReaction::None
-		|| (GetActiveReaction() == ETerCombatReaction::PoiseBroken && Definition && Definition->bCanCancelWithGuard));
+		|| (GetActiveReaction() == ETerCombatReaction::PoiseBroken
+			&& (bChargeReactionCancelable || (Definition && Definition->bCanCancelWithGuard))));
+}
+
+bool UTerPlayerCombatComponent::CanCancelReactionWithDash() const
+{
+	return Super::CanCancelReactionWithDash()
+		|| (GetActiveReaction() == ETerCombatReaction::PoiseBroken && bChargeReactionCancelable);
 }
 
 bool UTerPlayerCombatComponent::TryInterruptReactionForGuard()
@@ -1446,7 +1455,12 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	const float PushDuration = bDroneHit || bSpiderHit ? 0.25f : 0.1f;
 
 	const FGameplayTag ReactionStage = CombatHitData.GetReactionStage();
-	if (bChargeHit) BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
+	if (bChargeHit)
+	{
+		// 연속 타격 도중에도 가드·대시로 경직을 끊고 반응할 수 있게 표시한다.
+		TGuardValue<bool> ChargeReactionGuard(bBeginningChargeReaction, true);
+		BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
+	}
 	// 거미에게 맞으면 경직 게이지와 상관없이 휘청이며 하던 공격이 끊긴다. 휘청이는 중에 또 맞아도 처음부터 다시 하지는 않는다.
 	if (bSpiderHit) BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, false);
 
