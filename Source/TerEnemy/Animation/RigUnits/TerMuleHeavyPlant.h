@@ -12,6 +12,9 @@ namespace Ter::MuleRig::HeavyPlant
 	inline constexpr double GroundDriveRate = 1.40;
 	inline constexpr double ToeOff = Loaded + (Release - Loaded) / GroundDriveRate;
 	inline constexpr double FrontPushEnd = ToeOff + 0.030;
+	// Homing: a short twist starts while the front toes still push off, and the turn eases out this many real seconds past the apex.
+	inline constexpr double PushTurnStart = ToeOff - 0.08;
+	inline constexpr double AimFollowThrough = 0.15;
 	inline constexpr double Apex = 0.82;
 	// Extra playback seconds on each side of the chassis apex.
 	inline constexpr double ApexExtension = 0.065;

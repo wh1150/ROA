@@ -2232,6 +2232,39 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 	Launcher->UpdateSlam(static_cast<float>((HeavyPlant::End - HeavyPlant::Apex + HeavyPlant::ApexExtension) / HeavyPlant::PlayRate) + 0.01f);
 	TestTrue(TEXT("The heavy plant ends in place even when a tick spans touchdown and recovery"),
 		Launcher->SlamPhase == ETerMuleSlamPhase::None && Launcher->GetActorLocation().Equals(HeavyPlantOrigin));
+	{
+		// A target far off to one side: a small twist while the front toes push off, then an eased turn up to the cap
+		// that settles just past the apex, about the planted hind feet and without walking or holding the apex.
+		const FTransform ChaseStart = Launcher->GetActorTransform();
+		const FVector HindRest = (Ter::MuleRig::GetToeTipRest(2) + Ter::MuleRig::GetToeTipRest(3)) * 0.5;
+		const FVector HindPivot = Launcher->ProceduralRig->GetComponentTransform().TransformPosition(HindRest);
+		const FVector PlayerStart = Player->GetActorLocation();
+		Player->SetActorLocation(Launcher->GetActorLocation()
+			+ Launcher->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(120.0, FVector::UpVector) * 900.0 + FVector(0, 0, 100));
+		const double StartYaw = Launcher->GetActorRotation().Yaw;
+		auto Turned = [&] { return FMath::FindDeltaAngleDegrees(StartYaw, Launcher->GetActorRotation().Yaw); };
+		Launcher->BeginHeavyPlant(Player);
+		Launcher->UpdateSlam(BeforeLift);
+		TestEqual(TEXT("The heavy plant does not turn while it loads its front legs"), Launcher->GetActorRotation().Yaw, StartYaw, 0.001);
+		int32 Frames = 0;
+		while (HeavyPlant::MotionTime(Launcher->SlamElapsed) < HeavyPlant::FrontPushEnd && Frames++ < 240) Launcher->UpdateSlam(1.0f / 60.0f);
+		TestTrue(FString::Printf(TEXT("The push-off starts a small twist toward the target (%.2f deg)"), Turned()),
+			Turned() > 0.5 && Turned() <= Launcher->HeavyPlantPushTurn + 0.01);
+		const double FollowThroughEnd = HeavyPlant::ApexPlayback + HeavyPlant::AimFollowThrough * HeavyPlant::PlayRate;
+		while (Launcher->SlamElapsed < FollowThroughEnd && Frames++ < 240) Launcher->UpdateSlam(1.0f / 60.0f);
+		TestTrue(FString::Printf(TEXT("The reared MULE turns most of the way to its cap and no further (%.2f deg)"), Turned()),
+			Turned() >= 45.0 && Turned() <= Launcher->HeavyPlantMaxTurn + 0.01);
+		TestTrue(TEXT("The turn swings about the planted hind feet instead of walking forward"),
+			FVector::Dist2D(Launcher->ProceduralRig->GetComponentTransform().TransformPosition(HindRest), HindPivot) < 5.0);
+		TestTrue(TEXT("The turn settles on the authored schedule without holding the apex"),
+			Frames <= FMath::CeilToInt(FollowThroughEnd / HeavyPlant::PlayRate * 60.0) + 1);
+		const double AimedYaw = Launcher->GetActorRotation().Yaw;
+		Launcher->UpdateSlam(static_cast<float>((HeavyPlant::End - HeavyPlant::Apex + HeavyPlant::ApexExtension) / HeavyPlant::PlayRate) + 0.01f);
+		TestTrue(TEXT("The aimed heavy plant falls without turning further and finishes"),
+			Launcher->SlamPhase == ETerMuleSlamPhase::None && FMath::IsNearlyEqual(Launcher->GetActorRotation().Yaw, AimedYaw, 0.001));
+		Launcher->SetActorTransform(ChaseStart);
+		Player->SetActorLocation(PlayerStart);
+	}
 	Launcher->AttackIdleUntil = Launcher->NextStompTime = Launcher->NextBulldozerTime = World->GetTimeSeconds();
 	FVector BulldozerFeet[2];
 	Launcher->GetBulldozerFootprint(BulldozerFeet);

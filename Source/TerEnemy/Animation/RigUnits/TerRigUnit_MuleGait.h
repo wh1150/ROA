@@ -38,6 +38,10 @@ struct TERENEMY_API FMuleGaitFootState
 	UPROPERTY() bool bCapturePlantOnResume = false;
 	/** Last braced toe offset from its neutral foothold, in the takeoff frame. */
 	UPROPERTY() FVector JumpContactOffset = FVector::ZeroVector;
+	/** Hind stance in goal space captured when a stationary stomp starts; a turning heavy plant steps past it by HindStepLead. */
+	UPROPERTY() FVector HindHome = FVector::ZeroVector;
+	/** Seconds into a heavy plant hind step, or negative while planted. */
+	UPROPERTY() double HindStepTime = -1.0;
 };
 
 USTRUCT()
@@ -66,6 +70,8 @@ struct FMuleGaitAttackState
 	UPROPERTY() bool bSettlingJump = false;
 	/** Seconds since entering the stationary stomp, or negative during ordinary gait. */
 	UPROPERTY() double StationaryStompTime = -1.0;
+	/** Goal transform of the previous heavy plant update, to carry released front toes with a homing body. */
+	UPROPERTY() FTransform HeavyPlantGoal = FTransform::Identity;
 };
 
 /**

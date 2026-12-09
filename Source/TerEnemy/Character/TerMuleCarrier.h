@@ -458,6 +458,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="MULE|Slam") TObjectPtr<UNiagaraSystem> SlamFootDustFX;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0")) float SlamFootImpactScale = 1.6f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Stomp") TSubclassOf<UCameraShakeBase> HeavyPlantImpactShake;
+	/** 헤비 플랜트: 두 앞발이 땅에서 떨어진 뒤 정점까지 대상 쪽으로 뒷발을 축으로 돌아서는 속도. */
+	UPROPERTY(EditAnywhere, Category="MULE|HeavyPlant", meta=(ClampMin="0", Units="deg/s")) float HeavyPlantTurnSpeed = 110.0f;
+	/** 공격 시작 방향 기준으로 좌우 최대 몇 도까지 따라 도는지. */
+	UPROPERTY(EditAnywhere, Category="MULE|HeavyPlant", meta=(ClampMin="0", ClampMax="180", Units="deg")) float HeavyPlantMaxTurn = 60.0f;
+	/** 앞발이 아직 지면을 박차는 동안 미리 트는 최대 각도. 앞다리가 비틀리므로 작게 둔다. */
+	UPROPERTY(EditAnywhere, Category="MULE|HeavyPlant", meta=(ClampMin="0", ClampMax="15", Units="deg")) float HeavyPlantPushTurn = 4.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0")) float SlamFootDustScale = 1.0f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerLandingDust;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerSoilLoop;
@@ -566,6 +572,8 @@ private:
 	TConstArrayView<FVector> GetBakedJumpContacts() const;
 	void BeginStomp(AActor* Target);
 	void BeginHeavyPlant(AActor* Target);
+	/** Turns the reared MULE toward the target about its planted hind feet. */
+	void UpdateHeavyPlantAim(float DeltaSeconds, double SpeedScale, double MaxTurn);
 	void BeginComboStomp(AActor* Target);
 	void CacheStompContacts();
 	void ComboStompImpact(int32 Beat);
@@ -786,6 +794,8 @@ private:
 	double SlamTakeoffSpeed = 0.0;
 	double SlamTravelFraction = 0.0;
 	double SlamAimStartYaw = 0.0;
+	double HeavyPlantStartYaw = 0.0;
+	double HeavyPlantTurnRate = 0.0;
 	double SlamFullRangeDrive = 0.0;
 	double SlamAirBodyLift = 0.0;
 	FVector SlamStart = FVector::ZeroVector;

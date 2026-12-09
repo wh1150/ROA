@@ -78,6 +78,10 @@ namespace TerMulePrivate
 {
 	static TAutoConsoleVariable<int32> CVarLegacyAttacks(TEXT("Ter.Mule.LegacyAttacks"), UE_BUILD_SHIPPING ? 1 : 0,
 		TEXT("Include the legacy stationary two-foot stomp in the MULE's automatic attack selection."), ECVF_Cheat);
+#if WITH_EDITOR
+	static TAutoConsoleVariable<FString> CVarPIEAutoLoop(TEXT("Ter.Mule.PIEAutoLoop"), TEXT(""),
+		TEXT("PIE only: every MULE that begins play loops this melee attack (HeavyPlant, ComboStomp, StompSweep, BulldozerWindup). Empty: off."));
+#endif
 	constexpr float EscapeSpiderFlightTime = 0.68f;
 	constexpr int32 EscapeDurationSeconds = 20;
 	constexpr double RewardDropRearOffset = 170.0;
@@ -374,6 +378,13 @@ void ATerMuleCarrier::BeginPlay()
 		UpdateRigBrokenLegs();
 	}
 	for (TActorIterator<ATerSilkTrapSpider> It(GetWorld()); It; ++It) It->AddMuleToAvoid(this);
+#if WITH_EDITOR
+	// Same as the Ter.Test.Mule*Loop console commands, without typing them on every PIE session.
+	const FString AutoLoop = TerMulePrivate::CVarPIEAutoLoop.GetValueOnGameThread();
+	const int64 Pattern = AutoLoop.IsEmpty() ? INDEX_NONE : StaticEnum<ETerMuleSlamPhase>()->GetValueByNameString(AutoLoop);
+	if (GetWorld()->WorldType == EWorldType::PIE && Pattern != INDEX_NONE)
+		SetMeleeLoopForCheat(nullptr, true, static_cast<ETerMuleSlamPhase>(Pattern));
+#endif
 }
 
 void ATerMuleCarrier::GetSpiderAvoidanceContacts(TArray<FVector, TInlineAllocator<4>>& OutContacts) const
@@ -2996,6 +3007,16 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		SlamElapsed += DeltaSeconds * PlayRate;
 		const double Time = MotionTime(SlamElapsed);
 		const double PreviousTime = MotionTime(Previous);
+		// 앞발이 지면을 박차는 동안 살짝 틀기 시작해, 두 앞발이 뜬 뒤 정점 직후까지 대상 쪽으로 돌아선다.
+		// 정점 뒤에는 회전이 잦아들어 멈추고, 나머지 낙하는 그 방향으로 내려찍는다.
+		const double FollowThroughEnd = ApexPlayback + AimFollowThrough * PlayRate;
+		if (Time >= PushTurnStart && SlamElapsed < FollowThroughEnd)
+		{
+			const bool bPushing = Time < FrontPushEnd;
+			const double Scale = bPushing ? FMath::SmoothStep(PushTurnStart, FrontPushEnd, Time)
+				: 1.0 - FMath::SmoothStep(ApexPlayback, FollowThroughEnd, static_cast<double>(SlamElapsed));
+			UpdateHeavyPlantAim(DeltaSeconds, Scale, bPushing ? HeavyPlantPushTurn : HeavyPlantMaxTurn);
+		}
 		if (PreviousTime < Loaded && Time >= Loaded) MulticastJointStroke(ETerMuleMotorPattern::Plant, 0.68f, 0.57f, 0.0f);
 		if (PreviousTime < Apex && Time >= Apex) MulticastJointStroke(ETerMuleMotorPattern::Plant, 0.98f, 0.66f, 1.64f);
 		if (Time < Apex) UpdateAttackWarning(DeltaSeconds);
@@ -3961,11 +3982,47 @@ void ATerMuleCarrier::BeginHeavyPlant(AActor* Target)
 	LastMeleeAttack = SlamPhase = ETerMuleSlamPhase::HeavyPlant;
 	SlamTarget = Target;
 	SlamElapsed = 0.0f;
+	HeavyPlantStartYaw = GetActorRotation().Yaw;
+	HeavyPlantTurnRate = 0.0;
 	bStompFollowUpPending = false;
 	NextStompTime = GetWorld()->GetTimeSeconds() + FMath::Max(StompCooldown, 0.0f);
 	StopNavigationFollow();
 	MulticastAttackSound(WindupSound, GetActorLocation());
 	StartAttackWarning();
+}
+
+void ATerMuleCarrier::UpdateHeavyPlantAim(const float DeltaSeconds, const double SpeedScale, const double MaxTurn)
+{
+	if (DeltaSeconds <= 0.0f) return;
+	const double Yaw = GetActorRotation().Yaw;
+	const double Turned = FMath::FindDeltaAngleDegrees(HeavyPlantStartYaw, Yaw);
+	// The turn still owed toward the target, kept within the cap measured from the yaw the attack started at.
+	double Wanted = 0.0;
+	const AActor* Target = SlamTarget.Get();
+	const FVector ToTarget = IsValid(Target) ? (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (!ToTarget.IsNearlyZero())
+		Wanted = FMath::Clamp(Turned + FMath::FindDeltaAngleDegrees(Yaw, ToTarget.Rotation().Yaw), -MaxTurn, MaxTurn) - Turned;
+	// Speed up and settle smoothly: approach the owed turn at a rate eased by distance, limited by speed and acceleration.
+	constexpr double SettleRate = 6.0;
+	constexpr double TurnAcceleration = 600.0;
+	const double MaxRate = HeavyPlantTurnSpeed * FMath::Clamp(SpeedScale, 0.0, 1.0);
+	const double DesiredRate = FMath::Clamp(Wanted * SettleRate, -MaxRate, MaxRate);
+	HeavyPlantTurnRate = FMath::Clamp(FMath::FInterpConstantTo(HeavyPlantTurnRate, DesiredRate, DeltaSeconds, TurnAcceleration), -MaxRate, MaxRate);
+	double Turn = HeavyPlantTurnRate * DeltaSeconds;
+	// Never pass the target or the cap; keep the rate consistent with what was actually turned.
+	if (Turn * Wanted <= 0.0 && FMath::Abs(Wanted) > UE_KINDA_SMALL_NUMBER) Turn = 0.0;
+	else if (FMath::Abs(Turn) > FMath::Abs(Wanted)) Turn = Wanted;
+	HeavyPlantTurnRate = Turn / DeltaSeconds;
+	if (FMath::IsNearlyZero(Turn)) return;
+	// Turn about the planted hind feet so they stay put; the rig steps them when they drift from the stance.
+	const FVector Pivot = ProceduralRig->GetComponentTransform().TransformPosition(
+		(Ter::MuleRig::GetToeTipRest(2) + Ter::MuleRig::GetToeTipRest(3)) * 0.5);
+	const FVector Start = GetActorLocation();
+	FVector Location = Pivot + FQuat(FVector::UpVector, FMath::DegreesToRadians(Turn)).RotateVector(Start - Pivot);
+	Location.Z = Start.Z;
+	// The character move resolves the resting floor contact that would otherwise block a plain actor sweep.
+	FHitResult Hit;
+	GetCharacterMovement()->SafeMoveUpdatedComponent(Location - Start, FRotator(0.0, Yaw + Turn, 0.0), true, Hit);
 }
 
 void ATerMuleCarrier::BeginStomp(AActor* Target)

@@ -587,6 +587,31 @@ bool FTerMuleHeavyPlantGaitTest::RunTest(const FString& Parameters)
 			&& FMath::IsNearlyEqual(Unit.FootTargets[1].GetLocation().Z, Ter::MuleRig::GetToeTipRest(1).Z, 0.01);
 	}
 	TestTrue(TEXT("Both interrupted forelegs reach the ground before the next idle step"), bBothLanded);
+	{
+		// A goal that walks forward while the chassis rears steps each drifted hind foot back under the body, one at a time.
+		Context.SetToWorldSpaceTransform(FTransform::Identity);
+		Sample(0.0);
+		const FVector HindStance = Unit.Feet[2].LandWorld;
+		const FTransform Walked(FVector(0, 100, 0));
+		Context.SetToWorldSpaceTransform(Walked);
+		Sample(Apex);
+		TestTrue(TEXT("One drifted hind foot lifts while the other keeps the support"),
+			Unit.Feet[2].HindStepTime >= 0.0 && Unit.Feet[3].HindStepTime < 0.0);
+		bool bLanded = false;
+		double Peak = 0.0;
+		for (int32 Frame = 0; Frame < 40 && !bLanded; ++Frame)
+		{
+			Sample(Apex);
+			Peak = FMath::Max(Peak, Walked.TransformPosition(Unit.FootTargets[2].GetLocation()).Z - HindStance.Z);
+			bLanded = Unit.bLandedThisFrame && Unit.LandedFootIndex == 2;
+		}
+		// A long stride: past the stance under the moved body, but not so far that the foot steps back.
+		const FVector Landed = Walked.TransformPosition(Unit.FootTargets[2].GetLocation()) - HindStance;
+		TestTrue(TEXT("The hind step arcs over the floor and strides past the stance under the moved body"), bLanded && Peak > 10.0
+			&& FMath::IsNearlyZero(Landed.X, 0.01) && FMath::IsNearlyZero(Landed.Z, 0.01) && Landed.Y > 145.0 && Landed.Y < 170.0);
+		Sample(Apex);
+		TestTrue(TEXT("The other hind foot follows once the first is down"), Unit.Feet[3].HindStepTime >= 0.0);
+	}
 	return true;
 }
 
