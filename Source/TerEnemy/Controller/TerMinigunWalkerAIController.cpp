@@ -44,17 +44,14 @@ void ATerMinigunWalkerAIController::OnPossess(APawn* InPawn)
 void ATerMinigunWalkerAIController::CancelCombatMovement()
 {
 	// 요청 ID 를 먼저 지워 StopMovement 의 완료 콜백이 다음 동작을 시작하지 않게 한다.
-	PatrolRequestID = FAIRequestID::InvalidRequest;
 	ApproachRequestID = FAIRequestID::InvalidRequest;
 	RepositionRequestID = FAIRequestID::InvalidRequest;
-	bPatrolling = false;
 	bFirePositionReached = false;
 	bFacePlayerWhileMoving = false;
 
 	if (UWorld* World = GetWorld())
 	{
 		FTimerManager& TimerManager = World->GetTimerManager();
-		TimerManager.ClearTimer(PatrolWaitTimerHandle);
 		TimerManager.ClearTimer(FirePositionTimerHandle);
 		TimerManager.ClearTimer(RepositionTimeoutHandle);
 	}
@@ -94,62 +91,29 @@ void ATerMinigunWalkerAIController::UpdateControlRotation(float DeltaTime, bool 
 	const bool bMoving = Enemy->GetVelocity().SizeSquared2D() > FMath::Square(10.f);
 	if (bMoving) Enemy->CancelTrackTurnForMove();
 	UCharacterMovementComponent* Movement = Enemy->GetCharacterMovement();
-	if (bFacePlayerWhileMoving)
+	// 평시 이동(순찰·배회) 중의 몸 회전·회전 속도는 부모 평시 이동 설정(IdleTurnRate)을 따른다.
+	if (IsIdleMovementActive())
 	{
-		Movement->bUseControllerDesiredRotation = bMoving;
+		MoveTurnBlend = 0.f;
 	}
-	// 걷는 동안의 몸 회전(플레이어 보기·이동 방향 보기)은 걷기 시작부터 MoveTurnRampTime 에 걸쳐 0 → MoveTurnRate 로 올린다.
-	// 걸음이 시작되는 프레임에 바로 최고 속도로 돌면, 몸이 플레이어에서 조금만 어긋나 있어도 걷기 시작과 함께 몸이 휙 돈다.
-	const bool bMoveTurning = bMoving && (Movement->bUseControllerDesiredRotation || Movement->bOrientRotationToMovement);
-	MoveTurnBlend = bMoveTurning ? FMath::Min(1.f, MoveTurnBlend + DeltaTime / FMath::Max(Enemy->MoveTurnRampTime, KINDA_SMALL_NUMBER)) : 0.f;
-	Movement->RotationRate = FRotator(0.f, Enemy->MoveTurnRate * FMath::SmoothStep(0.f, 1.f, MoveTurnBlend), 0.f);
+	else
+	{
+		if (bFacePlayerWhileMoving)
+		{
+			Movement->bUseControllerDesiredRotation = bMoving;
+		}
+		// 걷는 동안의 몸 회전(플레이어 보기·이동 방향 보기)은 걷기 시작부터 MoveTurnRampTime 에 걸쳐 0 → MoveTurnRate 로 올린다.
+		// 걸음이 시작되는 프레임에 바로 최고 속도로 돌면, 몸이 플레이어에서 조금만 어긋나 있어도 걷기 시작과 함께 몸이 휙 돈다.
+		const bool bMoveTurning = bMoving && (Movement->bUseControllerDesiredRotation || Movement->bOrientRotationToMovement);
+		MoveTurnBlend = bMoveTurning ? FMath::Min(1.f, MoveTurnBlend + DeltaTime / FMath::Max(Enemy->MoveTurnRampTime, KINDA_SMALL_NUMBER)) : 0.f;
+		Movement->RotationRate = FRotator(0.f, Enemy->MoveTurnRate * FMath::SmoothStep(0.f, 1.f, MoveTurnBlend), 0.f);
+	}
 	// 컨트롤러 틱은 이동(CMC)·애님 갱신보다 먼저 돈다. 여기서 이번 프레임 몸 회전(Turn)을 먼저 적용하고
 	// 그 몸 방향으로 AO 값을 계산해, 애님이 같은 프레임 몸 방향 기준 AO 를 쓰게 한다.
 	Enemy->UpdateDrivenTurn(DeltaTime);
 	// 사격 GA 중(예열·사격)에는 이 경로로 몸을 돌리지 않는다. 사격 중 회전은 GA 가 하체 Turn 으로 한다.
 	Enemy->UpdateTargetTracking(DeltaTime, !bMoving && !Enemy->IsAttackActive());
 	Enemy->UpdateAnimAim(DeltaTime);
-}
-
-// ---------------- 순찰 ----------------
-
-void ATerMinigunWalkerAIController::StartPatrol()
-{
-	CancelCombatMovement();
-	bPatrolling = true;
-	RequestPatrolMove();
-}
-
-void ATerMinigunWalkerAIController::StopPatrol()
-{
-	if (bPatrolling || PatrolRequestID.IsValid()) CancelCombatMovement();
-}
-
-void ATerMinigunWalkerAIController::RequestPatrolMove()
-{
-	ATerMinigunWalkerCharacter* Enemy = GetMinigunEnemy();
-	if (!bPatrolling || !IsValid(Enemy) || PatrolRadius <= 0.f || Enemy->CombatComponent->IsDead()) return;
-
-	if (const UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
-	{
-		for (int32 Try = 0; Try < 6; ++Try)
-		{
-			FNavLocation Point;
-			if (!Navigation->GetRandomReachablePointInRadius(Enemy->HomeLocation, PatrolRadius, Point)) break;
-			if (FVector::DistSquared2D(Point.Location, Enemy->GetActorLocation()) < FMath::Square(PatrolMinStep)) continue;
-
-			if (MoveToLocation(Point.Location, 30.f, false, true, true, false, nullptr, false) == EPathFollowingRequestResult::RequestSuccessful)
-			{
-				PatrolRequestID = GetCurrentMoveRequestID();
-				GetPathFollowingComponent()->SetStopMovementOnFinish(true);
-				SetMoveFacing(false, Enemy->DefaultWalkSpeed);
-				return;
-			}
-		}
-	}
-
-	// 갈 곳을 못 찾으면 잠시 서 있다가 다시 고른다.
-	GetWorldTimerManager().SetTimer(PatrolWaitTimerHandle, this, &ThisClass::RequestPatrolMove, FMath::Max(0.5f, PatrolWaitMax), false);
 }
 
 // ---------------- 사격 위치 ----------------
@@ -338,18 +302,6 @@ void ATerMinigunWalkerAIController::HandleCombatMoveCompleted(FAIRequestID Reque
 {
 	ATerMinigunWalkerCharacter* Enemy = GetMinigunEnemy();
 	if (!IsValid(Enemy)) return;
-
-	if (PatrolRequestID.IsValid() && RequestID == PatrolRequestID)
-	{
-		PatrolRequestID = FAIRequestID::InvalidRequest;
-		Enemy->GetCharacterMovement()->bOrientRotationToMovement = false;
-		if (bPatrolling)
-		{
-			const float Wait = FMath::Max(0.1f, FMath::FRandRange(PatrolWaitMin, FMath::Max(PatrolWaitMin, PatrolWaitMax)));
-			GetWorldTimerManager().SetTimer(PatrolWaitTimerHandle, this, &ThisClass::RequestPatrolMove, Wait, false);
-		}
-		return;
-	}
 
 	if (ApproachRequestID.IsValid() && RequestID == ApproachRequestID)
 	{
