@@ -43,6 +43,12 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	friend class UTerMusicRegionSubsystem;
+
+	/** 이 영역에 머무는 동안 전투 BGM을 억제한다. 지역 음원 없이도 사용할 수 있다. */
+	UPROPERTY(EditAnywhere, Category = "Music")
+	bool bSuppressCombatMusic = false;
+
 	// --- 음악 영역 오버랩 -----------------------------
 	UFUNCTION()
 	void OnBoundsBeginOverlap(UPrimitiveComponent* Component, AActor* OtherActor,

@@ -126,6 +126,8 @@ public:
 	UPROPERTY()
 	TSoftObjectPtr<USoundClass> EffectsSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Sound/UserSettings/SC_TerEffects.SC_TerEffects")));
 	UPROPERTY()
+	TSoftObjectPtr<USoundClass> AmbientSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Sound/UserSettings/SC_TerAmbient.SC_TerAmbient")));
+	UPROPERTY()
 	TSoftObjectPtr<USoundClass> DialogueSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Sound/UserSettings/SC_TerDialogue.SC_TerDialogue")));
 
 private:
@@ -151,13 +153,28 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void OnWorldEndPlay(UWorld& InWorld) override;
+	void SetGameplayAudioState(bool bAttenuateMusic, bool bFilterWorldAudio, bool bRestActive = false);
 
 private:
 	void BeginAudioAssetPreload();
 	void HandleAudioAssetsLoaded();
+	void ApplyGameplayAudioState();
 
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> NonCombatMusicMix;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> RestMusicMix;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> MenuAudioMix;
 	TSharedPtr<FStreamableHandle> AudioLoadHandle;
 	bool bWorldHasBegunPlay = false;
+	bool bWantsNonCombatMusicMix = false;
+	bool bWantsRestMusicMix = false;
+	bool bWantsMenuAudioMix = false;
+	bool bNonCombatMusicMixActive = false;
+	bool bRestMusicMixActive = false;
+	bool bMenuAudioMixActive = false;
 };
 
 /**

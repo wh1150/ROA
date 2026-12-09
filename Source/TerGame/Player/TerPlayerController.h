@@ -14,7 +14,10 @@
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
+class UCommonActivatableWidget;
+class UCommonActivatableWidgetContainerBase;
 class IInputProcessor;
+class ULocalPlayer;
 class SWidget;
 class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
@@ -364,6 +367,16 @@ private:
 	void HandleMenuCombatState(FGameplayTag Channel, const FTerCombatStateMessage& Message);
 	FGameplayMessageListenerHandle MenuCombatStateListener;
 	TMap<FGameplayTag, TWeakObjectPtr<UTerUIActivatableWidget>> CombatRestrictedMenuScreens;
+
+	void BeginGameplayAudio();
+	void EndGameplayAudio();
+	void ObserveMenuAudioLayer(ULocalPlayer* LocalPlayer);
+	void OnAudioMenuWidgetChanged(UCommonActivatableWidget* Widget);
+	void UpdateGameplayAudio();
+	FDelegateHandle AudioRootLayoutAddedHandle;
+	FDelegateHandle AudioMenuChangedHandle;
+	TWeakObjectPtr<UCommonActivatableWidgetContainerBase> AudioMenuLayer;
+	TWeakObjectPtr<UTerGameplayAbility_Rest> AudioRestSession;
 
 	friend class UTerRestMenuWidget;
 	friend class UTerGameplayAbility_Rest;

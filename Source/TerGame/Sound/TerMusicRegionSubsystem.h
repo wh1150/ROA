@@ -9,6 +9,7 @@
 class APawn;
 class AController;
 class ATerMusicRegion;
+class UAbilitySystemComponent;
 class UAudioComponent;
 class USoundBase;
 class UTerSoundSubsystem;
@@ -36,15 +37,19 @@ private:
 	APawn* GetLocalPawn() const;
 	UFUNCTION()
 	void OnPawnControllerChanged(APawn* Pawn, AController* Controller);
+	void ObserveRestTag(UAbilitySystemComponent* AbilitySystem);
+	void OnRestTagChanged(FGameplayTag Tag, int32 Count);
 	void FlushRefresh();
 	void RefreshMusic();
-	void Transition(UTerSoundSubsystem& Sound, USoundBase* Music, float FadeIn, float FadeOut);
+	void Transition(UTerSoundSubsystem& Sound, USoundBase* Music, float FadeIn, float FadeOut, bool bCombatMusic = false);
 	void CancelRegionLoad();
 
 	TWeakObjectPtr<ATerMusicRegion> SelectedRegion;
 	TWeakObjectPtr<APawn> ObservedPawn;
 	TWeakObjectPtr<APawn> BossMusicPawn;
 	TWeakObjectPtr<UAudioComponent> OwnedMusic;
+	TWeakObjectPtr<UAbilitySystemComponent> ObservedRestAbilitySystem;
+	FDelegateHandle RestTagListener;
 	FTimerHandle RefreshTimer;
 	FGameplayTag BossTag;
 	FSoftObjectPath RequestedRegionPath;
@@ -52,5 +57,6 @@ private:
 	float BossFadeIn = 0.0f;
 	float BossFadeOut = 0.0f;
 	float ActiveFadeOut = 0.0f;
+	bool bPlayingCombatMusic = false;
 	bool bEndingWorld = false;
 };
