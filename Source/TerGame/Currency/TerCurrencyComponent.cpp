@@ -2,12 +2,12 @@
 
 #include "Combat/Message/TerEnemyDeathMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Currency/TerCurrencyMessages.h"
+#include "Currency/TerCurrencyTags.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
-#include "Items/TerItemMessages.h"
-#include "Items/TerItemTags.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "Player/TerPlayerState.h"
@@ -108,10 +108,17 @@ void UTerCurrencyComponent::OnRep_Nux(const int32 OldNux)
 
 void UTerCurrencyComponent::HandleEnemyDeath(FGameplayTag Channel, const FTerEnemyDeathMessage& Message)
 {
-	GrantNuxPickup(FMath::RoundToInt(Message.NUX));
+	FTerNuxGainSource Source;
+	if (IsValid(Message.Instigator))
+	{
+		Source.SourceLocation = Message.Instigator->GetActorLocation();
+		Source.Presentation = ETerNuxGainPresentation::Absorb;
+	}
+
+	GrantNux(FMath::RoundToInt(Message.NUX), Source);
 }
 
-void UTerCurrencyComponent::GrantNuxPickup(const int32 Amount)
+void UTerCurrencyComponent::GrantNux(const int32 Amount, const FTerNuxGainSource& Source)
 {
 	const int32 PreviousNux = Nux;
 	AddNux(Amount);
@@ -128,10 +135,12 @@ void UTerCurrencyComponent::GrantNuxPickup(const int32 Amount)
 		return;
 	}
 
-	FTerItemAcquiredMessage Acquisition;
-	Acquisition.PlayerState = PlayerState;
-	Acquisition.Nux = GrantedNux;
-	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerItemTags::Message_Acquired, Acquisition);
+	FTerNuxGainedMessage Message;
+	Message.PlayerState = PlayerState;
+	Message.Amount = GrantedNux;
+	Message.SourceLocation = Source.SourceLocation;
+	Message.Presentation = Source.Presentation;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCurrencyTags::Message_NuxGained, Message);
 }
 
 FName UTerCurrencyComponent::GetSaveCategory() const { return FName(TEXT("Player")); }

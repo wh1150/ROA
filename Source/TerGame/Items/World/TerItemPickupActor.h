@@ -78,6 +78,7 @@ private:
 		UObject* WorldContextObject,
 		TSubclassOf<ATerItemPickupActor> PickupActorClass,
 		const TArray<FTerItemGrant>& InItems,
+		int32 InNux,
 		const FTransform& SpawnTransform,
 		TFunction<void(ATerItemPickupActor&)> InitializePickup);
 
@@ -93,6 +94,9 @@ private:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Items|Pickup", meta=(ExposeOnSpawn="true", AllowPrivateAccess="true"))
 	TArray<FTerItemGrant> Items;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Items|Pickup", meta=(ExposeOnSpawn="true", AllowPrivateAccess="true", ClampMin="0"))
+	int32 Nux = 0;
 
 	UPROPERTY(Transient)
 	bool bPickupAvailable = true;

@@ -76,7 +76,8 @@ bool UTerInteractionAction_Chest::CanExecute_Implementation(const ATerCharacter*
 {
 	const UTerWorldProgressComponent* Component = ProgressComponent.Get();
 	return !bOpened && !bOpening && IsValid(Interactor) && IsValid(Target) && TargetActor.Get() == Target
-		&& !Items.IsEmpty() && (!Component || (bProgressResolved && Component->IsProgressReady()));
+		&& (!Items.IsEmpty() || Nux > 0)
+		&& (!Component || (bProgressResolved && Component->IsProgressReady()));
 }
 
 bool UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
@@ -105,7 +106,12 @@ bool UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interact
 	}
 
 	ATerItemPickupActor* Pickup = ATerItemPickupActor::SpawnPickupInternal(
-		Target, PickupClass, Items, SpawnTransform, [this](ATerItemPickupActor& SpawnedPickup)
+		Target,
+		PickupClass,
+		Items,
+		Nux,
+		SpawnTransform,
+		[this](ATerItemPickupActor& SpawnedPickup)
 		{
 			PendingPickup = &SpawnedPickup;
 			PickupCollectedHandle = SpawnedPickup.OnPickupCollected.AddUObject(this, &ThisClass::HandlePickupCollected);
