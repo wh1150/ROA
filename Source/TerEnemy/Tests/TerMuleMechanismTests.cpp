@@ -877,8 +877,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerMuleComboStepLegTest, "Ter.SilkTrap.MuleCom
 bool FTerMuleComboStepLegTest::RunTest(const FString& Parameters)
 {
 	// Runs the combo through gait, strike arms and leg solver while the body steps toward a target the way the carrier
-	// does, turning each strike about the planted forefoot. Turning about the body instead swung the planted right toe
-	// across under the chest during the left strike, beyond the leg's reach, and the finisher rose from that contorted leg.
+	// does: a strike turning away from the planted forefoot pivots about the hind legs, one turning toward it 150cm behind
+	// that foot. Turning about the body instead swung the planted right toe across under the chest during the left strike,
+	// beyond the leg's reach, and the finisher rose from that contorted leg.
 	namespace Combo = Ter::MuleRig::ComboStomp;
 	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Ter/Enemy/MULE/Mesh/SK_MULE_Reviewed.SK_MULE_Reviewed"));
 	if (!TestNotNull(TEXT("Reviewed MULE skeleton"), Mesh)) return false;
@@ -906,6 +907,9 @@ bool FTerMuleComboStepLegTest::RunTest(const FString& Parameters)
 		const int32 Knee = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FR_Lower00"), ERigElementType::Bone));
 		const int32 Toe = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FR_Lower01"), ERigElementType::Bone));
 		const FVector ToeOffset = Hierarchy->GetGlobalTransformByIndex(Toe, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(1));
+		const int32 ToeL = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FL_Lower01"), ERigElementType::Bone));
+		const FVector ToeOffsetL = Hierarchy->GetGlobalTransformByIndex(ToeL, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(0));
+		double WorstL = 0.0, WorstTimeL = 0.0;
 		FControlRigExecuteContext Context;
 		Context.Hierarchy = Hierarchy.Get();
 		Context.SetDeltaTime(1.0 / 60.0);
@@ -943,7 +947,9 @@ bool FTerMuleComboStepLegTest::RunTest(const FString& Parameters)
 				if (Previous < Lifts[Beat])
 				{
 					StepStart = Body;
-					StepPivot = Contacts[1 - Side];
+					const bool bOutside = (Yaws[Beat] > 0.0) == (Side == 1);
+					StepPivot = bOutside ? Body.TransformPosition((Ter::MuleRig::GetToeTipRest(2) + Ter::MuleRig::GetToeTipRest(3)) * 0.5)
+						: Contacts[1 - Side] - Body.GetRotation().RotateVector(FVector::YAxisVector) * 150.0;
 					StepPivot.Z = Body.GetLocation().Z;
 					StepTurn = FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaws[Beat]));
 					const FQuat FinalRotation = StepTurn * Body.GetRotation();
@@ -981,6 +987,13 @@ bool FTerMuleComboStepLegTest::RunTest(const FString& Parameters)
 			Mechanism.Execute(Context);
 			const double Error = FVector::Distance(Hierarchy->GetGlobalTransformByIndex(Toe, false).TransformPosition(ToeOffset),
 				Arms[1].Result.GetLocation());
+			const double ErrorL = FVector::Distance(Hierarchy->GetGlobalTransformByIndex(ToeL, false).TransformPosition(ToeOffsetL),
+				Arms[0].Result.GetLocation());
+			if (ErrorL > WorstL)
+			{
+				WorstL = ErrorL;
+				WorstTimeL = Time;
+			}
 			if (Error > Worst)
 			{
 				Worst = Error;
@@ -992,14 +1005,18 @@ bool FTerMuleComboStepLegTest::RunTest(const FString& Parameters)
 				++Invalid;
 			}
 		}
+		// A full outward turn about the hind legs leaves the planted toe a few centimetres short of its contact, a slight
+		// slip; the failure this guards against left it about 90cm off.
 		TestTrue(FString::Printf(TEXT("%s: the right foreleg reaches its strike targets (worst %.2fcm at %.3fs)"), Label, Worst, WorstTime),
-			Worst < 2.0);
+			Worst < 5.0);
+		TestTrue(FString::Printf(TEXT("%s: the left foreleg reaches its strike targets (worst %.2fcm at %.3fs)"), Label, WorstL, WorstTimeL),
+			WorstL < 5.0);
 		TestTrue(FString::Printf(TEXT("%s: the right foreleg stays within its travel (%d frames out, first %.3fs)"), Label, Invalid, FirstInvalid),
 			Invalid == 0);
 	};
 	Simulate(TEXT("In place"), {0.0, 0.0, 0.0}, 0.0);
-	Simulate(TEXT("Clockwise"), {20.0, 20.0, 30.0}, 100.0);
-	Simulate(TEXT("Counter-clockwise"), {-20.0, -20.0, -15.0}, 100.0);
+	Simulate(TEXT("Clockwise"), {30.0, 10.0, 30.0}, 100.0);
+	Simulate(TEXT("Counter-clockwise"), {-10.0, -30.0, -10.0}, 100.0);
 	return true;
 }
 

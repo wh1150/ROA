@@ -80,8 +80,14 @@ namespace TerMulePrivate
 		TEXT("Include the legacy stationary two-foot stomp in the MULE's automatic attack selection."), ECVF_Cheat);
 #if WITH_EDITOR
 	static TAutoConsoleVariable<FString> CVarPIEAutoLoop(TEXT("Ter.Mule.PIEAutoLoop"), TEXT(""),
-		TEXT("PIE only: every MULE that begins play loops this melee attack (HeavyPlant, ComboStomp, StompSweep, BulldozerWindup). Empty: off."));
+		TEXT("PIE only: every MULE that begins play loops this melee attack (HeavyPlant, ComboStomp, StompSweep, BulldozerWindup),")
+		TEXT(" or Homing to cycle through all four homing attacks. Empty: off."));
+	static TAutoConsoleVariable<FString> CVarPIEAutoLoopMap(TEXT("Ter.Mule.PIEAutoLoopMap"), TEXT(""),
+		TEXT("PIE only: when set, Ter.Mule.PIEAutoLoop applies only in the map of this name (e.g. L_EnemyTest_wh). Empty: every map."));
 #endif
+	// The melee attacks that turn and step toward their target, in the order the homing preview loop plays them.
+	constexpr ETerMuleSlamPhase HomingLoopAttacks[] = {ETerMuleSlamPhase::HeavyPlant, ETerMuleSlamPhase::ComboStomp,
+		ETerMuleSlamPhase::StompSweep, ETerMuleSlamPhase::BulldozerWindup};
 	constexpr float EscapeSpiderFlightTime = 0.68f;
 	constexpr int32 EscapeDurationSeconds = 20;
 	constexpr double RewardDropRearOffset = 170.0;
@@ -379,13 +385,28 @@ void ATerMuleCarrier::BeginPlay()
 	}
 	for (TActorIterator<ATerSilkTrapSpider> It(GetWorld()); It; ++It) It->AddMuleToAvoid(this);
 #if WITH_EDITOR
-	// Same as the Ter.Test.Mule*Loop console commands, without typing them on every PIE session.
-	const FString AutoLoop = TerMulePrivate::CVarPIEAutoLoop.GetValueOnGameThread();
-	const int64 Pattern = AutoLoop.IsEmpty() ? INDEX_NONE : StaticEnum<ETerMuleSlamPhase>()->GetValueByNameString(AutoLoop);
-	if (GetWorld()->WorldType == EWorldType::PIE && Pattern != INDEX_NONE)
-		SetMeleeLoopForCheat(nullptr, true, static_cast<ETerMuleSlamPhase>(Pattern));
+	StartPIEAutoLoop();
 #endif
 }
+
+#if WITH_EDITOR
+void ATerMuleCarrier::StartPIEAutoLoop()
+{
+	// Same as the Ter.Test.Mule*Loop console commands, without typing them on every PIE session.
+	if (GetWorld()->WorldType != EWorldType::PIE) return;
+	const FString Map = TerMulePrivate::CVarPIEAutoLoopMap.GetValueOnGameThread();
+	if (!Map.IsEmpty() && UWorld::RemovePIEPrefix(GetWorld()->GetMapName()) != Map) return;
+	const FString AutoLoop = TerMulePrivate::CVarPIEAutoLoop.GetValueOnGameThread();
+	if (AutoLoop == TEXT("Homing"))
+	{
+		SetMeleeLoopForCheat(nullptr, true, TerMulePrivate::HomingLoopAttacks[0]);
+		HomingLoopStep = 0;
+		return;
+	}
+	const int64 Pattern = AutoLoop.IsEmpty() ? INDEX_NONE : StaticEnum<ETerMuleSlamPhase>()->GetValueByNameString(AutoLoop);
+	if (Pattern != INDEX_NONE) SetMeleeLoopForCheat(nullptr, true, static_cast<ETerMuleSlamPhase>(Pattern));
+}
+#endif
 
 void ATerMuleCarrier::GetSpiderAvoidanceContacts(TArray<FVector, TInlineAllocator<4>>& OutContacts) const
 {
@@ -1970,6 +1991,13 @@ void ATerMuleCarrier::Tick(const float DeltaSeconds)
 				{
 					if (!GetActorTransform().Equals(BulldozerLoopStart))
 						bResetGaitOnLoopReturn = SetActorTransform(BulldozerLoopStart, false, nullptr, ETeleportType::TeleportPhysics);
+					if (HomingLoopStep != INDEX_NONE)
+					{
+						PreviewMeleeAttack = TerMulePrivate::HomingLoopAttacks[HomingLoopStep];
+						HomingLoopStep = (HomingLoopStep + 1) % UE_ARRAY_COUNT(TerMulePrivate::HomingLoopAttacks);
+						UE_LOG(LogTemp, Display, TEXT("MULE homing loop: %s"), *StaticEnum<ETerMuleSlamPhase>()->GetNameStringByValue(
+							static_cast<int64>(PreviewMeleeAttack)));
+					}
 					if (PreviewMeleeAttack == ETerMuleSlamPhase::StompSweep) BeginStompSweep(BulldozerLoopTarget.Get());
 					else if (PreviewMeleeAttack == ETerMuleSlamPhase::ComboStomp) BeginComboStomp(BulldozerLoopTarget.Get());
 					else if (PreviewMeleeAttack == ETerMuleSlamPhase::HeavyPlant) BeginHeavyPlant(BulldozerLoopTarget.Get());
@@ -3106,9 +3134,9 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 		// 초반 2연타는 후려치기 2연타와 같은 걸음으로 대상 쪽에 내딛으며 돈다.
 		for (int32 Beat = 0; Beat < Finisher; ++Beat)
 			UpdateStrikeStep((Beat == 0 ? 0.0 : ImpactTimes[Beat - 1]) + WeightTransfer, ImpactTimes[Beat], IsRight(Beat) ? 1 : 0, Previous,
-				SweepStepAdvance, SweepStepTurn, SweepStepTurn);
-		// 3타(오른발 헤비)도 대상 쪽으로 한 걸음 내딛으며 돈다. 오른발을 드는 공격이라 반시계로는 덜 돈다.
-		UpdateStrikeStep(ImpactTimes[1] + WeightTransfer, HeavyImpact, 1, Previous, ComboStepAdvance, ComboStepTurnRight, ComboStepTurnLeft);
+				SweepStepAdvance);
+		// 3타(오른발 헤비)도 대상 쪽으로 한 걸음 내딛으며 돈다. 왼발을 딛고 있어 반시계로는 덜 돈다.
+		UpdateStrikeStep(ImpactTimes[1] + WeightTransfer, HeavyImpact, 1, Previous, ComboStepAdvance);
 		PushComboContactsToRig();
 		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(ImpactTimes); ++Beat)
 		{
@@ -3871,11 +3899,11 @@ void ATerMuleCarrier::UpdateSweepStep(const int32 Beat, const double Previous)
 	using namespace Ter::MuleRig::Sweep;
 	// The step rides the striking foot's existing stroke, from its lift to its impact.
 	UpdateStrikeStep(StampTimes[Beat] - (Beat == 1 ? 0.50 : 0.36), StampTimes[Beat], Ter::MuleRig::ComboStomp::IsRight(Beat) ? 1 : 0,
-		Previous, SweepStepAdvance, SweepStepTurn, SweepStepTurn);
+		Previous, SweepStepAdvance);
 }
 
 void ATerMuleCarrier::UpdateStrikeStep(const double Lift, const double Impact, const int32 Side, const double Previous,
-	const double MaxAdvance, const double MaxTurnRight, const double MaxTurnLeft)
+	const double MaxAdvance)
 {
 	if (SlamElapsed < Lift || Previous >= Impact) return;
 	if (Previous < Lift)
@@ -3884,20 +3912,25 @@ void ATerMuleCarrier::UpdateStrikeStep(const double Lift, const double Impact, c
 		SweepStepStart = GetActorTransform();
 		SweepStepYaw = SweepStepDistance = 0.0;
 		const double StartYaw = SweepStepStart.Rotator().Yaw;
-		// Turn about the other, planted front foot so it keeps its place under the body; only the advance carries it back.
-		// Turning about the body instead swings that planted foot across under the chest, beyond its leg's reach.
-		SweepStepPivot = ComboContacts[1 - Side];
-		SweepStepPivot.Z = SweepStepStart.GetLocation().Z;
+		// A turn away from the other, planted front foot pushes that foot outward under the body, which its leg follows, so
+		// the body pivots about its hind legs and swings its front toward the target. A turn toward it pulls the foot in
+		// under the chest, so that turn stays small and pivots just behind the foot; pivoting farther back carries the foot
+		// beyond its leg's reach.
+		SweepStepPivot = ComboContacts[1 - Side] - SweepStepStart.GetRotation().GetForwardVector().GetSafeNormal2D() * StrikeStepPivotBack;
 		const AActor* Target = SlamTarget.Get();
 		const FVector ToTarget = IsValid(Target) ? (Target->GetActorLocation() - SweepStepStart.GetLocation()).GetSafeNormal2D() : FVector::ZeroVector;
 		if (!ToTarget.IsNearlyZero())
 		{
-			SweepStepYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(StartYaw, ToTarget.Rotation().Yaw), -MaxTurnLeft, MaxTurnRight);
+			const double Delta = FMath::FindDeltaAngleDegrees(StartYaw, ToTarget.Rotation().Yaw);
+			const bool bOutside = (Delta > 0.0) == (Side == 1);
+			SweepStepYaw = FMath::Sign(Delta) * FMath::Min(FMath::Abs(Delta), static_cast<double>(bOutside ? StrikeStepTurnOutside : StrikeStepTurnInside));
+			if (bOutside) SweepStepPivot = GetRestHindMidpoint();
 			const FTransform Pose = GetSweepStepPose(SweepStepYaw);
 			const FVector Strike = Pose.TransformPosition(ComboContactLocal[Side]);
 			SweepStepDistance = FMath::Clamp(FVector::DotProduct(Target->GetActorLocation() - Strike, Pose.GetRotation().GetForwardVector()),
 				0.0, MaxAdvance);
 		}
+		SweepStepPivot.Z = SweepStepStart.GetLocation().Z;
 		// The striking foot lands at its own spot under the stepped body, wherever the previous stroke left it.
 		FTransform Final = GetSweepStepPose(SweepStepYaw);
 		Final.AddToTranslation(Final.GetRotation().GetForwardVector() * SweepStepDistance);
@@ -4887,6 +4920,7 @@ void ATerMuleCarrier::SetMeleeLoopForCheat(AActor* Target, const bool bEnable, c
 	if (!HasAuthority() || bDestroyed || bExecutionActive) return;
 	bMeleeLoopForCheat = bEnable;
 	PreviewMeleeAttack = Pattern;
+	HomingLoopStep = INDEX_NONE;
 	BulldozerLoopTarget = bEnable ? Target : nullptr;
 	if (!bEnable) return;
 	CancelSlam();
