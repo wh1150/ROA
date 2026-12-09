@@ -367,6 +367,10 @@ bool FPCGTerSlumCorridorElement::ExecuteInternal(FPCGContext* Context) const
 			Params.bCreateActorPackage = !World->IsGameWorld();
 #endif
 			AActor* House = World->SpawnActor(P.House->Class, &P.Transform, Params);
+			if (ATerShantyHouse* ShantyHouse = Cast<ATerShantyHouse>(House))
+			{
+				ShantyHouse->Rebuild();
+			}
 #if WITH_EDITOR
 			if (House && !World->IsGameWorld() && !FolderPath.IsNone())
 			{

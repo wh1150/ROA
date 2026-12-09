@@ -5,6 +5,7 @@
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemRowData.h"
 #include "Items/World/TerItemPickupActor.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "TerLogChannels.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressTags.h"
@@ -18,6 +19,22 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInteractionAction_Chest)
 
 #define LOCTEXT_NAMESPACE "TerInteractionAction_Chest"
+
+namespace TerInteractionAction_ChestPrivate
+{
+	void SetChestScanEnabled(AActor* Target, bool bEnabled)
+	{
+		if (!Target)
+		{
+			return;
+		}
+
+		if (UTerScannableComponent* Scannable = Target->FindComponentByClass<UTerScannableComponent>())
+		{
+			Scannable->SetScanEnabled(bEnabled);
+		}
+	}
+}
 
 UTerInteractionAction_Chest::UTerInteractionAction_Chest()
 {
@@ -76,7 +93,8 @@ bool UTerInteractionAction_Chest::CanExecute_Implementation(const ATerCharacter*
 {
 	const UTerWorldProgressComponent* Component = ProgressComponent.Get();
 	return !bOpened && !bOpening && IsValid(Interactor) && IsValid(Target) && TargetActor.Get() == Target
-		&& !Items.IsEmpty() && (!Component || (bProgressResolved && Component->IsProgressReady()));
+		&& (!Items.IsEmpty() || Nux > 0)
+		&& (!Component || (bProgressResolved && Component->IsProgressReady()));
 }
 
 bool UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
@@ -105,7 +123,12 @@ bool UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interact
 	}
 
 	ATerItemPickupActor* Pickup = ATerItemPickupActor::SpawnPickupInternal(
-		Target, PickupClass, Items, SpawnTransform, [this](ATerItemPickupActor& SpawnedPickup)
+		Target,
+		PickupClass,
+		Items,
+		Nux,
+		SpawnTransform,
+		[this](ATerItemPickupActor& SpawnedPickup)
 		{
 			PendingPickup = &SpawnedPickup;
 			PickupCollectedHandle = SpawnedPickup.OnPickupCollected.AddUObject(this, &ThisClass::HandlePickupCollected);
@@ -139,6 +162,8 @@ void UTerInteractionAction_Chest::HandlePickupCollected(ATerItemPickupActor* Pic
 	PendingPickup.Reset();
 
 	bCollected = true;
+	TerInteractionAction_ChestPrivate::SetChestScanEnabled(TargetActor.Get(), false);
+
 	if (UTerWorldProgressComponent* Component = ProgressComponent.Get())
 	{
 		if (Component->IsPersistentParticipant())
@@ -207,6 +232,7 @@ void UTerInteractionAction_Chest::ApplyProgressState(bool bCompleted)
 	const uint32 AppliedRevision = ++StateRevision;
 	bOpened = bCompleted;
 	bCollected = bCompleted;
+	TerInteractionAction_ChestPrivate::SetChestScanEnabled(TargetActor.Get(), !bCompleted);
 	DestroyPendingPickup();
 
 	AActor* Target = TargetActor.Get();

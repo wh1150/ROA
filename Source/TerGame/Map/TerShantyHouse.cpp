@@ -164,7 +164,10 @@ ATerShantyHouse::ATerShantyHouse()
 void ATerShantyHouse::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	BuildAll();
+	// Only Rebuild (the Build button) builds. The construction script has just recreated every authored piece: give them
+	// the house settings again and remove the ones the last build merged into the saved instanced components.
+	RemoveInstancedAuthoredPieces();
+	UpdateAuthoredPieces(false);
 }
 
 void ATerShantyHouse::PreInitializeComponents()
@@ -253,10 +256,16 @@ void ATerShantyHouse::Rebuild()
 {
 #if WITH_EDITOR
 	const UWorld* World = GetWorld();
-	if (bAuthoredPiecesInstanced && World && !World->IsGameWorld())
+	if (World && !World->IsGameWorld())
 	{
-		RerunConstructionScripts();
-		return;
+		Modify();
+		if (InstancedPieceNames.Num() > 0)
+		{
+			// With the list empty, construction leaves every authored piece in place for the build to group again.
+			ClearGeneratedPieces();
+			InstancedPieceNames.Reset();
+			RerunConstructionScripts();
+		}
 	}
 #endif
 	BuildAll();
@@ -265,9 +274,34 @@ void ATerShantyHouse::Rebuild()
 void ATerShantyHouse::BuildAll()
 {
 	ClearGeneratedPieces();
-	UpdateAuthoredPieces();
+	InstancedPieceNames.Reset();
+	UpdateAuthoredPieces(true);
 	BuildHouse();
 	TerSlumUtilities::RefreshHousePowerDrop(this);
+}
+
+void ATerShantyHouse::RemoveInstancedAuthoredPieces()
+{
+	if (InstancedPieceNames.IsEmpty())
+	{
+		return;
+	}
+#if WITH_EDITOR
+	// Destroying components calls Modify() on the house; a load must leave a clean package clean.
+	const UWorld* World = GetWorld();
+	UPackage* Package = GetPackage();
+	const bool bRestoreClean = World && !World->IsGameWorld() && Package && !Package->IsDirty();
+	ON_SCOPE_EXIT { if (bRestoreClean) { Package->SetDirtyFlag(false); } };
+#endif
+	TInlineComponentArray<UStaticMeshComponent*> Components(this);
+	for (UStaticMeshComponent* Component : Components)
+	{
+		if (Component->ComponentHasTag(TerShanty::PieceTag) && !Component->IsA<UInstancedStaticMeshComponent>()
+			&& InstancedPieceNames.Contains(Component->GetFName()))
+		{
+			Component->DestroyComponent();
+		}
+	}
 }
 
 bool ATerShantyHouse::UsesAuthoredPieces() const
@@ -282,9 +316,8 @@ bool ATerShantyHouse::UsesAuthoredPieces() const
 	return GetBlueprintLayout(GetClass(), Bounds, Front, Door, Wire);
 }
 
-void ATerShantyHouse::UpdateAuthoredPieces()
+void ATerShantyHouse::UpdateAuthoredPieces(bool bInstance)
 {
-	bAuthoredPiecesInstanced = false;
 	if (!bUseBlueprintPieces)
 	{
 		return;
@@ -313,7 +346,7 @@ void ATerShantyHouse::UpdateAuthoredPieces()
 			: bSmall ? SmallPieceCullDistance : CullDistance;
 		Component->SetCullDistance(Cull);
 	}
-	if (bActive && bUseInstancing && !bSplitInstancingForMeshBlend)
+	if (bInstance && bActive && bUseInstancing && !bSplitInstancingForMeshBlend)
 	{
 		InstanceAuthoredPieces();
 	}
@@ -496,9 +529,9 @@ void ATerShantyHouse::InstanceAuthoredPieces()
 		Instanced->AddInstances(Group.Transforms, false, false);
 		for (UStaticMeshComponent* Piece : Group.Pieces)
 		{
+			InstancedPieceNames.Add(Piece->GetFName());
 			Piece->DestroyComponent();
 		}
-		bAuthoredPiecesInstanced = true;
 	}
 }
 
@@ -561,9 +594,10 @@ namespace TerShanty
 	/** Shared component setup: tag (so Rebuild removes it), mobility, mesh, materials, shadow, cull distance, small-piece collision. */
 	static void SetupPiece(ATerShantyHouse* House, UStaticMeshComponent* C, UStaticMesh* Mesh, TConstArrayView<UMaterialInterface*> Materials, bool bSmall)
 	{
-		C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-		// NewObject registered the component as native; only this array saves it, and cooked levels do not rerun construction.
-		House->BlueprintCreatedComponents.AddUnique(C);
+		// An instance component is saved with the house and kept when construction reruns (move, load, PIE streaming),
+		// so only Rebuild replaces it.
+		C->CreationMethod = EComponentCreationMethod::Instance;
+		House->AddInstanceComponent(C);
 		C->ComponentTags.Add(GeneratedTag);
 		C->SetMobility(EComponentMobility::Static);
 		C->SetStaticMesh(Mesh);

@@ -46,6 +46,9 @@ private:
 	void HandleShowHint(const FTerDialogueActionRequest& Request);
 	void HandleFeatureLock(const FTerDialogueActionRequest& Request);
 	void HandleDeathOutcome(const FTerDialogueActionRequest& Request);
+	/** Profile.Unlock waits for the profile slot write; cancellation only stops tracking (the write may still land). */
+	void HandleProfileUnlock(const FTerDialogueActionRequest& Request);
+	void HandleProfileUnlockCompleted(FGuid RequestId, bool bSuccess);
 	void UnbindPlayerIfIdle(ATerPlayerController* Player);
 	void HandleAcknowledged(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
 	void HandleClosed(FGameplayTag Channel, const FTerPopupResponseMessage& Message);
@@ -64,11 +67,15 @@ private:
 	UPROPERTY(Transient)
 	TMap<FGuid, FTerEventPopupOperation> Operations;
 
+	UPROPERTY(Transient)
+	TMap<FGuid, FTerDialogueActionRequest> PendingUnlocks;
+
 	FGameplayMessageListenerHandle ActionListener;
 	FGameplayMessageListenerHandle HintActionListener;
 	FGameplayMessageListenerHandle FeatureLockListener;
 	FGameplayMessageListenerHandle FeatureUnlockListener;
 	FGameplayMessageListenerHandle DeathOutcomeListener;
+	FGameplayMessageListenerHandle ProfileUnlockListener;
 	FGameplayMessageListenerHandle AckListener;
 	FGameplayMessageListenerHandle ClosedListener;
 	FGameplayMessageListenerHandle ResetListener;

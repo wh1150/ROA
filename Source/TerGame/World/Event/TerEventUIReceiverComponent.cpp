@@ -9,6 +9,7 @@
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Save/TerProfileSubsystem.h"
 #include "TerLogChannels.h"
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
@@ -44,6 +45,8 @@ void UTerEventUIReceiverComponent::BeginPlay()
 		TerEventTags::Action_FeatureUnlock, this, &ThisClass::HandleAction);
 	DeathOutcomeListener = Messages.RegisterListener(
 		TerEventTags::Action_DeathOutcome, this, &ThisClass::HandleAction);
+	ProfileUnlockListener = Messages.RegisterListener(
+		TerEventTags::Action_ProfileUnlock, this, &ThisClass::HandleAction);
 	AckListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Acknowledged, this, &ThisClass::HandleAcknowledged);
 	ClosedListener = Messages.RegisterListener(TerPlayerTags::Message_Popup_Closed, this, &ThisClass::HandleClosed);
 	ResetListener = Messages.RegisterListener(TerWorldResetTags::Message_Reset, this, &ThisClass::HandleReset);
@@ -53,6 +56,7 @@ void UTerEventUIReceiverComponent::BeginPlay()
 	Tags.AddTag(TerEventTags::Action_FeatureLock);
 	Tags.AddTag(TerEventTags::Action_FeatureUnlock);
 	Tags.AddTag(TerEventTags::Action_DeathOutcome);
+	Tags.AddTag(TerEventTags::Action_ProfileUnlock);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
@@ -61,6 +65,7 @@ void UTerEventUIReceiverComponent::BeginPlay()
 		FeatureLockListener.Unregister();
 		FeatureUnlockListener.Unregister();
 		DeathOutcomeListener.Unregister();
+		ProfileUnlockListener.Unregister();
 		AckListener.Unregister();
 		ClosedListener.Unregister();
 		ResetListener.Unregister();
@@ -102,6 +107,7 @@ void UTerEventUIReceiverComponent::ShutdownReceiver()
 	FeatureLockListener.Unregister();
 	FeatureUnlockListener.Unregister();
 	DeathOutcomeListener.Unregister();
+	ProfileUnlockListener.Unregister();
 	AckListener.Unregister();
 	ClosedListener.Unregister();
 	ResetListener.Unregister();
@@ -115,7 +121,7 @@ void UTerEventUIReceiverComponent::HandleAction(FGameplayTag Channel, const FTer
 		|| Request.CompletionOwner != this || Request.TargetActor != GetOwner()
 		|| !IsValid(Request.Runner) || Request.Runner->GetWorld() != GetWorld()
 		|| !Host->OwnsRunningSession(Request.SessionId) || Channel != Request.ActionTag
-		|| Operations.Contains(Request.RequestId))
+		|| Operations.Contains(Request.RequestId) || PendingUnlocks.Contains(Request.RequestId))
 	{
 		return;
 	}
@@ -133,6 +139,11 @@ void UTerEventUIReceiverComponent::HandleAction(FGameplayTag Channel, const FTer
 	if (Channel == TerEventTags::Action_DeathOutcome)
 	{
 		HandleDeathOutcome(Copy);
+		return;
+	}
+	if (Channel == TerEventTags::Action_ProfileUnlock)
+	{
+		HandleProfileUnlock(Copy);
 		return;
 	}
 	const FTerEventShowPopupPayload* Payload = Copy.Payload.GetPtr<FTerEventShowPopupPayload>();
@@ -269,6 +280,60 @@ void UTerEventUIReceiverComponent::HandleDeathOutcome(const FTerDialogueActionRe
 	Finish(Request, true);
 }
 
+void UTerEventUIReceiverComponent::HandleProfileUnlock(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventProfileUnlockPayload* Payload = Request.Payload.GetPtr<FTerEventProfileUnlockPayload>();
+	if (Request.PayloadVersion != 1 || !Payload || !Payload->Unlock.IsValid() || !Request.bWaitForCompletion)
+	{
+		Finish(Request, false, FText::FromString(TEXT("Profile.Unlock requires WaitForCompletion and a version 1 payload with Unlock.")));
+		return;
+	}
+
+	const APlayerController* Player = Host->GetSessionPlayerController(Request.SessionId);
+	if (!IsValid(Player) || !Player->IsLocalController())
+	{
+		Finish(Request, false, FText::FromString(TEXT("Profile.Unlock requires a local player.")));
+		return;
+	}
+
+	UTerProfileSubsystem* Profile = GetWorld()->GetGameInstance()->GetSubsystem<UTerProfileSubsystem>();
+	if (!Profile)
+	{
+		Finish(Request, false, FText::FromString(TEXT("Profile.Unlock requires the profile subsystem.")));
+		return;
+	}
+
+	// Track before requesting: an existing unlock completes synchronously.
+	const FGuid RequestId = Request.RequestId;
+	PendingUnlocks.Add(RequestId, Request);
+	const bool bAccepted = Profile->RequestUnlock(Payload->Unlock,
+		FTerProfileSaveCompleted::CreateWeakLambda(this, [this, RequestId](const bool bSuccess)
+		{
+			HandleProfileUnlockCompleted(RequestId, bSuccess);
+		}));
+	if (!bAccepted && PendingUnlocks.Remove(RequestId) > 0)
+	{
+		Finish(Request, false, FText::FromString(TEXT("Profile.Unlock was rejected (profile not ready or another write in flight).")));
+	}
+}
+
+void UTerEventUIReceiverComponent::HandleProfileUnlockCompleted(const FGuid RequestId, const bool bSuccess)
+{
+	FTerDialogueActionRequest Request;
+	if (!PendingUnlocks.RemoveAndCopyValue(RequestId, Request))
+	{
+		return;
+	}
+
+	if (!bSuccess)
+	{
+		Finish(Request, false, FText::FromString(TEXT("Profile.Unlock could not write the profile slot.")));
+		return;
+	}
+
+	Finish(Request, true);
+}
+
 void UTerEventUIReceiverComponent::UnbindPlayerIfIdle(ATerPlayerController* Player)
 {
 	if (!IsValid(Player))
@@ -363,6 +428,12 @@ void UTerEventUIReceiverComponent::Finish(FTerDialogueActionRequest Request, boo
 
 void UTerEventUIReceiverComponent::CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request)
 {
+	const FTerDialogueActionRequest* PendingUnlock = PendingUnlocks.Find(Request.RequestId);
+	if (PendingUnlock && PendingUnlock->SessionId == Request.SessionId)
+	{
+		PendingUnlocks.Remove(Request.RequestId);
+	}
+
 	const FTerEventPopupOperation* Operation = Operations.Find(Request.RequestId);
 	if (Operation && Operation->Request.SessionId == Request.SessionId)
 	{
@@ -374,6 +445,14 @@ void UTerEventUIReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionI
 {
 	if (bCancelled)
 	{
+		for (auto It = PendingUnlocks.CreateIterator(); It; ++It)
+		{
+			if (It.Value().SessionId == SessionId)
+			{
+				It.RemoveCurrent();
+			}
+		}
+
 		TArray<FGuid> Ids;
 		Operations.GetKeys(Ids);
 		for (FGuid Id : Ids)
@@ -389,6 +468,8 @@ void UTerEventUIReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionI
 
 void UTerEventUIReceiverComponent::ClearAll()
 {
+	PendingUnlocks.Reset();
+
 	TArray<FGuid> Ids;
 	Operations.GetKeys(Ids);
 	for (FGuid Id : Ids)

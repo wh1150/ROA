@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AIController.h"
+#include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -12,6 +13,38 @@
 void ATerDropPod::InitializeSummoningContext(const FTerSummoningContext& Context)
 {
 	SummoningContext = Context;
+}
+
+bool ATerDropPod::ForceDetectPlayer(ATerCharacter* Player)
+{
+	const uint64 Generation = AppearanceGeneration;
+	if (!HasAuthority() || Phase != EAppearancePhase::Finished || !IsCurrent(Generation) ||
+		!IsValid(Player) || Player->IsActorBeingDestroyed() || Player->GetWorld() != GetWorld())
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < SpawnedSummons.Num(); ++Index)
+	{
+		if (!IsCurrent(Generation) || !IsValid(Player) || Player->IsActorBeingDestroyed())
+		{
+			break;
+		}
+
+		APawn* Summon = SpawnedSummons[Index].Get();
+		if (!Summon || Summon->IsActorBeingDestroyed() || DeadSummons.Contains(Index))
+		{
+			continue;
+		}
+
+		if (ITerEventPlayerDetection* Detection = Cast<ITerEventPlayerDetection>(Summon))
+		{
+			Detection->ForceDetectPlayer(Player);
+		}
+	}
+
+	// The pod handled the request even if individual summons could not detect the player.
+	return true;
 }
 
 bool ATerDropPod::SpawnSummons(const FTransform& SpawnTransform, bool bLock, uint64 Generation)

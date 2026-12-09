@@ -139,7 +139,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	FGameplayTag GetActiveReactionStage() const { return ActiveReactionResult.ReactionStage; }
 
-	bool CanCancelReactionWithDash() const;
+	virtual bool CanCancelReactionWithDash() const;
 	bool DoesReactionBlockJump() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")

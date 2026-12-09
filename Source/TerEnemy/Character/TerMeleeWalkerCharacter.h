@@ -25,6 +25,7 @@ public:
 	virtual bool OnSquadJoined(ATerCharacter* Player) override;
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
+	virtual bool ShouldDeferEngageLeash() const override;
 	virtual bool StartAttack() override;
 	virtual void SetCombatAnimUpdate(bool bInCombat) override;
 

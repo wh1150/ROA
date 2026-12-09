@@ -182,6 +182,10 @@ public:
 	/** Development preview: repeat only the bulldozer, returning to the starting transform between takes. */
 	void SetBulldozerLoopForCheat(AActor* Target, bool bEnable) { SetMeleeLoopForCheat(Target, bEnable, ETerMuleSlamPhase::BulldozerWindup); }
 	void SetMeleeLoopForCheat(AActor* Target, bool bEnable, ETerMuleSlamPhase Pattern);
+#if WITH_EDITOR
+	/** Starts the Ter.Mule.PIEAutoLoop preview loop in PIE, if its map filter allows this map. */
+	void StartPIEAutoLoop();
+#endif
 
 	UFUNCTION(BlueprintCallable, Category="MULE|Deployment")
 	void DeployTraps();
@@ -458,6 +462,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="MULE|Slam") TObjectPtr<UNiagaraSystem> SlamFootDustFX;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0")) float SlamFootImpactScale = 1.6f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Stomp") TSubclassOf<UCameraShakeBase> HeavyPlantImpactShake;
+	/** 헤비 플랜트: 두 앞발이 땅에서 떨어진 뒤 정점까지 대상 쪽으로 뒷발을 축으로 돌아서는 속도. */
+	UPROPERTY(EditAnywhere, Category="MULE|HeavyPlant", meta=(ClampMin="0", Units="deg/s")) float HeavyPlantTurnSpeed = 110.0f;
+	/** 공격 시작 방향 기준으로 좌우 최대 몇 도까지 따라 도는지. */
+	UPROPERTY(EditAnywhere, Category="MULE|HeavyPlant", meta=(ClampMin="0", ClampMax="180", Units="deg")) float HeavyPlantMaxTurn = 60.0f;
+	/** 앞발이 아직 지면을 박차는 동안 미리 트는 최대 각도. 앞다리가 비틀리므로 작게 둔다. */
+	UPROPERTY(EditAnywhere, Category="MULE|HeavyPlant", meta=(ClampMin="0", ClampMax="15", Units="deg")) float HeavyPlantPushTurn = 4.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Slam", meta=(ClampMin="0")) float SlamFootDustScale = 1.0f;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerLandingDust;
 	UPROPERTY(EditDefaultsOnly, Category="MULE|Bulldozer|Soil") TObjectPtr<UNiagaraSystem> BulldozerSoilLoop;
@@ -481,6 +491,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Stomp") FName StompHitId = TEXT("MuleStomp");
 	/** 전용 앞다리 모으기 → 내려찍기 → 지면 돌진 → 회복. */
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerGatherTime = 0.46f;
+	/** 불도저: 앞발을 들어 올린 뒤 착지 직전까지 뒷발을 축으로 대상 쪽으로 도는 최고 속도와, 시작 방향 기준 좌우 최대 각도. */
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", Units="deg/s")) float BulldozerTurnSpeed = 110.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", ClampMax="180", Units="deg")) float BulldozerMaxTurn = 60.0f;
+	/** 앞발이 아직 지면을 박차는 동안 미리 트는 최대 각도. 앞다리가 비틀리므로 작게 둔다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", ClampMax="15", Units="deg")) float BulldozerPushTurn = 4.0f;
+	/** 콤보 스톰프 3타(오른발 헤비): 대상 쪽으로 내딛는 최대 거리. */
+	UPROPERTY(EditAnywhere, Category="MULE|Combo", meta=(ClampMin="0", Units="cm")) float ComboStepAdvance = 100.0f;
+	/**
+	 * 후려치기·콤보 타격 걸음의 최대 회전. 디딘 앞발이 회전 바깥쪽이면(왼발을 딛고 시계, 오른발을 딛고 반시계) 뒷다리를 축으로
+	 * Outside만큼, 안쪽이면 디딘 앞발 뒤 StrikeStepPivotBack 지점을 축으로 Inside만큼 돈다.
+	 */
+	UPROPERTY(EditAnywhere, Category="MULE|Combo", meta=(ClampMin="0", ClampMax="90", Units="deg")) float StrikeStepTurnOutside = 30.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Combo", meta=(ClampMin="0", ClampMax="90", Units="deg")) float StrikeStepTurnInside = 10.0f;
+	/** 안쪽 회전의 축을 디딘 앞발에서 이만큼 뒤로 당긴다. 200cm부터 디딘 앞발이 다리가 닿는 범위를 벗어나기 시작한다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Combo", meta=(ClampMin="0", Units="cm")) float StrikeStepPivotBack = 150.0f;
+	/** 후려치기 2연타와 콤보 스톰프 초반 2연타: 한 타마다 대상 쪽으로 내딛는 최대 거리. 대상이 이미 닿는 거리면 덜 내딛는다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", Units="cm")) float SweepStepAdvance = 100.0f;
+	/** 왼다리 후리기 자세부터 뛰어들기 직전까지 디딘 오른 앞발을 축으로 도는 최고 속도와 최대 각도. 뒷발이 한 발씩 따라 디딜 수 있는 속도로 둔다. */
+	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", Units="deg/s")) float SweepTurnSpeed = 25.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", ClampMax="180", Units="deg")) float SweepMaxTurn = 60.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerWindupTime = 0.75f;
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0.05", Units="s")) float BulldozerPushTime = 0.58f;
 	/** Delay only the front-foot release; body rise and impact timing stay unchanged. */
@@ -567,8 +597,27 @@ private:
 	TConstArrayView<FVector> GetBakedJumpContacts() const;
 	void BeginStomp(AActor* Target);
 	void BeginHeavyPlant(AActor* Target);
+	/**
+	 * Turns the MULE toward the target about a planted world Pivot. Eases in and out under PeakSpeed * SpeedScale
+	 * and stays within MaxTurn of the attack's starting yaw.
+	 */
+	void UpdateMeleeAim(float DeltaSeconds, double SpeedScale, double MaxTurn, double PeakSpeed, const FVector& Pivot);
+	/** World midpoint of the hind feet at their rest stance under the body. */
+	FVector GetRestHindMidpoint() const;
 	void BeginComboStomp(AActor* Target);
 	void CacheStompContacts();
+	/** Write the world strike contacts into the rig in its current frame, so planted front feet stay put as the body moves. */
+	void PushComboContactsToRig();
+	/** Plan and apply one flurry beat's step toward the target: move the striking contact, then carry the body over it. */
+	void UpdateSweepStep(int32 Beat, double Previous);
+	/**
+	 * Step one strike from Lift to Impact: turn toward the target and advance at most MaxAdvance, landing the Side foot at its
+	 * spot under the stepped body. A turn away from the other, planted front foot pivots about the hind legs up to
+	 * StrikeStepTurnOutside; a turn toward it pivots just behind that foot up to StrikeStepTurnInside.
+	 */
+	void UpdateStrikeStep(double Lift, double Impact, int32 Side, double Previous, double MaxAdvance);
+	/** The strike step's start pose turned by Yaw about its planted pivot, before any advance. */
+	FTransform GetSweepStepPose(double Yaw) const;
 	void ComboStompImpact(int32 Beat);
 	void BeginStompSweep(AActor* Target);
 	UFUNCTION() void CheckSweepContacts(UControlRigComponent* Component);
@@ -790,6 +839,8 @@ private:
 	double SlamTakeoffSpeed = 0.0;
 	double SlamTravelFraction = 0.0;
 	double SlamAimStartYaw = 0.0;
+	double MeleeAimStartYaw = 0.0;
+	double MeleeAimTurnRate = 0.0;
 	double SlamFullRangeDrive = 0.0;
 	double SlamAirBodyLift = 0.0;
 	FVector SlamStart = FVector::ZeroVector;
@@ -812,6 +863,8 @@ private:
 	bool bMeleeLoopForCheat = false;
 	bool bResetGaitOnLoopReturn = false;
 	ETerMuleSlamPhase PreviewMeleeAttack = ETerMuleSlamPhase::BulldozerWindup;
+	/** Next attack of the homing preview cycle, INDEX_NONE when the loop repeats PreviewMeleeAttack alone. */
+	int32 HomingLoopStep = INDEX_NONE;
 	FRotator SweepStartRotation = FRotator::ZeroRotator;
 	double SweepSampleTime = 0.0;
 	FVector SweepPreviousHead = FVector::ZeroVector;
@@ -822,6 +875,14 @@ private:
 	ETerMuleSlamPhase LastMeleeAttack = ETerMuleSlamPhase::None;
 	FVector ComboContacts[2] = {};
 	FVector ComboFloorNormals[2] = {};
+	// Each front strike contact relative to the actor as cached at the attack start, and the current flurry step's plan.
+	FVector ComboContactLocal[2] = {};
+	FTransform SweepStepStart = FTransform::Identity;
+	FVector SweepStepPivot = FVector::ZeroVector;
+	double SweepStepYaw = 0.0;
+	double SweepStepDistance = 0.0;
+	FVector SweepStepFrom = FVector::ZeroVector;
+	FVector SweepStepTo = FVector::ZeroVector;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ComboCraterMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ComboFinisherCraterMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> GroundScrapeMaterial;

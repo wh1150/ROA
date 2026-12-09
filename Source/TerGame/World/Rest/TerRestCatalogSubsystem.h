@@ -7,6 +7,7 @@
 struct FStreamableHandle;
 class UTerRestCatalog;
 struct FTerRestCatalogEntry;
+struct FGameplayTag;
 
 UCLASS()
 class TERGAME_API UTerRestCatalogSubsystem : public UGameInstanceSubsystem
@@ -21,6 +22,8 @@ public:
 	bool IsCatalogReady() const;
 	void CallOrRegister_OnCatalogReady(FSimpleMulticastDelegate::FDelegate Delegate);
 	const FTerRestCatalogEntry* FindRest(const FGuid& RestId) const;
+	/** The single entry carrying Tag; nullptr before the catalog is ready, or when none or several carry it. */
+	const FTerRestCatalogEntry* FindRestByTag(const FGameplayTag& Tag) const;
 	const UTerRestCatalog* GetCatalog() const;
 
 private:

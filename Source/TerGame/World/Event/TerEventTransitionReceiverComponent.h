@@ -14,6 +14,7 @@ class APawn;
 struct FStreamableHandle;
 struct FTerEventRole;
 struct FTerSaveOperationCompletedMessage;
+struct FTerLeaveGameStateMessage;
 enum class ETerWorldStreamingStatus : uint8;
 
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
@@ -48,6 +49,17 @@ private:
 	void HandleOpenLevelSaveCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
 	void FinishOpenLevelSave(bool bQueueLoad);
 	void TryOpenLevel();
+	/** SetReturnRest: point Continue at a RestCatalog entry, then wait for the auto save. Never rolls back memory. */
+	void HandleSetReturnRest(const FTerDialogueActionRequest& Request);
+	void HandleReturnRestSaveCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
+	void FinishReturnRest(bool bSuccess, const FText& Error);
+	void ClearReturnRest();
+	/** ReturnToTitle: camera fade, then leave to the title map without saving. */
+	void HandleReturnToTitle(const FTerDialogueActionRequest& Request);
+	void FinishReturnToTitleFade();
+	/** The accepted leave went back to Idle: success also does this right before OpenLevel, so check travel next tick. */
+	void HandleReturnToTitleLeaveState(FGameplayTag Channel, const FTerLeaveGameStateMessage& Message);
+	void ClearReturnToTitle(bool bRestoreView);
 	TArray<FGuid> GetWaitRequestIds(FGuid SessionId, bool bRevealOnly = false) const;
 	void CompleteWaitRequests(const TArray<FGuid>& RequestIds, bool bSuccess, const FText& Error);
 	void RecordTransitionResult(const FTerDialogueActionRequest& Request, bool bSuccess, const FText& Error);
@@ -108,6 +120,22 @@ private:
 	FString PendingOpenLevelOptions;
 	bool bOpenLevelStarted = false;
 	bool bOpenLevelFadeDone = false;
+	FGameplayMessageListenerHandle SetReturnRestListener;
+	FGameplayMessageListenerHandle ReturnRestSaveListener;
+	UPROPERTY(Transient)
+	FTerDialogueActionRequest ReturnRestRequest;
+	FTimerHandle ReturnRestSaveTimeout;
+	FGuid ReturnRestSaveRequestId;
+	bool bHasReturnRest = false;
+	FGameplayMessageListenerHandle ReturnToTitleListener;
+	UPROPERTY(Transient)
+	FTerDialogueActionRequest ReturnToTitleRequest;
+	TWeakObjectPtr<ATerPlayerController> ReturnToTitlePlayer;
+	FGameplayMessageListenerHandle ReturnToTitleLeaveListener;
+	FTimerHandle ReturnToTitleTimer;
+	/** Fading out (request pending) or leave accepted (travel pending); both block another title or level travel. */
+	bool bReturnToTitleStarted = false;
+	bool bReturnToTitleFading = false;
 	FDelegateHandle StreamingHandle;
 	FTimerHandle PhaseTimer;
 	FTimerHandle RevealDelayTimer;

@@ -35,6 +35,16 @@ struct TERGAME_API FTerEventFeatureLockPayload
 };
 
 USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventProfileUnlockPayload
+{
+	GENERATED_BODY()
+
+	/** Account-level unlock kept in the profile slot (survives Continue rewinds and New Game). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Profile Unlock Action", meta=(Categories="Ter.Unlock"))
+	FGameplayTag Unlock;
+};
+
+USTRUCT(BlueprintType)
 struct TERGAME_API FTerEventDeathOutcomePayload
 {
 	GENERATED_BODY()

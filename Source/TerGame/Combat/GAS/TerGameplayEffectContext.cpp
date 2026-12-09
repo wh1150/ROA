@@ -14,12 +14,15 @@ bool FTerCombatHitData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	Ar.SerializeBits(&PerfectGuardOnlyBit, 1);
 	uint8 UseAttackDirectionForGuardBit = bUseAttackDirectionForGuard ? 1 : 0;
 	Ar.SerializeBits(&UseAttackDirectionForGuardBit, 1);
+	uint8 NormalGuardOnlyBit = bNormalGuardOnly ? 1 : 0;
+	Ar.SerializeBits(&NormalGuardOnlyBit, 1);
 	if (Ar.IsLoading())
 	{
 		bCanBeGuarded = GuardableBit != 0;
 		bHitStop = HitStopBit != 0;
 		bPerfectGuardOnly = PerfectGuardOnlyBit != 0;
 		bUseAttackDirectionForGuard = UseAttackDirectionForGuardBit != 0;
+		bNormalGuardOnly = NormalGuardOnlyBit != 0;
 	}
 
 	bool bStageSuccess = false;

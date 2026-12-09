@@ -94,7 +94,10 @@ public:
 	static bool GetBlueprintLayout(TSubclassOf<ATerShantyHouse> HouseClass, FBox& OutBounds, FVector2D& OutFront,
 		FVector& OutDoor, FVector& OutWire, TArray<FTerShantyPiece>* OutPieces = nullptr);
 
-	/** Remove the generated pieces and build the house again (calls Build House). */
+	/**
+	 * Remove the generated pieces and build the house again (calls Build House). The only place houses are built: the
+	 * pieces are saved with the house, and construction (moving, loading, PIE streaming) keeps the last build.
+	 */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Shanty House")
 	void Rebuild();
 
@@ -194,9 +197,14 @@ public:
 private:
 	void BuildAll();
 	bool UsesAuthoredPieces() const;
-	void UpdateAuthoredPieces();
+	void UpdateAuthoredPieces(bool bInstance);
 	void InstanceAuthoredPieces();
+	void RemoveInstancedAuthoredPieces();
 
-	/** Instancing removed authored piece components; only the construction script brings them back. */
-	bool bAuthoredPiecesInstanced = false;
+	/**
+	 * Authored piece components the last build merged into instanced components. The construction script recreates
+	 * every authored piece, so construction removes these again; Rebuild clears the list to get them back.
+	 */
+	UPROPERTY()
+	TArray<FName> InstancedPieceNames;
 };

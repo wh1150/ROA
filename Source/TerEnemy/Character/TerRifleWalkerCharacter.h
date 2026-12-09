@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "TerWalkerCharacter.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "Combat/Damage/TerReflectableShot.h"
 #include "TerRifleWalkerCharacter.generated.h"
 
 struct FTerPlayerActionStateMessage;
@@ -34,7 +35,9 @@ public:
 	void PlayShotVFX(const FVector& ShotStart, const FVector& TraceEnd, const FVector& ShotDirection, const FHitResult& ShotVFXHit);
 	/** Cosmetic ricochet after a successful bullet parry; never dispatches damage. */
 	void PlayDeflectedShotVFX(const FHitResult& GuardHit);
-	
+	/** 플레이어가 총알 반사 스킬로 되돌려 보낼 수 있도록 이 탄의 poise 피해·속도·도착 시간을 담는다. */
+	FTerReflectableShot MakeReflectableShot(float PoiseDamage, const FHitResult& PlayerHit) const;
+
 protected:
 	static const FName MuzzleSocket;
 
@@ -58,7 +61,7 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1.0"))
 	float BulletSpeed = 6000.f;
-	
+
 	void HandleWarningDash(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|VFX")

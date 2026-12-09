@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemInterface.h"
+#include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
@@ -21,6 +22,7 @@
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
+#include "World/Event/TerEventPlayerDetection.h"
 #include "World/Event/TerTransitionDitherComponent.h"
 #include "World/Spawn/TerEnemySpawnPreviewComponent.h"
 #include "World/Spawn/TerSelfDrivenEnemy.h"
@@ -239,6 +241,24 @@ void ATerEnemySpawner::NotifyCombatReady(APawn* Enemy)
 	bCombatReady = true;
 	OnSpawnedEnemyCombatReady.Broadcast(Enemy);
 	NotifySpawnStateChanged();
+}
+
+// 스포너 설정의 강제 인식 경로. 이벤트 Spawn Action 옵션과는 별개이며, 적 종류는 인식 인터페이스로만 구분한다.
+bool ATerEnemySpawner::ForceDetectSpawnedEnemy(ATerCharacter* Player)
+{
+	if (!HasAuthority() || !bCombatReady || !IsValid(SpawnedEnemy) || SpawnedEnemy->IsActorBeingDestroyed() || !IsValid(Player))
+	{
+		return false;
+	}
+
+	ITerEventPlayerDetection* Detection = Cast<ITerEventPlayerDetection>(SpawnedEnemy);
+	if (!Detection || !Detection->ForceDetectPlayer(Player))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Enemy spawner %s: %s could not force-detect the player (%s)."), *GetPathName(),
+			*GetNameSafe(SpawnedEnemy->GetClass()), Detection ? TEXT("request rejected") : TEXT("no ITerEventPlayerDetection"));
+		return false;
+	}
+	return true;
 }
 
 void ATerEnemySpawner::FailSpawn()

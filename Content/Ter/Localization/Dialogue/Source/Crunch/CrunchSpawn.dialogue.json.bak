@@ -43,6 +43,7 @@
 			"nodeId": "Node.GE865A47D402B2BFEC51C17BC3D2E8380",
 			"type": "Action",
 			"actionId": "Check Cinematic",
+			"resultKey": "ObjectiveCheck",
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Objective.CheckObjective",
@@ -54,7 +55,50 @@
 				"ObjectiveId": "Crunch_Cinematic",
 				"bWait": false
 			},
-			"next": "Node.G99D5265245769574FEDC10ACDCC34152"
+			"next": "Node.GBFE61E2B4558F0CCB1994897B72B25D5"
+		},
+		{
+			"nodeId": "Node.GBFE61E2B4558F0CCB1994897B72B25D5",
+			"type": "Branch",
+			"cases": [
+				{
+					"caseId": "Completed",
+					"condition":
+					{
+						"source": "ActionResult",
+						"negate": false,
+						"type": "ActionResult",
+						"result":
+						{
+							"resultKey": "ObjectiveCheck",
+							"field": "OutcomeTag",
+							"comparison": "Equal",
+							"value": "Ter.Dialogue.Result.Objective.Completed",
+							"tolerance": 0.0001
+						}
+					},
+					"target": "Node.G99D5265245769574FEDC10ACDCC34152"
+				},
+				{
+					"caseId": "InCompleted",
+					"condition":
+					{
+						"source": "ActionResult",
+						"negate": false,
+						"type": "ActionResult",
+						"result":
+						{
+							"resultKey": "ObjectiveCheck",
+							"field": "OutcomeTag",
+							"comparison": "Equal",
+							"value": "Ter.Dialogue.Result.Objective.Incomplete",
+							"tolerance": 0.0001
+						}
+					},
+					"target": "Node.End"
+				}
+			],
+			"default": "Node.End"
 		}
 	]
 }

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/HitResult.h"
 #include "GameplayTagContainer.h"
+#include "Combat/Damage/TerReflectableShot.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "VFX/Hit/TerHitVFXTypes.h"
 
@@ -27,6 +28,8 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	bool bUseAttackDirectionForGuard = false;
 	/** With bCanBeGuarded, only a perfect guard blocks (heavy guard motion); a normal guard takes the full hit. */
 	bool bPerfectGuardOnly = false;
+	/** With bCanBeGuarded, a perfect guard counts as a normal guard (no perfect guard result or counter). */
+	bool bNormalGuardOnly = false;
 	/** The attack decides hit stop; the target applies it only to unblocked damaging hits. */
 	bool bHitStop = false;
 	/** Unspecified = Light; explicit Reaction.None suppresses only the Poise reaction. */
@@ -36,6 +39,8 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	/** Drone-only continuation state, borrowed for this synchronous dispatch. */
 	FTerDroneParryAttackState* DroneParryAttack = nullptr;
 	double DroneBulletInterval = 0.0;
+	/** 설정되면 퍼펙트 가드한 대상이 총알 반사 스킬로 이 탄을 되돌려 보낼 수 있다. */
+	TOptional<FTerReflectableShot> ReflectableShot;
 	/** Borrowed for this dispatch. Only contacts sharing this attack can continue a held parry. */
 	FTerHeldParryAttackState* HeldParryAttack = nullptr;
 	float FixedDamage = 0.0f;

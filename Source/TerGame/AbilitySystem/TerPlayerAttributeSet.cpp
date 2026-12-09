@@ -20,6 +20,9 @@ UTerPlayerAttributeSet::UTerPlayerAttributeSet()
 	InitBossTargetDamageBonus(0.0f);
 	InitBurstDamageBonusPercent(0.0f);
 	InitPotionMaxChargesBonus(0.0f);
+	InitDashRechargeTimeReduction(0.0f);
+	InitPotionHealBonus(0.0f);
+	InitKillShieldRecovery(0.0f);
 }
 
 void UTerPlayerAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const
@@ -47,6 +50,14 @@ void UTerPlayerAttributeSet::ClampGearAttribute(const FGameplayAttribute& Attrib
 		Minimum = 0.1f;
 		Maximum = 3.0f;
 		DefaultValue = 1.0f;
+	}
+	else if (Attribute == GetDashRechargeTimeReductionAttribute())
+	{
+		Maximum = 100.0f;
+	}
+	else if (Attribute == GetPotionHealBonusAttribute() || Attribute == GetKillShieldRecoveryAttribute())
+	{
+		Maximum = 10000.0f;
 	}
 	else if (Attribute == GetPerfectGuardDurationBonusAttribute())
 	{

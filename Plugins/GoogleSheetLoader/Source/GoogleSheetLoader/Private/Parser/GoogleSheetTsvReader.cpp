@@ -67,7 +67,8 @@ namespace
 		for (int32 Index = 0; Index < Tsv.Len(); ++Index)
 		{
 			const TCHAR Character = Tsv[Index];
-			if (Character == TEXT('"'))
+			// 따옴표 묶음은 셀 맨 앞에서만 시작합니다. 셀 중간의 따옴표(예: <key id="Weapon1"/>)는 글자 그대로 둡니다.
+			if (Character == TEXT('"') && (bInQuotes || CurrentCell.IsEmpty()))
 			{
 				if (bInQuotes && Index + 1 < Tsv.Len() && Tsv[Index + 1] == TEXT('"'))
 				{

@@ -211,6 +211,10 @@ protected:
 	TArray<FComponentReference> TargetInfoMeshes;
 
 	// --------- Idle 부유 (FluidNinja MovingBall1 공식, 무게감 있게 느리고 작게 조정) ---------
+	/** 배치 위치 아래에서 감지한 바닥부터 본체의 부유 중심까지의 높이. -1이면 배치 높이를 사용한다. */
+	UPROPERTY(EditAnywhere, Category="DroneCarrier|Hover", meta=(ClampMin="-1", Units="cm"))
+	float FlightHeightAboveGround = -1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Hover")
 	bool bHoverEnabled = true;
 
@@ -358,7 +362,7 @@ private:
 	void InitAbilitySystemComponent();
 	void UpdateHover();
 	void GetHoverPose(FVector& OutLocation, FRotator& OutRotation) const;
-	void SnapGroundAnchor();
+	void UpdateGroundPlacement(bool bUseAsFlightReference);
 	void TryBindFluidShell();
 	void ApplyFluidChildConfigs();
 
@@ -411,6 +415,7 @@ private:
 	FDelegateHandle TargetDeathHandle;
 	FTimerHandle PerceptionTimer;
 
+	FVector FlightBaseOffset = FVector::ZeroVector;
 	float HoverTime = 0.0f;
 	int32 FluidShellBindAttempts = 0;
 	FTimerHandle FluidShellBindTimer;

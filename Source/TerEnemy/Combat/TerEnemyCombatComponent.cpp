@@ -43,7 +43,8 @@ void UTerEnemyCombatComponent::HandleAttackResolved(const FTerGameplayEffectCont
 		|| (CombatHitData.GetHitId() != RifleShot && CombatHitData.GetHitId() != MinigunShot)) return;
 	ATerRifleWalkerCharacter* Rifle = Cast<ATerRifleWalkerCharacter>(GetOwner());
 	const FHitResult* Hit = EffectContext.GetHitResult();
-	if (Rifle && Hit) Rifle->PlayDeflectedShotVFX(*Hit);
+	// 플레이어가 총알 반사 스킬로 되돌려 보낸 탄은 튕김 연출을 생략한다.
+	if (Rifle && Hit && !Resolution.bShotReflected) Rifle->PlayDeflectedShotVFX(*Hit);
 }
 
 // 적 피격 시 추가 동작

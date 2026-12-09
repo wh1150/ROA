@@ -1,16 +1,27 @@
 #include "Camera/TerPlayerCameraManager.h"
 
 #include "Camera/TerCameraComponent.h"
+#include "Camera/TerCameraOcclusionSubsystem.h"
 #include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
 #include "Camera/TerCameraSettings.h"
 #include "Camera/TerCameraTags.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameModes/TerExperienceManagerComponent.h"
+#include "HAL/IConsoleManager.h"
+
+namespace TerPlayerCameraManagerPrivate
+{
+	TAutoConsoleVariable<int32> CVarCameraOcclusionEnabled(
+		TEXT("Ter.Camera.Occlusion.Enabled"),
+		1,
+		TEXT("Allow camera modes to hide occluding environmental meshes. 0 restores hidden meshes."));
+}
 
 ATerPlayerCameraManager::ATerPlayerCameraManager(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -18,6 +29,44 @@ ATerPlayerCameraManager::ATerPlayerCameraManager(const FObjectInitializer& Objec
 	DefaultFOV = TER_CAMERA_DEFAULT_FOV;
 	ViewPitchMin = TER_CAMERA_DEFAULT_PITCH_MIN;
 	ViewPitchMax = TER_CAMERA_DEFAULT_PITCH_MAX;
+}
+
+void ATerPlayerCameraManager::UpdateCamera(float DeltaTime)
+{
+	Super::UpdateCamera(DeltaTime);
+
+	if (!PCOwner->IsLocalPlayerController())
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	UTerCameraOcclusionSubsystem* Occlusion = World ? World->GetSubsystem<UTerCameraOcclusionSubsystem>() : nullptr;
+	if (!Occlusion)
+	{
+		return;
+	}
+
+	FVector PivotLocation = FVector::ZeroVector;
+	bool bActive = false;
+	const APawn* Pawn = PCOwner->GetPawn();
+	if (TerPlayerCameraManagerPrivate::CVarCameraOcclusionEnabled.GetValueOnGameThread() != 0
+		&& IsValid(Pawn) && Pawn->GetController() == PCOwner
+		&& ViewTarget.Target == Pawn && !PendingViewTarget.Target)
+	{
+		const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Pawn);
+		if (Camera && Camera->TryGetOcclusionPivot(PivotLocation))
+		{
+			if (bCinematicEffectsBlocked)
+			{
+				PruneCinematicEffectBlockers();
+			}
+
+			bActive = !bCinematicEffectsBlocked;
+		}
+	}
+
+	Occlusion->Update(GetCameraCacheView().Location, PivotLocation, bActive, DeltaTime);
 }
 
 FTerScreenEffectHandle ATerPlayerCameraManager::PlayScreenEffect(const FTerScreenEffectRequest& Request)

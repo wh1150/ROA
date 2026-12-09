@@ -82,6 +82,14 @@ struct TERENEMY_API FRigUnit_MuleBulldozer : public FRigUnit_HighlevelBaseMutabl
 
 	// World contacts inherited from the gait, including the forefeet rolling off the floor.
 	UPROPERTY() TArray<FVector> PlantWorld;
+	// The plants and rig frame as first captured. A turning attack swings the rear stance with the rig about the rest hind
+	// midpoint; one rear foot at a time steps after it (RearStepper, INDEX_NONE while both are planted).
+	UPROPERTY() TArray<FVector> PlantAnchor;
+	UPROPERTY() FTransform PlantToWorld = FTransform::Identity;
+	UPROPERTY() int32 RearStepper = INDEX_NONE;
+	UPROPERTY() double RearStepTime = 0.0;
+	UPROPERTY() FVector RearSwingStart = FVector::ZeroVector;
+	UPROPERTY() bool bRearLandedThisFrame = false;
 
 	// Last attack pose in rig space, used when a hit interrupts the crossed-arm attack.
 	UPROPERTY() FTransform ExitBody;

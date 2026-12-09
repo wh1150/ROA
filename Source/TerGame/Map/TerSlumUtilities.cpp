@@ -146,8 +146,8 @@ namespace TerSlumUtilities
 		{
 			const double T0 = double(I) / Pieces, T1 = double(I + 1) / Pieces;
 			USplineMeshComponent* C = NewObject<USplineMeshComponent>(House, NAME_None, RF_Transactional);
-			C->CreationMethod = EComponentCreationMethod::UserConstructionScript;
-			House->BlueprintCreatedComponents.AddUnique(C);  // saved with the house: cooked levels do not rerun construction
+			C->CreationMethod = EComponentCreationMethod::Instance;
+			House->AddInstanceComponent(C);  // saved with the house and kept when its construction reruns (only Build replaces it)
 			C->ComponentTags.Add(TEXT("TerShantyGenerated")); C->ComponentTags.Add(DropTag); C->ComponentTags.Add(Nearest->GetFName());
 			C->SetMobility(EComponentMobility::Static); C->SetupAttachment(House->GetRootComponent());
 			C->SetStaticMesh(Style.Mesh); C->SetForwardAxis(Style.ForwardAxis, false);

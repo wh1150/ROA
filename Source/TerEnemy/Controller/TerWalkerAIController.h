@@ -132,6 +132,16 @@ private:
 	
 	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
 
+	// --------- 발견 지점 이탈 복귀 ---------
+	// 발견 위치에서 MaxEngageDistance 보다 멀어지면 복귀를 요청한다.
+	void CheckEngageLeash();
+	FTimerHandle EngageLeashTimerHandle;
+	// 플레이어를 발견한 순간의 자기 위치. 복귀 목적지로 쓴다.
+	FVector EngageOrigin = FVector::ZeroVector;
+	bool bHasEngageOrigin = false;
+	// 복귀 이동 중. 피격 외의 감지(시야·소리)로는 다시 교전하지 않는다.
+	bool bReturningHome = false;
+
 	void ApplyIdleMoveSettings(float Speed);
 	void SwitchCrowdSimulation(ECrowdSimulationState NewState);
 	void ScheduleWanderMove();

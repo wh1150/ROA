@@ -472,8 +472,11 @@ private:
 	UFUNCTION()
 	void ContinueGame();
 	UFUNCTION()
-	void OpenMeridianTraining();
-	bool IsMeridianTrainingAvailable() const;
+	void OpenBossChallenge();
+	bool IsBossChallengeAvailable() const;
+	void RefreshBossChallengeVisibility();
+	void HandleProfileReady();
+	FDelegateHandle ProfileReadyHandle;
 	void HandleCatalogReady();
 	void RefreshMenuNavigation();
 	void ShowPendingLoadFailure();
@@ -481,8 +484,8 @@ private:
 	bool bLevelTravelRequested = false;
 	UFUNCTION() void ExitGame();
 	UFUNCTION() void HandleSettingsClosed();
-	UPROPERTY(Transient)
-	TObjectPtr<UTerMenuTabWidget> MeridianTrainingButton;
+	UPROPERTY(Transient, meta=(BindWidgetOptional))
+	TObjectPtr<UTerMenuTabWidget> BossChallengeButton;
 	UPROPERTY(Transient) TObjectPtr<UTerSettingsWidget> SettingsPanel;
 	TWeakObjectPtr<UTerUIManagerSubsystem> SettingsUIManager;
 };

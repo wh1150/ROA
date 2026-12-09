@@ -6,6 +6,7 @@
 #include "TerUIRootLayout.generated.h"
 
 class UCommonActivatableWidgetContainerBase;
+class UOverlay;
 class UTerUIManagerSubsystem;
 
 UCLASS(Abstract, Blueprintable)
@@ -44,6 +45,10 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UCommonActivatableWidgetContainerBase> ModalLayer;
 
+	// --- AttachLayerWidget가 HUD 레이어 태그 위젯(타겟 부위 패널 등)을 붙이는 컨테이너. HUD 숨김을 HUDLayer와 함께 적용한다.
+	UPROPERTY(BlueprintReadOnly, Category="Ter|UI", meta = (BindWidgetOptional))
+	TObjectPtr<UOverlay> HUDWidgets;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="HUD Visibility", meta=(ClampMin="0.0"))
 	float HUDVisibilityFadeDuration = 0.25f;
 
@@ -53,10 +58,13 @@ protected:
 private:
 	void HandleGameplayHUDVisibilityChanged(bool bVisible);
 	void ApplyGameplayHUDVisibility(bool bVisible, bool bAnimate);
+	void SetHUDOpacity(float Opacity);
+	void SetHUDShown(bool bShown);
 
 	TWeakObjectPtr<UTerUIManagerSubsystem> HUDVisibilityManager;
 	FDelegateHandle HUDVisibilityChangedHandle;
 	ESlateVisibility ShownHUDVisibility = ESlateVisibility::SelfHitTestInvisible;
+	ESlateVisibility ShownHUDWidgetsVisibility = ESlateVisibility::SelfHitTestInvisible;
 	float HUDVisibilityFadeStartOpacity = 1.f;
 	float HUDVisibilityFadeTargetOpacity = 1.f;
 	float HUDVisibilityFadeElapsedTime = 0.f;

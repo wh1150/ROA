@@ -43,6 +43,9 @@ UTerGameplayAbility_EquipmentAppearance::UTerGameplayAbility_EquipmentAppearance
 	SkeletalParts.Add(TEXT("Appearance_Hair"), Skeletal(TEXT("EllieHair"), TEXT(""), true));
 	SkeletalParts.Add(TEXT("Appearance_Torso"), Skeletal(TEXT("SchoolGirlBody"), TEXT(""), false));
 	SkeletalParts.Add(TEXT("Appearance_Arm"), Skeletal(TEXT("EllieArms"), TEXT(""), false));
+	// 기계팔(사용자 2026-12-09, 새 기본 팔): 팔꿈치 아래 양팔 로봇, 위팔은 엘리 살. Ellie_Tool_RoboArm이 만든 파츠 메시.
+	SkeletalParts.Add(TEXT("Appearance_Arm_Robo"),
+		Skeletal(TEXT("EllieArms"), TEXT("/Game/Ter/Ellie/Mesh/SKM_Ellie_Arms_Robo.SKM_Ellie_Arms_Robo"), false));
 	SkeletalParts.Add(TEXT("Appearance_Leg"), Skeletal(TEXT("EllieLegs"), TEXT(""), false));
 	SkeletalParts.Add(TEXT("Appearance_Outfit"), Skeletal(TEXT("EllieCloth"), TEXT(""), true));
 	// 스태틱 탭: 포인트에 붙일 바디 파츠(날개·꼬리는 이전 외장 프레임 아이템 행 그대로).
@@ -58,6 +61,7 @@ UTerGameplayAbility_EquipmentAppearance::UTerGameplayAbility_EquipmentAppearance
 	Descriptions.Add(TEXT("Frame_Wing2"), NSLOCTEXT("TerEquipmentFrame", "Frame_Wing2", "부스터가 달려서 신속한 이동이 가능한 이동용 날개"));
 	Descriptions.Add(TEXT("Frame_Wing3"), NSLOCTEXT("TerEquipmentFrame", "Frame_Wing3", "공중에 떠 있는 칼날 깃이 차지와 대쉬에 맞춰 펼쳐지는 날개"));
 	Descriptions.Add(TEXT("Frame_Tail1"), NSLOCTEXT("TerEquipmentFrame", "Frame_Tail1", "자동화된 자세 제어가 가능한 꼬리"));
+	Descriptions.Add(TEXT("Appearance_Arm_Robo"), NSLOCTEXT("TerEquipmentAppearance", "Appearance_Arm_Robo", "가죽 케이블과 각인이 새겨진 기계 의수"));
 }
 
 bool UTerGameplayAbility_EquipmentAppearance::ValidateEquipmentData(FName ItemRowName, FGameplayTag SetTag, FString& OutError) const

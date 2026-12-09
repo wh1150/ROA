@@ -51,6 +51,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="원거리 퍼펙트 가드|도탄", meta=(DisplayName="착탄 잔연기"))
 	TObjectPtr<UNiagaraSystem> BulletDeflectionSmokeEffect = nullptr;
 
+	/** 총알 반사 스킬로 되돌려 보낸 탄이 벽·바닥에 맞은 순간 재생합니다. 비우면 생략합니다. 트레일은 도탄 트레일을 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="원거리 퍼펙트 가드|반사", meta=(DisplayName="반사 탄 착탄 이펙트"))
+	TObjectPtr<UNiagaraSystem> BulletReflectImpactEffect = nullptr;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="가드 브레이크", meta=(DisplayName="이펙트"))
 	TObjectPtr<UNiagaraSystem> GuardBreakEffect = nullptr;
 

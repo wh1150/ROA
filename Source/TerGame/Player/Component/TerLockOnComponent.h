@@ -98,7 +98,7 @@ public:
 	 */
 	bool RequestSwitchLockOnTarget(const FVector2D& ScreenDirection);
 
-	/** Cycles in screen X order: +1 right, -1 left, wrapping at either end. */
+	/** Cycles the fixed lock-on list: +1 right, -1 left, wrapping at either end. */
 	bool RequestCycleLockOnTarget(int32 Step);
 
 	void InitializeLookInput(UEnhancedInputComponent* InputComponent,
@@ -173,6 +173,24 @@ protected:
 
 private:
 	friend class FTerLockOnEntryTest;
+
+	struct FLockOnListEntry
+	{
+		TWeakObjectPtr<AActor> Actor;
+		// Sampled once when this actor enters the list. Positive is to the right.
+		double SortAngle = 0.0;
+	};
+
+	bool IsPointInAcquireRange(const FVector& Location, double Distance,
+		double* OutScreenCenterDistance = nullptr) const;
+	TArray<FLockOnListEntry> GatherNewLockOnListEntries(const FVector& OwnerLocation) const;
+	bool ContainsLockOnListActor(const AActor* Actor) const;
+	double GetLockOnListSortAngle(const FVector& OwnerLocation, const AActor& Actor) const;
+	void InsertLockOnListEntry(const FLockOnListEntry& Entry);
+	void EnsureLockOnListContains(AActor* Actor);
+
+	TArray<FLockOnListEntry> LockOnList;
+	double LockOnListReferenceYaw = 0.0;
 
 	void ResetSwitchInput();
 	void UpdateSwitchInput();

@@ -30,6 +30,7 @@ class UTerPlayerCombatStateComponent;
 class UTerInteractionComponent;
 class UTerEquipmentActorComponent;
 class UTerPlayerAfterimageComponent;
+class UTerBulletReflectComponent;
 class UInputAction;
 struct FInputActionValue;
 struct FTerCombatStateMessage;
@@ -109,6 +110,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerPlayerCombatStateComponent* GetPlayerCombatStateComponent() const;
+
+	UTerBulletReflectComponent* GetBulletReflectComponent() const { return BulletReflectComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
@@ -198,6 +201,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerPlayerCombatStateComponent> PlayerCombatStateComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerBulletReflectComponent> BulletReflectComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCameraComponent> CameraComponent;

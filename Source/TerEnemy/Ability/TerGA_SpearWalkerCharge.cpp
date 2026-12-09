@@ -17,6 +17,8 @@
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Common/TerWeaponAirTrailComponent.h"
+#include "AbilitySystemComponent.h"
+#include "Player/TerPlayerTags.h"
 
 UTerGA_SpearWalkerCharge::UTerGA_SpearWalkerCharge()
 {
@@ -301,6 +303,16 @@ void UTerGA_SpearWalkerCharge::ApplyRepeatChargeDamage()
 		return;
 	}
 
+	// 연속 타격 중 플레이어가 회피(대시)하면 남은 연속 타격을 멈추고 마무리 찌르기로 넘어간다.
+	const UAbilitySystemComponent* TargetASC = RepeatTarget->GetAbilitySystemComponent();
+	if (TargetASC && TargetASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Dash))
+	{
+		RemainingRepeatHits = 0;
+		GetWorld()->GetTimerManager().ClearTimer(RepeatDamageTimerHandle);
+		BeginChargeFinisher();
+		return;
+	}
+
 	--RemainingRepeatHits;
 
 	FTerCombatHitDispatchParams Params;
@@ -309,7 +321,9 @@ void UTerGA_SpearWalkerCharge::ApplyRepeatChargeDamage()
 	Params.HitResult = InitialChargeHit;
 	Params.HitId = TEXT("ChargeRepeat");
 	Params.AttackDirection = Target->GetActorLocation() - Enemy->GetActorLocation();
-	Params.bCanBeGuarded = bRepeatStartedWithGuard; // 첫타 가드 시 후속타 연속 가드 처리.
+	// 첫타 가드 시 후속타 연속 가드 처리. 첫타 피격 후 가드를 올리면 후속타는 일반 가드로만 막고 돌진은 계속한다.
+	Params.bCanBeGuarded = true;
+	Params.bNormalGuardOnly = !bRepeatStartedWithGuard;
 	Params.FixedDamage = Damage / 5.f;
 	Params.PoiseDamage = PoiseDamage / 5.f;
 	Params.ReactionStage = RepeatReactionStage;
