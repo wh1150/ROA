@@ -55,6 +55,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	FTerDirectionalSpeeds CrouchSpeeds = FTerDirectionalSpeeds(225.0f, 200.0f, 180.0f);
 
+	/** Multiplies RunSpeeds while the owner lacks State_InCombat. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds|OutOfCombat", meta=(ClampMin="1.0", UIMax="2.0"))
+	float OutOfCombatRunSpeedMultiplier = 1.0f;
+
+	/** Multiplies SprintSpeeds while the owner lacks State_InCombat. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds|OutOfCombat", meta=(ClampMin="1.0", UIMax="2.0"))
+	float OutOfCombatSprintSpeedMultiplier = 1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0", Units="cm/s"))
 	float JumpZVelocity = 900.0f;
 
