@@ -144,10 +144,10 @@ void UTerCurrencyComponent::GrantNux(const int32 Amount, const FTerNuxGainSource
 	Message.Presentation = Source.Presentation;
 	AActor* DeathSource = Source.DeathSource.Get();
 	UTerArmorVFXComponent* DeathVFX = DeathSource ? DeathSource->FindComponentByClass<UTerArmorVFXComponent>() : nullptr;
-	if (DeathVFX && DeathVFX->IsWaitingForDeathExplosion())
+	if (DeathVFX && DeathVFX->IsWaitingForDeathAbsorption())
 	{
-		// Credit the reward immediately, but launch its visual at the actual explosion/topple event.
-		DeathVFX->OnDeathExplosion.AddWeakLambda(this, [this, Message](const FVector Location) mutable
+		// Credit the reward immediately; the death presentation cues absorption just before toppling.
+		DeathVFX->OnDeathAbsorption.AddWeakLambda(this, [this, Message](const FVector Location) mutable
 		{
 			Message.SourceLocation = Location;
 			UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCurrencyTags::Message_NuxGained, Message);
