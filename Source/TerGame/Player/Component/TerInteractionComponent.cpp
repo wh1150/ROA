@@ -1,5 +1,6 @@
 #include "Player/Component/TerInteractionComponent.h"
 
+#include "AbilitySystemComponent.h"
 #include "Character/TerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
@@ -24,6 +25,12 @@
 
 namespace TerInteractionComponentPrivate
 {
+	bool IsInCombat(const ATerCharacter* Character)
+	{
+		const UAbilitySystemComponent* ASC = Character ? Character->GetAbilitySystemComponent() : nullptr;
+		return ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_InCombat);
+	}
+
 	void QueryInteractionOverlaps(const UWorld& World, const UCapsuleComponent* Capsule,
 		const FCollisionQueryParams& Params, TArray<FOverlapResult>& Overlaps)
 	{
@@ -126,7 +133,7 @@ void UTerInteractionComponent::RefreshOptions()
 #if !UE_BUILD_SHIPPING
 	++DebugRefreshCount;
 #endif
-	if (!IsLocallyControlledCharacter())
+	if (!Character->IsLocallyControlled())
 	{
 		const bool bHadVisiblePrompt = !NearbyTargets.IsEmpty()
 			|| (bHasBroadcastPrompt && !LastPromptMessage.NearbyTargets.IsEmpty());
@@ -285,8 +292,11 @@ bool UTerInteractionComponent::IsCurrentOptionValid(const FTerInteractionOption&
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	AActor* Target = Option.Target.Get();
 	UWorld* World = GetWorld();
-	if (!IsLocallyControlledCharacter() || !Character || !World || !IsValid(Target)
-		|| !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass())) return false;
+	if (!Character || !Character->IsLocallyControlled() || !World || !IsValid(Target)
+		|| !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
+	{
+		return false;
+	}
 
 	TArray<FOverlapResult> Overlaps;
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteractionValidation), false, Character);
@@ -332,7 +342,9 @@ void UTerInteractionComponent::BroadcastPrompt(const bool bForceClear, const boo
 	const ATerPlayerController* Player = Message.SourcePawn
 		? Cast<ATerPlayerController>(Message.SourcePawn->GetController()) : nullptr;
 	const UTerLockOnComponent* LockOn = GetOwner()->FindComponentByClass<UTerLockOnComponent>();
-	Message.bPresentationSuppressed = (Player && Player->IsInventoryOpen()) || (LockOn && LockOn->IsLockedOn());
+	const bool bInCombat = TerInteractionComponentPrivate::IsInCombat(Cast<ATerCharacter>(Message.SourcePawn));
+	Message.bPresentationSuppressed = (Player && Player->IsInventoryOpen())
+		|| (!bInCombat && LockOn && LockOn->IsLockedOn());
 	if (!bForceClear)
 	{
 		const FTerInteractionOption* Selected = GetSelectedOption();
@@ -402,7 +414,11 @@ bool UTerInteractionComponent::IsPromptUnchanged(const FTerInteractionPromptMess
 		const FTerInteractionPromptEntry& Previous = LastPromptMessage.Entries[Index];
 		const FTerInteractionPromptEntry& Current = Message.Entries[Index];
 		if (Previous.Target != Current.Target || !Previous.Prompt.EqualTo(Current.Prompt)
-			|| !FMath::IsNearlyEqual(Previous.HoldDuration, Current.HoldDuration) || Previous.bSelected != Current.bSelected) return false;
+			|| !FMath::IsNearlyEqual(Previous.HoldDuration, Current.HoldDuration)
+			|| Previous.bSelected != Current.bSelected || Previous.bCanInteract != Current.bCanInteract)
+		{
+			return false;
+		}
 	}
 	return true;
 }

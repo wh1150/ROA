@@ -454,6 +454,7 @@ public:
 	/** UI-only test Experiences can start without travelling to another world. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|FrontEnd") bool bStartInCurrentLevel = false;
 protected:
+	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeOnActivated() override;
@@ -470,13 +471,21 @@ private:
 	UFUNCTION() void StartGame();
 	UFUNCTION()
 	void ContinueGame();
+	UFUNCTION()
+	void OpenBossChallenge();
+	bool IsBossChallengeAvailable() const;
+	void RefreshBossChallengeVisibility();
+	void HandleProfileReady();
+	FDelegateHandle ProfileReadyHandle;
 	void HandleCatalogReady();
 	void RefreshMenuNavigation();
 	void ShowPendingLoadFailure();
 	bool bContinueAvailable = false;
-	bool bContinueTravelRequested = false;
+	bool bLevelTravelRequested = false;
 	UFUNCTION() void ExitGame();
 	UFUNCTION() void HandleSettingsClosed();
+	UPROPERTY(Transient, meta=(BindWidgetOptional))
+	TObjectPtr<UTerMenuTabWidget> BossChallengeButton;
 	UPROPERTY(Transient) TObjectPtr<UTerSettingsWidget> SettingsPanel;
 	TWeakObjectPtr<UTerUIManagerSubsystem> SettingsUIManager;
 };

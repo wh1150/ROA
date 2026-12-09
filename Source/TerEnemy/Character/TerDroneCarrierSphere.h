@@ -16,7 +16,9 @@
 
 class UAIHurtboxComponent;
 class UAnimMontage;
+class UAudioComponent;
 class UBoxComponent;
+class USoundBase;
 class ULightComponent;
 class UMeshComponent;
 class UMaterialInstanceDynamic;
@@ -40,6 +42,7 @@ class UTerAdaptivePoiseComponent;
 class UTerScannableComponent;
 class UTerEnemyAttributeSet;
 class UTerMonsterDamageReceiverComponent;
+class UTerSoundCatalogComponent;
 
 /** 드론을 거느리는 부유 구체 엘리트 몬스터. 시각 컴포넌트는 BP에서 HoverPivot 아래에 붙인다. */
 UCLASS()
@@ -150,6 +153,29 @@ protected:
 	TObjectPtr<UTerMonsterDamageReceiverComponent> DamageReceiverComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
+
+	FDelegateHandle HitSoundDelegateHandle;
+
+	/** 잠에서 깨어날 때. */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> PowerUpSound;
+
+	/** 부팅을 마친 뒤 죽을 때까지 HoverPivot에 붙어 반복한다. */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> HoverLoopSound;
+
+	/** 깜빡임이 끝나고 떠오르기 시작할 때 HoverPivot에 붙어 한 번 재생된다(추진음). */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> LiftOffSound;
+
+	/** 플레이어를 인지해 홀로그램이 완전히 붉어진 순간. */
+	UPROPERTY(EditDefaultsOnly, Category="DroneCarrier|Sound")
+	TObjectPtr<USoundBase> AlertSound;
+
+	TWeakObjectPtr<UAudioComponent> HoverVoice;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<UTerCombatComponent> CombatComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
@@ -185,6 +211,10 @@ protected:
 	TArray<FComponentReference> TargetInfoMeshes;
 
 	// --------- Idle 부유 (FluidNinja MovingBall1 공식, 무게감 있게 느리고 작게 조정) ---------
+	/** 배치 위치 아래에서 감지한 바닥부터 본체의 부유 중심까지의 높이. -1이면 배치 높이를 사용한다. */
+	UPROPERTY(EditAnywhere, Category="DroneCarrier|Hover", meta=(ClampMin="-1", Units="cm"))
+	float FlightHeightAboveGround = -1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Hover")
 	bool bHoverEnabled = true;
 
@@ -332,7 +362,7 @@ private:
 	void InitAbilitySystemComponent();
 	void UpdateHover();
 	void GetHoverPose(FVector& OutLocation, FRotator& OutRotation) const;
-	void SnapGroundAnchor();
+	void UpdateGroundPlacement(bool bUseAsFlightReference);
 	void TryBindFluidShell();
 	void ApplyFluidChildConfigs();
 
@@ -385,6 +415,7 @@ private:
 	FDelegateHandle TargetDeathHandle;
 	FTimerHandle PerceptionTimer;
 
+	FVector FlightBaseOffset = FVector::ZeroVector;
 	float HoverTime = 0.0f;
 	int32 FluidShellBindAttempts = 0;
 	FTimerHandle FluidShellBindTimer;

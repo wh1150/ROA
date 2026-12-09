@@ -1,5 +1,7 @@
 // Source/NetKarmaGame/UI/UIPolicy.cpp
 #include "UI/TerUIPolicy.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "UI/TerUIRootLayout.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
@@ -38,7 +40,17 @@ bool UTerUIPolicy::CreateLayout(ULocalPlayer* LocalPlayer)
 	}
 
 	NewRootLayout->SetOwningLocalPlayer(LocalPlayer);
-	NewRootLayout->AddToPlayerScreen();
+	const UGameInstance* GameInstance = LocalPlayer->GetGameInstance();
+	const bool bUseFullViewport = GameInstance && GameInstance->GetNumLocalPlayers() == 1;
+	if (bUseFullViewport)
+	{
+		// --- 공용 UI는 카메라의 레터박스와 독립적으로 전체 화면을 사용한다.
+		NewRootLayout->AddToViewport();
+	}
+	else if (!NewRootLayout->AddToPlayerScreen())
+	{
+		return false;
+	}
 	FTerRootLayoutInfo& LayoutInfo = RootLayouts.AddDefaulted_GetRef();
 	LayoutInfo.LocalPlayer = LocalPlayer;
 	LayoutInfo.RootLayout = NewRootLayout;

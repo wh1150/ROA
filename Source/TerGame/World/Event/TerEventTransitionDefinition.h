@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GameplayTagContainer.h"
 #include "World/Streaming/TerWorldStreamingDefinition.h"
 #include "World/Event/TerEventRole.h"
 #include "TerEventTransitionDefinition.generated.h"
@@ -80,5 +81,25 @@ struct TERGAME_API FTerEventOpenLevelPayload
 
 	/** Camera fade to black before the map opens; the screen stays black until the loading screen covers it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Open Level", meta=(ClampMin="0.0", Units="s"))
+	float FadeOutDuration = 1.5f;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventSetReturnRestPayload
+{
+	GENERATED_BODY()
+
+	/** RestCatalog PointTags entry that Continue resumes at (seated, like a normal rest load). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Set Return Rest", meta=(Categories="Ter.Rest.Point"))
+	FGameplayTag RestPoint;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventReturnToTitlePayload
+{
+	GENERATED_BODY()
+
+	/** Camera fade to black before leaving; the screen stays black until the title map loads. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Return To Title", meta=(ClampMin="0.0", Units="s"))
 	float FadeOutDuration = 1.5f;
 };

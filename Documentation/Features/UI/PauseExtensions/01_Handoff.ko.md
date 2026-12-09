@@ -43,3 +43,9 @@ Esc/Start → 컨트롤러의 TogglePauseMenu → UIManager.PushExtensionWidgetF
 
 위젯 교체: DA_HUDTestExtensions의 Pause 항목 Widget Class를 TerPauseMenuWidget 파생 WBP로 변경.
 위젯 트리·레이아웃·스타일은 변경하지 않았다. SystemMenuClass는 Pause BP의 기존 설정을 유지한다.
+
+## 공용 UI 뷰포트 배치
+
+기준 develop / 479ccc1e6 · 2026-12-09 KST · 미커밋 변경 포함
+
+싱글 로컬 플레이어의 공용 UI 루트는 전체 뷰포트에 배치된다. 카메라 비율 제약이 있는 상태에서 Pause Menu와 옵션을 열고 화면 가장자리 기준으로 배치되는지 확인한다. 창 비율을 바꿔 메뉴와 HUD도 확인한다.

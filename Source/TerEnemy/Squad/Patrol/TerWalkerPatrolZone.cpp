@@ -4,6 +4,7 @@
 #include "Controller/TerWalkerAIController.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
+#include "Common/TerWalkerOptimization.h"
 #include "Kismet/GameplayStatics.h"
 #include "World/Spawn/TerEnemySpawner.h"
 #include "World/Dropship/TerDropshipComponent.h"
@@ -74,6 +75,8 @@ void ATerWalkerPatrolZone::BeginPlay()
 void ATerWalkerPatrolZone::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(SleepCheckTimerHandle);
+	GetWorldTimerManager().ClearTimer(PendingDetectionTimerHandle);
+	PendingDetections.Reset();
 	for (int32 SquadIndex = 0; SquadIndex < Squads.Num(); ++SquadIndex) SetSquadSleeping(SquadIndex, false);
 	
 	for (AActor* DropshipActor : Dropships)
@@ -274,11 +277,48 @@ void ATerWalkerPatrolZone::NotifyMemberDetectedPlayer(ATerWalkerCharacter* Walke
 	const int32 SquadIndex = FindSquadIndex(Walker);
 	if (SquadIndex == INDEX_NONE) return;
 
+	if (TerWalkerOptimization::IsEnabled())
+	{
+		for (ATerWalkerCharacter* Member : Squads[SquadIndex].Members)
+		{
+			if (Member != Walker && IsMemberAlive(Member)) PendingDetections.Emplace(Member, Player);
+		}
+		if (!PendingDetections.IsEmpty() && !GetWorldTimerManager().TimerExists(PendingDetectionTimerHandle))
+		{
+			PendingDetectionTimerHandle = GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ProcessPendingDetection);
+		}
+		return;
+	}
+
 	TGuardValue<bool> Guard(bPropagatingDetection, true);
 	const TArray<TObjectPtr<ATerWalkerCharacter>> Members = Squads[SquadIndex].Members;
 	for (ATerWalkerCharacter* Member : Members)
 	{
 		if (Member != Walker && IsMemberAlive(Member)) Member->ForceDetectPlayer(Player);
+	}
+}
+
+void ATerWalkerPatrolZone::ProcessPendingDetection()
+{
+	while (!PendingDetections.IsEmpty())
+	{
+		ATerWalkerCharacter* Member = PendingDetections[0].Key.Get();
+		ATerCharacter* Player = PendingDetections[0].Value.Get();
+		PendingDetections.RemoveAt(0);
+
+		// 기다리는 동안 죽었거나, 스쿼드를 떠났거나, 스쿼드가 이미 놓쳤거나, 스스로 인식한 멤버는 건너뛴다.
+		const int32 SquadIndex = FindSquadIndex(Member);
+		if (!IsMemberAlive(Member) || !IsValid(Player) || SquadIndex == INDEX_NONE || GetSquadTarget(SquadIndex) != Player) continue;
+		const ATerWalkerAIController* Controller = Cast<ATerWalkerAIController>(Member->GetController());
+		if (Controller && Controller->TargetPlayer == Player) continue;
+
+		TGuardValue<bool> Guard(bPropagatingDetection, true);
+		Member->ForceDetectPlayer(Player);
+		break;
+	}
+	if (!PendingDetections.IsEmpty())
+	{
+		PendingDetectionTimerHandle = GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ProcessPendingDetection);
 	}
 }
 

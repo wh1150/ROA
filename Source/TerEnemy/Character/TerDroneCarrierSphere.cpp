@@ -13,6 +13,8 @@
 #include "Combat/Message/TerEnemyPlayerLostMessage.h"
 #include "Common/TerDroneSquadComponent.h"
 #include "Common/TerDroneCarrierDeathComponent.h"
+#include "Common/TerEnemyHitSound.h"
+#include "Combat/Damage/TerDamageTypes.h"
 #include "Data/TerEnemyAttributeSet.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -34,6 +36,10 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 ATerDroneCarrierSphere::ATerDroneCarrierSphere()
 {
@@ -67,11 +73,21 @@ ATerDroneCarrierSphere::ATerDroneCarrierSphere()
 	PowerUpPromptText = NSLOCTEXT("TerEnemy", "DroneCarrierPowerUp", "Power On");
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	DormantScanDescription = NSLOCTEXT("TerEnemy", "DroneCarrierDormantScan", "Dormant. Can be powered on.");
 
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UTerEnemyAttributeSet>(TEXT("Attributes"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	SoundCatalogComponent = TerEnemyHitSound::CreateSoundCatalog(this);
+	static ConstructorHelpers::FObjectFinder<USoundBase> PowerUpWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_PowerUp"));
+	PowerUpSound = PowerUpWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> HoverWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_HoverLoop"));
+	HoverLoopSound = HoverWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> LiftOffWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_LiftOff"));
+	LiftOffSound = LiftOffWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> AlertWave(TEXT("/Game/Ter/Enemy/DroneCarrier/Audio/SW_DC_Alert"));
+	AlertSound = AlertWave.Object;
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerAdaptivePoiseComponent>(TEXT("PoiseComponent"));
 	DroneSquad = CreateDefaultSubobject<UTerDroneSquadComponent>(TEXT("DroneSquad"));
@@ -232,6 +248,7 @@ void ATerDroneCarrierSphere::PowerUp()
 	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ApplyDormantBounds(false);
 	SetActorTickEnabled(true);
+	UGameplayStatics::PlaySoundAtLocation(this, PowerUpSound, HoverPivot->GetComponentLocation());
 }
 
 void ATerDroneCarrierSphere::ApplyDormantBounds(const bool bDormant)
@@ -285,6 +302,8 @@ void ATerDroneCarrierSphere::UpdatePowerUp(const float DeltaSeconds)
 	if (!bOutputsPowered)
 	{
 		SetOutputsPowered(true);
+		// 떠오르기 시작하는 순간 한 번. 본체와 함께 올라가도록 HoverPivot에 붙인다.
+		if (LiftOffSound) UGameplayStatics::SpawnSoundAttached(LiftOffSound, HoverPivot);
 	}
 
 	const float RiseElapsed = PowerUpElapsed - PowerUpFlickerDuration;
@@ -327,6 +346,10 @@ void ATerDroneCarrierSphere::FinishPowerUp()
 	}
 
 	SetActorTickEnabled(bHoverEnabled);
+	if (!HoverVoice.IsValid() && HoverLoopSound)
+	{
+		HoverVoice = UGameplayStatics::SpawnSoundAttached(HoverLoopSound, HoverPivot);
+	}
 
 	if (!bInCombat && !bAlerting && PerceptionRadius > 0.0f)
 	{
@@ -546,7 +569,7 @@ void ATerDroneCarrierSphere::UpdateCombatMove(const float DeltaSeconds)
 	}
 	AddActorWorldOffset(CombatVelocity * DeltaSeconds);
 	// 바닥 배기 연출은 지면 높이를 따라간다.
-	SnapGroundAnchor();
+	UpdateGroundPlacement(false);
 }
 
 void ATerDroneCarrierSphere::UpdateAlert(const float DeltaSeconds)
@@ -558,6 +581,7 @@ void ATerDroneCarrierSphere::UpdateAlert(const float DeltaSeconds)
 		bAlerting = false;
 		bInCombat = true;
 		SetHologram(HologramCombatColor, 1.0f);
+		UGameplayStatics::PlaySoundAtLocation(this, AlertSound, HoverPivot->GetComponentLocation());
 		// 전투 중에는 거리 유지 이동을 위해 항상 틱한다.
 		SetActorTickEnabled(true);
 		DroneSquad->StartSquad(PerceivedTarget.Get());
@@ -733,6 +757,11 @@ void ATerDroneCarrierSphere::PostInitializeComponents()
 void ATerDroneCarrierSphere::BeginPlay()
 {
 	Super::BeginPlay();
+	HitSoundDelegateHandle = DamageReceiverComponent->OnCombatResolved.AddWeakLambda(this,
+		[this](const FTerGameplayEffectContext& Context, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution)
+		{
+			TerEnemyHitSound::PlayResolved(this, Context, HitData, Resolution);
+		});
 
 	TInlineComponentArray<UMeshComponent*> Meshes(this);
 	for (UMeshComponent* Mesh : Meshes)
@@ -751,7 +780,7 @@ void ATerDroneCarrierSphere::BeginPlay()
 	CombatComponent->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleCombatReaction);
 	InitAbilitySystemComponent();
 
-	SnapGroundAnchor();
+	UpdateGroundPlacement(true);
 	// 자식 NinjaLive 액터의 출력 머티리얼은 그 액터의 BeginPlay 이후 생성되므로 생길 때까지 재시도한다.
 	GetWorldTimerManager().SetTimer(FluidShellBindTimer, this, &ThisClass::TryBindFluidShell, 0.1f, true, 0.0f);
 
@@ -765,6 +794,11 @@ void ATerDroneCarrierSphere::BeginPlay()
 	HurtboxCollision = Hurtbox->GetCollisionEnabled();
 	if (!bStartDormant)
 	{
+		if (FlightHeightAboveGround >= 0.0f)
+		{
+			HoverPivot->SetRelativeLocation(FlightBaseOffset);
+		}
+
 		FinishPowerUp();
 		return;
 	}
@@ -787,28 +821,47 @@ void ATerDroneCarrierSphere::BeginPlay()
 void ATerDroneCarrierSphere::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	SnapGroundAnchor();
-	// 배치 시 잠든 자세를 미리 보여준다.
+	UpdateGroundPlacement(true);
+	// 배치 시 시작 상태의 자세를 미리 보여준다.
 	HoverPivot->SetRelativeLocationAndRotation(
-		bStartDormant ? DormantPivotOffset : FVector::ZeroVector,
+		bStartDormant ? DormantPivotOffset : FlightBaseOffset,
 		bStartDormant ? DormantPivotRotation : FRotator::ZeroRotator);
 }
 
-void ATerDroneCarrierSphere::SnapGroundAnchor()
+void ATerDroneCarrierSphere::UpdateGroundPlacement(const bool bUseAsFlightReference)
 {
+	if (bUseAsFlightReference)
+	{
+		FlightBaseOffset = FVector::ZeroVector;
+	}
+
 	UWorld* World = GetWorld();
-	if (!World) return;
+	if (!World)
+	{
+		return;
+	}
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(DroneCarrierGroundAnchor), false, this);
 	TArray<AActor*> AttachedActors;
 	GetAttachedActors(AttachedActors, true, true);
 	Params.AddIgnoredActors(AttachedActors);
 
-	const FVector Start = GetActorLocation();
+	const bool bSetFlightHeight = bUseAsFlightReference && FlightHeightAboveGround >= 0.0f;
+	const FVector Placement = GetActorLocation();
+	// 원점이 바닥 표면과 맞닿은 배치도 감지할 수 있도록 표면 위에서 시작한다.
+	const FVector Start = Placement + FVector::UpVector * (bSetFlightHeight ? 1.0 : 0.0);
+	const FVector End = Placement - FVector::UpVector * GroundTraceDistance;
 	FHitResult Hit;
-	if (World->LineTraceSingleByChannel(Hit, Start, Start - FVector(0.0, 0.0, GroundTraceDistance), ECC_Visibility, Params))
+	if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
 	{
-		GroundAnchor->SetWorldLocation(Hit.ImpactPoint + FVector(0.0, 0.0, GroundAnchorHeight));
+		return;
+	}
+
+	GroundAnchor->SetWorldLocation(Hit.ImpactPoint + FVector::UpVector * GroundAnchorHeight);
+	if (bSetFlightHeight)
+	{
+		const double HeightOffset = Hit.ImpactPoint.Z + FlightHeightAboveGround - Placement.Z;
+		FlightBaseOffset = SceneRoot->GetComponentTransform().InverseTransformVector(FVector::UpVector * HeightOffset);
 	}
 }
 
@@ -865,6 +918,10 @@ void ATerDroneCarrierSphere::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	ClearPerceivedTarget();
 	GetWorldTimerManager().ClearTimer(FluidShellBindTimer);
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
+	if (UAudioComponent* Voice = HoverVoice.Get()) Voice->Stop();
+	HoverVoice.Reset();
+	DamageReceiverComponent->OnCombatResolved.Remove(HitSoundDelegateHandle);
+	HitSoundDelegateHandle.Reset();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 	CombatComponent->UninitializeFromAbilitySystem();
@@ -910,9 +967,9 @@ void ATerDroneCarrierSphere::UpdateHover()
 
 void ATerDroneCarrierSphere::GetHoverPose(FVector& OutLocation, FRotator& OutRotation) const
 {
+	OutLocation = FlightBaseOffset;
 	if (!bHoverEnabled)
 	{
-		OutLocation = FVector::ZeroVector;
 		OutRotation = FRotator::ZeroRotator;
 		return;
 	}
@@ -926,7 +983,7 @@ void ATerDroneCarrierSphere::GetHoverPose(FVector& OutLocation, FRotator& OutRot
 
 	// 흔들림은 위치 궤적과 별도 배율을 쓴다(원본은 배율 1).
 	const float Sway = FMath::Sin(HoverTime * HoverSwaySpeed);
-	OutLocation = Offset * HoverAmplitude;
+	OutLocation += Offset * HoverAmplitude;
 	OutRotation = FRotator(Sway * HoverSwayPitch, Sway * HoverSwayYaw, 0.0f);
 }
 
@@ -956,6 +1013,8 @@ void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Resul
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	bAlerting = false;
 	SetActorTickEnabled(false);
+	if (UAudioComponent* Voice = HoverVoice.Get()) Voice->FadeOut(0.5f, 0.0f);
+	HoverVoice.Reset();
 	DroneSquad->StopSquad();
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 

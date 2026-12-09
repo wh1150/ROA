@@ -60,6 +60,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
@@ -399,6 +400,12 @@ void ABossBaseCharacter::BeginPlay()
 		{
 			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Pattern->AbilityClass, 1, INDEX_NONE, Pattern));
 		}
+	}
+	// 휴식 패턴은 Patterns 밖에 있으므로 따로 부여한다.
+	if (UBossPatternData* Rest = PatternSelector->RestPattern;
+		Rest && Rest->AbilityClass && !AbilitySystemComponent->FindAbilitySpecFromClass(Rest->AbilityClass))
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Rest->AbilityClass, 1, INDEX_NONE, Rest));
 	}
 	if (StaggerAbilityClass && !AbilitySystemComponent->FindAbilitySpecFromClass(StaggerAbilityClass))
 	{

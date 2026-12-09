@@ -4,6 +4,7 @@
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Engine/Scene.h"
 #include "Camera/ScreenEffect/TerScreenEffectChannel.h"
+#include "Misc/Optional.h"
 #include "TerScreenEffectRuntime.generated.h"
 
 enum class ETerScreenEffectKind : uint8
@@ -131,7 +132,7 @@ struct FTerScreenEffectMaterialState
 
 	TArray<FName> ParameterNames;
 
-	TArray<float> ParameterValues;
+	TArray<TOptional<float>> ParameterValues;
 
 	FName FocusParameterName = NAME_None;
 

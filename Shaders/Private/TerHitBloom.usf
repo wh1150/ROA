@@ -1,0 +1,28 @@
+#include "/Engine/Private/Common.ush"
+Texture2D HitColor;
+SamplerState HitSampler;
+RWTexture2D<float4> Result;
+int4 Rect;
+float2 OutputSize;
+float BloomIntensity;
+
+// Prototype only: compared against the capture's filmic/bloom output before adoption.
+[numthreads(8,8,1)]
+void MainCS(uint3 ID : SV_DispatchThreadID)
+{
+	if (any(ID.xy >= uint2(OutputSize))) return;
+	uint Width, Height; HitColor.GetDimensions(Width, Height);
+	float2 Texel = 1.0 / float2(Width, Height);
+	float2 UV = (Rect.xy + (ID.xy + 0.5) / OutputSize * Rect.zw) * Texel;
+	float3 C = HitColor.SampleLevel(HitSampler, UV, 0).rgb;
+	float3 Bloom = 0;
+	for (int Y=-2; Y<=2; ++Y)
+	for (int X=-2; X<=2; ++X)
+	{
+		float W = exp(-0.5 * (X*X+Y*Y));
+		Bloom += HitColor.SampleLevel(HitSampler, UV+float2(X,Y)*Texel*4,0).rgb * W / 6.1689;
+	}
+	C += Bloom * BloomIntensity * 0.1;
+	C = saturate((C*(2.51*C+0.03))/(C*(2.43*C+0.59)+0.14));
+	Result[ID.xy] = float4(C,1);
+}

@@ -20,6 +20,8 @@ bool UTerMusicRegionSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) 
 
 void UTerMusicRegionSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
+	Super::OnWorldBeginPlay(InWorld);
+
 	if (UGameInstance* Instance = InWorld.GetGameInstance(); Instance && InWorld.GetNetMode() != NM_DedicatedServer)
 	{
 		Instance->GetOnPawnControllerChanged().AddUniqueDynamic(this, &ThisClass::OnPawnControllerChanged);

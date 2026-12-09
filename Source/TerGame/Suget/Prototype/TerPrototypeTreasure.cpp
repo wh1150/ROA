@@ -39,6 +39,7 @@ ATerPrototypeTreasure::ATerPrototypeTreasure()
 	InterestPoint->SetRelativeLocation(FVector(0.0f, 0.0f, 100.0f));
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("Scannable"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetScannableInfo(
 		NSLOCTEXT("TerScan", "PrototypeTreasureName", "보물상자"),
 		NSLOCTEXT("TerScan", "PrototypeTreasureDescription", "스캔 가능한 테스트용 보물상자"));

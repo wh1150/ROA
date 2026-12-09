@@ -80,9 +80,8 @@ private:
 	UFUNCTION()
 	void OnRep_Nux(int32 OldNux);
 
-	UPROPERTY(ReplicatedUsing=OnRep_Nux)
-	// TODO : 테스트를 위해 임시로 NUX 300 지급
-	int32 Nux = 300;
+	UPROPERTY(ReplicatedUsing=OnRep_Nux, BlueprintReadOnly, Category="Ter|Currency", meta=(AllowPrivateAccess="true"))
+	int32 Nux = 0;
 
 	TOptional<int32> PreparedNux;
 	FGameplayMessageListenerHandle EnemyDeathListener;

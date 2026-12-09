@@ -13,6 +13,7 @@
 #include "Combat/Message/TerEnemyDeathMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Common/TerDroneGroup.h"
+#include "Common/TerEnemyHitSound.h"
 #include "Common/TerDroneStandaloneComponent.h"
 #include "Common/TerRandomMuzzleFlashComponent.h"
 #include "Character/TerCharacter.h"
@@ -39,6 +40,10 @@
 #include "NiagaraSystem.h"
 #include "TimerManager.h"
 #include "World/Spawn/TerEnemySpawner.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace TerStrafeDronePrivate
 {
@@ -117,11 +122,27 @@ ATerStrafeDrone::ATerStrafeDrone()
 	Hurtbox->InitBoxExtent(FVector(80.0, 80.0, 45.0));
 
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerEnemy", "StrafeDroneScanName", "Drone"), FText::GetEmpty());
 	ScannableComponent->SetMarkerColor(FLinearColor(1.0f, 0.08f, 0.05f));
 	ScannableComponent->SetOutlineColor(ScannableComponent->GetMarkerColor());
 
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
+	SoundCatalogComponent = TerEnemyHitSound::CreateSoundCatalog(this);
+	static ConstructorHelpers::FObjectFinder<USoundBase> ShotWaves[] = {
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_01")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_02")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_03")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_04")),
+		ConstructorHelpers::FObjectFinder<USoundBase>(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_Shot_05")) };
+	for (const ConstructorHelpers::FObjectFinder<USoundBase>& Wave : ShotWaves)
+	{
+		if (Wave.Object) ShotSounds.Add(Wave.Object);
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> FlightWave(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_FlightLoop"));
+	FlightLoopSound = FlightWave.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> ThrowExplosionWave(TEXT("/Game/Ter/Enemy/Drone/Audio/SW_Drone_ThrowExplosion"));
+	ThrowExplosionSound = ThrowExplosionWave.Object;
 
 	RideAnchor = CreateDefaultSubobject<USceneComponent>(TEXT("RideAnchor"));
 	RideAnchor->SetupAttachment(SceneRoot);
@@ -267,6 +288,12 @@ void ATerStrafeDrone::SetState(const ETerStrafeDroneState NewState)
 	StrafeWarning->DeactivateImmediate();
 	State = NewState;
 	StateTime = 0.0f;
+	// 풀에 있거나 추락·잔해인 드론은 스캔에 잡히지 않는다(풀 재사용 때문에 컴포넌트는 지우지 않는다).
+	if (ScannableComponent)
+	{
+		ScannableComponent->SetScanEnabled(NewState != ETerStrafeDroneState::Inactive
+			&& NewState != ETerStrafeDroneState::Crashing && NewState != ETerStrafeDroneState::Wrecked);
+	}
 	const float WarningDuration = FMath::Min(StrafeWarningDuration, StrafeTelegraphTime);
 	if (State == ETerStrafeDroneState::Strafing && StrafeWarningFX && WarningDuration > 0.0f)
 	{
@@ -406,6 +433,7 @@ void ATerStrafeDrone::Deactivate()
 	// 탑승자가 붙은 채 풀로 돌아가지 않게 먼저 해제한다.
 	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
 	RestoreFromBreak();
+	StopFlightSound();
 	SetState(ETerStrafeDroneState::Inactive);
 	SetActorHiddenInGame(true);
 	SetActorEnableCollision(false);
@@ -483,6 +511,22 @@ void ATerStrafeDrone::SetFansRunning(const bool bRunning)
 {
 	// 팬 회전은 메시 애님(ABP)이 돌린다. 멈추면 애님 갱신을 세운다.
 	if (CachedDroneMesh) CachedDroneMesh->bPauseAnims = !bRunning;
+	if (!bRunning)
+	{
+		StopFlightSound();
+	}
+	else if (!FlightVoice.IsValid() && FlightLoopSound)
+	{
+		// 드론마다 음높이를 조금씩 달리해 여러 대가 겹쳐도 한 소리로 뭉치지 않게 한다.
+		FlightVoice = UGameplayStatics::SpawnSoundAttached(FlightLoopSound, SceneRoot, NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, false, 1.0f, FMath::FRandRange(0.95f, 1.05f));
+	}
+}
+
+void ATerStrafeDrone::StopFlightSound()
+{
+	if (UAudioComponent* Voice = FlightVoice.Get()) Voice->FadeOut(0.3f, 0.0f);
+	FlightVoice.Reset();
 }
 
 void ATerStrafeDrone::Tick(const float DeltaSeconds)
@@ -1251,6 +1295,12 @@ void ATerStrafeDrone::PlayShotFX(const FVector& Start, const FVector& End)
 {
 	using namespace TerStrafeDronePrivate;
 	if (CachedMuzzleFlash) CachedMuzzleFlash->PlayFlash();
+	// 한 발마다 재생해 연사 속도와 맞춘다. 동시 재생 수는 드론별 SCON_Drone_Shot이 제한한다.
+	if (!ShotSounds.IsEmpty())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, ShotSounds[FMath::RandHelper(ShotSounds.Num())], Start,
+			FRotator::ZeroRotator, 1.0f, FMath::FRandRange(0.95f, 1.05f), 0.0f, nullptr, nullptr, this);
+	}
 	UWorld* World = GetWorld();
 	if (!World || !CachedMinigunMesh) return;
 
@@ -1320,6 +1370,7 @@ bool ATerStrafeDrone::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 		}
 	}
 	StartCrash(Push);
+	TerEnemyHitSound::PlayForRequest(this, Request);
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -1341,6 +1392,7 @@ void ATerStrafeDrone::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(SwordSparkTimer);
 	// 탑승자가 붙은 채로 사라지면 탑승자가 허공에 매달리지 않게 끝을 알린다.
 	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
+	StopFlightSound();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -1895,6 +1947,7 @@ void ATerStrafeDrone::Explode(const FVector& Location, const FHitResult* Carrier
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FX, Location, ThrowDirection.Rotation(),
 			FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 	}
+	UGameplayStatics::PlaySoundAtLocation(this, ThrowExplosionSound, Location);
 	OnDroneCrashed(Location);
 
 	// 반경 안의 구체·다른 드론·적에게 피해. 탑승자와 플레이어, 자기 자신은 제외한다.
@@ -2176,6 +2229,7 @@ void ATerStrafeDrone::StartCrash(const FVector& Push, const double MinHorizontal
 {
 	SetState(ETerStrafeDroneState::Crashing);
 	bFiring = false;
+	StopFlightSound();
 	BarrelTarget = 0.0f;
 	bCrashGrounded = false;
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);

@@ -9,9 +9,17 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "TerHitColorPass.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarHitSmallPass(TEXT("r.TerHitColor.SmallPass"), 2,
+	TEXT("Main-depth hit pass: 0=capture renderer, 1=unarmored Small only, 2=all color layers registered by the hit preservation profile."));
 
 TMap<TWeakObjectPtr<UWorld>, TWeakObjectPtr<ATerHitColorActor>> ATerHitColorActor::ActiveCaptures;
+TSet<TWeakObjectPtr<UWorld>> ATerHitColorActor::PreservationWorlds;
 
 ATerHitColorActor::ATerHitColorActor()
 {
@@ -26,10 +34,12 @@ ATerHitColorActor::ATerHitColorActor()
 		Capture->SetupAttachment(RootComponent);
 		Capture->bCaptureEveryFrame = false;
 		Capture->bCaptureOnMovement = false;
-		// Deferred, event-driven captures still need a view state for temporal AA.
+		// Keep exposure history while captures are active, without temporal upscaling.
 		Capture->bAlwaysPersistRenderingState = true;
 		Capture->bMainViewCamera = true;
 		Capture->bMainViewResolution = true;
+		Capture->bIgnoreScreenPercentage = true;
+		Capture->ShowFlags.SetTemporalAA(false);
 		Capture->ShowFlags.SetPostProcessMaterial(false);
 		Capture->ShowFlags.SetAtmosphere(false);
 		Capture->ShowFlags.SetFog(false);
@@ -41,6 +51,15 @@ ATerHitColorActor::ATerHitColorActor()
 	DepthCapture->CaptureSource = SCS_SceneDepth;
 	DepthCapture->SetCaptureSortPriority(100);
 	ColorCapture->CaptureSource = SCS_FinalColorLDR;
+	// Preserve tonemapping/bloom, but shade only a quarter of the color pixels.
+	ColorCapture->MainViewResolutionDivisor = FIntPoint(2, 2);
+	ColorCapture->ShowFlags.SetLighting(false);
+	ColorCapture->ShowFlags.SetDynamicShadows(false);
+	ColorCapture->ShowFlags.SetGlobalIllumination(false);
+	ColorCapture->ShowFlags.SetLumenGlobalIllumination(false);
+	ColorCapture->ShowFlags.SetLumenReflections(false);
+	ColorCapture->ShowFlags.SetScreenSpaceReflections(false);
+	ColorCapture->ShowFlags.SetAmbientOcclusion(false);
 	ColorCapture->SetCaptureSortPriority(50);
 	ColorCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	ColorCapture->bInheritMainViewCameraPostProcessSettings = true;
@@ -64,12 +83,46 @@ void ATerHitColorActor::Initialize(UTerHitColorProfile* InProfile)
 	CompositeInstance->SetTextureParameterValue(TEXT("SmallColor"), Profile->ColorTarget);
 	Composite->AddOrUpdateBlendable(CompositeInstance, 1.f);
 	ActiveCaptures.Add(GetWorld(), this);
+	SetCaptureActive(PreservationWorlds.Contains(GetWorld()));
+}
+
+void ATerHitColorActor::SetPreservationActive(UWorld* World, bool bActive)
+{
+	if (!World || PreservationWorlds.Contains(World) == bActive) return;
+	if (bActive) PreservationWorlds.Add(World);
+	else PreservationWorlds.Remove(World);
+	if (const auto* Entry = ActiveCaptures.Find(World))
+	{
+		if (ATerHitColorActor* Capture = Entry->Get()) Capture->SetCaptureActive(bActive);
+	}
+}
+
+void ATerHitColorActor::SetCaptureActive(bool bActive)
+{
+	bCaptureActive = bActive;
+	bExperimentalActive = false;
+	if (Profile && Profile->CaptureSettings)
+	{
+		static const FName ActiveName(TEXT("CaptureActive"));
+		GetWorld()->GetParameterCollectionInstance(Profile->CaptureSettings)->SetScalarParameterValue(ActiveName, bActive ? 1.f : 0.f);
+	}
+	for (const auto& Entry : Effects)
+	{
+		if (UNiagaraComponent* Effect = Entry.Get())
+		{
+			Effect->SetRenderInMainPass(true);
+			Effect->SetVisibleInSceneCaptureOnly(bActive);
+		}
+	}
+	if (ExperimentalPass) ExperimentalPass->Update({}, nullptr);
+	// A fresh deferred capture must be scheduled before compositing on entry.
+	Composite->BlendWeight = 0.f;
 }
 
 ATerHitColorActor* ATerHitColorActor::GetOrCreate(UWorld* World, UTerHitColorProfile* InProfile)
 {
 	if (!World || !InProfile || !InProfile->CompositeMaterial || !InProfile->DepthTarget
-		|| !InProfile->ColorTarget || World->IsNetMode(NM_DedicatedServer)
+		|| !InProfile->ColorTarget || !InProfile->CaptureSettings || World->IsNetMode(NM_DedicatedServer)
 		|| !World->GetGameInstance() || World->GetGameInstance()->GetLocalPlayers().Num() != 1) return nullptr;
 	if (const auto* Entry = ActiveCaptures.Find(World))
 	{
@@ -92,7 +145,8 @@ ATerHitColorActor* ATerHitColorActor::GetOrCreate(UWorld* World, UTerHitColorPro
 void ATerHitColorActor::RegisterEffect(UNiagaraComponent* Component)
 {
 	if (!Component) return;
-	Component->SetVisibleInSceneCaptureOnly(true);
+	Component->SetRenderInMainPass(!bExperimentalActive);
+	Component->SetVisibleInSceneCaptureOnly(bCaptureActive && !bExperimentalActive);
 	ColorCapture->ShowOnlyComponent(Component);
 	Effects.Add(Component);
 	SetActorTickEnabled(true);
@@ -106,17 +160,63 @@ void ATerHitColorActor::Tick(float DeltaSeconds)
 		UNiagaraComponent* Effect = Effects[Index].Get();
 		if (!Effect || !Effect->IsActive())
 		{
-			if (Effect) ColorCapture->RemoveShowOnlyComponent(Effect);
+			if (Effect)
+			{
+				Effect->SetRenderInMainPass(true);
+				Effect->SetVisibleInSceneCaptureOnly(false);
+				ColorCapture->RemoveShowOnlyComponent(Effect);
+			}
 			Effects.RemoveAtSwap(Index);
 		}
 	}
 	if (Effects.IsEmpty())
 	{
+		if (ExperimentalPass) ExperimentalPass->Update({}, nullptr);
 		Composite->BlendWeight = 0.f;
 		ColorCapture->ClearShowOnlyComponents();
 		SetActorTickEnabled(false);
 		return;
 	}
+	if (!bCaptureActive) return;
+	const int32 PassMode = CVarHitSmallPass.GetValueOnGameThread();
+	bool bUseSmallPass = PassMode == 1 || PassMode == 2;
+	// RegisterEffect receives only the profile's ColorSystem layers; opaque debris and
+	// lights remain in SceneSystem. Mode 2 also supports overlapping hit sizes/types.
+	if (PassMode == 1)
+	{
+		for (const auto& Entry : Effects)
+		{
+			const UNiagaraComponent* Effect = Entry.Get();
+			bUseSmallPass &= Effect && Effect->GetAsset()
+				&& Effect->GetAsset()->GetFName() == TEXT("NS_TerHit_Unarmored_Small_Color");
+		}
+	}
+	TArray<FPrimitiveComponentId> Selected;
+	if (bExperimentalActive != bUseSmallPass)
+	{
+		GetWorld()->GetParameterCollectionInstance(Profile->CaptureSettings)->SetScalarParameterValue(TEXT("CaptureActive"), bUseSmallPass ? 0.f : 1.f);
+	}
+	for (const auto& Entry : Effects)
+	{
+		if (UNiagaraComponent* Effect = Entry.Get())
+		{
+			if (bExperimentalActive != bUseSmallPass)
+			{
+				Effect->SetVisibleInSceneCaptureOnly(!bUseSmallPass);
+				Effect->SetRenderInMainPass(!bUseSmallPass);
+			}
+			if (bUseSmallPass) Selected.Add(Effect->GetPrimitiveSceneId());
+		}
+	}
+	bExperimentalActive = bUseSmallPass;
+	if (bUseSmallPass)
+	{
+		if (!ExperimentalPass) ExperimentalPass = FSceneViewExtensions::NewExtension<FTerHitColorPass>(GetWorld());
+		ExperimentalPass->Update(Selected, Profile->ColorTarget);
+		Composite->BlendWeight = 1.f;
+		return;
+	}
+	if (ExperimentalPass) ExperimentalPass->Update({}, nullptr);
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	if (!Camera) return;
 	SetActorLocationAndRotation(Camera->GetCameraLocation(), Camera->GetCameraRotation());
@@ -129,6 +229,9 @@ void ATerHitColorActor::Tick(float DeltaSeconds)
 
 void ATerHitColorActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SetCaptureActive(false);
+	ExperimentalPass.Reset();
+	PreservationWorlds.Remove(GetWorld());
 	if (const auto* Entry = ActiveCaptures.Find(GetWorld()); Entry && Entry->Get() == this)
 	{
 		ActiveCaptures.Remove(GetWorld());

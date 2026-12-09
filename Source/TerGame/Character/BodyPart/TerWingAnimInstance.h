@@ -108,6 +108,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Body", meta=(ClampMin="0.0"))
 	float DashFadeTime = 0.1f;
 
+	// 실제 대쉬 속도(DashSpeed × 대쉬 거리 배율, cm/s)가 이 값 이상일 때만 대쉬에 날개가 반응한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Wing|Body", meta=(ClampMin="0.0", Units="CentimetersPerSecond"))
+	float MinDashSpeed = 1100.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wing|Sway")
 	bool bEnableSway = true;
 
@@ -174,6 +178,10 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category="Wing|Debug")
 	bool bDashing = false;
+
+	// 실제 대쉬 속도가 MinDashSpeed 이상이다(false면 대쉬해도 날개가 반응하지 않는다).
+	UPROPERTY(BlueprintReadOnly, Category="Wing|Debug")
+	bool bDashWingEnabled = true;
 
 	// 표를 만들 때 블레이드가 접힘-열림 호에서 벗어난 최대 각도(도).
 	UPROPERTY(BlueprintReadOnly, Category="Wing|Debug")

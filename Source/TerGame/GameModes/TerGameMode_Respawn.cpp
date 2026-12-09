@@ -1,7 +1,6 @@
 #include "GameModes/TerGameMode.h"
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
-#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -51,6 +50,16 @@ namespace TerGameMode_RespawnPrivate
 bool ATerGameMode::IsPlayerTransitionPending() const
 {
 	return TransitionState != ETerPlayerTransitionState::Idle && TransitionState != ETerPlayerTransitionState::Failed;
+}
+
+const TCHAR* ATerGameMode::GetPlayerWorldStreamingWaitReason() const
+{
+	if (TransitionState == ETerPlayerTransitionState::WaitingForSeat && PlayerWorldStreamingWaitStartedAt != 0.0)
+	{
+		return UTerWorldStreamingSubsystem::PlayerWorldStreamingLoadingReason;
+	}
+
+	return nullptr;
 }
 
 bool ATerGameMode::CanStartPlayerLoad() const
@@ -646,17 +655,6 @@ bool ATerGameMode::PrepareTransitionPlayer(FTransform Transform, AActor* RestPoi
 	{
 		return false;
 	}
-	if (bTransitionFromLoad && bReplacePawn)
-	{
-		// AttributeSets live on PlayerState, so a new pawn still has the old zero Health.
-		// Refill only unsaved resources; retain loaded charges and effects/equipment state.
-		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(),
-			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxHealthAttribute()));
-		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPoiseAttribute(),
-			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPoiseAttribute()));
-		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
-			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()));
-	}
 	if (!bTransitionFromLoad && bReplacePawn && !PlayerState->RestoreForRestOrRespawn())
 	{
 		UE_LOG(LogTer, Warning,
@@ -668,6 +666,9 @@ bool ATerGameMode::PrepareTransitionPlayer(FTransform Transform, AActor* RestPoi
 	{
 		return false;
 	}
+
+	PlayerState->SettleAbilitySystem();
+
 	if (RestPoint)
 	{
 		UTerInteractionAction_Rest* Action = UTerInteractionAction_Rest::FindRestAction(Character, RestPoint);
@@ -788,6 +789,34 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		{
 			return true;
 		}
+
+		if (PlacementRequestId.IsValid() && GetWorld()->IsPartitionedWorld())
+		{
+			return true;
+		}
+
+		const TCHAR* TransitionKind = TEXT("Death respawn");
+		if (bTransitionInitialPlacement)
+		{
+			TransitionKind = TEXT("First entry");
+		}
+		else if (bTransitionFromLoad)
+		{
+			TransitionKind = bTransitionPreparesInitialWorld ? TEXT("Continue") : TEXT("Runtime load");
+		}
+
+		const bool bPlayerStreamingReady = UTerWorldStreamingSubsystem::PollPlayerWorldStreaming(
+			*Controller, PlayerWorldStreamingWaitStartedAt, TransitionKind);
+		if (Serial != TransitionSerial || !IsPlayerTransitionPending())
+		{
+			return false;
+		}
+		if (!bPlayerStreamingReady)
+		{
+			return true;
+		}
+		PlayerWorldStreamingWaitStartedAt = 0.0;
+
 		if (!bInitialWorldPreparation)
 		{
 			bTransitionSpawnHeld = false;
@@ -897,6 +926,7 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 	ON_SCOPE_EXIT { UpdateRespawnInput(); };
 	TGuardValue<bool> FinishingGuard(bTransitionFinishing, true);
 	++TransitionSerial;
+	PlayerWorldStreamingWaitStartedAt = 0.0;
 	if (UTerWorldStreamingSubsystem* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr)
 	{
 		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);

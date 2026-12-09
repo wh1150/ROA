@@ -16,11 +16,15 @@ namespace TerEventTags
 	UE_DEFINE_GAMEPLAY_TAG(Action_WaitTransition, "Ter.Dialogue.Action.Event.Transition.Wait");
 	UE_DEFINE_GAMEPLAY_TAG(Action_MovePlayer, "Ter.Dialogue.Action.Event.Transition.MovePlayer");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_OpenLevel, "Ter.Dialogue.Action.Event.Transition.OpenLevel", "Fade the session camera to black, then open another map with the current Experience; the world unloads instead of completing.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_SetReturnRest, "Ter.Dialogue.Action.Event.Transition.SetReturnRest", "v1: make Continue resume at the RestCatalog entry carrying the point tag (activation, LastRest, CurrentMap), then auto save; completes when the save finishes.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_ReturnToTitle, "Ter.Dialogue.Action.Event.Transition.ReturnToTitle", "v1: fade the session camera to black, then return to the title map without saving.");
 	UE_DEFINE_GAMEPLAY_TAG(Action_ShowPopup, "Ter.Dialogue.Action.Event.UI.ShowPopup");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_ShowHint, "Ter.Dialogue.Action.Event.UI.ShowHint", "Show a non-pausing control hint; completes right after sending it.");
 	UE_DEFINE_GAMEPLAY_TAG(Action_FeatureLock, "Ter.Dialogue.Action.Event.Feature.Lock");
 	UE_DEFINE_GAMEPLAY_TAG(Action_FeatureUnlock, "Ter.Dialogue.Action.Event.Feature.Unlock");
 	UE_DEFINE_GAMEPLAY_TAG(Action_DeathOutcome, "Ter.Dialogue.Action.Event.Player.DeathOutcome");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_ProfileUnlock, "Ter.Dialogue.Action.Event.Profile.Unlock", "v1: record an account-level unlock in the profile slot; completes when the write finishes.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_RestoreHealth, "Ter.Dialogue.Action.Event.Player.RestoreHealth", "v1: restore the living event player's health to their current maximum.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_EquipItem, "Ter.Dialogue.Action.Event.Item.EquipItem", "v2: grant one if unowned, optionally request immediate equip.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_AssignQuickBarItem, "Ter.Dialogue.Action.Event.Item.AssignQuickBarItem", "v1: assign an owned or newly granted usable item to a zero-based QuickBar slot.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Action_RefillPotion, "Ter.Dialogue.Action.Event.Item.RefillPotion", "v1: refill the event player's owned rechargeable items to their current capacity.");

@@ -24,12 +24,14 @@ void UTerSugetCustomizationComponent::ReceivedPlayer()
 
 void UTerSugetCustomizationComponent::BindFeatureInput()
 {
+#if !UE_BUILD_SHIPPING
 	ATerPlayerController* Controller = GetController<ATerPlayerController>();
 	if (!Controller || !Controller->IsLocalController() || !Controller->GetLocalPlayer() || FeatureInput) return;
 	FeatureInput = NewObject<UInputComponent>(Controller, NAME_None);
 	FeatureInput->RegisterComponent();
 	FeatureInput->BindKey(EKeys::G, IE_Pressed, this, &ThisClass::OpenFromInput);
 	Controller->PushInputComponent(FeatureInput);
+#endif
 }
 
 void UTerSugetCustomizationComponent::OpenFromInput()
@@ -39,6 +41,9 @@ void UTerSugetCustomizationComponent::OpenFromInput()
 
 bool UTerSugetCustomizationComponent::OpenCustomization_Implementation(ATerSuget* Suget)
 {
+#if UE_BUILD_SHIPPING
+	return false;
+#else
 	ATerPlayerController* Controller = GetController<ATerPlayerController>();
 	if (!Controller || !Controller->IsLocalController() || !Suget || !PaintWidgetClass) return false;
 	if (PaintWidget && PaintWidget->IsInViewport()) return true;
@@ -52,6 +57,7 @@ bool UTerSugetCustomizationComponent::OpenCustomization_Implementation(ATerSuget
 	PaintWidget->AddToPlayerScreen(100);
 	PaintWidget->ActivatePainterInput();
 	return true;
+#endif
 }
 
 void UTerSugetCustomizationComponent::CloseCustomization_Implementation()

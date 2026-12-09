@@ -33,6 +33,7 @@ private:
 	void HandleSendSignal(FTerDialogueActionRequest Request);
 	void HandleItemAction(FTerDialogueActionRequest Request);
 	void HandleRefillPotion(FTerDialogueActionRequest Request);
+	void HandleRestoreHealth(FTerDialogueActionRequest Request);
 	void HandleSpawnerAction(FTerDialogueActionRequest Request);
 	void HandleStartBossCombat(FTerDialogueActionRequest Request, const TArray<ATerEnemySpawner*>& Spawners);
 	void HandleSpawnStateChanged(ATerEnemySpawner* Spawner, FGuid RequestId);
@@ -72,6 +73,7 @@ private:
 	FGameplayMessageListenerHandle EquipItemListener;
 	FGameplayMessageListenerHandle AssignQuickBarItemListener;
 	FGameplayMessageListenerHandle RefillPotionListener;
+	FGameplayMessageListenerHandle RestoreHealthListener;
 	FGameplayMessageListenerHandle SpawnListener;
 	FGameplayMessageListenerHandle WaitDefeatedListener;
 	FGameplayMessageListenerHandle StartBossCombatListener;

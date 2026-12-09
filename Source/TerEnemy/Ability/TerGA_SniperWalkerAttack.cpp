@@ -399,6 +399,7 @@ void UTerGA_SniperWalkerAttack::FireOnce(bool bWarningDodged)
 			Params.PoiseDamage = PoiseDamage;
 			Params.bCanBeGuarded = true;
 			Params.ReactionStage = TerCombatGameplayTags::Reaction_Large;
+			Params.ReflectableShot = Enemy->MakeReflectableShot(Params.PoiseDamage, Params.HitResult);
 			FTerCombatHitDispatcher::Dispatch(Params);
 		}
 	}

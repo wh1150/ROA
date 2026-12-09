@@ -98,7 +98,7 @@ public:
 	 */
 	bool RequestSwitchLockOnTarget(const FVector2D& ScreenDirection);
 
-	/** Cycles in screen X order: +1 right, -1 left, wrapping at either end. */
+	/** Cycles the fixed lock-on list: +1 right, -1 left, wrapping at either end. */
 	bool RequestCycleLockOnTarget(int32 Step);
 
 	void InitializeLookInput(UEnhancedInputComponent* InputComponent,
@@ -129,6 +129,10 @@ protected:
 	/** Maximum distance to acquire or switch to a target. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", Units="cm"))
 	float SearchRadius = 1500.0f;
+
+	/** Maximum distance to automatically select a target outside the acquisition screen bounds. */
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", Units="cm"))
+	float OffScreenAcquireRadius = 500.0f;
 
 	/** Lock-on is released when the target is farther than this. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", Units="cm"))
@@ -169,6 +173,24 @@ protected:
 
 private:
 	friend class FTerLockOnEntryTest;
+
+	struct FLockOnListEntry
+	{
+		TWeakObjectPtr<AActor> Actor;
+		// Sampled once when this actor enters the list. Positive is to the right.
+		double SortAngle = 0.0;
+	};
+
+	bool IsPointInAcquireRange(const FVector& Location, double Distance,
+		double* OutScreenCenterDistance = nullptr) const;
+	TArray<FLockOnListEntry> GatherNewLockOnListEntries(const FVector& OwnerLocation) const;
+	bool ContainsLockOnListActor(const AActor* Actor) const;
+	double GetLockOnListSortAngle(const FVector& OwnerLocation, const AActor& Actor) const;
+	void InsertLockOnListEntry(const FLockOnListEntry& Entry);
+	void EnsureLockOnListContains(AActor* Actor);
+
+	TArray<FLockOnListEntry> LockOnList;
+	double LockOnListReferenceYaw = 0.0;
 
 	void ResetSwitchInput();
 	void UpdateSwitchInput();

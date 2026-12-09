@@ -13,6 +13,42 @@
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "TerLogChannels.h"
 
+bool ATerPlayerState::SettleAbilitySystem()
+{
+	if (!HasAuthority() || !AbilitySystemComponent || !PlayerAttributes)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Player ASC settlement requires authority, an ASC, and player attributes."));
+		return false;
+	}
+
+	APawn* Avatar = GetPawn();
+	if (AbilitySystemComponent->GetAvatarActor() != Avatar)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Player ASC settlement requires the ASC avatar to match the player pawn."));
+		return false;
+	}
+
+	if (Avatar)
+	{
+		UTerPlayerCombatComponent* Combat = Avatar->FindComponentByClass<UTerPlayerCombatComponent>();
+		if (!IsValid(Combat) || !Combat->IsInitializedWithAbilitySystem(AbilitySystemComponent) || Combat->IsDead())
+		{
+			UE_LOG(LogTer, Warning, TEXT("Player ASC settlement requires a living avatar with initialized combat."));
+			return false;
+		}
+
+		Combat->ResetRegenerativeArmorRecovery();
+	}
+
+	AbilitySystemComponent->SetNumericAttributeBase(
+		UTerPlayerAttributeSet::GetHealthAttribute(), PlayerAttributes->GetMaxHealth());
+	AbilitySystemComponent->SetNumericAttributeBase(
+		UTerPlayerAttributeSet::GetPoiseAttribute(), PlayerAttributes->GetMaxPoise());
+	AbilitySystemComponent->SetNumericAttributeBase(
+		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), PlayerAttributes->GetMaxRegenerativeArmor());
+	return true;
+}
+
 bool ATerPlayerState::RestoreForRestOrRespawn()
 {
 	if (!HasAuthority() || bRestoringForRestOrRespawn || !AbilitySystemComponent || !PlayerAttributes
@@ -64,11 +100,7 @@ bool ATerPlayerState::RestoreForRestOrRespawn()
 	}
 
 	// Reapplication and passive activation must finish before reading the final maximum values.
-	if (Combat) Combat->ResetRegenerativeArmorRecovery();
-	AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(), PlayerAttributes->GetMaxHealth());
-	AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPoiseAttribute(), PlayerAttributes->GetMaxPoise());
-	AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
-		PlayerAttributes->GetMaxRegenerativeArmor());
+	SettleAbilitySystem();
 
 	// Charge messages may mutate inventory, so iterate a snapshot and recheck membership.
 	TArray<TObjectPtr<UTerItemInstance>> Items;

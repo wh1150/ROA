@@ -12,7 +12,6 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "SceneView.h"
-#include <limits>
 
 namespace TerScreenEffectRuntimePrivate
 {
@@ -863,7 +862,7 @@ void UTerCameraModifier_ScreenEffect::ApplyPostProcessMaterial(const UTerScreenE
 			{
 				Cache.ParameterNames[Index] = Definition.Parameters[Index].Name;
 			}
-			Cache.ParameterValues[Index] = std::numeric_limits<float>::quiet_NaN();
+			Cache.ParameterValues[Index].Reset();
 		}
 	}
 	for (int32 Index = 0; Index < Definition.Parameters.Num(); ++Index)
@@ -874,10 +873,11 @@ void UTerCameraModifier_ScreenEffect::ApplyPostProcessMaterial(const UTerScreenE
 			continue;
 		}
 		const float Value = TerScreenEffectPostProcess::SampleCurve(Parameter.Curve, State.Sample, 0.0f);
-		if (Cache.ParameterValues[Index] != Value)
+		TOptional<float>& CachedValue = Cache.ParameterValues[Index];
+		if (!CachedValue.IsSet() || CachedValue.GetValue() != Value)
 		{
 			Cache.MID->SetScalarParameterValue(Parameter.Name, Value);
-			Cache.ParameterValues[Index] = Value;
+			CachedValue = Value;
 		}
 	}
 	if (!Definition.FocusParameterName.IsNone())

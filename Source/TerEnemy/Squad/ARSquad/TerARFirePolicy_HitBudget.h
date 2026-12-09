@@ -37,7 +37,7 @@ private:
 	float GetElapsedTime() const;
 	float GetSquadShotRate(float ElapsedTime) const;
 	float GetBaseAccuracy(float ElapsedTime) const;
-	float GetTargetAccuracy(float PendingHits, int32 PendingShots) const;
+	float GetTargetAccuracy(float PendingHits, int32 PendingShots, int32 ShotsPerAttack) const;
 
 	TMap<TWeakObjectPtr<const ATerAssaultRifleWalkerCharacter>, FPendingAttack> PendingAttacks;
 

@@ -1,7 +1,10 @@
 #include "World/Event/TerEventReceiverComponent.h"
 
+#include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystemComponent.h"
 #include "Boss/TerBossAIController.h"
 #include "Character/TerCharacter.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Dialogue/TerDialogueActionResult.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -17,6 +20,7 @@
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventPlayerDetection.h"
 #include "World/Event/TerEventRefillPotionPayload.h"
+#include "World/Event/TerEventRestoreHealthPayload.h"
 #include "World/Event/TerEventSignal.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Event/TerEventEquipItem.h"
@@ -75,9 +79,12 @@ void UTerEventReceiverComponent::BeginPlay()
 		TerEventTags::Action_AssignQuickBarItem, this, &ThisClass::HandleAction);
 	RefillPotionListener = Messages->RegisterListener<FTerDialogueActionRequest>(
 		TerEventTags::Action_RefillPotion, this, &ThisClass::HandleAction);
+	RestoreHealthListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_RestoreHealth, this, &ThisClass::HandleAction);
 	Actions.AddTag(TerEventTags::Action_EquipItem);
 	Actions.AddTag(TerEventTags::Action_AssignQuickBarItem);
 	Actions.AddTag(TerEventTags::Action_RefillPotion);
+	Actions.AddTag(TerEventTags::Action_RestoreHealth);
 	Actions.AddTag(TerEventTags::Action_SetActive);
 	Actions.AddTag(TerEventTags::Action_Spawn);
 	Actions.AddTag(TerEventTags::Action_WaitDefeated);
@@ -90,6 +97,7 @@ void UTerEventReceiverComponent::BeginPlay()
 		EquipItemListener.Unregister();
 		AssignQuickBarItemListener.Unregister();
 		RefillPotionListener.Unregister();
+		RestoreHealthListener.Unregister();
 		SpawnListener.Unregister();
 		WaitDefeatedListener.Unregister();
 		StartBossCombatListener.Unregister();
@@ -132,6 +140,7 @@ void UTerEventReceiverComponent::ShutdownReceiver()
 	EquipItemListener.Unregister();
 	AssignQuickBarItemListener.Unregister();
 	RefillPotionListener.Unregister();
+	RestoreHealthListener.Unregister();
 	SpawnListener.Unregister();
 	WaitDefeatedListener.Unregister();
 	StartBossCombatListener.Unregister();
@@ -197,6 +206,10 @@ void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDi
 	else if (Request.ActionTag == TerEventTags::Action_RefillPotion)
 	{
 		HandleRefillPotion(Request);
+	}
+	else if (Request.ActionTag == TerEventTags::Action_RestoreHealth)
+	{
+		HandleRestoreHealth(Request);
 	}
 	else if (Request.ActionTag == TerEventTags::Action_SendSignal)
 	{
@@ -313,6 +326,48 @@ void UTerEventReceiverComponent::HandleRefillPotion(FTerDialogueActionRequest Re
 	}
 
 	FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
+}
+
+void UTerEventReceiverComponent::HandleRestoreHealth(FTerDialogueActionRequest Request)
+{
+	if (Request.PayloadVersion != 1 || !Request.Payload.GetPtr<FTerEventRestoreHealthPayload>())
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("RestoreHealth requires FTerEventRestoreHealthPayload version 1.")));
+		return;
+	}
+
+	const APawn* Player = Host->GetSessionPlayerPawn(Request.SessionId);
+	const ATerPlayerState* State = IsValid(Player) ? Player->GetPlayerState<ATerPlayerState>() : nullptr;
+	UAbilitySystemComponent* AbilitySystem = IsValid(State) ? State->GetAbilitySystemComponent() : nullptr;
+	const FGameplayAttribute HealthAttribute = UTerPlayerAttributeSet::GetHealthAttribute();
+	if (!IsValid(AbilitySystem) || !State->HasAuthority() || State->GetWorld() != GetWorld()
+		|| AbilitySystem->GetAvatarActor() != Player || !AbilitySystem->HasAttributeSetForAttribute(HealthAttribute))
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("RestoreHealth requires the event player's initialized authoritative ability system.")));
+		return;
+	}
+
+	const float Health = AbilitySystem->GetNumericAttribute(HealthAttribute);
+	if (Health <= 0.0f || AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("RestoreHealth requires a living event player.")));
+		return;
+	}
+
+	const float MaxHealth = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxHealthAttribute());
+	if (Health < MaxHealth)
+	{
+		AbilitySystem->SetNumericAttributeBase(HealthAttribute, MaxHealth);
+	}
+
+	// Health change listeners may synchronously end the event. FinishRequest checks whether it is still active.
+	if (IsValid(this))
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
+	}
 }
 
 void UTerEventReceiverComponent::ClearEquipItemRequest(FGuid RequestId)

@@ -1,7 +1,9 @@
 #include "Suget/Scan/TerScanComponent.h"
 
 #include "Suget/Scan/TerScannableComponent.h"
+#include "Suget/Scan/TerScanPathActor.h"
 #include "UI/Scan/TerScanMarkerWidget.h"
+#include "EngineUtils.h"
 #include "Suget/TerSuget.h"
 #include "Suget/TerSugetFaceComponent.h"
 #include "CollisionQueryParams.h"
@@ -93,6 +95,12 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 	PrepareMarkerWidget(RequestingPlayer);
 	PendingResults = GatherScanResults(RequestingPlayer);
 	RevealedResults.Reset(PendingResults.Num());
+	// --- 길 안내 띠는 표시 파동과 같은 속도로 드러나고, 표시 범위는 대상 탐지 반경을 따른다.
+	const float WaveSpeed = FMath::Max(ScanVisualRadius, 1.0f) / FMath::Max(ScanDuration, 0.1f);
+	for (TActorIterator<ATerScanPathActor> It(World); It; ++It)
+	{
+		It->BeginScanReveal(ScanOrigin, ScanRadius, WaveSpeed);
+	}
 	bScanActive = true;
 	CreateWaveVisualization();
 	CreateOrbitVisualization();
@@ -225,14 +233,15 @@ TArray<FTerScanResult> UTerScanComponent::GatherScanResults(APlayerController* R
 		ProcessedActors.Add(Candidate);
 
 		UTerScannableComponent* Scannable = Candidate->FindComponentByClass<UTerScannableComponent>();
-		if (!Scannable)
+		if (!Scannable || !Scannable->IsScanEnabled())
 		{
 			continue;
 		}
 
 		const FVector ScanLocation = Scannable->GetScanWorldLocation();
 		const float Distance = FVector::Distance(ScanOrigin, ScanLocation);
-		if (Distance > ScanRadius)
+		const float TargetMaxDistance = Scannable->GetMaxScanDistance();
+		if (Distance > (TargetMaxDistance > 0.0f ? FMath::Min(ScanRadius, TargetMaxDistance) : ScanRadius))
 		{
 			continue;
 		}
@@ -741,7 +750,7 @@ void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 	while (NextResultIndex < PendingResults.Num() && PendingResults[NextResultIndex].Distance <= CurrentRadius)
 	{
 		const FTerScanResult& Result = PendingResults[NextResultIndex++];
-		if (!IsValid(Result.TargetActor) || !IsValid(Result.ScannableComponent))
+		if (!IsValid(Result.TargetActor) || !IsValid(Result.ScannableComponent) || !Result.ScannableComponent->IsScanEnabled())
 		{
 			continue;
 		}

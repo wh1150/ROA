@@ -80,6 +80,7 @@ protected:
 
 private:
 	friend class FTerLoadingPlacementTest;
+	friend class UTerExperienceManagerComponent;
 	UFUNCTION()
 	void HandlePendingLoadFailed(const FString& SlotName);
 	void ReturnToTitleAfterStartupFailure();
@@ -143,6 +144,7 @@ private:
 	void HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
 	bool BeginPlayerTransition(ATerPlayerController* Controller, bool bFromLoad);
 	bool TickPlayerTransition(float DeltaTime);
+	const TCHAR* GetPlayerWorldStreamingWaitReason() const;
 	bool ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform, bool bUsePlayerStart);
 	bool ResolveTransitionRestPlacement(FTransform& OutTransform, AActor*& OutRestPoint, FTerRestPlacement& OutRestPlacement);
 	bool PrepareTransitionPlayer(FTransform Transform, AActor* RestPoint, const FTerRestPlacement& RestPlacement);
@@ -158,6 +160,7 @@ private:
 	FTransform PlacementTransform;
 	FVector PlacementLocation = FVector::ZeroVector;
 	double PlacementWaitDeadline = 0.0;
+	double PlayerWorldStreamingWaitStartedAt = 0.0;
 	uint64 PlacementAttemptFrame = 0;
 	bool bPlacementAttempted = false;
 	bool bPlacementCommitRejected = false;

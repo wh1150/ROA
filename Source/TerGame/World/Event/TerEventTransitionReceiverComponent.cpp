@@ -15,7 +15,10 @@
 #include "GameFramework/PlayerState.h"
 #include "HAL/PlatformTime.h"
 #include "LoadingScreenManager.h"
+#include "Engine/Engine.h"
+#include "Player/TerLeaveGameTypes.h"
 #include "Player/TerPlayerController.h"
+#include "Player/TerPlayerTags.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -23,11 +26,15 @@
 #include "Save/TerSaveMessages.h"
 #include "Save/TerSaveTags.h"
 #include "TerLogChannels.h"
+#include "UI/Style/TerUIStyleSettings.h"
 #include "World/Event/TerAreaTransitionPresenter.h"
 #include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Event/TerEventTransitionDefinition.h"
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
+#include "World/Progress/TerWorldProgressTags.h"
+#include "World/Rest/TerRestCatalog.h"
+#include "World/Rest/TerRestCatalogSubsystem.h"
 #include "World/Streaming/TerWorldStreamingSubsystem.h"
 
 UTerEventTransitionReceiverComponent::UTerEventTransitionReceiverComponent()
@@ -55,11 +62,15 @@ void UTerEventTransitionReceiverComponent::BeginPlay()
 	WaitListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_WaitTransition, this, &ThisClass::HandleAction);
 	MoveListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_MovePlayer, this, &ThisClass::HandleAction);
 	OpenLevelListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_OpenLevel, this, &ThisClass::HandleAction);
+	SetReturnRestListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_SetReturnRest, this, &ThisClass::HandleAction);
+	ReturnToTitleListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_ReturnToTitle, this, &ThisClass::HandleAction);
 	FGameplayTagContainer Tags;
 	Tags.AddTag(TerEventTags::Action_TransitionArea);
 	Tags.AddTag(TerEventTags::Action_WaitTransition);
 	Tags.AddTag(TerEventTags::Action_MovePlayer);
 	Tags.AddTag(TerEventTags::Action_OpenLevel);
+	Tags.AddTag(TerEventTags::Action_SetReturnRest);
+	Tags.AddTag(TerEventTags::Action_ReturnToTitle);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
@@ -67,6 +78,8 @@ void UTerEventTransitionReceiverComponent::BeginPlay()
 		WaitListener.Unregister();
 		MoveListener.Unregister();
 		OpenLevelListener.Unregister();
+		SetReturnRestListener.Unregister();
+		ReturnToTitleListener.Unregister();
 		UE_LOG(LogTer, Warning, TEXT("Area transition Receiver registration failed: %s"), *GetPathName());
 		return;
 	}
@@ -100,6 +113,8 @@ void UTerEventTransitionReceiverComponent::ShutdownReceiver()
 	WaitListener.Unregister();
 	MoveListener.Unregister();
 	OpenLevelListener.Unregister();
+	SetReturnRestListener.Unregister();
+	ReturnToTitleListener.Unregister();
 	OpenLevelSaveListener.Unregister();
 	OpenLevelSaveRequestId.Invalidate();
 	if (World)
@@ -107,6 +122,9 @@ void UTerEventTransitionReceiverComponent::ShutdownReceiver()
 		World->GetTimerManager().ClearTimer(OpenLevelTimer);
 		World->GetTimerManager().ClearTimer(OpenLevelSaveTimeout);
 	}
+	ClearReturnRest();
+	// The world is going away: keep the screen as it is rather than flashing back from black.
+	ClearReturnToTitle(false);
 	Cleanup(true);
 	WaitRequests.Reset();
 	LastTransitionResults.Reset();
@@ -140,6 +158,16 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 	if (Copy.ActionTag == TerEventTags::Action_OpenLevel)
 	{
 		HandleOpenLevel(Copy);
+		return;
+	}
+	if (Copy.ActionTag == TerEventTags::Action_SetReturnRest)
+	{
+		HandleSetReturnRest(Copy);
+		return;
+	}
+	if (Copy.ActionTag == TerEventTags::Action_ReturnToTitle)
+	{
+		HandleReturnToTitle(Copy);
 		return;
 	}
 	if (Copy.ActionTag == TerEventTags::Action_TransitionArea && GetWorld()->IsPartitionedWorld()
@@ -222,9 +250,9 @@ void UTerEventTransitionReceiverComponent::HandleOpenLevel(const FTerDialogueAct
 {
 	const FTerEventOpenLevelPayload* Payload = Request.Payload.GetPtr<FTerEventOpenLevelPayload>();
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
-	if (bOpenLevelStarted)
+	if (bOpenLevelStarted || bReturnToTitleStarted)
 	{
-		// Another lane (e.g. a skipped cinematic) already started the same travel.
+		// Another lane (e.g. a skipped cinematic) already started the same travel, or a title return is under way.
 		Complete(Request, true, FText());
 		return;
 	}
@@ -334,6 +362,233 @@ void UTerEventTransitionReceiverComponent::TryOpenLevel()
 		return;
 	}
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, PendingOpenLevelMap, true, PendingOpenLevelOptions);
+}
+
+void UTerEventTransitionReceiverComponent::HandleSetReturnRest(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventSetReturnRestPayload* Payload = Request.Payload.GetPtr<FTerEventSetReturnRestPayload>();
+	if (!Request.bWaitForCompletion || Request.PayloadVersion != 1 || !Payload || !Payload->RestPoint.IsValid())
+	{
+		Complete(Request, false, FText::FromString(TEXT("SetReturnRest requires WaitForCompletion and a version 1 payload with RestPoint.")));
+		return;
+	}
+	if (bHasReturnRest)
+	{
+		Complete(Request, false, FText::FromString(TEXT("SetReturnRest is already waiting for a save.")));
+		return;
+	}
+
+	// Check everything before changing anything, so a rejection never leaves a partial record.
+	UGameInstance* GameInstance = GetWorld()->GetGameInstance();
+	UTerGlobalWorldProgressSubsystem* Progress = GameInstance->GetSubsystem<UTerGlobalWorldProgressSubsystem>();
+	const UTerRestCatalogSubsystem* Catalog = GameInstance->GetSubsystem<UTerRestCatalogSubsystem>();
+	UTerSaveGameSubsystem* Save = GameInstance->GetSubsystem<UTerSaveGameSubsystem>();
+	const FTerRestCatalogEntry* Entry = Catalog ? Catalog->FindRestByTag(Payload->RestPoint) : nullptr;
+	// Progress keys use the persistent map package even for rests placed in a sublevel (LevelPackage).
+	const FString MapPackage = Entry ? Entry->Map.ToSoftObjectPath().GetLongPackageName() : FString();
+	if (!Progress || !Progress->IsProgressReady() || !Save)
+	{
+		Complete(Request, false, FText::FromString(TEXT("SetReturnRest requires ready world progress and the save subsystem.")));
+		return;
+	}
+	if (!Entry || !Entry->RestId.IsValid() || MapPackage.IsEmpty())
+	{
+		Complete(Request, false, FText::FromString(FString::Printf(
+			TEXT("SetReturnRest: no single RestCatalog entry with a map carries %s."), *Payload->RestPoint.ToString())));
+		return;
+	}
+
+	// The rest must load as activated or placement falls back to PlayerStart. False results only mean "already set".
+	FTerWorldProgressKey ActivatedKey;
+	ActivatedKey.Kind = TerWorldProgressTags::Kind_RestActivated;
+	ActivatedKey.Id = Entry->RestId;
+	Progress->RecordCompleted(MapPackage, ActivatedKey);
+	Progress->SetLastRest(MapPackage, Entry->RestId);
+	Progress->SetCurrentMap(MapPackage);
+
+	// Register before requesting: rejection can be synchronous.
+	ReturnRestRequest = Request;
+	bHasReturnRest = true;
+	ReturnRestSaveRequestId = FGuid::NewGuid();
+	const FGuid SaveRequestId = ReturnRestSaveRequestId;
+	ReturnRestSaveListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+		TerSaveTags::Message_SaveCompleted, this, &ThisClass::HandleReturnRestSaveCompleted);
+	if (!Save->RequestAutoSaveWithId(SaveRequestId))
+	{
+		if (ReturnRestSaveRequestId == SaveRequestId)
+		{
+			FinishReturnRest(false, FText::FromString(TEXT("SetReturnRest: the auto save was not accepted.")));
+		}
+		return;
+	}
+	if (ReturnRestSaveRequestId != SaveRequestId)
+	{
+		return;
+	}
+
+	constexpr float SaveTimeoutSeconds = 10.0f;
+	GetWorld()->GetTimerManager().SetTimer(ReturnRestSaveTimeout, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		FinishReturnRest(false, FText::FromString(TEXT("SetReturnRest: the auto save timed out.")));
+	}), SaveTimeoutSeconds, false);
+}
+
+void UTerEventTransitionReceiverComponent::HandleReturnRestSaveCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message)
+{
+	if (!ReturnRestSaveRequestId.IsValid() || Message.RequestId != ReturnRestSaveRequestId)
+	{
+		return;
+	}
+
+	const bool bSaved = Message.Result == ETerSaveOperationResult::Success;
+	if (!bSaved)
+	{
+		FinishReturnRest(false, FText::FromString(FString::Printf(
+			TEXT("SetReturnRest: the auto save failed (%s)."), *Message.DiagnosticMessage)));
+		return;
+	}
+
+	FinishReturnRest(true, FText());
+}
+
+void UTerEventTransitionReceiverComponent::FinishReturnRest(const bool bSuccess, const FText& Error)
+{
+	if (!bHasReturnRest)
+	{
+		return;
+	}
+
+	// The in-memory return point stays either way, so any later auto save still records it.
+	const FTerDialogueActionRequest Copy = ReturnRestRequest;
+	ClearReturnRest();
+	Complete(Copy, bSuccess, Error);
+}
+
+void UTerEventTransitionReceiverComponent::ClearReturnRest()
+{
+	ReturnRestSaveListener.Unregister();
+	ReturnRestSaveRequestId.Invalidate();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ReturnRestSaveTimeout);
+	}
+	ReturnRestRequest = FTerDialogueActionRequest();
+	bHasReturnRest = false;
+}
+
+void UTerEventTransitionReceiverComponent::HandleReturnToTitle(const FTerDialogueActionRequest& Request)
+{
+	const FTerEventReturnToTitlePayload* Payload = Request.Payload.GetPtr<FTerEventReturnToTitlePayload>();
+	if (Request.PayloadVersion != 1 || !Payload)
+	{
+		Complete(Request, false, FText::FromString(TEXT("ReturnToTitle requires a version 1 payload.")));
+		return;
+	}
+	if (bReturnToTitleStarted || bOpenLevelStarted)
+	{
+		// Another lane already started leaving this map.
+		Complete(Request, true, FText());
+		return;
+	}
+
+	const TSoftObjectPtr<UWorld> TitleMap = UTerUIStyleSettings::Get().MainMenuMap;
+	ATerPlayerController* Controller = Cast<ATerPlayerController>(Host->GetSessionPlayerController(Request.SessionId));
+	if (TitleMap.IsNull() || !IsValid(Controller) || !Controller->IsLocalController())
+	{
+		Complete(Request, false, FText::FromString(TEXT("ReturnToTitle requires MainMenuMap and a local player.")));
+		return;
+	}
+
+	bReturnToTitleStarted = true;
+	bReturnToTitleFading = true;
+	ReturnToTitleRequest = Request;
+	ReturnToTitlePlayer = Controller;
+
+	const float Duration = FMath::Max(Payload->FadeOutDuration, 0.0f);
+	if (Controller->PlayerCameraManager)
+	{
+		// Zero duration cuts straight to black; the fade holds until the title map replaces this world.
+		Controller->PlayerCameraManager->StartCameraFade(Duration > 0.0f ? 0.0f : 1.0f, 1.0f, Duration, FLinearColor::Black, false, true);
+	}
+	GetWorld()->GetTimerManager().SetTimer(ReturnToTitleTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		FinishReturnToTitleFade();
+	}), FMath::Max(Duration, UE_KINDA_SMALL_NUMBER), false);
+}
+
+void UTerEventTransitionReceiverComponent::FinishReturnToTitleFade()
+{
+	if (!bReturnToTitleFading)
+	{
+		return;
+	}
+
+	const FTerDialogueActionRequest Copy = ReturnToTitleRequest;
+	ATerPlayerController* Controller = ReturnToTitlePlayer.Get();
+	const TSoftObjectPtr<UWorld> TitleMap = UTerUIStyleSettings::Get().MainMenuMap;
+	bReturnToTitleFading = false;
+
+	const bool bAccepted = IsValid(Controller)
+		&& Controller->RequestLeaveGame(ETerLeaveGameAction::ReturnToTitle, false, this, nullptr, TitleMap);
+	if (!bAccepted)
+	{
+		ClearReturnToTitle(true);
+		Complete(Copy, false, FText::FromString(TEXT("ReturnToTitle: the leave request was rejected; staying on this map.")));
+		return;
+	}
+
+	// Travel is pending: keep bReturnToTitleStarted so nothing else starts another level change.
+	// The controller can still drop the leave (context lost); then the held fade must not trap the player.
+	ReturnToTitleLeaveListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+		TerPlayerTags::Message_LeaveGame_StateChanged, this, &ThisClass::HandleReturnToTitleLeaveState);
+	ReturnToTitleRequest = FTerDialogueActionRequest();
+	Complete(Copy, true, FText());
+}
+
+void UTerEventTransitionReceiverComponent::HandleReturnToTitleLeaveState(FGameplayTag Channel, const FTerLeaveGameStateMessage& Message)
+{
+	if (Message.RequestOwner != this || Message.State != ETerLeaveGameState::Idle || !bReturnToTitleStarted)
+	{
+		return;
+	}
+
+	ReturnToTitleLeaveListener.Unregister();
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	ReturnToTitleTimer = World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		const FWorldContext* Context = GEngine ? GEngine->GetWorldContextFromWorld(GetWorld()) : nullptr;
+		if (Context && !Context->TravelURL.IsEmpty())
+		{
+			// OpenLevel scheduled the title map; keep the black screen until the world is replaced.
+			return;
+		}
+		UE_LOG(LogTer, Warning, TEXT("ReturnToTitle: the accepted leave was cancelled; restoring the view on %s."), *GetPathName());
+		ClearReturnToTitle(true);
+	}));
+}
+
+void UTerEventTransitionReceiverComponent::ClearReturnToTitle(const bool bRestoreView)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ReturnToTitleTimer);
+	}
+	ReturnToTitleLeaveListener.Unregister();
+
+	ATerPlayerController* Controller = ReturnToTitlePlayer.Get();
+	if (bRestoreView && IsValid(Controller) && Controller->PlayerCameraManager)
+	{
+		Controller->PlayerCameraManager->StopCameraFade();
+	}
+
+	ReturnToTitleRequest = FTerDialogueActionRequest();
+	ReturnToTitlePlayer.Reset();
+	bReturnToTitleFading = false;
+	bReturnToTitleStarted = false;
 }
 
 void UTerEventTransitionReceiverComponent::HandleWaitTransition(const FTerDialogueActionRequest& Request)
@@ -1164,6 +1419,15 @@ void UTerEventTransitionReceiverComponent::Cleanup(bool bAbort, bool bDiscardWai
 
 void UTerEventTransitionReceiverComponent::CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request)
 {
+	if (bHasReturnRest && Request.RequestId == ReturnRestRequest.RequestId && Request.SessionId == ReturnRestRequest.SessionId)
+	{
+		ClearReturnRest();
+	}
+	if (bReturnToTitleFading && Request.RequestId == ReturnToTitleRequest.RequestId
+		&& Request.SessionId == ReturnToTitleRequest.SessionId)
+	{
+		ClearReturnToTitle(true);
+	}
 	WaitRequests.RemoveAll([&Request](const FTerDialogueActionRequest& Wait)
 	{
 		return Wait.RequestId == Request.RequestId && Wait.SessionId == Request.SessionId;
@@ -1176,6 +1440,16 @@ void UTerEventTransitionReceiverComponent::CancelDialogueAction_Implementation(c
 
 void UTerEventTransitionReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled)
 {
+	if (bHasReturnRest && SessionId == ReturnRestRequest.SessionId)
+	{
+		ClearReturnRest();
+	}
+	// A fire-and-forget title return outlives a dialogue that simply ended.
+	if (bReturnToTitleFading && SessionId == ReturnToTitleRequest.SessionId
+		&& (bCancelled || ReturnToTitleRequest.bWaitForCompletion))
+	{
+		ClearReturnToTitle(true);
+	}
 	WaitRequests.RemoveAll([SessionId](const FTerDialogueActionRequest& Request)
 	{
 		return Request.SessionId == SessionId;

@@ -2,6 +2,7 @@
 #include "Character/TerAssaultRifleWalkerCharacter.h"
 #include "Character/TerCharacter.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
+#include "Common/TerWalkerOptimization.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -9,6 +10,7 @@
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "Physics/TerPhysics.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TimerManager.h"
 #include "Ability/TerGA_AssaultRifleWalkerAttack.h"
 #include "Squad/ARSquad/TerARSquadSubsystem.h"
@@ -91,6 +93,7 @@ ATerAssaultRifleWalkerCharacter* ATerAssaultRifleWalkerAIController::GetAssaultR
 
 bool ATerAssaultRifleWalkerAIController::IsAimBlockedByWorld(const FVector& Start, const FVector& End, const ATerAssaultRifleWalkerCharacter& Enemy, const ATerCharacter& Player) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_IsAimBlockedByWorld);
 	// 총알 판정(TraceCombatLine)과 같은 채널로 검사해, 보이는데 총알이 막히거나 가렸는데 계속 조준하는 일이 없게 한다.
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RifleAimObstacle), false, &Enemy);
 	QueryParams.AddIgnoredActor(&Player);
@@ -110,6 +113,7 @@ bool ATerAssaultRifleWalkerAIController::IsAimBlockedByWorld(const FVector& Star
 
 bool ATerAssaultRifleWalkerAIController::StartMoveToAttackPosition()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_StartMoveToAttackPosition);
 	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleWalkerCharacter();
 	if (!CanStartCombatMovement() || Enemy->IsAttackActive()) return false;
 	CancelCombatMovement();
@@ -216,6 +220,7 @@ bool ATerAssaultRifleWalkerAIController::StartMoveToPlayer()
 
 bool ATerAssaultRifleWalkerAIController::StartFlankMove(const FVector& AimLocation, double MuzzleHeight)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_StartFlankMove);
 	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleWalkerCharacter();
 	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	if (!IsValid(Enemy) || !IsValid(TargetPlayer) || !Navigation) return false;
@@ -234,9 +239,15 @@ bool ATerAssaultRifleWalkerAIController::StartFlankMove(const FVector& AimLocati
 	const float AngleOffset = FMath::FRandRange(0.f, 360.f / DirectionCount);
 	const TOptional<bool> bPreferFront = Enemy->RollFrontPreference(Enemy->bUseHiddenRepositionFrontChance, Enemy->HiddenRepositionFrontChance);
 
-	bool bFound = false;
-	double BestScore = -UE_DOUBLE_BIG_NUMBER;
-	FVector BestLocation = FVector::ZeroVector;
+	// 1단계: 내비 위에 있고 그 자리에서 플레이어가 보이는 후보만 모은다.
+	struct FFlankCandidate
+	{
+		FVector Location;
+		FVector Eye;
+		double ScoreWithoutPath = 0.0;
+		bool bScored = false;
+	};
+	TArray<FFlankCandidate, TInlineAllocator<16>> Candidates;
 	for (const double Radius : Radii)
 	{
 		for (int32 Direction = 0; Direction < DirectionCount; ++Direction)
@@ -247,34 +258,63 @@ bool ATerAssaultRifleWalkerAIController::StartFlankMove(const FVector& AimLocati
 			if (!Navigation->ProjectPointToNavigation(Candidate, Projected, INVALID_NAVEXTENT, &Enemy->GetNavAgentPropertiesRef())) continue;
 			const FVector CandidateEye = Projected.Location + FVector::UpVector * MuzzleHeight;
 			if (IsAimBlockedByWorld(CandidateEye, AimLocation, *Enemy, *TargetPlayer)) continue;
+			Candidates.Add({ Projected.Location, CandidateEye });
+		}
+	}
 
-			const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), EnemyFeet, Projected.Location, Enemy);
-			if (!IsValid(Path) || !Path->IsValid() || Path->IsPartial()) continue;
+	// 경로 길이를 뺀 점수: 플레이어가 조금 움직여도 보이는 정도, 다른 개체 목적지와의 각도, 전방 선호.
+	const auto ScoreWithoutPath = [&](FFlankCandidate& Candidate)
+	{
+		int32 VisibleCount = 0;
+		for (const FVector& Offset : RobustnessOffsets)
+		{
+			if (!IsAimBlockedByWorld(Candidate.Eye, AimLocation + Offset, *Enemy, *TargetPlayer)) ++VisibleCount;
+		}
 
-			int32 VisibleCount = 0;
-			for (const FVector& Offset : RobustnessOffsets)
-			{
-				if (!IsAimBlockedByWorld(CandidateEye, AimLocation + Offset, *Enemy, *TargetPlayer)) ++VisibleCount;
-			}
+		// 다른 개체가 예약한 목적지와 플레이어 기준 각도가 멀수록 높게 친다. 90도 이상이면 같은 점수.
+		const FVector ToCandidate = (Candidate.Location - PlayerFeet).GetSafeNormal2D();
+		double MinSeparation = 180.0;
+		for (const FVector& Other : OtherDestinations)
+		{
+			const FVector ToOther = (Other - PlayerFeet).GetSafeNormal2D();
+			MinSeparation = FMath::Min(MinSeparation, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ToCandidate, ToOther), -1.0, 1.0))));
+		}
 
-			// 다른 개체가 예약한 목적지와 플레이어 기준 각도가 멀수록 높게 친다. 90도 이상이면 같은 점수.
-			const FVector ToCandidate = (Projected.Location - PlayerFeet).GetSafeNormal2D();
-			double MinSeparation = 180.0;
-			for (const FVector& Other : OtherDestinations)
-			{
-				const FVector ToOther = (Other - PlayerFeet).GetSafeNormal2D();
-				MinSeparation = FMath::Min(MinSeparation, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ToCandidate, ToOther), -1.0, 1.0))));
-			}
+		Candidate.ScoreWithoutPath = VisibleCount / 4.0 + FMath::Min(MinSeparation, 90.0) / 90.0;
+		// 전방 선호를 켰으면 이번에 정한 구역(전방 / 비전방)의 후보에 가산점을 준다.
+		if (bPreferFront.IsSet() && Enemy->IsInPlayerFront(Candidate.Location) == bPreferFront.GetValue()) Candidate.ScoreWithoutPath += 1.0;
+		Candidate.bScored = true;
+	};
 
-			double Score = VisibleCount / 4.0 + FMath::Min(MinSeparation, 90.0) / 90.0 - 0.5 * Path->GetPathLength() / 1500.0;
-			// 전방 선호를 켰으면 이번에 정한 구역(전방 / 비전방)의 후보에 가산점을 준다.
-			if (bPreferFront.IsSet() && Enemy->IsInPlayerFront(Projected.Location) == bPreferFront.GetValue()) Score += 1.0;
-			if (Score > BestScore)
-			{
-				BestScore = Score;
-				BestLocation = Projected.Location;
-				bFound = true;
-			}
+	// 동기 경로탐색이 가장 비싸므로, 경로 외 점수가 높은 후보 몇 개만 경로를 찾는다.
+	constexpr int32 MaxPathQueries = 4;
+	if (TerWalkerOptimization::IsEnabled() && Candidates.Num() > MaxPathQueries)
+	{
+		for (FFlankCandidate& Candidate : Candidates) ScoreWithoutPath(Candidate);
+		Candidates.StableSort([](const FFlankCandidate& A, const FFlankCandidate& B) { return A.ScoreWithoutPath > B.ScoreWithoutPath; });
+		Candidates.SetNum(MaxPathQueries);
+	}
+
+	// 2단계: 끊기지 않은 경로가 있는 후보 중 경로가 짧을수록 높게 친다.
+	bool bFound = false;
+	double BestScore = -UE_DOUBLE_BIG_NUMBER;
+	FVector BestLocation = FVector::ZeroVector;
+	for (FFlankCandidate& Candidate : Candidates)
+	{
+		const UNavigationPath* Path = nullptr;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_FindPathSync);
+			Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), EnemyFeet, Candidate.Location, Enemy);
+		}
+		if (!IsValid(Path) || !Path->IsValid() || Path->IsPartial()) continue;
+
+		if (!Candidate.bScored) ScoreWithoutPath(Candidate);
+		const double Score = Candidate.ScoreWithoutPath - 0.5 * Path->GetPathLength() / 1500.0;
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			BestLocation = Candidate.Location;
+			bFound = true;
 		}
 	}
 
@@ -286,6 +326,7 @@ bool ATerAssaultRifleWalkerAIController::StartFlankMove(const FVector& AimLocati
 
 bool ATerAssaultRifleWalkerAIController::StartApproachMove(const FVector& Goal)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_StartApproachMove);
 	FAIMoveRequest MoveRequest(Goal);
 	MoveRequest.SetUsePathfinding(true);
 	MoveRequest.SetProjectGoalLocation(true);
@@ -380,6 +421,7 @@ void ATerAssaultRifleWalkerAIController::CheckAttackMoveStuck()
 
 bool ATerAssaultRifleWalkerAIController::TryFinishMoveToAttackPosition()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_TryFinishMoveToAttackPosition);
 	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleWalkerCharacter();
 	if (FVector::DistSquared2D(Enemy->GetActorLocation(), TargetPlayer->GetActorLocation()) > FMath::Square(Enemy->LoseSightDistance)) return false;
 
@@ -431,6 +473,7 @@ bool ATerAssaultRifleWalkerAIController::StartAttackStrafe()
 // Strafe 위치 선택 후 MoveToLocation
 bool ATerAssaultRifleWalkerAIController::RequestAttackStrafeMove()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_RequestAttackStrafeMove);
 	if (!bAttackStrafing || !CanStartCombatMovement()) return false;
 	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleWalkerCharacter();
 	if (!Enemy->IsAttackActive()) return false;
@@ -455,8 +498,10 @@ bool ATerAssaultRifleWalkerAIController::RequestAttackStrafeMove()
 		// 전방 선호를 켰으면 이번에 정한 구역(전방 / 비전방) 쪽으로 가는 방향을 먼저 시도한다.
 		const TOptional<bool> bPreferFront = Enemy->RollFrontPreference(Enemy->bUseAttackMoveFrontChance, Enemy->AttackMoveFrontChance);
 
-		// 후보 탐색
-		for (int32 Try = 0; Try < 3; ++Try)
+		// 후보 탐색. 후보 6개는 부호 순서만 다를 뿐 매번 같은 지점이라, 한 번 다 실패하면 다시 시도해도 결과가 같다.
+		// 개선 전 동작(3회 반복)은 전후 측정용으로만 남긴다.
+		const int32 TryCount = TerWalkerOptimization::IsEnabled() ? 1 : 3;
+		for (int32 Try = 0; Try < TryCount; ++Try)
 		{
 			const double MaxAngle = FMath::Min(30.0, FMath::RadiansToDegrees(StrafeDistance / Distance));
 			double Angle = FMath::RandBool() ? MaxAngle : -MaxAngle;
@@ -494,11 +539,16 @@ bool ATerAssaultRifleWalkerAIController::RequestAttackStrafeMove()
 
 bool ATerAssaultRifleWalkerAIController::IsMovePathVisible(const FVector& Destination, const FVector& AimLocation, double MuzzleHeight) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_IsMovePathVisible);
 	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleWalkerCharacter();
 	if (!IsValid(Enemy) || !IsValid(TargetPlayer)) return false;
 
-	const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(),
-		Enemy->GetCharacterMovement()->GetActorFeetLocation(), Destination, Enemy);
+	const UNavigationPath* Path = nullptr;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_FindPathSync);
+		Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(),
+			Enemy->GetCharacterMovement()->GetActorFeetLocation(), Destination, Enemy);
+	}
 	if (!IsValid(Path) || !Path->IsValid() || Path->PathPoints.Num() < 2) return false;
 
 	// 경로 선분을 일정 간격으로 나눠 각 지점의 총구 높이에서 플레이어 시야를 확인한다. 마지막 지점이 목적지다.
@@ -519,6 +569,7 @@ bool ATerAssaultRifleWalkerAIController::IsMovePathVisible(const FVector& Destin
 
 void ATerAssaultRifleWalkerAIController::CheckAttackStrafeSight()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAR_CheckAttackStrafeSight);
 	if (!bAttackStrafing || !CanStartCombatMovement()) return;
 
 	ATerAssaultRifleWalkerCharacter* Enemy = GetAssaultRifleWalkerCharacter();
