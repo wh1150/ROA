@@ -22,6 +22,7 @@ struct FTerArmorVFXPart;
 struct FOnAttributeChangeData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerArmorDeathPresentationFinishedDelegate, AActor*, DeadActor);
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerArmorDeathAbsorptionDelegate, FVector);
 
 USTRUCT()
 struct FTerArmorVFXRuntimePart
@@ -81,6 +82,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Armor VFX|Death")
 	void TriggerDeathExplosion();
 
+	/** One-shot NUX cue shortly before the body explodes or starts toppling. */
+	FTerArmorDeathAbsorptionDelegate OnDeathAbsorption;
+	bool IsWaitingForDeathAbsorption() const { return DeathPhase == EDeathPhase::Malfunction && !bDeathAbsorptionStarted; }
+
 	/** Small blast on one bone while malfunctioning; ignored outside the malfunction phase. */
 	UFUNCTION(BlueprintCallable, Category="Armor VFX|Death")
 	void TriggerDeathPop(FName Socket, float Scale);
@@ -119,6 +124,7 @@ private:
 	/** Drives every joint toward the current (final montage) pose instead of the physics asset's rest pose. */
 	void HoldJointsInCurrentPose();
 	void StartRigorTopple();
+	void StartDeathAbsorption();
 	/** Short looping timer until release: checks for landing and shakes the joints. */
 	void UpdateRigor();
 	/** Picks a new small random drive target per joint. */
@@ -175,6 +181,8 @@ private:
 	bool bRigorLanded = false;
 	bool bRigorNotifyWasEnabled = false;
 	FTimerHandle DeathWatchdog;
+	FTimerHandle DeathAbsorptionTimer;
+	bool bDeathAbsorptionStarted = false;
 	FTimerHandle DissolveTimer;
 	FTimerHandle CleanupTimer;
 	FTimerHandle HealthRefreshTimer;
