@@ -7,11 +7,14 @@
 #include "Curves/CurveFloat.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "Interaction/TerInteractableActor.h"
+#include "Interaction/Action/TerInteractionAction_SetActive.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "TerLogChannels.h"
 
 ATerKeyframeGate::ATerKeyframeGate()
 {
@@ -61,11 +64,56 @@ void ATerKeyframeGate::BeginPlay()
 	{
 		return A.Progress > B.Progress;
 	});
+	RegisterWithButtons();
+	TInlineComponentArray<USceneComponent*> Components(this);
+	for (USceneComponent* Component : Components)
+	{
+		if (BeaconRotors.Contains(Component->GetFName()))
+		{
+			BeaconRotorComponents.Add(Component);
+		}
+		if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component); Primitive && BeaconLenses.Contains(Primitive->GetFName()))
+		{
+			BeaconLensComponents.Add(Primitive);
+		}
+	}
+	SetBeacons(false);
+	if (!bOpenOnProximity)
+	{
+		// Button-driven gates never read the trigger, so skip its overlap work entirely.
+		ProximityTrigger->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		return;
+	}
 	ProximityTrigger->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::OnTriggerBeginOverlap);
 	ProximityTrigger->OnComponentEndOverlap.AddDynamic(this, &ThisClass::OnTriggerEndOverlap);
-	if (bOpenOnProximity && IsPlayerInside())
+	if (IsPlayerInside())
 	{
 		OpenGate();
+	}
+}
+
+void ATerKeyframeGate::RegisterWithButtons()
+{
+	for (ATerInteractableActor* Button : Buttons)
+	{
+		if (!IsValid(Button))
+		{
+			continue;
+		}
+		bool bRegistered = false;
+		for (UTerInteractionAction* Action : Button->GetConfiguredInteractionActions())
+		{
+			if (UTerInteractionAction_SetActive* SetActive = Cast<UTerInteractionAction_SetActive>(Action))
+			{
+				SetActive->AddTarget(this);
+				bRegistered = true;
+			}
+		}
+		if (!bRegistered)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Gate %s: button %s has no Set Event Active action; it cannot open this gate."),
+				*GetPathName(), *Button->GetPathName());
+		}
 	}
 }
 
@@ -229,6 +277,7 @@ void ATerKeyframeGate::StartMoving(const bool bOpen, const bool bImmediate)
 		ApplyPose(Target);
 		if (Revision != MoveRevision) return;
 		SetActorTickEnabled(false);
+		SetBeacons(false);
 		OnGateMoveFinished.Broadcast(bOpen);
 		return;
 	}
@@ -238,6 +287,7 @@ void ATerKeyframeGate::StartMoving(const bool bOpen, const bool bImmediate)
 	}
 	NotifyProgress = PoseProgress;
 	SetActorTickEnabled(true);
+	SetBeacons(true);
 	OnGateMoveStarted.Broadcast(bOpen);
 	const float Start = bOpen ? 0.0f : 1.0f;
 	if (Revision == MoveRevision && PoseProgress == Start)
@@ -423,6 +473,25 @@ void ATerKeyframeGate::StopMovementEffects(const float FadeOutTime)
 	EndingEffects.Reset();
 }
 
+void ATerKeyframeGate::SetBeacons(const bool bOn)
+{
+	for (const TWeakObjectPtr<USceneComponent>& Rotor : BeaconRotorComponents)
+	{
+		if (USceneComponent* Component = Rotor.Get())
+		{
+			Component->SetVisibility(bOn, true);
+		}
+	}
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Lens : BeaconLensComponents)
+	{
+		if (UPrimitiveComponent* Component = Lens.Get())
+		{
+			Component->SetCustomPrimitiveDataFloat(0, bOn ? 1.0f : 0.0f);
+			Component->SetCustomPrimitiveDataFloat(1, BeaconSpinSpeed);
+		}
+	}
+}
+
 void ATerKeyframeGate::OpenGate()
 {
 	StartMoving(true, false);
@@ -457,6 +526,13 @@ void ATerKeyframeGate::Tick(const float DeltaSeconds)
 	PoseProgress = TimeAlpha;
 	ApplyPose(PoseProgress);
 	if (Revision != MoveRevision) return;
+	for (const TWeakObjectPtr<USceneComponent>& Rotor : BeaconRotorComponents)
+	{
+		if (USceneComponent* Component = Rotor.Get())
+		{
+			Component->AddLocalRotation(FRotator(0.0f, BeaconSpinSpeed * DeltaSeconds, 0.0f));
+		}
+	}
 	const float Previous = NotifyProgress;
 	NotifyProgress = bOpening ? FMath::Max(Previous, PoseProgress) : FMath::Min(Previous, PoseProgress);
 	if (PreviousTimeAlpha != TimeAlpha && (Previous != NotifyProgress || bFinished))
@@ -471,6 +547,7 @@ void ATerKeyframeGate::Tick(const float DeltaSeconds)
 	{
 		StopMovementEffects(0.12f);
 		SetActorTickEnabled(false);
+		SetBeacons(false);
 		OnGateMoveFinished.Broadcast(bOpening);
 	}
 }

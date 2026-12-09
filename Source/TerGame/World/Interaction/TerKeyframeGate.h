@@ -6,6 +6,7 @@
 #include "World/Event/TerEventActivatable.h"
 #include "TerKeyframeGate.generated.h"
 
+class ATerInteractableActor;
 class UAudioComponent;
 class UBoxComponent;
 class UCurveFloat;
@@ -155,6 +156,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gate|Proximity", meta=(EditCondition="bOpenOnProximity"))
 	bool bCloseWhenPlayerLeaves = true;
 
+	/**
+	 * Placed buttons that open this gate. Each must carry a "Set Event Active" interaction action; the gate joins its
+	 * Targets on BeginPlay. A button can also list gates in that action's Targets itself, so one button opens many gates.
+	 */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Gate|Buttons")
+	TArray<TObjectPtr<ATerInteractableActor>> Buttons;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gate|Keyframes")
 	TArray<FTerKeyframeTrack> Tracks;
 
@@ -172,6 +180,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gate")
 	bool bStartOpened = false;
 
+	/** Warning beacon rotors (scene components carrying the beacon lights): shown and spun about their own Z only while the door moves. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gate|Beacon")
+	TArray<FName> BeaconRotors;
+
+	/** Beacon lens meshes, lit only while the door moves: custom primitive data 0 = lit, 1 = spin speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gate|Beacon")
+	TArray<FName> BeaconLenses;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Gate|Beacon", meta=(Units="DegreesPerSecond"))
+	float BeaconSpinSpeed = 540.0f;
+
 	/** Editor only: scrub the door pose in the level by normalized time (0 = closed, 1 = open). Ignored during play. */
 	UPROPERTY(EditAnywhere, Category="Gate|Preview", meta=(ClampMin="0.0", ClampMax="1.0", UIMin="0.0", UIMax="1.0"))
 	float PreviewAlpha = 0.0f;
@@ -185,6 +204,7 @@ private:
 	};
 
 	void BuildTracks();
+	void RegisterWithButtons();
 	void ApplyPose(float Time);
 	float TimeToKey(float Time) const;
 	void StartMoving(bool bOpen, bool bImmediate);
@@ -197,6 +217,7 @@ private:
 	void ResumeMovementLoop(bool bOpening);
 	void StopEndedEffects(bool bOpening);
 	void StopMovementEffects(float FadeOutTime = 0.0f);
+	void SetBeacons(bool bOn);
 	bool IsPlayerInside() const;
 
 	UFUNCTION()
@@ -208,6 +229,8 @@ private:
 		int32 OtherBodyIndex);
 
 	TArray<FResolvedTrack> Resolved;
+	TArray<TWeakObjectPtr<USceneComponent>> BeaconRotorComponents;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> BeaconLensComponents;
 	int32 StageCount = 0;
 	float TimeAlpha = 0.0f;
 	float PoseProgress = 0.0f;
