@@ -43,6 +43,7 @@ ATerInteractableActor::ATerInteractableActor()
 	InteractionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionBounds->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	ScannableComponent->SetMaxScanDistance(5000.0f);
 }
 
 void ATerInteractableActor::OnConstruction(const FTransform& Transform)
