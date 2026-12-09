@@ -33,6 +33,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="NUX|Flight", meta=(ClampMin="0.0", Units="cm"))
 	float CurveSideOffsetMax = 120.0f;
 
+	// Maximum spiral radius, reached at 50% flight progress.
 	UPROPERTY(EditAnywhere, Category="NUX|Flight", meta=(ClampMin="0.0", Units="cm"))
 	float SpiralRadius = 40.0f;
 
