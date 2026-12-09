@@ -13,6 +13,7 @@
 class ULocalPlayer;
 class UGameInstance;
 class UWorld;
+class UCommonActivatableWidgetContainerBase;
 class UTerUIActivatableWidget;
 class UTerUIExtensionData;
 class UTerUIPolicy;
@@ -142,6 +143,7 @@ public:
 	UTerUIActivatableWidget* FindActiveExtensionWidgetForPlayer(
 		ULocalPlayer* LocalPlayer, FGameplayTag ExtensionTag, bool bIncludeInactive = false) const;
 
+	UCommonActivatableWidgetContainerBase* GetLayerForPlayer(ULocalPlayer* LocalPlayer, FGameplayTag LayerTag) const;
 	bool IsWidgetInLayerForPlayer(ULocalPlayer* LocalPlayer, FGameplayTag LayerTag,
 		const UTerUIActivatableWidget* Widget) const;
 

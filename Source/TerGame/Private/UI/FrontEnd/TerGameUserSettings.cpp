@@ -20,7 +20,10 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
+#include "Sound/TerGameplayAudioMixData.h"
+#include "Sound/TerGameplayAudioSettings.h"
 #include "InputCoreTypes.h"
+#include "UI/Style/TerUIStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameUserSettings)
 
@@ -29,6 +32,41 @@ namespace
 	float ValidVolume(float Value) { return FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.f, 1.f) : 1.f; }
 	float ValidRange(float Value, float Minimum, float Maximum, float Fallback)
 	{ return FMath::IsFinite(Value) ? FMath::Clamp(Value, Minimum, Maximum) : Fallback; }}
+
+namespace TerGameUserSettingsPrivate
+{
+	USoundMix* CreateMusicVolumeMix(UObject* Owner, USoundClass& Music, float Volume, float FadeInSeconds, float FadeOutSeconds)
+	{
+		USoundMix* Mix = NewObject<USoundMix>(Owner);
+		Mix->Duration = -1.0f;
+		Mix->FadeInTime = FadeInSeconds;
+		Mix->FadeOutTime = FadeOutSeconds;
+
+		FSoundClassAdjuster& Adjuster = Mix->SoundClassEffects.AddDefaulted_GetRef();
+		Adjuster.SoundClassObject = &Music;
+		Adjuster.VolumeAdjuster = Volume;
+		Adjuster.bApplyToChildren = true;
+		return Mix;
+	}
+
+	void UpdateGameplaySoundMix(FAudioDevice& Device, USoundMix* Mix, bool bWanted, bool& bActive)
+	{
+		if (!Mix || bWanted == bActive)
+		{
+			return;
+		}
+
+		if (bWanted)
+		{
+			Device.PushSoundMixModifier(Mix);
+		}
+		else
+		{
+			Device.PopSoundMixModifier(Mix);
+		}
+		bActive = bWanted;
+	}
+}
 
 void UTerGameUserSettings::SetToDefaults()
 {
@@ -177,6 +215,8 @@ void UTerGameUserSettings::GetAudioPreloadPaths(TArray<FSoftObjectPath>& OutPath
 	AddIfNeeded(MasterSoundClass);
 	AddIfNeeded(MusicSoundClass);
 	AddIfNeeded(EffectsSoundClass);
+	AddIfNeeded(AmbientSoundClass);
+	AddIfNeeded(UTerUIStyleSettings::Get().UISoundClass);
 	AddIfNeeded(DialogueSoundClass);
 }
 
@@ -206,6 +246,8 @@ void UTerGameUserSettings::ApplyAudioSettings(UWorld* World)
 	Apply(CachedMusicSoundClass, MusicVolume);
 	Apply(CachedEffectsSoundClass, EffectsVolume);
 	Apply(CachedDialogueSoundClass, DialogueVolume);
+	// SC_TerUI sits outside the world sound classes and keeps the same two user volume controls.
+	Apply(UTerUIStyleSettings::Get().UISoundClass.Get(), ValidVolume(MasterVolume) * ValidVolume(EffectsVolume));
 }
 
 USoundClass* UTerGameUserSettings::GetDialogueSoundClass()
@@ -234,9 +276,20 @@ void UTerAudioSettingsSubsystem::Deinitialize()
 void UTerAudioSettingsSubsystem::BeginAudioAssetPreload()
 {
 	auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
-	if (!Settings) { return; }
+	if (!Settings)
+	{
+		return;
+	}
+
 	TArray<FSoftObjectPath> Paths;
 	Settings->GetAudioPreloadPaths(Paths);
+	const TSoftObjectPtr<UTerGameplayAudioMixData>& ConfiguredMixData = GetDefault<UTerGameplayAudioSettings>()->AudioMixData;
+	GameplayAudioMixData = ConfiguredMixData.Get();
+	if (!ConfiguredMixData.IsNull() && !GameplayAudioMixData)
+	{
+		Paths.AddUnique(ConfiguredMixData.ToSoftObjectPath());
+	}
+
 	if (Paths.IsEmpty())
 	{
 		HandleAudioAssetsLoaded();
@@ -244,16 +297,29 @@ void UTerAudioSettingsSubsystem::BeginAudioAssetPreload()
 	}
 	AudioLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		Paths, FStreamableDelegate::CreateUObject(this, &ThisClass::HandleAudioAssetsLoaded));
-	if (!AudioLoadHandle.IsValid() || AudioLoadHandle->HasLoadCompleted()) { HandleAudioAssetsLoaded(); }
+	if (!AudioLoadHandle.IsValid() || AudioLoadHandle->HasLoadCompleted())
+	{
+		HandleAudioAssetsLoaded();
+	}
 }
 
 void UTerAudioSettingsSubsystem::HandleAudioAssetsLoaded()
 {
-	AudioLoadHandle.Reset();
+	GameplayAudioMixData = GetDefault<UTerGameplayAudioSettings>()->AudioMixData.Get();
 	auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
-	if (!Settings) { return; }
+	if (!Settings)
+	{
+		AudioLoadHandle.Reset();
+		return;
+	}
+
 	Settings->CacheAudioAssets();
-	if (bWorldHasBegunPlay) { Settings->ApplyAudioSettings(GetWorld()); }
+	AudioLoadHandle.Reset();
+	if (bWorldHasBegunPlay)
+	{
+		Settings->ApplyAudioSettings(GetWorld());
+		ApplyGameplayAudioState();
+	}
 }
 
 void UTerAudioSettingsSubsystem::OnWorldBeginPlay(UWorld& InWorld)
@@ -267,6 +333,107 @@ void UTerAudioSettingsSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		// The game viewport may not exist yet when the settings are first applied at startup.
 		UTerGameUserSettings::ApplyDisplayGamma(Settings->Brightness);
 	}
+	ApplyGameplayAudioState();
+}
+
+void UTerAudioSettingsSubsystem::OnWorldEndPlay(UWorld& InWorld)
+{
+	bWorldHasBegunPlay = false;
+	if (FAudioDeviceHandle Device = InWorld.GetAudioDevice())
+	{
+		if (NonCombatMusicMix)
+		{
+			Device->ClearSoundMixModifier(NonCombatMusicMix);
+		}
+		if (RestMusicMix)
+		{
+			Device->ClearSoundMixModifier(RestMusicMix);
+		}
+		if (MenuAudioMix)
+		{
+			Device->ClearSoundMixModifier(MenuAudioMix);
+		}
+	}
+	bNonCombatMusicMixActive = false;
+	bRestMusicMixActive = false;
+	bMenuAudioMixActive = false;
+	Super::OnWorldEndPlay(InWorld);
+}
+
+void UTerAudioSettingsSubsystem::SetGameplayAudioState(bool bAttenuateMusic, bool bFilterWorldAudio, bool bRestActive)
+{
+	bWantsNonCombatMusicMix = bAttenuateMusic && !bRestActive;
+	bWantsRestMusicMix = bRestActive;
+	bWantsMenuAudioMix = bFilterWorldAudio;
+	ApplyGameplayAudioState();
+}
+
+void UTerAudioSettingsSubsystem::ApplyGameplayAudioState()
+{
+	UWorld* World = GetWorld();
+	if (!bWorldHasBegunPlay || !World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	const UTerGameUserSettings* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+	FAudioDeviceHandle Device = World->GetAudioDevice();
+	if (!Settings || !Device)
+	{
+		return;
+	}
+
+	const UTerGameplayAudioMixData* MixData = GameplayAudioMixData.Get();
+	if (!MixData)
+	{
+		if (AudioLoadHandle && !AudioLoadHandle->HasLoadCompleted())
+		{
+			return;
+		}
+		MixData = GetDefault<UTerGameplayAudioMixData>();
+	}
+
+	USoundClass* Music = Settings->MusicSoundClass.Get();
+	if (bWantsNonCombatMusicMix && !NonCombatMusicMix && Music)
+	{
+		NonCombatMusicMix = TerGameUserSettingsPrivate::CreateMusicVolumeMix(
+			this, *Music, MixData->NonCombatMusicVolumeMultiplier,
+			MixData->MusicVolumeFadeSeconds, MixData->MusicVolumeFadeOutSeconds);
+	}
+	if (bWantsRestMusicMix && !RestMusicMix && Music)
+	{
+		RestMusicMix = TerGameUserSettingsPrivate::CreateMusicVolumeMix(
+			this, *Music, MixData->RestMusicVolumeMultiplier,
+			MixData->MusicVolumeFadeSeconds, MixData->MusicVolumeFadeOutSeconds);
+	}
+
+	USoundClass* Effects = Settings->EffectsSoundClass.Get();
+	if (bWantsMenuAudioMix && !MenuAudioMix && Music && Effects)
+	{
+		MenuAudioMix = NewObject<USoundMix>(this);
+		MenuAudioMix->Duration = -1.0f;
+		MenuAudioMix->FadeInTime = MixData->MenuFilterFadeSeconds;
+		MenuAudioMix->FadeOutTime = MixData->MenuFilterFadeOutSeconds;
+		const auto AddMenuFilter = [this, Pitch = MixData->PlaybackSpeed](USoundClass* SoundClass, float Cutoff)
+		{
+			FSoundClassAdjuster& Adjuster = MenuAudioMix->SoundClassEffects.AddDefaulted_GetRef();
+			Adjuster.SoundClassObject = SoundClass;
+			Adjuster.PitchAdjuster = Pitch;
+			Adjuster.LowPassFilterFrequency = Cutoff;
+			Adjuster.bApplyToChildren = true;
+		};
+		AddMenuFilter(Music, MixData->MusicLowPassFrequency);
+		AddMenuFilter(Effects, MixData->EffectsLowPassFrequency);
+		if (USoundClass* Ambient = Settings->AmbientSoundClass.Get())
+		{
+			AddMenuFilter(Ambient, MixData->AmbienceLowPassFrequency);
+		}
+	}
+
+	TerGameUserSettingsPrivate::UpdateGameplaySoundMix(*Device, NonCombatMusicMix, bWantsNonCombatMusicMix,
+		bNonCombatMusicMixActive);
+	TerGameUserSettingsPrivate::UpdateGameplaySoundMix(*Device, RestMusicMix, bWantsRestMusicMix, bRestMusicMixActive);
+	TerGameUserSettingsPrivate::UpdateGameplaySoundMix(*Device, MenuAudioMix, bWantsMenuAudioMix, bMenuAudioMixActive);
 }
 
 void UTerPIESettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)

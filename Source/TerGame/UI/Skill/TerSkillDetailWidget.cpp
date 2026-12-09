@@ -13,15 +13,50 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManager.h"
 #include "GameFramework/PlayerState.h"
+#include "Internationalization/Regex.h"
 #include "Player/Tutorial/TerTutorialComponent.h"
 #include "Player/Feature/TerMenuAccessTags.h"
 #include "Player/TerPlayerController.h"
 #include "Skill/TerSkillDefinition.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
+#include "UI/Hint/TerKeyHintRichTextDecorator.h"
 #include "UI/Skill/TerSkillNodeWidget.h"
 #include "UI/Style/TerUIPanelFrame.h"
 #include "UI/Viewmodel/TerSkillDetailViewModel.h"
+
+namespace TerSkillUIMessages
+{
+    UE_DEFINE_GAMEPLAY_TAG(DetailSelectionChanged, "Ter.Message.UI.Skill.DetailSelectionChanged");
+}
+
+namespace TerSkillDetailWidgetPrivate
+{
+    FText FormatKeyHints(const FText& Text)
+    {
+        static const FRegexPattern Pattern(TEXT("(<key\\b[^<>]*?)([ \\t]*/>)(?:[ \\t]*([Xx][1-9][0-9]*)(?![A-Za-z0-9_]))?"));
+        const FString Input = Text.ToString();
+        FRegexMatcher Matcher(Pattern, Input);
+        FString Result;
+        int32 Cursor = 0;
+        while (Matcher.FindNext())
+        {
+            Result += Input.Mid(Cursor, Matcher.GetMatchBeginning() - Cursor);
+            const FString Count = Matcher.GetCaptureGroup(3);
+            Result += Matcher.GetCaptureGroup(1);
+            Result += TEXT(" skillcount=\"");
+            Result += Count.IsEmpty() ? TEXT("1") : Count;
+            Result += TEXT("\"/>");
+            Cursor = Matcher.GetMatchEnding();
+        }
+        if (Cursor == 0)
+        {
+            return Text;
+        }
+        Result += Input.Mid(Cursor);
+        return FText::FromString(MoveTemp(Result));
+    }
+}
 
 void UTerSkillDetailWidget::NativePreConstruct()
 {
@@ -86,6 +121,14 @@ void UTerSkillDetailWidget::SetSkill(UTerSkillNodeWidget* Node)
     }
     SkillNode = Node;
     Refresh();
+}
+
+void UTerSkillDetailWidget::HandleDetailSelection(FGameplayTag, const FTerSkillDetailSelectionMessage& Message)
+{
+    if (Message.Target == this)
+    {
+        SetSkill(Message.Node.Get());
+    }
 }
 
 void UTerSkillDetailWidget::Refresh()
@@ -153,10 +196,17 @@ void UTerSkillDetailWidget::ApplyViewModel()
     {
         DescriptionText->SetText(ViewModel->Description);
     }
+    const bool bHasKeyHint = !ViewModel->KeyHintText.IsEmptyOrWhitespace();
+    const ESlateVisibility KeyHintVisibility = bHasKeyHint
+        ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
     if (KeyHintText)
     {
-        KeyHintText->SetText(ViewModel->KeyHintText);
-        KeyHintText->SetVisibility(ViewModel->KeyHintText.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+        KeyHintText->SetText(TerSkillDetailWidgetPrivate::FormatKeyHints(ViewModel->KeyHintText));
+        KeyHintText->SetVisibility(KeyHintVisibility);
+    }
+    if (SkillKeyHintLayout)
+    {
+        SkillKeyHintLayout->SetVisibility(KeyHintVisibility);
     }
     if (CostText)
     {
@@ -230,6 +280,21 @@ bool UTerSkillDetailWidget::CanAffordSkill() const
 void UTerSkillDetailWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    if (KeyHintText)
+    {
+        const auto& EntryClass = GetDefault<UTerKeyHintRichTextDecorator>()->SkillKeyHintClass;
+        if (!EntryClass.IsNull())
+        {
+            SkillKeyHintClassLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+                EntryClass.ToSoftObjectPath(), FStreamableDelegate::CreateUObject(
+                    static_cast<URichTextBlock*>(KeyHintText.Get()), &URichTextBlock::RefreshTextLayout));
+        }
+    }
+    if (UGameplayMessageSubsystem::HasInstance(this))
+    {
+        DetailSelectionListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerSkillDetailSelectionMessage>(
+            TerSkillUIMessages::DetailSelectionChanged, this, &ThisClass::HandleDetailSelection);
+    }
     if (const UTerKeyHintWidget* HintWidget = Cast<UTerKeyHintWidget>(LearnHint))
     {
         if (UButton* HintButton = HintWidget->GetKeyHintButton())
@@ -251,6 +316,12 @@ void UTerSkillDetailWidget::NativeConstruct()
 
 void UTerSkillDetailWidget::NativeDestruct()
 {
+    DetailSelectionListener.Unregister();
+    if (SkillKeyHintClassLoadHandle)
+    {
+        SkillKeyHintClassLoadHandle->CancelHandle();
+        SkillKeyHintClassLoadHandle.Reset();
+    }
     // --- 닫힌 화면에는 복귀 연출을 남기지 않는다.
     ResetHold();
     if (HoldReturnCurveLoadHandle)

@@ -30,7 +30,7 @@ bool ATerMusicRegion::IsMusicBounds(const UPrimitiveComponent* Component) const
 void ATerMusicRegion::BeginPlay()
 {
 	Super::BeginPlay();
-	if (Music.IsNull() || GetNetMode() == NM_DedicatedServer)
+	if ((Music.IsNull() && !bSuppressCombatMusic) || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}

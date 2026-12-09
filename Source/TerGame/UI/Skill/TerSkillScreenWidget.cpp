@@ -623,7 +623,18 @@ UWidget* UTerSkillScreenWidget::NativeGetDesiredFocusTarget() const
 
 void UTerSkillScreenWidget::HandleNodeSelected(UTerSkillNodeWidget* Node)
 {
-    if (SkillDetail)
+    if (!SkillDetail)
+    {
+        return;
+    }
+    if (UGameplayMessageSubsystem::HasInstance(this))
+    {
+        FTerSkillDetailSelectionMessage Message;
+        Message.Target = SkillDetail.Get();
+        Message.Node = Node;
+        UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerSkillUIMessages::DetailSelectionChanged, Message);
+    }
+    else
     {
         SkillDetail->SetSkill(Node);
     }

@@ -705,6 +705,14 @@ void UTerKeyHintWidget::SetProgress(const float InProgress)
 	ApplyProgress();
 }
 
+void UTerKeyHintWidget::RevealProgressBar()
+{
+	if (UProgressBar* Bar = FindProgressBar(); Bar && !Bar->IsVisible())
+	{
+		Bar->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+}
+
 void UTerKeyHintWidget::ApplyProgress()
 {
 	const float Curved = ProgressCurve && Progress > 0.0f && Progress < 1.0f ? ProgressCurve->GetFloatValue(Progress) : Progress;

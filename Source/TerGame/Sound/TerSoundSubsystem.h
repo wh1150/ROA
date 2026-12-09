@@ -62,6 +62,8 @@ public:
 	/** Non-spatial UI audio, including paused menus. */
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
 	void PlayUI(FGameplayTag SoundTag);
+	/** Same UI routing for legacy widgets with a direct sound reference. */
+	void PlayUISound(USoundBase* Sound);
 
 	/** Boss-tagged one-shots follow world slow motion. SourceActor is the engine concurrency owner. */
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))

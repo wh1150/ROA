@@ -2,8 +2,29 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "NativeGameplayTags.h"
 #include "Styling/SlateBrush.h"
 #include "TerSkillTreeTypes.generated.h"
+
+class UTerSkillDetailWidget;
+class UTerSkillNodeWidget;
+
+namespace TerSkillUIMessages
+{
+    UE_DECLARE_GAMEPLAY_TAG_EXTERN(DetailSelectionChanged);
+}
+
+USTRUCT()
+struct FTerSkillDetailSelectionMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    TObjectPtr<UTerSkillDetailWidget> Target;
+
+    UPROPERTY()
+    TObjectPtr<UTerSkillNodeWidget> Node;
+};
 
 // --- 스킬트리 노드의 표시 상태.
 UENUM(BlueprintType)

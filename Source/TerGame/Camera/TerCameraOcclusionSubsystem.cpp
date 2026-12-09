@@ -32,6 +32,11 @@ namespace TerCameraOcclusionSubsystemPrivate
 		return false;
 	}
 
+	bool HasExcludeTag(const AActor& Owner, const UStaticMeshComponent& Mesh, FName ExcludeTag)
+	{
+		return !ExcludeTag.IsNone() && (Owner.ActorHasTag(ExcludeTag) || Mesh.ComponentHasTag(ExcludeTag));
+	}
+
 	bool IsEligible(const UStaticMeshComponent& Mesh, FName ExcludeTag)
 	{
 		const AActor* Owner = Mesh.GetOwner();
@@ -40,7 +45,7 @@ namespace TerCameraOcclusionSubsystemPrivate
 			return false;
 		}
 
-		if (!ExcludeTag.IsNone() && (Owner->ActorHasTag(ExcludeTag) || Mesh.ComponentHasTag(ExcludeTag)))
+		if (HasExcludeTag(*Owner, Mesh, ExcludeTag))
 		{
 			return false;
 		}
@@ -151,8 +156,14 @@ namespace TerCameraOcclusionSubsystemPrivate
 		// Undo only translation and rotation to keep the query in world centimeters.
 		const FQuat Rotation = Transform.GetRotation();
 		const FVector Origin = Transform.GetLocation();
-		return IsSegmentWithinBoxDistance(Rotation.UnrotateVector(Start - Origin),
-			Rotation.UnrotateVector(End - Origin), ScaledBounds, RadiusSquared);
+		const FVector LocalStart = Rotation.UnrotateVector(Start - Origin);
+		const FVector LocalEnd = Rotation.UnrotateVector(End - Origin);
+		if (ScaledBounds.IsInsideOrOn(LocalStart) && ScaledBounds.IsInsideOrOn(LocalEnd))
+		{
+			return false;
+		}
+
+		return IsSegmentWithinBoxDistance(LocalStart, LocalEnd, ScaledBounds, RadiusSquared);
 	}
 }
 
@@ -180,7 +191,7 @@ void UTerCameraOcclusionSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	for (ULevel* Level : InWorld.GetLevels())
 	{
-		if (Level)
+		if (Level && Level->bIsVisible)
 		{
 			RegisterLevel(*Level);
 		}
@@ -228,7 +239,7 @@ void UTerCameraOcclusionSubsystem::RegisterLevel(ULevel& Level)
 		const TInlineComponentArray<UStaticMeshComponent*> Meshes(Actor);
 		for (UStaticMeshComponent* Mesh : Meshes)
 		{
-			if (IsValid(Mesh) && Mesh->bRenderInMainPass && IsEligible(*Mesh, ExcludeTag))
+			if (IsValid(Mesh) && !HasExcludeTag(*Actor, *Mesh, ExcludeTag))
 			{
 				Candidates.Add(Mesh);
 			}

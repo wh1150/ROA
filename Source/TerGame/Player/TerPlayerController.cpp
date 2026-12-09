@@ -98,6 +98,7 @@ void ATerPlayerController::BeginPlay()
 		RestPresentationListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 			TerPlayerTags::Message_Rest_Presentation, this, &ThisClass::HandleRestPresentation);
 	}
+	BeginGameplayAudio();
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
 	{
 		LoadingVisibilityHandle = Loading->OnLoadingScreenVisibilityChangedDelegate().AddUObject(this, &ThisClass::HandleLoadingVisibilityChanged);
@@ -120,6 +121,7 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	EndGameplayAudio();
 	MenuCombatStateListener.Unregister();
 	RestPresentationListener.Unregister();
 	CloseRestMenu();
@@ -182,6 +184,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 	ConsumedPingKeys.Reset();
 	if (APawn* PreviousPawn = GetPawn(); PreviousPawn && PreviousPawn != InPawn)
 	{
+		AudioRestSession.Reset();
 		CloseRestMenu();
 		UTerGameplayAbility_Rest::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
 		UTerGameplayAbility_Portal::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
@@ -191,6 +194,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 		}
 	}
 	Super::SetPawn(InPawn);
+	UpdateGameplayAudio();
 	if (UWorld* World = GetWorld())
 	{
 		if (auto* Time = World->GetSubsystem<UTerTimeControlSubsystem>()) Time->SetTimePlayer(InPawn);

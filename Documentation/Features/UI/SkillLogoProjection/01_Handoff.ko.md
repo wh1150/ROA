@@ -63,3 +63,5 @@ WBP_SkillTree의 NodeCanvas에서 대시·버스트·실드 시작 노드를 원
 기준 develop / c771e6e1b · 2026-12-09 KST · 미커밋 변경 포함
 
 WBP_SkillTree > NodeCanvas > SkillTreeLayoutBounds의 Canvas Slot 위치와 크기를 조정한다. 현재 기준 크기는 1810×780이다. 노드를 영역 안에서 이동하고 전체 보기의 위치와 줌이 유지되는지 확인한다.
+
+2026-12-10 KST · develop / 266a89c99 · 미커밋. SkillTreeLayoutBounds는 Canvas Slot의 고정·스트레치 앵커와 Size To Content를 해석한다. Size Box의 Width Override 및 Height Override는 Size To Content를 켜면 사용한다. WBP 에셋 복원 및 빌드·PIE는 미수행.
