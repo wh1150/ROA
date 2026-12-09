@@ -2,7 +2,12 @@
 
 #include "Misc/AutomationTest.h"
 #include "Abilities/GameplayAbility.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "GameplayAbilitySpec.h"
+#include "Misc/ScopeExit.h"
+#include "TimerManager.h"
+#include "UObject/Package.h"
 #include "Items/TerItemTags.h"
 #include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_PlayerCanDash.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
@@ -392,6 +397,140 @@ bool FTerBurstFollowUpReservationTest::RunTest(const FString& Parameters)
 	Combo->FinishAttack(false);
 	TestFalse(TEXT("Ending the last attack leaves no pending input"), Combo->GetPendingAbility().IsValid());
 	TestEqual(TEXT("Ending the burst clears combo history"), Combo->GetComboIndex(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerBurstGraceTest,
+	"Ter.Combat.BurstGrace",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerBurstGraceTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Test world"), World)) return false;
+	ON_SCOPE_EXIT
+	{
+		UPackage* Package = World->GetPackage();
+		World->DestroyWorld(false);
+		Package->SetDirtyFlag(false);
+	};
+	AActor* Owner = World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("Combo owner"), Owner)) return false;
+	const auto AdvanceTime = [World](const float Seconds)
+	{
+		// FTimerManager ticks once per frame.
+		++GFrameCounter;
+		World->GetTimerManager().Tick(Seconds);
+	};
+	const auto MakeCombo = [Owner]()
+	{
+		UTerComboComponent* Combo = NewObject<UTerComboComponent>(Owner);
+		Combo->ComboGraceTime = 0.3f;
+		Combo->BurstGraceTime = 0.5f;
+		Combo->OnMovementRequested.AddLambda([Combo]() { Combo->FinishAttack(true); });
+		return Combo;
+	};
+	// One weak attack that reaches CanMove and finishes without further input.
+	const auto PlayWeakToCanMove = [](UTerComboComponent* Combo)
+	{
+		Combo->BeginAttack(ETerAttackInput::Weak);
+		Combo->EnterCanMove();
+	};
+
+	UTerComboComponent* Combo = MakeCombo();
+	PlayWeakToCanMove(Combo);
+	Combo->FinishAttack(false);
+	AdvanceTime(0.2f);
+	TestTrue(TEXT("Within combo grace weak continues the combo"),
+		Combo->ResolveAttack(ETerAttackInput::Weak) == TerItemTags::Equipment_Katana_Attack2);
+	AdvanceTime(0.2f);
+	TestTrue(TEXT("After combo grace weak restarts at one"),
+		Combo->ResolveAttack(ETerAttackInput::Weak) == TerItemTags::Equipment_Katana_Attack1);
+	TestTrue(TEXT("Burst grace still resolves strong to the burst"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Burst1);
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	TestEqual(TEXT("A weak attack after combo grace starts a new history"), Combo->GetComboIndex(), 0);
+	Combo->ResetCombo();
+
+	PlayWeakToCanMove(Combo);
+	Combo->FinishAttack(false);
+	AdvanceTime(0.6f);
+	TestTrue(TEXT("After burst grace strong resolves to the standalone attack"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Attack1);
+	TestEqual(TEXT("Burst grace expiry clears history"), Combo->GetComboIndex(), 0);
+
+	PlayWeakToCanMove(Combo);
+	TestTrue(TEXT("Movement can cancel from CanMove"), Combo->RequestMovement());
+	TestTrue(TEXT("Movement cancel keeps the burst"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Burst1);
+	TestTrue(TEXT("Movement cancel ends the weak combo"),
+		Combo->ResolveAttack(ETerAttackInput::Weak) == TerItemTags::Equipment_Katana_Attack1);
+	Combo->ResetCombo();
+
+	PlayWeakToCanMove(Combo);
+	Combo->FinishAttack(false);
+	TestTrue(TEXT("Dash during burst grace is allowed"), Combo->RequestDash());
+	TestTrue(TEXT("Dash keeps the burst"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Burst1);
+	TestTrue(TEXT("Guard during burst grace is allowed"), Combo->RequestGuard());
+	TestTrue(TEXT("Guard keeps the burst"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Burst1);
+	Combo->ResetCombo();
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	Combo->OpenTransition();
+	TestTrue(TEXT("Dash can cancel from Transition before CanMove"), Combo->RequestDash());
+	TestTrue(TEXT("A dash cancel after Transition records the attack for the burst"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Burst1);
+	TestTrue(TEXT("A dash cancel after Transition ends the weak combo"),
+		Combo->ResolveAttack(ETerAttackInput::Weak) == TerItemTags::Equipment_Katana_Attack1);
+	AdvanceTime(0.6f);
+	TestTrue(TEXT("The burst from a Transition cancel also expires"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Attack1);
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	Combo->OpenDash();
+	TestTrue(TEXT("An early dash window allows the cancel"), Combo->RequestDash());
+	TestEqual(TEXT("A dash cancel before Transition clears the combo"), Combo->GetComboIndex(), 0);
+	TestTrue(TEXT("A dash cancel before Transition leaves no burst"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Attack1);
+
+	// Three recorded weak attacks, then a buffered fourth that is cancelled before its Transition.
+	const auto PlayThreeWeaksAndBeginFourth = [&PlayWeakToCanMove](UTerComboComponent* Combo)
+	{
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			PlayWeakToCanMove(Combo);
+			Combo->FinishAttack(false);
+		}
+		Combo->BeginAttack(ETerAttackInput::Weak);
+	};
+	PlayThreeWeaksAndBeginFourth(Combo);
+	TestEqual(TEXT("Three weak attacks are recorded before the fourth"), Combo->GetComboIndex(), 3);
+	Combo->OpenDash();
+	TestTrue(TEXT("An early dash window allows cancelling the fourth"), Combo->RequestDash());
+	TestEqual(TEXT("A dash cancel before Transition keeps earlier attacks only"), Combo->GetComboIndex(), 3);
+	TestTrue(TEXT("A dash cancel before Transition keeps the burst of earlier attacks"),
+		Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Burst3);
+	TestTrue(TEXT("A dash cancel before Transition ends the weak combo"),
+		Combo->ResolveAttack(ETerAttackInput::Weak) == TerItemTags::Equipment_Katana_Attack1);
+	AdvanceTime(0.6f);
+	TestEqual(TEXT("The burst from a cancel before Transition also expires"), Combo->GetComboIndex(), 0);
+
+	PlayThreeWeaksAndBeginFourth(Combo);
+	Combo->FinishAttack(true);
+	TestEqual(TEXT("A non-player cancel before Transition clears earlier attacks"), Combo->GetComboIndex(), 0);
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	Combo->OpenTransition();
+	Combo->FinishAttack(true);
+	TestEqual(TEXT("A non-player cancel after Transition still clears the combo"), Combo->GetComboIndex(), 0);
+
+	PlayWeakToCanMove(Combo);
+	Combo->FinishAttack(true);
+	TestEqual(TEXT("A cancel not requested by the player still clears the combo"), Combo->GetComboIndex(), 0);
+	Combo->OnMovementRequested.Clear();
 	return true;
 }
 

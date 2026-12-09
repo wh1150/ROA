@@ -93,6 +93,9 @@ public:
 	/** 목표별 유지 시간(Fold·Sprint는 0). */
 	float GetHoldTime(ETerWingPoseTarget Target) const;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(ClampMin="0.0", Units="CentimetersPerSecond", ToolTip="플레이어의 실제 대쉬 속도(DashSpeed × 대쉬 거리 배율)가 이 값 이상일 때만 대쉬 태그 규칙이 걸립니다. 미만이면 대쉬해도 날개가 반응하지 않습니다."))
+	float MinDashSpeed = 1100.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rules", meta=(TitleProperty="Title", ToolTip="태그별 목표 요청입니다. 여러 규칙이 함께 걸리면 Priority가 큰 규칙, 같으면 가장 최근에 걸린 규칙(같은 순간이면 배열 앞쪽)을 따르고, 없으면 Default를 따릅니다. 판정은 플레이어 태그가 바뀔 때 합니다."))
 	TArray<FTerWingTagRule> Rules;
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/HitResult.h"
 #include "GameplayTagContainer.h"
+#include "Combat/Damage/TerReflectableShot.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "VFX/Hit/TerHitVFXTypes.h"
 
@@ -38,6 +39,8 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	/** Drone-only continuation state, borrowed for this synchronous dispatch. */
 	FTerDroneParryAttackState* DroneParryAttack = nullptr;
 	double DroneBulletInterval = 0.0;
+	/** 설정되면 퍼펙트 가드한 대상이 총알 반사 스킬로 이 탄을 되돌려 보낼 수 있다. */
+	TOptional<FTerReflectableShot> ReflectableShot;
 	/** Borrowed for this dispatch. Only contacts sharing this attack can continue a held parry. */
 	FTerHeldParryAttackState* HeldParryAttack = nullptr;
 	float FixedDamage = 0.0f;

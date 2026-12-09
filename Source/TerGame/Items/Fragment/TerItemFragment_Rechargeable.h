@@ -56,6 +56,8 @@ public:
 private:
 	bool CanUse(const UTerItemInstance& Instance, FTerItemChargeStageRow& OutStage, FString& OutError) const;
 	static int32 GetMaxCharges(const UTerItemInstance& Instance, const FTerItemChargeStageRow& Stage);
+	/** 현재 단계의 회복량에 소유 플레이어의 포션 회복량 보너스를 더한 값이다. */
+	static float GetHealAmount(const UTerItemInstance& Instance, const FTerItemChargeStageRow& Stage);
 	bool ConsumeValidatedCharge(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const;
 	bool ValidateStages(FString& OutError) const;
 	bool CanMutate(const UTerInventoryManagerComponent& Inventory, const UTerItemInstance& Instance) const;

@@ -569,7 +569,7 @@ void ATerDroneCarrierSphere::UpdateCombatMove(const float DeltaSeconds)
 	}
 	AddActorWorldOffset(CombatVelocity * DeltaSeconds);
 	// 바닥 배기 연출은 지면 높이를 따라간다.
-	SnapGroundAnchor();
+	UpdateGroundPlacement(false);
 }
 
 void ATerDroneCarrierSphere::UpdateAlert(const float DeltaSeconds)
@@ -780,7 +780,7 @@ void ATerDroneCarrierSphere::BeginPlay()
 	CombatComponent->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleCombatReaction);
 	InitAbilitySystemComponent();
 
-	SnapGroundAnchor();
+	UpdateGroundPlacement(true);
 	// 자식 NinjaLive 액터의 출력 머티리얼은 그 액터의 BeginPlay 이후 생성되므로 생길 때까지 재시도한다.
 	GetWorldTimerManager().SetTimer(FluidShellBindTimer, this, &ThisClass::TryBindFluidShell, 0.1f, true, 0.0f);
 
@@ -794,6 +794,11 @@ void ATerDroneCarrierSphere::BeginPlay()
 	HurtboxCollision = Hurtbox->GetCollisionEnabled();
 	if (!bStartDormant)
 	{
+		if (FlightHeightAboveGround >= 0.0f)
+		{
+			HoverPivot->SetRelativeLocation(FlightBaseOffset);
+		}
+
 		FinishPowerUp();
 		return;
 	}
@@ -816,28 +821,47 @@ void ATerDroneCarrierSphere::BeginPlay()
 void ATerDroneCarrierSphere::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	SnapGroundAnchor();
-	// 배치 시 잠든 자세를 미리 보여준다.
+	UpdateGroundPlacement(true);
+	// 배치 시 시작 상태의 자세를 미리 보여준다.
 	HoverPivot->SetRelativeLocationAndRotation(
-		bStartDormant ? DormantPivotOffset : FVector::ZeroVector,
+		bStartDormant ? DormantPivotOffset : FlightBaseOffset,
 		bStartDormant ? DormantPivotRotation : FRotator::ZeroRotator);
 }
 
-void ATerDroneCarrierSphere::SnapGroundAnchor()
+void ATerDroneCarrierSphere::UpdateGroundPlacement(const bool bUseAsFlightReference)
 {
+	if (bUseAsFlightReference)
+	{
+		FlightBaseOffset = FVector::ZeroVector;
+	}
+
 	UWorld* World = GetWorld();
-	if (!World) return;
+	if (!World)
+	{
+		return;
+	}
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(DroneCarrierGroundAnchor), false, this);
 	TArray<AActor*> AttachedActors;
 	GetAttachedActors(AttachedActors, true, true);
 	Params.AddIgnoredActors(AttachedActors);
 
-	const FVector Start = GetActorLocation();
+	const bool bSetFlightHeight = bUseAsFlightReference && FlightHeightAboveGround >= 0.0f;
+	const FVector Placement = GetActorLocation();
+	// 원점이 바닥 표면과 맞닿은 배치도 감지할 수 있도록 표면 위에서 시작한다.
+	const FVector Start = Placement + FVector::UpVector * (bSetFlightHeight ? 1.0 : 0.0);
+	const FVector End = Placement - FVector::UpVector * GroundTraceDistance;
 	FHitResult Hit;
-	if (World->LineTraceSingleByChannel(Hit, Start, Start - FVector(0.0, 0.0, GroundTraceDistance), ECC_Visibility, Params))
+	if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
 	{
-		GroundAnchor->SetWorldLocation(Hit.ImpactPoint + FVector(0.0, 0.0, GroundAnchorHeight));
+		return;
+	}
+
+	GroundAnchor->SetWorldLocation(Hit.ImpactPoint + FVector::UpVector * GroundAnchorHeight);
+	if (bSetFlightHeight)
+	{
+		const double HeightOffset = Hit.ImpactPoint.Z + FlightHeightAboveGround - Placement.Z;
+		FlightBaseOffset = SceneRoot->GetComponentTransform().InverseTransformVector(FVector::UpVector * HeightOffset);
 	}
 }
 
@@ -943,9 +967,9 @@ void ATerDroneCarrierSphere::UpdateHover()
 
 void ATerDroneCarrierSphere::GetHoverPose(FVector& OutLocation, FRotator& OutRotation) const
 {
+	OutLocation = FlightBaseOffset;
 	if (!bHoverEnabled)
 	{
-		OutLocation = FVector::ZeroVector;
 		OutRotation = FRotator::ZeroRotator;
 		return;
 	}
@@ -959,7 +983,7 @@ void ATerDroneCarrierSphere::GetHoverPose(FVector& OutLocation, FRotator& OutRot
 
 	// 흔들림은 위치 궤적과 별도 배율을 쓴다(원본은 배율 1).
 	const float Sway = FMath::Sin(HoverTime * HoverSwaySpeed);
-	OutLocation = Offset * HoverAmplitude;
+	OutLocation += Offset * HoverAmplitude;
 	OutRotation = FRotator(Sway * HoverSwayPitch, Sway * HoverSwayYaw, 0.0f);
 }
 

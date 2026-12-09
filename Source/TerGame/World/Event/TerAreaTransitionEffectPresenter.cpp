@@ -1,5 +1,6 @@
 #include "World/Event/TerAreaTransitionEffectPresenter.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/ArrowComponent.h"
 #include "Components/BillboardComponent.h"
@@ -29,6 +30,8 @@
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Physics/TerPhysics.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Sound/TerSoundCatalogComponent.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "TerLogChannels.h"
 #include "TimerManager.h"
 #include "World/Event/TerTransitionDitherComponent.h"
@@ -94,6 +97,7 @@ namespace TerAreaTransitionEffectPresenterPrivate
 	constexpr double DebugMoveZ = 92.0;
 	/** Diagonal factor for the wave arrival at the room corner. */
 	constexpr double Diagonal = 1.415;
+	constexpr float PhaseSoundFadeOutTime = 0.25f;
 
 	UClass* GetLandscapeProxyClass()
 	{
@@ -215,6 +219,8 @@ ATerAreaTransitionEffectPresenter::ATerAreaTransitionEffectPresenter()
 	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
 	PostProcess->SetupAttachment(RootComponent);
 	PostProcess->bUnbound = true;
+
+	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 
 	HideObjectTypes = {
 		UEngineTypes::ConvertToObjectType(ECC_WorldStatic),
@@ -414,6 +420,7 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 		}
 	}
 	GetWorldTimerManager().SetTimer(CoverTimer, this, &ThisClass::HandleCoverTimer, EffectiveCoverDuration);
+	StartCoverSounds();
 	OnCoverBegin();
 }
 
@@ -467,6 +474,8 @@ void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid Request
 		HandlePlayerSolidTimer();
 	}
 	Timers.SetTimer(RevealTimer, this, &ThisClass::HandleRevealTimer, EffectiveRevealDuration);
+	StopTransitionSounds(TerAreaTransitionEffectPresenterPrivate::PhaseSoundFadeOutTime);
+	StartRevealSounds();
 	OnRevealBegin();
 }
 
@@ -529,6 +538,10 @@ void ATerAreaTransitionEffectPresenter::HandleCoverTimer()
 	{
 		GetWorldTimerManager().SetTimer(DebugLoadTimer, this, &ThisClass::HandleDebugLoaded, FMath::Max(DebugLoadSeconds, 0.01f));
 	}
+	StopTransitionSounds(TerAreaTransitionEffectPresenterPrivate::PhaseSoundFadeOutTime);
+	PlayTransitionSound(TransitionSounds.IsolationLock);
+	PlayTransitionSound(TransitionSounds.IsolationLoop);
+
 	OnIsolated();
 	OnCovered.Broadcast();
 	// The receiver may advance (even start the reveal) synchronously inside this call; nothing follows it.
@@ -595,6 +608,7 @@ void ATerAreaTransitionEffectPresenter::HandleDebugLoaded()
 
 void ATerAreaTransitionEffectPresenter::CleanupAll()
 {
+	StopTransitionSounds(0.0f);
 	StopCandidateTracking();
 	ClearTimers();
 	ClearPlayerRestoreOverlays();
@@ -617,6 +631,190 @@ void ATerAreaTransitionEffectPresenter::CleanupAll()
 	CoverStartTime = -1.0;
 	RevealStartTime = -1.0;
 	SetActorTickEnabled(false);
+}
+
+void ATerAreaTransitionEffectPresenter::StartCoverSounds()
+{
+	if (!bPlayTransitionSounds || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	PlayTransitionSound(TransitionSounds.CoverStart);
+	PlayTransitionSound(TransitionSounds.CoverRise);
+
+	if (bUseRoom && FlashMaterial)
+	{
+		ScheduleTransitionSound(TransitionSounds.Flash, CoverStartTime + PlayerSwapDelay, FlashSoundTimer);
+	}
+
+	const double MapFrontTime = GetMapFrontTime();
+	if (UsesMapWave())
+	{
+		PlayTransitionSound(TransitionSounds.TileWave);
+
+		const double WaveEndTime = CoverStartTime + MapFrontTime;
+		ScheduleWaveRepeats(
+			TransitionSounds.WaveLayer, WaveLayerInterval, WaveLayerMaxCount, WaveEndTime, WaveLayerSoundTimer);
+		ScheduleWaveRepeats(
+			TransitionSounds.TileHit, TileHitInterval, TileHitMaxCount, WaveEndTime, TileHitSoundTimer);
+	}
+
+	if (bUseRoom && bUseWalls)
+	{
+		ScheduleTransitionSound(TransitionSounds.WallClose, CoverStartTime + MapFrontTime + WallDelay, WallSoundTimer);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::StartRevealSounds()
+{
+	if (!bPlayTransitionSounds || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	PlayTransitionSound(TransitionSounds.RevealStart);
+	if (bUseRoom && bUseWalls)
+	{
+		ScheduleTransitionSound(TransitionSounds.WallOpen, RevealStartTime + RevealWallDelay, WallSoundTimer);
+	}
+	if (UsesMapWave())
+	{
+		const double MapRestoreTime = RevealStartTime + RevealWallDelay + RevealFloorDelay;
+		ScheduleTransitionSound(TransitionSounds.MapRestore, MapRestoreTime, MapRestoreSoundTimer);
+	}
+
+	const double EndPulseStart = GetEndPulseStart();
+	if (EndPulseStart >= 0.0)
+	{
+		ScheduleTransitionSound(TransitionSounds.EndPulse, RevealStartTime + EndPulseStart, EndPulseSoundTimer);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::PlayTransitionSound(FGameplayTag SoundTag)
+{
+	if (!bPlayTransitionSounds || !SoundTag.IsValid())
+	{
+		return;
+	}
+
+	if (UTerSoundSubsystem* Sounds = UTerSoundSubsystem::Get(this))
+	{
+		if (UAudioComponent* Audio = Sounds->SpawnAttached(SoundTag, RootComponent))
+		{
+			PhaseSounds.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& PlayingSound)
+			{
+				return !PlayingSound.IsValid();
+			}, EAllowShrinking::No);
+			PhaseSounds.Add(Audio);
+		}
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::ScheduleTransitionSound(FGameplayTag SoundTag, double PlayTime, FTimerHandle& Timer)
+{
+	if (!SoundTag.IsValid())
+	{
+		return;
+	}
+
+	const double Delay = PlayTime - GetWorld()->GetTimeSeconds();
+	if (Delay <= 0.0)
+	{
+		PlayTransitionSound(SoundTag);
+		return;
+	}
+
+	GetWorldTimerManager().SetTimer(
+		Timer,
+		FTimerDelegate::CreateUObject(this, &ThisClass::PlayTransitionSound, SoundTag),
+		static_cast<float>(Delay),
+		false);
+}
+
+void ATerAreaTransitionEffectPresenter::ScheduleWaveRepeats(
+	FGameplayTag SoundTag, float Interval, int32 MaxCount, double WaveEndTime, FTimerHandle& Timer)
+{
+	const double RemainingWaveTime = WaveEndTime - GetWorld()->GetTimeSeconds();
+	if (!SoundTag.IsValid() || MaxCount <= 0
+		|| !FMath::IsFinite(Interval) || Interval <= 0.0f || Interval >= RemainingWaveTime)
+	{
+		return;
+	}
+
+	FTimerManagerTimerParameters TimerParameters;
+	TimerParameters.bLoop = true;
+	// Skip missed beats after a hitch instead of playing them together.
+	TimerParameters.bMaxOncePerFrame = true;
+
+	const FTimerDelegate Repeat = FTimerDelegate::CreateWeakLambda(
+		this, [this, SoundTag, WaveEndTime, &Timer, RemainingCount = MaxCount]() mutable
+	{
+		if (GetWorld()->GetTimeSeconds() >= WaveEndTime)
+		{
+			GetWorldTimerManager().ClearTimer(Timer);
+			return;
+		}
+
+		PlayTransitionSound(SoundTag);
+		if (--RemainingCount == 0)
+		{
+			GetWorldTimerManager().ClearTimer(Timer);
+		}
+	});
+	GetWorldTimerManager().SetTimer(Timer, Repeat, Interval, TimerParameters);
+}
+
+void ATerAreaTransitionEffectPresenter::StopTransitionSounds(float FadeOutTime)
+{
+	if (UWorld* World = GetWorld())
+	{
+		FTimerManager& Timers = World->GetTimerManager();
+		Timers.ClearTimer(FlashSoundTimer);
+		Timers.ClearTimer(WallSoundTimer);
+		Timers.ClearTimer(WaveLayerSoundTimer);
+		Timers.ClearTimer(TileHitSoundTimer);
+		Timers.ClearTimer(MapRestoreSoundTimer);
+		Timers.ClearTimer(EndPulseSoundTimer);
+	}
+
+	if (FadeOutTime > 0.0f)
+	{
+		FadingSounds.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& PlayingSound)
+		{
+			return !PlayingSound.IsValid();
+		}, EAllowShrinking::No);
+
+		for (const TWeakObjectPtr<UAudioComponent>& PlayingSound : PhaseSounds)
+		{
+			if (UAudioComponent* Audio = PlayingSound.Get())
+			{
+				Audio->FadeOut(FadeOutTime, 0.0f);
+				// Cleanup can still stop this sound before the fade completes.
+				FadingSounds.Add(PlayingSound);
+			}
+		}
+	}
+	else
+	{
+		for (const TWeakObjectPtr<UAudioComponent>& PlayingSound : PhaseSounds)
+		{
+			if (UAudioComponent* Audio = PlayingSound.Get())
+			{
+				Audio->Stop();
+			}
+		}
+		for (const TWeakObjectPtr<UAudioComponent>& PlayingSound : FadingSounds)
+		{
+			if (UAudioComponent* Audio = PlayingSound.Get())
+			{
+				Audio->Stop();
+			}
+		}
+		FadingSounds.Reset();
+	}
+
+	PhaseSounds.Reset();
 }
 
 void ATerAreaTransitionEffectPresenter::ClearTimers()
@@ -647,7 +845,7 @@ void ATerAreaTransitionEffectPresenter::ComputeRoomConfig()
 
 	// Map wave: the front crosses MapRadius plus the dissolve band first; walls and ceiling wait for it (WallDelay is the gap).
 	const bool bMapWave = UsesMapWave();
-	const double MapFrontTime = bMapWave ? (MapRadius + CellSize) / (FMath::Max(static_cast<double>(MapWaveSpeed), 0.1) * CellSize) : 0.0;
+	const double MapFrontTime = GetMapFrontTime();
 	const double EffWallDelay = MapFrontTime + WallDelay;
 	const double EffCeilDelay = MapFrontTime + CeilDelay;
 
@@ -916,8 +1114,21 @@ void ATerAreaTransitionEffectPresenter::TickRoom(double Now)
 		Scroll.Y += PawnLocation.Y - Anchor.Y;
 		Pawn->SetActorLocation(FVector(Anchor.X, Anchor.Y, PawnLocation.Z), false, nullptr, ETeleportType::TeleportPhysics);
 	}
-	RoomSim.Update(Now, StepDuration, Scroll / CellSize, RoomLimits);
+	const FTerTransitionRoomSim::FStepStarts StepStarts = RoomSim.Update(Now, StepDuration, Scroll / CellSize, RoomLimits);
 	WriteRoomMPC();
+
+	// Walking steps sound only while isolated; TickRoom also runs during the cover.
+	if (State == ETerAreaTransitionEffectState::Isolated && GetNetMode() != NM_DedicatedServer)
+	{
+		if (StepStarts.bOpen)
+		{
+			PlayTransitionSound(TransitionSounds.WallStepOpen);
+		}
+		if (StepStarts.bFollow)
+		{
+			PlayTransitionSound(TransitionSounds.WallStepFollow);
+		}
+	}
 }
 
 void ATerAreaTransitionEffectPresenter::WriteRoomMPC()
@@ -1856,14 +2067,23 @@ bool ATerAreaTransitionEffectPresenter::UsesMapWave() const
 	return bUseRoom && bUseMapWave && PatternMID != nullptr;
 }
 
+double ATerAreaTransitionEffectPresenter::GetMapFrontTime() const
+{
+	if (!UsesMapWave())
+	{
+		return 0.0;
+	}
+
+	return (MapRadius + CellSize) / (FMath::Max(static_cast<double>(MapWaveSpeed), 0.1) * CellSize);
+}
+
 double ATerAreaTransitionEffectPresenter::GetEndPulseStart() const
 {
 	if (!bEndPulse || !UsesMapWave())
 	{
 		return -1.0;
 	}
-	const double MapFrontTime = (MapRadius + CellSize) / (FMath::Max(static_cast<double>(MapWaveSpeed), 0.1) * CellSize);
-	return FMath::Max(RevealWallDelay + RevealFloorDelay + MapFrontTime + EndPulseDelay, 0.0);
+	return FMath::Max(RevealWallDelay + RevealFloorDelay + GetMapFrontTime() + EndPulseDelay, 0.0);
 }
 
 float ATerAreaTransitionEffectPresenter::GetPlayerRestoreDuration() const

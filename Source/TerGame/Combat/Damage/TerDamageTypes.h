@@ -2,6 +2,7 @@
 
 #include "Combat/Data/TerCombatReactionTypes.h"
 #include "CoreMinimal.h"
+#include "Combat/Damage/TerReflectableShot.h"
 #include "GameplayEffectTypes.h"
 #include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerDamageTypes.generated.h"
@@ -56,6 +57,7 @@ struct TERGAME_API FTerCombatHitRequest
 	FTerDroneParryAttackState* DroneParryAttack = nullptr;
 	FTerHeldParryAttackState* HeldParryAttack = nullptr;
 	double DroneBulletInterval = 0.0;
+	TOptional<FTerReflectableShot> ReflectableShot;
 
 	UPROPERTY(Transient)
 	FTerHitVFXRequest HitVFX;
@@ -85,6 +87,10 @@ struct TERGAME_API FTerDamageResolution
 
 	UPROPERTY(Transient)
 	ETerDamageDefenseResult DefenseResult = ETerDamageDefenseResult::None;
+
+	/** 막은 쪽이 총알 반사 스킬로 이 탄을 되돌려 보냈다. 쏜 쪽은 기존 튕김 연출을 생략한다. */
+	UPROPERTY(Transient)
+	bool bShotReflected = false;
 
 	/** Final amount applied to Health. */
 	UPROPERTY(Transient)

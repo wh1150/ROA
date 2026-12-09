@@ -552,13 +552,39 @@ bool UTerSkillTreeWidget::ComputeViewTarget(FVector2D& OutOffset, float& OutZoom
             Bounds += Max;
         }
     }
+    // --- 디자이너가 지정한 캔버스 슬롯을 전체 보기의 고정 범위로 사용한다.
+    if (SkillTreeLayoutBounds)
+    {
+        if (const UCanvasPanelSlot* BoundsSlot = Cast<UCanvasPanelSlot>(SkillTreeLayoutBounds->Slot);
+            BoundsSlot && SkillTreeLayoutBounds->GetParent() == NodeCanvas)
+        {
+            const FAnchors Anchors = BoundsSlot->GetAnchors();
+            const FVector2D Size = BoundsSlot->GetSize();
+            if (Anchors.Minimum == Anchors.Maximum && Size.X > 0.0 && Size.Y > 0.0)
+            {
+                const FGeometry& CanvasGeometry = bHasPaintCanvasGeometry ? PaintCanvasGeometry : NodeCanvas->GetCachedGeometry();
+                const FVector2D Min = CanvasGeometry.GetLocalSize() * Anchors.Minimum
+                    + BoundsSlot->GetPosition() - Size * BoundsSlot->GetAlignment();
+                Bounds = FBox2D(Min, Min + Size);
+            }
+        }
+    }
     if (Bounds.bIsValid)
     {
-        const FVector2D Available = (TreeSize - FVector2D(2.0f * IdleFitPadding)).ComponentMax(FVector2D(1.0f));
+        const FVector2D FrameMin = IdleFitMin.ComponentMin(IdleFitMax).ClampAxes(0.0, 1.0) * TreeSize;
+        const FVector2D FrameMax = IdleFitMin.ComponentMax(IdleFitMax).ClampAxes(0.0, 1.0) * TreeSize;
+        const FVector2D FrameSize = FrameMax - FrameMin;
+        const FVector2D FitPadding = FVector2D(FMath::Max(0.0f, IdleFitPadding))
+            .ComponentMin(((FrameSize - FVector2D(1.0)) * 0.5).ComponentMax(FVector2D::ZeroVector));
+        const FVector2D Available = (FrameSize - FitPadding * 2.0).ComponentMax(FVector2D(1.0));
         const FVector2D BoundsSize = Bounds.GetSize().ComponentMax(FVector2D(1.0f));
         const float FitZoom = static_cast<float>(FMath::Min(Available.X / BoundsSize.X, Available.Y / BoundsSize.Y));
-        IdleViewZoom = ClampZoom(FMath::Min(FitZoom, IdleZoom));
-        IdleViewOffset = TreeSize * IdleAnchor - Origin - Bounds.GetCenter() * IdleViewZoom;
+        IdleViewZoom = FMath::Min(FitZoom, ClampZoom(IdleZoom));
+        const FVector2D CanvasAnchor = bUseIdleCanvasAnchor ? IdleCanvasAnchor : Bounds.GetCenter();
+        const FVector2D DesiredOrigin = TreeSize * IdleAnchor - CanvasAnchor * IdleViewZoom;
+        const FVector2D MinOrigin = FrameMin + FitPadding - Bounds.Min * IdleViewZoom;
+        const FVector2D MaxOrigin = (FrameMax - FitPadding - Bounds.Max * IdleViewZoom).ComponentMax(MinOrigin);
+        IdleViewOffset = DesiredOrigin.ComponentMax(MinOrigin).ComponentMin(MaxOrigin) - Origin;
         CanvasBounds = Bounds;
     }
 
@@ -638,7 +664,9 @@ FReply UTerSkillTreeWidget::NativeOnMouseWheel(const FGeometry& InGeometry, cons
     }
     BeginManualView();
     // --- 커서 아래 지점을 고정한 채 확대·축소한다. 연속으로 굴리면 목표 배율이 쌓이고 스프링으로 따라간다.
-    const float NewZoom = ClampZoom(ManualZoom * FMath::Pow(1.0f + WheelZoomStep, InMouseEvent.GetWheelDelta()));
+    const float RequestedZoom = ManualZoom * FMath::Pow(1.0f + WheelZoomStep, InMouseEvent.GetWheelDelta());
+    const float MinManualZoom = IdleViewZoom > 0.0f ? FMath::Min(ClampZoom(0.0f), IdleViewZoom) : ClampZoom(0.0f);
+    const float NewZoom = FMath::Clamp(RequestedZoom, MinManualZoom, ClampZoom(MaxZoom));
     const FVector2D CursorPosition = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()) - GetCanvasOrigin();
     const FVector2D Content = (CursorPosition - ManualOffset) / ManualZoom;
     ManualZoom = NewZoom;

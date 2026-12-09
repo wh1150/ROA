@@ -956,6 +956,20 @@ void UTerGameplayAbility_Rest::TryFinishRise()
 			NotifyRestMenuReady();
 			return;
 		}
+
+		if (IsSessionCurrent() && CurrentActorInfo && CurrentActorInfo->IsNetAuthority())
+		{
+			ATerPlayerState* PlayerState = Cast<ATerPlayerState>(RestASC->GetOwnerActor());
+			if (PlayerState)
+			{
+				PlayerState->SettleAbilitySystem();
+			}
+			else
+			{
+				UE_LOG(LogTer, Warning, TEXT("Rest '%s': ASC settlement requires a player state owner."),
+					*GetNameSafe(RestPoint.Get()));
+			}
+		}
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
 }

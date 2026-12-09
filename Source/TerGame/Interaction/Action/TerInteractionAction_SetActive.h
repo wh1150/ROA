@@ -14,6 +14,9 @@ public:
 	virtual bool CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const override;
 	virtual bool Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
 
+	/** Lets a target that names this interaction from its own side join Targets at runtime. */
+	void AddTarget(AActor* EventTarget) { Targets.AddUnique(EventTarget); }
+
 protected:
 	/** Placed actors that implement TerEventActivatable. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Set Active Action")

@@ -28,8 +28,9 @@ double FTerTransitionRoomSim::Distance(int32 Side, const FVector2D& ScrollCells)
 	return SideSign(Side) * (Sides[Side].Line - Axis);
 }
 
-void FTerTransitionRoomSim::Update(double Now, double StepDuration, const FVector2D& ScrollCells, const FLimits& Limits)
+FTerTransitionRoomSim::FStepStarts FTerTransitionRoomSim::Update(double Now, double StepDuration, const FVector2D& ScrollCells, const FLimits& Limits)
 {
+	FStepStarts Starts;
 	for (int32 Side = 0; Side < 4; ++Side)
 	{
 		FSide& S = Sides[Side];
@@ -66,6 +67,7 @@ void FTerTransitionRoomSim::Update(double Now, double StepDuration, const FVecto
 			S.StepDir = 1.0;
 			S.StepAlong = Along;
 			S.StepStart = Now;
+			Starts.bOpen = true;
 		}
 		else if (D > Limits.FarEff)
 		{
@@ -74,6 +76,8 @@ void FTerTransitionRoomSim::Update(double Now, double StepDuration, const FVecto
 			S.StepDir = -1.0;
 			S.StepAlong = Along;
 			S.StepStart = Now;
+			Starts.bFollow = true;
 		}
 	}
+	return Starts;
 }

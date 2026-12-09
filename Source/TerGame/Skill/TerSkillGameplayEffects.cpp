@@ -239,6 +239,66 @@ UTerGameplayEffect_SkillPotionCharge::UTerGameplayEffect_SkillPotionCharge()
 	ParameterOrder = {TerSkillTags::Data_Value};
 }
 
+UTerGameplayEffect_SkillPotionHeal::UTerGameplayEffect_SkillPotionHeal()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetPotionHealBonusAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillDashDistance::UTerGameplayEffect_SkillDashDistance()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetDashDistanceMultiplierAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Multiplicitive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillDashRechargeTime::UTerGameplayEffect_SkillDashRechargeTime()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetDashRechargeTimeReductionAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillKillShieldRecovery::UTerGameplayEffect_SkillKillShieldRecovery()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetKillShieldRecoveryAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
+UTerGameplayEffect_SkillImpactPower::UTerGameplayEffect_SkillImpactPower()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
+	Modifier.Attribute = UTerPlayerAttributeSet::GetImpactPowerAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Magnitude;
+	Magnitude.DataTag = TerSkillTags::Data_Value;
+	Modifier.ModifierMagnitude = Magnitude;
+	ParameterOrder = {TerSkillTags::Data_Value};
+}
+
 UTerGameplayEffect_SkillUnlock::UTerGameplayEffect_SkillUnlock()
 {
 	DurationPolicy = EGameplayEffectDurationType::Infinite;

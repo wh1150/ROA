@@ -28,6 +28,13 @@ struct TERGAME_API FTerTransitionRoomSim
 		double FarEff = 3.5;
 	};
 
+	/** Wall steps that began during one Update, by direction. */
+	struct FStepStarts
+	{
+		bool bOpen = false;
+		bool bFollow = false;
+	};
+
 	static FLimits MakeLimits(double RoomHalfCells, double OpenCells, double FarCells);
 
 	static double SideSign(int32 Side) { return (Side == 0 || Side == 2) ? 1.0 : -1.0; }
@@ -35,7 +42,7 @@ struct TERGAME_API FTerTransitionRoomSim
 	void Reset(double RoomHalf);
 
 	/** ScrollCells = accumulated player travel / CellSize. Order per side: finish step, safety snap, start step. */
-	void Update(double Now, double StepDuration, const FVector2D& ScrollCells, const FLimits& Limits);
+	FStepStarts Update(double Now, double StepDuration, const FVector2D& ScrollCells, const FLimits& Limits);
 
 	/** Distance in cells from the player to the wall line (positive = wall in front). */
 	double Distance(int32 Side, const FVector2D& ScrollCells) const;

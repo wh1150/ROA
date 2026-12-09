@@ -3,6 +3,9 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
+#include "GameFramework/Character.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/TerPlayerTags.h"
 #include "Animation/AnimMontage.h"
 #include "Character/BodyPart/TerWingFxPointComponent.h"
 #include "Character/BodyPart/TerWingMotionData.h"
@@ -183,6 +186,14 @@ void ATerWingActor::EvaluateTags(const UTerWingMotionData& Data)
 			{
 				Leaf.AddTagFast(Tag);
 			}
+		}
+		// 실제 대쉬 속도가 기준 미만이면 대쉬에 날개가 반응하지 않는다.
+		const ACharacter* Player = Cast<ACharacter>(ASC->GetAvatarActor());
+		const UTerCharacterMovementComponent* Movement = Player
+			? Cast<UTerCharacterMovementComponent>(Player->GetCharacterMovement()) : nullptr;
+		if (Movement && Movement->GetEffectiveDashSpeed() < Data.MinDashSpeed)
+		{
+			Leaf.RemoveTag(TerPlayerTags::State_Action_Dash);
 		}
 	}
 	// requests: the highest Priority first, then the rule that started matching most recently (same moment: array order), else Default

@@ -65,11 +65,17 @@ FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) cons
 		}
 		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
 		// 콤보 중에는 스프린트 태그가 남아 있어도 대쉬 공격을 반복하지 않고 다음 콤보로 이어간다.
-		if (AttackHistory.IsEmpty() && Movement && Movement->IsMovingOnGround() &&
+		// 약공 유예가 끝나고 버스트 유예만 남았으면 약공은 새 콤보로 본다.
+		const bool bNewWeakCombo = AttackHistory.IsEmpty() || bWeakComboExpired;
+		if (bNewWeakCombo && Movement && Movement->IsMovingOnGround() &&
 			(Movement->CanDashAttack() || (AbilitySystem &&
 				AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Locomotion_Sprint))))
 		{
 			return TerItemTags::Equipment_Katana_SprintAttack;
+		}
+		if (bWeakComboExpired)
+		{
+			return TerItemTags::Equipment_Katana_Attack1;
 		}
 		switch (AttackHistory.Num() % 4)
 		{
@@ -137,7 +143,13 @@ void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput, const bo
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ComboGraceTimer);
+		World->GetTimerManager().ClearTimer(BurstGraceTimer);
 	}
+	if (AttackInput == ETerAttackInput::Weak && bWeakComboExpired)
+	{
+		RestartWeakCombo();
+	}
+	bWeakComboExpired = false;
 	if (AttackInput == ETerAttackInput::Weak && AttackHistory.Num() == 4)
 	{
 		AttackHistory.Reset();
@@ -157,8 +169,28 @@ FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 	}
 	if (bWasCancelled || !ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_Transition) || !PendingAbility.IsValid())
 	{
-		if (!bWasCancelled && IsComboGraceActive())
+		// CanMove 전에 플레이어가 대시/가드로 끊은 약공은 그때부터 버스트 유예를 센다.
+		// Transition 이후면 끊은 타까지 기록하고, 이전이면 끊은 타만 빼고 앞 기록을 남긴다.
+		UWorld* World = GetWorld();
+		const bool bReachedTransition = ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_Transition);
+		if (bWasCancelled && bPlayerCancelRequested && World && ComboGraceTime > 0.0f && !bCurrentAttackAirborne &&
+			CurrentAttackInput == ETerAttackInput::Weak && !IsComboGraceActive() &&
+			(bReachedTransition || !AttackHistory.IsEmpty()))
 		{
+			if (bReachedTransition)
+			{
+				AttackHistory.Add(CurrentAttackInput);
+			}
+			World->GetTimerManager().SetTimer(BurstGraceTimer, this, &ThisClass::OnBurstGraceExpired,
+				FMath::Max(BurstGraceTime, ComboGraceTime), false);
+		}
+		// 유예 중 플레이어가 이동/대시/가드로 끊으면 약공 콤보만 끝내고 버스트는 남긴다.
+		if ((!bWasCancelled || bPlayerCancelRequested) && IsComboGraceActive())
+		{
+			if (bWasCancelled)
+			{
+				ExpireWeakCombo();
+			}
 			ActiveDashWindows.Reset();
 			bDashAllowedUntilAttackEnd = false;
 			SetActionState(FGameplayTag(), FGameplayTagContainer());
@@ -249,6 +281,8 @@ void UTerComboComponent::EnterCanMove()
 			AttackHistory.Add(CurrentAttackInput);
 		}
 		World->GetTimerManager().SetTimer(ComboGraceTimer, this, &ThisClass::OnComboGraceExpired, ComboGraceTime, false);
+		World->GetTimerManager().SetTimer(BurstGraceTimer, this, &ThisClass::OnBurstGraceExpired,
+			FMath::Max(BurstGraceTime, ComboGraceTime), false);
 	}
 	else
 	{
@@ -279,11 +313,12 @@ bool UTerComboComponent::RequestMovement()
 			Debug->RecordEvent(TEXT("Attack cancel requested: movement"));
 		}
 #endif
+		TGuardValue<bool> CancelGuard(bPlayerCancelRequested, true);
 		OnMovementRequested.Broadcast();
 	}
 	if (!IsAttacking() && IsComboGraceActive())
 	{
-		ResetCombo();
+		ExpireWeakCombo();
 	}
 	return !IsAttacking();
 }
@@ -347,11 +382,12 @@ bool UTerComboComponent::RequestDash()
 			Debug->RecordEvent(TEXT("Attack cancel requested: dash"));
 		}
 #endif
+		TGuardValue<bool> CancelGuard(bPlayerCancelRequested, true);
 		OnMovementRequested.Broadcast();
 	}
 	if (!IsAttacking() && IsComboGraceActive())
 	{
-		ResetCombo();
+		ExpireWeakCombo();
 	}
 	return !IsAttacking();
 }
@@ -370,11 +406,12 @@ bool UTerComboComponent::RequestGuard()
 			Debug->RecordEvent(TEXT("Attack cancel requested: guard"));
 		}
 #endif
+		TGuardValue<bool> CancelGuard(bPlayerCancelRequested, true);
 		OnMovementRequested.Broadcast();
 	}
 	if (!IsAttacking() && IsComboGraceActive())
 	{
-		ResetCombo();
+		ExpireWeakCombo();
 	}
 	return !IsAttacking();
 }
@@ -382,11 +419,46 @@ bool UTerComboComponent::RequestGuard()
 bool UTerComboComponent::IsComboGraceActive() const
 {
 	const UWorld* World = GetWorld();
-	return World && World->GetTimerManager().IsTimerActive(ComboGraceTimer);
+	return World && (World->GetTimerManager().IsTimerActive(ComboGraceTimer) || IsBurstGraceActive());
+}
+
+bool UTerComboComponent::IsBurstGraceActive() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimerManager().IsTimerActive(BurstGraceTimer);
+}
+
+void UTerComboComponent::ExpireWeakCombo()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ComboGraceTimer);
+	}
+	bWeakComboExpired = true;
+}
+
+void UTerComboComponent::RestartWeakCombo()
+{
+	AttackHistory.Reset();
 }
 
 void UTerComboComponent::OnComboGraceExpired()
 {
+	if (IsBurstGraceActive())
+	{
+		bWeakComboExpired = true;
+		return;
+	}
+	OnBurstGraceExpired();
+}
+
+void UTerComboComponent::OnBurstGraceExpired()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ComboGraceTimer);
+	}
+	bWeakComboExpired = false;
 	if (IsAttacking())
 	{
 		AttackHistory.Reset();
@@ -402,7 +474,9 @@ void UTerComboComponent::EndAirCombo()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ComboGraceTimer);
+		World->GetTimerManager().ClearTimer(BurstGraceTimer);
 	}
+	bWeakComboExpired = false;
 	NextAirAttackIndex = 0;
 	AttackHistory.Reset();
 	PendingAbility = FGameplayAbilitySpecHandle();
@@ -415,7 +489,9 @@ void UTerComboComponent::ResetCombo()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ComboGraceTimer);
+		World->GetTimerManager().ClearTimer(BurstGraceTimer);
 	}
+	bWeakComboExpired = false;
 	ActiveDashWindows.Reset();
 	bDashAllowedUntilAttackEnd = false;
 	AttackHistory.Reset();

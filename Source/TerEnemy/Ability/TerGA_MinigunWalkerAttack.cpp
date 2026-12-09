@@ -592,6 +592,7 @@ void UTerGA_MinigunWalkerAttack::ApplyShotHit(ATerMinigunWalkerCharacter& Enemy,
 	const UAbilitySystemComponent* PlayerAbilitySystem = HitPlayer->GetAbilitySystemComponent();
 	const bool bProtected = PlayerAbilitySystem && (PlayerAbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)
 		|| PlayerAbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_DodgeInvulnerable));
+	Params.ReflectableShot = Enemy.MakeReflectableShot(Params.PoiseDamage, Params.HitResult);
 	const bool bLanded = FTerCombatHitDispatcher::Dispatch(Params);
 	const bool bDead = PlayerAbilitySystem && PlayerAbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead);
 	if (bLanded && !bProtected && !bDead && Enemy.ShotKnockbackSpeed > 0.f && Enemy.ShotKnockbackHoldTime > 0.f)
