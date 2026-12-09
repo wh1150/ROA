@@ -38,7 +38,7 @@ namespace TerNuxGainPresentationComponentPrivate
 		const FVector SourceToControl = FMath::Lerp(SourceLocation, ControlPoint, Progress);
 		const FVector ControlToTarget = FMath::Lerp(ControlPoint, TargetLocation, Progress);
 		const FVector BezierLocation = FMath::Lerp(SourceToControl, ControlToTarget, Progress);
-		const double Radius = Settings.SpiralRadius * (1.0 - Progress);
+		const double Radius = Settings.SpiralRadius * 4.0 * Progress * (1.0 - Progress);
 		if (Radius <= 0.0)
 		{
 			return BezierLocation;

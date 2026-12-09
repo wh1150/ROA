@@ -87,7 +87,7 @@ public:
 	FRotator HomeRotation = FRotator::ZeroRotator;
 
 	// --------- 평시(플레이어 미발견) 이동 ---------
-	// 순찰·배회를 하는 종류인가. 제자리 개체(저격·미니건)는 false.
+	// 순찰·배회를 하는 종류인가. 제자리 개체(저격)는 false.
 	virtual bool SupportsIdleMovement() const { return true; }
 	// 플레이어를 놓치는 거리. 순찰 스쿼드가 전원 놓침을 판단할 때 쓴다.
 	virtual float GetPlayerLoseDistance() const { return 1800.f; }

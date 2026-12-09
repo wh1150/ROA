@@ -1575,6 +1575,12 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 		Gait == ETerLocomotionGait::Sprint ? Data->SprintSpeeds : Data->RunSpeeds;
 
 	MaxWalkSpeed = CalculateDirectionalSpeed(Speeds, bUseControllerDesiredRotation);
+	if (Gait != ETerLocomotionGait::Walk && AbilitySystem &&
+		!AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_InCombat))
+	{
+		MaxWalkSpeed *= Gait == ETerLocomotionGait::Sprint ?
+			Data->OutOfCombatSprintSpeedMultiplier : Data->OutOfCombatRunSpeedMultiplier;
+	}
 	MaxWalkSpeedCrouched = CalculateDirectionalSpeed(Data->CrouchSpeeds, !bOrientRotationToMovement);
 
 	if (bIsDashing)

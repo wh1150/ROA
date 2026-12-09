@@ -8,6 +8,7 @@
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundTags.h"
 #include "Suget/Scan/TerScannableComponent.h"
 #include "AbilitySystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -25,6 +26,7 @@ AStalkerBossCharacter::AStalkerBossCharacter(const FObjectInitializer& ObjectIni
 {
 	using namespace StalkerBossCharacterPrivate;
 	ScannableComponent->SetScannableInfo(NSLOCTEXT("TerBoss", "StalkerScanName", "Stalker"), FText::GetEmpty());
+	CombatMusicTag = TerSoundTags::Music_Boss_Stalker;
 
 	GaitState = CreateDefaultSubobject<UTerGaitStateComponent>(TEXT("GaitState"));
 	Gun = CreateDefaultSubobject<UBossGunComponent>(TEXT("Gun"));

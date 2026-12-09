@@ -8,11 +8,14 @@
 #include "Engine/StreamableManager.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "TerLogChannels.h"
+#include "World/Reset/TerWorldResetTags.h"
+#include "World/Reset/TerWorldResetTypes.h"
 
 UTerDropshipComponent::UTerDropshipComponent()
 {
@@ -50,6 +53,11 @@ void UTerDropshipComponent::BeginPlay()
 	}
 	SetDropshipHidden(bHiddenUntilDelivery);
 	RegisterDialogueRoute();
+	if (Owner->HasAuthority() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		ResetListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerWorldResetMessage>(
+			TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
+	}
 
 	bAutoStartPending = bAutoStart && Owner->HasAuthority();
 	if (!Paths.IsEmpty())
@@ -89,8 +97,11 @@ void UTerDropshipComponent::HandleDeliveryAssetsLoaded()
 void UTerDropshipComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bAutoStartPending = false;
+	ResetListener.Unregister();
 	UnregisterDialogueRoute();
 	ReleaseWalkingCargo();
+	// The dropship owns its cargo's lifetime, like a spawner owns its enemy (unloaded with the dropship's level).
+	DestroySpawnedCargo();
 	if (IsValid(CargoFloorOwner))
 	{
 		CargoFloorOwner->Destroy();
@@ -151,6 +162,11 @@ bool UTerDropshipComponent::StartDelivery()
 
 void UTerDropshipComponent::CancelDelivery()
 {
+	StopDelivery(true);
+}
+
+void UTerDropshipComponent::StopDelivery(bool bFailDialogue)
+{
 	bAutoStartPending = false;
 	if (bCancelling)
 	{
@@ -165,11 +181,57 @@ void UTerDropshipComponent::CancelDelivery()
 	SetDropshipHidden(bHiddenUntilDelivery);
 	if (bWasRunning)
 	{
-		// Cancelled from gameplay before the cargo dropped: the dialogue waiting on it fails.
-		CompleteDialogueAction(false, FText::FromString(TEXT("The dropship delivery was cancelled before its cargo dropped.")));
+		if (bFailDialogue)
+		{
+			// Cancelled from gameplay before the cargo dropped: the dialogue waiting on it fails.
+			CompleteDialogueAction(false, FText::FromString(TEXT("The dropship delivery was cancelled before its cargo dropped.")));
+		}
 		OnDeliveryEndedNative.Broadcast(this);
 	}
 	bCancelling = false;
+}
+
+void UTerDropshipComponent::DestroySpawnedCargo()
+{
+	const TArray<TWeakObjectPtr<APawn>> History = MoveTemp(SpawnedCargo);
+	SpawnedCargo.Reset();
+	for (const TWeakObjectPtr<APawn>& Entry : History)
+	{
+		APawn* Enemy = Entry.Get();
+		if (!IsValid(Enemy) || Enemy->IsActorBeingDestroyed())
+		{
+			continue;
+		}
+		AController* Controller = Enemy->GetController();
+		Enemy->Destroy();
+		if (IsValid(Controller) && !Controller->IsPlayerController() && !Controller->IsActorBeingDestroyed())
+		{
+			Controller->Destroy();
+		}
+	}
+}
+
+void UTerDropshipComponent::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
+{
+	AActor* Owner = GetOwner();
+	if (Message.World != GetWorld() || !IsValid(Owner) || !Owner->HasAuthority() || Owner->IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	// The event host stops its dialogue on the same reset and releases the request itself; failing the
+	// Action here would let the dialogue react before that stop when this listener runs first.
+	StopDelivery(false);
+	DestroySpawnedCargo();
+	DroppedEnemies.Reset();
+	DropIndex = 0;
+	// A finished flight leaves the owner where the sequence ended; the next delivery starts from the placement.
+	if (IsValid(Mesh) && (!Owner->GetActorLocation().Equals(InitialPlacementTransform.GetLocation())
+		|| !Owner->GetActorQuat().Equals(InitialPlacementTransform.GetRotation())))
+	{
+		Owner->SetActorLocationAndRotation(InitialPlacementTransform.GetLocation(), InitialPlacementTransform.GetRotation(),
+			false, nullptr, ETeleportType::TeleportPhysics);
+	}
 }
 
 void UTerDropshipComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

@@ -94,6 +94,12 @@ void UTerSkillScreenWidget::NativeOnActivated()
     {
         DetailBox->SetVisibility(ESlateVisibility::Collapsed);
     }
+    if (SkillDetail)
+    {
+        // --- 트리는 Pre Construct에서 첫 노드를 고르는데, 그 선택 메시지는 상세 패널이 듣기 전에 나간다.
+        // --- 열 때마다 트리 선택을 상세 패널에 직접 맞춘다.
+        SkillDetail->SetSkill(SkillTree ? SkillTree->GetSelectedNode() : nullptr);
+    }
     // --- 화면이 재사용되거나 닫혀 있는 동안 스킬이 바뀌었을 수 있으므로 다시 읽는다.
     RefreshFromSkills();
     TerSkillUI::PlaySound(this, OpenSound);
@@ -284,8 +290,6 @@ void UTerSkillScreenWidget::NativeOnInitialized()
     {
         SkillDetail->OnLearnRequested.AddDynamic(this, &ThisClass::HandleLearnRequested);
         SkillDetail->OnHoldProgressChanged.AddDynamic(this, &ThisClass::HandleHoldProgressChanged);
-        // --- 트리는 Pre Construct에서 이미 첫 노드를 골랐을 수 있다.
-        SkillDetail->SetSkill(SkillTree ? SkillTree->GetSelectedNode() : nullptr);
     }
 }
 

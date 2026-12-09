@@ -226,6 +226,8 @@ void UTerDropshipComponent::SpawnNextCargo()
 	{
 		Enemy->SpawnDefaultController();
 	}
+	SpawnedCargo.RemoveAll([](const TWeakObjectPtr<APawn>& Entry) { return !Entry.IsValid(); });
+	SpawnedCargo.Add(Enemy);
 	const int32 Index = DropIndex++;
 	if (ACharacter* Character = Cast<ACharacter>(Enemy); Character && CargoWalkDistance > 0.0f && State == BatchState)
 	{

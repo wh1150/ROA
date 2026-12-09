@@ -31,7 +31,7 @@ struct FMinigunWalkerRepositionInstanceData
 	TObjectPtr<ATerMinigunWalkerCharacter> Enemy;
 };
 
-/** 미발견. 배치 위치 주변을 무작위로 걷고 서기를 반복한다. 타깃이 생기면 성공. */
+/** 미발견. Walker 평시 이동(순찰 스쿼드면 스플라인·박스, 아니면 WanderRadius 배회, 0 이면 제자리)을 쓴다. 타깃이 생기면 성공. */
 USTRUCT(meta=(DisplayName="Minigun Walker Patrol"))
 struct TERENEMY_API FMinigunWalkerPatrolTask : public FStateTreeTaskCommonBase
 {

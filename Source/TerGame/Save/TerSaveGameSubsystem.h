@@ -41,9 +41,15 @@ public:
 	void UnregisterSaveSectionParticipant(UObject* Participant);
 	bool IsSaveSectionParticipantRegistered(const UObject* Participant) const;
 
-	/** Opens the runtime after participants are ready. A queued load is accepted asynchronously under screen cover. */
-	bool BeginRuntime(UObject* RuntimeOwner);
+	/**
+	 * Opens the runtime after participants are ready. A queued load is accepted asynchronously under screen cover.
+	 * An isolated runtime drops any queued load and rejects every save until it ends.
+	 */
+	bool BeginRuntime(UObject* RuntimeOwner, bool bIsolateFromSaveData = false);
 	void EndRuntime(UObject* RuntimeOwner);
+
+	/** True while the open runtime neither loads nor writes save data (for example, the boss challenge). */
+	bool IsRuntimeSaveIsolated() const;
 
 	/** Queues a menu-selected save to load after the next gameplay runtime opens. */
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
@@ -186,6 +192,7 @@ private:
 		const FSaveLoadCandidate& Candidate, ETerSaveFailureReason FailureReason, const FString& Error) const;
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	bool RejectLoadBusy(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGuid RequestId = FGuid());
+	bool RejectSavingDisabled(const FPendingSaveRequest& Request);
 	bool RequestManualSaveToSlotInternal(int32 SlotIndex, FGameplayTag RequestReason);
 	bool ValidateLoadRequest(const FString& SlotName, FGameplayTag RequestReason);
 	bool StartSave(const FPendingSaveRequest& Request);
@@ -238,6 +245,7 @@ private:
 	TArray<FRegisteredSaveSection> SaveSectionParticipants;
 	bool bCapturingPendingLoadFailure = false;
 	bool bRuntimeLoadFromQueue = false;
+	bool bRuntimeSaveIsolated = false;
 	bool bRuntimeLoadPresentationFailed = false;
 	TWeakObjectPtr<UObject> RuntimeLoadPresentationOwner;
 };

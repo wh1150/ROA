@@ -16,6 +16,7 @@ class ULevelSequence;
 class USkeletalMeshComponent;
 class UTerEventHostComponent;
 struct FStreamableHandle;
+struct FTerWorldResetMessage;
 
 UENUM(BlueprintType)
 enum class ETerDropshipState : uint8
@@ -209,6 +210,11 @@ private:
 	void InitializeCargoFloors();
 	void ReleaseWalkingCargo();
 	void FinishDelivery();
+	/** Stops the delivery; bFailDialogue completes a waiting dialogue Action as failed. */
+	void StopDelivery(bool bFailDialogue);
+	/** Destroys every cargo enemy this dropship has spawned, with its AI controller. */
+	void DestroySpawnedCargo();
+	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 
 	UFUNCTION()
 	void HandleSequenceFinished();
@@ -239,6 +245,11 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<APawn>> DroppedEnemies;
+
+	/** Every cargo enemy spawned since the last world reset, across deliveries. Destroyed on reset and EndPlay. */
+	TArray<TWeakObjectPtr<APawn>> SpawnedCargo;
+
+	FGameplayMessageListenerHandle ResetListener;
 
 	struct FCargoWalk
 	{

@@ -8,6 +8,7 @@
 
 class USoundClass;
 class USoundMix;
+class UTerGameplayAudioMixData;
 struct FStreamableHandle;
 
 UENUM(BlueprintType)
@@ -161,6 +162,8 @@ private:
 	void HandleAudioAssetsLoaded();
 	void ApplyGameplayAudioState();
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTerGameplayAudioMixData> GameplayAudioMixData;
 	UPROPERTY(Transient)
 	TObjectPtr<USoundMix> NonCombatMusicMix;
 	UPROPERTY(Transient)

@@ -222,7 +222,7 @@ bool ATerGameMode::PrepareSaveRuntime(FString& Reason, FString& Error)
 	}
 	// Progress must resolve rest actors during restoration; enemy spawning remains held until reveal.
 	Progress->BeginGameplayRuntime();
-	if (!Save->BeginRuntime(ReadyPlayerState))
+	if (!Save->BeginRuntime(ReadyPlayerState, bIsolateFromSaveData))
 	{
 		Error = TEXT("Could not restore the queued save.");
 		return false;

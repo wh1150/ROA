@@ -39,7 +39,8 @@ enum class ETerSaveFailureReason : uint8
 	ParseFailed,
 	SectionValidationFailed,
 	LoadInProgress,
-	RequestSuperseded
+	RequestSuperseded,
+	SavingDisabled
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerPendingLoadFailed, const FString&, SlotName);

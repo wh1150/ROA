@@ -73,6 +73,10 @@ protected:
 	UPROPERTY(Config, EditDefaultsOnly, Category="Ter|Experience")
 	FPrimaryAssetId DefaultExperience;
 
+	/** The session neither loads a queued save nor writes any save (for example, the boss challenge). */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Save", meta=(DisplayName="Isolate From Save Data"))
+	bool bIsolateFromSaveData = false;
+
 	const UTerExperienceDefinition* LoadedExperience = nullptr;
 	bool bGameplayRuntimeStarted = false;
 	bool bSaveRuntimeFailureLatched = false;
