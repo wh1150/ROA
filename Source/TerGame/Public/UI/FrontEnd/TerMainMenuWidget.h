@@ -484,7 +484,7 @@ private:
 	bool bLevelTravelRequested = false;
 	UFUNCTION() void ExitGame();
 	UFUNCTION() void HandleSettingsClosed();
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, meta=(BindWidgetOptional))
 	TObjectPtr<UTerMenuTabWidget> BossChallengeButton;
 	UPROPERTY(Transient) TObjectPtr<UTerSettingsWidget> SettingsPanel;
 	TWeakObjectPtr<UTerUIManagerSubsystem> SettingsUIManager;

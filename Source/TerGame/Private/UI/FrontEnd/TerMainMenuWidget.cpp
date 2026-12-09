@@ -1922,27 +1922,10 @@ UTerMainMenuWidget::UTerMainMenuWidget(const FObjectInitializer& ObjectInitializ
 void UTerMainMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
-	UPanelWidget* Layout = StartButton ? StartButton->GetParent() : nullptr;
-	APlayerController* PlayerController = GetOwningPlayer();
-	if (!Layout || !PlayerController)
+	if (UButton* Button = BossChallengeButton ? BossChallengeButton->GetButton() : nullptr)
 	{
-		return;
+		Button->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenBossChallenge);
 	}
-
-	BossChallengeButton = CreateWidget<UTerMenuTabWidget>(PlayerController, StartButton->GetClass());
-	if (!BossChallengeButton)
-	{
-		return;
-	}
-
-	BossChallengeButton->SetLabel(LOCTEXT("BossChallenge", "보스 챌린지"));
-	BossChallengeButton->LabelJustification = StartButton->LabelJustification;
-	BossChallengeButton->SetVisibility(ESlateVisibility::Collapsed);
-
-	const int32 ContinueIndex = Layout->GetChildIndex(ContinueButton);
-	const int32 PreviousIndex = FMath::Max(Layout->GetChildIndex(StartButton), ContinueIndex);
-	Layout->InsertChildAt(PreviousIndex + 1, BossChallengeButton, StartButton->Slot);
-	BossChallengeButton->GetButton()->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenBossChallenge);
 }
 
 void UTerMainMenuWidget::NativeConstruct()

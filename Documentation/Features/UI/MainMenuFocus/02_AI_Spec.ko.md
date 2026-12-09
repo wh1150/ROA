@@ -24,3 +24,9 @@ Tick/타이머/입력 라우터 강제 변경은 없다. 속성과 이벤트 시
 기준: develop / 36ea4015bf61a184251668478a2fda10abf7b845. 2026-11-18 KST, 미커밋 변경 포함.
 메인 메뉴 활성화 시 C++ NativeOnActivated에서 StartButton의 내부 버튼에 사용자 포커스를 준다. 메뉴 자체가 포커스를 받으면 NativeOnFocusReceived에서 NativeGetDesiredFocusTarget으로 전달한다. 새 WBP 설정이나 ViewModel/View Binding 변경은 없다. WASD는 기존 IMC_UI 방향 액션을 조회한다.
 검증: 소스 diff와 선언/정의 일치, 변경 파일 diff --check 확인. 빌드/PIE 미실행. 사용자 확인 순서: 빌드 및 에디터 재실행 → 메인 메뉴 진입 → 시작 포커스 연출 → 클릭 없이 W/S 탐색 → F/Enter 선택. 반복 메뉴 진입과 배경 클릭 후에도 버튼 조작을 확인한다.
+
+## 보스 챌린지 버튼의 WBP 배치
+
+기준 develop / 8ad8f587a · 2026-12-09 KST · 미커밋 변경 포함
+
+기존 BossChallengeButton 멤버를 BindWidgetOptional로 연결한다. WBP 트리의 이름으로 연결되며 기존 클릭 핸들러와 표시 조건을 재사용한다. 구 바이너리에서 동일 이름의 자동 생성 속성과 충돌하지 않도록 디자이너 Is Variable은 꺼 두었다.
