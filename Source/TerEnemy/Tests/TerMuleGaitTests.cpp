@@ -2,6 +2,7 @@
 
 #include "Animation/RigUnits/TerMuleHeavyPlant.h"
 #include "Animation/RigUnits/TerMuleSweep.h"
+#include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Misc/AutomationTest.h"
@@ -365,6 +366,36 @@ bool FTerMuleStationaryStompGaitTest::RunTest(const FString& Parameters)
 		Evaluate();
 		TestTrue(TEXT("No hind step starts that could not land before the lunge"),
 			Unit.Feet[2].HindStepTime < 0.0 && Unit.Feet[3].HindStepTime < 0.0);
+	}
+	{
+		// The combo finisher carries the body forward: the front stance the arms return to moves with it, and the hind
+		// foot the finisher is not kicking up steps after it.
+		namespace Combo = Ter::MuleRig::ComboStomp;
+		Unit.SweepTime = -1.0;
+		Unit.ComboStompTime = 1.0 / 60.0;
+		Evaluate();
+		Unit.ComboStompTime = 0.2;
+		Evaluate();
+		const FVector FrontTargets[] = {Unit.FootTargets[0].GetLocation(), Unit.FootTargets[1].GetLocation()};
+		// The opening strikes step the body while the left arm still stands on its stance: that stance stays planted.
+		const FVector LeftStance = FTransform(FVector(0, 300, 0)).TransformPosition(FrontTargets[0]);
+		for (const double Time : {0.5, 1.1})
+		{
+			const FTransform Opening(FVector(0, Time < 1.0 ? 330.0 : 350.0, 0));
+			Context.SetToWorldSpaceTransform(Opening);
+			Unit.ComboStompTime = Time;
+			Evaluate();
+			TestTrue(*FString::Printf(TEXT("The left stance stays planted while the opening strikes step (%.1fs)"), Time),
+				Opening.TransformPosition(Unit.FootTargets[0].GetLocation()).Equals(LeftStance, 0.01));
+		}
+		Context.SetToWorldSpaceTransform(FTransform(FVector(0, 400, 0)));
+		Unit.ComboStompTime = Combo::ImpactTimes[1] + Combo::WeightTransfer + 0.05;
+		Evaluate();
+		TestTrue(TEXT("The finisher's hind step waits for the kicked foot and steps the other"),
+			Unit.Feet[3].HindStepTime >= 0.0 && Unit.Feet[2].HindStepTime < 0.0);
+		TestTrue(TEXT("The front stance the combo returns to follows the stepped body"),
+			Unit.FootTargets[0].GetLocation().Equals(FrontTargets[0], 0.01) && Unit.FootTargets[1].GetLocation().Equals(FrontTargets[1], 0.01));
+		Unit.ComboStompTime = -1.0;
 	}
 	return true;
 }

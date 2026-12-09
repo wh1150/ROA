@@ -3,6 +3,7 @@
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Animation/RigUnits/TerRigUnit_MuleGait.h"
 #include "Animation/RigUnits/TerRigUnit_MuleBulldozer.h"
+#include "Animation/RigUnits/TerRigUnit_MuleComboStomp.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
 #include "Rigs/RigHierarchy.h"
@@ -867,6 +868,138 @@ bool FTerMuleBulldozerPoseTest::RunTest(const FString& Parameters)
 		}
 		Context.SetToWorldSpaceTransform(FTransform::Identity);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerMuleComboStepLegTest, "Ter.SilkTrap.MuleComboStepLegs",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerMuleComboStepLegTest::RunTest(const FString& Parameters)
+{
+	// Runs the combo through gait, strike arms and leg solver while the body steps toward a target the way the carrier
+	// does, turning each strike about the planted forefoot. Turning about the body instead swung the planted right toe
+	// across under the chest during the left strike, beyond the leg's reach, and the finisher rose from that contorted leg.
+	namespace Combo = Ter::MuleRig::ComboStomp;
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Ter/Enemy/MULE/Mesh/SK_MULE_Reviewed.SK_MULE_Reviewed"));
+	if (!TestNotNull(TEXT("Reviewed MULE skeleton"), Mesh)) return false;
+	const auto Simulate = [&](const TCHAR* Label, const double (&Yaws)[3], const double Advance)
+	{
+		TStrongObjectPtr<URigHierarchy> Hierarchy(NewObject<URigHierarchy>());
+		const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+		for (int32 Index = 0; Index < Ref.GetNum(); ++Index)
+		{
+			const int32 Parent = Ref.GetParentIndex(Index);
+			Hierarchy->GetController(true)->AddBone(Ref.GetBoneName(Index), Parent != INDEX_NONE
+				? FRigElementKey(Ref.GetBoneName(Parent), ERigElementType::Bone) : FRigElementKey(), Ref.GetRefBonePose()[Index], false);
+		}
+		static const FName ContactControls[] = {TEXT("CTRL_Foot_FL"), TEXT("CTRL_Foot_FR"), TEXT("CTRL_Foot_BL"), TEXT("CTRL_Foot_BR")};
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			FRigControlSettings Settings;
+			Settings.ControlType = ERigControlType::Transform;
+			Hierarchy->GetController(true)->AddControl(ContactControls[Index], FRigElementKey(), Settings,
+				FRigControlValue::Make<FTransform>(FTransform(Ter::MuleRig::GetToeTipRest(Index))));
+		}
+		SetupMuleSteeringHierarchy(Hierarchy.Get());
+		const int32 Upper = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FR_Upper"), ERigElementType::Bone));
+		const int32 Mid = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FR_Mid"), ERigElementType::Bone));
+		const int32 Knee = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FR_Lower00"), ERigElementType::Bone));
+		const int32 Toe = Hierarchy->GetIndex(FRigElementKey(TEXT("Leg_FR_Lower01"), ERigElementType::Bone));
+		const FVector ToeOffset = Hierarchy->GetGlobalTransformByIndex(Toe, true).InverseTransformPosition(Ter::MuleRig::GetToeTipRest(1));
+		FControlRigExecuteContext Context;
+		Context.Hierarchy = Hierarchy.Get();
+		Context.SetDeltaTime(1.0 / 60.0);
+		FRigUnit_MuleGait Gait;
+		Gait.MaxBodySpeed = 0.0;
+		Gait.BodyFollowHalfLife = 0.0;
+		FRigUnit_MuleComboStompFoot Arms[2];
+		Arms[1].bRight = true;
+		FRigUnit_MuleMechanism Mechanism;
+		Mechanism.bSolveBody = Mechanism.bSolveWires = false;
+		Mechanism.bUseLocomotorTargets = Mechanism.bTargetsAreFootTips = true;
+		Mechanism.Iterations = 24;
+		Mechanism.Precision = 0.05;
+		// The carrier's strike steps, in rig space: +Y forward, a positive turn about +Z is clockwise.
+		FTransform Body = FTransform::Identity;
+		const FVector Local[2] = {Ter::MuleRig::GetStompToeTip(0), Ter::MuleRig::GetStompToeTip(1)};
+		FVector Contacts[2] = {Local[0], Local[1]};
+		FTransform StepStart;
+		FVector StepPivot, StepFrom, StepTo;
+		FQuat StepTurn;
+		double Worst = 0.0, WorstTime = 0.0;
+		int32 Invalid = 0;
+		double FirstInvalid = -1.0;
+		const double Lifts[3] = {Combo::WeightTransfer, Combo::ImpactTimes[0] + Combo::WeightTransfer, Combo::ImpactTimes[1] + Combo::WeightTransfer};
+		constexpr double Step = 1.0 / 60.0;
+		for (int32 Frame = 0; Frame * Step < Combo::End; ++Frame)
+		{
+			const double Time = (Frame + 1) * Step;
+			const double Previous = Frame * Step;
+			for (int32 Beat = 0; Beat < 3; ++Beat)
+			{
+				const double Impact = Combo::ImpactTimes[Beat];
+				if (Time < Lifts[Beat] || Previous >= Impact) continue;
+				const int32 Side = Combo::IsRight(Beat) ? 1 : 0;
+				if (Previous < Lifts[Beat])
+				{
+					StepStart = Body;
+					StepPivot = Contacts[1 - Side];
+					StepPivot.Z = Body.GetLocation().Z;
+					StepTurn = FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaws[Beat]));
+					const FQuat FinalRotation = StepTurn * Body.GetRotation();
+					const FTransform Final(FinalRotation, StepPivot + StepTurn.RotateVector(Body.GetLocation() - StepPivot)
+						+ FinalRotation.RotateVector(FVector::YAxisVector) * Advance);
+					StepFrom = Contacts[Side];
+					StepTo = Final.TransformPosition(Local[Side]);
+				}
+				const double S = FMath::SmoothStep(Lifts[Beat], Impact, FMath::Min(Time, Impact));
+				const FQuat Turn = FQuat::Slerp(FQuat::Identity, StepTurn, S);
+				const FQuat FinalRotation = StepTurn * StepStart.GetRotation();
+				Body = FTransform(Turn * StepStart.GetRotation(), StepPivot + Turn.RotateVector(StepStart.GetLocation() - StepPivot)
+					+ FinalRotation.RotateVector(FVector::YAxisVector) * (Advance * S));
+				Contacts[Side] = FMath::Lerp(StepFrom, StepTo, S);
+			}
+			Context.SetToWorldSpaceTransform(Body);
+			Hierarchy->ResetPoseToInitial();
+			Gait.ComboStompTime = Time;
+			Gait.BodyPresentation = Combo::BodyPose(Time);
+			Gait.Execute(Context);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				Arms[Side].Grounded = Gait.FootTargets[Side];
+				Arms[Side].Contact = Body.InverseTransformPosition(Contacts[Side]);
+				Arms[Side].Time = Time;
+				Arms[Side].Execute(Context);
+			}
+			Mechanism.FootTargetFL = Arms[0].Result;
+			Mechanism.FootTargetFR = Arms[1].Result;
+			Mechanism.FootTargetBL = Gait.FootTargets[2];
+			Mechanism.FootTargetBR = Gait.FootTargets[3];
+			Mechanism.FootFolds = Gait.FootFolds;
+			Mechanism.AnkleCompressions = Gait.AnkleCompressions;
+			Mechanism.ComboStompTime = Time;
+			Mechanism.Execute(Context);
+			const double Error = FVector::Distance(Hierarchy->GetGlobalTransformByIndex(Toe, false).TransformPosition(ToeOffset),
+				Arms[1].Result.GetLocation());
+			if (Error > Worst)
+			{
+				Worst = Error;
+				WorstTime = Time;
+			}
+			if (!MuleLegTravelIsValid(Hierarchy.Get(), Upper, Mid, Knee))
+			{
+				if (FirstInvalid < 0.0) FirstInvalid = Time;
+				++Invalid;
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: the right foreleg reaches its strike targets (worst %.2fcm at %.3fs)"), Label, Worst, WorstTime),
+			Worst < 2.0);
+		TestTrue(FString::Printf(TEXT("%s: the right foreleg stays within its travel (%d frames out, first %.3fs)"), Label, Invalid, FirstInvalid),
+			Invalid == 0);
+	};
+	Simulate(TEXT("In place"), {0.0, 0.0, 0.0}, 0.0);
+	Simulate(TEXT("Clockwise"), {20.0, 20.0, 30.0}, 100.0);
+	Simulate(TEXT("Counter-clockwise"), {-20.0, -20.0, -15.0}, 100.0);
 	return true;
 }
 

@@ -734,6 +734,64 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			Mule->SetActorTransform(TurnStart);
 			StompDummy->SetActorLocation(DummyStart);
 		}
+		for (const double Bearing : {75.0, -75.0})
+		{
+			// The combo's first two strikes step toward the target like the sweep's flurry. The right-footed finisher steps too,
+			// turning less counter-clockwise.
+			namespace Combo = Ter::MuleRig::ComboStomp;
+			const FTransform TurnStart = Mule->GetActorTransform();
+			const FVector DummyStart = StompDummy->GetActorLocation();
+			StompDummy->SetActorLocation(Mule->GetActorLocation()
+				+ Mule->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Bearing, FVector::UpVector) * 3000.0 + FVector(0, 0, 90));
+			const double StartYaw = Mule->GetActorRotation().Yaw;
+			auto Turned = [&] { return FMath::FindDeltaAngleDegrees(StartYaw, Mule->GetActorRotation().Yaw); };
+			int32 Frames = 0;
+			const auto RunTo = [&](double Time) { while (Mule->SlamElapsed < Time && Frames++ < 600) Mule->UpdateSlam(1.0f / 60.0f); };
+			Mule->BeginComboStomp(StompDummy);
+			const FString Dir = Bearing > 0.0 ? TEXT("clockwise") : TEXT("counter-clockwise");
+			const double Sign = Bearing > 0.0 ? 1.0 : -1.0;
+			// Each strike turns about the planted forefoot, which keeps its place across the body; the advance carries it back.
+			const auto PlantedLocal = [&](int32 Side) { return Mule->GetActorTransform().InverseTransformPosition(Mule->ComboContacts[Side]); };
+			const auto CheckStep = [&](const TCHAR* Strike, int32 Planted, const FVector& Before)
+			{
+				const FVector After = PlantedLocal(Planted);
+				TestEqual(*FString::Printf(TEXT("The %s %s steps toward the target"), *Dir, Strike), Before.X - After.X, 100.0, 1.0);
+				TestEqual(*FString::Printf(TEXT("The %s %s turns about the planted forefoot"), *Dir, Strike), After.Y, Before.Y, 1.0);
+			};
+			const FVector Opener = Mule->ComboContacts[0];
+			FVector PlantedBefore = PlantedLocal(0);
+			RunTo(Combo::ImpactTimes[0]);
+			CheckStep(TEXT("first strike"), 0, PlantedBefore);
+			TestEqual(*FString::Printf(TEXT("The %s first strike turns toward the target"), *Dir), Turned(), Sign * Mule->SweepStepTurn, 0.5);
+			TestTrue(TEXT("The planted left forefoot stays put through the first strike"), Mule->ComboContacts[0].Equals(Opener, 0.01));
+			const FVector RightPlanted = Mule->ComboContacts[1];
+			PlantedBefore = PlantedLocal(1);
+			RunTo(Combo::ImpactTimes[1]);
+			CheckStep(TEXT("second strike"), 1, PlantedBefore);
+			TestEqual(*FString::Printf(TEXT("The %s second strike turns toward the target"), *Dir), Turned(), Sign * 2.0 * Mule->SweepStepTurn, 0.5);
+			TestTrue(TEXT("The planted right forefoot stays put through the second strike"), Mule->ComboContacts[1].Equals(RightPlanted, 0.01));
+			TestTrue(TEXT("The second strike lands at its spot under the stepped body"), FVector::Dist2D(
+				Mule->GetActorTransform().InverseTransformPosition(Mule->ComboContacts[0]), Mule->ComboContactLocal[0]) < 1.0);
+			const FVector Left = Mule->ComboContacts[0];
+			const double FinisherYaw = Mule->GetActorRotation().Yaw;
+			PlantedBefore = PlantedLocal(0);
+			RunTo(Combo::HeavyImpact);
+			const double FinisherTurn = FMath::FindDeltaAngleDegrees(FinisherYaw, Mule->GetActorRotation().Yaw);
+			CheckStep(TEXT("finisher"), 0, PlantedBefore);
+			TestTrue(TEXT("The planted left forefoot stays put through the finisher"), Mule->ComboContacts[0].Equals(Left, 0.01));
+			TestTrue(TEXT("The finisher lands at its spot under the stepped body"), FVector::Dist2D(
+				Mule->GetActorTransform().InverseTransformPosition(Mule->ComboContacts[1]), Mule->ComboContactLocal[1]) < 1.0);
+			if (Bearing > 0.0)
+				TestEqual(TEXT("The clockwise finisher turns to its cap"), FinisherTurn, static_cast<double>(Mule->ComboStepTurnRight), 0.5);
+			else
+				TestEqual(TEXT("The counter-clockwise finisher turns to its smaller cap"), FinisherTurn, -static_cast<double>(Mule->ComboStepTurnLeft), 0.5);
+			const FTransform Struck = Mule->GetActorTransform();
+			Mule->UpdateSlam(0.5f);
+			TestTrue(TEXT("The finisher stops stepping once it lands"), Mule->GetActorTransform().Equals(Struck, 0.01));
+			Mule->CancelSlam();
+			Mule->SetActorTransform(TurnStart);
+			StompDummy->SetActorLocation(DummyStart);
+		}
 		{
 			// A target ahead and to the right: each flurry beat steps toward it and turns, the striking foot landing at its own
 			// spot under the stepped body. The left-sweep windup then turns about the planted right forefoot until the lunge.
@@ -751,16 +809,23 @@ bool FTerMuleCarrierTest::RunTest(const FString& Parameters)
 			const FVector Opener = Mule->ComboContacts[1];
 			RunTo(Sweep::StampTimes[0] + 0.01);
 			TestEqual(TEXT("The sweep opener does not step"), FVector::Dist2D(Mule->GetActorLocation(), TurnStart.GetLocation()), 0.0, 0.01);
-			FVector Before = Mule->GetActorLocation();
+			// Each beat turns about the planted forefoot, which keeps its place across the body; the advance carries it back.
+			const auto CheckStep = [&](const TCHAR* Beat, int32 Planted, const FVector& Before)
+			{
+				const FVector After = LocalContact(Planted);
+				TestEqual(*FString::Printf(TEXT("The %s flurry beat steps toward the target"), Beat), Before.X - After.X, 100.0, 1.0);
+				TestEqual(*FString::Printf(TEXT("The %s flurry beat turns about the planted forefoot"), Beat), After.Y, Before.Y, 1.0);
+			};
+			FVector PlantedBefore = LocalContact(1);
 			RunTo(Sweep::StampTimes[1]);
-			TestEqual(TEXT("The first flurry beat steps toward the target"), FVector::Dist2D(Mule->GetActorLocation(), Before), 100.0, 1.0);
+			CheckStep(TEXT("first"), 1, PlantedBefore);
 			TestEqual(TEXT("The first flurry beat turns toward the target"), Turned(), 20.0, 0.5);
 			TestTrue(TEXT("The planted right forefoot stays put while the left strikes"), Mule->ComboContacts[1].Equals(Opener, 0.01));
 			TestTrue(TEXT("The left strike lands at its spot under the stepped body"),
 				FVector::Dist2D(LocalContact(0), Mule->ComboContactLocal[0]) < 1.0);
-			Before = Mule->GetActorLocation();
+			PlantedBefore = LocalContact(0);
 			RunTo(Sweep::StampTimes[2]);
-			TestEqual(TEXT("The second flurry beat steps toward the target"), FVector::Dist2D(Mule->GetActorLocation(), Before), 100.0, 1.0);
+			CheckStep(TEXT("second"), 0, PlantedBefore);
 			TestEqual(TEXT("The second flurry beat turns toward the target"), Turned(), 40.0, 0.5);
 			TestTrue(FString::Printf(TEXT("The right strike catches up to its spot under the stepped body (%.2fcm)"),
 				FVector::Dist2D(LocalContact(1), Mule->ComboContactLocal[1])), FVector::Dist2D(LocalContact(1), Mule->ComboContactLocal[1]) < 1.0);

@@ -492,7 +492,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", ClampMax="180", Units="deg")) float BulldozerMaxTurn = 60.0f;
 	/** 앞발이 아직 지면을 박차는 동안 미리 트는 최대 각도. 앞다리가 비틀리므로 작게 둔다. */
 	UPROPERTY(EditAnywhere, Category="MULE|Bulldozer", meta=(ClampMin="0", ClampMax="15", Units="deg")) float BulldozerPushTurn = 4.0f;
-	/** 후려치기 2연타: 한 타마다 대상 쪽으로 내딛는 최대 거리와 최대 회전. 대상이 이미 닿는 거리면 덜 내딛는다. */
+	/** 콤보 스톰프 3타(오른발 헤비): 대상 쪽으로 내딛는 최대 거리와 시계·반시계 방향 최대 회전. */
+	UPROPERTY(EditAnywhere, Category="MULE|Combo", meta=(ClampMin="0", Units="cm")) float ComboStepAdvance = 100.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Combo", meta=(ClampMin="0", ClampMax="90", Units="deg")) float ComboStepTurnRight = 30.0f;
+	UPROPERTY(EditAnywhere, Category="MULE|Combo", meta=(ClampMin="0", ClampMax="90", Units="deg")) float ComboStepTurnLeft = 15.0f;
+	/** 후려치기 2연타와 콤보 스톰프 초반 2연타: 한 타마다 대상 쪽으로 내딛는 최대 거리와 최대 회전. 대상이 이미 닿는 거리면 덜 내딛는다. */
 	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", Units="cm")) float SweepStepAdvance = 100.0f;
 	UPROPERTY(EditAnywhere, Category="MULE|Sweep", meta=(ClampMin="0", ClampMax="90", Units="deg")) float SweepStepTurn = 20.0f;
 	/** 왼다리 후리기 자세부터 뛰어들기 직전까지 디딘 오른 앞발을 축으로 도는 최고 속도와 최대 각도. 뒷발이 한 발씩 따라 디딜 수 있는 속도로 둔다. */
@@ -596,6 +600,14 @@ private:
 	void PushComboContactsToRig();
 	/** Plan and apply one flurry beat's step toward the target: move the striking contact, then carry the body over it. */
 	void UpdateSweepStep(int32 Beat, double Previous);
+	/**
+	 * Step one strike from Lift to Impact: turn toward the target within MaxTurnRight/MaxTurnLeft about the other, planted
+	 * front foot and advance at most MaxAdvance, landing the Side foot at its spot under the stepped body.
+	 */
+	void UpdateStrikeStep(double Lift, double Impact, int32 Side, double Previous, double MaxAdvance, double MaxTurnRight,
+		double MaxTurnLeft);
+	/** The strike step's start pose turned by Yaw about its planted pivot, before any advance. */
+	FTransform GetSweepStepPose(double Yaw) const;
 	void ComboStompImpact(int32 Beat);
 	void BeginStompSweep(AActor* Target);
 	UFUNCTION() void CheckSweepContacts(UControlRigComponent* Component);
@@ -851,6 +863,7 @@ private:
 	// Each front strike contact relative to the actor as cached at the attack start, and the current flurry step's plan.
 	FVector ComboContactLocal[2] = {};
 	FTransform SweepStepStart = FTransform::Identity;
+	FVector SweepStepPivot = FVector::ZeroVector;
 	double SweepStepYaw = 0.0;
 	double SweepStepDistance = 0.0;
 	FVector SweepStepFrom = FVector::ZeroVector;

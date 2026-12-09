@@ -352,21 +352,26 @@ FRigUnit_MuleGait_Execute()
 		// A turning heavy plant steps its hind legs: once the front toes are off the floor, step the hind foot that has
 		// drifted farthest from its stance under the turning body; it lands past the stance by HindStepLead.
 		// One hind foot swings at a time. The sweep's flurry steps and its windup turn step them the same way,
-		// finishing before the lunge; a hind foot the stroke is already kicking up waits for its kick to end.
+		// finishing before the lunge, and so do the combo's stepping strikes until the combo ends; a hind foot the
+		// stroke is already kicking up waits for its kick to end.
 		const bool bHeavyPlantTurning = bHeavyPlant
 			&& StationaryStompTime >= Ter::MuleRig::HeavyPlant::LegPoseTime(Ter::MuleRig::HeavyPlant::FrontPushEnd)
 			&& StationaryStompTime <= Ter::MuleRig::HeavyPlant::LegPoseTime(Ter::MuleRig::HeavyPlant::MotionTime(
 				Ter::MuleRig::HeavyPlant::ApexPlayback + Ter::MuleRig::HeavyPlant::AimFollowThrough * Ter::MuleRig::HeavyPlant::PlayRate)) + 0.01;
 		const bool bSweepStepping = bSweepStance && SweepTime >= Sweep::StampTimes[1] - 0.50 && SweepTime + HindStepDuration <= Sweep::Launch;
-		if ((bHeavyPlantTurning || bSweepStepping) && !bStartingStomp && Feet[2].HindStepTime < 0.0 && Feet[3].HindStepTime < 0.0)
+		namespace Combo = Ter::MuleRig::ComboStomp;
+		const bool bComboStepping = bCombo && SweepTime < 0.0 && ComboStompTime >= Combo::WeightTransfer
+			&& ComboStompTime + HindStepDuration <= Combo::End;
+		if ((bHeavyPlantTurning || bSweepStepping || bComboStepping) && !bStartingStomp && Feet[2].HindStepTime < 0.0 && Feet[3].HindStepTime < 0.0)
 		{
 			int32 Stepper = INDEX_NONE;
 			double Drift = HindStepTrigger;
+			const double KickTime = bSweepStepping ? (SweepTime < Sweep::LastStamp ? Sweep::StampSourceTime(SweepTime) : -1.0)
+				: bComboStepping ? ComboStompTime : -1.0;
 			for (int32 Index = 2; Index < MuleFootCount; ++Index)
 			{
 				if ((BrokenLegMask & (1 << Index)) != 0) continue;
-				if (bSweepStepping && SweepTime < Sweep::LastStamp
-					&& !Ter::MuleRig::ComboStomp::RearFootOffset(Index, Sweep::StampSourceTime(SweepTime)).IsNearlyZero(1.0)) continue;
+				if (!Combo::RearFootOffset(Index, KickTime).IsNearlyZero(1.0)) continue;
 				const double FootDrift = Planar(Feet[Index].LandWorld - GoalWorld.TransformPosition(Feet[Index].HindHome)).Size();
 				if (FootDrift > Drift)
 				{
@@ -427,6 +432,15 @@ FRigUnit_MuleGait_Execute()
 					if (Index >= 2 && (BrokenLegMask & 12) == 0 && SweepTime < Sweep::LastStamp)
 						Offset = Ter::MuleRig::ComboStomp::RearFootOffset(Index, bSweepStance ? Sweep::StampSourceTime(SweepTime) : ComboStompTime);
 					const double HindSwing = Index >= 2 && Foot.HindStepTime >= 0.0 ? StepHind(Foot, Index, TipWorld) : 0.0;
+					if (Index < 2 && SweepTime < 0.0 && !bStartingStomp && ComboStompTime >= Ter::MuleRig::ComboStomp::ImpactTimes[1])
+					{
+						// Once both striking arms own their contacts, this is only the stance they return to. Keep it under the
+						// body the strikes stepped forward, at the floor height it was planted on. Before that the left arm still
+						// stands on it, so it stays where it was planted.
+						const double GroundZ = Foot.LandWorld.Z;
+						Foot.LiftWorld = Foot.LandWorld = TipWorld = GoalWorld.TransformPosition(Foot.HindHome);
+						Foot.LiftWorld.Z = Foot.LandWorld.Z = TipWorld.Z = GroundZ;
+					}
 					Foot.PlantWorld = TipWorld + GoalWorld.TransformVector(Offset);
 					FootTargets[Index] = FTransform(GoalDelta.GetRotation(), ToWorld.InverseTransformPosition(Foot.PlantWorld));
 					FootFolds[Index] = FMath::Lerp(-0.50 * FMath::Clamp(Offset.Z / 110.0, 0.0, 1.0), -FootExtend, HindSwing);

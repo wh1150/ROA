@@ -3103,6 +3103,13 @@ void ATerMuleCarrier::UpdateSlam(const float DeltaSeconds)
 	{
 		using namespace Ter::MuleRig::ComboStomp;
 		UpdateAttackWarning(DeltaSeconds);
+		// 초반 2연타는 후려치기 2연타와 같은 걸음으로 대상 쪽에 내딛으며 돈다.
+		for (int32 Beat = 0; Beat < Finisher; ++Beat)
+			UpdateStrikeStep((Beat == 0 ? 0.0 : ImpactTimes[Beat - 1]) + WeightTransfer, ImpactTimes[Beat], IsRight(Beat) ? 1 : 0, Previous,
+				SweepStepAdvance, SweepStepTurn, SweepStepTurn);
+		// 3타(오른발 헤비)도 대상 쪽으로 한 걸음 내딛으며 돈다. 오른발을 드는 공격이라 반시계로는 덜 돈다.
+		UpdateStrikeStep(ImpactTimes[1] + WeightTransfer, HeavyImpact, 1, Previous, ComboStepAdvance, ComboStepTurnRight, ComboStepTurnLeft);
+		PushComboContactsToRig();
 		for (int32 Beat = 0; Beat < UE_ARRAY_COUNT(ImpactTimes); ++Beat)
 		{
 			if (Beat > 0)
@@ -3863,29 +3870,37 @@ void ATerMuleCarrier::UpdateSweepStep(const int32 Beat, const double Previous)
 {
 	using namespace Ter::MuleRig::Sweep;
 	// The step rides the striking foot's existing stroke, from its lift to its impact.
-	const double Lift = StampTimes[Beat] - (Beat == 1 ? 0.50 : 0.36);
-	const double Impact = StampTimes[Beat];
+	UpdateStrikeStep(StampTimes[Beat] - (Beat == 1 ? 0.50 : 0.36), StampTimes[Beat], Ter::MuleRig::ComboStomp::IsRight(Beat) ? 1 : 0,
+		Previous, SweepStepAdvance, SweepStepTurn, SweepStepTurn);
+}
+
+void ATerMuleCarrier::UpdateStrikeStep(const double Lift, const double Impact, const int32 Side, const double Previous,
+	const double MaxAdvance, const double MaxTurnRight, const double MaxTurnLeft)
+{
 	if (SlamElapsed < Lift || Previous >= Impact) return;
-	const int32 Side = Ter::MuleRig::ComboStomp::IsRight(Beat) ? 1 : 0;
 	if (Previous < Lift)
 	{
-		// Turn toward the target within SweepStepTurn, then step until the strike spot reaches it, at most SweepStepAdvance.
+		// Turn toward the target within its caps, then step until the strike spot reaches it, at most MaxAdvance.
 		SweepStepStart = GetActorTransform();
 		SweepStepYaw = SweepStepDistance = 0.0;
 		const double StartYaw = SweepStepStart.Rotator().Yaw;
+		// Turn about the other, planted front foot so it keeps its place under the body; only the advance carries it back.
+		// Turning about the body instead swings that planted foot across under the chest, beyond its leg's reach.
+		SweepStepPivot = ComboContacts[1 - Side];
+		SweepStepPivot.Z = SweepStepStart.GetLocation().Z;
 		const AActor* Target = SlamTarget.Get();
 		const FVector ToTarget = IsValid(Target) ? (Target->GetActorLocation() - SweepStepStart.GetLocation()).GetSafeNormal2D() : FVector::ZeroVector;
 		if (!ToTarget.IsNearlyZero())
 		{
-			SweepStepYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(StartYaw, ToTarget.Rotation().Yaw), -SweepStepTurn, SweepStepTurn);
-			const FTransform Turned(FRotator(0.0, StartYaw + SweepStepYaw, 0.0), SweepStepStart.GetLocation());
-			const FVector Strike = Turned.TransformPosition(ComboContactLocal[Side]);
-			SweepStepDistance = FMath::Clamp(FVector::DotProduct(Target->GetActorLocation() - Strike, Turned.GetRotation().GetForwardVector()),
-				0.0, static_cast<double>(SweepStepAdvance));
+			SweepStepYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(StartYaw, ToTarget.Rotation().Yaw), -MaxTurnLeft, MaxTurnRight);
+			const FTransform Pose = GetSweepStepPose(SweepStepYaw);
+			const FVector Strike = Pose.TransformPosition(ComboContactLocal[Side]);
+			SweepStepDistance = FMath::Clamp(FVector::DotProduct(Target->GetActorLocation() - Strike, Pose.GetRotation().GetForwardVector()),
+				0.0, MaxAdvance);
 		}
 		// The striking foot lands at its own spot under the stepped body, wherever the previous stroke left it.
-		const FRotator FinalRotation(0.0, StartYaw + SweepStepYaw, 0.0);
-		const FTransform Final(FinalRotation, SweepStepStart.GetLocation() + FinalRotation.Vector() * SweepStepDistance);
+		FTransform Final = GetSweepStepPose(SweepStepYaw);
+		Final.AddToTranslation(Final.GetRotation().GetForwardVector() * SweepStepDistance);
 		SweepStepFrom = ComboContacts[Side];
 		SweepStepTo = Final.TransformPosition(ComboContactLocal[Side]);
 		FVector Floor;
@@ -3894,13 +3909,20 @@ void ATerMuleCarrier::UpdateSweepStep(const int32 Beat, const double Previous)
 	}
 	const double Step = FMath::SmoothStep(Lift, Impact, FMath::Min(static_cast<double>(SlamElapsed), Impact));
 	ComboContacts[Side] = FMath::Lerp(SweepStepFrom, SweepStepTo, Step);
-	const double Yaw = SweepStepStart.Rotator().Yaw + SweepStepYaw * Step;
+	const FTransform Pose = GetSweepStepPose(SweepStepYaw * Step);
 	const FVector Current = GetActorLocation();
-	FVector Location = SweepStepStart.GetLocation()
+	FVector Location = Pose.GetLocation()
 		+ FRotator(0.0, SweepStepStart.Rotator().Yaw + SweepStepYaw, 0.0).Vector() * (SweepStepDistance * Step);
 	Location.Z = Current.Z;
 	FHitResult Hit;
-	GetCharacterMovement()->SafeMoveUpdatedComponent(Location - Current, FRotator(0.0, Yaw, 0.0), true, Hit);
+	GetCharacterMovement()->SafeMoveUpdatedComponent(Location - Current, Pose.Rotator(), true, Hit);
+}
+
+FTransform ATerMuleCarrier::GetSweepStepPose(const double Yaw) const
+{
+	const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(Yaw));
+	return FTransform(FRotator(0.0, SweepStepStart.Rotator().Yaw + Yaw, 0.0),
+		SweepStepPivot + Turn.RotateVector(SweepStepStart.GetLocation() - SweepStepPivot));
 }
 
 void ATerMuleCarrier::MulticastGroundDecal_Implementation(UMaterialInterface* Material, FVector_NetQuantize10 Point,
