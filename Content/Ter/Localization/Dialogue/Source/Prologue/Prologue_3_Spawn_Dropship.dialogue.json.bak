@@ -54,7 +54,7 @@
 			"advancePolicy": "Timed",
 			"continueImmediately": true,
 			"minimumDisplaySeconds": 8,
-			"next": "Node.GBC198CE2405A9E63A42F83B5FD45FAF2"
+			"next": "Node.G9573E768435B61C17475408DE8EB30A8"
 		},
 		{
 			"nodeId": "Node.GF12CF75E454FD0EFE81073B85540DBFA",
@@ -81,6 +81,12 @@
 				"bForceDetectPlayerAfterSpawn": true
 			},
 			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.G9573E768435B61C17475408DE8EB30A8",
+			"type": "Delay",
+			"seconds": 3,
+			"next": "Node.GBC198CE2405A9E63A42F83B5FD45FAF2"
 		}
 	]
 }
