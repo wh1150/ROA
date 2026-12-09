@@ -65,6 +65,7 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Missile_Launcher, "Ter.Sound.Boss.Crunch.Missile.Launcher");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Missile_Explode, "Ter.Sound.Boss.Crunch.Missile.Explode");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Missile_Warning, "Ter.Sound.Boss.Crunch.Missile.Warning");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Hit, "Ter.Sound.Boss.Crunch.Hit");
 	
 	
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Boss_GroundImpact, "Ter.ScreenEffect.Boss.GroundImpact");
@@ -81,6 +82,7 @@ namespace BossGameplayTags
 	// 스토커 사운드 (DA_StalkerSound 카탈로그 키). 몽타주의 Ter Sound notify가 태그로 고른다.
 	// 지금은 C++에서 쓰는 곳이 없어 STATIC으로 등록만 한다(C++에서 쓰게 되면 헤더에 선언으로 옮긴다).
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_Footstep, "Ter.Sound.Boss.Stalker.Footstep");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Stalker_Hit, "Ter.Sound.Boss.Stalker.Hit");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Turn, "Ter.Sound.Boss.Stalker.Turn");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_EngineLoop, "Ter.Sound.Boss.Stalker.EngineLoop");
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(Sound_Stalker_Dash, "Ter.Sound.Boss.Stalker.Dash");
