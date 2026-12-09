@@ -1,6 +1,7 @@
 #include "UI/Skill/TerSkillDetailWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "CommonRichTextBlock.h"
 #include "Components/Button.h"
 #include "Components/PanelWidget.h"
 #include "Components/Image.h"
@@ -62,7 +63,7 @@ void UTerSkillDetailWidget::NativeOnInitialized()
         this, &ThisClass::HandleViewModelChanged);
     using FFields = UTerSkillDetailViewModel::FFieldNotificationClassDescriptor;
     for (const UE::FieldNotification::FFieldId& Field : {FFields::bHasSkill, FFields::Icon, FFields::IconTint,
-        FFields::DisplayName, FFields::Description, FFields::PriceText, FFields::bShowPrice, FFields::bAffordable,
+        FFields::DisplayName, FFields::Description, FFields::KeyHintText, FFields::PriceText, FFields::bShowPrice, FFields::bAffordable,
         FFields::ButtonText, FFields::bCanLearn, FFields::HoldProgress})
     {
         ViewModel->AddFieldValueChangedDelegate(Field, Changed);
@@ -151,6 +152,11 @@ void UTerSkillDetailWidget::ApplyViewModel()
     if (DescriptionText)
     {
         DescriptionText->SetText(ViewModel->Description);
+    }
+    if (KeyHintText)
+    {
+        KeyHintText->SetText(ViewModel->KeyHintText);
+        KeyHintText->SetVisibility(ViewModel->KeyHintText.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     }
     if (CostText)
     {
