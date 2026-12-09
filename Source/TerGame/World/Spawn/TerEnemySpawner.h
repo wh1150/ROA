@@ -12,6 +12,7 @@ class AAIController;
 class AController;
 class APawn;
 class UAbilitySystemComponent;
+class ATerCharacter;
 class UMaterialInterface;
 class UTerEnemySpawnPreviewComponent;
 class UTerExperienceDefinition;
@@ -80,6 +81,10 @@ public:
 	/** Appearance completion releases readiness. Rejects stale pawns and active appearances. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Enemy Spawner")
 	void NotifyCombatReady(APawn* Enemy);
+
+	/** Asks the combat-ready enemy to detect Player through ITerEventPlayerDetection. Logs and returns false when the enemy cannot. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Enemy Spawner")
+	bool ForceDetectSpawnedEnemy(ATerCharacter* Player);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|Enemy Spawner")
 	FTerSpawnedEnemyCombatReady OnSpawnedEnemyCombatReady;

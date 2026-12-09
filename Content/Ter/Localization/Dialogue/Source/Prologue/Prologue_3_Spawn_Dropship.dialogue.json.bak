@@ -54,13 +54,33 @@
 			"advancePolicy": "Timed",
 			"continueImmediately": true,
 			"minimumDisplaySeconds": 8,
-			"next": "Node.End"
+			"next": "Node.GBC198CE2405A9E63A42F83B5FD45FAF2"
 		},
 		{
 			"nodeId": "Node.GF12CF75E454FD0EFE81073B85540DBFA",
 			"type": "Delay",
 			"seconds": 2,
 			"next": "Node.G345C838147E9E82377599A8FDF723AE6"
+		},
+		{
+			"nodeId": "Node.GBC198CE2405A9E63A42F83B5FD45FAF2",
+			"type": "Action",
+			"actionId": "Spawn DropPod",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.World.Spawn",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"Role":
+				{
+					"key": "DropPod"
+				},
+				"bForceDetectPlayerAfterSpawn": true
+			},
+			"next": "Node.End"
 		}
 	]
 }
