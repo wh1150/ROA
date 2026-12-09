@@ -13,6 +13,7 @@
 #include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "Save/TerSaveSectionSerialization.h"
+#include "VFX/TerArmorVFXComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerCurrencyComponent)
 
@@ -111,6 +112,7 @@ void UTerCurrencyComponent::HandleEnemyDeath(FGameplayTag Channel, const FTerEne
 	FTerNuxGainSource Source;
 	if (IsValid(Message.Instigator))
 	{
+		Source.DeathSource = Message.Instigator;
 		Source.SourceLocation = Message.Instigator->GetActorLocation();
 		Source.Presentation = ETerNuxGainPresentation::Absorb;
 	}
@@ -140,6 +142,18 @@ void UTerCurrencyComponent::GrantNux(const int32 Amount, const FTerNuxGainSource
 	Message.Amount = GrantedNux;
 	Message.SourceLocation = Source.SourceLocation;
 	Message.Presentation = Source.Presentation;
+	AActor* DeathSource = Source.DeathSource.Get();
+	UTerArmorVFXComponent* DeathVFX = DeathSource ? DeathSource->FindComponentByClass<UTerArmorVFXComponent>() : nullptr;
+	if (DeathVFX && DeathVFX->IsWaitingForDeathExplosion())
+	{
+		// Credit the reward immediately, but launch its visual at the actual explosion/topple event.
+		DeathVFX->OnDeathExplosion.AddWeakLambda(this, [this, Message](const FVector Location) mutable
+		{
+			Message.SourceLocation = Location;
+			UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCurrencyTags::Message_NuxGained, Message);
+		});
+		return;
+	}
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCurrencyTags::Message_NuxGained, Message);
 }
 

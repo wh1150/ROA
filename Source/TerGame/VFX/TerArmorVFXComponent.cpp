@@ -445,6 +445,7 @@ void UTerArmorVFXComponent::ReleaseDamageComponent(TObjectPtr<UNiagaraComponent>
 
 void UTerArmorVFXComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	OnDeathExplosion.Clear();
 	if (Armor)
 	{
 		Armor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorChanged);
@@ -577,6 +578,8 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 	}
 	DeathPhase = EDeathPhase::Exploded;
 	GetWorld()->GetTimerManager().ClearTimer(DeathWatchdog);
+	OnDeathExplosion.Broadcast(Mesh->GetSocketLocation(Profile->Death.ExplosionSocket));
+	OnDeathExplosion.Clear();
 	UTerArmorPresentationSubsystem* Presentation = GetNetMode() != NM_DedicatedServer ? Budget() : nullptr;
 	if (GetNetMode() != NM_DedicatedServer)
 	{
@@ -996,6 +999,7 @@ void UTerArmorVFXComponent::FinishDeath()
 
 void UTerArmorVFXComponent::ResetPresentationForReuse()
 {
+	OnDeathExplosion.Clear();
 	if (!Profile || (!Armor && !HealthSource) || !GetOwner() || !GetWorld())
 	{
 		return;

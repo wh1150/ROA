@@ -22,6 +22,7 @@ struct FTerArmorVFXPart;
 struct FOnAttributeChangeData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerArmorDeathPresentationFinishedDelegate, AActor*, DeadActor);
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerArmorDeathExplosionDelegate, FVector);
 
 USTRUCT()
 struct FTerArmorVFXRuntimePart
@@ -80,6 +81,10 @@ public:
 	/** Called by the montage notify; repeated calls and stale notifies have no effect. */
 	UFUNCTION(BlueprintCallable, Category="Armor VFX|Death")
 	void TriggerDeathExplosion();
+
+	/** One-shot notification when the body explodes or starts toppling, before corpse cleanup. */
+	FTerArmorDeathExplosionDelegate OnDeathExplosion;
+	bool IsWaitingForDeathExplosion() const { return DeathPhase == EDeathPhase::Malfunction; }
 
 	/** Small blast on one bone while malfunctioning; ignored outside the malfunction phase. */
 	UFUNCTION(BlueprintCallable, Category="Armor VFX|Death")
