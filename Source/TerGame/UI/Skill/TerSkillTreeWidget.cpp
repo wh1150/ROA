@@ -972,15 +972,30 @@ bool UTerSkillTreeWidget::BuildEdgePoints(const FGeometry& Geometry, const int32
     if (LineStyle == ETerSkillLineStyle::Trace)
     {
         // --- 중심끼리 대각선(45도)-직선-대각선 경로를 만든다. 직선은 두 노드 사이 차이가 큰 축을 따른다.
-        const FVector2D Delta = ChildCenter - ParentCenter;
+        const UTerSkillNodeWidget& Node = *Entries[EntryIndex].Widget;
+        const FVector2D RouteStart = ParentCenter + Node.TraceStartOffset * CurrentZoom;
+        const FVector2D RouteEnd = ChildCenter + Node.TraceEndOffset * CurrentZoom;
+        const FVector2D Delta = RouteEnd - RouteStart;
         const FVector2D Abs = Delta.GetAbs();
-        const FVector2D Sign(Delta.X < 0.0 ? -1.0 : 1.0, Delta.Y < 0.0 ? -1.0 : 1.0);
-        const FVector2D Diagonal = Sign * FMath::Min(Abs.X, Abs.Y);
-        const FVector2D Run = Abs.X >= Abs.Y ? FVector2D(Delta.X - Diagonal.X, 0.0) : FVector2D(0.0, Delta.Y - Diagonal.Y);
-        const double Bend = FMath::Clamp(Entries[EntryIndex].Widget->LineBend, 0.0f, 1.0f);
-        const FVector2D Corner = ParentCenter + Diagonal * Bend;
-        const FVector2D Path[] = { ParentCenter, Corner, Corner + Run, ChildCenter };
-        TArray<FVector2D, TInlineAllocator<4>> Points;
+        const bool bHorizontal = Node.TraceMiddleDirection == ETerSkillTraceMiddleDirection::Horizontal
+            || (Node.TraceMiddleDirection == ETerSkillTraceMiddleDirection::Auto && Abs.X >= Abs.Y);
+        const double Along = bHorizontal ? Abs.X : Abs.Y;
+        const double Across = bHorizontal ? Abs.Y : Abs.X;
+        // --- 지정 축의 간격이 짧으면 보조 직선으로 나머지 거리를 흡수해 45도를 유지한다.
+        const bool bNeedsCrossRun = Across >= Along && Node.TraceMiddleDirection != ETerSkillTraceMiddleDirection::Auto;
+        const double Approach = bNeedsCrossRun ? Along * 0.5 : Across;
+        const FVector2D Run = bHorizontal
+            ? FVector2D(FMath::Sign(Delta.X) * (Along - Approach), 0.0)
+            : FVector2D(0.0, FMath::Sign(Delta.Y) * (Along - Approach));
+        const FVector2D Diagonal(FMath::Sign(Delta.X) * Approach, FMath::Sign(Delta.Y) * Approach);
+        const FVector2D CrossRun = Delta - Run - Diagonal;
+        const double Bend = FMath::Clamp(Node.LineBend, 0.0f, 1.0f);
+        // --- 보조 직선이 있는 경로는 두 대각선을 남겨 직각 접합을 방지한다.
+        const double DiagonalSplit = bNeedsCrossRun ? FMath::Clamp(Bend, 0.25, 0.75) : Bend;
+        const FVector2D ApproachStart = RouteStart + CrossRun * Bend;
+        const FVector2D Corner = ApproachStart + Diagonal * DiagonalSplit;
+        const FVector2D Path[] = { RouteStart, ApproachStart, Corner, Corner + Run, RouteEnd - CrossRun * (1.0 - Bend), RouteEnd };
+        TArray<FVector2D, TInlineAllocator<6>> Points;
         for (const FVector2D& Point : Path)
         {
             if (Points.IsEmpty() || !Points.Last().Equals(Point, 0.01))

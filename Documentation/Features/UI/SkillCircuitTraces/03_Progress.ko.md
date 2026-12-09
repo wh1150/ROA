@@ -21,3 +21,15 @@
 ## 다음 단계
 
 PIE에서 배선의 반복 밀도와 노드 주변 배치를 확인한다. 경로에 부착된 분기가 필요하면 `UTerSkillTreeWidget::DrawEdgeDecor`의 실제 경로 좌표를 사용해 별도 라인 생성으로 연결한다.
+
+## Skill Tree 연결선 방향과 오프셋
+
+기준 develop / aaa3c144a · 2026-12-09 KST · 미커밋 변경 포함
+
+이전 Counter Diagonal, 길이, 임곗값 변경을 롤백했다. 가로·세로 선택과 연결 기준점 오프셋을 구현했다. 변경 범위 diff 확인 완료. 빌드와 PIE는 미실행이다.
+
+## Trace 각도 통일
+
+기준 develop / aaa3c144a · 2026-12-09 KST · 미커밋 변경 포함
+
+대표 좌표 및 Line Bend 경계값의 기하 검산과 변경 범위 diff 검사 완료. C++ 빌드와 PIE는 미실행.
