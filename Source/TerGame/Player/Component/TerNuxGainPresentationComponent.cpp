@@ -15,6 +15,56 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerNuxGainPresentationComponent)
 
+namespace TerNuxGainPresentationComponentPrivate
+{
+	FVector EvaluateFlightLocation(
+		const FVector& SourceLocation,
+		const FVector& ControlPoint,
+		const FVector& TargetLocation,
+		const UTerNuxGainPresentationSettings& Settings,
+		const float TimeAlpha,
+		const double SpiralPhase)
+	{
+		if (TimeAlpha <= 0.0f)
+		{
+			return SourceLocation;
+		}
+
+		const FRichCurve* ProgressCurve = Settings.FlightProgressCurve.GetRichCurveConst();
+		const float Progress = ProgressCurve->IsEmpty()
+			? FMath::SmoothStep(0.0f, 1.0f, TimeAlpha)
+			: FMath::Clamp(ProgressCurve->Eval(TimeAlpha), 0.0f, 1.0f);
+
+		const FVector SourceToControl = FMath::Lerp(SourceLocation, ControlPoint, Progress);
+		const FVector ControlToTarget = FMath::Lerp(ControlPoint, TargetLocation, Progress);
+		const FVector BezierLocation = FMath::Lerp(SourceToControl, ControlToTarget, Progress);
+		const double Radius = Settings.SpiralRadius * (1.0 - Progress);
+		if (Radius <= 0.0)
+		{
+			return BezierLocation;
+		}
+
+		const FVector Tangent = (ControlToTarget - SourceToControl).GetSafeNormal();
+		if (Tangent.IsZero())
+		{
+			return BezierLocation;
+		}
+
+		FVector SpiralSide = FVector::CrossProduct(FVector::UpVector, Tangent).GetSafeNormal();
+		if (SpiralSide.IsZero())
+		{
+			SpiralSide = FVector::CrossProduct(FVector::RightVector, Tangent).GetSafeNormal();
+		}
+		const FVector SpiralUp = FVector::CrossProduct(Tangent, SpiralSide);
+
+		const double Angle = SpiralPhase + UE_DOUBLE_TWO_PI * Settings.SpiralTurns * Progress;
+		double SinAngle;
+		double CosAngle;
+		FMath::SinCos(&SinAngle, &CosAngle, Angle);
+		return BezierLocation + Radius * (SpiralSide * CosAngle + SpiralUp * SinAngle);
+	}
+}
+
 UTerNuxGainPresentationComponent::UTerNuxGainPresentationComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -92,7 +142,14 @@ void UTerNuxGainPresentationComponent::HandleNuxGained(FGameplayTag Channel, con
 	const double MinFlightTime = FMath::Max(Settings->MinFlightTime, 0.01f);
 	const double MaxFlightTime = FMath::Max(static_cast<double>(Settings->MaxFlightTime), MinFlightTime);
 	const float FlightTime = static_cast<float>(FMath::Clamp(Distance / FlightSpeed, MinFlightTime, MaxFlightTime));
-	const double ArrivalTime = GetWorld()->GetTimeSeconds() + FlightTime;
+	const double StartTime = GetWorld()->GetTimeSeconds();
+
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, TargetLocation - Message.SourceLocation)
+		.GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+	const float SideOffset = FMath::FRandRange(-Settings->CurveSideOffsetMax, Settings->CurveSideOffsetMax);
+	const FVector ControlPoint = (Message.SourceLocation + TargetLocation) * 0.5
+		+ FVector::UpVector * Settings->CurveHeight + Side * SideOffset;
+	const double SpiralPhase = FMath::FRandRange(0.0, UE_DOUBLE_TWO_PI);
 
 	UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 		this, Settings->FlightSystem, Message.SourceLocation,
@@ -108,8 +165,13 @@ void UTerNuxGainPresentationComponent::HandleNuxGained(FGameplayTag Channel, con
 	FFlight& Flight = Flights.AddDefaulted_GetRef();
 	Flight.PlayerState = PlayerState;
 	Flight.Effect = Effect;
-	Flight.ArrivalTime = ArrivalTime;
+	Flight.SourceLocation = Message.SourceLocation;
+	Flight.ControlPoint = ControlPoint;
+	Flight.StartTime = StartTime;
+	Flight.FlightTime = FlightTime;
+	Flight.SpiralPhase = SpiralPhase;
 	Flight.Amount = Message.Amount;
+
 	SetComponentTickEnabled(true);
 }
 
@@ -129,25 +191,40 @@ void UTerNuxGainPresentationComponent::TickComponent(
 	const bool bHasPlayerState = PlayerState.IsValid();
 	const double Now = GetWorld()->GetTimeSeconds();
 	const FVector TargetLocation = GetTargetLocation(*Character);
-	const FName TargetLocationParameter = Settings->TargetLocationParameter;
+	const FName& TargetLocationParameter = Settings->TargetLocationParameter;
 	TArray<int32, TInlineAllocator<4>> ArrivedAmounts;
 
 	Flights.RemoveAll([&](const FFlight& Flight)
 	{
 		UNiagaraComponent* Effect = Flight.Effect.Get();
 		const bool bSamePlayer = bHasPlayerState && Flight.PlayerState == PlayerState;
-		if (bSamePlayer && Now < Flight.ArrivalTime)
+		const double ArrivalTime = Flight.StartTime + Flight.FlightTime;
+		if (bSamePlayer && Now < ArrivalTime)
 		{
 			if (Effect)
 			{
+				const float TimeAlpha = static_cast<float>((Now - Flight.StartTime) / Flight.FlightTime);
+				const FVector Location = TerNuxGainPresentationComponentPrivate::EvaluateFlightLocation(
+					Flight.SourceLocation, Flight.ControlPoint, TargetLocation, *Settings, TimeAlpha, Flight.SpiralPhase);
+
 				Effect->SetVariableVec3(TargetLocationParameter, TargetLocation);
+				Effect->SetWorldLocation(Location);
 			}
+
 			return false;
 		}
 
 		if (Effect)
 		{
-			Effect->DestroyComponent();
+			if (bSamePlayer)
+			{
+				Effect->SetWorldLocation(TargetLocation);
+				Effect->Deactivate();
+			}
+			else
+			{
+				Effect->DestroyComponent();
+			}
 		}
 
 		if (bSamePlayer)

@@ -31,7 +31,11 @@ private:
 	{
 		TWeakObjectPtr<ATerPlayerState> PlayerState;
 		TWeakObjectPtr<UNiagaraComponent> Effect;
-		double ArrivalTime = 0.0;
+		FVector SourceLocation = FVector::ZeroVector;
+		FVector ControlPoint = FVector::ZeroVector;
+		double StartTime = 0.0;
+		float FlightTime = 0.0f;
+		double SpiralPhase = 0.0;
 		int32 Amount = 0;
 	};
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Curves/CurveFloat.h"
 #include "Engine/DataAsset.h"
 #include "TerNuxGainPresentationSettings.generated.h"
 
@@ -21,10 +22,25 @@ public:
 	float FlightSpeed = 1200.0f;
 
 	UPROPERTY(EditAnywhere, Category="NUX|Flight", meta=(ClampMin="0.01", Units="s"))
-	float MinFlightTime = 0.2f;
+	float MinFlightTime = 0.75f;
 
 	UPROPERTY(EditAnywhere, Category="NUX|Flight", meta=(ClampMin="0.01", Units="s"))
 	float MaxFlightTime = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="NUX|Flight", meta=(Units="cm"))
+	float CurveHeight = 150.0f;
+
+	UPROPERTY(EditAnywhere, Category="NUX|Flight", meta=(ClampMin="0.0", Units="cm"))
+	float CurveSideOffsetMax = 120.0f;
+
+	UPROPERTY(EditAnywhere, Category="NUX|Flight", meta=(ClampMin="0.0", Units="cm"))
+	float SpiralRadius = 40.0f;
+
+	UPROPERTY(EditAnywhere, Category="NUX|Flight")
+	float SpiralTurns = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category="NUX|Flight")
+	FRuntimeFloatCurve FlightProgressCurve;
 
 	UPROPERTY(EditAnywhere, Category="NUX|Flight")
 	FName TargetSocket;
