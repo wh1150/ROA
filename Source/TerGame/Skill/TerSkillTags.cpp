@@ -18,7 +18,10 @@ namespace TerSkillTags
 	UE_DEFINE_GAMEPLAY_TAG(Shield_RegenUp1, "Ter.Skill.Shield.RegenUp1");
 	UE_DEFINE_GAMEPLAY_TAG(Power_CapacityUp1, "Ter.Skill.Power.CapacityUp1");
 	UE_DEFINE_GAMEPLAY_TAG(Shield_FirstRecoveryUp1, "Ter.Skill.Shield.FirstRecoveryUp1");
-	UE_DEFINE_GAMEPLAY_TAG(Burst_FollowUp, "Ter.Skill.Burst.FollowUp");
+	UE_DEFINE_GAMEPLAY_TAG(Burst_FollowUp1, "Ter.Skill.Burst.FollowUp1");
+	UE_DEFINE_GAMEPLAY_TAG(Burst_FollowUp2, "Ter.Skill.Burst.FollowUp2");
+	UE_DEFINE_GAMEPLAY_TAG(Burst_FollowUp3, "Ter.Skill.Burst.FollowUp3");
+	UE_DEFINE_GAMEPLAY_TAG(Burst_FollowUp4, "Ter.Skill.Burst.FollowUp4");
 	UE_DEFINE_GAMEPLAY_TAG(Health_MaxHPUp1, "Ter.Skill.Health.MaxHPUp1");
 	UE_DEFINE_GAMEPLAY_TAG(Health_MaxHPUp2, "Ter.Skill.Health.MaxHPUp2");
 	UE_DEFINE_GAMEPLAY_TAG(Shield_CapacityUp2, "Ter.Skill.Shield.CapacityUp2");
