@@ -3,8 +3,10 @@
 #include "World/Event/TerAreaTransitionPresenter.h"
 #include "World/Event/TerTransitionRoomSim.h"
 #include "Engine/EngineTypes.h"
+#include "GameplayTagContainer.h"
 #include "TerAreaTransitionEffectPresenter.generated.h"
 
+class UAudioComponent;
 class UInstancedStaticMeshComponent;
 class ULevel;
 class ULightComponent;
@@ -18,6 +20,7 @@ class URectLightComponent;
 class USkyLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTerSoundCatalogComponent;
 class UTerTransitionDitherComponent;
 
 /** Inner wall layer opening style when a wall steps outward. Seen from inside the room. */
@@ -52,6 +55,52 @@ enum class ETerAreaTransitionEffectState : uint8
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerAreaTransitionEffectSignal);
+
+/** Class defaults map each transition cue to an optional catalog tag. */
+USTRUCT(BlueprintType)
+struct FTerAreaTransitionSounds
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cover", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag CoverStart;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cover", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag CoverRise;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cover", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag Flash;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cover", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag TileWave;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cover", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag WaveLayer;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cover", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag TileHit;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cover", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag WallClose;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Isolation", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag IsolationLock;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Isolation", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag IsolationLoop;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reveal", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag RevealStart;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reveal", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag WallOpen;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reveal", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag MapRestore;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reveal", meta=(Categories="Ter.Sound.World.AreaTransition"))
+	FGameplayTag EndPulse;
+};
 
 /** One player mesh slot replaced by the holo material. The original material is held strongly (it may be a MID). */
 USTRUCT()
@@ -142,6 +191,25 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|Area Transition")
 	FTerAreaTransitionEffectSignal OnRevealed;
+
+	/** Allow a Blueprint child to mute the inherited sound set. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition Sound")
+	bool bPlayTransitionSounds = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition Sound", meta=(EditCondition="bPlayTransitionSounds"))
+	FTerAreaTransitionSounds TransitionSounds;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition Sound", meta=(ClampMin="0.01", Units="s"))
+	float WaveLayerInterval = 0.16f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition Sound", meta=(ClampMin="0"))
+	int32 WaveLayerMaxCount = 12;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition Sound", meta=(ClampMin="0.01", Units="s"))
+	float TileHitInterval = 0.11f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition Sound", meta=(ClampMin="0"))
+	int32 TileHitMaxCount = 12;
 
 	// ---- Pattern (assets) ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
@@ -478,6 +546,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
 	TObjectPtr<UPostProcessComponent> PostProcess;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
+
 protected:
 	/** Extra presentation hooks for Blueprint children. */
 	UFUNCTION(BlueprintImplementableEvent, Category="Ter|Area Transition")
@@ -504,6 +575,12 @@ private:
 
 	void CleanupAll();
 	void ClearTimers();
+	void StartCoverSounds();
+	void StartRevealSounds();
+	void PlayTransitionSound(FGameplayTag SoundTag);
+	void ScheduleTransitionSound(FGameplayTag SoundTag, double PlayTime, FTimerHandle& Timer);
+	void ScheduleWaveRepeats(FGameplayTag SoundTag, float Interval, int32 MaxCount, double WaveEndTime, FTimerHandle& Timer);
+	void StopTransitionSounds(float FadeOutTime);
 	void ConfigureRoomIsolation();
 	void ComputeRoomConfig();
 	void AlignToPawn();
@@ -555,6 +632,7 @@ private:
 	/** Radius (cm) inside which standing terrain dithers; 0 = off. */
 	double GetTerrainDissolveRadius() const;
 	double GetFogHideRadius() const;
+	double GetMapFrontTime() const;
 	/** Seconds from reveal start to the end pulse; negative when there is none. */
 	double GetEndPulseStart() const;
 	float GetPlayerRestoreDuration() const;
@@ -588,6 +666,15 @@ private:
 	FTimerHandle DebugLoadTimer;
 	FTimerHandle PlayerRestoreTimer;
 	FTimerHandle GroundHiddenTimer;
+	FTimerHandle FlashSoundTimer;
+	FTimerHandle WallSoundTimer;
+	FTimerHandle WaveLayerSoundTimer;
+	FTimerHandle TileHitSoundTimer;
+	FTimerHandle MapRestoreSoundTimer;
+	FTimerHandle EndPulseSoundTimer;
+	TArray<TWeakObjectPtr<UAudioComponent>> PhaseSounds;
+	TArray<TWeakObjectPtr<UAudioComponent>> FadingSounds;
+
 	double GroundDitherStartTime = 0.0;
 	double GroundDitherEndTime = 0.0;
 
