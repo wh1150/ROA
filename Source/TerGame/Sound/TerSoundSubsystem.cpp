@@ -46,6 +46,20 @@ namespace TerSoundSubsystemPrivate
 		return World ? FMath::Max(0.01f, World->GetWorldSettings()->GetEffectiveTimeDilation()) : 1.0f;
 	}
 
+	// 슬로 시 피치와 함께 고음을 살짝 깎아 먹먹하게: 컷오프 = 20kHz * 배율^0.75 (0.5 → 약 12kHz, 0.2 → 약 6kHz, 0.1 → 약 3.6kHz).
+	void ApplyBossSoundLowPass(UAudioComponent& Component, float Dilation)
+	{
+		constexpr float FullBandFrequency = 20000.0f;
+		constexpr float MinFrequency = 2500.0f;
+		constexpr float CurveExponent = 0.75f;
+		const bool bSlowed = Dilation < 0.99f;
+		Component.SetLowPassFilterEnabled(bSlowed);
+		if (bSlowed)
+		{
+			Component.SetLowPassFilterFrequency(FMath::Max(MinFrequency, FullBandFrequency * FMath::Pow(Dilation, CurveExponent)));
+		}
+	}
+
 	bool CanPlayAudio(const UWorld* World)
 	{
 		return World && World->GetNetMode() != NM_DedicatedServer;
@@ -133,7 +147,11 @@ void UTerSoundSubsystem::Deinitialize()
 {
 	for (const TWeakObjectPtr<UAudioComponent>& Entry : BossSoundComponents)
 	{
-		if (UAudioComponent* Component = Entry.Get()) { Component->SetPitchMultiplier(1.0f); }
+		if (UAudioComponent* Component = Entry.Get())
+		{
+			Component->SetPitchMultiplier(1.0f);
+			Component->SetLowPassFilterEnabled(false);
+		}
 	}
 	BossSoundComponents.Reset();
 	TerSoundSubsystemPrivate::StopPersistentSound(CurrentBGMComponent, FadingBGMComponent, 0.0f);
@@ -422,6 +440,7 @@ void UTerSoundSubsystem::TrackBossSound(FGameplayTag SoundTag, UAudioComponent* 
 		return !Entry.IsValid() || !Entry->IsPlaying();
 	});
 	BossSoundComponents.Add(Component);
+	TerSoundSubsystemPrivate::ApplyBossSoundLowPass(*Component, TerSoundSubsystemPrivate::BossSoundPitch(Component->GetWorld()));
 }
 
 void UTerSoundSubsystem::UpdateBossSoundTimeDilation(UWorld* World)
@@ -437,6 +456,7 @@ void UTerSoundSubsystem::UpdateBossSoundTimeDilation(UWorld* World)
 		else if (Component->GetWorld() == World && !FMath::IsNearlyEqual(Component->PitchMultiplier, Pitch))
 		{
 			Component->SetPitchMultiplier(Pitch);
+			TerSoundSubsystemPrivate::ApplyBossSoundLowPass(*Component, Pitch);
 		}
 	}
 }
