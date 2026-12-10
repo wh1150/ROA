@@ -60,7 +60,7 @@ public:
 	float NeedChaseDistance = 700.f;
 
 	UPROPERTY(EditAnywhere, Category="Combat")
-	float MaxChaseDistance = 5000.f;
+	float MaxChaseDistance = 15000.f;
 
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float Aggressiveness = 0.7f;
