@@ -34,16 +34,19 @@ void UTerEventObjectiveReceiverComponent::BeginPlay()
 	IssueListener = Messages.RegisterListener(TerEventTags::Action_IssueObjective, this, &ThisClass::HandleAction);
 	CheckListener = Messages.RegisterListener(TerEventTags::Action_CheckObjective, this, &ThisClass::HandleAction);
 	CompleteListener = Messages.RegisterListener(TerEventTags::Action_CompleteObjective, this, &ThisClass::HandleAction);
+	ResetListener = Messages.RegisterListener(TerEventTags::Action_ResetObjective, this, &ThisClass::HandleAction);
 	FGameplayTagContainer Tags;
 	Tags.AddTag(TerEventTags::Action_IssueObjective);
 	Tags.AddTag(TerEventTags::Action_CheckObjective);
 	Tags.AddTag(TerEventTags::Action_CompleteObjective);
+	Tags.AddTag(TerEventTags::Action_ResetObjective);
 	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
 	if (!bRegistered)
 	{
 		IssueListener.Unregister();
 		CheckListener.Unregister();
 		CompleteListener.Unregister();
+		ResetListener.Unregister();
 		UE_LOG(LogTer, Warning, TEXT("Objective Receiver registration failed: %s"), *GetPathName());
 		return;
 	}
@@ -80,6 +83,7 @@ void UTerEventObjectiveReceiverComponent::ShutdownReceiver()
 	IssueListener.Unregister();
 	CheckListener.Unregister();
 	CompleteListener.Unregister();
+	ResetListener.Unregister();
 	PendingChecks.Reset();
 	StopObserving();
 	Host = nullptr;
@@ -118,6 +122,16 @@ void UTerEventObjectiveReceiverComponent::HandleAction(FGameplayTag Channel, con
 		const FTerEventCompleteObjectivePayload* Payload = Copy.Payload.GetPtr<FTerEventCompleteObjectivePayload>();
 		const bool bSuccess = Payload && !Payload->ObjectiveId.IsNone() && Tracker->Complete(Payload->ObjectiveId);
 		Finish(Copy, bSuccess, FGameplayTag(), bSuccess ? FText() : FText::FromString(TEXT("CompleteObjective failed: invalid ObjectiveId.")));
+		return;
+	}
+	if (Channel == TerEventTags::Action_ResetObjective)
+	{
+		const FTerEventResetObjectivePayload* Payload = Copy.Payload.GetPtr<FTerEventResetObjectivePayload>();
+		const bool bSuccess = Payload && !Payload->ObjectiveId.IsNone()
+			&& Tracker->Reset(Payload->ObjectiveId);
+
+		Finish(Copy, bSuccess, FGameplayTag(),
+			bSuccess ? FText() : FText::FromString(TEXT("ResetObjective failed: invalid ObjectiveId.")));
 		return;
 	}
 

@@ -24,6 +24,7 @@
 #include "TimerManager.h"
 #include "VFX/TerArmorPresentationSubsystem.h"
 #include "VFX/TerArmorVFXProfile.h"
+#include "VFX/TerAnimNotify_ArmorDeathExplosion.h"
 
 namespace
 {
@@ -445,6 +446,8 @@ void UTerArmorVFXComponent::ReleaseDamageComponent(TObjectPtr<UNiagaraComponent>
 
 void UTerArmorVFXComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	OnDeathAbsorption.Clear();
+	GetWorld()->GetTimerManager().ClearTimer(DeathAbsorptionTimer);
 	if (Armor)
 	{
 		Armor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorChanged);
@@ -552,6 +555,52 @@ void UTerArmorVFXComponent::HandleCombatReaction(FTerCombatReactionResult Result
 	RefreshDamageRegistration();
 	GetWorld()->GetTimerManager().SetTimer(DeathWatchdog, this, &ThisClass::TriggerDeathExplosion,
 		FMath::Max(0.1f, Profile->Death.MaxMalfunctionDuration), false);
+
+	// Match the active montage (including sheathed deaths), without moving its explosion or physics cue.
+	float TimeToFall = FMath::Max(0.1f, Profile->Death.MaxMalfunctionDuration);
+	const UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	const UAnimMontage* Playing = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	if (Playing && AnimInstance->Montage_IsPlaying(Playing))
+	{
+		const float Rate = FMath::Abs(AnimInstance->Montage_GetPlayRate(Playing));
+		const float Position = AnimInstance->Montage_GetPosition(Playing);
+		if (Rate > UE_KINDA_SMALL_NUMBER)
+		{
+			if (bRigorDeath)
+			{
+				TimeToFall = FMath::Max(0.0f, (Playing->GetPlayLength() - Position) / Rate);
+			}
+			else
+			{
+				const auto ConsiderCue = [&](float CueTime)
+				{
+					if (CueTime >= Position) TimeToFall = FMath::Min(TimeToFall, (CueTime - Position) / Rate);
+				};
+				for (const FAnimNotifyEvent& Event : Playing->Notifies)
+					if (Event.Notify && Event.Notify->IsA<UTerAnimNotify_ArmorDeathExplosion>()) ConsiderCue(Event.GetTriggerTime());
+				for (const FSlotAnimationTrack& Track : Playing->SlotAnimTracks)
+					for (const FAnimSegment& Segment : Track.AnimTrack.AnimSegments)
+						if (Segment.AnimPlayRate > UE_KINDA_SMALL_NUMBER)
+							if (const UAnimSequenceBase* Anim = Segment.GetAnimReference())
+								for (const FAnimNotifyEvent& Event : Anim->Notifies)
+									if (Event.Notify && Event.Notify->IsA<UTerAnimNotify_ArmorDeathExplosion>()
+										&& Event.GetTriggerTime() >= Segment.AnimStartTime && Event.GetTriggerTime() <= Segment.AnimEndTime)
+										ConsiderCue(Segment.StartPos + (Event.GetTriggerTime() - Segment.AnimStartTime) / Segment.AnimPlayRate);
+			}
+		}
+	}
+	// A positive timer also lets the kill reward subscribe after the death reaction has finished broadcasting.
+	GetWorld()->GetTimerManager().SetTimer(DeathAbsorptionTimer, this, &ThisClass::StartDeathAbsorption,
+		FMath::Max(0.01f, TimeToFall - 0.25f), false);
+}
+
+void UTerArmorVFXComponent::StartDeathAbsorption()
+{
+	if (bDeathAbsorptionStarted || DeathPhase != EDeathPhase::Malfunction || !Mesh || !Profile) return;
+	bDeathAbsorptionStarted = true;
+	GetWorld()->GetTimerManager().ClearTimer(DeathAbsorptionTimer);
+	OnDeathAbsorption.Broadcast(Mesh->GetSocketLocation(Profile->Death.ExplosionSocket));
+	OnDeathAbsorption.Clear();
 }
 
 void UTerArmorVFXComponent::TriggerDeathExplosion()
@@ -575,6 +624,7 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 			return;
 		}
 	}
+	StartDeathAbsorption(); // Interrupted/shortened montages must not leave the reward presentation waiting.
 	DeathPhase = EDeathPhase::Exploded;
 	GetWorld()->GetTimerManager().ClearTimer(DeathWatchdog);
 	UTerArmorPresentationSubsystem* Presentation = GetNetMode() != NM_DedicatedServer ? Budget() : nullptr;
@@ -996,10 +1046,13 @@ void UTerArmorVFXComponent::FinishDeath()
 
 void UTerArmorVFXComponent::ResetPresentationForReuse()
 {
+	OnDeathAbsorption.Clear();
+	bDeathAbsorptionStarted = false;
 	if (!Profile || (!Armor && !HealthSource) || !GetOwner() || !GetWorld())
 	{
 		return;
 	}
+	GetWorld()->GetTimerManager().ClearTimer(DeathAbsorptionTimer);
 	GetWorld()->GetTimerManager().ClearTimer(DeathWatchdog);
 	GetWorld()->GetTimerManager().ClearTimer(DissolveTimer);
 	GetWorld()->GetTimerManager().ClearTimer(CleanupTimer);

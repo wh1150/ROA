@@ -35,3 +35,12 @@ struct TERGAME_API FTerEventCompleteObjectivePayload
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FName ObjectiveId;
 };
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventResetObjectivePayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FName ObjectiveId;
+};

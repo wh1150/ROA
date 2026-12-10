@@ -14,6 +14,7 @@ class APlayerCameraManager;
 class APawn;
 class UCharacterMovementComponent;
 class UTerTimeControlSubsystem;
+class UAbilitySystemComponent;
 struct FStreamableHandle;
 enum class ETerWorldStreamingStatus : uint8;
 
@@ -54,6 +55,8 @@ private:
 	void FinishReturn();
 	/** Undoes this receiver's player CMC tick stop and hit-stop suppression; idempotent. */
 	void RestorePlayerMovement();
+	/** Adds or removes this receiver's player invulnerability tag on the session pawn's ASC; idempotent. */
+	void SetPlayerInvulnerable(bool bInvulnerable);
 	void RejectAction(FTerDialogueActionRequest Request, FText Error);
 	void FailActive(FText Error);
 	void Cleanup(bool bKeepPreload = false);
@@ -84,6 +87,8 @@ private:
 	TWeakObjectPtr<APawn> BoundPlayerPawn;
 	TWeakObjectPtr<UCharacterMovementComponent> BoundPlayerMovement;
 	TWeakObjectPtr<UTerTimeControlSubsystem> HitStopSuppressionSubsystem;
+	/** ASC that holds this receiver's invulnerability tag; removal targets it even if the pawn changes. */
+	TWeakObjectPtr<UAbilitySystemComponent> InvulnerableAbilitySystem;
 	bool bRestorePlayerMovementTick = false;
 	FVector FinalPawnLocation = FVector::ZeroVector;
 	FRotator FinalPawnRotation = FRotator::ZeroRotator;
