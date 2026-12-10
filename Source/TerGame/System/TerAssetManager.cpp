@@ -2,10 +2,13 @@
 
 #include "System/TerAssetManager.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/StreamableManager.h"
 #include "HAL/PlatformTime.h"
 #include "Items/TerItemGradeSettings.h"
 #include "Items/TerItemGradeStyleSet.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -118,10 +121,34 @@ void UTerAssetManager::StartInitialLoading()
 		}
 	}
 
+	const int32 RuntimeSettingsPathCount = Paths.Num();
+	const double MPCStartTime = FPlatformTime::Seconds();
+
+	// Retain MPCs to work around the suspected Nanite stale uniform buffer crash (Docs/AI/Claude/2026-12-10-diagnosis-packaged-nanite-material-ub-crash.md).
+	IAssetRegistry& AssetRegistry = GetAssetRegistry();
+#if WITH_EDITOR
+	if (AssetRegistry.IsSearchAllAssets())
+	{
+		AssetRegistry.WaitForCompletion();
+	}
+	else
+	{
+		AssetRegistry.SearchAllAssets(true);
+	}
+#endif
+
+	TArray<FAssetData> MPCAssets;
+	AssetRegistry.GetAssetsByClass(UMaterialParameterCollection::StaticClass()->GetClassPathName(), MPCAssets);
+	Paths.Reserve(RuntimeSettingsPathCount + MPCAssets.Num());
+	for (const FAssetData& MPCAsset : MPCAssets)
+	{
+		Paths.Add(MPCAsset.GetSoftObjectPath());
+	}
+
 	// This wait belongs to engine startup, before camera and world audio initialization.
 	// Runtime consumers only resolve these fixed settings; the existing cache keeps them resident.
 	const TSharedPtr<FStreamableHandle> Handle = GetStreamableManager().RequestSyncLoad(Paths);
-	for (const FSoftObjectPath& Path : Paths)
+	for (const FSoftObjectPath& Path : MakeArrayView(Paths).Left(RuntimeSettingsPathCount))
 	{
 		if (UObject* Asset = Path.ResolveObject())
 		{
@@ -132,8 +159,26 @@ void UTerAssetManager::StartInitialLoading()
 			UE_LOG(LogTemp, Warning, TEXT("Runtime settings preload failed: %s"), *Path.ToString());
 		}
 	}
-	UE_LOG(LogTemp, Display, TEXT("Runtime settings preload (%d assets) took %.3f seconds"),
-		Paths.Num(), FPlatformTime::Seconds() - StartTime);
+	UE_LOG(
+		LogTemp, Display, TEXT("Runtime settings preload (%d assets) took %.3f seconds with shared MPC batch"),
+		RuntimeSettingsPathCount, FPlatformTime::Seconds() - StartTime);
+
+	int32 LoadedMPCCount = 0;
+	for (const FSoftObjectPath& Path : MakeArrayView(Paths).RightChop(RuntimeSettingsPathCount))
+	{
+		if (const UMaterialParameterCollection* MPC = Cast<UMaterialParameterCollection>(Path.ResolveObject()))
+		{
+			AddLoadedAsset(MPC);
+			++LoadedMPCCount;
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("MPC preload failed: %s"), *Path.ToString());
+		}
+	}
+	UE_LOG(
+		LogTemp, Display, TEXT("MPC preload (%d/%d assets) took %.3f seconds with shared startup batch"),
+		LoadedMPCCount, MPCAssets.Num(), FPlatformTime::Seconds() - MPCStartTime);
 
 	PreloadItemGradeStyleSet();
 }
