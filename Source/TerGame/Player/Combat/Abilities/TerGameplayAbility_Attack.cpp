@@ -149,6 +149,39 @@ namespace TerGameplayAbilityAttackPrivate
 			: nullptr;
 		return Presentation && Presentation->SetWeaponPresentationState(EquipmentSlot, PresentationState, AttackMotion, ActionSocketOverride);
 	}
+
+	void RefreshBurstState(
+		const AActor* OwnerActor,
+		const UAbilitySystemComponent* AbilitySystem,
+		const FGameplayTag& AttackTag,
+		const UTerAttackMotionData* AttackData,
+		TArray<TObjectPtr<UTerBurstSlotUpgradeModuleData>>& OutModules,
+		FTerBurstModifiers& OutModifiers)
+	{
+		OutModules.Reset();
+		OutModifiers = FTerBurstModifiers();
+		if (!AttackData || AttackData->AttackType != ETerAttackType::Burst)
+		{
+			return;
+		}
+		const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(OwnerActor);
+		if (const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
+		{
+			TArray<UTerBurstSlotUpgradeModuleData*> Modules;
+			Equipment->GetBurstSlotUpgradeModules(Modules);
+			for (UTerBurstSlotUpgradeModuleData* Module : Modules)
+			{
+				OutModules.Add(Module);
+			}
+		}
+		OutModifiers = TerBurstModifiers::Query(OwnerActor, TerPlayerBurstEvents::GetNumber(AttackTag));
+		// 버스트 데미지 증가 스킬(%)은 버스트 모듈 배율에 곱한다.
+		if (AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute()))
+		{
+			OutModifiers.DamageMultiplier *= 1.0f
+				+ AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute()) / 100.0f;
+		}
+	}
 }
 
 UTerGameplayAbility_Attack::UTerGameplayAbility_Attack()
@@ -292,17 +325,6 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	{
 		Character->GetTerCharacterMovement()->StopJumpAttackLandingSlide();
 	}
-	const UTerEquipmentManagerComponent* Equipment = PlayerState->GetEquipmentManagerComponent();
-	ActiveBurstSlotUpgradeModules.Reset();
-	if (AttackData->AttackType == ETerAttackType::Burst && Equipment)
-	{
-		TArray<UTerBurstSlotUpgradeModuleData*> Modules;
-		Equipment->GetBurstSlotUpgradeModules(Modules);
-		for (UTerBurstSlotUpgradeModuleData* Module : Modules)
-		{
-			ActiveBurstSlotUpgradeModules.Add(Module);
-		}
-	}
 	FollowUpState.Attacks.Reset();
 	FollowUpState.NextIndex = 0;
 	bBurstUseEventSent = false;
@@ -312,17 +334,13 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		FollowUpState.Attacks = AttackData->FollowUpData->FollowUpList;
 	}
 	SetActiveAttack(AttackTag, AttackData);
-	if (AttackData->AttackType == ETerAttackType::Burst)
-	{
-		ActiveBurstModifiers = TerBurstModifiers::Query(ActorInfo->OwnerActor.Get(), TerPlayerBurstEvents::GetNumber(AttackTag));
-		// 버스트 데미지 증가 스킬(%)은 버스트 모듈 배율에 곱한다.
-		if (const UAbilitySystemComponent* AbilitySystem = ActorInfo->AbilitySystemComponent.Get();
-			AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute()))
-		{
-			ActiveBurstModifiers.DamageMultiplier *= 1.0f
-				+ AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetBurstDamageBonusPercentAttribute()) / 100.0f;
-		}
-	}
+	TerGameplayAbilityAttackPrivate::RefreshBurstState(
+		ActorInfo->OwnerActor.Get(),
+		ActorInfo->AbilitySystemComponent.Get(),
+		AttackTag,
+		AttackData,
+		ActiveBurstSlotUpgradeModules,
+		ActiveBurstModifiers);
 	AttackContext.EquipmentSlot = EquipmentSlot;
 	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
@@ -824,6 +842,17 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 		return;
 	}
 	SetActiveAttack(AttackContext.AttackTag, ReleasedAttack);
+	if (!IsActive() || ActiveCombo.Get() != Combo)
+	{
+		return;
+	}
+	TerGameplayAbilityAttackPrivate::RefreshBurstState(
+		GetOwningActorFromActorInfo(),
+		GetAbilitySystemComponentFromActorInfo(),
+		AttackContext.AttackTag,
+		ReleasedAttack,
+		ActiveBurstSlotUpgradeModules,
+		ActiveBurstModifiers);
 	AttackContext.EquipmentSlot = EquipmentSlot;
 	PlayAttackMontage();
 }
