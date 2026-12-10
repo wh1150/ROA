@@ -59,7 +59,7 @@ public:
 	TSoftClassPtr<UTerGA_AssaultRifleWalkerAttack> AssaultRifleAttackAbility;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	float LoseSightDistance = 5000.f;
+	float LoseSightDistance = 3000.f;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	bool bAimOffsetEnabled = false;

@@ -123,7 +123,7 @@ public:
 
 	// 플레이어를 발견한 자기 위치에서 이 거리보다 멀어지면 추격을 멈추고 발견 위치로 돌아간다. 0 이면 쓰지 않는다.
 	UPROPERTY(EditAnywhere, Category="AI|Combat", meta=(Units="cm", ClampMin="0.0"))
-	float MaxEngageDistance = 3000.f;
+	float MaxEngageDistance = 10000.f;
 
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AvoidanceProbability = 0.1f;
