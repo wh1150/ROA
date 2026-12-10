@@ -107,8 +107,8 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Combat.WaitDefeated",
-			"waitPolicy": "FireAndForget",
-			"timeoutSeconds": 30,
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999995904,
 			"payloadVersion": 1,
 			"payload":
 			{
@@ -118,6 +118,12 @@
 				},
 				"bForceDetectPlayerAfterSpawn": false
 			},
+			"next": "Node.GE785BBA54276BB75A5A77985F1BF7D71"
+		},
+		{
+			"nodeId": "Node.GE785BBA54276BB75A5A77985F1BF7D71",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Crunch/PDA_TerDialogue_CrunchDefeat.PDA_TerDialogue_CrunchDefeat",
 			"next": "Node.End"
 		}
 	]

@@ -1,5 +1,7 @@
 #include "World/Event/TerEventCinematicReceiverComponent.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Combat/TerTimeControlSubsystem.h"
 #include "DefaultLevelSequenceInstanceData.h"
@@ -17,6 +19,7 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "Player/TerPlayerController.h"
+#include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "World/Event/TerEventCinematicPayload.h"
@@ -353,6 +356,14 @@ void UTerEventCinematicReceiverComponent::PlayLoadedSequence(FGuid RequestId)
 	{
 		return;
 	}
+
+	// The player ignores combat hits while the cinematic owns control.
+	SetPlayerInvulnerable(true);
+	if (!bHasRequest || ActiveRequest.RequestId != RequestId)
+	{
+		return;
+	}
+
 	Player->SetCinematicInputActive(this, RequestId, true);
 	if (bHasRequest && ActiveRequest.RequestId == RequestId)
 	{
@@ -602,6 +613,8 @@ void UTerEventCinematicReceiverComponent::BeginCameraReturn()
 	}
 	// Movement comes back together with input, not after the return fade.
 	RestorePlayerMovement();
+	// Hits apply again from the moment control returns.
+	SetPlayerInvulnerable(false);
 	APlayerCameraManager* Camera = CameraManager.Get();
 	if (Duration > 0.0f && IsValid(Camera))
 	{
@@ -629,6 +642,39 @@ void UTerEventCinematicReceiverComponent::RestorePlayerMovement()
 		TimeControl->SetCinematicHitStopSuppressed(BoundPlayerPawn.Get(), false);
 	}
 	HitStopSuppressionSubsystem.Reset();
+}
+
+void UTerEventCinematicReceiverComponent::SetPlayerInvulnerable(bool bInvulnerable)
+{
+	if (!bInvulnerable)
+	{
+		UAbilitySystemComponent* AbilitySystem = InvulnerableAbilitySystem.Get();
+		InvulnerableAbilitySystem.Reset();
+		if (IsValid(AbilitySystem))
+		{
+			AbilitySystem->RemoveLooseGameplayTag(TerPlayerTags::State_Invulnerable);
+		}
+		return;
+	}
+
+	if (InvulnerableAbilitySystem.IsValid())
+	{
+		return;
+	}
+
+	const ATerPlayerController* Player = PlayerController.Get();
+	APawn* Pawn = IsValid(Player) ? Player->GetPawn() : nullptr;
+	UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
+	if (!IsValid(AbilitySystem))
+	{
+		UE_LOG(LogTer, Log, TEXT("Cinematic Receiver %s: the session pawn has no ability system; the player stays vulnerable."),
+			*GetPathName());
+		return;
+	}
+
+	// Record the owner first so a reentrant cleanup from tag callbacks removes this count.
+	InvulnerableAbilitySystem = AbilitySystem;
+	AbilitySystem->AddLooseGameplayTag(TerPlayerTags::State_Invulnerable);
 }
 
 void UTerEventCinematicReceiverComponent::FinishReturn()
@@ -778,6 +824,7 @@ void UTerEventCinematicReceiverComponent::Cleanup(bool bKeepPreload)
 	}
 	bOwnsFade = false;
 	RestorePlayerMovement();
+	SetPlayerInvulnerable(false);
 	SetHUDSuppressed(false);
 	ActiveRequest = FTerDialogueActionRequest();
 	PlayerController.Reset();

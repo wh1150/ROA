@@ -72,7 +72,8 @@ namespace TerEventHostComponent_EditorPrivate
 				{
 					const bool bObjectiveAction = Node.ActionTag == TerEventTags::Action_IssueObjective
 						|| Node.ActionTag == TerEventTags::Action_CheckObjective
-						|| Node.ActionTag == TerEventTags::Action_CompleteObjective;
+						|| Node.ActionTag == TerEventTags::Action_CompleteObjective
+						|| Node.ActionTag == TerEventTags::Action_ResetObjective;
 					if (bNeedsObjective && bObjectiveAction)
 					{
 						*bNeedsObjective = true;
@@ -91,6 +92,11 @@ namespace TerEventHostComponent_EditorPrivate
 						else if (const FTerEventCompleteObjectivePayload* CompletePayload = Node.ActionPayload.GetPtr<FTerEventCompleteObjectivePayload>())
 						{
 							ObjectiveId = CompletePayload->ObjectiveId;
+						}
+						else if (const FTerEventResetObjectivePayload* ResetPayload =
+							Node.ActionPayload.GetPtr<FTerEventResetObjectivePayload>())
+						{
+							ObjectiveId = ResetPayload->ObjectiveId;
 						}
 						if (!ObjectiveTable->GetRowMap().Contains(ObjectiveId))
 						{

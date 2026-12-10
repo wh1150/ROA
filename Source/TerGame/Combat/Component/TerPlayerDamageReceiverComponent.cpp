@@ -70,6 +70,11 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	{
 		return true;
 	}
+	// 시네마틱 같은 연출 중에는 피격을 받아들이되 피해·리액션·방어 판정을 남기지 않는다.
+	if (AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Invulnerable))
+	{
+		return true;
+	}
 #if !UE_BUILD_SHIPPING
 	// Accept the hit without mutating attributes or publishing defensive/reaction side effects.
 	if (Combat && Combat->GetCheatMode() == 2)

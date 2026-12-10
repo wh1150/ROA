@@ -41,6 +41,7 @@ private:
 	FGameplayMessageListenerHandle IssueListener;
 	FGameplayMessageListenerHandle CheckListener;
 	FGameplayMessageListenerHandle CompleteListener;
+	FGameplayMessageListenerHandle ResetListener;
 	bool bRegistered = false;
 	bool bShuttingDown = false;
 };

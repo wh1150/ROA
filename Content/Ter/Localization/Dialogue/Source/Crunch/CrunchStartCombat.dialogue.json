@@ -107,8 +107,8 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Combat.WaitDefeated",
-			"waitPolicy": "FireAndForget",
-			"timeoutSeconds": 30,
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 999999995904,
 			"payloadVersion": 1,
 			"payload":
 			{

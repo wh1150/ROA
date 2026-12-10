@@ -26,6 +26,7 @@ public:
 	bool Issue(FName Id, bool bResetProgress);
 	void SetObjectiveTable(UDataTable* Table);
 	bool Complete(FName Id);
+	bool Reset(FName Id);
 	bool IsCompleted(FName Id) const;
 	const TArray<FTerObjectiveProgress>& GetActiveObjectives() const;
 	const TSet<FName>& GetCompletedObjectives() const;

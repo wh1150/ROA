@@ -77,6 +77,8 @@ namespace TerPlayerTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Grabbed);
 	/** 연출 처형(UTerGameplayAbility_Execution) 중. 행동 입력과 피해를 받지 않는다. */
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Action_Execution);
+	/** 전투 피격을 부수 효과 없이 무시한다. 소유자마다 loose tag로 붙이고 떼므로 여러 소유자가 겹쳐도 된다. */
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Invulnerable);
 	/** 던지기 몽타주에서 드론을 놓는 순간 보내는 게임플레이 이벤트(없으면 타이머로 진행). */
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Ride_ThrowRelease);
 

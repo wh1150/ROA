@@ -71,7 +71,7 @@
 					"tagName": "Ter.Rest.Point.CrunchClearReturn"
 				}
 			},
-			"next": "Node.GBBFF584A4C9A2E9BD5F77293A94CAC12"
+			"next": "Node.GBCAD0B144928F490AA46A08A2092DBEB"
 		},
 		{
 			"nodeId": "Node.GE01BF163436832D1D345419CD3A2D5CC",
@@ -94,6 +94,22 @@
 			"type": "Delay",
 			"seconds": 5,
 			"next": "Node.G30578534436BA96953AA509263B25E0D"
+		},
+		{
+			"nodeId": "Node.GBCAD0B144928F490AA46A08A2092DBEB",
+			"type": "Action",
+			"actionId": "Reset Crunch Cinematic",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.Dialogue.Action.Event.Objective.ResetObjective",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"ObjectiveId": "Crunch_Cinematic"
+			},
+			"next": "Node.GBBFF584A4C9A2E9BD5F77293A94CAC12"
 		}
 	]
 }

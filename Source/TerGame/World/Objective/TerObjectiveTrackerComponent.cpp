@@ -143,6 +143,32 @@ bool UTerObjectiveTrackerComponent::Complete(FName Id)
 	return true;
 }
 
+bool UTerObjectiveTrackerComponent::Reset(FName Id)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return false;
+	}
+	if (ObjectiveTable && !FindRow(Id))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Objective Reset: unknown ID '%s'."), *Id.ToString());
+		return false;
+	}
+
+	const int32 RemovedCompleted = Completed.Remove(Id);
+	const int32 RemovedActive = Active.RemoveAll([Id](const FTerObjectiveProgress& Entry)
+	{
+		return Entry.ObjectiveId == Id;
+	});
+
+	if (RemovedCompleted > 0 || RemovedActive > 0)
+	{
+		OnObjectivesChanged.Broadcast();
+	}
+
+	return true;
+}
+
 bool UTerObjectiveTrackerComponent::IsCompleted(FName Id) const
 {
 	return Completed.Contains(Id);
