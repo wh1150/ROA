@@ -8,10 +8,12 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/NavigationConfig.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "InputMappingContext.h"
+#include "Layout/WidgetPath.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/Input/TerInputSettings.h"
 #include "Player/TerPlayerTags.h"
@@ -135,6 +137,42 @@ namespace TerUIInputPrivate
 	// --- PIE 다중 클라이언트도 Slate 설정 하나를 함께 쓴다. 마지막 게임 인스턴스가 내려갈 때 원래 설정을 돌려놓는다.
 	int32 InstalledCount = 0;
 	TSharedPtr<FNavigationConfig> PreviousConfig;
+
+	class FMenuPointerInputProcessor : public IInputProcessor
+	{
+	public:
+		virtual void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override {}
+
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication& Slate, const FPointerEvent& Event) override
+		{
+			if (Event.IsTouchEvent())
+			{
+				return false;
+			}
+
+			const ULocalPlayer* LocalPlayer = FindMenuPlayer(Event);
+			const FKey Button = Event.GetEffectingButton();
+			if (!LocalPlayer || !TerUIInput::IsActionKey(LocalPlayer, TerPlayerTags::Input_UI_Back, Button))
+			{
+				return false;
+			}
+
+			const TSharedPtr<SViewport> Viewport = LocalPlayer->ViewportClient->GetGameViewportWidget();
+			const FWidgetPath PointerPath = Slate.LocateWindowUnderMouse(
+				Event.GetScreenSpacePosition(), Slate.GetInteractiveTopLevelWindows(), false, Event.GetUserIndex());
+			if (!Viewport || !PointerPath.ContainsWidget(Viewport.Get()))
+			{
+				return false;
+			}
+
+			// 메뉴가 이미 사용하는 뒤로가기 경로에 매핑된 버튼을 전달한다.
+			const FKeyEvent BackEvent(Button, Event.GetModifierKeys(), Event.GetInputDeviceId(),
+				false, 0, 0, Event.GetUserIndex());
+			return Slate.ProcessKeyDownEvent(BackEvent);
+		}
+	};
+
+	TSharedPtr<FMenuPointerInputProcessor> MenuPointerInputProcessor;
 }
 
 bool TerUIInput::IsActionKey(const ULocalPlayer* LocalPlayer, const FGameplayTag& ActionTag, const FKey& Key)
@@ -205,6 +243,8 @@ void UTerUIInputSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FSlateApplication& Slate = FSlateApplication::Get();
 		TerUIInputPrivate::PreviousConfig = Slate.GetNavigationConfig();
 		Slate.SetNavigationConfig(MakeShared<TerUIInputPrivate::FMenuNavigationConfig>());
+		TerUIInputPrivate::MenuPointerInputProcessor = MakeShared<TerUIInputPrivate::FMenuPointerInputProcessor>();
+		Slate.RegisterInputPreProcessor(TerUIInputPrivate::MenuPointerInputProcessor, EInputPreProcessorType::PreEngine);
 	}
 }
 
@@ -222,6 +262,8 @@ void UTerUIInputSubsystem::Deinitialize()
 {
 	if (FSlateApplication::IsInitialized() && TerUIInputPrivate::InstalledCount > 0 && --TerUIInputPrivate::InstalledCount == 0)
 	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(TerUIInputPrivate::MenuPointerInputProcessor);
+		TerUIInputPrivate::MenuPointerInputProcessor.Reset();
 		if (TerUIInputPrivate::PreviousConfig)
 		{
 			FSlateApplication::Get().SetNavigationConfig(TerUIInputPrivate::PreviousConfig.ToSharedRef());
